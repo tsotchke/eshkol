@@ -36705,6 +36705,30 @@ eshkol_ast_t* EshkolLLVMCodeGen::differentiateOperationSymbolic(const eshkol_ope
             eshkol_ast_t* term2 = eshkol_make_binary_op_ast("*", eshkol_copy_ast(f), g_prime);
             return eshkol_make_binary_op_ast("+", term1, term2);
         }
+
+        // N-ARY PRODUCT RULE: differentiate a balanced product tree.  The
+        // parser accepts variadic `*`; do not let valid empty, unary, or
+        // 3+-factor products fall through to the default zero derivative.
+        if (strcmp(func_name, "*") == 0) {
+            const uint64_t count = op->call_op.num_vars;
+            if (count == 0) return eshkol_make_int_ast(0); // d/dx(1)
+            if (count == 1) return buildSymbolicDerivative(
+                &op->call_op.variables[0], var);
+            const auto& factors = op->call_op.variables;
+            std::function<eshkol_ast_t*(uint64_t, uint64_t)> product =
+                [&](uint64_t start, uint64_t length) -> eshkol_ast_t* {
+                    if (length == 1) return eshkol_copy_ast(&factors[start]);
+                    uint64_t left_length = length / 2;
+                    eshkol_ast_t* left = product(start, left_length);
+                    eshkol_ast_t* right = product(start + left_length,
+                                                  length - left_length);
+                    return eshkol_make_binary_op_ast("*", left, right);
+                };
+            // The temporary balanced tree is arena-owned. Reuse the existing
+            // binary product rule recursively so its simplifications and
+            // lifetime behavior remain identical to the binary path.
+            return buildSymbolicDerivative(product(0, count), var);
+        }
         
         // QUOTIENT RULE: d/dx(f / g) = (f'*g - f*g') / g²
         if (strcmp(func_name, "/") == 0 && op->call_op.num_vars == 2) {

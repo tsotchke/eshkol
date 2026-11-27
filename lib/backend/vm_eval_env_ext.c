@@ -406,6 +406,21 @@ static Node* vm_diff_binary(const char* name, Node* a, Node* b) {
     return NULL;
 }
 
+static Node* vm_diff_datum(const Node* n, const char* var, unsigned depth);
+
+/* Build a balanced product of copied factors so n-ary symbolic products do
+ * not fall through to the old binary-only rule.  vm_diff_binary owns its
+ * operands, preserving the VM node lifetime convention used by the existing
+ * differentiation rules. */
+static Node* vm_diff_product_tree(const Node* n, int start, int count) {
+    if (count == 1) return macro_node_deep_copy(n->children[start + 1]);
+    int left_count = count / 2;
+    Node* left = vm_diff_product_tree(n, start, left_count);
+    Node* right = vm_diff_product_tree(n, start + left_count,
+                                       count - left_count);
+    return vm_diff_binary("*", left, right);
+}
+
 static Node* vm_diff_datum(const Node* n, const char* var, unsigned depth) {
     if (!n || depth >= VM_EVAL_DEPTH_LIMIT) return NULL;
     if (n->type == N_SYMBOL) return vm_eval_int(!strcmp(n->symbol, var));
@@ -430,7 +445,15 @@ static Node* vm_diff_datum(const Node* n, const char* var, unsigned depth) {
 #define DIFF_U(op, a) vm_diff_unary(op, a)
 #define DIFF_I(x) vm_eval_int(x)
     if (argc == 2 && !strcmp(op, "-")) return DIFF_B("-", DIFF_D(f), DIFF_D(g));
-    if (argc == 2 && !strcmp(op, "*")) {
+    if (!strcmp(op, "*")) {
+        if (argc == 0) return DIFF_I(0); /* d/dx(1) */
+        if (argc == 1) return DIFF_D(f);
+        if (argc > 2) {
+            Node* balanced = vm_diff_product_tree(n, 0, argc);
+            Node* result = vm_diff_datum(balanced, var, depth + 1);
+            free_node(balanced);
+            return result;
+        }
         if (f->type == N_SYMBOL && g->type == N_SYMBOL &&
             !strcmp(f->symbol, var) && !strcmp(g->symbol, var))
             return DIFF_B("*", DIFF_I(2), DIFF_COPY(f));
