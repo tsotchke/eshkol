@@ -15182,13 +15182,16 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         }
         // R7RS emergency-exit: immediate termination without cleanup
         if (func_name == "emergency-exit") {
+            if (op->call_op.num_vars > 1) {
+                eshkol_arity_error_current("emergency-exit accepts at most one status");
+                co_return nullptr;
+            }
             Value* exit_code = ConstantInt::get(int32_type, 0);
-            if (op->call_op.num_vars > 0) {
+            if (op->call_op.num_vars == 1) {
                 TypedValue tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
-                if (tv.llvm_value) {
-                    Value* tagged = typedValueToTaggedValue(tv);
-                    exit_code = builder->CreateTrunc(safeExtractInt64(tagged), int32_type);
-                }
+                if (!tv.llvm_value) co_return nullptr;
+                exit_code = system_->unpackExitCode(typedValueToTaggedValue(tv));
+                if (!exit_code) co_return nullptr;
             }
             if (language_coverage_enabled_) {
                 // _exit bypasses C++ destructors, so buffered coverage records
@@ -43968,6 +43971,7 @@ const EshkolLLVMCodeGen::InlineBuiltinSpec* EshkolLLVMCodeGen::lookupInlineBuilt
             {"i128<=?", {2}}, {"i128<?", {2}}, {"i128=?", {2}},
             {"i128>=?", {2}}, {"i128>?", {2}}, {"i128?", {1}},
             {"input-port-open?", {1}}, {"left?", {1}}, {"output-port-open?", {1}},
+            {"make-promise", {1}}, {"force", {1}},
             {"parameter?", {1}}, {"promise?", {1}}, {"right?", {1}},
             {"string-port?", {1}}, {"textual-port?", {1}}, {"u8-ready?", {1}},
             // Strings/chars (LE-16)

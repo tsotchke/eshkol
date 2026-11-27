@@ -1332,6 +1332,10 @@ TypeCheckResult TypeChecker::synthesizeVariable(eshkol_ast_t* expr) {
                 env_.makeFunctionType({BuiltinTypes::Value}, BuiltinTypes::Value,
                                       /*is_variadic=*/true));
         }
+        if (name == "make-promise" || name == "force") {
+            return TypeCheckResult::ok(
+                env_.makeFunctionType({BuiltinTypes::Value}, BuiltinTypes::Value));
+        }
         return errorAt(expr, "Unbound variable: " + name);
     }
 
