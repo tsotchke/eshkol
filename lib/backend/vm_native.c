@@ -10336,6 +10336,8 @@ static void vm_dispatch_sqlite_extern(VM* vm, int fid) {
 }
 
 #include "vm_char_string_ext.c"
+#include "vm_ml_ext.c"
+#include "vm_dnc_ext.c"
 
 static void vm_dispatch_native(VM* vm, int fid) {
     vm_timers_poll_due(vm);
@@ -21699,8 +21701,14 @@ tensor_inverse_done:
     }
 
     default:
+        /* Check Wave 2A portable tensor linalg & manipulation ops (2500-2549) */
+        if (vm_tensor_linalg_ext_dispatch_stack(vm, fid)) break;
         /* Check Wave 1B extended char, string, and hash-table ops (2400-2449) */
         if (vm_char_string_ext_dispatch_stack(vm, fid)) break;
+        /* Check Wave 2B portable ML/NN/loss/opt/dataloader ops (2550-2629) */
+        if (vm_ml_ext_dispatch_stack(vm, fid)) break;
+        /* Check Wave 2C differentiable external memory & SDNC ops (2630-2679) */
+        if (vm_dnc_ext_dispatch_stack(vm, fid)) break;
         /* Check geometric manifold operations (804-861) */
         if (fid >= 804 && fid <= 861) {
             vm_dispatch_geometric(vm, fid);

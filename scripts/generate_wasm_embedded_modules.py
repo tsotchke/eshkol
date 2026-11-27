@@ -14,7 +14,12 @@ MODULE_PATHS = (
     "core/utf8.esk",
     "core/testing.esk",
     "core/list/query.esk",
+    "core/list/search.esk",
     "core/list/transform.esk",
+    "math.esk",
+    "ml/optimization.esk",
+    "signal/fft.esk",
+    "signal/filters.esk",
 )
 
 

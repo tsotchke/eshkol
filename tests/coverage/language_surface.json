@@ -14287,10 +14287,10 @@
     }
   },
   "counts": {
-    "builtins_total": 1070,
-    "builtins_in_vm_table": 858,
+    "builtins_total": 1088,
+    "builtins_in_vm_table": 972,
     "builtins_in_llvm_aot_dispatch": 812,
-    "builtins_aot_only": 190,
+    "builtins_aot_only": 94,
     "quantum_agent_ffi_builtins": 22,
     "special_forms": 122,
     "ast_ops": 114,
@@ -14298,13 +14298,13 @@
   },
   "builtins_by_category": {
     "ffi_system": 302,
-    "tensor_ad": 227,
+    "tensor_ad": 243,
     "numeric": 90,
     "predicate": 76,
     "geometry": 56,
     "list_pair": 53,
     "io_port": 52,
-    "misc": 46,
+    "misc": 48,
     "string_char": 42,
     "consciousness": 35,
     "vector": 24,
@@ -14929,6 +14929,19 @@
       "category": "tensor_ad"
     },
     {
+      "name": "_wave2b-swish",
+      "ids": [
+        2560
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "swish"
+    },
+    {
       "name": "_write1",
       "ids": [
         212
@@ -15459,30 +15472,39 @@
     },
     {
       "name": "adagrad-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2601
+      ],
+      "arity": 5,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "adam-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2599
+      ],
+      "arity": 9,
+      "min_arity": 6,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "adamw-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2600
+      ],
+      "arity": 10,
+      "min_arity": 6,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -15812,10 +15834,13 @@
     },
     {
       "name": "avg-pool2d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2574
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -15887,30 +15912,39 @@
     },
     {
       "name": "batch-norm",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2576
+      ],
+      "arity": 5,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "bce-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2561
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "binary-cross-entropy-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2562
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16364,10 +16398,13 @@
     },
     {
       "name": "causal-mask",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2584
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16598,10 +16635,13 @@
     },
     {
       "name": "celu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2550
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16949,10 +16989,13 @@
     },
     {
       "name": "check-grad-health",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2595
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16971,10 +17014,13 @@
     },
     {
       "name": "clip-grad-norm!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2596
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17185,40 +17231,52 @@
     },
     {
       "name": "contrastive-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2563
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "conv1d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2577
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "conv2d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2578
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "conv3d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2579
+      ],
+      "arity": 4,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17321,20 +17379,26 @@
     },
     {
       "name": "cosine-annealing-lr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2603
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "cosine-embedding-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2564
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17562,10 +17626,13 @@
     },
     {
       "name": "dataloader-has-next?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2608
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad",
@@ -17575,40 +17642,52 @@
     },
     {
       "name": "dataloader-length",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2609
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "dataloader-next",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2610
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "dataloader-reset",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2611
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "dataloader-reset!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2612
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17712,20 +17791,26 @@
     },
     {
       "name": "dequant-q4_0",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2588
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "dequant-q8_0",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2589
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17749,6 +17834,18 @@
       ],
       "arity": 3,
       "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "det",
+      "ids": [
+        2500
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
         "vm"
       ],
@@ -17949,6 +18046,90 @@
       "category": "ffi_system"
     },
     {
+      "name": "dnc-alloc-weights",
+      "ids": [
+        2634
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-content-address",
+      "ids": [
+        2632
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-loc-address",
+      "ids": [
+        2633
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-memory?",
+      "ids": [
+        2631
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-read",
+      "ids": [
+        2635
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-read-grad",
+      "ids": [
+        2637
+      ],
+      "arity": 4,
+      "min_arity": 4,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-write!",
+      "ids": [
+        2636
+      ],
+      "arity": 4,
+      "min_arity": 4,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
       "name": "drop",
       "ids": [
         904
@@ -17962,10 +18143,13 @@
     },
     {
       "name": "dropout",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2580
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -18141,30 +18325,39 @@
     },
     {
       "name": "einsum",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2505
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "elu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2551
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "embedding",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2581
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -18545,10 +18738,13 @@
     },
     {
       "name": "exponential-decay-lr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2604
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -18667,10 +18863,13 @@
     },
     {
       "name": "feed-forward",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2582
+      ],
+      "arity": 5,
+      "min_arity": 5,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -19091,10 +19290,13 @@
     },
     {
       "name": "focal-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2565
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -19303,10 +19505,13 @@
     },
     {
       "name": "gelu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2552
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -19579,20 +19784,26 @@
     },
     {
       "name": "hard-sigmoid",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2553
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "hard-swish",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2554
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -19884,10 +20095,13 @@
     },
     {
       "name": "hinge-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2566
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20036,10 +20250,13 @@
     },
     {
       "name": "huber-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2567
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20656,20 +20873,26 @@
     },
     {
       "name": "kaiming-normal!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2590
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "kaiming-uniform!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2591
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20785,20 +21008,26 @@
     },
     {
       "name": "kl-div-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2568
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "label-smoothing-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2569
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20867,20 +21096,26 @@
     },
     {
       "name": "leaky-relu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2555
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "lecun-normal!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2594
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20950,10 +21185,13 @@
     },
     {
       "name": "linear-warmup-lr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2605
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21200,10 +21438,13 @@
     },
     {
       "name": "mae-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2570
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21282,10 +21523,13 @@
     },
     {
       "name": "make-dataloader",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2607
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21299,6 +21543,18 @@
         "native_llvm"
       ],
       "category": "ffi_system"
+    },
+    {
+      "name": "make-dnc-memory",
+      "ids": [
+        2630
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "make-dual",
@@ -21786,10 +22042,13 @@
     },
     {
       "name": "matrix-to-string",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2533
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -21807,10 +22066,13 @@
     },
     {
       "name": "max-pool2d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2575
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21874,10 +22136,13 @@
     },
     {
       "name": "mish",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2556
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22010,10 +22275,13 @@
     },
     {
       "name": "mse-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2571
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22032,10 +22300,13 @@
     },
     {
       "name": "multi-head-attention",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2583
+      ],
+      "arity": 9,
+      "min_arity": 8,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22105,10 +22376,13 @@
     },
     {
       "name": "norm",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2502
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22384,10 +22658,13 @@
     },
     {
       "name": "outer",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2504
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22417,20 +22694,26 @@
     },
     {
       "name": "pad",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2506
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "padding-mask",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2585
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22746,10 +23029,13 @@
     },
     {
       "name": "positional-encoding",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2586
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23654,20 +23940,26 @@
     },
     {
       "name": "rmsprop-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2602
+      ],
+      "arity": 6,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "rotary-embedding",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2587
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23709,6 +24001,90 @@
       "category": "misc_core"
     },
     {
+      "name": "sdnc-improve!",
+      "ids": [
+        2656
+      ],
+      "arity": 4,
+      "min_arity": 4,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-params",
+      "ids": [
+        2653
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-program",
+      "ids": [
+        2650
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-run",
+      "ids": [
+        2652
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-set-params!",
+      "ids": [
+        2654
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-weight-grad",
+      "ids": [
+        2655
+      ],
+      "arity": 4,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc?",
+      "ids": [
+        2651
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
       "name": "se3-exp",
       "ids": [
         826
@@ -23746,10 +24122,13 @@
     },
     {
       "name": "selu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2557
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23864,10 +24243,13 @@
     },
     {
       "name": "sgd-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2598
+      ],
+      "arity": 5,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23997,10 +24379,13 @@
     },
     {
       "name": "silu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2558
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24068,20 +24453,26 @@
     },
     {
       "name": "slice",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2507
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "smooth-l1-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2572
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24164,10 +24555,13 @@
     },
     {
       "name": "softplus",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2559
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24234,10 +24628,13 @@
     },
     {
       "name": "split",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2508
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -24281,10 +24678,13 @@
     },
     {
       "name": "squeeze",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2509
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24304,20 +24704,26 @@
     },
     {
       "name": "stack",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2511
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "step-decay-lr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2606
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25105,10 +25511,13 @@
     },
     {
       "name": "tensor->vector",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2513
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25154,20 +25563,26 @@
     },
     {
       "name": "tensor-argmax",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2517
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-argmin",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2518
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25187,20 +25602,26 @@
     },
     {
       "name": "tensor-cholesky",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2525
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-corrcoef",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2524
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25220,10 +25641,13 @@
     },
     {
       "name": "tensor-cov",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2523
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25243,20 +25667,26 @@
     },
     {
       "name": "tensor-det",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2501
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-disk-fill!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2530
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25341,10 +25771,13 @@
     },
     {
       "name": "tensor-length",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2515
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25377,10 +25810,13 @@
     },
     {
       "name": "tensor-lu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2526
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25484,6 +25920,18 @@
       "category": "tensor_ad"
     },
     {
+      "name": "tensor-norm",
+      "ids": [
+        2503
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
       "name": "tensor-pow",
       "ids": [
         445
@@ -25498,40 +25946,52 @@
     },
     {
       "name": "tensor-qr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2527
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-rect-fill!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2531
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-reduce",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2519
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-reduce-all",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2520
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25590,10 +26050,13 @@
     },
     {
       "name": "tensor-set",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2516
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25639,10 +26102,13 @@
     },
     {
       "name": "tensor-solve",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2528
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25662,10 +26128,13 @@
     },
     {
       "name": "tensor-std",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2521
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25696,20 +26165,26 @@
     },
     {
       "name": "tensor-svd",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2529
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-token-estimate",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2532
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25729,10 +26204,13 @@
     },
     {
       "name": "tensor-var",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2522
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25966,10 +26444,13 @@
     },
     {
       "name": "tile",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2512
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -26021,10 +26502,13 @@
     },
     {
       "name": "train-test-split",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2613
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -26056,10 +26540,13 @@
     },
     {
       "name": "triplet-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2573
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -26353,10 +26840,13 @@
     },
     {
       "name": "unsqueeze",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2510
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -26475,10 +26965,13 @@
     },
     {
       "name": "vector->tensor",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2514
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "vector"
@@ -26590,10 +27083,13 @@
     },
     {
       "name": "vector-to-string",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2534
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "vector"
@@ -26999,20 +27495,26 @@
     },
     {
       "name": "xavier-normal!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2592
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "xavier-uniform!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2593
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -27097,10 +27599,13 @@
     },
     {
       "name": "zero-grad!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2597
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -64257,7 +64762,7 @@
     {
       "name": "tensor-norm",
       "category": "tensor_ad",
-      "also_builtin": false,
+      "also_builtin": true,
       "sources": [
         "stdlib"
       ],

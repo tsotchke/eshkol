@@ -2283,6 +2283,11 @@ list(FILTER LIB_SRC EXCLUDE REGEX "lib/platform/(platform\\.c|event/|window/|aud
 # underscore suffix, so it deliberately stays in the glob.
 list(FILTER LIB_SRC EXCLUDE REGEX "lib/core/event_loop_[a-z]+\\.c$")
 
+# ADR-0064 Wave 2 portable pure-C11 kernels are included once in the VM unity
+# translation unit (eshkol_vm.c) so native and WASM builds share identical code
+# without duplicate symbols in eshkol-static.
+list(FILTER LIB_SRC EXCLUDE REGEX "lib/core/kernels/.*\\.c$")
+
 # Exclude standalone .cpp programs with main()
 list(FILTER LIB_SRC EXCLUDE REGEX "lib/backend/weight_compiler\\.cpp$")
 # platform_runtime.cpp stays in eshkol-static so the REPL, compiler, and JIT

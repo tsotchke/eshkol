@@ -4630,6 +4630,10 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
             binding->n_children > 3 || binding->children[0]->type != N_SYMBOL) {
             vm_compile_error("do: invalid binding", NULL);
             free(scope_nodes);
+            for (int j = saved_locals; j < c->n_locals; j++) {
+                free(c->locals[j].name);
+                c->locals[j].name = NULL;
+            }
             c->n_locals = saved_locals;
             c->scope_depth--;
             return;
@@ -4739,6 +4743,10 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
     /* Drop the loop variables, keeping the result on top (LE-10). */
     int scoped_locals = c->n_locals - saved_locals;
     if (scoped_locals > 0) chunk_emit(c, OP_POPN, scoped_locals);
+    for (int i = saved_locals; i < c->n_locals; i++) {
+        free(c->locals[i].name);
+        c->locals[i].name = NULL;
+    }
     c->n_locals = saved_locals;
     c->scope_depth--;
     return;
@@ -7379,7 +7387,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
         compile_expr(c, head, 0);  /* push function */
         add_temporary_local(c, "__call_func__");
         for (int i = 1; i < node->n_children; i++) {
-            compile_expr(c, node->children[i], 0);
+            if (i == 2 && builtin_operands == 0 &&
+                (is_sym(head, "tensor-reduce") || is_sym(head, "tensor-reduce-all")) &&
+                node->children[i]->type == N_SYMBOL)
+                compile_quote(c, node->children[i]);
+            else compile_expr(c, node->children[i], 0);
             add_temporary_local(c, "__call_arg__");
         }
         for (int i = 0; i < pad_absent_args; i++) {

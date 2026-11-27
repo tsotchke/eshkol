@@ -319,7 +319,7 @@ static inline EskSdncProgram* esk_sdnc_program_create(const EskKernelArena* aren
     sdnc_init_weights(p->w);
 
     SdncRng r;
-    r.state = (unsigned long)(0x5EEDF00DUL ^ seed);
+    r.state = 0x5EEDF00DULL ^ seed;
     r.scale = 0.1f;
     p->np = ESK_SDNC_NP;
     for (int q = 0; q < p->np; q++)
@@ -557,7 +557,7 @@ static inline void esk_sdnc_default_objective(const EskSdncProgram* p,
                                               float* state, float* target) {
     if (!p || !p->w || !state || !target) return;
     SdncRng r;
-    r.state = 0x1234ABCDUL;
+    r.state = 0x1234ABCDULL;
     r.scale = 0.1f;
     for (int i = 0; i < SDNC_D; i++) state[i] = sdnc_randf(&r);
     sdnc_forward(p->w, state, (const float(*)[SDNC_D])p->pe, p->np, target);

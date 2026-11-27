@@ -138,6 +138,9 @@ typedef void regex_t;
 /* Single canonical Scheme-level prelude shared by compile_and_run(),
  * repl_session_create(), and the bytecode-cache generator. */
 #include "vm_prelude_source.h"
+#define ESHKOL_PRELUDE_CODEC_ONLY 1
+#include "vm_prelude_cache.c"
+#undef ESHKOL_PRELUDE_CODEC_ONLY
 #ifdef ESHKOL_VM_NO_DISASM
 /* Filesystem-free WASM loads the complete compiled bootstrap image. */
 #include "vm_prelude_cache.h"
@@ -222,7 +225,10 @@ static void vm_language_coverage_read(VM* vm, int binding_hash);
 #endif
 
 /* Native function dispatch (550+ functions) */
+static int vm_tensor_linalg_ext_dispatch_stack(VM *, int);
 #include "vm_native.c"
+#include "../core/kernels/kernels_tensor_linalg.c"
+#include "vm_tensor_linalg_ext.c"
 
 /* Stage-1 OALR region evacuator (SW-14). Included AFTER vm_native.c so every
  * heap payload type it deep-walks — VmVector, VmContinuation, VmParameter,
@@ -345,23 +351,63 @@ static int run_compiled_chunk(FuncChunk* chunk) {
 /* Load the compiled bootstrap image used by the filesystem-free WASM VM. */
 static int vm_load_prelude_cache(FuncChunk* chunk) {
 #ifdef ESHKOL_VM_NO_DISASM
-    if (!chunk || prelude_code_len <= 0) return 0;
-    if (!chunk_ensure_code_cap(chunk, prelude_code_len)) return 0;
-    for (int i = 0; i < prelude_code_len; i++)
-        chunk->code[i] = (Instr){prelude_ops[i], prelude_operands[i]};
-    chunk->code_len = prelude_code_len;
-
-    for (int i = 0; i < prelude_n_constants; i++) {
-        Value v;
-        v.type = prelude_const_types[i];
-        if (v.type == VAL_FLOAT) v.as.f = prelude_const_floats[i];
-        else v.as.i = prelude_const_ints[i];
-        chunk_add_const(chunk, v);
+    if (!chunk || prelude_code_len <= 0 || chunk->code_len ||
+        chunk->n_constants || chunk->n_locals) return 0;
+#ifdef ESHKOL_VM_PRELUDE_COMPACT
+#if ESHKOL_VM_PRELUDE_COMPACT != 2
+#error "unsupported prelude cache format"
+#endif
+    const uint8_t *operands = prelude_operand_bytes;
+    const uint8_t *operand_end = operands + sizeof(prelude_operand_bytes);
+    const uint8_t *constants = prelude_constant_bytes;
+    const uint8_t *constant_end = constants + sizeof(prelude_constant_bytes);
+    /* Validate the entire immutable stream before changing the chunk. */
+    for (int i = 0; i < prelude_code_len; ++i) {
+        int64_t operand;
+        if (!prelude_get_integer(&operands, operand_end, &operand) ||
+            operand < INT32_MIN || operand > INT32_MAX) return 0;
     }
-    for (int i = 0; i < prelude_n_locals; i++) {
+    if (operands != operand_end) return 0;
+    for (int i = 0; i < prelude_n_constants; ++i) {
+        int64_t integer; double floating;
+        if (prelude_const_types[i] == VAL_FLOAT) {
+            if (!prelude_get_float(&constants, constant_end, &floating)) return 0;
+        } else if (prelude_const_types[i] == VAL_INT || prelude_const_types[i] == VAL_BOOL) {
+            if (!prelude_get_integer(&constants, constant_end, &integer)) return 0;
+        } else return 0;
+    }
+    if (constants != constant_end) return 0;
+    operands = prelude_operand_bytes;
+    constants = prelude_constant_bytes;
+#endif
+    if (!chunk_ensure_code_cap(chunk, prelude_code_len)) return 0;
+    for (int i = 0; i < prelude_code_len; ++i) {
+#ifdef ESHKOL_VM_PRELUDE_COMPACT
+        int64_t operand = 0;
+        (void)prelude_get_integer(&operands, operand_end, &operand);
+        chunk->code[i] = (Instr){prelude_ops[i], (int32_t)operand};
+#else
+        chunk->code[i] = (Instr){prelude_ops[i], prelude_operands[i]};
+#endif
+    }
+    chunk->code_len = prelude_code_len;
+    for (int i = 0; i < prelude_n_constants; ++i) {
+        Value value = NIL_VAL;
+        value.type = prelude_const_types[i];
+#ifdef ESHKOL_VM_PRELUDE_COMPACT
+        if (value.type == VAL_FLOAT) (void)prelude_get_float(&constants, constant_end, &value.as.f);
+        else (void)prelude_get_integer(&constants, constant_end, &value.as.i);
+#else
+        if (value.type == VAL_FLOAT) value.as.f = prelude_const_floats[i];
+        else value.as.i = prelude_const_ints[i];
+#endif
+        if (chunk_add_const(chunk, value) < 0) return 0;
+    }
+    for (int i = 0; i < prelude_n_locals; ++i) {
         int slot = add_local(chunk, prelude_local_names[i]);
+        if (slot < 0) return 0;
 #ifdef ESHKOL_VM_PRELUDE_BINDING_IDS
-        if (slot >= 0) chunk->locals[slot].coverage_binding_id = prelude_binding_ids[i];
+        chunk->locals[slot].coverage_binding_id = prelude_binding_ids[i];
 #endif
     }
     return 1;
@@ -1080,6 +1126,123 @@ static const BuiltinDef BUILTINS[] = {
     {"_region-open", 2210, 2},
     {"_region-close-list", 2211, 2},
     {"region-open?", 2212, 1},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 2A: Tensor linalg & manipulation (IDs 2500-2534)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"det", 2500, 0, 0, 1},
+    {"tensor-det", 2501, 0, 0, 1},
+    {"norm", 2502, 0, 0, 1},
+    {"tensor-norm", 2503, 0, 0, 1},
+    {"outer", 2504, 0, 0, 1},
+    {"einsum", 2505, 0, 0, 1},
+    {"pad", 2506, 0, 0, 1},
+    {"slice", 2507, 0, 0, 1},
+    {"split", 2508, 0, 0, 1},
+    {"squeeze", 2509, 0, 0, 1},
+    {"unsqueeze", 2510, 0, 0, 1},
+    {"stack", 2511, 0, 0, 1},
+    {"tile", 2512, 0, 0, 1},
+    {"tensor->vector", 2513, 0, 0, 1},
+    {"vector->tensor", 2514, 0, 0, 1},
+    {"tensor-length", 2515, 0, 0, 1},
+    {"tensor-set", 2516, 0, 0, 1},
+    {"tensor-argmax", 2517, 0, 0, 1},
+    {"tensor-argmin", 2518, 0, 0, 1},
+    {"tensor-reduce", 2519, 0, 0, 1},
+    {"tensor-reduce-all", 2520, 0, 0, 1},
+    {"tensor-std", 2521, 0, 0, 1},
+    {"tensor-var", 2522, 0, 0, 1},
+    {"tensor-cov", 2523, 0, 0, 1},
+    {"tensor-corrcoef", 2524, 0, 0, 1},
+    {"tensor-cholesky", 2525, 0, 0, 1},
+    {"tensor-lu", 2526, 0, 0, 1},
+    {"tensor-qr", 2527, 0, 0, 1},
+    {"tensor-solve", 2528, 0, 0, 1},
+    {"tensor-svd", 2529, 0, 0, 1},
+    {"tensor-disk-fill!", 2530, 0, 0, 1},
+    {"tensor-rect-fill!", 2531, 0, 0, 1},
+    {"tensor-token-estimate", 2532, 0, 0, 1},
+    {"matrix-to-string", 2533, 0, 0, 1},
+    {"vector-to-string", 2534, 0, 0, 1},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 2B: Portable ML/NN/loss/opt/dataloader (IDs 2550-2613)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"celu", 2550, 2, 1},
+    {"elu", 2551, 2, 1},
+    {"gelu", 2552, 1},
+    {"hard-sigmoid", 2553, 1},
+    {"hard-swish", 2554, 1},
+    {"leaky-relu", 2555, 2, 1},
+    {"mish", 2556, 1},
+    {"selu", 2557, 1},
+    {"silu", 2558, 1},
+    {"softplus", 2559, 2, 1},
+    {"_wave2b-swish", 2560, 2}, /* mirrors: swish */
+    {"bce-loss", 2561, 2},
+    {"binary-cross-entropy-loss", 2562, 2},
+    {"contrastive-loss", 2563, 4, 3},
+    {"cosine-embedding-loss", 2564, 4, 3},
+    {"focal-loss", 2565, 3, 2},
+    {"hinge-loss", 2566, 2},
+    {"huber-loss", 2567, 3, 2},
+    {"kl-div-loss", 2568, 2},
+    {"label-smoothing-loss", 2569, 4, 3},
+    {"mae-loss", 2570, 2},
+    {"mse-loss", 2571, 2},
+    {"smooth-l1-loss", 2572, 3, 2},
+    {"triplet-loss", 2573, 4, 3},
+    {"avg-pool2d", 2574, 3},
+    {"max-pool2d", 2575, 3},
+    {"batch-norm", 2576, 5, 4},
+    {"conv1d", 2577, 3},
+    {"conv2d", 2578, 4, 3},
+    {"conv3d", 2579, 4, 2},
+    {"dropout", 2580, 2},
+    {"embedding", 2581, 2},
+    {"feed-forward", 2582, 5},
+    {"multi-head-attention", 2583, 9, 8},
+    {"causal-mask", 2584, 1},
+    {"padding-mask", 2585, 2},
+    {"positional-encoding", 2586, 2},
+    {"rotary-embedding", 2587, 3},
+    {"dequant-q4_0", 2588, 2},
+    {"dequant-q8_0", 2589, 2},
+    {"kaiming-normal!", 2590, 2},
+    {"kaiming-uniform!", 2591, 2},
+    {"xavier-normal!", 2592, 3},
+    {"xavier-uniform!", 2593, 3},
+    {"lecun-normal!", 2594, 2},
+    {"check-grad-health", 2595, 1},
+    {"clip-grad-norm!", 2596, 2},
+    {"zero-grad!", 2597, 1},
+    {"sgd-step", 2598, 5, 3},
+    {"adam-step", 2599, 9, 6},
+    {"adamw-step", 2600, 10, 6},
+    {"adagrad-step", 2601, 5, 4},
+    {"rmsprop-step", 2602, 6, 4},
+    {"cosine-annealing-lr", 2603, 4},
+    {"exponential-decay-lr", 2604, 3},
+    {"linear-warmup-lr", 2605, 3},
+    {"step-decay-lr", 2606, 4},
+    {"make-dataloader", 2607, 3, 2},
+    {"dataloader-has-next?", 2608, 1},
+    {"dataloader-length", 2609, 1},
+    {"dataloader-next", 2610, 1},
+    {"dataloader-reset", 2611, 1},
+    {"dataloader-reset!", 2612, 1},
+    {"train-test-split", 2613, 3, 2},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 2C: Differentiable external memory & SDNC (2630-2656)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"make-dnc-memory", 2630, 2}, {"dnc-memory?", 2631, 1},
+    {"dnc-content-address", 2632, 3}, {"dnc-loc-address", 2633, 3},
+    {"dnc-alloc-weights", 2634, 2}, {"dnc-read", 2635, 2},
+    {"dnc-write!", 2636, 4}, {"dnc-read-grad", 2637, 4},
+    {"sdnc-program", 2650, 1}, {"sdnc?", 2651, 1},
+    {"sdnc-run", 2652, 2}, {"sdnc-params", 2653, 1},
+    {"sdnc-set-params!", 2654, 2},
+    {"sdnc-weight-grad", 2655, 4, 3},
+    {"sdnc-improve!", 2656, 4},
     /* Sentinel */
     {NULL, 0, 0}
 };
@@ -1348,7 +1511,9 @@ static void emit_builtin_preamble(FuncChunk* c) {
         /* Function body: load args from local slots, call native, return */
         /* Preserve variadic error/apply tails in their new private ABIs.
          * Legacy 237 and 70 retain their original operand layouts for ESKB. */
-        if (def->variadic && (def->native_id == 237 || def->native_id == 70)) {
+        if (def->native_id >= 2500 && def->native_id < 2550) {
+            chunk_emit(c, OP_PACK_REST, 0);
+        } else if (def->variadic && (def->native_id == 237 || def->native_id == 70)) {
             chunk_emit(c, OP_PACK_REST, def->arity);
         } else {
             for (int a = 0; a < def->arity; a++)

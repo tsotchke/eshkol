@@ -644,6 +644,12 @@ static int vm_dnc_ext_dispatch(VM* vm, int fid, int argc, Value* args, Value* ou
 
     /* ── (sdnc-weight-grad program input target [smoothing]) ────────── */
     case VM_SDNC_WEIGHT_GRAD: {
+        if (vm_native_absent(args[0]) || vm_native_absent(args[1]) ||
+            vm_native_absent(args[2])) {
+            vm_raise_error_msg(vm, "sdnc-weight-grad requires 3 to 4 arguments");
+            *out = NIL_VAL;
+            break;
+        }
         EskSdncProgram* p = vm_dnc_unbox_program(vm, args[0]);
         if (!p) {
             vm_raise_error_msg(vm, "sdnc-weight-grad: first argument is not an sdnc program");

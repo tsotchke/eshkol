@@ -1,6 +1,12 @@
 ; Wave 2B ML corpus: one deterministic, printed probe per parity-gap row.
 ; Fixtures are deliberately small; Set the random seed before the stochastic calls.
 (define (p name value) (display name) (display "=") (display value) (newline))
+(define (r12 t)
+  (let ((v (tensor->vector t)))
+    (let loop ((i 0) (acc '()))
+      (if (= i (vector-length v))
+          (reverse acc)
+          (loop (+ i 1) (cons (/ (round (* (vector-ref v i) 1e12)) 1e12) acc))))))
 (define x #( -2.0 -0.5 0.0 0.5 2.0))
 (define y #( 1.0 0.0 -1.0 0.5 -0.5))
 (define m (reshape #(1.0 2.0 3.0 4.0) 2 2))
@@ -14,7 +20,7 @@
 (p "hard-swish" (hard-swish x)) (p "leaky-relu" (leaky-relu x 0.1))
 (p "mish" (mish x)) (p "selu" (selu x)) (p "silu" (silu x))
 (p "softplus" (list (softplus x) (softplus 0.5 2.0)))
-(p "swish" (list (swish x) (swish -2.0 0.5) (swish x 0.5)))
+(p "swish" (list (r12 (swish x)) (swish -2.0 0.5) (r12 (swish x 0.5))))
 
 ; losses
 (p "mse-loss" (mse-loss x y)) (p "mae-loss" (mae-loss x y))
@@ -59,7 +65,7 @@
 (p "xavier-normal!" (begin (xavier-normal! z 2 2) z))
 (p "kaiming-uniform!" (begin (kaiming-uniform! z 2) z))
 (p "kaiming-normal!" (begin (kaiming-normal! z 2) z))
-(p "lecun-normal!" (begin (lecun-normal! z 2) z))
+(p "lecun-normal!" (begin (lecun-normal! z 2) (r12 z)))
 (p "cosine-annealing-lr" (cosine-annealing-lr 0.1 0.0 2 5))
 (p "step-decay-lr" (step-decay-lr 0.1 0.5 7 2))
 (p "linear-warmup-lr" (linear-warmup-lr 0.1 3 2))

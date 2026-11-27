@@ -1819,6 +1819,7 @@ static void print_value_step(VM* vm, Value v, int write_syntax, PrintWorkStack* 
                 char rb[48], ib[48];
                 eshkol_dtoa_shortest(rb, sizeof(rb), z->real);
                 eshkol_dtoa_shortest(ib, sizeof(ib), z->imag);
+                if (z->imag == 0.0) { printf("%s", rb); break; }
                 /* R7RS external representation: omit a zero real part and
                  * use the canonical +/-i shorthand for a unit imaginary
                  * part, matching the native hosted serializer. */
