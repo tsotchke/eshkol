@@ -450,6 +450,13 @@ sf64 sf64_add(sf64 a, sf64 b) {
     }
     if (sf64_is_zero(b)) return a;
 
+    // Subnormal fractions share the unit 2^-1074. Their same-sign sum is
+    // exact and its carry into bit 52 is already the biased exponent 1.
+    if (expA == 0 && expB == 0 && signA == signB) {
+        sf64 sum = add64(sigA, sigB);
+        return sf64(sum.x | (signA ? SF64_SIGN_MASK : 0u), sum.y);
+    }
+
     // Add implicit bit for normalized numbers
     if (expA != 0) sigA.x |= 0x00100000u; else expA = 1;
     if (expB != 0) sigB.x |= 0x00100000u; else expB = 1;

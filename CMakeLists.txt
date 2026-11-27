@@ -11353,6 +11353,17 @@ if(ESHKOL_BUILD_TESTS AND WIN32 AND
     set_tests_properties(windows_x64_continuation_restore_test PROPERTIES TIMEOUT 30)
 endif()
 
+if(ESHKOL_BUILD_TESTS AND ESHKOL_GPU_BACKEND STREQUAL "METAL")
+    add_executable(metal_df64_precision_test tests/gpu/metal_df64_precision_test.cpp)
+    target_compile_features(metal_df64_precision_test PRIVATE cxx_std_17)
+    target_compile_options(metal_df64_precision_test PRIVATE -ffp-contract=off)
+    target_link_libraries(metal_df64_precision_test PRIVATE eshkol-static ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+    add_test(NAME metal_df64_precision
+        COMMAND ${CMAKE_COMMAND} -DPROBE=$<TARGET_FILE:metal_df64_precision_test>
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/check_metal_df64.cmake)
+    set_tests_properties(metal_df64_precision PROPERTIES LABELS "hardware;metal" TIMEOUT 120)
+endif()
+
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/cuda_matmul_budget_test.cpp")
     add_executable(cuda_matmul_budget_test tests/backend/cuda_matmul_budget_test.cpp)
     target_compile_features(cuda_matmul_budget_test PRIVATE cxx_std_17)
