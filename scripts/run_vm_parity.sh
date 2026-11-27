@@ -287,7 +287,7 @@ for f in "${corpus_files[@]}"; do
 
     native_args=(-r "$f")
     case "$base" in
-        17_guard_raise|18_call_cc)
+        17_guard_raise|18_call_cc|73_guard_return_cleanup)
             # These primitives are compiler/runtime builtins and do not depend
             # on the Scheme stdlib.  Loading the full stdlib makes LLVM spend
             # roughly three minutes optimizing either tiny probe on macOS
@@ -310,21 +310,26 @@ for f in "${corpus_files[@]}"; do
     nrc=$?
     normalize "$d/native.raw" "$d/native.out"
 
+    nodeid="tests/vm_parity/corpus/$base.esk"
+    if [ "$nrc" -ne 0 ]; then
+        # Both comparisons need this same native reference. A partial or
+        # empty output from a failed run cannot establish agreement or drift.
+        nclass=$(eshkol_outcome_classify_exit "$nrc")
+        detail="native -r exited $nrc; no native comparison value"
+        report "$nclass" "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" "$detail"
+        if [ "$DO_ESKB" -eq 1 ]; then
+            report "$nclass" "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" "$detail"
+        fi
+        continue
+    fi
+
     ESHKOL_VM_NO_DISASM=1 eshkol_outcome_retry_guarded "$TIMEOUT_RUN" "$d/vmsrc.raw" "$d/vmsrc.err" \
         "$VM_BIN" "$f"
     vrc=$?
     normalize "$d/vmsrc.raw" "$d/vmsrc.out"
 
-    nodeid="tests/vm_parity/corpus/$base.esk"
-    nclass=$(eshkol_outcome_classify_exit "$nrc")
     vclass=$(eshkol_outcome_classify_exit "$vrc")
-    if [ "$nclass" = INFRA ]; then
-        report INFRA "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
-            "native -r timed out/infra after retry (rc=$nrc) — no parity verdict obtained"
-    elif [ $nrc -ne 0 ]; then
-        report FAIL "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
-            "native -r exited $nrc (corpus programs must be green natively)"
-    elif [ "$vclass" = INFRA ]; then
+    if [ "$vclass" = INFRA ]; then
         report INFRA "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
             "vm-src timed out/infra after retry (rc=$vrc) — no parity verdict obtained"
     elif [ $vrc -ne 0 ] || ! vm_stderr_clean "$d/vmsrc.err"; then
