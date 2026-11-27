@@ -23,8 +23,8 @@
 (newline)
 
 (define rf (quantum-random-range -10.0 -5.0))
-(display (if (and (>= rf -10.0) (< rf -5.0)) "PASS" "FAIL"))
-(display ": quantum-random-range float bounds")
+(display (if (and (integer? rf) (>= rf -10) (<= rf -5)) "PASS" "FAIL"))
+(display ": quantum-random-range accepts inexact bounds and returns an inclusive integer")
 (newline)
 
 (define ri (quantum-random-range 5 10))

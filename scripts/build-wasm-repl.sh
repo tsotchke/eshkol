@@ -3,23 +3,8 @@
 # site/static/eshkol-vm.{js,wasm}, from lib/backend/vm_wasm_repl.c with the
 # Emscripten SDK.
 #
-# This is the CANONICAL invocation.  It used to live as a copied-out `emcc`
-# line in CONTRIBUTING.md, and that line drifted until it could no longer
-# produce the artifact at all: it was missing `-I inc` (so the compile failed
-# outright on eshkol/core/arity_contract.h), missing
-# `-s ERROR_ON_UNDEFINED_SYMBOLS=0` (so the link failed), and — most damaging
-# — it named only the VM's own translation unit, so the lib/core helpers the
-# VM had come to depend on were replaced by aborting stubs and the shipped
-# bundle died in the browser on `(char-alphabetic? #\a)`.  Prose cannot be
-# gated; a script can, so the recipe lives here and CONTRIBUTING.md points at
-# it.
-#
-# What this bundle is: the bytecode VM compiled to WebAssembly, exposing
-# `repl_init` / `repl_reset` / `repl_eval` (the persistent browser REPL) and
-# `run_program` (batch execution).  site/static/index.html loads it as
-# `EshkolVM` and drives `repl_eval` for the REPL pane and for every runnable
-# code block on the docs pages.  It is independent of the LLVM `--wasm` path
-# that scripts/build-site.sh uses for eshkol-site.wasm.
+# The same source list and floating-point settings are used by the differential
+# lane. Undefined runtime dependencies fail the link.
 #
 # Usage:
 #   scripts/build-wasm-repl.sh                  # -> site/static/eshkol-vm.js
@@ -117,7 +102,7 @@ if ! emcc -O2 -ffp-contract=off \
         --pre-js "$REPO_ROOT/scripts/lib/wasm_product_modules.js" \
         -DESHKOL_VM_PRODUCT_EMBEDDED_MODULES -DESHKOL_VM_EXTERNAL_MODULE_PACK \
         -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME="$EXPORT_NAME" \
-        -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
+        -s ERROR_ON_UNDEFINED_SYMBOLS=1 \
         -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","stringToNewUTF8"]' \
         -s EXPORTED_FUNCTIONS='["_malloc","_free"]' \
         -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=67108864 -s STACK_SIZE=8388608 \
@@ -132,34 +117,7 @@ if ! emcc -O2 -ffp-contract=off \
     exit 1
 fi
 
-# ── undefined-symbol allowlist gate ──────────────────────────────────────
-# ERROR_ON_UNDEFINED_SYMBOLS=0 is what lets the documented leaf dependencies
-# become aborting stubs.  It also means a NEW unlinked dependency ships as an
-# abort with nothing but a warning to say so — the exact way the unicode
-# helpers got into the bundle.  Diff the warning set against the allowlist so
-# that can only ever happen on purpose.
-unexpected=""
-while IFS= read -r sym; do
-    known=0
-    for a in "${ESHKOL_WASM_ALLOWED_UNDEFINED[@]}"; do
-        [ "$sym" = "$a" ] && { known=1; break; }
-    done
-    [ "$known" -eq 1 ] || unexpected="$unexpected $sym"
-done < <(sed -n 's/^warning: undefined symbol: \([A-Za-z0-9_]*\).*/\1/p' "$LOG" | sort -u)
-
-if [ -n "$unexpected" ]; then
-    echo "build-wasm-repl.sh: UNEXPECTED undefined symbol(s):$unexpected" >&2
-    echo "  Each one is an aborting stub in the shipped bundle: the browser REPL" >&2
-    echo "  dies the first time a program reaches it.  Either add the defining" >&2
-    echo "  translation unit to ESHKOL_WASM_VM_SOURCES in" >&2
-    echo "  scripts/lib/wasm_vm_sources.sh, or — if it genuinely has no WASM" >&2
-    echo "  implementation — add it to ESHKOL_WASM_ALLOWED_UNDEFINED there with" >&2
-    echo "  a reason." >&2
-    exit 1
-fi
-
 echo "   built: $OUT ($(wc -c < "${OUT%.js}.wasm" | tr -d ' ') bytes of wasm)"
-echo "   aborting-stub leaf deps (documented):${ESHKOL_WASM_ALLOWED_UNDEFINED[*]/#/ }"
 
 if [[ "$ASYNCIFY" == 0 ]]; then
     browser_dir="$(dirname "$OUT")"

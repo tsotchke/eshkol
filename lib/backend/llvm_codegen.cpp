@@ -39956,80 +39956,47 @@ Value* EshkolLLVMCodeGen::codegenVqeEnergyPrimitive(const eshkol_operations_t* o
         return result;
     }
 
+Value* EshkolLLVMCodeGen::quantumRandomBound(Value* value) {
+    if (!value) return nullptr;
+    if (value->getType()->isIntegerTy())
+        return builder->CreateSExtOrTrunc(value, int64_type);
+    const bool tagged = value->getType() == tagged_value_type;
+    Value* number = tagged ? extractDoubleFromTagged(value) : value;
+    if (!number || number->getType() != double_type) return nullptr;
+    Type* conversion_types[] = {int64_type, double_type};
+    Function* truncate = ESHKOL_GET_INTRINSIC(module.get(), Intrinsic::fptosi_sat, conversion_types);
+    Value* converted = builder->CreateCall(truncate, {number});
+    if (!tagged) return converted;
+    // Exact integer arguments retain their low bits above 2^53.
+    Value* tag = getBaseType(getTaggedValueType(value));
+    Value* is_integer = builder->CreateICmpEQ(tag, ConstantInt::get(int8_type, ESHKOL_VALUE_INT64));
+    return builder->CreateSelect(is_integer, unpackInt64FromTaggedValue(value), converted);
+}
+
 Value* EshkolLLVMCodeGen::codegenQuantumRandomInt(const eshkol_operations_t* op) {
-        if (op->call_op.num_vars != 1) {
-            eshkol_arity_error_current("quantum-random-int requires exactly 1 argument (bound)");
-            return nullptr;
-        }
-        Function* qrng_uint64_func = function_table["eshkol_qrng_uint64"];
-        if (!qrng_uint64_func) {
-            eshkol_error("eshkol_qrng_uint64 function not found");
-            return nullptr;
-        }
-
-        // Extract the bound as an int64 (mirrors codegenQuantumRandomRange).
-        TypedValue tv_bound = codegenTypedAST(&op->call_op.variables[0]);
-        if (!tv_bound.llvm_value) return nullptr;
-        Value* bound = tv_bound.llvm_value;
-        if (bound->getType() == tagged_value_type) {
-            Value* extracted = extractDoubleFromTagged(bound);
-            bound = builder->CreateFPToSI(extracted, int64_type);
-        } else if (bound->getType()->isDoubleTy()) {
-            bound = builder->CreateFPToSI(bound, int64_type);
-        }
-
-        Value* random_val = builder->CreateCall(qrng_uint64_func, {});
-
-        // bound <= 1 -> 0; else unsigned (raw_u64 % bound). Guard the URem divisor
-        // against 0/1 with a safe bound because LLVM select does NOT short-circuit
-        // (both operands are always evaluated), so a raw URem by a zero bound would
-        // be undefined even when the select would discard it.
-        Value* one = ConstantInt::get(int64_type, 1);
-        Value* zero = ConstantInt::get(int64_type, 0);
-        Value* is_small = builder->CreateICmpSLE(bound, one);
-        Value* safe_bound = builder->CreateSelect(is_small, one, bound);
-        Value* modv = builder->CreateURem(random_val, safe_bound);
-        return builder->CreateSelect(is_small, zero, modv);  // raw int64 in [0, bound)
+    if (op->call_op.num_vars != 1) {
+        eshkol_arity_error_current("quantum-random-int requires exactly 1 argument (bound)");
+        return nullptr;
     }
+    Value* bound = quantumRandomBound(codegenTypedAST(&op->call_op.variables[0]).llvm_value);
+    Function* range = function_table["eshkol_qrng_range"];
+    if (!bound || !range) return nullptr;
+    Value* one = ConstantInt::get(int64_type, 1);
+    Value* positive = builder->CreateSelect(builder->CreateICmpSGT(bound, one), bound, one);
+    return builder->CreateCall(range, {ConstantInt::get(int64_type, 0), builder->CreateSub(positive, one)});
+}
 
 Value* EshkolLLVMCodeGen::codegenQuantumRandomRange(const eshkol_operations_t* op) {
-        if (op->call_op.num_vars != 2) {
-            eshkol_arity_error_current("quantum-random-range requires exactly 2 arguments (min max)");
-            return nullptr;
-        }
-
-        Function* qrng_range_func = function_table["eshkol_qrng_range"];
-        if (!qrng_range_func) {
-            eshkol_error("eshkol_qrng_range function not found");
-            return nullptr;
-        }
-
-        // Get min and max arguments
-        TypedValue tv_min = codegenTypedAST(&op->call_op.variables[0]);
-        TypedValue tv_max = codegenTypedAST(&op->call_op.variables[1]);
-        if (!tv_min.llvm_value || !tv_max.llvm_value) return nullptr;
-
-        Value* min_val = tv_min.llvm_value;
-        Value* max_val = tv_max.llvm_value;
-
-        // Convert to int64 if needed
-        if (min_val->getType() == tagged_value_type) {
-            Value* extracted = extractDoubleFromTagged(min_val);
-            min_val = builder->CreateFPToSI(extracted, int64_type);
-        } else if (min_val->getType()->isDoubleTy()) {
-            min_val = builder->CreateFPToSI(min_val, int64_type);
-        }
-
-        if (max_val->getType() == tagged_value_type) {
-            Value* extracted = extractDoubleFromTagged(max_val);
-            max_val = builder->CreateFPToSI(extracted, int64_type);
-        } else if (max_val->getType()->isDoubleTy()) {
-            max_val = builder->CreateFPToSI(max_val, int64_type);
-        }
-
-        Value* result = builder->CreateCall(qrng_range_func, {min_val, max_val});
-        return result;  // Return raw int64
+    if (op->call_op.num_vars != 2) {
+        eshkol_arity_error_current("quantum-random-range requires exactly 2 arguments (min max)");
+        return nullptr;
     }
+    Value* lower = quantumRandomBound(codegenTypedAST(&op->call_op.variables[0]).llvm_value);
+    Value* upper = quantumRandomBound(codegenTypedAST(&op->call_op.variables[1]).llvm_value);
+    Function* range = function_table["eshkol_qrng_range"];
+    if (!lower || !upper || !range) return nullptr;
+    return builder->CreateCall(range, {lower, upper});
+}
 
 Value* EshkolLLVMCodeGen::createComplexNumber(Value* real_val, Value* imag_val) {
         // Allocate complex struct on stack

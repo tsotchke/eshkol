@@ -49,6 +49,16 @@ static double vm_prng_next(void) {
 }
 #endif
 
+/* Match the native integer-bound conversion, including finite inexact input. */
+static int64_t vm_quantum_random_bound(VM* vm, Value value) {
+    if (value.type == VAL_INT) return value.as.i;
+    double number = as_number_vm(vm, value);
+    if (isnan(number)) return 0;
+    if (number >= 9223372036854775808.0) return INT64_MAX;
+    if (number <= -9223372036854775808.0) return INT64_MIN;
+    return (int64_t)number;
+}
+
 /* ESH-0011 portable event loop. The VM calls exactly the same
  * lib/core/event_loop.c the JIT/AOT backends do — one implementation, one set
  * of semantics, so there is no native-vs-VM parity gap to justify.
@@ -20933,32 +20943,15 @@ tensor_inverse_done:
         vm_push(vm, FLOAT_VAL(eshkol_qrng_double()));
         break;
     }
-    case 1861: { /* quantum-random-int(bound) -> integer in [0, bound) */
-        Value bound_val = vm_pop(vm);
-        int64_t bound = (int64_t)as_number(bound_val);
-        if (bound <= 1) {
-            vm_push(vm, INT_VAL(0));
-        } else {
-            vm_push(vm, INT_VAL((int64_t)(eshkol_qrng_uint64() % (uint64_t)bound)));
-        }
+    case 1861: { /* quantum-random-int(bound) */
+        int64_t bound = vm_quantum_random_bound(vm, vm_pop(vm));
+        vm_push(vm, INT_VAL(eshkol_qrng_range(0, bound > 1 ? bound - 1 : 0)));
         break;
     }
-    case 1862: { /* quantum-random-range(min, max) */
-        Value max_val = vm_pop(vm), min_val = vm_pop(vm);
-        double lo = as_number(min_val);
-        double hi = as_number(max_val);
-        if (hi <= lo) {
-            vm_push(vm, (min_val.type == VAL_INT && max_val.type == VAL_INT) ? INT_VAL((int64_t)lo) : FLOAT_VAL(lo));
-            break;
-        }
-        if (min_val.type == VAL_INT && max_val.type == VAL_INT) {
-            int64_t ilo = min_val.as.i;
-            int64_t ihi = max_val.as.i;
-            uint64_t span = (uint64_t)(ihi - ilo + 1);
-            vm_push(vm, INT_VAL(ilo + (int64_t)(eshkol_qrng_uint64() % span)));
-        } else {
-            vm_push(vm, FLOAT_VAL(lo + eshkol_qrng_double() * (hi - lo)));
-        }
+    case 1862: { /* quantum-random-range(min, max), inclusive */
+        Value upper = vm_pop(vm), lower = vm_pop(vm);
+        vm_push(vm, INT_VAL(eshkol_qrng_range(vm_quantum_random_bound(vm, lower),
+                                             vm_quantum_random_bound(vm, upper))));
         break;
     }
 

@@ -3757,6 +3757,7 @@ private:
     // the unsigned remainder of a raw 64-bit draw by bound. Previously this ignored
     // its argument and returned the raw uint64, diverging from the VM and violating
     // the documented [0, bound) contract.
+    Value* quantumRandomBound(Value* value);
     Value* codegenQuantumRandomInt(const eshkol_operations_t* op);
 
     // Quantum random range: (quantum-random-range min max) returns int in [min, max]

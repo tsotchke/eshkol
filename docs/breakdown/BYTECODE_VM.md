@@ -127,26 +127,11 @@ ESHKOL_VM_NO_DISASM=1 ./build/eshkol-vm-standalone-test
 # Run an Eshkol program
 ./build/eshkol-vm-standalone-test program.esk
 
-# Build for WebAssembly (browser REPL)
-emcc -O2 -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME='EshkolVM' \
-  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap"]' \
-  -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
-  -DESHKOL_VM_WASM -DESHKOL_VM_NO_DISASM \
-  -I inc -I lib/backend lib/backend/vm_wasm_repl.c lib/core/unicode.cpp \
-  lib/core/model_io_atomic.c \
-  -o site/static/eshkol-vm.js -lm
+# Build the browser VM, its portable timer variant and the standard module set
+BUILD_DIR=build scripts/build-wasm-repl.sh
 ```
 
-`-I inc` is required (the VM includes `eshkol/backend/vm_limits.h`). The
-`model_io_atomic.c` source supplies the VM's checkpoint-save dependency;
-omitting it leaves `tensor-save` and `model-save` as unresolved aborting stubs.
-Only the three native leaf runtime dependencies listed below are intentionally
-unresolved. Accordingly,
-`ERROR_ON_UNDEFINED_SYMBOLS=0` leaves the three native leaf runtime deps that
-are not linked into the VM WASM (`eshkol_qrng_uint64`, `eshkol_qrng_double`,
-`eshkol_linear_solve`) as aborting stubs, so a program that calls them fails
-cleanly instead of silently mis-executing. `scripts/run_wasm_differential.sh`
-builds the same translation unit with the same two settings.
+The product and differential builds link the same portable runtime sources and reject unresolved functions. The browser links the classical RNG implementation used by native builds without Moonlab. Its entropy source label is `classical-fallback`. The standard module pack is verified when the browser VM starts.
 
 ### Filesystem-free stdlib bootstrap
 

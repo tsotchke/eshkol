@@ -271,7 +271,7 @@ if [ "$need_build" -eq 1 ]; then
     # forward-dual quotient rule in the layer-norm AD kernel diverged by one
     # ulp from native (551_tensor_transformer_dual.esk).
     if ! emcc -O2 -ffp-contract=off -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME='EshkolVMDiff' \
-            -s ENVIRONMENT=node -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
+            -s ENVIRONMENT=node -s ERROR_ON_UNDEFINED_SYMBOLS=1 \
             -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","FS"]' \
             -s EXPORTED_FUNCTIONS='["_run_program","_repl_init","_repl_reset","_repl_eval","_eshkol_tensor_shape_total","_fflush","_malloc","_free"]' \
             -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=67108864 -s STACK_SIZE=8388608 \
