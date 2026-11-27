@@ -6,6 +6,15 @@
 #include <math.h>
 #include <limits.h>
 #include <stdint.h>
+#if defined(ESHKOL_VM_WASM)
+#include <emscripten/emscripten.h>
+extern double emscripten_date_now(void);
+
+/* A synchronous poll can honor a deadline in Node or a worker, where
+ * Atomics.wait is legal. The browser main thread gets a nonblocking result
+ * unless its embedder replaces this import with a JSPI-suspending timer. */
+extern int vm_guest_wait_ms_host(int ms) EM_IMPORT(eshkol_guest_wait_ms);
+#endif
 #include "eshkol/core/gensym_sequence.h"
 #include "eshkol/core/prng_state.h"
 #include "eshkol/core/seed_entropy.h"
@@ -660,7 +669,7 @@ static Value vm_executable_path_value(VM* vm, const char* name) {
  *         GetTickCount64 on Windows, always 0 on WASM). */
 static int64_t vm_monotonic_time_ms(void) {
 #if defined(ESHKOL_VM_WASM)
-    return 0;
+    return (int64_t)emscripten_get_now();
 #elif defined(_WIN32)
     return (int64_t)GetTickCount64();
 #else
@@ -1729,7 +1738,11 @@ static int64_t vm_timegm_portable(int year, int month, int day,
  *         (FILETIME on Windows, clock_gettime/gettimeofday on POSIX, 0 on WASM). */
 static int64_t vm_current_time_ns_now(void) {
 #if defined(ESHKOL_VM_WASM)
-    return 0;
+    static double epoch_offset_ms = -1.0;
+    const double monotonic_ms = emscripten_get_now();
+    if (epoch_offset_ms < 0.0)
+        epoch_offset_ms = emscripten_date_now() - monotonic_ms;
+    return (int64_t)((epoch_offset_ms + monotonic_ms) * 1000000.0);
 #elif defined(_WIN32)
     FILETIME ft;
     GetSystemTimeAsFileTime(&ft);
@@ -15060,8 +15073,11 @@ tensor_inverse_done:
         VmGuestLoop* loop = vm_guest_loop_valid(vm, handle) ?
             &vm->guest_loops[(handle & VM_GUEST_LOOP_SLOT_MASK) - 1] : NULL;
         if (!loop) { vm_raise_error_msg(vm, "event-loop-poll: not an open event loop"); break; }
-        (void)timeout_val;
-        vm_push(vm, vm_guest_ready_list(vm, loop));
+        const int timeout_ms = (int)as_number(timeout_val);
+        Value ready = vm_guest_ready_list(vm, loop);
+        if (ready.type == VAL_NIL && timeout_ms > 0 && vm_guest_wait_ms_host(timeout_ms))
+            ready = vm_guest_ready_list(vm, loop);
+        vm_push(vm, ready);
 #else
         eshkol_event_loop_t* loop =
             eshkol_event_loop_from_handle((int64_t)as_number(loop_val));
