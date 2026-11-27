@@ -190,9 +190,6 @@ const char* eshkol_vm_function_name(EshkolVmHandle* h, int index);
 int eshkol_vm_function_info(EshkolVmHandle* h, int index,
                             EshkolVmFunctionInfo* out);
 
-/* Destroy the VM handle and release the decoded ESKB module. NULL-safe. */
-void eshkol_vm_destroy(EshkolVmHandle* h);
-
 /* Read the top-of-stack value as int64 (also coerces float/bool). Returns 0
  * on success, -1 if the stack is empty or the top is not coercible. */
 int eshkol_vm_top_int64(EshkolVmHandle* h, int64_t* out);
@@ -221,6 +218,43 @@ typedef struct EshkolVmHostNative {
     const char* name;
     eshkol_vm_host_native_fn fn;
 } EshkolVmHostNative;
+
+/* Instance host slots use ESHKOL_VM_HOST_NATIVE_BASE + the array index.
+ * Callbacks are trusted C code. The table is validated and copied by create. */
+typedef struct VmHostOps {
+    const EshkolVmHostNative* natives;
+    size_t native_count;
+} VmHostOps;
+
+typedef struct EshkolVmInstance EshkolVmInstance;
+typedef struct EshkolVmConfig {
+    const void* host_ops;       /* Pointer to a VmHostOps, or NULL. */
+    size_t max_steps;          /* 0 selects the default (1,000,000 per call). */
+    size_t memory_budget_bytes; /* 0 selects the default (64 MiB). */
+    int fail_closed_host;      /* Nonzero disables every host callback. */
+} EshkolVmConfig;
+
+/* Source definitions persist until reset. ESKB executes in a fresh VM.
+ * Serialize calls into the VM runtime, including calls on different instances.
+ * Host callbacks must not re-enter this API. Each output pointer is optional
+ * and receives an owned NUL-terminated buffer when capture succeeds. On error
+ * the buffers may contain output produced before the error. Pass distinct
+ * locations for the two output pointers. Return values are 0 or -1. */
+EshkolVmInstance* eshkol_vm_create(const EshkolVmConfig* cfg);
+#if defined(ESHKOL_VM_LEGACY_STUB)
+void eshkol_vm_destroy(EshkolVmHandle* h);
+#else
+void eshkol_vm_destroy(EshkolVmInstance* inst);
+#endif
+int eshkol_vm_eval_source(EshkolVmInstance* inst, const char* source,
+                          char** out_stdout, char** out_stderr);
+int eshkol_vm_eval_eskb(EshkolVmInstance* inst, const uint8_t* eskb_bytes,
+                        size_t eskb_len, char** out_stdout, char** out_stderr);
+int eshkol_vm_reset(EshkolVmInstance* inst);
+void eshkol_vm_free_buffer(char* buf);
+/* Borrowed until the next operation or destruction. Empty after success. */
+const char* eshkol_vm_last_error(const EshkolVmInstance* inst);
+uint32_t eshkol_vm_abi_version(void);
 
 /* Install a deterministic host-native table. Slots map directly to the input
  * array order, so bytecode fids are ESHKOL_VM_HOST_NATIVE_BASE + index.
@@ -269,6 +303,25 @@ int eshkol_vm_host_push_double(VM* vm, double value);
 
 #ifdef __cplusplus
 }
+#endif
+
+/* Preserve source and binary compatibility for loaded ESKB handles. */
+#if !defined(ESHKOL_VM_WAVE4B_CORE) && !defined(ESHKOL_VM_LEGACY_STUB)
+static inline void eshkol_vm_destroy_handle_compat(EshkolVmHandle* handle) {
+    eshkol_vm_destroy((EshkolVmInstance*)(void*)handle);
+}
+#ifdef __cplusplus
+inline void eshkol_vm_destroy(EshkolVmHandle* handle) {
+    eshkol_vm_destroy_handle_compat(handle);
+}
+inline void eshkol_vm_destroy(decltype(nullptr)) {
+    eshkol_vm_destroy(static_cast<EshkolVmInstance*>(nullptr));
+}
+#else
+#define eshkol_vm_destroy(handle) \
+    _Generic((handle), EshkolVmHandle*: eshkol_vm_destroy_handle_compat, \
+             default: eshkol_vm_destroy)(handle)
+#endif
 #endif
 
 #endif /* ESHKOL_BACKEND_VM_H */
