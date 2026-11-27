@@ -3762,7 +3762,49 @@ Value* EshkolLLVMCodeGen::emitNamedFunctionAsCallableValue(Function* func,
         if (!is_variadic && func) {
             is_variadic = lookupVariadicProcedure(func->getName().str(), &fixed_params);
         }
-        return emitFunctionAsCallableValue(func, num_params, is_variadic, fixed_params);
+        if (!func) return nullptr;
+        const uint64_t arity = is_variadic ? fixed_params : num_params;
+        if (user_name.empty()) return emitFunctionAsCallableValue(func, num_params, is_variadic, fixed_params);
+
+        // A reference to a declared function denotes one procedure object. Its
+        // environment is empty, so its header and descriptor can live with the
+        // module. Fresh lambda expressions still allocate through the arena.
+        const std::string key = "__eshkol_named_procedure." + func->getName().str() +
+            "." + std::to_string(arity) + (is_variadic ? ".rest" : ".fixed");
+        GlobalVariable* object = module->getNamedGlobal(key);
+        if (!object) {
+            const DataLayout& layout = module->getDataLayout();
+            Constant* address = ConstantExpr::getPtrToInt(func, intptr_type);
+            if (layout.getPointerSizeInBits() == 32) {
+                // The C descriptor stores a uint64_t function address even on
+                // wasm32. Use a pointer-width relocation and a zero high word.
+                Constant* zero = ConstantInt::get(int32_type, 0);
+                Constant* words[] = {address, zero};
+                if (layout.isBigEndian()) std::swap(words[0], words[1]);
+                address = ConstantArray::get(ArrayType::get(int32_type, 2), words);
+            }
+            auto* pointer = PointerType::getUnqual(*context);
+            auto* null_pointer = ConstantPointerNull::get(pointer);
+            auto* payload_type = StructType::get(*context, {address->getType(), pointer, int64_type,
+                pointer, int8_type, int8_type, int8_type, int8_type, int32_type});
+            auto* payload = ConstantStruct::get(payload_type, {
+                address, null_pointer, ConstantInt::get(int64_type, 0), null_pointer,
+                ConstantInt::get(int8_type, CLOSURE_RETURN_UNKNOWN), ConstantInt::get(int8_type, arity),
+                ConstantInt::get(int8_type, is_variadic ? CLOSURE_FLAG_VARIADIC : 0),
+                ConstantInt::get(int8_type, 0), ConstantInt::get(int32_type, arity >> 8)});
+            auto* header_type = StructType::get(*context, {int8_type, int8_type, Type::getInt16Ty(*context), int32_type});
+            auto* header = ConstantStruct::get(header_type, {
+                ConstantInt::get(int8_type, CALLABLE_SUBTYPE_LAMBDA_SEXPR), ConstantInt::get(int8_type, 0),
+                ConstantInt::get(Type::getInt16Ty(*context), 0),
+                ConstantInt::get(int32_type, layout.getTypeAllocSize(payload_type).getFixedValue())});
+            auto* object_type = StructType::get(*context, {header_type, payload_type});
+            auto linkage = func->hasLocalLinkage() ? GlobalValue::InternalLinkage : GlobalValue::LinkOnceODRLinkage;
+            object = new GlobalVariable(*module, object_type, false, linkage,
+                                        ConstantStruct::get(object_type, {header, payload}), key);
+            object->setAlignment(Align(8));
+        }
+        return packPtrToTaggedValue(builder->CreateStructGEP(object->getValueType(), object, 1),
+                                    ESHKOL_VALUE_CALLABLE);
     }
 
 void EshkolLLVMCodeGen::emitMutableProcedureStoreForFunctionDefine(const eshkol_ast_t* ast) {
