@@ -68,15 +68,10 @@ if [ ! -f "$BUILD_DIR/generated/eshkol/build_config.h" ]; then
     exit 2
 fi
 
-# Product WASM has no filesystem. Keep its four source modules as generated,
-# hash-stamped C strings beside the configured build's generated headers.
-if ! python3 "$REPO_ROOT/scripts/generate_wasm_embedded_modules.py" \
-        --output "$BUILD_DIR/generated/vm_embedded_modules.h"; then
-    echo "build-wasm-repl.sh: failed to generate embedded module sources" >&2
-    exit 1
-fi
+# The external pack contains the complete installed Scheme source inventory.
 if ! python3 "$REPO_ROOT/scripts/generate_wasm_module_pack.py" \
-        --output "$MODULE_PACK_OUT"; then
+        --output "$MODULE_PACK_OUT" \
+        --loader-config "$BUILD_DIR/generated/vm_module_pack_identity.js"; then
     echo "build-wasm-repl.sh: failed to generate external module pack" >&2
     exit 1
 fi
@@ -98,8 +93,9 @@ echo "== building browser REPL bundle (emcc) -> $OUT"
 # -s ALLOW_MEMORY_GROWTH so a REPL session that outgrows the initial heap
 #   grows instead of aborting the page.
 if ! emcc -O2 -ffp-contract=off \
+        --pre-js "$BUILD_DIR/generated/vm_module_pack_identity.js" \
         --pre-js "$REPO_ROOT/scripts/lib/wasm_product_modules.js" \
-        -DESHKOL_VM_PRODUCT_EMBEDDED_MODULES \
+        -DESHKOL_VM_PRODUCT_EMBEDDED_MODULES -DESHKOL_VM_EXTERNAL_MODULE_PACK \
         -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME='EshkolVM' \
         -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
         -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","stringToNewUTF8"]' \

@@ -4,7 +4,9 @@
 #include <eshkol/core/stack_guard.h>
 #include <eshkol/module_resolver.h>
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
+#ifndef ESHKOL_VM_EXTERNAL_MODULE_PACK
 #include "vm_embedded_modules.h"
+#endif
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 /* The browser pack is loaded by the product page/Node harness before VM
@@ -2272,7 +2274,10 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     const char* embedded_source = NULL;
     char* provided_source = NULL;
     if (installed_path) {
-        if (!vm_embedded_module_lookup(installed_path, &embedded_source, path, sizeof(path))) {
+#ifndef ESHKOL_VM_EXTERNAL_MODULE_PACK
+        if (!vm_embedded_module_lookup(installed_path, &embedded_source, path, sizeof(path)))
+#endif
+        {
             const int length = snprintf(path, sizeof(path), "/__eshkol_external__/%s", installed_path);
             if (length < 0 || (size_t)length >= sizeof(path)) {
                 vm_compile_error("installed module path is too long", mod_name);
