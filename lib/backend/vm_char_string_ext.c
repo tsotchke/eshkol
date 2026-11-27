@@ -315,8 +315,8 @@ static VmString* vm_cse_mutable_string(VM* vm, Value v) {
 /** @brief Integral operand of a string index, defaulting an absent one. */
 static int vm_cse_index_arg(Value v, int dflt) {
     if (vm_native_absent(v)) return dflt;
-    if (v.type == VAL_INT || v.type == VAL_CHAR) return (int)v.as.i;
-    return (int)as_number(v);
+    if (v.type != VAL_INT || v.as.i < 0 || v.as.i > INT_MAX) return -1;
+    return (int)v.as.i;
 }
 
 /**
@@ -498,7 +498,18 @@ static int vm_char_string_ext_dispatch(VM* vm, int fid, int argc, Value* args, V
         VmString* s = vm_cse_mutable_string(vm, args[0]);
         int k  = vm_cse_index_arg(args[1], -1);
         int cp = vm_cse_char_cp(args[2]);
-        if (s && cp >= 0) (void)vm_cse_string_set(rs, s, k, cp);
+        if (!s || cp < 0) {
+            vm_raise_error_msg(vm, "string-set!: expected a string and a character");
+            return -1;
+        }
+        if (k < 0 || k >= s->char_len) {
+            vm_raise_error_msg(vm, "string-set!: index out of bounds");
+            return -1;
+        }
+        if (!vm_cse_string_set(rs, s, k, cp)) {
+            vm_raise_error_msg(vm, "string-set!: could not replace character");
+            return -1;
+        }
         *out = (Value){ .type = VAL_VOID };
         break;
     }
@@ -513,12 +524,22 @@ static int vm_char_string_ext_dispatch(VM* vm, int fid, int argc, Value* args, V
             break;
         }
         VmString* to   = vm_cse_mutable_string(vm, args[0]);
-        VmString* from = vm_value_as_string(vm, args[2]);
-        if (to && from) {
-            int at    = vm_cse_index_arg(args[1], 0);
-            int start = vm_cse_index_arg(args[3], 0);
-            int end   = vm_cse_index_arg(args[4], from->char_len);
-            (void)vm_cse_string_copy_bang(rs, to, at, from, start, end);
+        VmString* from = args[2].type == VAL_STRING ? vm_value_as_string(vm, args[2]) : NULL;
+        if (!to || !from) {
+            vm_raise_error_msg(vm, "string-copy!: expected strings");
+            return -1;
+        }
+        int at = vm_cse_index_arg(args[1], -1);
+        int start = vm_cse_index_arg(args[3], 0);
+        int end = vm_cse_index_arg(args[4], from->char_len);
+        if (at < 0 || at > to->char_len || start < 0 || end < start ||
+            end > from->char_len || end - start > to->char_len - at) {
+            vm_raise_error_msg(vm, "string-copy!: index out of range");
+            return -1;
+        }
+        if (!vm_cse_string_copy_bang(rs, to, at, from, start, end)) {
+            vm_raise_error_msg(vm, "string-copy!: could not copy characters");
+            return -1;
         }
         *out = NIL_VAL;   /* the native lowering answers with the null value */
         break;
@@ -590,11 +611,10 @@ static int vm_char_string_ext_dispatch_stack(VM* vm, int fid) {
     for (int i = argc - 1; i >= 0; i--) args[i] = vm_pop(vm);
 
     Value out = NIL_VAL;
-    if (!vm_char_string_ext_dispatch(vm, fid, argc, args, &out)) {
-        vm_push(vm, NIL_VAL);
-        return 1;
-    }
-    vm_push(vm, out);
+    /* A raised condition transfers control to its handler; that path has
+     * already restored the stack and must not receive a normal return value. */
+    int handled = vm_char_string_ext_dispatch(vm, fid, argc, args, &out);
+    if (handled >= 0) vm_push(vm, handled ? out : NIL_VAL);
     return 1;
 }
 

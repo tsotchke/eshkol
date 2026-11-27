@@ -18802,20 +18802,26 @@ tensor_inverse_done:
     case 1688: { Value b = vm_pop(vm), a = vm_pop(vm); vm_push(vm, BOOL_VAL((int)as_number(a) < (int)as_number(b))); break; }
     case 1689: { Value b = vm_pop(vm), a = vm_pop(vm); vm_push(vm, BOOL_VAL((int)as_number(a) > (int)as_number(b))); break; }
 
-    case 184: { /* symbol->string: preserve immutable spelling, change Scheme tag */
-        Value a = vm_pop(vm);
-        if (a.type == VAL_SYMBOL && vm_value_as_string(vm, a)) a.type = VAL_STRING;
-        else a = BOOL_VAL(0);
-        vm_push(vm, a);
-        break;
-    }
-    case 185: { /* string->symbol: preserve immutable spelling, change Scheme tag */
-        Value a = vm_pop(vm);
-        /* A non-string operand is refused, as natively; it used to answer
-         * #f, which a caller cannot tell from a symbol-producing call. */
-        if (!vm_require_container(vm, a, VM_CONTAINER_STRING, "string->symbol", "a string")) break;
-        a.type = VAL_SYMBOL;
-        vm_push(vm, a);
+    case 184: /* symbol->string */
+    case 185: { /* string->symbol */
+        Value input = vm_pop(vm);
+        if (fid == 185 &&
+            !vm_require_container(vm, input, VM_CONTAINER_STRING, "string->symbol", "a string"))
+            break;
+        VmString* spelling = vm_value_as_string(vm, input);
+        if (!spelling || (fid == 184 && input.type != VAL_SYMBOL)) {
+            vm_push(vm, BOOL_VAL(0));
+            break;
+        }
+        /* Mutating either string must never change the symbol's spelling.
+         * Preserve the full UTF-8 byte range, including embedded NULs. */
+        Value copy = vm_string_value(vm, spelling->data, spelling->byte_len);
+        if (copy.type != VAL_STRING) {
+            vm_raise_error_msg(vm, "could not allocate symbol spelling");
+            break;
+        }
+        if (fid == 185) copy.type = VAL_SYMBOL;
+        vm_push(vm, copy);
         break;
     }
     case 2227: { /* gensym */
