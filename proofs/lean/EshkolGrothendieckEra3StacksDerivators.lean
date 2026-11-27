@@ -436,7 +436,7 @@ theorem product_and_function_small {n a b} (ha : T.Small n a) (hb : T.Small n b)
     T.Small n (sigmaSet S a (fun _ => b)) ∧ T.Small n (piSet S a (fun _ => b)) :=
   ⟨T.sigma_small ha (fun _ _ => hb), T.pi_small ha (fun _ _ => hb)⟩
 
-/-- A two-point index with tags ∅ and {∅} realizes disjoint union. -/
+/-- A two-point index with tags ∅ and {∅} realizes disjoint union. Classical decidability selects the summand for each tag. -/
 noncomputable def sumSet (S : SetOperations V) (a b : V) : V := by
   letI := Classical.propDecidable
   exact sigmaSet S (S.pair S.empty (S.pair S.empty S.empty)) (fun t => if t = S.empty then a else b)

@@ -363,17 +363,22 @@ structure NonzeroRational where
   nonzero : num ≠ 0
   positive : 0 < den
 
+/-- Classical choice selects a witness from the existence proof for a positive natural number. -/
 noncomputable def factorization (n : Nat) (h : 0 < n) := Classical.choice (factor_exists n h)
 
 namespace NonzeroRational
 def num_pos (r : NonzeroRational) : 0 < r.num.natAbs :=
   Nat.pos_of_ne_zero (Int.natAbs_ne_zero.mpr r.nonzero)
+/-- The numerator uses the classically chosen factorization of its absolute value. -/
 noncomputable def numFactors (r : NonzeroRational) := factorization _ r.num_pos
+/-- The denominator uses the classically chosen factorization of its positive value. -/
 noncomputable def denFactors (r : NonzeroRational) := factorization _ r.positive
+/-- The valuation subtracts prime multiplicities in the chosen numerator and denominator factorizations. -/
 noncomputable def valuation (r : NonzeroRational) (p : Nat) : Int :=
   (r.numFactors.ord p : Int) - r.denFactors.ord p
 
-/-- The p-adic absolute value is represented by p^v(den) / p^v(|num|). -/
+/-- The p-adic absolute value is the pair of prime powers p^v(den), p^v(|num|),
+    using the classically chosen numerator and denominator factorizations. -/
 noncomputable def localAbs (r : NonzeroRational) (p : Nat) : Nat × Nat :=
   (p ^ r.denFactors.ord p, p ^ r.numFactors.ord p)
 

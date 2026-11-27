@@ -326,7 +326,23 @@ def txApplyAtomic (nParams : Nat) (updates : List (Nat × Int)) : Option (List (
 
 theorem tx_validation_iff (n : Nat) (us : List (Nat × Int)) :
     txApplyAtomic n us = some us ↔ ∀ u ∈ us, u.1 < n := by
-  simp [txApplyAtomic, List.all_eq_true]
+  unfold txApplyAtomic
+  cases accepted : us.all (fun u => decide (u.1 < n)) with
+  | false =>
+    constructor
+    · intro impossible
+      cases impossible
+    · intro bounded
+      have allTrue : us.all (fun u => decide (u.1 < n)) = true :=
+        List.all_eq_true.mpr (fun u hu => decide_eq_true (bounded u hu))
+      rw [accepted] at allTrue
+      cases allTrue
+  | true =>
+    constructor
+    · intro _ u hu
+      exact of_decide_eq_true (List.all_eq_true.mp accepted u hu)
+    · intro _
+      rfl
 
 theorem tx_oob_after_valid_index_returns_none :
     txApplyAtomic 3 [(0, 1), (99, 1)] = none ∧

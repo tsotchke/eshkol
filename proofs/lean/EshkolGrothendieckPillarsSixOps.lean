@@ -437,9 +437,16 @@ theorem closed_right_natural {A B : Diagram Q} {F G : Presheaf C} (a : Map A B) 
     (closed_right C A G).forward (Arrow.comp C b (Arrow.comp C f (iStarMap C a))) =
     (iShriekMap C b).comp (((closed_right C B F).forward f).comp a) := rfl
 
-theorem proper_base_change (A : Diagram P) (B : Diagram Q) :
+/-- Restriction and extension for the two pieces of a recollement satisfy these three identities. -/
+theorem recollement_identities (A : Diagram P) (B : Diagram Q) :
     iPull C (jShriek C A) = zeroDiagram Q ∧ jPull C (iStar C B) = zeroDiagram P ∧
     iPull C (iStar C B) = B := ⟨rfl,rfl,rfl⟩
+
+@[deprecated recollement_identities (since := "2026-11-27")]
+theorem proper_base_change (A : Diagram P) (B : Diagram Q) :
+    iPull C (jShriek C A) = zeroDiagram Q ∧ jPull C (iStar C B) = zeroDiagram P ∧
+    iPull C (iStar C B) = B := by
+  apply recollement_identities
 
 /-- Every stalkwise rank with rank(0)=0 gives the cellular Euler valuation,
     with weights such as (-1)^dimension for locally closed cells. -/

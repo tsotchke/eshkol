@@ -71,15 +71,18 @@ theorem elliptic_f5_zeta_functional_eq (u v : Int) :
 -- 2. Grothendieck-Riemann-Roch (GRR) & Hirzebruch-Riemann-Roch (HRR)
 -- ===========================================================================
 
-/-- Exact HRR on P^2 with Td(T_{P^2}) = 1 + (3/2)h + h^2:
-    2 * integral_{P^2} ch(O(m)) * Td(T_{P^2}) = m^2 + 3m + 2 = (m + 2)(m + 1) = 2 * C(m + 2, 2)
-    for every integer twist m in Z (positive, zero, and negative). -/
-theorem grr_p2_hrr_exact (m : Int) :
+/-- Factorization of the doubled Hilbert polynomial used by the projective-plane HRR proof. -/
+theorem p2_hilbert_polynomial_identity (m : Int) :
     m * m + 3 * m + 2 = (m + 2) * (m + 1) := by
   have h1 : (m + 2) * (m + 1) = m * m + 3 * m + 2 := by
     rw [Int.add_mul, Int.mul_add, Int.mul_add]
     omega
   exact h1.symm
+
+@[deprecated p2_hilbert_polynomial_identity (since := "2026-11-27")]
+theorem grr_p2_hrr_exact (m : Int) :
+    m * m + 3 * m + 2 = (m + 2) * (m + 1) := by
+  apply p2_hilbert_polynomial_identity
 
 /-- Serre duality on P^2: chi(P^2, O(-3 - m)) = chi(P^2, O(m)) for all m in Z. -/
 theorem grr_p2_serre_duality (m : Int) :
@@ -90,12 +93,11 @@ theorem grr_p2_serre_duality (m : Int) :
     rw [ha, hb, Int.sub_mul, Int.mul_sub, Int.mul_sub]
     have hneg : (-m) * (-m) = m * m := Int.neg_mul_neg m m
     omega
-  have hR : (m + 2) * (m + 1) = m * m + 3 * m + 2 := (grr_p2_hrr_exact m).symm
+  have hR : (m + 2) * (m + 1) = m * m + 3 * m + 2 := (p2_hilbert_polynomial_identity m).symm
   rw [hL, hR]
 
-/-- Exact HRR on P^3 with Td(T_{P^3}) = 1 + 2h + (11/6)h^2 + h^3:
-    6 * integral_{P^3} ch(O(m)) * Td(T_{P^3}) = m^3 + 6m^2 + 11m + 6 = (m+3)(m+2)(m+1). -/
-theorem grr_p3_hrr_exact (m : Int) :
+/-- Factorization of six times the Hilbert polynomial used by the projective-three-space HRR proof. -/
+theorem p3_hilbert_polynomial_identity (m : Int) :
     m * m * m + 6 * (m * m) + 11 * m + 6 = (m + 3) * (m + 2) * (m + 1) := by
   have h1 : (m + 3) * (m + 2) = m * m + 5 * m + 6 := by
     rw [Int.add_mul, Int.mul_add, Int.mul_add]
@@ -106,6 +108,11 @@ theorem grr_p3_hrr_exact (m : Int) :
     have h5 : 5 * m * m = 5 * (m * m) := Int.mul_assoc 5 m m
     omega
   rw [h1, h2]
+
+@[deprecated p3_hilbert_polynomial_identity (since := "2026-11-27")]
+theorem grr_p3_hrr_exact (m : Int) :
+    m * m * m + 6 * (m * m) + 11 * m + 6 = (m + 3) * (m + 2) * (m + 1) := by
+  apply p3_hilbert_polynomial_identity
 
 /-- Integral coordinates for a rational truncated series. The four coefficients
     represent a₀, a₁/2, a₂/12 and a₃/24. These denominators are closed under
@@ -160,13 +167,13 @@ def rrSeries (n : Nat) (m : Int) := (chLine m).mul (tangentTodd n)
 
 private theorem p2_numerator (m : Int) : (rrSeries 2 m).c2 = 6 * ((m+2)*(m+1)) := by
   change 1 * 12 + 3 * (2*m) * 3 + 6*(m*m)*1 = _
-  rw [← grr_p2_hrr_exact]
+  rw [← p2_hilbert_polynomial_identity]
   simp only [Int.mul_add, Int.mul_one, Int.one_mul]
   omega
 
 private theorem p3_numerator (m : Int) : (rrSeries 3 m).c3 = 4 * ((m+3)*(m+2)*(m+1)) := by
   change 1 * 24 + (2*m)*22 + 6*(m*m)*4 + 4*(m*m*m)*1 = _
-  rw [← grr_p3_hrr_exact]
+  rw [← p3_hilbert_polynomial_identity]
   simp only [Int.mul_add, Int.mul_one, Int.one_mul]
   omega
 
@@ -185,13 +192,13 @@ theorem hrr_p3 (m : Int) : chiP3 m = (m+3)*(m+2)*(m+1)/6 := by
 
 theorem naive_todd_p2 (m : Int) (hm : 1 ≤ m) :
     ((chLine m).mul Series.one).c2 < (rrSeries 2 m).c2 := by
-  rw [p2_numerator, ← grr_p2_hrr_exact]
+  rw [p2_numerator, ← p2_hilbert_polynomial_identity]
   simp [Series.mul, Series.one, chLine]
   omega
 
 theorem naive_todd_p3 (m : Int) (hm : 1 ≤ m) :
     ((chLine m).mul Series.one).c3 < (rrSeries 3 m).c3 := by
-  rw [p3_numerator, ← grr_p3_hrr_exact]
+  rw [p3_numerator, ← p3_hilbert_polynomial_identity]
   have h := Int.mul_pos (show 0 < m by omega) (show 0 < m by omega)
   simp [Series.mul, Series.one, chLine]
   omega
