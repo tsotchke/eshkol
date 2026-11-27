@@ -693,6 +693,10 @@ static int vm_dnc_ext_dispatch(VM* vm, int fid, int argc, Value* args, Value* ou
         }
         int steps = vm_dnc_int_arg(args[2], 1);
         if (steps < 0) steps = 0;
+        if (!vm_embed_charge_sdnc(vm, (size_t)steps)) {
+            *out = NIL_VAL;
+            return 1;
+        }
         float lr = (float)vm_dnc_real_arg(args[3], 0.002);
 
         float state[SDNC_D], target[SDNC_D];

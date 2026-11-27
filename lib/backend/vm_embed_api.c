@@ -25,6 +25,8 @@ struct EshkolVmInstance {
     size_t native_count;
     size_t max_steps;
     size_t steps_left;
+    size_t sdnc_limit;
+    size_t sdnc_remaining;
     size_t memory_budget;
     size_t allocated;
     VmEmbedAllocation* allocations[VM_EMBED_ALLOC_BUCKETS];
@@ -203,6 +205,7 @@ static int vm_embed_putchar(int c) { return vm_embed_fputc(c, stdout); }
 
 static int vm_embed_native_gate(VM* vm, int fid);
 static int vm_embed_step(VM* vm);
+static int vm_embed_charge_sdnc(VM* vm, size_t units);
 
 #define malloc vm_embed_malloc
 #define calloc vm_embed_calloc
@@ -245,10 +248,26 @@ static int vm_embed_pure_native(int fid) {
     }
 }
 
+/* SDNC calls are opt-in, local to this instance, and independently metered.
+ * The ordinary interpreter uses the same kernels without an embedder budget. */
+static int vm_embed_charge_sdnc(VM* vm, size_t units) {
+    EshkolVmInstance* inst = vm_embed_active;
+    if (!inst || !inst->executing) return 1;
+    if (units > inst->sdnc_remaining) {
+        inst->failure = "VM SDNC work limit exceeded";
+        vm->error = 1;
+        return 0;
+    }
+    inst->sdnc_remaining -= units;
+    return 1;
+}
+
 /* A return of one means the gate handled or refused this call. */
 static int vm_embed_native_gate(VM* vm, int fid) {
     EshkolVmInstance* inst = vm_embed_active;
     if (!inst || !inst->executing || vm_embed_pure_native(fid)) return 0;
+    if (inst->sdnc_limit && fid >= VM_SDNC_PROGRAM && fid <= VM_SDNC_IMPROVE)
+        return !vm_embed_charge_sdnc(vm, 1);
     if (inst->native_count == 0 || fid < ESHKOL_VM_HOST_NATIVE_BASE) {
         inst->failure = "VM host operation denied";
         fprintf(stderr, "%s (native ID %d)\n", inst->failure, fid);
@@ -296,6 +315,7 @@ static int vm_embed_begin(EshkolVmInstance* inst) {
     inst->last_error[0] = 0;
     inst->failure = NULL;
     inst->steps_left = inst->max_steps;
+    inst->sdnc_remaining = inst->sdnc_limit;
     return 0;
 }
 
@@ -394,6 +414,12 @@ void eshkol_vm_free_buffer(char* buf) { free(buf); }
 
 const char* eshkol_vm_last_error(const EshkolVmInstance* inst) {
     return inst ? inst->last_error : "VM instance is required";
+}
+
+int eshkol_vm_set_sdnc_work_limit(EshkolVmInstance* inst, size_t units) {
+    if (!inst || vm_embed_active) return -1;
+    inst->sdnc_limit = units;
+    return 0;
 }
 
 int eshkol_vm_reset(EshkolVmInstance* inst) {

@@ -299,3 +299,11 @@ log:
 cat build/tests/build_integration/CMakeFiles/build_integration_demo.esk.dir/main.esk.o.d
 ninja -C build -t deps tests/build_integration/CMakeFiles/build_integration_demo.esk.dir/main.esk.o
 ```
+
+### Running SDNC inside an embedded VM
+
+CMake consumers can link `Eshkol::vm` for a static archive or `Eshkol::vm_embed` for the loadable C API. Interpreter hosts can load `libeshkol-vm-embed` from the installation's library directory (`eshkol-vm-embed.dll` resides in `bin` on Windows). Both use `eshkol/backend/vm.h`.
+
+A fresh instance denies SDNC and host operations. Call `eshkol_vm_set_sdnc_work_limit(instance, units)` to admit deterministic SDNC kernels on that instance. Creating and executing a program in one evaluation consumes two units. Each improvement iteration consumes one additional unit. Zero disables further calls. Each evaluation replenishes the limit and reset discards guest state. The ordinary memory and instruction budgets still apply. The current 256-wide model allocates approximately 93 MiB for weights and gradients together; the tested inference profile uses a 256 MiB instance memory budget.
+
+Serialize calls across embedded instances as required by the public header. The SDNC setting does not authorize filesystem, network, process operations or host callbacks.

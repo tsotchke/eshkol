@@ -3150,16 +3150,25 @@ if(TARGET eshkol-vm-unity-obj)
     eshkol_apply_vm_limit_definitions(eshkol-vm-unity-obj)
 endif()
 if(ESHKOL_VM_UNITY_SRC)
-    add_library(eshkol-vm-static STATIC lib/backend/eshkol_vm.c)
-    set_target_properties(eshkol-vm-static PROPERTIES
-        OUTPUT_NAME "eshkol-vm"
-        C_STANDARD 11
-        C_STANDARD_REQUIRED ON)
-    target_compile_definitions(eshkol-vm-static PRIVATE ESHKOL_VM_LIBRARY_MODE)
+    add_library(eshkol-vm-embed-obj OBJECT lib/backend/eshkol_vm.c)
+    set_target_properties(eshkol-vm-embed-obj PROPERTIES
+        POSITION_INDEPENDENT_CODE ON C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    target_compile_definitions(eshkol-vm-embed-obj PRIVATE ESHKOL_VM_LIBRARY_MODE)
+    eshkol_apply_common_compile_settings(eshkol-vm-embed-obj)
+    eshkol_apply_vm_limit_definitions(eshkol-vm-embed-obj)
+
+    add_library(eshkol-vm-static STATIC $<TARGET_OBJECTS:eshkol-vm-embed-obj>)
+    set_target_properties(eshkol-vm-static PROPERTIES OUTPUT_NAME "eshkol-vm")
     target_include_directories(eshkol-vm-static PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>)
-    eshkol_apply_common_compile_settings(eshkol-vm-static)
-    eshkol_apply_vm_limit_definitions(eshkol-vm-static)
+
+    # Interpreter hosts can load the same C API directly into their process.
+    add_library(eshkol-vm-embed SHARED $<TARGET_OBJECTS:eshkol-vm-embed-obj>)
+    set_target_properties(eshkol-vm-embed PROPERTIES
+        LINKER_LANGUAGE CXX WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    target_include_directories(eshkol-vm-embed PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>)
+    add_library(eshkol::vm_embed ALIAS eshkol-vm-embed)
 endif()
 if(TARGET eshkol-gpu-runtime-obj)
     eshkol_apply_common_compile_settings(eshkol-gpu-runtime-obj)
@@ -3480,7 +3489,13 @@ if(TARGET eshkol-vm-static)
         "set(_eshkol_vm_cxx_runtime \"${_ESHKOL_VM_CXX_RUNTIME}\")\n")
     target_link_libraries(eshkol-vm-static PUBLIC
         eshkol-runtime ${CMAKE_DL_LIBS} ${_ESHKOL_VM_CXX_RUNTIME})
+    target_link_libraries(eshkol-vm-embed PRIVATE eshkol-runtime ${CMAKE_DL_LIBS})
     add_library(eshkol::vm ALIAS eshkol-vm-static)
+    if(ESHKOL_BUILD_TESTS)
+        add_executable(vm_embed_sdnc_test tests/vm/embed_sdnc_test.c)
+        target_link_libraries(vm_embed_sdnc_test PRIVATE eshkol::vm_embed)
+        add_test(NAME vm_embed_sdnc COMMAND vm_embed_sdnc_test)
+    endif()
 endif()
 
 # For each executable inside the executable files create the executable with LLVM backend.
@@ -3798,8 +3813,10 @@ if(TARGET eshkol-runtime)
   install(TARGETS eshkol-runtime ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol)
 endif()
 if(TARGET eshkol-vm-static)
-  install(TARGETS eshkol-vm-static
-          ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol)
+  install(TARGETS eshkol-vm-static eshkol-vm-embed
+          ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol
+          LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol
+          RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/EshkolVmLink.cmake"
           DESTINATION ${CMAKE_INSTALL_DATADIR}/eshkol/cmake)
   install(FILES inc/eshkol/backend/vm.h inc/eshkol/backend/vm_limits.h
