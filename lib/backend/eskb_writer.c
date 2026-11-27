@@ -33,6 +33,16 @@ typedef struct {
     int code_base;
 } EskbFunctionDef;
 
+int eskb_write_file_with_functions_and_env(const char* path,
+                                           const EskbConst* constants,
+                                           int n_constants,
+                                           const EskbFunctionDef* functions,
+                                           int n_functions,
+                                           const char* source_file,
+                                           const char* const* env_names,
+                                           const uint8_t* env_boxed,
+                                           int n_env);
+
 static int eskb_writer_operand_is_code_target(uint8_t op) {
     enum {
         ESKB_OP_JUMP = 28,
@@ -89,9 +99,27 @@ int eskb_write_file_with_functions(const char* path,
                                    const EskbFunctionDef* functions,
                                    int n_functions,
                                    const char* source_file) {
+    return eskb_write_file_with_functions_and_env(path, constants, n_constants,
+                                                   functions, n_functions,
+                                                   source_file, NULL, NULL, 0);
+}
+
+/* Optional compiler binding metadata.  This is deliberately a separate
+ * section so old ESKB readers continue to reject only the unsupported eval
+ * operation, while all pre-v1.4 images retain their byte-for-byte format. */
+int eskb_write_file_with_functions_and_env(const char* path,
+                                           const EskbConst* constants,
+                                           int n_constants,
+                                           const EskbFunctionDef* functions,
+                                           int n_functions,
+                                           const char* source_file,
+                                           const char* const* env_names,
+                                           const uint8_t* env_boxed,
+                                           int n_env) {
     if (!path || !constants || n_constants < 0 || !functions || n_functions <= 0) {
         return -1;
     }
+    if (n_env < 0 || (n_env > 0 && !env_names)) return -1;
 
     /* Build sections into buffers */
 
@@ -146,8 +174,22 @@ int eskb_write_file_with_functions(const char* path,
         eskb_buf_write_string(&meta_buf, source_file, slen);
     }
 
+    EskbBuffer env_buf;
+    eskb_buf_init(&env_buf);
+    if (n_env > 0) {
+        if (eskb_buf_write_leb128(&env_buf, (uint64_t)n_env) < 0) goto fail;
+        for (int i = 0; i < n_env; i++) {
+            const char* name = env_names[i];
+            size_t len = name ? strlen(name) : 0;
+            if (!name || !name[0] || len > 255 ||
+                eskb_buf_write_string(&env_buf, name, len) < 0 ||
+                eskb_buf_write_u8(&env_buf, env_boxed && env_boxed[i] ? 1 : 0) < 0)
+                goto fail;
+        }
+    }
+
     /* Build section table */
-    int n_sections = source_file ? 3 : 2;
+    int n_sections = (source_file ? 1 : 0) + (n_env > 0 ? 1 : 0) + 2;
 
     /* Compute payload: section table + section data */
     EskbBuffer payload;
@@ -163,12 +205,19 @@ int eskb_write_file_with_functions(const char* path,
         eskb_buf_write_u8(&payload, ESKB_SECTION_META);
         eskb_buf_write_leb128(&payload, meta_buf.len);
     }
+    if (n_env > 0) {
+        eskb_buf_write_u8(&payload, ESKB_SECTION_ENV);
+        eskb_buf_write_leb128(&payload, env_buf.len);
+    }
 
     /* Section data */
     eskb_buf_write(&payload, const_buf.data, const_buf.len);
     eskb_buf_write(&payload, code_buf.data, code_buf.len);
     if (source_file) {
         eskb_buf_write(&payload, meta_buf.data, meta_buf.len);
+    }
+    if (n_env > 0) {
+        eskb_buf_write(&payload, env_buf.data, env_buf.len);
     }
 
     /* Build header */
@@ -185,6 +234,7 @@ int eskb_write_file_with_functions(const char* path,
         eskb_buf_free(&const_buf);
         eskb_buf_free(&code_buf);
         eskb_buf_free(&meta_buf);
+        eskb_buf_free(&env_buf);
         eskb_buf_free(&payload);
         return -1;
     }
@@ -201,8 +251,17 @@ int eskb_write_file_with_functions(const char* path,
     eskb_buf_free(&const_buf);
     eskb_buf_free(&code_buf);
     eskb_buf_free(&meta_buf);
+    eskb_buf_free(&env_buf);
     eskb_buf_free(&payload);
     return 0;
+
+fail:
+    eskb_buf_free(&const_buf);
+    eskb_buf_free(&code_buf);
+    eskb_buf_free(&meta_buf);
+    eskb_buf_free(&env_buf);
+    eskb_buf_free(&payload);
+    return -1;
 }
 
 int eskb_write_file(const char* path,

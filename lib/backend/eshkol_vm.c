@@ -2607,9 +2607,27 @@ static int emit_eskb_from_chunk(const FuncChunk* main_chunk,
         functions[i + 1].code_base = entry->code_offset;
     }
 
-    int result = eskb_write_file_with_functions(output_path, consts,
-                                                main_chunk->n_constants,
-                                                functions, n_functions, NULL);
+    const char** env_names = NULL;
+    uint8_t* env_boxed = NULL;
+    if (main_chunk->n_locals > 0) {
+        env_names = (const char**)calloc((size_t)main_chunk->n_locals, sizeof(*env_names));
+        env_boxed = (uint8_t*)calloc((size_t)main_chunk->n_locals, sizeof(*env_boxed));
+        if (!env_names || !env_boxed) {
+            free(env_names); free(env_boxed);
+            free(functions); free(instrs); free(consts);
+            return -1;
+        }
+        for (int i = 0; i < main_chunk->n_locals; i++) {
+            env_names[i] = main_chunk->locals[i].name;
+            env_boxed[i] = main_chunk->locals[i].boxed ? 1 : 0;
+        }
+    }
+
+    int result = eskb_write_file_with_functions_and_env(
+        output_path, consts, main_chunk->n_constants, functions, n_functions,
+        NULL, env_names, env_boxed, main_chunk->n_locals);
+    free(env_names);
+    free(env_boxed);
     free(functions);
     free(instrs);
     free(consts);
@@ -2967,6 +2985,7 @@ static void repl_session_destroy(ReplSession* rs) {
 typedef struct EshkolVmHandle {
     VM*        vm;
     EskbModule mod;
+    FuncChunk* eval_chunk;
     int        mod_owned;  /* 1 if mod is heap-decoded and must be freed */
 } EshkolVmHandle;
 
@@ -3064,6 +3083,7 @@ static int eshkol_vm_validate_module_profile(const EskbModule* mod) {
             if (other->name && strcmp(fn->name, other->name) == 0) return -1;
         }
     }
+    if (mod->n_env < 0 || mod->n_env > mod->functions[0].n_locals) return -1;
 
     for (int pc = 0; pc < mod->code_len; pc++) {
         const uint8_t op = mod->opcodes[pc];
@@ -3197,6 +3217,56 @@ static int eshkol_vm_materialize_eskb_constants(VM* vm, const EskbModule* mod,
     return 0;
 }
 
+/* Rebuild the compiler-side binding view needed by runtime eval. Legacy
+ * images have no ENV section and therefore expose an empty source environment
+ * (literal/builtin eval still works; unresolved source names fail closed). */
+static FuncChunk* eshkol_vm_make_eval_chunk(VM* vm, const EskbModule* mod) {
+    if (!vm || !mod || mod->code_len <= 0) return NULL;
+    FuncChunk* c = (FuncChunk*)calloc(1, sizeof(*c));
+    if (!c || chunk_init_arrays(c) != 0) { free(c); return NULL; }
+    if (mod->code_len > c->code_cap) {
+        Instr* code = (Instr*)realloc(c->code, (size_t)mod->code_len * sizeof(*code));
+        if (!code) { chunk_free_arrays(c); free(c); return NULL; }
+        c->code = code; c->code_cap = mod->code_len;
+    }
+    for (int i = 0; i < mod->code_len; i++)
+        c->code[i] = (Instr){mod->opcodes[i], mod->operands[i]};
+    c->code_len = mod->code_len;
+    if (mod->n_constants > c->const_cap) {
+        Value* constants = (Value*)realloc(c->constants,
+                                           (size_t)mod->n_constants * sizeof(*constants));
+        if (!constants) { chunk_free_arrays(c); free(c); return NULL; }
+        c->constants = constants; c->const_cap = mod->n_constants;
+    }
+    for (int i = 0; i < mod->n_constants; i++) c->constants[i] = vm->constants[i];
+    c->n_constants = mod->n_constants;
+    if (mod->n_env > c->local_cap) {
+        Local* locals = (Local*)realloc(c->locals, (size_t)mod->n_env * sizeof(*locals));
+        if (!locals) { chunk_free_arrays(c); free(c); return NULL; }
+        c->locals = locals; c->local_cap = mod->n_env;
+    }
+    for (int i = 0; i < mod->n_env; i++) {
+        Local* local = &c->locals[i];
+        memset(local, 0, sizeof(*local));
+        local->name = strdup(mod->env_names[i]);
+        if (!local->name) { chunk_free_arrays(c); free(c); return NULL; }
+        local->slot = i;
+        local->boxed = mod->env_boxed[i] ? 1 : 0;
+    }
+    c->n_locals = mod->n_env;
+    c->stack_depth = c->n_locals;
+    vm->eval_chunk = c;
+    return c;
+}
+
+static void eshkol_vm_free_eval_chunk(VM* vm) {
+    if (!vm || !vm->eval_chunk) return;
+    FuncChunk* c = (FuncChunk*)vm->eval_chunk;
+    chunk_free_arrays(c);
+    free(c);
+    vm->eval_chunk = NULL;
+}
+
 static const EskbFunction* eshkol_vm_find_module_function(const EskbModule* mod,
                                                           const char* name) {
     if (!mod || !name) return NULL;
@@ -3306,6 +3376,13 @@ EshkolVmHandle* eshkol_vm_load_chunk_with_options(const void* buffer, size_t siz
         free(h);
         return NULL;
     }
+    h->eval_chunk = eshkol_vm_make_eval_chunk(h->vm, &h->mod);
+    if (!h->eval_chunk) {
+        vm_free(h->vm);
+        eskb_module_free(&h->mod);
+        free(h);
+        return NULL;
+    }
     return h;
 }
 
@@ -3392,6 +3469,7 @@ static void vm_destroy_loaded_handle(EshkolVmHandle* h) {
     if (!h) return;
     if (h->vm) {
         vm_run_exit_handlers(h->vm);
+        eshkol_vm_free_eval_chunk(h->vm);
         vm_free(h->vm);
     }
     if (h->mod_owned) eskb_module_free(&h->mod);
@@ -3537,11 +3615,18 @@ int main(int argc, char** argv) {
                         eskb_module_free(&mod);
                         return 1;
                     }
+                    if (!eshkol_vm_make_eval_chunk(vm, &mod)) {
+                        fprintf(stderr, "ERROR: cannot reconstruct ESKB evaluation environment in %s\n", input);
+                        vm_free(vm);
+                        eskb_module_free(&mod);
+                        return 1;
+                    }
                     fprintf(stderr, "=== Eshkol VM — running %s ===\n", input);
                     vm_run(vm);
                     vm_run_exit_handlers(vm);
                     fprintf(stderr, "=== Execution complete ===\n");
                     run_failed = vm_report_fatal(vm);
+                    eshkol_vm_free_eval_chunk(vm);
                     vm_free(vm);
                     eskb_module_free(&mod);
                 } else {

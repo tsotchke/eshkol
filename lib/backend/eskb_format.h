@@ -28,6 +28,7 @@
 #define ESKB_SECTION_CODE   1  /* Bytecode functions */
 #define ESKB_SECTION_META   2  /* Debug info (optional) */
 #define ESKB_SECTION_SYMB   3  /* Symbol/export table */
+#define ESKB_SECTION_ENV    4  /* Top-level binding metadata (optional) */
 #define ESKB_SECTION_COUNT  4
 
 /* ── Constant Types ── */
