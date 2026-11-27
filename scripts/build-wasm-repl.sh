@@ -46,7 +46,27 @@ case "$BUILD_DIR" in
     /*) : ;;
     *) BUILD_DIR="$REPO_ROOT/$BUILD_DIR" ;;
 esac
-OUT="${OUT:-$REPO_ROOT/site/static/eshkol-vm.js}"
+
+# The normal bundle stays synchronous/JSPI-compatible.  A second
+# browser bundle uses Emscripten Asyncify only on the concrete VM path that can
+# reach the guest wait import.  Selective instrumentation preserves the normal asset
+# size and avoids instrumenting the whole interpreter.  Callers must use
+# `ccall(..., {async: true})` with the Asyncify factory.
+ASYNCIFY="${ASYNCIFY:-0}"
+if [[ "$ASYNCIFY" == 1 ]]; then
+    EXPORT_NAME="${EXPORT_NAME:-EshkolVMAsyncify}"
+    OUT="${OUT:-$REPO_ROOT/site/static/eshkol-vm-asyncify.js}"
+    ASYNCIFY_FLAGS=(
+        -sASYNCIFY=1
+        -sASYNCIFY_STACK_SIZE=65536
+        -sASYNCIFY_IMPORTS='["env.eshkol_guest_wait_ms"]'
+        -sASYNCIFY_ONLY='["repl_eval","repl_session_eval","vm_run","vm_dispatch_native","compile_and_run","run_program","run_program_at"]'
+    )
+else
+    EXPORT_NAME="${EXPORT_NAME:-EshkolVM}"
+    OUT="${OUT:-$REPO_ROOT/site/static/eshkol-vm.js}"
+    ASYNCIFY_FLAGS=(-sASYNCIFY=0)
+fi
 MODULE_PACK_OUT="${MODULE_PACK_OUT:-$(dirname "$OUT")/eshkol-vm-modules.js}"
 
 if ! command -v emcc >/dev/null 2>&1; then
@@ -96,11 +116,12 @@ if ! emcc -O2 -ffp-contract=off \
         --pre-js "$BUILD_DIR/generated/vm_module_pack_identity.js" \
         --pre-js "$REPO_ROOT/scripts/lib/wasm_product_modules.js" \
         -DESHKOL_VM_PRODUCT_EMBEDDED_MODULES -DESHKOL_VM_EXTERNAL_MODULE_PACK \
-        -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME='EshkolVM' \
+        -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME="$EXPORT_NAME" \
         -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
         -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","stringToNewUTF8"]' \
         -s EXPORTED_FUNCTIONS='["_malloc","_free"]' \
         -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=67108864 -s STACK_SIZE=8388608 \
+        "${ASYNCIFY_FLAGS[@]}" \
         "${ESHKOL_WASM_VM_FLAGS[@]}" \
         --js-library "$REPO_ROOT/scripts/lib/wasm_guest_wait.js" \
         -I "$REPO_ROOT/inc" -I "$BUILD_DIR/generated" -I "$REPO_ROOT/lib/backend" \
@@ -139,3 +160,12 @@ fi
 
 echo "   built: $OUT ($(wc -c < "${OUT%.js}.wasm" | tr -d ' ') bytes of wasm)"
 echo "   aborting-stub leaf deps (documented):${ESHKOL_WASM_ALLOWED_UNDEFINED[*]/#/ }"
+
+if [[ "$ASYNCIFY" == 0 ]]; then
+    browser_dir="$(dirname "$OUT")"
+    if [[ ! "$REPO_ROOT/web/eshkol-webgpu.js" -ef "$browser_dir/eshkol-webgpu.js" ]] &&
+            ! cmp -s "$REPO_ROOT/web/eshkol-webgpu.js" "$browser_dir/eshkol-webgpu.js"; then
+        cp "$REPO_ROOT/web/eshkol-webgpu.js" "$browser_dir/eshkol-webgpu.js"
+    fi
+    ASYNCIFY=1 EXPORT_NAME=EshkolVMAsyncify OUT="$browser_dir/eshkol-vm-asyncify.js" bash "$0"
+fi

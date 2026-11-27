@@ -245,18 +245,17 @@
           const vm = window._eshkolVM;
           const G = window.EshkolWebGPU;
           const run = async () => {
-            if (reset) vm.ccall('repl_reset', null, [], []);
+            if (reset) await G.vmInvoke(vm, 'repl_reset');
             window._vmOutput = '';
             window._vmStderr = '';
-            if (G && G.vmInvoke) await G.vmInvoke(vm, 'repl_eval', source);
-            else vm.cwrap('repl_eval', 'string', ['string'])(source);
+            await G.vmInvoke(vm, 'repl_eval', source);
             return { out: window._vmOutput, err: window._vmStderr };
           };
           return G && G.vmSerial ? G.vmSerial(vm, run) : run();
         };
         window._vmOutput = '';
         window._vmStderr = '';
-        if (typeof EshkolVM !== 'undefined') {
+        if (typeof EshkolVM === 'function' && window.EshkolWebGPU) {
           // Emscripten's print callbacks buffer until a newline. Scheme display
           // deliberately does not add one: capture UTF-8 bytes instead so the
           // final output is visible and cannot leak into the next evaluation.
@@ -280,9 +279,7 @@
               console.warn('[VM]', text);
             }
           };
-          EshkolVM(webgpu && webgpu.attachVm
-            ? webgpu.attachVm(vmArg, runtime.webgpuBackend || null)
-            : vmArg).then(vm => {
+          webgpu.openVm(vmArg, runtime.webgpuBackend || null).then(vm => {
             if (vmArg.eshkolWebGPUStatus && !vmArg.eshkolWebGPUStatus.ok) {
               console.info('Eshkol VM GPU: CPU path -', vmArg.eshkolWebGPUStatus.reason);
             }
