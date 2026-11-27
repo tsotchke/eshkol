@@ -54,6 +54,29 @@
   <script src="eshkol-webgpu.js"></script>
   <script src="eshkol-vm.js"></script>
   <script>
+    /* JSPI is the normal VM boundary.  Engines without JSPI load the
+     * separately-built selective-Asyncify bundle; it uses Emscripten's
+     * async ccall contract and keeps the main thread in the event loop. */
+    window._loadEshkolVmFactory = async () => {
+      const jspi = typeof WebAssembly !== 'undefined' &&
+        typeof WebAssembly.Suspending === 'function' &&
+        typeof WebAssembly.promising === 'function';
+      if (jspi && typeof EshkolVM !== 'undefined')
+        return { factory: EshkolVM, asyncify: false };
+      if (typeof EshkolVMAsyncify === 'undefined') {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'eshkol-vm-asyncify.js';
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('failed to load selective Asyncify VM'));
+          document.head.appendChild(script);
+        });
+      }
+      return typeof EshkolVMAsyncify !== 'undefined'
+        ? { factory: EshkolVMAsyncify, asyncify: true } : null;
+    };
+  </script>
+  <script>
     // ─── GitHub Pages SPA redirect ─────────────────────────────────────
     // 404.html encodes the original path in the query string; restore it.
     (function(l) {
@@ -218,10 +241,18 @@
           const vm = window._eshkolVM;
           const G = window.EshkolWebGPU;
           const run = async () => {
-            if (reset) vm.ccall('repl_reset', null, [], []);
+            if (reset) {
+              const resetCall = vm.__eshkolAsyncify
+                ? vm.ccall('repl_reset', null, [], [], {async: true})
+                : vm.ccall('repl_reset', null, [], []);
+              await resetCall;
+            }
             window._vmOutput = '';
             window._vmStderr = '';
-            if (G && G.vmInvoke) await G.vmInvoke(vm, 'repl_eval', source);
+            if (G && G.vmInvoke && !vm.__eshkolAsyncify)
+              await G.vmInvoke(vm, 'repl_eval', source);
+            else if (vm.__eshkolAsyncify)
+              await vm.ccall('repl_eval', 'string', ['string'], [source], {async: true});
             else vm.cwrap('repl_eval', 'string', ['string'])(source);
             return { out: window._vmOutput, err: window._vmStderr };
           };
@@ -229,7 +260,8 @@
         };
         window._vmOutput = '';
         window._vmStderr = '';
-        if (typeof EshkolVM !== 'undefined') {
+        const vmFactoryInfo = await window._loadEshkolVmFactory();
+        if (vmFactoryInfo) {
           // Emscripten's print callbacks buffer until a newline. Scheme display
           // deliberately does not add one: capture UTF-8 bytes instead so the
           // final output is visible and cannot leak into the next evaluation.
@@ -240,6 +272,7 @@
           // otherwise leaves the VM on its CPU path with the reason recorded.
           const webgpu = window.EshkolWebGPU;
           const vmArg = {
+            eshkolAsyncify: vmFactoryInfo.asyncify,
             stdout: (byte) => {
               if (byte != null) window._vmOutput += stdoutDecoder.decode(Uint8Array.of(byte), {stream: true});
             },
@@ -252,9 +285,10 @@
               console.warn('[VM]', text);
             }
           };
-          EshkolVM(webgpu && webgpu.attachVm
+          vmFactoryInfo.factory(webgpu && webgpu.attachVm
             ? webgpu.attachVm(vmArg, runtime.webgpuBackend || null)
             : vmArg).then(vm => {
+            vm.__eshkolAsyncify = vmFactoryInfo.asyncify;
             if (vmArg.eshkolWebGPUStatus && !vmArg.eshkolWebGPUStatus.ok) {
               console.info('Eshkol VM GPU: CPU path -', vmArg.eshkolWebGPUStatus.reason);
             }

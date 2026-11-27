@@ -46,7 +46,27 @@ case "$BUILD_DIR" in
     /*) : ;;
     *) BUILD_DIR="$REPO_ROOT/$BUILD_DIR" ;;
 esac
-OUT="${OUT:-$REPO_ROOT/site/static/eshkol-vm.js}"
+
+# The normal bundle stays synchronous/JSPI-compatible.  A second, optional
+# browser bundle uses Emscripten Asyncify only on the concrete VM path that can
+# reach the guest wait import.  Keeping this opt-in preserves the normal asset
+# size and avoids instrumenting the whole interpreter.  Callers must use
+# `ccall(..., {async: true})` with the Asyncify factory.
+ASYNCIFY="${ASYNCIFY:-0}"
+if [[ "$ASYNCIFY" == 1 ]]; then
+    EXPORT_NAME="${EXPORT_NAME:-EshkolVMAsyncify}"
+    OUT="${OUT:-$REPO_ROOT/site/static/eshkol-vm-asyncify.js}"
+    ASYNCIFY_FLAGS=(
+        -sASYNCIFY=1
+        -sASYNCIFY_STACK_SIZE=65536
+        -sASYNCIFY_IMPORTS='["env.eshkol_guest_wait_ms"]'
+        -sASYNCIFY_ONLY='["repl_eval","repl_session_eval","vm_run","vm_dispatch_native","run_program"]'
+    )
+else
+    EXPORT_NAME="${EXPORT_NAME:-EshkolVM}"
+    OUT="${OUT:-$REPO_ROOT/site/static/eshkol-vm.js}"
+    ASYNCIFY_FLAGS=()
+fi
 
 if ! command -v emcc >/dev/null 2>&1; then
     if [ -n "${EMSDK:-}" ] && [ -f "$EMSDK/emsdk_env.sh" ]; then
@@ -93,11 +113,12 @@ echo "== building browser REPL bundle (emcc) -> $OUT"
 #   grows instead of aborting the page.
 if ! emcc -O2 -ffp-contract=off \
         -DESHKOL_VM_PRODUCT_EMBEDDED_MODULES \
-        -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME='EshkolVM' \
+        -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME="$EXPORT_NAME" \
         -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
         -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","stringToNewUTF8"]' \
         -s EXPORTED_FUNCTIONS='["_malloc","_free"]' \
         -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=67108864 -s STACK_SIZE=8388608 \
+        "${ASYNCIFY_FLAGS[@]}" \
         "${ESHKOL_WASM_VM_FLAGS[@]}" \
         --js-library "$REPO_ROOT/scripts/lib/wasm_guest_wait.js" \
         -I "$REPO_ROOT/inc" -I "$BUILD_DIR/generated" -I "$REPO_ROOT/lib/backend" \
