@@ -42,6 +42,7 @@
 
 #include <limits.h>
 #include <string.h>
+#include "eshkol/core/unicode.h"
 
 /* ════════════════════════════════════════════════════════════════════════
  * Layer A — pure codepoint and VmString helpers (no VM dependency)
@@ -50,15 +51,14 @@
 /** @brief R7RS `char-foldcase` on a bare codepoint: simple ASCII folding,
  *         identity everywhere else. */
 static int vm_cse_char_foldcase(int cp) {
-    if (cp >= 'A' && cp <= 'Z') return cp + ('a' - 'A');
-    return cp;
+    if (cp < 0 || cp > 0x10FFFF) return cp;
+    return (int)eshkol_unicode_simple_foldcase((uint32_t)cp);
 }
 
 /** @brief R7RS `digit-value` on a bare codepoint.
  * @return The decimal value 0-9, or -1 when @p cp is not a decimal digit. */
 static int vm_cse_digit_value(int cp) {
-    if (cp >= '0' && cp <= '9') return cp - '0';
-    return -1;
+    return eshkol_unicode_decimal_value(cp);
 }
 
 /** @brief Three-way case-folded codepoint comparison. */
@@ -78,7 +78,7 @@ static int vm_cse_char_ci_cmp(int a, int b) {
  * and vm_string_eq() already treat a missing payload, so a malformed operand
  * can never steer the comparison into undefined behaviour.
  *
- * @param fold Non-zero to apply simple ASCII case folding (the `-ci` family).
+ * @param fold Non-zero to apply full Unicode case folding (the `-ci` family).
  * @return -1, 0 or 1.
  */
 static int vm_cse_string_cmp(const VmString* a, const VmString* b, int fold) {
@@ -86,23 +86,38 @@ static int vm_cse_string_cmp(const VmString* a, const VmString* b, int fold) {
         if (a == b) return 0;
         return a ? 1 : -1;
     }
-    int pa = 0, pb = 0;
-    while (pa < a->byte_len && pb < b->byte_len) {
-        int ca = vm_utf8_decode(a->data, a->byte_len, &pa);
-        int cb = vm_utf8_decode(b->data, b->byte_len, &pb);
-        if (fold) { ca = vm_cse_char_foldcase(ca); cb = vm_cse_char_foldcase(cb); }
-        if (ca < cb) return -1;
-        if (ca > cb) return 1;
+    if (!fold) {
+        int pa = 0, pb = 0;
+        while (pa < a->byte_len && pb < b->byte_len) {
+            int ca = vm_utf8_decode(a->data, a->byte_len, &pa);
+            int cb = vm_utf8_decode(b->data, b->byte_len, &pb);
+            if (ca < cb) return -1;
+            if (ca > cb) return 1;
+        }
+        return (pa < a->byte_len) ? 1 : ((pb < b->byte_len) ? -1 : 0);
     }
-    int rest_a = (pa < a->byte_len);
-    int rest_b = (pb < b->byte_len);
-    if (rest_a == rest_b) return 0;   /* both exhausted: equal */
-    return rest_a ? 1 : -1;           /* a proper prefix is the lesser string */
+    int pa = 0, pb = 0, ia = 0, ib = 0, na = 0, nb = 0;
+    uint32_t fa[3], fb[3];
+    while (1) {
+        if (ia == na && pa < a->byte_len) {
+            int cp = vm_utf8_decode(a->data, a->byte_len, &pa);
+            na = eshkol_unicode_casefold((uint32_t)cp, fa); ia = 0;
+        }
+        if (ib == nb && pb < b->byte_len) {
+            int cp = vm_utf8_decode(b->data, b->byte_len, &pb);
+            nb = eshkol_unicode_casefold((uint32_t)cp, fb); ib = 0;
+        }
+        const int have_a = ia < na, have_b = ib < nb;
+        if (!have_a || !have_b) return have_a ? 1 : (have_b ? -1 : 0);
+        if (fa[ia] < fb[ib]) return -1;
+        if (fa[ia] > fb[ib]) return 1;
+        ++ia; ++ib;
+    }
 }
 
 /**
- * @brief R7RS `string-foldcase`: a NEW arena string with every codepoint
- *        simple-case-folded.
+ * @brief R7RS `string-foldcase`: a NEW arena string with full Unicode
+ *        case-folding, including variable-length expansions.
  *
  * The output extent is counted in a first pass before anything is written,
  * so a fold that changes a codepoint's encoded width can never run past the
@@ -113,11 +128,15 @@ static VmString* vm_cse_string_foldcase(VmRegionStack* rs, const VmString* s) {
 
     int pos = 0, required = 0;
     while (pos < s->byte_len) {
-        int cp = vm_cse_char_foldcase(vm_utf8_decode(s->data, s->byte_len, &pos));
-        char enc[4];
-        int count = vm_utf8_encode(cp, enc);
-        if (required > INT_MAX - count) return NULL;
-        required += count;
+        uint32_t folded[3];
+        int cp = vm_utf8_decode(s->data, s->byte_len, &pos);
+        int count = eshkol_unicode_casefold((uint32_t)cp, folded);
+        for (int i = 0; i < count; ++i) {
+            char enc[4];
+            int width = vm_utf8_encode((int)folded[i], enc);
+            if (required > INT_MAX - width) return NULL;
+            required += width;
+        }
     }
 
     VmString* result = (VmString*)vm_alloc(rs, sizeof(VmString));
@@ -128,12 +147,16 @@ static VmString* vm_cse_string_foldcase(VmRegionStack* rs, const VmString* s) {
     pos = 0;
     int out = 0, chars = 0;
     while (pos < s->byte_len) {
-        int cp = vm_cse_char_foldcase(vm_utf8_decode(s->data, s->byte_len, &pos));
-        char enc[4];
-        int count = vm_utf8_encode(cp, enc);
-        if (count > required - out) return NULL;
-        memcpy(result->data + out, enc, (size_t)count);
-        out += count;
+        uint32_t folded[3];
+        int cp = vm_utf8_decode(s->data, s->byte_len, &pos);
+        int count = eshkol_unicode_casefold((uint32_t)cp, folded);
+        for (int i = 0; i < count; ++i) {
+            char enc[4];
+            int width = vm_utf8_encode((int)folded[i], enc);
+            if (width > required - out) return NULL;
+            memcpy(result->data + out, enc, (size_t)width);
+            out += width;
+        }
         ++chars;
     }
     result->data[out] = '\0';

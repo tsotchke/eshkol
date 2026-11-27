@@ -14380,8 +14380,9 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         if (func_name == "string-index") co_return strio_->stringIndex(op);
         if (func_name == "string-upcase") co_return strio_->stringUpcase(op);
         if (func_name == "string-downcase") co_return strio_->stringDowncase(op);
-        // R7RS string-foldcase: same as string-downcase for ASCII
-        if (func_name == "string-foldcase") co_return strio_->stringDowncase(op);
+        // R7RS string-foldcase uses the shared Unicode full-fold mapping;
+        // unlike downcase, it may expand one scalar to multiple scalars.
+        if (func_name == "string-foldcase") co_return strio_->stringFoldcase(op);
 
         // R7RS string-for-each: (string-for-each proc string)
         // Uses alloca pattern (not PHI) because codegenClosureCall creates 15+ basic blocks
@@ -14512,19 +14513,18 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* result_i64 = builder->CreateZExt(result, int64_type);
             co_return packCharToTaggedValue(result_i64);
         }
-        // R7RS char-foldcase: same as char-downcase for ASCII
+        // R7RS char-foldcase: shared Unicode simple fold mapping.
         if (func_name == "char-foldcase") {
             TypedValue tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
             if (!tv.llvm_value) co_return nullptr;
             Value* arg = typedValueToTaggedValue(tv);
             Value* char_val = unpackInt64FromTaggedValue(arg);
-            Value* ch = builder->CreateTrunc(char_val, int8_type);
-            Value* ge_A = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'A'));
-            Value* le_Z = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'Z'));
-            Value* is_upper = builder->CreateAnd(ge_A, le_Z);
-            Value* downed = builder->CreateAdd(ch, ConstantInt::get(int8_type, 32));
-            Value* result = builder->CreateSelect(is_upper, downed, ch);
-            co_return packCharToTaggedValue(builder->CreateZExt(result, int64_type));
+            FunctionType* fold_type = FunctionType::get(int32_type, {int32_type}, false);
+            FunctionCallee fold_fn = module->getOrInsertFunction(
+                "eshkol_unicode_simple_foldcase", fold_type);
+            Value* folded = builder->CreateCall(
+                fold_fn, {builder->CreateTrunc(char_val, int32_type)});
+            co_return packCharToTaggedValue(builder->CreateZExt(folded, int64_type));
         }
         // Case-insensitive character comparison (R7RS)
         if (func_name == "char-ci=?" || func_name == "char-ci<?" ||
@@ -14537,18 +14537,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* arg2 = typedValueToTaggedValue(tv2);
             Value* c1 = unpackInt64FromTaggedValue(arg1);
             Value* c2 = unpackInt64FromTaggedValue(arg2);
-            Value* ch1 = builder->CreateTrunc(c1, int8_type);
-            Value* ch2 = builder->CreateTrunc(c2, int8_type);
-            // tolower both chars
-            auto toLower = [&](Value* ch) -> Value* {
-                Value* ge_A = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'A'));
-                Value* le_Z = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'Z'));
-                Value* is_upper = builder->CreateAnd(ge_A, le_Z);
-                Value* lowered = builder->CreateAdd(ch, ConstantInt::get(int8_type, 32));
-                return builder->CreateSelect(is_upper, lowered, ch);
-            };
-            Value* lo1 = toLower(ch1);
-            Value* lo2 = toLower(ch2);
+            FunctionType* fold_type = FunctionType::get(int32_type, {int32_type}, false);
+            FunctionCallee fold_fn = module->getOrInsertFunction(
+                "eshkol_unicode_simple_foldcase", fold_type);
+            Value* lo1 = builder->CreateZExt(builder->CreateCall(
+                fold_fn, {builder->CreateTrunc(c1, int32_type)}), int64_type);
+            Value* lo2 = builder->CreateZExt(builder->CreateCall(
+                fold_fn, {builder->CreateTrunc(c2, int32_type)}), int64_type);
             Value* result;
             if (func_name == "char-ci=?") result = builder->CreateICmpEQ(lo1, lo2);
             else if (func_name == "char-ci<?") result = builder->CreateICmpULT(lo1, lo2);
@@ -14595,12 +14590,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             if (!tv.llvm_value) co_return nullptr;
             Value* arg = typedValueToTaggedValue(tv);
             Value* char_val = unpackInt64FromTaggedValue(arg);
-            Value* ch = builder->CreateTrunc(char_val, int8_type);
-            Value* ge_0 = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, '0'));
-            Value* le_9 = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, '9'));
-            Value* is_digit = builder->CreateAnd(ge_0, le_9);
-            Value* digit = builder->CreateSub(ch, ConstantInt::get(int8_type, '0'));
-            Value* digit_i64 = builder->CreateZExt(digit, int64_type);
+            FunctionType* digit_type = FunctionType::get(int32_type, {int64_type}, false);
+            FunctionCallee digit_fn = module->getOrInsertFunction(
+                "eshkol_unicode_decimal_value", digit_type);
+            Value* digit_i32 = builder->CreateCall(digit_fn, {char_val});
+            Value* is_digit = builder->CreateICmpSGE(
+                digit_i32, ConstantInt::get(int32_type, 0));
+            Value* digit_i64 = builder->CreateZExt(digit_i32, int64_type);
             Value* int_result = packInt64ToTaggedValue(digit_i64);
             Value* false_result = packBoolToTaggedValue(ConstantInt::get(int1_type, 0));
             Function* cur_func = builder->GetInsertBlock()->getParent();

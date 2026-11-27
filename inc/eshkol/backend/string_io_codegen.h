@@ -213,6 +213,7 @@ public:
      * @return New string as tagged value
      */
     llvm::Value* stringDowncase(const eshkol_operations_t* op);
+    llvm::Value* stringFoldcase(const eshkol_operations_t* op);
 
     // === Character Operations ===
 

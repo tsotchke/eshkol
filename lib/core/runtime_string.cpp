@@ -11,6 +11,7 @@
  */
 
 #include <eshkol/eshkol.h>
+#include <eshkol/core/unicode.h>
 #include "arena_memory.h"
 
 #include <cstddef>
@@ -37,6 +38,98 @@ const char* eshkol_runtime_ffi_surface_bytes(void) {
  * @p byte_len bytes plus the terminator (the allocator owns the header). */
 static char* eshkol_string_buffer(void* arena, uint64_t byte_len) {
     return arena_allocate_string_with_header(static_cast<arena_t*>(arena), byte_len);
+}
+
+/* Decode one explicit-length UTF-8 scalar. Invalid input consumes one byte and
+ * compares/folds as U+FFFD, matching the VM's bounded decoder without ever
+ * reading past the caller-provided span. */
+static uint32_t eshkol_utf8_decode_span(const char* data, int64_t len,
+                                        int64_t* pos) {
+    if (!data || !pos || *pos < 0 || *pos >= len) return 0xFFFDu;
+    uint32_t cp = 0;
+    const size_t width = eshkol_utf8_read_scalar(
+        data + *pos, static_cast<size_t>(len - *pos), &cp);
+    if (!width) { ++*pos; return 0xFFFDu; }
+    *pos += static_cast<int64_t>(width);
+    return cp;
+}
+
+static int eshkol_utf8_encode_scalar(uint32_t cp, char out[4]) {
+    if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) cp = 0xFFFDu;
+    if (cp < 0x80u) { out[0] = static_cast<char>(cp); return 1; }
+    if (cp < 0x800u) {
+        out[0] = static_cast<char>(0xC0u | (cp >> 6));
+        out[1] = static_cast<char>(0x80u | (cp & 0x3Fu)); return 2;
+    }
+    if (cp < 0x10000u) {
+        out[0] = static_cast<char>(0xE0u | (cp >> 12));
+        out[1] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+        out[2] = static_cast<char>(0x80u | (cp & 0x3Fu)); return 3;
+    }
+    out[0] = static_cast<char>(0xF0u | (cp >> 18));
+    out[1] = static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu));
+    out[2] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+    out[3] = static_cast<char>(0x80u | (cp & 0x3Fu)); return 4;
+}
+
+extern "C" int eshkol_utf8_casefold_compare(const char* a, int64_t a_len,
+                                              const char* b, int64_t b_len) {
+    if (!a || !b || a_len < 0 || b_len < 0) {
+        if (a == b && a_len == b_len) return 0;
+        return a ? 1 : -1;
+    }
+    int64_t pa = 0, pb = 0;
+    uint32_t fa[3], fb[3];
+    int ia = 0, ib = 0, na = 0, nb = 0;
+    while (true) {
+        if (ia == na && pa < a_len) {
+            const uint32_t cp = eshkol_utf8_decode_span(a, a_len, &pa);
+            na = eshkol_unicode_casefold(cp, fa); ia = 0;
+        }
+        if (ib == nb && pb < b_len) {
+            const uint32_t cp = eshkol_utf8_decode_span(b, b_len, &pb);
+            nb = eshkol_unicode_casefold(cp, fb); ib = 0;
+        }
+        const int have_a = ia < na;
+        const int have_b = ib < nb;
+        if (!have_a || !have_b) return have_a ? 1 : (have_b ? -1 : 0);
+        if (fa[ia] != fb[ib]) return fa[ia] < fb[ib] ? -1 : 1;
+        ++ia; ++ib;
+    }
+}
+
+extern "C" char* eshkol_utf8_casefold_string(void* arena, const char* data,
+                                               int64_t byte_len) {
+    if (!arena || !data || byte_len < 0) return nullptr;
+    int64_t pos = 0;
+    uint64_t required = 0;
+    uint32_t folded[3];
+    while (pos < byte_len) {
+        const uint32_t cp = eshkol_utf8_decode_span(data, byte_len, &pos);
+        const int count = eshkol_unicode_casefold(cp, folded);
+        for (int i = 0; i < count; ++i) {
+            char encoded[4];
+            const int width = eshkol_utf8_encode_scalar(folded[i], encoded);
+            if (required > UINT32_MAX - static_cast<uint64_t>(width)) return nullptr;
+            required += static_cast<uint64_t>(width);
+        }
+    }
+    char* result = eshkol_string_buffer(arena, required);
+    if (!result) return nullptr;
+    pos = 0;
+    uint64_t out = 0;
+    while (pos < byte_len) {
+        const uint32_t cp = eshkol_utf8_decode_span(data, byte_len, &pos);
+        const int count = eshkol_unicode_casefold(cp, folded);
+        for (int i = 0; i < count; ++i) {
+            char encoded[4];
+            const int width = eshkol_utf8_encode_scalar(folded[i], encoded);
+            std::memcpy(result + out, encoded, static_cast<size_t>(width));
+            out += static_cast<uint64_t>(width);
+        }
+    }
+    result[out] = '\0';
+    return result;
 }
 
 /**
