@@ -107,6 +107,18 @@ find_library(Eshkol_LIBRARY
   PATH_SUFFIXES lib lib/eshkol
   DOC "Eshkol hosted runtime archive (links a COMPILED PROGRAM, not the compiler)")
 
+find_library(Eshkol_VM_LIBRARY
+  NAMES eshkol-vm
+  HINTS ${_eshkol_search_roots}
+  PATH_SUFFIXES lib lib/eshkol
+  DOC "Eshkol embeddable C11 VM archive")
+
+find_path(Eshkol_VM_INCLUDE_DIR
+  NAMES eshkol/backend/vm.h
+  HINTS ${_eshkol_search_roots}
+  PATH_SUFFIXES include
+  DOC "Eshkol embeddable VM header")
+
 find_file(Eshkol_STDLIB_OBJECT
   NAMES stdlib.o
   HINTS ${_eshkol_search_roots}
@@ -185,9 +197,27 @@ if(Eshkol_FOUND AND NOT TARGET Eshkol::eshkol)
     INTERFACE_LINK_LIBRARIES "${_eshkol_interface_link_libraries}")
 endif()
 
+if(Eshkol_FOUND AND Eshkol_VM_LIBRARY AND Eshkol_VM_INCLUDE_DIR
+   AND NOT TARGET Eshkol::vm)
+  add_library(Eshkol::vm UNKNOWN IMPORTED)
+  set_target_properties(Eshkol::vm PROPERTIES
+    IMPORTED_LOCATION "${Eshkol_VM_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${Eshkol_VM_INCLUDE_DIR}"
+    INTERFACE_LINK_LIBRARIES "Eshkol::eshkol")
+  if(APPLE)
+    set_property(TARGET Eshkol::vm APPEND PROPERTY
+      INTERFACE_LINK_LIBRARIES c++)
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_property(TARGET Eshkol::vm APPEND PROPERTY
+      INTERFACE_LINK_LIBRARIES stdc++)
+  endif()
+endif()
+
 mark_as_advanced(
   Eshkol_COMPILER
   Eshkol_LIBRARY
   Eshkol_STDLIB_OBJECT
   Eshkol_STDLIB_BITCODE
-  Eshkol_STDLIB_MODULE_DIR)
+  Eshkol_STDLIB_MODULE_DIR
+  Eshkol_VM_LIBRARY
+  Eshkol_VM_INCLUDE_DIR)

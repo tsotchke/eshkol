@@ -3463,6 +3463,22 @@ if(ESHKOL_TLS_OPENSSL_FOUND)
     target_link_libraries(eshkol-static PUBLIC OpenSSL::SSL OpenSSL::Crypto)
 endif()
 
+# Public C11 embedding target. The VM unity archive contains the VM/compiler
+# implementation; external consumers also need the hosted runtime and the
+# C++/platform closure carried by that runtime.
+if(TARGET eshkol-vm-static)
+    if(APPLE)
+        set(_ESHKOL_VM_CXX_RUNTIME c++)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        set(_ESHKOL_VM_CXX_RUNTIME stdc++)
+    else()
+        set(_ESHKOL_VM_CXX_RUNTIME "")
+    endif()
+    target_link_libraries(eshkol-vm-static PUBLIC
+        eshkol-runtime ${CMAKE_DL_LIBS} ${_ESHKOL_VM_CXX_RUNTIME})
+    add_library(eshkol::vm ALIAS eshkol-vm-static)
+endif()
+
 # For each executable inside the executable files create the executable with LLVM backend.
 set(EXES)
 foreach (exe ${EXE_SRC})
@@ -3776,6 +3792,12 @@ install(FILES inc/eshkol/backend/tensorcore_codegen.h
 # find_package(Eshkol)'s REQUIRED_VARS.
 if(TARGET eshkol-runtime)
   install(TARGETS eshkol-runtime ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol)
+endif()
+if(TARGET eshkol-vm-static)
+  install(TARGETS eshkol-vm-static
+          ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol)
+  install(FILES inc/eshkol/backend/vm.h inc/eshkol/backend/vm_limits.h
+          DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/backend)
 endif()
 install(FILES cmake/FindEshkol.cmake cmake/EshkolCompile.cmake
         DESTINATION ${CMAKE_INSTALL_DATADIR}/eshkol/cmake)
