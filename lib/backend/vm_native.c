@@ -269,6 +269,8 @@ static Value vm_string_value(VM* vm, const char* data, int64_t len) {
 }
 
 #if defined(ESHKOL_VM_WASM)
+#define VM_GUEST_LOOP_SLOT_BITS 5
+#define VM_GUEST_LOOP_SLOT_MASK ((1 << VM_GUEST_LOOP_SLOT_BITS) - 1)
 static int vm_guest_fd_valid(VM* vm, int fd) {
     return vm && fd >= 0 && fd < VM_GUEST_FD_MAX && vm->guest_fds[fd].open;
 }
@@ -278,8 +280,24 @@ static int vm_guest_fd_alloc(VM* vm) {
     return -1;
 }
 static int vm_guest_loop_valid(VM* vm, int handle) {
-    return vm && handle > 0 && handle <= VM_GUEST_LOOP_MAX &&
-           vm->guest_loops[handle - 1].open;
+    const int slot = handle & VM_GUEST_LOOP_SLOT_MASK;
+    const uint32_t generation = (uint32_t)handle >> VM_GUEST_LOOP_SLOT_BITS;
+    return vm && handle > 0 && slot > 0 && slot <= VM_GUEST_LOOP_MAX &&
+           vm->guest_loops[slot - 1].open &&
+           vm->guest_loops[slot - 1].generation == generation;
+}
+static void vm_guest_loop_forget_fd(VM* vm, int fd) {
+    if (!vm || fd < 0) return;
+    for (int li = 0; li < VM_GUEST_LOOP_MAX; ++li) {
+        VmGuestLoop* loop = &vm->guest_loops[li];
+        if (!loop->open) continue;
+        for (int i = 0; i < loop->n_fds; ++i) {
+            if (loop->fds[i] != fd) continue;
+            loop->fds[i] = loop->fds[--loop->n_fds];
+            loop->events[i] = loop->events[loop->n_fds];
+            --i;
+        }
+    }
 }
 static Value vm_guest_ready_list(VM* vm, VmGuestLoop* loop) {
     Value result = NIL_VAL;
@@ -298,6 +316,7 @@ static Value vm_guest_ready_list(VM* vm, VmGuestLoop* loop) {
                     vm->guest_fds[j].pipe == g->pipe && vm->guest_fds[j].len > buffered)
                     buffered = vm->guest_fds[j].len;
             if (buffered > 0) ready |= 1;
+            if (g->peer < 0 || !vm_guest_fd_valid(vm, g->peer)) ready |= 4;
         }
         if (ready) result = vm_cons_value(vm,
             vm_cons_value(vm, INT_VAL(fd), INT_VAL(ready)), result);
@@ -14805,16 +14824,25 @@ tensor_inverse_done:
     case 1983: { /* make-pipe() → (read-fd . write-fd) or #f */
 #if defined(ESHKOL_VM_WASM)
         int r = vm_guest_fd_alloc(vm), w = -1;
-        if (r >= 0) w = vm_guest_fd_alloc(vm);
+        /* Reserve the first slot before looking for the peer; otherwise the
+         * allocator returns the same free slot twice and the pipe aliases one
+         * writable endpoint (the read side can never become ready). */
+        if (r >= 0) {
+            vm->guest_fds[r].open = 1;
+            w = vm_guest_fd_alloc(vm);
+        }
         if (r >= 0 && w >= 0) {
             memset(&vm->guest_fds[r], 0, sizeof(vm->guest_fds[r]));
             memset(&vm->guest_fds[w], 0, sizeof(vm->guest_fds[w]));
             vm->guest_fds[r].open = vm->guest_fds[w].open = 1;
             vm->guest_fds[r].pipe = vm->guest_fds[w].pipe = r;
+            vm->guest_fds[r].peer = w;
+            vm->guest_fds[w].peer = r;
             vm->guest_fds[w].writable = 1;
             vm_push(vm, vm_cons_value(vm, INT_VAL(r), INT_VAL(w)));
             break;
         }
+        if (r >= 0) vm->guest_fds[r].open = 0;
 #elif !defined(_WIN32)
         int fds[2];
         if (pipe(fds) == 0) {
@@ -14857,8 +14885,9 @@ tensor_inverse_done:
         VmBytevector* bv = s ? NULL : vm_value_as_bytevector(vm, data_val);
         const unsigned char* src = s ? (const unsigned char*)s->data : (bv ? bv->data : NULL);
         size_t len = s ? (size_t)s->byte_len : (bv ? (size_t)bv->len : 0);
-        if (out && out->writable && src && out->pipe >= 0) {
-            VmGuestFd* in = &vm->guest_fds[out->pipe];
+        if (out && out->writable && out->peer >= 0 &&
+            vm_guest_fd_valid(vm, out->peer) && src) {
+            VmGuestFd* in = &vm->guest_fds[out->peer];
             size_t avail = sizeof(in->data) - in->len;
             if (len > avail) len = avail;
             memcpy(in->data + in->len, src, len); in->len += len;
@@ -14905,6 +14934,7 @@ tensor_inverse_done:
         int fd = (int)as_number(fd_val);
         if (vm_guest_fd_valid(vm, fd)) {
             vm->guest_fds[fd].open = 0;
+            vm_guest_loop_forget_fd(vm, fd);
             vm_push(vm, BOOL_VAL(1)); break;
         }
 #endif
@@ -14932,10 +14962,14 @@ tensor_inverse_done:
         for (int i = 0; i < VM_GUEST_LOOP_MAX; ++i)
             if (!vm->guest_loops[i].open) { slot = i; break; }
         if (slot < 0) { vm_push(vm, BOOL_VAL(0)); break; }
+        const uint32_t generation = vm->guest_loops[slot].generation + 1u;
         memset(&vm->guest_loops[slot], 0, sizeof(vm->guest_loops[slot]));
+        vm->guest_loops[slot].generation = generation ? generation : 1u;
         vm->guest_loops[slot].open = 1;
+        vm->guest_loops[slot].max_fds = requested;
         vm->guest_loops[slot].n_fds = 0;
-        vm_push(vm, INT_VAL(slot + 1));
+        vm_push(vm, INT_VAL(((int64_t)vm->guest_loops[slot].generation <<
+                             VM_GUEST_LOOP_SLOT_BITS) | (slot + 1)));
 #else
         int64_t requested = (int64_t)as_number(max_val);
         if (requested <= 0 || requested > ESHKOL_EVENT_LOOP_MAX_EVENTS) {
@@ -14951,14 +14985,15 @@ tensor_inverse_done:
         Value events_val = vm_pop(vm), fd_val = vm_pop(vm), loop_val = vm_pop(vm);
 #ifdef ESHKOL_VM_WASM
         int handle = (int)as_number(loop_val), fd = (int)as_number(fd_val);
-        VmGuestLoop* loop = vm_guest_loop_valid(vm, handle) ? &vm->guest_loops[handle - 1] : NULL;
+        VmGuestLoop* loop = vm_guest_loop_valid(vm, handle) ?
+            &vm->guest_loops[(handle & VM_GUEST_LOOP_SLOT_MASK) - 1] : NULL;
         if (!loop || !vm_guest_fd_valid(vm, fd) || (events_val.as.i & 3) == 0) {
             vm_raise_error_msg(vm, "event-loop-add-fd!: invalid guest descriptor"); break;
         }
         int found = -1;
         for (int i = 0; i < loop->n_fds; ++i) if (loop->fds[i] == fd) found = i;
         if (found < 0) {
-            if (loop->n_fds >= VM_GUEST_FD_MAX) { vm_push(vm, BOOL_VAL(0)); break; }
+            if (loop->n_fds >= loop->max_fds) { vm_push(vm, BOOL_VAL(0)); break; }
             found = loop->n_fds++;
             loop->fds[found] = fd;
         }
@@ -14996,7 +15031,8 @@ tensor_inverse_done:
         Value fd_val = vm_pop(vm), loop_val = vm_pop(vm);
 #ifdef ESHKOL_VM_WASM
         int handle = (int)as_number(loop_val), fd = (int)as_number(fd_val);
-        VmGuestLoop* loop = vm_guest_loop_valid(vm, handle) ? &vm->guest_loops[handle - 1] : NULL;
+        VmGuestLoop* loop = vm_guest_loop_valid(vm, handle) ?
+            &vm->guest_loops[(handle & VM_GUEST_LOOP_SLOT_MASK) - 1] : NULL;
         if (!loop) { vm_raise_error_msg(vm, "event-loop-remove-fd!: not an open event loop"); break; }
         int found = -1;
         for (int i = 0; i < loop->n_fds; ++i) if (loop->fds[i] == fd) found = i;
@@ -15021,7 +15057,8 @@ tensor_inverse_done:
         Value timeout_val = vm_pop(vm), loop_val = vm_pop(vm);
 #ifdef ESHKOL_VM_WASM
         int handle = (int)as_number(loop_val);
-        VmGuestLoop* loop = vm_guest_loop_valid(vm, handle) ? &vm->guest_loops[handle - 1] : NULL;
+        VmGuestLoop* loop = vm_guest_loop_valid(vm, handle) ?
+            &vm->guest_loops[(handle & VM_GUEST_LOOP_SLOT_MASK) - 1] : NULL;
         if (!loop) { vm_raise_error_msg(vm, "event-loop-poll: not an open event loop"); break; }
         (void)timeout_val;
         vm_push(vm, vm_guest_ready_list(vm, loop));
@@ -15055,8 +15092,11 @@ tensor_inverse_done:
 #ifdef ESHKOL_VM_WASM
         int handle = (int)as_number(loop_val);
         if (!vm_guest_loop_valid(vm, handle)) { vm_push(vm, BOOL_VAL(0)); break; }
-        vm->guest_loops[handle - 1].open = 0;
-        vm->guest_loops[handle - 1].n_fds = 0;
+        VmGuestLoop* loop = &vm->guest_loops[(handle & VM_GUEST_LOOP_SLOT_MASK) - 1];
+        loop->n_fds = 0;
+        memset(loop->fds, 0, sizeof(loop->fds));
+        memset(loop->events, 0, sizeof(loop->events));
+        loop->open = 0;
         vm_push(vm, BOOL_VAL(1));
 #else
         vm_push(vm, BOOL_VAL(eshkol_event_loop_close_handle(

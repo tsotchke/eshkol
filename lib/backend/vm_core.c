@@ -889,12 +889,15 @@ struct VmCoroutineRuntime;
 typedef struct {
     int open;
     int pipe;
+    int peer;
     int writable;
     size_t len;
     unsigned char data[4096];
 } VmGuestFd;
 typedef struct {
     int open;
+    uint32_t generation;
+    int max_fds;
     int fds[VM_GUEST_FD_MAX];
     int events[VM_GUEST_FD_MAX];
     int n_fds;
