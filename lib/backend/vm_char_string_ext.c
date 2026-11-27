@@ -138,8 +138,68 @@ static VmString* vm_cse_string_foldcase(VmRegionStack* rs, const VmString* s) {
     }
     result->data[out] = '\0';
     result->byte_len = out;
+    result->byte_capacity = out;
     result->char_len = chars;
     return result;
+}
+
+/* Replacement storage belongs to the same live arena as the string header.
+ * Region evacuation can move arena blocks, so find their current owner only
+ * when the buffer grows. Ordinary indexed writes do not traverse the regions. */
+static VmArena* vm_string_owner_arena(VmRegionStack* rs, const VmString* s) {
+    uintptr_t address = (uintptr_t)s;
+    for (int i = rs->depth - 1; i >= 0; --i) {
+        VmArena* arena = &rs->stack[i]->arena;
+        for (VmArenaBlock* b = arena->current; b; b = b->next) {
+            uintptr_t base = (uintptr_t)b->data;
+            if (address >= base && address - base < b->used) return arena;
+        }
+    }
+    return &rs->global_arena;
+}
+
+/* Replace whole codepoints without changing their number. The replacement may
+ * be a slice of this same string. Keep the old bytes intact on failure. */
+static int vm_cse_replace_bytes(VmRegionStack* rs, VmString* s, int lo, int hi,
+                                const char* replacement, int bytes, int same_string) {
+    const int removed = hi - lo;
+    if (removed == bytes) {
+        memmove(s->data + lo, replacement, (size_t)bytes);
+        return 1;
+    }
+    if (s->byte_len - removed > INT_MAX - bytes) return 0;
+    const int length = s->byte_len - removed + bytes;
+    const size_t suffix = (size_t)(s->byte_len - hi) + 1;  /* Include the terminator. */
+    if (length > s->byte_capacity) {
+        int capacity = s->byte_capacity <= INT_MAX / 2 ? s->byte_capacity * 2 : INT_MAX;
+        if (capacity < length) capacity = length;
+        VmArena* arena = vm_string_owner_arena(rs, s);
+        char* data = (char*)vm_arena_alloc(arena, (size_t)capacity + 1);
+        if (!data) return 0;
+        if (arena->total_allocated > rs->peak_allocated) rs->peak_allocated = arena->total_allocated;
+        memcpy(data, s->data, (size_t)lo);
+        memcpy(data + lo, replacement, (size_t)bytes);
+        memcpy(data + lo + bytes, s->data + hi, suffix);
+        s->data = data;
+        s->byte_capacity = capacity;
+    } else {
+        char* saved = NULL;
+        if (same_string && bytes) {
+            saved = (char*)malloc((size_t)bytes);
+            if (!saved) return 0;
+            memcpy(saved, replacement, (size_t)bytes);
+            replacement = saved;
+        }
+        memmove(s->data + lo + bytes, s->data + hi, suffix);
+        if (bytes) memcpy(s->data + lo, replacement, (size_t)bytes);
+        free(saved);
+    }
+    s->byte_len = length;
+    return 1;
+}
+
+static int vm_cse_offset(const VmString* s, int index) {
+    return s->byte_len == s->char_len ? index : vm_utf8_byte_offset(s->data, s->byte_len, index);
 }
 
 /**
@@ -162,7 +222,7 @@ static VmString* vm_cse_string_foldcase(VmRegionStack* rs, const VmString* s) {
 static int vm_cse_string_set(VmRegionStack* rs, VmString* s, int k, int cp) {
     if (!s || !s->data || k < 0 || k >= s->char_len) return 0;
 
-    int start_byte = vm_utf8_byte_offset(s->data, s->byte_len, k);
+    int start_byte = vm_cse_offset(s, k);
     if (start_byte < 0 || start_byte >= s->byte_len) return 0;
     int end_byte = start_byte;
     vm_utf8_decode(s->data, s->byte_len, &end_byte);
@@ -171,24 +231,7 @@ static int vm_cse_string_set(VmRegionStack* rs, VmString* s, int k, int cp) {
     char enc[4];
     int enc_len = vm_utf8_encode(cp, enc);
 
-    int old_bytes = end_byte - start_byte;
-    if (s->byte_len - old_bytes > INT_MAX - enc_len) return 0;
-    int new_byte_len = s->byte_len - old_bytes + enc_len;
-
-    char* buf = (char*)vm_alloc(rs, (size_t)new_byte_len + 1);
-    if (!buf) return 0;
-
-    memcpy(buf, s->data, (size_t)start_byte);
-    memcpy(buf + start_byte, enc, (size_t)enc_len);
-    memcpy(buf + start_byte + enc_len, s->data + end_byte,
-           (size_t)(s->byte_len - end_byte));
-    buf[new_byte_len] = '\0';
-
-    /* Publish the new payload only once it is fully built. */
-    s->data = buf;
-    s->byte_len = new_byte_len;
-    /* The codepoint count is unchanged: exactly one codepoint was replaced. */
-    return 1;
+    return vm_cse_replace_bytes(rs, s, start_byte, end_byte, enc, enc_len, 0);
 }
 
 /**
@@ -218,31 +261,15 @@ static int vm_cse_string_copy_bang(VmRegionStack* rs, VmString* to, int at,
     if (n > to->char_len - at) return 0;
     if (n == 0) return 1;
 
-    int dst_lo = vm_utf8_byte_offset(to->data, to->byte_len, at);
-    int dst_hi = vm_utf8_byte_offset(to->data, to->byte_len, at + n);
-    int src_lo = vm_utf8_byte_offset(from->data, from->byte_len, start);
-    int src_hi = vm_utf8_byte_offset(from->data, from->byte_len, end);
+    int dst_lo = vm_cse_offset(to, at);
+    int dst_hi = vm_cse_offset(to, at + n);
+    int src_lo = vm_cse_offset(from, start);
+    int src_hi = vm_cse_offset(from, end);
     if (dst_lo < 0 || dst_hi < dst_lo || dst_hi > to->byte_len) return 0;
     if (src_lo < 0 || src_hi < src_lo || src_hi > from->byte_len) return 0;
 
-    int src_bytes = src_hi - src_lo;
-    int dst_bytes = dst_hi - dst_lo;
-    if (to->byte_len - dst_bytes > INT_MAX - src_bytes) return 0;
-    int new_byte_len = to->byte_len - dst_bytes + src_bytes;
-
-    char* buf = (char*)vm_alloc(rs, (size_t)new_byte_len + 1);
-    if (!buf) return 0;
-
-    memcpy(buf, to->data, (size_t)dst_lo);
-    memcpy(buf + dst_lo, from->data + src_lo, (size_t)src_bytes);
-    memcpy(buf + dst_lo + src_bytes, to->data + dst_hi,
-           (size_t)(to->byte_len - dst_hi));
-    buf[new_byte_len] = '\0';
-
-    to->data = buf;
-    to->byte_len = new_byte_len;
-    /* Codepoint count is preserved: n codepoints replaced n codepoints. */
-    return 1;
+    return vm_cse_replace_bytes(rs, to, dst_lo, dst_hi, from->data + src_lo,
+                                src_hi - src_lo, to->data == from->data);
 }
 
 #ifndef VM_CHAR_STRING_EXT_PURE_HELPERS_ONLY

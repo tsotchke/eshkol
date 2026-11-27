@@ -182,6 +182,35 @@ static int test_string_foldcase(void) {
 
 /* ── string-set!: in-place, every encoded-width change ────────────────── */
 
+static int test_mutation_storage(void) {
+    VmRegionStack rs;
+    vm_region_stack_init(&rs);
+    VmString* s = vm_string_from_cstr(&rs, "abcdefghijklmnopqrstuvwxyz");
+    CHECK(s != NULL);
+    char* initial = s->data;
+    size_t before = rs.global_arena.total_used;
+    for (int i = 0; i < s->char_len; ++i) CHECK(vm_cse_string_set(&rs, s, i, 'z'));
+    size_t same_width_bytes = rs.global_arena.total_used - before;
+    CHECK(s->data == initial && same_width_bytes == 0);
+
+    /* The outer string must survive a width change made inside a short-lived region. */
+    CHECK(vm_region_push(&rs, "string-test", 256) != NULL);
+    CHECK(vm_cse_string_set(&rs, s, 0, CP_4BYTE));
+    char* grown = s->data;
+    size_t after_growth = rs.global_arena.total_used;
+    vm_region_pop(&rs);
+    for (int i = 0; i < 32; ++i) {
+        CHECK(vm_cse_string_set(&rs, s, 0, 'a'));
+        CHECK(vm_cse_string_set(&rs, s, 0, CP_4BYTE));
+    }
+    CHECK(s->data == grown && rs.global_arena.total_used == after_growth);
+    CHECK(vm_string_ref(s, 0) == CP_4BYTE && vm_string_ref(s, 1) == 'z');
+    printf("  same-width arena growth: %zu bytes; repeated width changes after reserve: %zu bytes\n",
+           same_width_bytes, rs.global_arena.total_used - after_growth);
+    vm_region_stack_destroy(&rs);
+    return 0;
+}
+
 static int test_string_set(void) {
     VmRegionStack rs;
     vm_region_stack_init(&rs);
@@ -393,6 +422,7 @@ int main(void) {
         { "char-foldcase / digit-value / char-ci",  test_char_ops },
         { "string comparison (exact and folded)",   test_string_cmp },
         { "string-foldcase",                        test_string_foldcase },
+        { "mutation storage", test_mutation_storage },
         { "string-set!",                            test_string_set },
         { "string-copy!",                           test_string_copy_bang },
         { "string-contains? / string-index",        test_string_search },

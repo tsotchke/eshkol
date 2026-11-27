@@ -21,15 +21,7 @@ typedef struct {
     uint8_t* data;   /* arena-allocated */
 } VmBytevector;
 
-/* Forward-declare string struct for utf8 conversions.
- * Full definition lives in vm_string.c — skip if already included. */
-#ifndef VM_STRING_C_INCLUDED
-typedef struct {
-    int byte_len;
-    int char_len;
-    char* data;
-} VmString;
-#endif
+#include "vm_string.c"
 
 /* ── Allocation ── */
 
@@ -223,8 +215,8 @@ VmString* vm_bv_utf8_to_string(VmRegionStack* rs, const VmBytevector* bv, int st
 
     VmString* s = (VmString*)vm_alloc_object(rs, VM_SUBTYPE_STRING, sizeof(VmString));
     if (!s) return NULL;
-#ifdef VM_STRING_C_INCLUDED
     s->byte_len = n;
+    s->byte_capacity = n;
     /* Count UTF-8 characters: each lead byte starts a character.
      * Lead bytes are NOT continuation bytes (0x80-0xBF). */
     {
@@ -235,10 +227,6 @@ VmString* vm_bv_utf8_to_string(VmRegionStack* rs, const VmBytevector* bv, int st
         }
         s->char_len = char_count;
     }
-#else
-    s->len = n;
-    s->cap = n + 1;
-#endif
     s->data = (char*)vm_alloc(rs, (size_t)(n + 1));
     if (!s->data) return NULL;
     if (n > 0) memcpy(s->data, bv->data + start, (size_t)n);
@@ -251,17 +239,10 @@ VmString* vm_bv_utf8_to_string(VmRegionStack* rs, const VmBytevector* bv, int st
  * bounds before passing them here. Invalid ranges refuse rather than clamp. */
 VmBytevector* vm_bv_string_to_utf8(VmRegionStack* rs, const VmString* s, int start, int end) {
     if (!s) return NULL;
-#ifdef VM_STRING_C_INCLUDED
     if (end < 0) end = s->char_len;
     if (start < 0 || end < start || end > s->char_len) return NULL;
     int start_byte = vm_utf8_byte_offset(s->data, s->byte_len, start);
     int end_byte = vm_utf8_byte_offset(s->data, s->byte_len, end);
-#else
-    /* The standalone bytevector self-test uses ASCII-only fallback strings. */
-    if (end < 0) end = s->len;
-    if (start < 0 || end < start || end > s->len) return NULL;
-    int start_byte = start, end_byte = end;
-#endif
     int n = end_byte - start_byte;
     VmBytevector* bv = vm_bv_alloc(rs, n);
     if (!bv) return NULL;
@@ -343,11 +324,7 @@ int main(void) {
 
     VmString* s = vm_bv_utf8_to_string(&rs, hbv, 0, -1);
     CHECK("utf8->string non-null", s != NULL);
-#ifdef VM_STRING_C_INCLUDED
     CHECK("utf8->string len is 5", s->byte_len == 5);
-#else
-    CHECK("utf8->string len is 5", s->len == 5);
-#endif
     CHECK("utf8->string content", memcmp(s->data, "Hello", 5) == 0);
 
     VmBytevector* rt = vm_bv_string_to_utf8(&rs, s, 0, -1);

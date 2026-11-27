@@ -3,7 +3,7 @@
  * @brief UTF-8 string operations for the Eshkol bytecode VM.
  *
  * Implements R7RS string operations with full UTF-8 support.
- * Strings are immutable: mutation returns a new string.
+ * Mutable and copying string operations share the UTF-8 representation.
  * All allocation via OALR arena (vm_arena.h), no GC.
  *
  * Native call IDs: 550-579
@@ -30,6 +30,7 @@ typedef struct {
     int byte_len;
     int char_len;    /* codepoint count */
     char* data;      /* arena-allocated, null-terminated */
+    int byte_capacity;  /* Writable payload bytes, excluding the terminator. */
 } VmString;
 
 /* Replacement character for invalid UTF-8 */
@@ -164,11 +165,13 @@ static int vm_utf8_byte_offset(const char* buf, int byte_len, int idx) {
 static VmString* vm_string_new(VmRegionStack* rs, const char* data, int byte_len) {
     VmString* s = (VmString*)vm_alloc(rs, sizeof(VmString));
     if (!s) return NULL;
-    s->data = (char*)vm_alloc(rs, byte_len + 1);
+    if (byte_len < 0) return NULL;
+    s->data = (char*)vm_alloc(rs, (size_t)byte_len + 1);
     if (!s->data) return NULL;
     memcpy(s->data, data, byte_len);
     s->data[byte_len] = '\0';
     s->byte_len = byte_len;
+    s->byte_capacity = byte_len;
     s->char_len = vm_utf8_char_count(data, byte_len);
     return s;
 }
@@ -228,6 +231,7 @@ static VmString* vm_string_set(VmRegionStack* rs, const VmString* s, int idx, in
     memcpy(result->data + start_byte + enc_len, s->data + end_byte, s->byte_len - end_byte);
     result->data[new_byte_len] = '\0';
     result->byte_len = new_byte_len;
+    result->byte_capacity = new_byte_len;
     result->char_len = s->char_len; /* same number of codepoints */
     return result;
 }
@@ -264,6 +268,7 @@ static VmString* vm_string_append(VmRegionStack* rs, const VmString* a, const Vm
     memcpy(result->data + a->byte_len, b->data, b->byte_len);
     result->data[new_byte_len] = '\0';
     result->byte_len = new_byte_len;
+    result->byte_capacity = new_byte_len;
     result->char_len = a->char_len + b->char_len;
     return result;
 }
@@ -305,6 +310,7 @@ static VmString* vm_string_ascii_case(VmRegionStack* rs, const VmString* s,
     }
     result->data[out] = '\0';
     result->byte_len = out;
+    result->byte_capacity = out;
     result->char_len = chars;
     return result;
 }
@@ -475,6 +481,7 @@ static VmString* vm_string_from_list(VmRegionStack* rs, const int* cps, int coun
     }
     result->data[total_bytes] = '\0';
     result->byte_len = total_bytes;
+    result->byte_capacity = total_bytes;
     result->char_len = count;
     return result;
 }
@@ -498,6 +505,7 @@ static VmString* vm_string_make(VmRegionStack* rs, int n, int cp) {
     }
     result->data[total_bytes] = '\0';
     result->byte_len = total_bytes;
+    result->byte_capacity = total_bytes;
     result->char_len = n;
     return result;
 }
@@ -636,6 +644,7 @@ static VmString* vm_string_join(VmRegionStack* rs, VmString** parts, int count,
     }
     result->data[total] = '\0';
     result->byte_len = total;
+    result->byte_capacity = total;
     result->char_len = char_total;
     return result;
 }
@@ -661,7 +670,7 @@ static int vm_string_ends_with(const VmString* s, const VmString* suffix) {
 static VmString* vm_string_replace(VmRegionStack* rs, const VmString* s,
                                      const VmString* old_sub, const VmString* new_sub) {
     if (!s || !old_sub || old_sub->byte_len == 0) return s ? vm_string_copy(rs, s) : NULL;
-    if (!new_sub) new_sub = &(VmString){0, 0, ""};
+    if (!new_sub) new_sub = &(VmString){.data = ""};
 
     /* Find first occurrence */
     const char* found = NULL;
@@ -688,6 +697,7 @@ static VmString* vm_string_replace(VmRegionStack* rs, const VmString* s,
     memcpy(result->data + prefix_len + new_sub->byte_len, s->data + suffix_start, suffix_len);
     result->data[new_byte_len] = '\0';
     result->byte_len = new_byte_len;
+    result->byte_capacity = new_byte_len;
     result->char_len = vm_utf8_char_count(result->data, new_byte_len);
     return result;
 }
