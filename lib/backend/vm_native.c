@@ -7192,15 +7192,6 @@ static Value vm_parameter_invoke(VM* vm, Value parameter_value,
     return converted;
 }
 
-/**
- * @brief VM identity equality shared by `eq?`, `eqv?`, and `memq`.
- *
- * Symbols have a dedicated VAL_SYMBOL tag but share the immutable VmString
- * payload representation.  Quoted occurrences are materialised independently,
- * so compare symbol spellings to provide the R7RS canonical-symbol guarantee.
- * `eq?` on distinct mutable strings is unspecified; retaining deterministic
- * content equality for VAL_STRING preserves the VM's established behavior.
- */
 /* Exact numeric comparator, defined below with the bignum helpers; needed here
  * so a heap-boxed number compares by value rather than by box identity (SW-31). */
 static int vm_bignum_compare_vals(VM* vm, Value a, Value b);
@@ -7279,27 +7270,21 @@ static int vm_identity_equal(VM* vm, Value a, Value b) {
         case VAL_INT:   return a.as.i == b.as.i;
         case VAL_CHAR:  return a.as.i == b.as.i;
         case VAL_FLOAT: return vm_same_double_bits(a.as.f, b.as.f);
-        case VAL_STRING: {
-            VmString* as = vm_value_as_string(vm, a);
-            VmString* bs = vm_value_as_string(vm, b);
-            return as && bs && as->byte_len == bs->byte_len &&
-                   memcmp(as->data, bs->data, (size_t)as->byte_len) == 0;
-        }
         case VAL_SYMBOL: {
             VmString* as = vm_value_as_string(vm, a);
             VmString* bs = vm_value_as_string(vm, b);
             return as && bs && as->byte_len == bs->byte_len &&
                    memcmp(as->data, bs->data, (size_t)as->byte_len) == 0;
         }
-        /* SW-31: a HEAP-BOXED NUMBER must compare by VALUE, not by box identity.
-         * `eqv?` shares this helper with `eq?` (both are native id 133), so the
-         * default heap-pointer branch below made (eqv? 1/3 1/3) and
-         * (eqv? (expt 2 100) (expt 2 100)) answer #f — two separately allocated
-         * boxes are never the same pointer. R7RS 6.1 requires eqv? to be value
-         * equality on numbers of the SAME exactness; the tags are equal here
-         * (checked above), so exactness already matches and the comparison is
-         * purely on value. Answering #t for `eq?` on equal bignums is a legal
-         * choice — R7RS leaves eq? on numbers unspecified. */
+        default: return a.as.ptr == b.as.ptr;
+    }
+}
+
+/* Independently allocated numbers can be equivalent while retaining their
+ * own object identity. Symbols retain the interned-name semantics above. */
+static int vm_equivalent_value(VM* vm, Value a, Value b) {
+    if (a.type != b.type) return 0;
+    switch ((int)a.type) {
         case VAL_RATIONAL:
         case VAL_BIGNUM:
             return vm_bignum_compare_vals(vm, a, b) == 0;
@@ -7312,7 +7297,7 @@ static int vm_identity_equal(VM* vm, Value a, Value b) {
             return az && bz && vm_same_double_bits(az->real, bz->real) &&
                    vm_same_double_bits(az->imag, bz->imag);
         }
-        default: return a.as.ptr == b.as.ptr;
+        default: return vm_identity_equal(vm, a, b);
     }
 }
 
@@ -7512,7 +7497,7 @@ static int vm_deep_equal_step(VM* vm, Value a, Value b, VmEqualWork* work) {
         }
         case VAL_COMPLEX:
             /* equal? on numbers is eqv? (R7RS 6.1): by component value. */
-            return vm_identity_equal(vm, a, b);
+            return vm_equivalent_value(vm, a, b);
         default:
             return a.as.ptr == b.as.ptr; /* eq? fallback for opaque types */
     }
@@ -8263,6 +8248,9 @@ static void vm_write_value_step(VM* vm, Value value, VmPort* port,
         vw_push(st, VW_LIST_REST, value, 0 /* this is the first element */, NULL);
         break;
     }
+    case VAL_TENSOR:
+        vm_write_tensor(vm, value, port);
+        break;
     case VAL_VECTOR: {
         vm_port_write_cstr(port, "#(");
         vw_push(st, VW_VECTOR_REST, value, 0, NULL);
@@ -14305,7 +14293,8 @@ tensor_inverse_done:
         vm_push(vm, result602);
         break;
     }
-    case 2097: { /* exit(code) -> terminate the VM with the requested status */
+    case VM_NATIVE_EMERGENCY_EXIT:
+    case 2097: { /* exit and emergency-exit share status conversion */
         Value code_value = vm_pop(vm);
         int status;
         if (code_value.type == VAL_FLOAT) {
@@ -14337,6 +14326,7 @@ tensor_inverse_done:
         }
         /* `at-exit` is a VM-lifetime facility; explicit exit must drain it just
          * like the normal VM teardown path before libc terminates the process. */
+        if (fid == VM_NATIVE_EMERGENCY_EXIT) _Exit(status);
         vm_run_exit_handlers(vm);
         exit(status);
         break; /* unreachable; keeps the dispatcher case structurally complete */
@@ -17449,15 +17439,15 @@ tensor_inverse_done:
                    (int)(sizeof(vm->wind_stack) / sizeof(vm->wind_stack[0]))) {
             fprintf(stderr, "ERROR: parameterize dynamic stack overflow\n");
             vm->error = 1;
+        } else if (!vm_param_push(&vm->heap.regions, p, &val)) {
+            fprintf(stderr, "ERROR: parameterize could not save the current binding\n");
+            vm->error = 1;
+        } else if (vm_record_parameter_binding(vm, p_val)) {
+            vm->wind_stack[vm->n_winds].before = NIL_VAL;
+            vm->wind_stack[vm->n_winds].after = p_val;
+            vm->n_winds++;
         } else {
-            vm_param_push(&vm->heap.regions, p, &val);
-            if (vm_record_parameter_binding(vm, p_val)) {
-                vm->wind_stack[vm->n_winds].before = NIL_VAL;
-                vm->wind_stack[vm->n_winds].after = p_val;
-                vm->n_winds++;
-            } else {
-                vm_param_pop(p);
-            }
+            vm_param_pop(p);
         }
         vm_push(vm, NIL_VAL);
         break;
@@ -18165,7 +18155,12 @@ tensor_inverse_done:
         vm_push(vm, BOOL_VAL(vm_deep_equal(vm, subject, literal)));
         break;
     }
-    case 133: { /* eq?: identity equality */
+    case 133: { /* numeric eqv?; existing ESKB uses this native-call ID */
+        Value b = vm_pop(vm), a = vm_pop(vm);
+        vm_push(vm, BOOL_VAL(vm_equivalent_value(vm, a, b)));
+        break;
+    }
+    case VM_NATIVE_OBJECT_IDENTITY: { /* eq? */
         Value b = vm_pop(vm), a = vm_pop(vm);
         vm_push(vm, BOOL_VAL(vm_identity_equal(vm, a, b)));
         break;

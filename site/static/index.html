@@ -214,6 +214,33 @@
         // One evaluation at a time (EshkolWebGPU.vmSerial): with WebGPU
         // attached an evaluation can suspend on a GPU readback, and it owns
         // the VM and the captured output until it resumes.
+        const projectFiles = Object.create(null);
+        document.addEventListener('change', async (event) => {
+          const picker = event.target;
+          if (!picker.matches || !picker.matches('input[data-eshkol-project]')) return;
+          const status = document.getElementById('repl-project-status');
+          try {
+            const selected = Object.create(null);
+            const decoder = new TextDecoder('utf-8', {fatal: true});
+            for (const file of picker.files) {
+              if (!/\.(esk|scm|ss|sld)$/i.test(file.name)) continue;
+              const name = file.webkitRelativePath
+                ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
+              if (Object.prototype.hasOwnProperty.call(selected, name)) {
+                throw new Error('Duplicate project path: ' + name);
+              }
+              selected[name] = decoder.decode(await file.arrayBuffer());
+            }
+            if (picker.dataset.eshkolProject === 'folder') {
+              for (const name of Object.keys(projectFiles)) delete projectFiles[name];
+            }
+            Object.assign(projectFiles, selected);
+            if (status) status.textContent = Object.keys(projectFiles).length + ' source files available';
+          } catch (error) {
+            if (status) status.textContent = error.message;
+          }
+          picker.value = '';
+        });
         window._eshkolVmEval = (source, reset) => {
           const vm = window._eshkolVM;
           const G = window.EshkolWebGPU;
@@ -240,6 +267,7 @@
           // otherwise leaves the VM on its CPU path with the reason recorded.
           const webgpu = window.EshkolWebGPU;
           const vmArg = {
+            eshkolFiles: projectFiles,
             stdout: (byte) => {
               if (byte != null) window._vmOutput += stdoutDecoder.decode(Uint8Array.of(byte), {stream: true});
             },

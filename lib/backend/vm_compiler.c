@@ -6,6 +6,7 @@
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
 #include "vm_embedded_modules.h"
 #endif
+#include "vm_browser_files.c"
 static int vm_reject_type_violations(const char* source, const char* source_name);
 static void compile_expr_impl(FuncChunk* c, Node* node, int tail);
 static void compile_form_match(FuncChunk* c, Node* form, int tail);
@@ -1408,6 +1409,109 @@ static void vm_source_base_dir(const char* source_path, char* out, size_t out_si
     out[out_size - 1] = '\0';
 }
 
+static char* vm_read_include_source(const char* name, char* path, size_t capacity) {
+#if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
+    return vm_guest_source(name, g_compiler_ctx.source_path, path, capacity);
+#else
+#ifndef ESHKOL_VM_WASM
+    if (vm_embed_active) return NULL;
+#endif
+    FILE* stream = NULL;
+    char directory[VM_MAX_MODULE_PATH];
+    vm_source_base_dir(g_compiler_ctx.source_path, directory, sizeof(directory));
+    if (name[0] != '/' && name[0] != '\\' && !(name[0] && name[1] == ':')) {
+        int length = snprintf(path, capacity, "%s/%s", directory, name);
+        if (length >= 0 && (size_t)length < capacity) stream = fopen(path, "rb");
+    }
+    if (!stream) {
+        if (strlen(name) >= capacity) return NULL;
+        strcpy(path, name);
+        stream = fopen(path, "rb");
+    }
+    if (!stream) return NULL;
+    char* source = NULL;
+    if (fseek(stream, 0, SEEK_END) == 0) {
+        long bytes = ftell(stream);
+        if (bytes >= 0 && (uintmax_t)bytes < SIZE_MAX && fseek(stream, 0, SEEK_SET) == 0) {
+            source = (char*)malloc((size_t)bytes + 1);
+            if (source) {
+                if (fread(source, 1, (size_t)bytes, stream) == (size_t)bytes &&
+                    !memchr(source, 0, (size_t)bytes)) {
+                    source[bytes] = 0;
+                } else {
+                    free(source);
+                    source = NULL;
+                }
+            }
+        }
+    }
+    fclose(stream);
+    return source;
+#endif
+}
+
+static void vm_compile_include(FuncChunk* c, Node* form, int tail) {
+    if (form->n_children < 2) {
+        vm_compile_error("include requires at least one source path", NULL);
+        return;
+    }
+    const int top = vm_at_top_level(c), locals_before = c->n_locals;
+    for (int i = 1; i < form->n_children; ++i) {
+        Node* filename = form->children[i];
+        if (filename->type != N_STRING || !filename->string_data || !filename->string_len ||
+            memchr(filename->string_data, 0, (size_t)filename->string_len)) {
+            vm_compile_error("include path must be a nonempty string literal", NULL);
+            return;
+        }
+        char canonical[VM_MAX_MODULE_PATH];
+        char* source = vm_read_include_source(filename->string_data, canonical, sizeof(canonical));
+        if (!source) {
+            vm_compile_error("include source is unavailable", filename->string_data);
+            return;
+        }
+        if (!vm_reader_source_within_cap(source)) { free(source); return; }
+        const char *saved_source = src_ptr, *saved_path = g_compiler_ctx.source_path;
+        const int saved_fold = g_compiler_ctx.fold_case_symbols;
+        g_compiler_ctx.source_path = canonical;
+        g_compiler_ctx.fold_case_symbols = is_sym(form->children[0], "include-ci");
+        src_ptr = source;
+        Node* body = make_node(N_LIST);
+        Node* head = make_symbol_node("begin");
+        add_child(body, head);
+        if (!body || body->n_children == 0) {
+            free_node(head);
+            vm_compile_error("cannot allocate include body", canonical);
+        }
+        while (!vm_compile_failed()) {
+            skip_ws();
+            if (!*src_ptr) break;
+            Node* expr = parse_sexp();
+            if (!expr) { vm_compile_error("invalid included source", canonical); break; }
+            int previous = body->n_children;
+            add_child(body, expr);
+            if (body->n_children == previous) {
+                free_node(expr);
+                vm_compile_error("cannot retain included form", canonical);
+                break;
+            }
+        }
+        const int last = i + 1 == form->n_children;
+        if (!vm_compile_failed()) {
+            if (body->n_children == 1) chunk_emit(c, OP_VOID, 0);
+            else if (top) vm_compile_toplevel_sequence(c, body, 1);
+            else compile_expr(c, body, last && tail);
+            if (!last) chunk_emit(c, OP_POP, 0);
+        }
+        free_node(body);
+        src_ptr = saved_source;
+        g_compiler_ctx.source_path = saved_path;
+        g_compiler_ctx.fold_case_symbols = saved_fold;
+        free(source);
+        if (vm_compile_failed()) return;
+    }
+    if (top) vm_end_toplevel_sequence(c, locals_before);
+}
+
 static int vm_collect_module_exports(const char* source, char exports[][128], int max_exports) {
     if (!source || !exports || max_exports <= 0) return 0;
     const char* saved = src_ptr;
@@ -2087,6 +2191,12 @@ static int vm_reject_linear_violations(const char* source, const char* source_na
 static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
                                      int enforce_visibility, char exports[][128], int max_exports) {
     if (!mod_name || !*mod_name) return -1;
+#ifndef ESHKOL_VM_WASM
+    if (vm_embed_active && vm_embed_active->executing && !eshkol_stdlib_module_path(mod_name)) {
+        vm_compile_error("module is unavailable in the embedded VM", mod_name);
+        return -1;
+    }
+#endif
 
     if (!eshkol_module_name_allowed(mod_name)) {
         compile_packed_string_literal(c, ESHKOL_MODULE_REFUSAL_PREFIX,
@@ -2108,11 +2218,19 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
     char path[VM_MAX_MODULE_PATH];
     const char* embedded_source = NULL;
-    if (!installed_path || !vm_embedded_module_lookup(installed_path, &embedded_source, path, sizeof(path))) {
-        char msg[512];
-        snprintf(msg, sizeof(msg), "module source not found: %s", mod_name);
-        vm_compile_error(msg, "product WASM embeds only the supported core modules");
-        return -1;
+    char* project_source = NULL;
+    if (installed_path) {
+        if (!vm_embedded_module_lookup(installed_path, &embedded_source, path, sizeof(path))) {
+            vm_compile_error("installed browser module is unavailable", mod_name);
+            return -1;
+        }
+    } else {
+        project_source = vm_guest_source(mod_name, g_compiler_ctx.source_path, path, sizeof(path));
+        if (!project_source) {
+            vm_compile_error("project module source is unavailable", mod_name);
+            return -1;
+        }
+        embedded_source = project_source;
     }
 #else
     /* Both dotted module names and path literals go through the same resolver
@@ -2134,19 +2252,22 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     /* Track the canonical path, not the spelling, so `x.esk` and `./x.esk`
      * cannot compile the same module twice. */
     const int tracked = vm_track_loaded_module(path);
-    if (tracked < 0) return -1;
-    if (tracked == 0 && (!exports || max_exports <= 0)) return 0;
+    if (tracked < 0 || (tracked == 0 && (!exports || max_exports <= 0))) {
+#if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
+        free(project_source);
+#endif
+        return tracked;
+    }
 
     /* Read the selected module source. Product modules come from the generated
      * registry; native and test-module builds retain their filesystem reader. */
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
     size_t embedded_len = strlen(embedded_source);
-    char* src = (char*)malloc(embedded_len + 1);
+    char* src = project_source ? project_source : strdup(embedded_source);
     if (!src) {
-        vm_compile_error("cannot allocate embedded module source buffer", path);
+        vm_compile_error("cannot allocate browser module source buffer", path);
         return -1;
     }
-    memcpy(src, embedded_source, embedded_len + 1);
     long len = (long)embedded_len;
 #else
     FILE* mf = fopen(path, "r");
@@ -6566,8 +6687,15 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(1)));
         chunk_emit(c, OP_NIL, 0);
         compile_expr(c, node->children[1], 0);
+        chunk_emit(c, OP_DUP, 0);
+        chunk_emit(c, OP_NATIVE_CALL, VM_NATIVE_PROMISE_P);
+        int wrap_value = placeholder(c);
+        chunk_emit(c, OP_POPN, 2);  /* Keep the original promise above the two unused slots. */
+        int done = placeholder(c);
+        patch(c, wrap_value, OP_JUMP_IF_FALSE, c->code_len);
         chunk_emit(c, OP_VEC_CREATE, 3);
         chunk_emit(c, OP_NATIVE_CALL, VM_NATIVE_PROMISE_CREATE);
+        patch(c, done, OP_JUMP, c->code_len);
         return;
     }
     if (is_sym(head, "promise?") && node->n_children == 2) {
@@ -7113,43 +7241,15 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
     /* -- syntax-error -- */
     if (is_sym(head, "syntax-error")) {
-        if (node->n_children >= 2)
-            fprintf(stderr, "SYNTAX ERROR: %s\n",
-                    node->children[1]->type == N_STRING ? node->children[1]->string_data : "unknown");
+        const char* detail = (node->n_children >= 2 && node->children[1]->type == N_STRING)
+                             ? node->children[1]->string_data : NULL;
+        vm_compile_error("syntax-error", detail);
         return;
     }
 
-    /* -- include / include-ci -- */
-    if ((is_sym(head, "include") || is_sym(head, "include-ci")) && node->n_children >= 2) {
-#ifdef ESHKOL_VM_NO_DISASM
-        /* WASM: no filesystem, skip include */
+    if (is_sym(head, "include") || is_sym(head, "include-ci")) {
+        vm_compile_include(c, node, tail);
         return;
-#else
-        if (node->children[1]->type != N_STRING ||
-            !node->children[1]->string_data) {
-            vm_compile_error("include path must be a string literal", NULL);
-            return;
-        }
-        const char* path = node->children[1]->string_data;
-        int fold_case = is_sym(head, "include-ci");
-        FILE* incf = fopen(path, "r");
-        if (incf) {
-            fseek(incf, 0, SEEK_END); long len = ftell(incf); fseek(incf, 0, SEEK_SET);
-            char* src = (char*)malloc(len + 1);
-            if (src) {
-                fread(src, 1, len, incf); src[len] = 0; fclose(incf);
-                const char* saved = src_ptr;
-                int saved_fold_case = g_compiler_ctx.fold_case_symbols;
-                src_ptr = src;
-                g_compiler_ctx.fold_case_symbols = fold_case;
-                while (1) { skip_ws(); if (!*src_ptr) break; Node* e = parse_sexp(); if (!e) break; compile_expr(c, e, 0); free_node(e); }
-                src_ptr = saved;
-                g_compiler_ctx.fold_case_symbols = saved_fold_case;
-                free(src);
-            } else fclose(incf);
-        }
-        return;
-#endif
     }
 
     /* -- OALR forms (pass-through: ownership enforced at compile-time, not runtime) -- */

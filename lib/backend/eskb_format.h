@@ -29,6 +29,8 @@
 #define ESKB_SECTION_META   2  /* Debug info (optional) */
 #define ESKB_SECTION_SYMB   3  /* Symbol/export table */
 #define ESKB_SECTION_ENV    4  /* Top-level binding metadata (optional) */
+#define ESKB_ENV_BOXED      1u
+#define ESKB_ENV_TEMPORARY  2u
 #define ESKB_SECTION_COUNT  4
 
 /* ── Constant Types ── */
@@ -117,29 +119,42 @@ typedef struct {
     uint8_t* data;
     size_t   len;
     size_t   cap;
+    int      failed;
 } EskbBuffer;
 
 static inline void eskb_buf_init(EskbBuffer* b) {
-    b->data = NULL; b->len = 0; b->cap = 0;
+    b->data = NULL;
+    b->len = 0;
+    b->cap = 0;
+    b->failed = 0;
 }
 
 static inline void eskb_buf_free(EskbBuffer* b) {
-    free(b->data); b->data = NULL; b->len = 0; b->cap = 0;
+    free(b->data);
+    eskb_buf_init(b);
 }
 
 static inline int eskb_buf_ensure(EskbBuffer* b, size_t extra) {
-    if (b->len + extra <= b->cap) return 0;
-    size_t new_cap = b->cap ? b->cap * 2 : 4096;
-    while (new_cap < b->len + extra) new_cap *= 2;
+    if (b->failed || extra > SIZE_MAX - b->len) {
+        b->failed = 1;
+        return -1;
+    }
+    const size_t need = b->len + extra;
+    if (need <= b->cap) return 0;
+    size_t new_cap = b->cap ? b->cap : 4096;
+    while (new_cap < need) new_cap = new_cap > SIZE_MAX / 2 ? need : new_cap * 2;
     uint8_t* nd = (uint8_t*)realloc(b->data, new_cap);
-    if (!nd) return -1;
+    if (!nd) {
+        b->failed = 1;
+        return -1;
+    }
     b->data = nd; b->cap = new_cap;
     return 0;
 }
 
 static inline int eskb_buf_write(EskbBuffer* b, const void* src, size_t n) {
     if (eskb_buf_ensure(b, n) < 0) return -1;
-    memcpy(b->data + b->len, src, n);
+    if (n) memcpy(b->data + b->len, src, n);
     b->len += n;
     return 0;
 }

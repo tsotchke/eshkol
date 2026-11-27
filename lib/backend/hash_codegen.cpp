@@ -442,7 +442,8 @@ llvm::Value* HashCodegen::hashSet(const eshkol_operations_t* op) {
 // hash-ref: Get value by key
 // (hash-ref table key) => value or #f if not found
 // (hash-ref table key default) => value or default if not found
-llvm::Value* HashCodegen::hashRef(const eshkol_operations_t* op) {
+llvm::Value* HashCodegen::hashRef(const eshkol_operations_t* op,
+                                  const std::function<llvm::Value*(llvm::Value*)>& on_miss) {
     if (op->call_op.num_vars < 2 || op->call_op.num_vars > 3) {
         eshkol_warn("hash-ref requires 2 or 3 arguments (table key [default])");
         return nullptr;
@@ -498,7 +499,8 @@ llvm::Value* HashCodegen::hashRef(const eshkol_operations_t* op) {
 
     // Not found case: return default or #f
     builder.SetInsertPoint(not_found_block);
-    llvm::Value* not_found_val = default_val;
+    llvm::Value* not_found_val = on_miss && op->call_op.num_vars == 3 ? on_miss(default_val) : default_val;
+    if (!not_found_val) return nullptr;
     builder.CreateBr(merge_block);
     llvm::BasicBlock* not_found_exit = builder.GetInsertBlock();
 

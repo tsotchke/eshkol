@@ -29,6 +29,8 @@
  * Options:
  *   --wasm PATH       Emscripten loader JS (its sibling .wasm is used).
  *   --chrome          Execute in real headless Google Chrome via Playwright.
+ *   --browser ENGINE  Execute in Chrome, Firefox or WebKit (chrome|firefox|webkit).
+ *   --project PATH    JSON map of virtual file paths to source text for this invocation.
  *   --chrome-binary P Chrome executable (default: the macOS app bundle path,
  *                     overridable with ESHKOL_CHROME_BINARY).
  *   --python P        Python interpreter that can import playwright.
@@ -43,7 +45,7 @@
  * end run), or 1 when the WASM run genuinely trapped.
  *
  * Record schema (one JSON object per line, --jsonl):
- *   {"file": str, "mode": "node"|"chrome", "stdout": str, "stderr": str,
+ *   {"file": str, "mode": "node"|"chrome"|"firefox"|"webkit", "stdout": str, "stderr": str,
  *    "exit": int, "trapped": bool, "elapsed_ms": int}
  *
  * Copyright (C) Tsotchke Corporation. MIT License.
@@ -76,7 +78,8 @@ function usage(message) {
 function parseArgs(argv) {
   const opts = {
     wasm: null,
-    chrome: false,
+    browser: null,
+    project: null,
     chromeBinary: DEFAULT_CHROME,
     python: process.env.ESHKOL_PYTHON || 'python3',
     timeout: DEFAULT_TIMEOUT_MS,
@@ -92,7 +95,12 @@ function parseArgs(argv) {
       return argv[i];
     };
     if (a === '--wasm') opts.wasm = need('--wasm');
-    else if (a === '--chrome') opts.chrome = true;
+    else if (a === '--project') opts.project = need('--project');
+    else if (a === '--chrome') opts.browser = 'chrome';
+    else if (a === '--browser') {
+      opts.browser = need('--browser');
+      if (!['chrome', 'firefox', 'webkit'].includes(opts.browser)) usage('unknown browser ' + opts.browser);
+    }
     else if (a === '--chrome-binary') opts.chromeBinary = need('--chrome-binary');
     else if (a === '--python') opts.python = need('--python');
     else if (a === '--timeout') opts.timeout = parseInt(need('--timeout'), 10);
@@ -105,7 +113,20 @@ function parseArgs(argv) {
   if (!opts.wasm) usage('--wasm is required');
   if (!opts.programs.length) usage('at least one program is required');
   if (!Number.isFinite(opts.timeout) || opts.timeout <= 0) usage('--timeout must be positive');
+  if (opts.project) {
+    opts.project = JSON.parse(fs.readFileSync(opts.project, 'utf8'));
+    if (opts.project === null || Array.isArray(opts.project) || typeof opts.project !== 'object' ||
+        !Object.values(opts.project).every((source) => typeof source === 'string')) {
+      usage('--project must name a JSON object mapping paths to source strings');
+    }
+  }
   return opts;
+}
+
+function guestEntryName(file) {
+  const relative = path.relative(REPO_ROOT, file);
+  const entry = relative.startsWith('..' + path.sep) ? path.basename(file) : relative;
+  return entry.split(path.sep).join('/');
 }
 
 // ───────────────────────────── node lane ─────────────────────────────
@@ -128,7 +149,7 @@ function loadFactory(modulePath) {
  * differential suite makes. The factory itself is loaded once and reused,
  * which is where nearly all of the load cost sits.
  */
-async function runOneNode(factory, dir, file, timeoutMs) {
+async function runOneNode(factory, dir, file, timeoutMs, project) {
   const source = fs.readFileSync(file, 'utf8');
   const bytes = [];
   const lines = [];
@@ -137,6 +158,7 @@ async function runOneNode(factory, dir, file, timeoutMs) {
   const started = Date.now();
 
   const moduleArgs = {
+    eshkolFiles: project || {},
     print: (s) => lines.push(s),
     printErr: (s) => diagnostics.push(s),
     // Emscripten line-buffers `print`; Eshkol's `display` may leave a line
@@ -145,7 +167,7 @@ async function runOneNode(factory, dir, file, timeoutMs) {
     locateFile: (p) => path.join(dir, p),
     noExitRuntime: true,
     onAbort: (what) => { trapped = true; diagnostics.push(`WASM-ORACLE-ABORT: ${String(what)}`); },
-    quit: (code, toThrow) => { trapped = trapped || code !== 0; if (toThrow) throw toThrow; },
+    quit: (_code, toThrow) => { if (toThrow) throw toThrow; },
   };
 
   let mod;
@@ -160,7 +182,9 @@ async function runOneNode(factory, dir, file, timeoutMs) {
 
   let exit = 0;
   try {
-    const status = mod.ccall('run_program', 'number', ['string'], [source]);
+    const status = mod._run_program_at
+      ? mod.ccall('run_program_at', 'number', ['string', 'string'], [source, guestEntryName(file)])
+      : mod.ccall('run_program', 'number', ['string'], [source]);
     if (Number.isInteger(status)) exit = status;
   } catch (e) {
     // libc exit() unwinds into JS as ExitStatus; that is Emscripten's normal
@@ -200,7 +224,7 @@ function withTimeout(promise, ms, label) {
 
 // ──────────────────────────── chrome lane ────────────────────────────
 
-const CHROME_DRIVER_PY = String.raw`
+const BROWSER_DRIVER_PY = String.raw`
 """Headless Chrome WASM driver for the Eshkol whole-language oracle.
 
 Reads one JSON request object from stdin:
@@ -214,7 +238,6 @@ import functools
 import http.server
 import json
 import os
-import socketserver
 import sys
 import threading
 
@@ -224,8 +247,10 @@ def main():
     asset_dir = request["asset_dir"]
     loader = request["loader"]
     programs = request["programs"]
+    project = request.get("project") or {}
     timeout_ms = int(request.get("timeout_ms", 60000))
     chrome_binary = request.get("chrome_binary")
+    engine = request["browser"]
 
     try:
         from playwright.sync_api import sync_playwright
@@ -235,7 +260,7 @@ def main():
         return 3
 
     handler = functools.partial(QuietHandler, directory=asset_dir)
-    httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     port = httpd.server_address[1]
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -243,21 +268,24 @@ def main():
 
     try:
         with sync_playwright() as pw:
-            launch = {"headless": True, "chromium_sandbox": True}
-            if chrome_binary and os.path.exists(chrome_binary):
-                launch["executable_path"] = chrome_binary
-            else:
-                launch["channel"] = "chrome"
-            browser = pw.chromium.launch(**launch)
+            launch = {"headless": True}
+            browser_type = {"chrome": pw.chromium, "firefox": pw.firefox, "webkit": pw.webkit}[engine]
+            if engine == "chrome":
+                launch["chromium_sandbox"] = True
+                if chrome_binary and os.path.exists(chrome_binary):
+                    launch["executable_path"] = chrome_binary
+                else:
+                    launch["channel"] = "chrome"
+            browser = browser_type.launch(**launch)
             try:
-                for program in programs:
-                    record = run_one(browser, base, loader, program, timeout_ms)
+                for program, entry in programs:
+                    record = run_one(browser, base, loader, program, entry, project, timeout_ms, engine)
                     sys.stdout.write(json.dumps(record) + "\n")
                     sys.stdout.flush()
             finally:
                 browser.close()
     except Exception as exc:
-        json.dump({"oracle_error": "chrome lane unavailable: %s" % exc}, sys.stdout)
+        json.dump({"oracle_error": "%s lane unavailable: %s" % (engine, exc)}, sys.stdout)
         sys.stdout.write("\n")
         return 4
     finally:
@@ -286,19 +314,22 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 PAGE = """<!doctype html><meta charset="utf-8"><title>oracle</title>
 <script src="%s"></script>
 <script>
-window.__eshkolRun = async function (source) {
+window.__eshkolRun = async function (request) {
   const bytes = [], lines = [], diagnostics = [];
   let trapped = false, exit = 0;
   const mod = await EshkolVM({
+    eshkolFiles: request.files,
     print: function (s) { lines.push(s); },
     printErr: function (s) { diagnostics.push(s); },
     stdout: function (b) { if (b !== undefined && b !== null) bytes.push(b); },
     noExitRuntime: true,
     onAbort: function (w) { trapped = true; diagnostics.push('WASM-ORACLE-ABORT: ' + String(w)); },
-    quit: function (c, t) { trapped = trapped || c !== 0; if (t) throw t; }
+    quit: function (c, t) { if (t) throw t; }
   });
   try {
-    const status = mod.ccall('run_program', 'number', ['string'], [source]);
+    const status = mod._run_program_at
+      ? mod.ccall('run_program_at', 'number', ['string', 'string'], [request.source, request.entry])
+      : mod.ccall('run_program', 'number', ['string'], [request.source]);
     if (Number.isInteger(status)) exit = status;
   } catch (e) {
     if (e && e.name === 'ExitStatus' && typeof e.status === 'number') exit = e.status;
@@ -314,7 +345,7 @@ window.__eshkolRun = async function (source) {
 """
 
 
-def run_one(browser, base, loader, program, timeout_ms):
+def run_one(browser, base, loader, program, entry, project, timeout_ms, engine):
     import time
     with open(program, "r", encoding="utf-8") as handle:
         source = handle.read()
@@ -329,14 +360,15 @@ def run_one(browser, base, loader, program, timeout_ms):
         )
         page.goto(base + "__oracle__", wait_until="load")
         page.wait_for_function("typeof window.__eshkolRun === 'function'")
-        result = page.evaluate("src => window.__eshkolRun(src)", source)
+        result = page.evaluate("request => window.__eshkolRun(request)",
+                               {"source": source, "entry": entry, "files": project})
     except Exception as exc:
-        result = {"stdout": "", "stderr": "WASM-ORACLE-CHROME: %s" % exc,
+        result = {"stdout": "", "stderr": "WASM-ORACLE-%s: %s" % (engine.upper(), exc),
                   "exit": 1, "trapped": True}
     finally:
         page.close()
     result["file"] = program
-    result["mode"] = "chrome"
+    result["mode"] = engine
     result["elapsed_ms"] = int((time.time() - started) * 1000)
     return result
 
@@ -345,7 +377,7 @@ if __name__ == "__main__":
     sys.exit(main())
 `;
 
-function runChrome(opts) {
+function runBrowser(opts) {
   const loaderPath = path.resolve(opts.wasm);
   const assetDir = path.dirname(loaderPath);
   // Deliberately NOT a system temporary directory: this host wipes those on
@@ -355,13 +387,15 @@ function runChrome(opts) {
   fs.mkdirSync(scratchRoot, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(scratchRoot, 'run-'));
   const driver = path.join(tmp, 'chrome_wasm_driver.py');
-  fs.writeFileSync(driver, CHROME_DRIVER_PY, 'utf8');
+  fs.writeFileSync(driver, BROWSER_DRIVER_PY, 'utf8');
   const request = JSON.stringify({
     asset_dir: assetDir,
     loader: path.basename(loaderPath),
-    programs: opts.programs.map((p) => path.resolve(p)),
+    programs: opts.programs.map((p) => [path.resolve(p), guestEntryName(path.resolve(p))]),
+    project: opts.project,
     timeout_ms: opts.timeout,
     chrome_binary: opts.chromeBinary,
+    browser: opts.browser,
   });
   // `-I` keeps the interpreter from importing anything out of the driver's own
   // directory; the driver is the only file there and takes its input on stdin.
@@ -382,18 +416,22 @@ function runChrome(opts) {
     if (obj.oracle_error) oracleError = obj.oracle_error;
     else records.push(obj);
   }
-  if (!records.length) {
-    const detail = oracleError || (proc.stderr || '').trim().split('\n').slice(-3).join(' ') ||
-      'no records produced';
-    for (const p of opts.programs) {
-      records.push({
-        file: path.resolve(p), mode: 'chrome', stdout: '',
-        stderr: `WASM-ORACLE-CHROME-UNAVAILABLE: ${detail}`,
-        exit: 1, trapped: true, unavailable: true, elapsed_ms: 0,
-      });
-    }
+  const detail = oracleError || (proc.stderr || '').trim().split('\\n').slice(-3).join(' ') ||
+    (proc.error && proc.error.message) || 'missing or duplicate browser record';
+  const byFile = new Map();
+  for (const record of records) {
+    if (record.mode !== opts.browser || typeof record.file !== 'string') continue;
+    const key = path.resolve(record.file);
+    byFile.set(key, byFile.has(key) ? null : record);
   }
-  return records;
+  return opts.programs.map((p) => {
+    const file = path.resolve(p);
+    return byFile.get(file) || {
+      file, mode: opts.browser, stdout: '',
+      stderr: 'WASM-ORACLE-' + opts.browser.toUpperCase() + '-UNAVAILABLE: ' + detail,
+      exit: 1, trapped: true, unavailable: true, elapsed_ms: 0,
+    };
+  });
 }
 
 // ───────────────────────────── entry point ─────────────────────────────
@@ -403,8 +441,8 @@ async function main() {
   const jsonl = opts.jsonl || opts.programs.length > 1;
   let records;
 
-  if (opts.chrome) {
-    records = runChrome(opts);
+  if (opts.browser) {
+    records = runBrowser(opts);
   } else {
     let loaded;
     try {
@@ -421,7 +459,7 @@ async function main() {
     }
     records = [];
     for (const p of opts.programs) {
-      records.push(await runOneNode(loaded.factory, loaded.dir, path.resolve(p), opts.timeout));
+      records.push(await runOneNode(loaded.factory, loaded.dir, path.resolve(p), opts.timeout, opts.project));
     }
   }
 

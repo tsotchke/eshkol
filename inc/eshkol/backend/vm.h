@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-/* Opaque VM handle. Returned by eshkol_vm_load_chunk; freed by eshkol_vm_destroy. */
+/* Opaque VM handle. Returned by eshkol_vm_load_chunk; freed by eshkol_vm_release_chunk. */
 typedef struct EshkolVmHandle EshkolVmHandle;
 
 typedef struct EshkolVmProfileLimits {
@@ -149,6 +149,8 @@ int eshkol_dependent_check_source(const char* source, const char* source_name);
  * Returns NULL on bad magic, version mismatch, CRC mismatch, allocation
  * failure, profile-limit violation, or NULL/zero-size input. */
 EshkolVmHandle* eshkol_vm_load_chunk(const void* buffer, size_t size);
+/* Release a chunk handle and its evaluation environment. Accepts NULL. */
+void eshkol_vm_release_chunk(EshkolVmHandle* h);
 
 /* Decode an ESKB chunk with explicit load policy. Passing NULL options is
  * equivalent to eshkol_vm_load_chunk. `reject_string_constants` lets embedded

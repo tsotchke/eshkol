@@ -17,7 +17,6 @@ int main(int argc, char** argv) {
     free(bytes);
     if (!h) return 5;
     int rc = eshkol_vm_run(h);
-    /* The desktop handle destroy entry point is intentionally WASM-gated in
-     * this build; process exit reclaims this short-lived verification handle. */
+    eshkol_vm_release_chunk(h);
     return rc == 0 ? 0 : 6;
 }

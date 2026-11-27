@@ -45,7 +45,7 @@ typedef struct {
     /* Optional source binding metadata used to reconstruct eval's lexical
      * top-level environment.  Absent in legacy images. */
     char** env_names;
-    uint8_t* env_boxed;
+    uint8_t* env_flags;
     int n_env;
 } EskbModule;
 
@@ -67,7 +67,7 @@ void eskb_module_free(EskbModule* m) {
         for (int i = 0; i < m->n_env; i++) free(m->env_names[i]);
         free(m->env_names);
     }
-    free(m->env_boxed);
+    free(m->env_flags);
     memset(m, 0, sizeof(*m));
 }
 
@@ -290,26 +290,28 @@ static int eskb_parse_payload(const uint8_t* payload, size_t payload_len, EskbMo
             if (sr.pos != sr.len) return -1;
         } else if (sections[s].id == ESKB_SECTION_ENV) {
             uint64_t ne;
-            if (mod->env_names || mod->env_boxed ||
+            if (mod->env_names || mod->env_flags ||
                 eskb_read_leb(&sr, &ne) < 0 || ne > ESHKOL_VM_STACK_SIZE ||
-                ne > INT_MAX) return -1;
+                ne > INT_MAX || ne > (sr.len - sr.pos) / 2) return -1;
             mod->n_env = (int)ne;
             size_t count = ne ? (size_t)ne : 1;
             mod->env_names = (char**)calloc(count, sizeof(char*));
-            mod->env_boxed = (uint8_t*)calloc(count, sizeof(uint8_t));
-            if (!mod->env_names || !mod->env_boxed) return -1;
+            mod->env_flags = (uint8_t*)calloc(count, sizeof(uint8_t));
+            if (!mod->env_names || !mod->env_flags) return -1;
             for (uint64_t i = 0; i < ne; i++) {
                 size_t name_len;
                 if (eskb_read_string_alloc(&sr, &mod->env_names[i], &name_len) < 0 ||
-                    name_len == 0 || name_len > 255 ||
                     memchr(mod->env_names[i], 0, name_len) != NULL ||
-                    eskb_read_u8(&sr, &mod->env_boxed[i]) < 0 ||
-                    mod->env_boxed[i] > 1) return -1;
+                    eskb_read_u8(&sr, &mod->env_flags[i]) < 0 ||
+                    (mod->env_flags[i] & ~(ESKB_ENV_BOXED | ESKB_ENV_TEMPORARY))) return -1;
             }
             if (sr.pos != sr.len) return -1;
         }
     }
 
+    /* ENV slot i describes entry frame slot i, independently of section order. */
+    if (mod->env_names && (!mod->functions || mod->n_functions < 1 ||
+                           mod->n_env != mod->functions[0].n_locals)) return -1;
     return 0;
 }
 

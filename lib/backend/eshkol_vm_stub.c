@@ -135,6 +135,8 @@ int eshkol_vm_function_info(EshkolVmHandle* h, int index,
     return -1;
 }
 
+void eshkol_vm_release_chunk(EshkolVmHandle* h) { (void)h; }
+
 void eshkol_vm_destroy(EshkolVmHandle* h) {
     (void)h;
 }

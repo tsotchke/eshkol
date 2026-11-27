@@ -40,7 +40,7 @@ int eskb_write_file_with_functions_and_env(const char* path,
                                            int n_functions,
                                            const char* source_file,
                                            const char* const* env_names,
-                                           const uint8_t* env_boxed,
+                                           const uint8_t* env_flags,
                                            int n_env);
 
 static int eskb_writer_operand_is_code_target(uint8_t op) {
@@ -114,12 +114,13 @@ int eskb_write_file_with_functions_and_env(const char* path,
                                            int n_functions,
                                            const char* source_file,
                                            const char* const* env_names,
-                                           const uint8_t* env_boxed,
+                                           const uint8_t* env_flags,
                                            int n_env) {
     if (!path || !constants || n_constants < 0 || !functions || n_functions <= 0) {
         return -1;
     }
-    if (n_env < 0 || (n_env > 0 && !env_names)) return -1;
+    if (n_env < 0 || (n_env > 0 && (!env_names || (unsigned)n_env != functions[0].n_locals)))
+        return -1;
 
     /* Build sections into buffers */
 
@@ -174,16 +175,18 @@ int eskb_write_file_with_functions_and_env(const char* path,
         eskb_buf_write_string(&meta_buf, source_file, slen);
     }
 
-    EskbBuffer env_buf;
+    EskbBuffer env_buf, payload;
     eskb_buf_init(&env_buf);
+    eskb_buf_init(&payload);
     if (n_env > 0) {
         if (eskb_buf_write_leb128(&env_buf, (uint64_t)n_env) < 0) goto fail;
         for (int i = 0; i < n_env; i++) {
             const char* name = env_names[i];
             size_t len = name ? strlen(name) : 0;
-            if (!name || !name[0] || len > 255 ||
+            const unsigned flags = env_flags ? env_flags[i] : 0;
+            if (!name || (flags & ~(ESKB_ENV_BOXED | ESKB_ENV_TEMPORARY)) ||
                 eskb_buf_write_string(&env_buf, name, len) < 0 ||
-                eskb_buf_write_u8(&env_buf, env_boxed && env_boxed[i] ? 1 : 0) < 0)
+                eskb_buf_write_u8(&env_buf, (uint8_t)flags) < 0)
                 goto fail;
         }
     }
@@ -192,8 +195,7 @@ int eskb_write_file_with_functions_and_env(const char* path,
     int n_sections = (source_file ? 1 : 0) + (n_env > 0 ? 1 : 0) + 2;
 
     /* Compute payload: section table + section data */
-    EskbBuffer payload;
-    eskb_buf_init(&payload);
+    if (const_buf.failed || code_buf.failed || meta_buf.failed) goto fail;
     eskb_buf_write_leb128(&payload, n_sections);
 
     /* Section descriptors */
@@ -225,6 +227,7 @@ int eskb_write_file_with_functions_and_env(const char* path,
     hdr.magic = ESKB_MAGIC;
     hdr.version = ESKB_VERSION;
     hdr.flags = ESKB_FLAG_LITTLE_ENDIAN;
+    if (payload.failed) goto fail;
     hdr.checksum = eskb_crc32(payload.data, payload.len);
 
     /* Write to file */
@@ -238,9 +241,9 @@ int eskb_write_file_with_functions_and_env(const char* path,
         eskb_buf_free(&payload);
         return -1;
     }
-    fwrite(&hdr, sizeof(hdr), 1, f);
-    fwrite(payload.data, 1, payload.len, f);
-    fclose(f);
+    int written = fwrite(&hdr, sizeof(hdr), 1, f) == 1 &&
+                  fwrite(payload.data, 1, payload.len, f) == payload.len;
+    if (fclose(f) != 0 || !written) goto fail;
 
     size_t total = sizeof(hdr) + payload.len;
     int total_code_len = 0;

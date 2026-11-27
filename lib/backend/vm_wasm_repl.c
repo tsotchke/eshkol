@@ -70,8 +70,16 @@ const char* repl_eval(const char* source) {
  *         verbosity-macro coupling was removed at the root in eshkol_vm.c.)
  */
 EMSCRIPTEN_KEEPALIVE
-int run_program(const char* source) {
+int run_program_at(const char* source, const char* path) {
     if (!source) return 1;
-    g_source_file_path = "<wasm-diff>";
-    return compile_and_run(source);
+    const char* previous = g_source_file_path;
+    g_source_file_path = path && *path ? path : "<browser>";
+    int status = compile_and_run(source);
+    g_source_file_path = previous;
+    return status;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int run_program(const char* source) {
+    return run_program_at(source, NULL);
 }

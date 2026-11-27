@@ -1637,26 +1637,41 @@ static void print_value(VM* vm, Value v);
  *        (tensor-matmul ...))` renders identically on both the bytecode VM
  *        and the native compiler.
  */
-static void print_tensor_recursive(VM* vm, const VmTensor* t, int dim, int64_t offset) {
-    int64_t dim_size = t->shape[dim];
-    if (dim == t->n_dims - 1) {
-        printf("(");
-        for (int64_t i = 0; i < dim_size; i++) {
-            if (i) printf(" ");
-            print_value(vm, FLOAT_VAL(t->data[offset + i]));
+static void vm_write_tensor_level(VmPort* port, const VmTensor* t, int dim, int64_t offset) {
+    vm_port_write_cstr(port, "(");
+    if (dim + 1 == t->n_dims) {
+        for (int64_t i = 0; i < t->shape[dim]; ++i) {
+            char number[48];
+            if (i) vm_port_write_cstr(port, " ");
+            eshkol_dtoa_shortest(number, sizeof(number), t->data[offset + i]);
+            vm_port_write_cstr(port, number);
         }
-        printf(")");
+    } else {
+        int64_t stride = 1;
+        for (int k = dim + 1; k < t->n_dims; ++k) stride *= t->shape[k];
+        for (int64_t i = 0; i < t->shape[dim]; ++i) {
+            if (i) vm_port_write_cstr(port, " ");
+            vm_write_tensor_level(port, t, dim + 1, offset + i * stride);
+        }
+    }
+    vm_port_write_cstr(port, ")");
+}
+
+static void vm_write_tensor(VM* vm, Value value, VmPort* port) {
+    HeapObject* obj = vm->heap.objects[value.as.ptr];
+    const VmTensor* t = obj ? (const VmTensor*)obj->opaque.ptr : NULL;
+    if (!t || t->n_dims == 0 || t->total == 0) {
+        vm_port_write_cstr(port, "#()");
         return;
     }
-    int64_t stride = 1;
-    for (int k = dim + 1; k < t->n_dims; k++) stride *= t->shape[k];
-    printf("(");
-    for (int64_t i = 0; i < dim_size; i++) {
-        if (i) printf(" ");
-        print_tensor_recursive(vm, t, dim + 1, offset + i * stride);
+    if (!t->shape || !t->data) {
+        vm_port_write_cstr(port, "#<invalid-tensor>");
+        return;
     }
-    printf(")");
+    vm_port_write_cstr(port, "#");
+    vm_write_tensor_level(port, t, 0, 0);
 }
+
 
 /**
  * @brief Recursively print a runtime Value for `display`/`write`: dispatches
@@ -1883,14 +1898,9 @@ static void print_value_step(VM* vm, Value v, int write_syntax, PrintWorkStack* 
             break;
         }
         case VAL_DUAL: printf("<dual>"); break;
-        case VAL_TENSOR: {
-            HeapObject* obj = vm->heap.objects[v.as.ptr];
-            VmTensor* t = (obj && obj->opaque.ptr) ? (VmTensor*)obj->opaque.ptr : NULL;
-            if (!t || t->n_dims == 0 || t->total == 0) { printf("#()"); break; }
-            printf("#");
-            print_tensor_recursive(vm, t, 0, 0);
+        case VAL_TENSOR:
+            vm_write_tensor(vm, v, vm_port_current_output());
             break;
-        }
         case VAL_FACTOR_GRAPH: {
             HeapObject* obj = vm->heap.objects[v.as.ptr];
             if (obj && obj->opaque.ptr) {

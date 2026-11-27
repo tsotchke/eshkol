@@ -738,6 +738,56 @@ static void source_test_expect(const char* name, const char* source, const char*
  *        recursive data structures, printing a pass/total summary.
  * @return The number of failing tests (0 = all passed).
  */
+/* Exercise the dispatcher when a save-stack growth is refused. The accounting
+ * limit makes the allocator return NULL without consuming extra memory. */
+static int test_parameter_save_refusal(void) {
+    VM* vm = vm_create();
+    if (!vm) return 0;
+    vm_push(vm, INT_VAL(11));
+    vm_push(vm, NIL_VAL);
+    vm_dispatch_native(vm, 700);
+    Value parameter = vm_pop(vm);
+    VmParameter* p = vm_parameter_from_value(vm, parameter);
+    int ok = p != NULL;
+    const int depth = ok ? p->stack_cap : 0;
+    for (int i = 0; ok && i < depth; ++i) {
+        vm_push(vm, parameter);
+        vm_push(vm, INT_VAL(20 + i));
+        vm_dispatch_native(vm, 702);
+        vm_pop(vm);
+        ok = !vm->error;
+    }
+    if (ok) {
+        const int winds = vm->n_winds, bindings = vm->n_parameter_bindings;
+        VmArena* arena = vm_active_arena(&vm->heap.regions);
+        const size_t used = arena->total_used;
+        arena->total_used = SIZE_MAX;
+        vm_push(vm, parameter);
+        vm_push(vm, INT_VAL(99));
+        vm_dispatch_native(vm, 702);
+        arena->total_used = used;
+        Value current;
+        vm_param_ref(p, &current);
+        ok = vm->error && p->stack_depth == depth && vm->n_winds == winds &&
+             vm->n_parameter_bindings == bindings && current.type == VAL_INT &&
+             current.as.i == 20 + depth - 1;
+        vm_pop(vm);
+        vm->error = 0;
+        for (int i = 0; ok && i < depth; ++i) {
+            vm_push(vm, parameter);
+            vm_dispatch_native(vm, 703);
+            vm_pop(vm);
+            ok = !vm->error;
+        }
+        vm_param_ref(p, &current);
+        ok = ok && vm->n_winds == 0 && vm->n_parameter_bindings == 0 &&
+             current.type == VAL_INT && current.as.i == 11;
+    }
+    vm_free(vm);
+    printf("  test_parameter_save_refusal: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
+
 static int run_source_tests(void) {
     printf("\n=== Source-Level Tests ===\n\n");
 

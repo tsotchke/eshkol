@@ -447,8 +447,8 @@ static const char* const ESHKOL_VM_PRELUDE_SOURCE =
     "      (filter (lambda (x) (not (p x))) lst)\n"
     "      (filter (lambda (x) (not (same x p))) lst)))\n"
     "(define (remove p lst) (__eshkol-remove-with equal? p lst))\n"
-    "(define (remv p lst) (__eshkol-remove-with eqv? p lst))\n"
-    "(define (remq p lst) (__eshkol-remove-with eq? p lst))\n"
+    "(define (remv item lst) (filter (lambda (x) (not (eqv? x item))) lst))\n"
+    "(define (remq item lst) (filter (lambda (x) (not (eq? x item))) lst))\n"
     /* codegenSplitAt returns ONE pair (prefix . suffix), not two values, and
      * stops at the end of a list shorter than the index — exactly the
      * take/drop pair defined earlier in this prelude. */
@@ -534,7 +534,7 @@ static const char* const ESHKOL_VM_PRELUDE_SOURCE =
      * before `delay` ever sees it, so the thunk is a constant one and `force`
      * answers v. Native wraps unconditionally — it does not return an operand
      * that is already a promise — and this follows it. */
-    "(define (__eshkol-make-promise-1 v) (delay v))\n"
+    "(define (__eshkol-make-promise-1 v) (make-promise v))\n"
     "(define make-promise __eshkol-make-promise-1)\n"
     /* ── Strings over user closures ───────────────────────────────────── */
     /* string-map / string-for-each walk ONE string and call the closure with
@@ -605,12 +605,9 @@ static const char* const ESHKOL_VM_PRELUDE_SOURCE =
     "                      (if #f #f)))\n"
     "                (__cc (cdr ts) (+ offset extent))))))))\n"
     /* ── Runtime ──────────────────────────────────────────────────────── */
-    /* R7RS (emergency-exit [obj]) terminates with the given status, zero when
-     * omitted. The native lowering reaches _exit directly; the VM has one
-     * process-termination builtin, which this folds the optional argument
-     * onto. A VM native that bypasses the runtime's shutdown hooks the way
-     * _exit does is recorded as a follow-up for the Wave 1 integrator. */
-    "(define (emergency-exit . args)\n"
-    "  (exit (if (null? args) 0 (car args))))\n";
+    /* Immediate completion bypasses VM and libc exit handlers. */
+    "(define emergency-exit\n"
+    "  (case-lambda (() (__eshkol-emergency-exit 0))\n"
+    "               ((status) (__eshkol-emergency-exit status))))\n";
 
 #endif /* ESHKOL_VM_PRELUDE_SOURCE_H */

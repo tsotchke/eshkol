@@ -2491,6 +2491,8 @@ private:
     // eq? - Identity comparison (pointer equality for lists, value equality for primitives)
     Value* codegenEq(const eshkol_operations_t* op);
 
+    Value* emitPromisePredicate(Value* arg);
+
     // eq? logic operating on two already-tagged values (shared by codegenEq and
     // the first-class / apply'd eq? wrapper). Returns a packed boolean.
     Value* emitEqTagged(Value* arg1, Value* arg2);

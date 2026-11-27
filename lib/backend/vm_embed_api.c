@@ -236,6 +236,7 @@ static int vm_embed_pure_native(int fid) {
     switch (fid) {
     case 60: case 61: case 62: case 69: case 70: case 71: case 72:
     case 73: case 74: case 75: case 76: case 77: case 78:
+    case 133: case 134: case VM_NATIVE_OBJECT_IDENTITY:
     case 100: case 101: case 151: case 252:
     case 351: case 365: case 393:
     case 586: case 587: case 590: case 591: case 592:
@@ -403,7 +404,7 @@ void eshkol_vm_destroy(EshkolVmInstance* inst) {
     VM* legacy;
     memcpy(&legacy, inst, sizeof(legacy));
     if (legacy) {
-        vm_destroy_loaded_handle((EshkolVmHandle*)(void*)inst);
+        eshkol_vm_release_chunk((EshkolVmHandle*)(void*)inst);
         return;
     }
     vm_embed_active = inst;
@@ -468,9 +469,7 @@ int eshkol_vm_eval_eskb(EshkolVmInstance* inst, const uint8_t* bytes, size_t len
         EshkolVmHandle* h = eshkol_vm_load_chunk(bytes, len);
         if (h) {
             status = eshkol_vm_run(h);
-            vm_free(h->vm);
-            eskb_module_free(&h->mod);
-            free(h);
+            eshkol_vm_release_chunk(h);
         }
     }
     return vm_embed_finish(inst, status, "VM could not execute the ESKB input", out, err);

@@ -601,7 +601,15 @@ static int vm_char_string_ext_dispatch(VM* vm, int fid, int argc, Value* args, V
                 (VmHashTable*)vm->heap.objects[args[0].as.ptr]->opaque.ptr;
             Value key = args[1];
             Value* found = ht ? (Value*)vm_ht_ref(ht, &key, NULL) : NULL;
-            *out = found ? *found : dflt;
+            if (found) {
+                *out = *found;
+            } else if (dflt.type == VAL_CLOSURE || dflt.type == VAL_PARAMETER_OBJ ||
+                       dflt.type == VAL_CONTINUATION) {
+                *out = vm_call_closure_from_native(vm, dflt, NULL, 0);
+                if (vm->error) return -1;
+            } else {
+                *out = dflt;
+            }
         } else {
             *out = dflt;
         }

@@ -95,4 +95,3 @@ int main() {
     eshkol_gpu_shutdown();
     return ok ? 0 : 1;
 }
-

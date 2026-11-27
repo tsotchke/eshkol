@@ -15548,7 +15548,28 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // Scheme code and the audit's reference examples expect. Wired here
         // (rather than as stdlib wrappers) so they dispatch inline without
         // a closure hop.
-        if (func_name == "hash-table-ref") co_return hash_->hashRef(op);
+        if (func_name == "hash-table-ref") {
+            co_return hash_->hashRef(op, [this](Value* fallback) -> Value* {
+                Value* callable = builder->CreateICmpEQ(getBaseType(getTaggedValueType(fallback)),
+                    ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
+                BasicBlock* missing = builder->GetInsertBlock();
+                Function* function = missing->getParent();
+                BasicBlock* invoke = BasicBlock::Create(*context, "hash_failure_thunk", function);
+                BasicBlock* done = BasicBlock::Create(*context, "hash_failure_value", function);
+                builder->CreateCondBr(callable, invoke, done);
+                builder->SetInsertPoint(invoke);
+                Value* result = codegenClosureCall(fallback, {}, "hash-table-ref");
+                if (!result) return nullptr;
+                result = ensureTaggedValue(result);
+                BasicBlock* returned = builder->GetInsertBlock();
+                builder->CreateBr(done);
+                builder->SetInsertPoint(done);
+                PHINode* value = builder->CreatePHI(tagged_value_type, 2);
+                value->addIncoming(fallback, missing);
+                value->addIncoming(result, returned);
+                return value;
+            });
+        }
         if (func_name == "hash-table-ref/default") co_return hash_->hashRef(op);
         if (func_name == "hash-table-set!") co_return hash_->hashSet(op);
         if (func_name == "hash-table-contains?") co_return hash_->hashHasKey(op);
@@ -15723,6 +15744,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             if (!val_tv.llvm_value) co_return nullptr;
             Value* val = typedValueToTaggedValue(val_tv);
 
+            Value* existing = emitPromisePredicate(val);
+            BasicBlock* original = builder->GetInsertBlock();
+            Function* function = original->getParent();
+            BasicBlock* allocate = BasicBlock::Create(*context, "promise_wrap", function);
+            BasicBlock* merge = BasicBlock::Create(*context, "promise_done", function);
+            builder->CreateCondBr(existing, merge, allocate);
+            builder->SetInsertPoint(allocate);
             Value* arena_ptr = getArenaPtr();
             Value* promise_ptr = builder->CreateCall(
                 mem->getArenaAllocateWithHeader(),
@@ -15745,7 +15773,14 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* cached_slot_typed = builder->CreatePointerCast(cached_slot, PointerType::getUnqual(*context));
             builder->CreateStore(val, cached_slot_typed);
 
-            co_return packPtrToTaggedValue(promise_ptr, ESHKOL_VALUE_HEAP_PTR);
+            Value* wrapped = packPtrToTaggedValue(promise_ptr, ESHKOL_VALUE_HEAP_PTR);
+            BasicBlock* wrapped_end = builder->GetInsertBlock();
+            builder->CreateBr(merge);
+            builder->SetInsertPoint(merge);
+            PHINode* result = builder->CreatePHI(val->getType(), 2);
+            result->addIncoming(val, original);
+            result->addIncoming(wrapped, wrapped_end);
+            co_return result;
         }
 
         if (func_name == "promise?") {
@@ -15753,44 +15788,7 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             if (!tv.llvm_value) co_return nullptr;
             Value* arg = typedValueToTaggedValue(tv);
 
-            // Check: type == HEAP_PTR, not a raw lazy-future allocation, and
-            // header subtype == HEAP_SUBTYPE_PROMISE. Futures carry the same
-            // tagged-value type but have no arena header at ptr-8, so reading
-            // their would-be header is undefined.
-            constexpr uint8_t FUTURE_FLAG = 10;
-            Value* type_tag = builder->CreateExtractValue(arg, {0});
-            Value* flags = builder->CreateExtractValue(arg, {1});
-            Value* is_heap = builder->CreateICmpEQ(type_tag,
-                ConstantInt::get(int8_type, ESHKOL_VALUE_HEAP_PTR));
-            Value* is_future = builder->CreateICmpEQ(flags,
-                ConstantInt::get(int8_type, FUTURE_FLAG));
-            Value* is_headered_heap = builder->CreateAnd(
-                is_heap, builder->CreateNot(is_future));
-
-            Function* current_func = builder->GetInsertBlock()->getParent();
-            BasicBlock* check_sub_bb = BasicBlock::Create(*context, "promise_check_sub", current_func);
-            BasicBlock* false_bb = BasicBlock::Create(*context, "promise_false", current_func);
-            BasicBlock* merge_bb = BasicBlock::Create(*context, "promise_merge", current_func);
-
-            builder->CreateCondBr(is_headered_heap, check_sub_bb, false_bb);
-
-            builder->SetInsertPoint(check_sub_bb);
-            Value* ptr = builder->CreateIntToPtr(
-                builder->CreateExtractValue(arg, {4}), PointerType::getUnqual(*context));
-            Value* header = builder->CreateLoad(int8_type,
-                builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -8)));
-            Value* is_promise = builder->CreateICmpEQ(header,
-                ConstantInt::get(int8_type, HEAP_SUBTYPE_PROMISE));
-            builder->CreateBr(merge_bb);
-
-            builder->SetInsertPoint(false_bb);
-            builder->CreateBr(merge_bb);
-
-            builder->SetInsertPoint(merge_bb);
-            PHINode* phi = builder->CreatePHI(Type::getInt1Ty(*context), 2, "is_promise");
-            phi->addIncoming(is_promise, check_sub_bb);
-            phi->addIncoming(ConstantInt::getFalse(*context), false_bb);
-            co_return packBoolToTaggedValue(phi);
+            co_return packBoolToTaggedValue(emitPromisePredicate(arg));
         }
 
         // Handle future primitives - DELEGATED to ParallelCodegen
@@ -26295,6 +26293,47 @@ Value* EshkolLLVMCodeGen::codegenEq(const eshkol_operations_t* op) {
         Value* arg2 = typedValueToTaggedValue(tv2);
         return emitEqTagged(arg1, arg2);
     }
+
+Value* EshkolLLVMCodeGen::emitPromisePredicate(Value* arg) {
+    // Check: type == HEAP_PTR, not a raw lazy-future allocation, and
+    // header subtype == HEAP_SUBTYPE_PROMISE. Futures carry the same
+    // tagged-value type but have no arena header at ptr-8, so reading
+    // their would-be header is undefined.
+    constexpr uint8_t FUTURE_FLAG = 10;
+    Value* type_tag = builder->CreateExtractValue(arg, {0});
+    Value* flags = builder->CreateExtractValue(arg, {1});
+    Value* is_heap = builder->CreateICmpEQ(type_tag,
+        ConstantInt::get(int8_type, ESHKOL_VALUE_HEAP_PTR));
+    Value* is_future = builder->CreateICmpEQ(flags,
+        ConstantInt::get(int8_type, FUTURE_FLAG));
+    Value* is_headered_heap = builder->CreateAnd(
+        is_heap, builder->CreateNot(is_future));
+
+    Function* current_func = builder->GetInsertBlock()->getParent();
+    BasicBlock* check_sub_bb = BasicBlock::Create(*context, "promise_check_sub", current_func);
+    BasicBlock* false_bb = BasicBlock::Create(*context, "promise_false", current_func);
+    BasicBlock* merge_bb = BasicBlock::Create(*context, "promise_merge", current_func);
+
+    builder->CreateCondBr(is_headered_heap, check_sub_bb, false_bb);
+
+    builder->SetInsertPoint(check_sub_bb);
+    Value* ptr = builder->CreateIntToPtr(
+        builder->CreateExtractValue(arg, {4}), PointerType::getUnqual(*context));
+    Value* header = builder->CreateLoad(int8_type,
+        builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -8)));
+    Value* is_promise = builder->CreateICmpEQ(header,
+        ConstantInt::get(int8_type, HEAP_SUBTYPE_PROMISE));
+    builder->CreateBr(merge_bb);
+
+    builder->SetInsertPoint(false_bb);
+    builder->CreateBr(merge_bb);
+
+    builder->SetInsertPoint(merge_bb);
+    PHINode* phi = builder->CreatePHI(Type::getInt1Ty(*context), 2, "is_promise");
+    phi->addIncoming(is_promise, check_sub_bb);
+    phi->addIncoming(ConstantInt::getFalse(*context), false_bb);
+    return phi;
+}
 
 Value* EshkolLLVMCodeGen::emitEqTagged(Value* arg1, Value* arg2) {
         // Get types
@@ -42787,8 +42826,10 @@ Value* EshkolLLVMCodeGen::codegenRemove(const eshkol_operations_t* op, const std
         // is compared.
         const eshkol_ast_t* first_arg = &op->call_op.variables[0];
         Function* pred_func = nullptr;
-        if ((first_arg->type == ESHKOL_OP && first_arg->operation.op == ESHKOL_LAMBDA_OP) ||
-            first_arg->type == ESHKOL_VAR) {
+        const bool allows_predicate = comparison_type == "equal";
+        if (allows_predicate &&
+            ((first_arg->type == ESHKOL_OP && first_arg->operation.op == ESHKOL_LAMBDA_OP) ||
+             first_arg->type == ESHKOL_VAR)) {
             Value* proc = resolveLambdaFunction(first_arg, 1);
             pred_func = proc ? dyn_cast<Function>(proc) : nullptr;
             if (pred_func &&
@@ -42811,9 +42852,11 @@ Value* EshkolLLVMCodeGen::codegenRemove(const eshkol_operations_t* op, const std
             Value* item = codegenAST(first_arg);
             if (!item) return nullptr;
             item_tagged = ensureTaggedValue(item);
-            Value* item_base = getBaseType(getTaggedValueType(item_tagged));
-            item_is_callable = builder->CreateICmpEQ(item_base,
-                ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
+            if (allows_predicate) {
+                Value* item_base = getBaseType(getTaggedValueType(item_tagged));
+                item_is_callable = builder->CreateICmpEQ(item_base,
+                    ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
+            }
             const char* equivalence = comparison_type == "eq" ? "eq?"
                                     : comparison_type == "eqv" ? "eqv?"
                                     : "equal?";
@@ -42865,6 +42908,8 @@ Value* EshkolLLVMCodeGen::codegenRemove(const eshkol_operations_t* op, const std
         if (pred_func) {
             Value* pred_result = builder->CreateCall(pred_func, {input_element_tagged});
             is_match = isTruthy(ensureTaggedValue(pred_result));
+        } else if (!allows_predicate) {
+            is_match = isTruthy(builder->CreateCall(item_equal, {input_element_tagged, item_tagged}));
         } else {
             BasicBlock* pred_call_bb = BasicBlock::Create(*context, "remove_pred_call", current_func);
             BasicBlock* item_cmp_bb = BasicBlock::Create(*context, "remove_item_cmp", current_func);

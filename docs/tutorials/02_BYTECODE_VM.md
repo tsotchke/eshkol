@@ -124,6 +124,15 @@ evaluation but fail closed for source names whose metadata was not persisted.
 The supported persisted surface is the top-level interaction environment;
 nested lexical `eval` environments are not serialized and remain unsupported.
 
+### Browser project files
+
+In the playground, select source files or a project folder before evaluating a
+form that uses `include`, `include-ci` or a relative `load`. Folder selection
+preserves subdirectories. Embedders can pass an `eshkolFiles` object to the
+`EshkolVM` factory. Its keys are virtual project paths and its values are UTF-8
+source strings. The exported `run_program_at(source, path)` resolves nested
+loads relative to the entry file and returns the guest status.
+
 ### Key Opcodes
 
 | Opcode | Description |

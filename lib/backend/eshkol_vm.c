@@ -568,8 +568,8 @@ static const BuiltinDef BUILTINS[] = {
     {"dual+", 373, 2}, {"dual*", 375, 2}, {"dual-", 374, 2}, {"dual/", 376, 2},
     {"dual-sin", 377, 1}, {"dual-cos", 378, 1},
     {"dual-exp", 379, 1}, {"dual-log", 380, 1}, {"dual-sqrt", 381, 1},
-    /* Equality — IDs 133-134 */
-    {"eq?", 133, 2}, {"eqv?", 133, 2}, {"equal?", 134, 2},
+    /* Identity, numeric equivalence, and structural equality. */
+    {"eq?", VM_NATIVE_OBJECT_IDENTITY, 2}, {"eqv?", 133, 2}, {"equal?", 134, 2},
     /* List operations — IDs 135-141 */
     {"append", 135, 2, -2}, {"reverse", 136, 1},
     {"member", 137, 2}, {"assoc", 138, 2}, {"memq", 139, 2},
@@ -1357,6 +1357,7 @@ static const BuiltinDef BUILTINS[] = {
     {"_wave4b-reserved-2838", 2838, 0},
     {"_wave4b-reserved-2839", 2839, 0},
     /* Sentinel */
+    {"__eshkol-emergency-exit", VM_NATIVE_EMERGENCY_EXIT, 1},
     {NULL, 0, 0}
 };
 
@@ -2609,26 +2610,27 @@ static int emit_eskb_from_chunk(const FuncChunk* main_chunk,
     }
 
     const char** env_names = NULL;
-    uint8_t* env_boxed = NULL;
+    uint8_t* env_flags = NULL;
     if (main_chunk->n_locals > 0) {
         env_names = (const char**)calloc((size_t)main_chunk->n_locals, sizeof(*env_names));
-        env_boxed = (uint8_t*)calloc((size_t)main_chunk->n_locals, sizeof(*env_boxed));
-        if (!env_names || !env_boxed) {
-            free(env_names); free(env_boxed);
+        env_flags = (uint8_t*)calloc((size_t)main_chunk->n_locals, sizeof(*env_flags));
+        if (!env_names || !env_flags) {
+            free(env_names); free(env_flags);
             free(functions); free(instrs); free(consts);
             return -1;
         }
         for (int i = 0; i < main_chunk->n_locals; i++) {
             env_names[i] = main_chunk->locals[i].name;
-            env_boxed[i] = main_chunk->locals[i].boxed ? 1 : 0;
+            env_flags[i] = (main_chunk->locals[i].boxed ? ESKB_ENV_BOXED : 0) |
+                           (main_chunk->locals[i].compiler_temporary ? ESKB_ENV_TEMPORARY : 0);
         }
     }
 
     int result = eskb_write_file_with_functions_and_env(
         output_path, consts, main_chunk->n_constants, functions, n_functions,
-        NULL, env_names, env_boxed, main_chunk->n_locals);
+        NULL, env_names, env_flags, main_chunk->n_locals);
     free(env_names);
-    free(env_boxed);
+    free(env_flags);
     free(functions);
     free(instrs);
     free(consts);
@@ -3252,9 +3254,11 @@ static FuncChunk* eshkol_vm_make_eval_chunk(VM* vm, const EskbModule* mod) {
         local->name = strdup(mod->env_names[i]);
         if (!local->name) { chunk_free_arrays(c); free(c); return NULL; }
         local->slot = i;
-        local->boxed = mod->env_boxed[i] ? 1 : 0;
+        local->boxed = (mod->env_flags[i] & ESKB_ENV_BOXED) != 0;
+        local->compiler_temporary = (mod->env_flags[i] & ESKB_ENV_TEMPORARY) != 0;
+        local->serial = ++g_vm_binding_serial;
+        ++c->n_locals;
     }
-    c->n_locals = mod->n_env;
     c->stack_depth = c->n_locals;
     vm->eval_chunk = c;
     return c;
@@ -3466,7 +3470,7 @@ int eshkol_vm_function_info(EshkolVmHandle* h, int index,
     return 0;
 }
 
-static void vm_destroy_loaded_handle(EshkolVmHandle* h) {
+void eshkol_vm_release_chunk(EshkolVmHandle* h) {
     if (!h) return;
     if (h->vm) {
         vm_run_exit_handlers(h->vm);
@@ -3478,7 +3482,7 @@ static void vm_destroy_loaded_handle(EshkolVmHandle* h) {
 }
 #ifdef ESHKOL_VM_WASM
 void eshkol_vm_destroy(EshkolVmInstance* inst) {
-    vm_destroy_loaded_handle((EshkolVmHandle*)(void*)inst);
+    eshkol_vm_release_chunk((EshkolVmHandle*)(void*)inst);
 }
 #endif
 
@@ -3676,6 +3680,7 @@ int main(int argc, char** argv) {
         test_map();
         test_closures();
         printf("\n=== Tests complete ===\n");
+        if (!test_parameter_save_refusal()) return 1;
         int source_failures = run_source_tests();
         if (source_failures != 0) return 1;
     }
