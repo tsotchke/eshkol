@@ -106,6 +106,7 @@
 #undef ESHKOL_VM_EMBED_PRELUDE
 #else
 static inline int vm_embed_step(VM* vm) { (void)vm; return 1; }
+static inline int vm_embed_charge_sdnc(VM* vm, size_t units) { (void)vm; (void)units; return 1; }
 static inline int vm_embed_native_gate(VM* vm, int fid) { (void)vm; (void)fid; return 0; }
 #endif
 #ifndef ESHKOL_VM_WASM

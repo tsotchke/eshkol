@@ -250,6 +250,13 @@ int eshkol_vm_eval_source(EshkolVmInstance* inst, const char* source,
                           char** out_stdout, char** out_stderr);
 int eshkol_vm_eval_eskb(EshkolVmInstance* inst, const uint8_t* eskb_bytes,
                         size_t eskb_len, char** out_stdout, char** out_stderr);
+/* Opt into the deterministic SDNC kernels on this instance. Zero disables
+ * them (the default). Each evaluation starts with the supplied work budget:
+ * one unit per SDNC call plus one per requested sdnc-improve! iteration.
+ * Weights, program state and outputs are charged to memory_budget_bytes.
+ * This setting survives reset; registered host callbacks are independent.
+ * Calls on instances must be serialized as specified above. */
+int eshkol_vm_set_sdnc_work_limit(EshkolVmInstance* inst, size_t units);
 int eshkol_vm_reset(EshkolVmInstance* inst);
 void eshkol_vm_free_buffer(char* buf);
 /* Borrowed until the next operation or destruction. Empty after success. */
