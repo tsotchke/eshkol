@@ -95,15 +95,15 @@ WASM_ORACLE = os.path.join(REPO_ROOT, "tests", "fuzz", "browser_wasm_oracle.mjs"
 WASM_MODULE = os.path.join(REPO_ROOT, "site", "static", "eshkol-vm.js")
 SCRATCH_ROOT = os.path.join(REPO_ROOT, ".scratch")
 
-ALL_ORACLES = ("jit-cached", "jit-uncached", "aot-o0", "aot-o2",
-               "vm-src", "vm-eskb", "wasm-node", "wasm-chrome")
-DEFAULT_ORACLES = ALL_ORACLES[:-1]      # chrome is opt-in; it is the slow lane
+DEFAULT_ORACLES = ("jit-cached", "jit-uncached", "aot-o0", "aot-o2", "vm-src", "vm-eskb", "wasm-node")
+BROWSER_ORACLES = ("wasm-chrome", "wasm-firefox", "wasm-webkit", "wasm-safari")
+ALL_ORACLES = DEFAULT_ORACLES + BROWSER_ORACLES
 
 # Oracles whose `display` appends a newline per call (a filed framing quirk of
 # the bytecode VM, tests/vm_parity/found/display_newline_per_call.esk). Any
 # comparison involving one of these drops ALL newlines from both sides -- the
 # strongest comparison the quirk permits. Values still diverge visibly.
-NEWLINE_QUIRK_ORACLES = frozenset(("vm-src", "vm-eskb", "wasm-node", "wasm-chrome"))
+NEWLINE_QUIRK_ORACLES = frozenset(("vm-src", "vm-eskb", "wasm-node", *BROWSER_ORACLES))
 
 # The WebAssembly image reports a fatal program error on stdout/stderr but
 # exits 0, because its host shim has no process status to set. Treating that as
@@ -391,8 +391,8 @@ class Harness:
             [self.vm_bin, eskb], self.timeout, env=env)
         return r
 
-    def _wasm(self, source, chrome):
-        r = Result("wasm-chrome" if chrome else "wasm-node")
+    def _wasm(self, source, engine):
+        r = Result("wasm-" + engine)
         if not self.node:
             r.available = False
             r.err = "node is not on PATH"
@@ -400,14 +400,14 @@ class Harness:
         esk = self._write(os.path.join(self.work, "%s.esk" % r.oracle), source)
         cmd = [self.node, WASM_ORACLE, "--wasm", WASM_MODULE,
                "--timeout", str(int(self.timeout * 1000)), "--jsonl"]
-        if chrome:
-            cmd.append("--chrome")
-            if self.args.chrome_binary:
+        if engine != "node":
+            cmd += ["--browser", engine]
+            if engine == "chrome" and self.args.chrome_binary:
                 cmd += ["--chrome-binary", self.args.chrome_binary]
             if self.args.python:
                 cmd += ["--python", self.args.python]
         cmd.append(esk)
-        budget = self.timeout + (120 if chrome else 30)
+        budget = self.timeout + (120 if engine != "node" else 30)
         rc, out, err, timed_out, elapsed = run_cmd(cmd, budget)
         r.elapsed = elapsed
         if timed_out:
@@ -453,10 +453,8 @@ class Harness:
                 results[name] = self._vm_src(source, coverage_dir=coverage_dir)
             elif name == "vm-eskb":
                 results[name] = self._vm_eskb(source)
-            elif name == "wasm-node":
-                results[name] = self._wasm(source, False)
-            elif name == "wasm-chrome":
-                results[name] = self._wasm(source, True)
+            elif name == "wasm-node" or name in BROWSER_ORACLES:
+                results[name] = self._wasm(source, name.removeprefix("wasm-"))
         return results
 
     # ---- comparison -----------------------------------------------------
@@ -879,9 +877,10 @@ class Resilience:
         whole instance down."""
         h = self.h
         findings = []
-        if "wasm-node" not in h.oracles and "wasm-chrome" not in h.oracles:
+        wasm_lanes = [lane for lane in ("wasm-node", *BROWSER_ORACLES) if lane in h.oracles]
+        if not wasm_lanes:
             return findings
-        oracle = "wasm-node" if "wasm-node" in h.oracles else "wasm-chrome"
+        oracle = wasm_lanes[0]
         probes = {
             "file-read": '(display "before")(newline)'
                          '(define p (open-input-file "no-such-source-file"))'
