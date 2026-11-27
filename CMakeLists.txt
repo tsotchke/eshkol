@@ -3467,13 +3467,17 @@ endif()
 # implementation; external consumers also need the hosted runtime and the
 # C++/platform closure carried by that runtime.
 if(TARGET eshkol-vm-static)
-    if(APPLE)
-        set(_ESHKOL_VM_CXX_RUNTIME c++)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        set(_ESHKOL_VM_CXX_RUNTIME stdc++)
-    else()
-        set(_ESHKOL_VM_CXX_RUNTIME "")
-    endif()
+    set(_ESHKOL_VM_CXX_RUNTIME "")
+    foreach(_runtime IN ITEMS c++ stdc++)
+        if(_runtime IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES)
+            set(_ESHKOL_VM_CXX_RUNTIME "${_runtime}")
+            break()
+        endif()
+    endforeach()
+    # The installed consumer may enable only C. Record the C++ runtime
+    # selected by the producer instead of guessing from its consumer.
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/EshkolVmLink.cmake"
+        "set(_eshkol_vm_cxx_runtime \"${_ESHKOL_VM_CXX_RUNTIME}\")\n")
     target_link_libraries(eshkol-vm-static PUBLIC
         eshkol-runtime ${CMAKE_DL_LIBS} ${_ESHKOL_VM_CXX_RUNTIME})
     add_library(eshkol::vm ALIAS eshkol-vm-static)
@@ -3796,6 +3800,8 @@ endif()
 if(TARGET eshkol-vm-static)
   install(TARGETS eshkol-vm-static
           ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/EshkolVmLink.cmake"
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/eshkol/cmake)
   install(FILES inc/eshkol/backend/vm.h inc/eshkol/backend/vm_limits.h
           DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/backend)
 endif()

@@ -203,14 +203,21 @@ if(Eshkol_FOUND AND Eshkol_VM_LIBRARY AND Eshkol_VM_INCLUDE_DIR
   set_target_properties(Eshkol::vm PROPERTIES
     IMPORTED_LOCATION "${Eshkol_VM_LIBRARY}"
     INTERFACE_INCLUDE_DIRECTORIES "${Eshkol_VM_INCLUDE_DIR}"
-    INTERFACE_LINK_LIBRARIES "Eshkol::eshkol")
-  if(APPLE)
-    set_property(TARGET Eshkol::vm APPEND PROPERTY
-      INTERFACE_LINK_LIBRARIES c++)
-  elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    set_property(TARGET Eshkol::vm APPEND PROPERTY
-      INTERFACE_LINK_LIBRARIES stdc++)
+    INTERFACE_LINK_LIBRARIES "Eshkol::eshkol;${CMAKE_DL_LIBS}")
+  if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/EshkolVmLink.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/EshkolVmLink.cmake")
+  elseif(APPLE)
+    set(_eshkol_vm_cxx_runtime c++)
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    set(_eshkol_vm_cxx_runtime stdc++)
+  else()
+    set(_eshkol_vm_cxx_runtime "")
   endif()
+  if(_eshkol_vm_cxx_runtime)
+    set_property(TARGET Eshkol::vm APPEND PROPERTY
+      INTERFACE_LINK_LIBRARIES "${_eshkol_vm_cxx_runtime}")
+  endif()
+  unset(_eshkol_vm_cxx_runtime)
 endif()
 
 mark_as_advanced(
