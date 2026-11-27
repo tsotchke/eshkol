@@ -114,6 +114,16 @@ The bytecode VM is a hybrid register+stack machine:
 - **Closure support** — first-class functions with captured environments
 - **Tail call optimization** — proper tail calls for unbounded recursion
 
+### Runtime evaluation environments
+
+ESKB images emitted by the v1.4 writer carry optional top-level binding
+metadata. The VM rebuilds that environment on load, allowing `eval` with
+`interaction-environment` to resolve and mutate live user bindings, including
+boxed bindings. Older images remain loadable; they support literal and builtin
+evaluation but fail closed for source names whose metadata was not persisted.
+The supported persisted surface is the top-level interaction environment;
+nested lexical `eval` environments are not serialized and remain unsupported.
+
 ### Key Opcodes
 
 | Opcode | Description |

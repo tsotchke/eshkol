@@ -41,6 +41,12 @@ typedef struct {
     /* Metadata */
     char source_file[256];
     int has_debug;
+
+    /* Optional source binding metadata used to reconstruct eval's lexical
+     * top-level environment.  Absent in legacy images. */
+    char** env_names;
+    uint8_t* env_boxed;
+    int n_env;
 } EskbModule;
 
 void eskb_module_free(EskbModule* m) {
@@ -57,6 +63,11 @@ void eskb_module_free(EskbModule* m) {
         for (int i = 0; i < m->n_functions; i++) free(m->functions[i].name);
         free(m->functions);
     }
+    if (m->env_names) {
+        for (int i = 0; i < m->n_env; i++) free(m->env_names[i]);
+        free(m->env_names);
+    }
+    free(m->env_boxed);
     memset(m, 0, sizeof(*m));
 }
 
@@ -275,6 +286,25 @@ static int eskb_parse_payload(const uint8_t* payload, size_t payload_len, EskbMo
             if (eskb_read_string(&sr, mod->source_file,
                                  sizeof(mod->source_file), NULL) < 0) {
                 return -1;
+            }
+            if (sr.pos != sr.len) return -1;
+        } else if (sections[s].id == ESKB_SECTION_ENV) {
+            uint64_t ne;
+            if (mod->env_names || mod->env_boxed ||
+                eskb_read_leb(&sr, &ne) < 0 || ne > ESHKOL_VM_STACK_SIZE ||
+                ne > INT_MAX) return -1;
+            mod->n_env = (int)ne;
+            size_t count = ne ? (size_t)ne : 1;
+            mod->env_names = (char**)calloc(count, sizeof(char*));
+            mod->env_boxed = (uint8_t*)calloc(count, sizeof(uint8_t));
+            if (!mod->env_names || !mod->env_boxed) return -1;
+            for (uint64_t i = 0; i < ne; i++) {
+                size_t name_len;
+                if (eskb_read_string_alloc(&sr, &mod->env_names[i], &name_len) < 0 ||
+                    name_len == 0 || name_len > 255 ||
+                    memchr(mod->env_names[i], 0, name_len) != NULL ||
+                    eskb_read_u8(&sr, &mod->env_boxed[i]) < 0 ||
+                    mod->env_boxed[i] > 1) return -1;
             }
             if (sr.pos != sr.len) return -1;
         }
