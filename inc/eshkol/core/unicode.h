@@ -82,6 +82,23 @@ int eshkol_unicode_is_whitespace(int64_t codepoint);
 int eshkol_unicode_is_uppercase(int64_t codepoint);
 int eshkol_unicode_is_lowercase(int64_t codepoint);
 
+/** Unicode 16.0.0 default case-fold mapping. Returns 1..3 scalars. */
+int eshkol_unicode_casefold(uint32_t codepoint, uint32_t out[3]);
+
+/** Unicode 16.0.0 simple case-fold mapping for one character. */
+uint32_t eshkol_unicode_simple_foldcase(uint32_t codepoint);
+
+/** Unicode 16.0.0 decimal digit value, or -1 when codepoint is not Nd. */
+int eshkol_unicode_decimal_value(int64_t codepoint);
+
+/** Case-folded UTF-8 comparison over explicit byte lengths. */
+int eshkol_utf8_casefold_compare(const char* a, int64_t a_len,
+                                 const char* b, int64_t b_len);
+
+/** Allocate a case-folded UTF-8 string with an Eshkol string header. */
+char* eshkol_utf8_casefold_string(void* arena, const char* data,
+                                  int64_t byte_len);
+
 #ifdef __cplusplus
 }
 #endif

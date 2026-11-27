@@ -4356,6 +4356,17 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
     set_tests_properties(string_to_list_runtime_test PROPERTIES TIMEOUT 30)
 endif()
 
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/unicode_casefold_test.cpp")
+    add_executable(unicode_casefold_test tests/core/unicode_casefold_test.cpp)
+    target_compile_features(unicode_casefold_test PRIVATE cxx_std_17)
+    target_include_directories(unicode_casefold_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(unicode_casefold_test PRIVATE eshkol-runtime)
+    add_test(NAME unicode_casefold_test COMMAND unicode_casefold_test)
+    set_tests_properties(unicode_casefold_test PROPERTIES TIMEOUT 30)
+endif()
+
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/ad_tape_zero_gradients_test.cpp")
     add_executable(ad_tape_zero_gradients_test tests/core/ad_tape_zero_gradients_test.cpp)
     target_compile_features(ad_tape_zero_gradients_test PRIVATE cxx_std_20)
