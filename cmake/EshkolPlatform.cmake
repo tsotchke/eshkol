@@ -40,7 +40,8 @@ if(ESHKOL_PLATFORM_STAGE STREQUAL "sources")
             # the runtime-support archive -- not of the platform test alone.
             # Carried on ESHKOL_EXTRA_LINK_LIBS so each consumer gets it from
             # the same place the archive's other system dependencies come from.
-            list(APPEND ESHKOL_EXTRA_LINK_LIBS "-framework CoreGraphics" objc)
+            list(APPEND ESHKOL_EXTRA_LINK_LIBS
+                "-framework CoreGraphics" "-framework Foundation" objc)
             list(REMOVE_DUPLICATES ESHKOL_EXTRA_LINK_LIBS)
         endif()
         list(APPEND ESHKOL_RUNTIME_SUPPORT_SRC ${ESHKOL_PLATFORM_SOURCES})
