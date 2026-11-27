@@ -253,8 +253,8 @@ class Harness:
         self.surface = (gen.Surface.load(args.surface)
                         if os.path.exists(args.surface) else gen.Surface.empty())
         self.requested_oracles = None
-        self.comparison_count = 0
-        self.compared_oracles = set()
+        self.main_comparison_count = 0
+        self.main_compared_oracles = set()
         self.oracles = self._select_oracles(args)
         self.finding_index = 0
         self.findings = []
@@ -265,17 +265,23 @@ class Harness:
 
     # ---- plumbing ------------------------------------------------------
     def _select_oracles(self, args):
-        if args.oracles:
+        explicit_oracles = args.oracles is not None
+        if explicit_oracles:
             wanted = [o.strip() for o in args.oracles.split(",") if o.strip()]
             unknown = [o for o in wanted if o not in ALL_ORACLES]
             if unknown:
                 raise SystemExit("unknown oracle(s): %s" % ", ".join(unknown))
             wanted = list(dict.fromkeys(wanted))
-            self.requested_oracles = tuple(wanted)
         else:
             wanted = list(DEFAULT_ORACLES)
         if args.chrome and "wasm-chrome" not in wanted:
             wanted.append("wasm-chrome")
+        if explicit_oracles:
+            self.requested_oracles = tuple(wanted)
+        elif args.chrome:
+            # Default discovery remains optional, but --chrome explicitly
+            # opts into this engine and must not be silently dropped.
+            self.requested_oracles = ("wasm-chrome",)
         present = []
         for name in wanted:
             if name.startswith("jit") or name.startswith("aot"):
@@ -474,13 +480,9 @@ class Harness:
                 left = results[a].normalized(newline_free)
                 right = results[b].normalized(newline_free)
                 if left == right:
-                    self.comparison_count += 1
-                    self.compared_oracles.update((a, b))
                     agreement[(a, b)] = "agree"
                     continue
                 kind = classify_difference(left, right, self.args.float_tolerance)
-                self.comparison_count += 1
-                self.compared_oracles.update((a, b))
                 if kind == "numeric" and not self.args.strict_floats:
                     agreement[(a, b)] = "numeric"
                     divergences.append({
@@ -512,6 +514,12 @@ class Harness:
                 })
 
         return divergences, agreement, usable
+
+    def record_main_comparisons(self, agreement):
+        """Count only comparisons from generated programs in the main loop."""
+        self.main_comparison_count += len(agreement)
+        for a, b in agreement:
+            self.main_compared_oracles.update((a, b))
 
     def failed_laws(self, results):
         """Metamorphic laws that printed #f, per oracle. These need no
@@ -1204,6 +1212,7 @@ def main(argv=None):
             results = harness.run_oracles(program.source, oracles=oracles,
                                           coverage_dir=coverage_dir)
             divergences, agreement, usable = harness.compare(results, oracles=oracles)
+            harness.record_main_comparisons(agreement)
             laws = harness.failed_laws(results)
 
             totals["programs"] += 1
@@ -1322,10 +1331,10 @@ def main(argv=None):
     # ---- summary ------------------------------------------------------
     comparison_failures = comparison_gate_failures(
         harness.requested_oracles, harness.oracles,
-        harness.compared_oracles, harness.comparison_count)
+        harness.main_compared_oracles, harness.main_comparison_count)
     print("\n=== summary ===")
     print("programs executed    : %d" % totals["programs"])
-    print("real comparisons     : %d" % harness.comparison_count)
+    print("real comparisons     : %d" % harness.main_comparison_count)
     print("gating divergences   : %d" % totals["gating_divergences"])
     print("numeric observations : %d" % totals["numeric_observations"])
     print("laws not holding     : %d" % totals["failed_laws"])
@@ -1354,8 +1363,8 @@ def main(argv=None):
         "totals": totals, "rounds": round_reports,
         "resilience_findings": resilience_findings,
         "comparison_gate_failures": comparison_failures,
-        "comparison_count": harness.comparison_count,
-        "compared_oracles": sorted(harness.compared_oracles),
+        "comparison_count": harness.main_comparison_count,
+        "compared_oracles": sorted(harness.main_compared_oracles),
         "findings": [{k: v for k, v in f.items() if k != "divergences"}
                      for f in harness.findings],
         "surface_heads": len(harness.seen_heads),

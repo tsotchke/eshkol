@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -476,13 +477,24 @@ class BareHarness(run.Harness):
         self.args = FakeArgs()
         self.oracles = list(oracles)
         self.requested_oracles = None
-        self.comparison_count = 0
-        self.compared_oracles = set()
+        self.main_comparison_count = 0
+        self.main_compared_oracles = set()
         self.events = []
         self.findings = []
         self.finding_index = 0
         self.capabilities = {}
         self.seen_heads = set()
+
+    def emit(self, probe, payload, status="INFO"):
+        self.events.append((probe, status, payload))
+
+
+class _SelectionHarness:
+    def __init__(self):
+        self.eshkol = "/missing/eshkol-run"
+        self.vm_bin = "/missing/eshkol-vm"
+        self.requested_oracles = None
+        self.events = []
 
     def emit(self, probe, payload, status="INFO"):
         self.events.append((probe, status, payload))
@@ -506,10 +518,31 @@ class TestComparison(unittest.TestCase):
             "jit-cached": FakeResult("jit-cached", out="(+ 1 2) => 3\n"),
             "vm-src": FakeResult("vm-src", out="(+ 1 2) => 3\n"),
         }
-        divergences, _agreement, _usable = h.compare(results)
+        divergences, agreement, _usable = h.compare(results)
+        h.record_main_comparisons(agreement)
         self.assertEqual(divergences, [])
-        self.assertEqual(h.comparison_count, 1)
-        self.assertEqual(h.compared_oracles, {"jit-cached", "vm-src"})
+        self.assertEqual(h.main_comparison_count, 1)
+        self.assertEqual(h.main_compared_oracles, {"jit-cached", "vm-src"})
+
+    def test_compare_does_not_count_probe_or_shrink_comparisons(self):
+        h = BareHarness(["jit-cached", "vm-src"])
+        results = {name: FakeResult(name, out="3\n") for name in h.oracles}
+        _divergences, agreement, _usable = h.compare(results)
+        self.assertEqual(agreement, {("jit-cached", "vm-src"): "agree"})
+        self.assertEqual(h.main_comparison_count, 0)
+
+    def test_chrome_without_explicit_oracles_is_still_requested(self):
+        h = _SelectionHarness()
+        run.Harness._select_oracles(
+            h, SimpleNamespace(oracles=None, chrome=True))
+        self.assertEqual(h.requested_oracles, ("wasm-chrome",))
+
+    def test_chrome_is_added_to_explicit_oracles_and_duplicates_are_removed(self):
+        h = _SelectionHarness()
+        run.Harness._select_oracles(
+            h, SimpleNamespace(oracles="jit-cached,jit-cached", chrome=True))
+        self.assertEqual(h.requested_oracles,
+                         ("jit-cached", "wasm-chrome"))
 
     def test_comparison_gate_rejects_one_requested_engine(self):
         failures = run.comparison_gate_failures(("jit-cached",),
