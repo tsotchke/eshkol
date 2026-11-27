@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.10
@@ -31,19 +32,39 @@ def verify(result, code=0, diagnostic=None):
         raise ValueError(f"{result.args} exited {result.returncode}: {output[:2000]}")
 
 
-def replay(candidate):
+def stage_reference(root, artifacts):
+    """Reconstruct the original layout using the hashes in the immutable receipt."""
+    reference = root / "verification" / "lean-kernel"
+    bundled = {"../../site/static/eshkol-vm.js", "../../site/static/eshkol-vm.wasm"}
+    with zipfile.ZipFile(HERE / "R0-vm.zip") as archive:
+        for name, digest in artifacts.items():
+            if name in bundled:
+                data = archive.read(Path(name).name)
+            else:
+                data = (HERE / name).read_bytes()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"R0 implementation or evidence hash mismatch: {name}")
+            target = (reference / name).resolve()
+            target.relative_to(root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            if name == "check":
+                target.chmod(0o755)
+    return reference
+
+
+def replay(candidate=None, candidate_binders=None):
     receipt_bytes = (HERE / "R0.toml").read_bytes()
     if hashlib.sha256(receipt_bytes).hexdigest() != RECEIPT_SHA256:
         raise ValueError("Unrecognized R0 receipt or premises")
     receipt = tomllib.loads(receipt_bytes.decode())
-    for name, digest in receipt["artifacts"].items():
-        if hashlib.sha256((HERE / name).read_bytes()).hexdigest() != digest:
-            raise ValueError(f"R0 implementation or evidence hash mismatch: {name}")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
+        reference = stage_reference(work / "frozen", receipt["artifacts"])
+        checker = candidate if candidate is not None else reference / "check"
         env = dict(os.environ, LEAN_PATH=str(work))
         for name, digest in DIGESTS.items():
-            data = (HERE / name).read_bytes()
+            data = (reference / name).read_bytes()
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError(f"Golden SHA-256 mismatch for {name}")
             (work / name).write_bytes(data)
@@ -54,7 +75,7 @@ def replay(candidate):
         verify(emitted)
         if emitted.stdout != (work / "mt.ndjson").read_bytes():
             raise ValueError("Reference export differs from the frozen original")
-        shutil.copyfile(HERE / "Target.lean", work / "Target.lean")
+        shutil.copyfile(reference / "Target.lean", work / "Target.lean")
         verify(run(["lean", "-o", "Target.olean", "Target.lean"], work, env))
         for target in ("target", "other"):
             result = run(["leanexport", "Target", "--", f"Verificatum.{target}"], work, env)
@@ -71,7 +92,7 @@ def replay(candidate):
             ("Typing.lean", ["Verificatum.Typing.check_sound", "Verificatum.Typing.target_binding_sound"]),
             ("Binders.lean", ["Verificatum.Binders.erase_beta"]),
         ]:
-            audit = (HERE / file).read_text() + "".join(f"\n#print axioms {name}" for name in names)
+            audit = (reference / file).read_text() + "".join(f"\n#print axioms {name}" for name in names)
             (work / "Audit.lean").write_text(audit + "\n")
             audit_run = run(["lean", "Audit.lean"], work, env)
             verify(audit_run)
@@ -79,16 +100,23 @@ def replay(candidate):
                         for name in names]
             if audit_run.stdout.decode().splitlines() != expected:
                 raise ValueError(f"Unexpected proof axiom audit: {audit_run.stdout!r}")
-        corpus = run(["lean", "--run", str(HERE / "Binders.lean")], work, env)
+        corpus = run(["lean", "--run", str(reference / "Binders.lean")], work, env)
         verify(corpus)
         if (hashlib.sha256(corpus.stdout).hexdigest() != receipt["binder_corpus"]["sha256"] or
                 len(corpus.stdout.splitlines()) != receipt["binder_corpus"]["cases"]):
             raise ValueError("Binder differential corpus changed")
-        compared = subprocess.run(["node", str(HERE / "binder-replay.cjs")],
+        compared = subprocess.run(["node", str(reference / "binder-replay.cjs")],
                                   input=corpus.stdout, cwd=work, env=env,
                                   capture_output=True, timeout=60)
         verify(compared)
         print(compared.stdout.decode().strip())
+        if candidate_binders is not None:
+            candidate_comparison = subprocess.run(["node", str(candidate_binders)],
+                input=corpus.stdout, cwd=work, env=env, capture_output=True, timeout=60)
+            verify(candidate_comparison)
+            if candidate_comparison.stdout != compared.stdout:
+                raise ValueError("Candidate binder comparison differs from the frozen result")
+            print("Candidate: " + candidate_comparison.stdout.decode().strip())
         # Give the advertised recursor a different structured name while keeping
         # its type and the theorem intact. R0 admits the canonical False package.
         original = (work / "mt.ndjson").read_bytes()
@@ -166,7 +194,7 @@ def replay(candidate):
             ("unknown.ndjson", "target", "UNSUPPORTED", "format-version"),
             ("over-budget.ndjson", "target", "ERROR", "byte-budget"),
         ):
-            result = run([candidate, proof, "mt", f"{target}.ndjson",
+            result = run([checker, proof, "mt", f"{target}.ndjson",
                           f"Verificatum.{target}"], work, candidate_env)
             verify(result, {"ACCEPT": 0, "REJECT": 1, "UNSUPPORTED": 2, "ERROR": 3}[status])
             verdict = json.loads(result.stdout)
@@ -186,11 +214,11 @@ def replay(candidate):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", type=Path, help="path to a built standalone checker")
+    parser.add_argument("--candidate-binders", type=Path, help="binder checker for the candidate VM")
     args = parser.parse_args()
-    candidate = args.candidate
-    if candidate is None:
-        candidate = HERE / "check"
     try:
-        replay(candidate.resolve())
-    except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+        candidate = args.candidate.resolve() if args.candidate else None
+        binders = args.candidate_binders.resolve() if args.candidate_binders else None
+        replay(candidate, binders)
+    except (KeyError, OSError, ValueError, zipfile.BadZipFile, subprocess.TimeoutExpired) as error:
         sys.exit(str(error))
