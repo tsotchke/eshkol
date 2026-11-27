@@ -47,6 +47,7 @@ case "$BUILD_DIR" in
     *) BUILD_DIR="$REPO_ROOT/$BUILD_DIR" ;;
 esac
 OUT="${OUT:-$REPO_ROOT/site/static/eshkol-vm.js}"
+MODULE_PACK_OUT="${MODULE_PACK_OUT:-$(dirname "$OUT")/eshkol-vm-modules.js}"
 
 if ! command -v emcc >/dev/null 2>&1; then
     if [ -n "${EMSDK:-}" ] && [ -f "$EMSDK/emsdk_env.sh" ]; then
@@ -74,6 +75,11 @@ if ! python3 "$REPO_ROOT/scripts/generate_wasm_embedded_modules.py" \
     echo "build-wasm-repl.sh: failed to generate embedded module sources" >&2
     exit 1
 fi
+if ! python3 "$REPO_ROOT/scripts/generate_wasm_module_pack.py" \
+        --output "$MODULE_PACK_OUT"; then
+    echo "build-wasm-repl.sh: failed to generate external module pack" >&2
+    exit 1
+fi
 
 LOG="$(mktemp "${TMPDIR:-/var/tmp}/eshkol-wasm-repl-emcc.XXXXXX")"
 trap 'rm -f "$LOG"' EXIT
@@ -92,6 +98,7 @@ echo "== building browser REPL bundle (emcc) -> $OUT"
 # -s ALLOW_MEMORY_GROWTH so a REPL session that outgrows the initial heap
 #   grows instead of aborting the page.
 if ! emcc -O2 -ffp-contract=off \
+        --pre-js "$REPO_ROOT/scripts/lib/wasm_product_modules.js" \
         -DESHKOL_VM_PRODUCT_EMBEDDED_MODULES \
         -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME='EshkolVM' \
         -s ERROR_ON_UNDEFINED_SYMBOLS=0 \

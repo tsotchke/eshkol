@@ -5,6 +5,24 @@
 #include <eshkol/module_resolver.h>
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
 #include "vm_embedded_modules.h"
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+/* The browser pack is loaded by the product page/Node harness before VM
+ * startup. Returning an Emscripten-owned UTF-8 copy keeps the VM loader's
+ * normal source-copy path and avoids adding the pack to linear memory. */
+EM_JS(char*, vm_external_module_source, (const char* path), {
+    var name = UTF8ToString(path);
+    var pack = (typeof Module !== 'undefined' && Module.eshkolModulePack) ||
+               (typeof globalThis !== 'undefined' && globalThis.EshkolModulePack);
+    if (!pack || !Object.prototype.hasOwnProperty.call(pack, name) || typeof pack[name] !== 'string') return 0;
+    return stringToNewUTF8(pack[name]);
+});
+#else
+static char* vm_external_module_source(const char* path) {
+    (void)path;
+    return NULL;
+}
+#endif
 #endif
 #include "vm_browser_files.c"
 static int vm_reject_type_violations(const char* source, const char* source_name);
@@ -400,9 +418,15 @@ static void vm_clear_redefined_toplevel_names(void) {
 /* Top-level procedure bindings are allocated before any user form is
  * compiled. This lets mutually recursive definitions be separated by
  * expressions without changing those expressions' evaluation order. */
+/* Loaded-module closures can contain more than 256 procedures (SBLC alone
+ * crosses that threshold through core.blc/dbsp/ad helpers). Keep this table
+ * live-sized instead of silently dropping reservations and later reporting
+ * mangled private calls as undefined globals. The parse scratch limit remains
+ * deliberately bounded; it is independent of the live reservation table. */
 #define VM_MAX_FORWARD_FUNCTIONS 256
-static char g_vm_forward_function_names[VM_MAX_FORWARD_FUNCTIONS][128];
-static int g_vm_forward_function_slots[VM_MAX_FORWARD_FUNCTIONS];
+static char (*g_vm_forward_function_names)[128] = NULL;
+static int *g_vm_forward_function_slots = NULL;
+static int g_vm_forward_functions_capacity = 0;
 static int g_vm_n_forward_functions = 0;
 
 /** @brief Register @p name as defined more than once at the program's top
@@ -469,6 +493,30 @@ static void vm_clear_forward_function_slots(void) {
     g_vm_n_forward_functions = 0;
 }
 
+static int vm_grow_forward_function_slots(int needed) {
+    if (needed <= g_vm_forward_functions_capacity) return 1;
+    int capacity = g_vm_forward_functions_capacity ? g_vm_forward_functions_capacity : 256;
+    while (capacity < needed) {
+        if (capacity > 1000000) return 0;
+        capacity *= 2;
+    }
+    void* names = realloc(g_vm_forward_function_names,
+                          (size_t)capacity * sizeof(*g_vm_forward_function_names));
+    if (!names) return 0;
+    int* slots = realloc(g_vm_forward_function_slots,
+                         (size_t)capacity * sizeof(*g_vm_forward_function_slots));
+    if (!slots) {
+        /* Keep the successfully-grown names allocation; the old table remains
+         * valid and the caller will fail closed rather than truncate. */
+        g_vm_forward_function_names = names;
+        return 0;
+    }
+    g_vm_forward_function_names = names;
+    g_vm_forward_function_slots = slots;
+    g_vm_forward_functions_capacity = capacity;
+    return 1;
+}
+
 /** @return the predeclared root slot for @p name, or -1 if none exists. */
 static int vm_forward_function_slot(FuncChunk* c, const char* name) {
     if (!c || c->enclosing != NULL || !name) return -1;
@@ -482,10 +530,14 @@ static int vm_forward_function_slot(FuncChunk* c, const char* name) {
  *         definition while preserving source order for execution. */
 static void vm_reserve_function_slots(FuncChunk* c, Node** forms, int n) {
     if (!c || !forms) return;
-    for (int i = 0; i < n && g_vm_n_forward_functions < VM_MAX_FORWARD_FUNCTIONS; ++i) {
+    for (int i = 0; i < n; ++i) {
         const char* name = vm_define_function_name(forms[i]);
         if (!name || vm_is_redefined_toplevel_name(name)) continue;
         if (vm_forward_function_slot(c, name) >= 0) continue;
+        if (!vm_grow_forward_function_slots(g_vm_n_forward_functions + 1)) {
+            vm_compile_error("cannot grow forward-function binding table", name);
+            return;
+        }
         chunk_emit(c, OP_NIL, 0);
         int slot = add_local(c, name);
         strncpy(g_vm_forward_function_names[g_vm_n_forward_functions], name, 127);
@@ -2218,19 +2270,26 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
     char path[VM_MAX_MODULE_PATH];
     const char* embedded_source = NULL;
-    char* project_source = NULL;
+    char* provided_source = NULL;
     if (installed_path) {
         if (!vm_embedded_module_lookup(installed_path, &embedded_source, path, sizeof(path))) {
-            vm_compile_error("installed browser module is unavailable", mod_name);
-            return -1;
+            const int length = snprintf(path, sizeof(path), "/__eshkol_external__/%s", installed_path);
+            if (length < 0 || (size_t)length >= sizeof(path)) {
+                vm_compile_error("installed module path is too long", mod_name);
+                return -1;
+            }
+            provided_source = vm_external_module_source(installed_path);
+            if (!provided_source) {
+                vm_compile_error("installed browser module is unavailable", mod_name);
+                return -1;
+            }
         }
     } else {
-        project_source = vm_guest_source(mod_name, g_compiler_ctx.source_path, path, sizeof(path));
-        if (!project_source) {
+        provided_source = vm_guest_source(mod_name, g_compiler_ctx.source_path, path, sizeof(path));
+        if (!provided_source) {
             vm_compile_error("project module source is unavailable", mod_name);
             return -1;
         }
-        embedded_source = project_source;
     }
 #else
     /* Both dotted module names and path literals go through the same resolver
@@ -2254,21 +2313,18 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     const int tracked = vm_track_loaded_module(path);
     if (tracked < 0 || (tracked == 0 && (!exports || max_exports <= 0))) {
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
-        free(project_source);
+        free(provided_source);
 #endif
         return tracked;
     }
 
-    /* Read the selected module source. Product modules come from the generated
-     * registry; native and test-module builds retain their filesystem reader. */
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
-    size_t embedded_len = strlen(embedded_source);
-    char* src = project_source ? project_source : strdup(embedded_source);
+    char* src = provided_source ? provided_source : strdup(embedded_source);
     if (!src) {
         vm_compile_error("cannot allocate browser module source buffer", path);
         return -1;
     }
-    long len = (long)embedded_len;
+    size_t len = strlen(src);
 #else
     FILE* mf = fopen(path, "r");
     if (!mf) {
@@ -2391,7 +2447,25 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     char exported[128][128];
     int n_exported = 0;
     int has_provide = 0;
-    char defined[128][128];
+    /* Public exports remain bounded by the existing ABI, but private names
+     * must cover every definition in the loaded module. A fixed 128/256
+     * table silently truncated core.sblc (152 definitions), leaving tail
+     * helpers unmangled and unresolved. Size the temporary tables from the
+     * forms actually parsed. */
+    const size_t binding_capacity = n_forms ? (size_t)n_forms : 1;
+    char (*defined)[128] = calloc(binding_capacity, sizeof(*defined));
+    char (*private_names)[128] = calloc(binding_capacity, sizeof(*private_names));
+    if (!defined || !private_names) {
+        free(defined);
+        free(private_names);
+        vm_compile_error("cannot allocate module binding tables", mod_name);
+        for (int i = 0; i < n_forms; ++i) free_node(forms[i]);
+        src_ptr = saved_src;
+        g_compiler_ctx.source_path = saved_source_path;
+        free(owned_source_path);
+        free(src);
+        return -1;
+    }
     int n_defined = 0;
     for (int i = 0; i < n_forms; ++i) {
         Node* form = forms[i];
@@ -2408,18 +2482,17 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
             const char* symbol = name->type == N_SYMBOL ? name->symbol :
                 (name->type == N_LIST && name->n_children > 0 &&
                  name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
-            if (symbol && n_defined < 128) {
+            if (symbol && (size_t)n_defined < binding_capacity) {
                 strncpy(defined[n_defined], symbol, 127);
                 defined[n_defined++][127] = '\0';
             }
         }
     }
-    char private_names[128][128];
     int n_private = 0;
     if (enforce_visibility && has_provide) {
         for (int i = 0; i < n_exported; ++i)
             vm_register_public_import(exported[i]);
-        for (int i = 0; i < n_defined && n_private < 128; ++i) {
+        for (int i = 0; i < n_defined && (size_t)n_private < binding_capacity; ++i) {
             if (!vm_private_name_contains(exported, n_exported, defined[i])) {
                 strncpy(private_names[n_private], defined[i], 127);
                 private_names[n_private++][127] = '\0';
@@ -2504,6 +2577,8 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     g_compiler_ctx.source_path = saved_source_path;
     free(owned_source_path);
     free(src);
+    free(defined);
+    free(private_names);
     return discovered_exports;
 }
 
