@@ -1,0 +1,3 @@
+(define eval-quoted-sum-x 2)
+(display (eval '(+ eval-quoted-sum-x 1) (interaction-environment)))
+(newline)
