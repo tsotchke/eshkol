@@ -1495,6 +1495,7 @@ void ReplJITContext::registerRuntimeSymbols() {
     // ===== PLATFORM RUNTIME EXPORTS =====
     ADD_SYMBOL(eshkol_stdout_stream);
     ADD_SYMBOL(eshkol_drand48);
+    ADD_SYMBOL(eshkol_lrand48);
     ADD_SYMBOL(eshkol_srand48);
 #ifdef _WIN32
     ADD_SYMBOL(drand48);
