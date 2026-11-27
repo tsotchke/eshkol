@@ -346,15 +346,24 @@ def run_scope(scope, cfg, only=None):
             run_only.append({"where": where, "reason": marker["token"], "text": marker["text"]})
         todo.append(rec)
 
+    # Large transitive modules can exhaust the cold AOT compile budget when
+    # competing for the same runner. All engines and assertions still run.
+    serial_files = cfg.get("serial_files", ())
     verdicts = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=cfg["jobs"]) as pool:
         futures = [pool.submit(evaluate, rec, engine, records,
                                outputs.get((rec["file"], rec["start_line"])), cfg)
-                   for rec in todo for engine in cfg["engines"]]
+                   for rec in todo if rec["file"] not in serial_files
+                   for engine in cfg["engines"]]
         for n, future in enumerate(concurrent.futures.as_completed(futures), 1):
             verdicts.append(future.result())
             if cfg["progress"] and n % 25 == 0:
                 print("... %d/%d" % (n, len(futures)), file=sys.stderr)
+    for rec in todo:
+        if rec["file"] in serial_files:
+            expected = outputs.get((rec["file"], rec["start_line"]))
+            for engine in cfg["engines"]:
+                verdicts.append(evaluate(rec, engine, records, expected, cfg))
     verdicts.sort(key=lambda v: (v["file"], v["start_line"], v["engine"]))
 
     by_example = {}
@@ -693,6 +702,8 @@ def main(argv=None) -> int:
     ap.add_argument("--engines", default=",".join(DEFAULT_ENGINES), help="comma list of jit, aot, vm")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="per-example limit in seconds")
     ap.add_argument("--jobs", type=int, default=min(6, os.cpu_count() or 2))
+    ap.add_argument("--serial-file", action="append", default=[], metavar="PATH",
+                    help="run examples from this repo-relative page one at a time after the pool")
     ap.add_argument("--repo-root", default=REPO_ROOT)
     ap.add_argument("--work-dir", default=None, help="scratch root (default: <repo>/.scratch)")
     ap.add_argument("--baseline", default=DEFAULT_BASELINE)
@@ -737,6 +748,7 @@ def main(argv=None) -> int:
     workroot = tempfile.mkdtemp(prefix="doc-example-gate-", dir=scratch)
     cfg = {"eshkol_run": eshkol_run, "repo_root": repo_root, "workroot": workroot,
            "timeout": args.timeout, "engines": engines, "jobs": max(1, args.jobs),
+           "serial_files": set(args.serial_file),
            "progress": True, "stderr_tail": 4000}
     try:
         ok = gate(scopes, cfg, args.baseline, only=set(args.only.split(",")) if args.only else None,
