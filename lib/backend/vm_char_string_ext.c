@@ -48,8 +48,7 @@
  * Layer A — pure codepoint and VmString helpers (no VM dependency)
  * ════════════════════════════════════════════════════════════════════════ */
 
-/** @brief R7RS `char-foldcase` on a bare codepoint: simple ASCII folding,
- *         identity everywhere else. */
+/** Return the default Unicode simple case fold of one scalar. */
 static int vm_cse_char_foldcase(int cp) {
     if (cp < 0 || cp > 0x10FFFF) return cp;
     return (int)eshkol_unicode_simple_foldcase((uint32_t)cp);

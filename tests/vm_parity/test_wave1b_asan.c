@@ -6,8 +6,10 @@
  * Build and run (ASan + UBSan, warnings as errors):
  *
  *   clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g \
- *         -Iinc -Ilib/backend tests/vm_parity/test_wave1b_asan.c \
- *         -o <outdir>/test_wave1b_asan && <outdir>/test_wave1b_asan
+ *       -Iinc -Ilib/backend -c tests/vm_parity/test_wave1b_asan.c -o "$BUILD_DIR/wave1b.o"
+ *   clang++ -std=c++17 -fsanitize=address,undefined -g -Iinc \
+ *       lib/core/unicode.cpp "$BUILD_DIR/wave1b.o" -o "$BUILD_DIR/test_wave1b_asan"
+ *   "$BUILD_DIR/test_wave1b_asan"
  *
  * The harness builds Layer A of lib/backend/vm_char_string_ext.c — the pure
  * codepoint and `VmString` layer — against the real OALR arena and the real
@@ -79,9 +81,9 @@ static int test_char_ops(void) {
     CHECK(vm_cse_char_foldcase('@') == '@');          /* just below 'A' */
     CHECK(vm_cse_char_foldcase('[') == '[');          /* just above 'Z' */
     CHECK(vm_cse_char_foldcase('0') == '0');
-    /* A codepoint above ASCII folds to itself: no truncation aliasing. */
+    /* Fold whole scalars, including letters whose low byte resembles an ASCII letter. */
     CHECK(vm_cse_char_foldcase(CP_2BYTE) == CP_2BYTE);
-    CHECK(vm_cse_char_foldcase(0x0141) == 0x0141);    /* low byte is 'A' */
+    CHECK(vm_cse_char_foldcase(0x0141) == 0x0142);    /* LATIN CAPITAL LETTER L WITH STROKE */
     CHECK(vm_cse_char_foldcase(CP_4BYTE) == CP_4BYTE);
     CHECK(vm_cse_char_foldcase(0) == 0);
     CHECK(vm_cse_char_foldcase(0x10FFFF) == 0x10FFFF);
@@ -92,7 +94,8 @@ static int test_char_ops(void) {
     CHECK(vm_cse_digit_value('/') < 0);               /* just below '0' */
     CHECK(vm_cse_digit_value(':') < 0);               /* just above '9' */
     CHECK(vm_cse_digit_value('a') < 0);
-    CHECK(vm_cse_digit_value(0xFF10) < 0);            /* low byte is 0x10 */
+    CHECK(vm_cse_digit_value(0xFF10) == 0);           /* FULLWIDTH DIGIT ZERO */
+    CHECK(vm_cse_digit_value(0x0663) == 3);
     CHECK(vm_cse_digit_value(CP_4BYTE) < 0);
 
     CHECK(vm_cse_char_ci_cmp('A', 'a') == 0);
