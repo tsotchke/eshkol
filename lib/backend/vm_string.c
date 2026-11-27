@@ -15,6 +15,7 @@
 #define VM_STRING_C_INCLUDED
 
 #include "vm_numeric.h"
+#include "eshkol/core/unicode.h"
 #include "eshkol/core/dtoa_shortest.h"
 #include <stdio.h>
 #include <string.h>
@@ -368,20 +369,26 @@ static int vm_string_lt(const VmString* a, const VmString* b) {
     return (pa >= a->byte_len && pb < b->byte_len);
 }
 
-/** @brief Native call 562: `(string-ci=? a b)`, case-insensitive equality
- *         via ASCII case folding. */
+/** @brief Native call 562: `(string-ci=? a b)`, using the shared Unicode
+ *         16.0.0 full case-fold mapping (including multi-scalar expansions). */
 static int vm_string_ci_eq(const VmString* a, const VmString* b) {
     if (!a || !b) return (!a && !b);
-    int pa = 0, pb = 0;
-    while (pa < a->byte_len && pb < b->byte_len) {
-        int ca = vm_utf8_decode(a->data, a->byte_len, &pa);
-        int cb = vm_utf8_decode(b->data, b->byte_len, &pb);
-        /* ASCII case fold */
-        if (ca >= 'A' && ca <= 'Z') ca += 32;
-        if (cb >= 'A' && cb <= 'Z') cb += 32;
-        if (ca != cb) return 0;
+    int pa = 0, pb = 0, ia = 0, ib = 0, na = 0, nb = 0;
+    uint32_t fa[3], fb[3];
+    while (1) {
+        if (ia == na && pa < a->byte_len) {
+            int cp = vm_utf8_decode(a->data, a->byte_len, &pa);
+            na = eshkol_unicode_casefold((uint32_t)cp, fa); ia = 0;
+        }
+        if (ib == nb && pb < b->byte_len) {
+            int cp = vm_utf8_decode(b->data, b->byte_len, &pb);
+            nb = eshkol_unicode_casefold((uint32_t)cp, fb); ib = 0;
+        }
+        const int have_a = ia < na, have_b = ib < nb;
+        if (!have_a || !have_b) return have_a ? 0 : (have_b ? 0 : 1);
+        if (fa[ia] != fb[ib]) return 0;
+        ++ia; ++ib;
     }
-    return (pa >= a->byte_len && pb >= b->byte_len);
 }
 
 /* ── Conversion ── */

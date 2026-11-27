@@ -14032,7 +14032,10 @@ tensor_inverse_done:
         Value b_val = vm_pop(vm), a_val = vm_pop(vm);
         VmString* a = (a_val.type == VAL_STRING) ? (VmString*)vm->heap.objects[a_val.as.ptr]->opaque.ptr : NULL;
         VmString* b = (b_val.type == VAL_STRING) ? (VmString*)vm->heap.objects[b_val.as.ptr]->opaque.ptr : NULL;
-        vm_push(vm, BOOL_VAL(vm_string_ci_eq(a, b)));
+        /* Full Unicode casefold, including expansion (U+00DF -> "ss").
+         * Keep the legacy ID on the same path as the extended comparison
+         * family so VM equality cannot silently remain ASCII-only. */
+        vm_push(vm, BOOL_VAL(vm_cse_string_cmp(a, b, 1) == 0));
         break;
     }
     case 563: case 564: { /* string->number / number->string */
