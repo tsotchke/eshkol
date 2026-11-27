@@ -288,7 +288,17 @@ static Value vm_guest_ready_list(VM* vm, VmGuestLoop* loop) {
         if (!vm_guest_fd_valid(vm, fd)) continue;
         VmGuestFd* g = &vm->guest_fds[fd];
         if (g->writable && (events & 2) && g->len < sizeof(g->data)) ready |= 2;
-        if (!g->writable && (events & 1) && g->len > 0) ready |= 1;
+        if (!g->writable && (events & 1)) {
+            size_t buffered = g->len;
+            /* Keep readiness tied to the shared pipe identity as well as the
+             * endpoint slot; this remains correct if a future allocator
+             * recycles one endpoint after its peer is closed. */
+            for (int j = 0; j < VM_GUEST_FD_MAX; ++j)
+                if (vm->guest_fds[j].open && !vm->guest_fds[j].writable &&
+                    vm->guest_fds[j].pipe == g->pipe && vm->guest_fds[j].len > buffered)
+                    buffered = vm->guest_fds[j].len;
+            if (buffered > 0) ready |= 1;
+        }
         if (ready) result = vm_cons_value(vm,
             vm_cons_value(vm, INT_VAL(fd), INT_VAL(ready)), result);
     }
