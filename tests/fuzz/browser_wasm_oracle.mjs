@@ -160,7 +160,8 @@ async function runOneNode(factory, dir, file, timeoutMs) {
 
   let exit = 0;
   try {
-    mod.ccall('run_program', null, ['string'], [source]);
+    const status = mod.ccall('run_program', 'number', ['string'], [source]);
+    if (Number.isInteger(status)) exit = status;
   } catch (e) {
     // libc exit() unwinds into JS as ExitStatus; that is Emscripten's normal
     // clean-exit mechanism, exit 0 included, and is not a trap.
@@ -242,7 +243,7 @@ def main():
 
     try:
         with sync_playwright() as pw:
-            launch = {"headless": True, "args": ["--no-sandbox"]}
+            launch = {"headless": True, "chromium_sandbox": True}
             if chrome_binary and os.path.exists(chrome_binary):
                 launch["executable_path"] = chrome_binary
             else:
@@ -297,7 +298,8 @@ window.__eshkolRun = async function (source) {
     quit: function (c, t) { trapped = trapped || c !== 0; if (t) throw t; }
   });
   try {
-    mod.ccall('run_program', null, ['string'], [source]);
+    const status = mod.ccall('run_program', 'number', ['string'], [source]);
+    if (Number.isInteger(status)) exit = status;
   } catch (e) {
     if (e && e.name === 'ExitStatus' && typeof e.status === 'number') exit = e.status;
     else { trapped = true; diagnostics.push('WASM-ORACLE-EXCEPTION: ' + (e && e.message ? e.message : String(e))); }

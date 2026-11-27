@@ -38,16 +38,14 @@ void repl_reset(void) {
 /** @brief WASM-exported: evaluate @p source in the persistent global REPL
  *         session (initializing it on first use), printing output via the
  *         session's own output plumbing.
- * @return Always an empty string on success, or an error message if VM
- *         initialization or source validation fails.
+ * @return An empty string on success, or an error message on failure.
  */
 EMSCRIPTEN_KEEPALIVE
 const char* repl_eval(const char* source) {
     if (!source) return "ERROR: source is required";
     if (!g_session) repl_init();
     if (!g_session) return "ERROR: VM init failed";
-    repl_session_eval(g_session, source, 1);
-    return "";
+    return repl_session_eval(g_session, source, 1) == 0 ? "" : "ERROR: evaluation failed";
 }
 
 /** @brief WASM-exported: run @p source as a whole program in BATCH mode,
@@ -72,8 +70,8 @@ const char* repl_eval(const char* source) {
  *         verbosity-macro coupling was removed at the root in eshkol_vm.c.)
  */
 EMSCRIPTEN_KEEPALIVE
-void run_program(const char* source) {
-    if (!source) return;
+int run_program(const char* source) {
+    if (!source) return 1;
     g_source_file_path = "<wasm-diff>";
-    compile_and_run(source);
+    return compile_and_run(source);
 }
