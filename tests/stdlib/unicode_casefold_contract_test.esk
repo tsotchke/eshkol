@@ -36,4 +36,6 @@
 
 (if (= failures 0)
     (begin (display "unicode-casefold: PASS") (newline))
-    (begin (display "unicode-casefold: FAIL") (newline)))
+    (begin
+      (display "unicode-casefold: FAIL") (newline)
+      (error "unicode-casefold contract failed" failures)))
