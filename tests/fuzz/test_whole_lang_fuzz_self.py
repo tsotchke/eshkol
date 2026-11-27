@@ -475,6 +475,9 @@ class BareHarness(run.Harness):
     def __init__(self, oracles):
         self.args = FakeArgs()
         self.oracles = list(oracles)
+        self.requested_oracles = None
+        self.comparison_count = 0
+        self.compared_oracles = set()
         self.events = []
         self.findings = []
         self.finding_index = 0
@@ -496,6 +499,43 @@ class TestComparison(unittest.TestCase):
         self.assertEqual(len(usable), 4)
         self.assertTrue(all(v == "agree" for v in agreement.values()))
         self.assertEqual(len(agreement), 6)
+
+    def test_real_comparison_is_recorded_for_a_valid_deterministic_program(self):
+        h = BareHarness(["jit-cached", "vm-src"])
+        results = {
+            "jit-cached": FakeResult("jit-cached", out="(+ 1 2) => 3\n"),
+            "vm-src": FakeResult("vm-src", out="(+ 1 2) => 3\n"),
+        }
+        divergences, _agreement, _usable = h.compare(results)
+        self.assertEqual(divergences, [])
+        self.assertEqual(h.comparison_count, 1)
+        self.assertEqual(h.compared_oracles, {"jit-cached", "vm-src"})
+
+    def test_comparison_gate_rejects_one_requested_engine(self):
+        failures = run.comparison_gate_failures(("jit-cached",),
+                                                 ("jit-cached",), (), 0)
+        self.assertIn("TOO_FEW_REQUESTED_ENGINES",
+                      {failure["kind"] for failure in failures})
+
+    def test_comparison_gate_rejects_zero_comparisons(self):
+        failures = run.comparison_gate_failures(None,
+                                                 ("jit-cached", "vm-src"),
+                                                 (), 0)
+        self.assertEqual([failure["kind"] for failure in failures],
+                         ["ZERO_COMPARISONS"])
+
+    def test_comparison_gate_rejects_missing_requested_engine(self):
+        failures = run.comparison_gate_failures(("jit-cached", "vm-src"),
+                                                 ("jit-cached",), (), 0)
+        self.assertIn("REQUESTED_ENGINE_MISSING",
+                      {failure["kind"] for failure in failures})
+
+    def test_comparison_gate_accepts_two_requested_engines_that_compare(self):
+        failures = run.comparison_gate_failures(
+            ("jit-cached", "vm-src"),
+            ("jit-cached", "vm-src"),
+            ("jit-cached", "vm-src"), 1)
+        self.assertEqual(failures, [])
 
     def test_a_value_difference_is_a_gating_divergence(self):
         results = {name: FakeResult(name, out="42\n") for name in self.h.oracles}

@@ -252,6 +252,9 @@ class Harness:
         self.trace_handle = open(self.trace_path, "a", encoding="utf-8")
         self.surface = (gen.Surface.load(args.surface)
                         if os.path.exists(args.surface) else gen.Surface.empty())
+        self.requested_oracles = None
+        self.comparison_count = 0
+        self.compared_oracles = set()
         self.oracles = self._select_oracles(args)
         self.finding_index = 0
         self.findings = []
@@ -267,6 +270,8 @@ class Harness:
             unknown = [o for o in wanted if o not in ALL_ORACLES]
             if unknown:
                 raise SystemExit("unknown oracle(s): %s" % ", ".join(unknown))
+            wanted = list(dict.fromkeys(wanted))
+            self.requested_oracles = tuple(wanted)
         else:
             wanted = list(DEFAULT_ORACLES)
         if args.chrome and "wasm-chrome" not in wanted:
@@ -469,9 +474,13 @@ class Harness:
                 left = results[a].normalized(newline_free)
                 right = results[b].normalized(newline_free)
                 if left == right:
+                    self.comparison_count += 1
+                    self.compared_oracles.update((a, b))
                     agreement[(a, b)] = "agree"
                     continue
                 kind = classify_difference(left, right, self.args.float_tolerance)
+                self.comparison_count += 1
+                self.compared_oracles.update((a, b))
                 if kind == "numeric" and not self.args.strict_floats:
                     agreement[(a, b)] = "numeric"
                     divergences.append({
@@ -1017,6 +1026,47 @@ def parse_guide_output(text):
     return weights, total, rows
 
 
+def comparison_gate_failures(requested_oracles, discovered_oracles,
+                             compared_oracles, comparison_count):
+    """Return hard failures for a differential run with no real comparison.
+
+    ``requested_oracles`` is ``None`` for the optional default discovery path;
+    discovery may therefore omit unavailable engines without turning that
+    omission into a requested-engine failure.  An explicit request is stricter:
+    every distinct requested engine must be discovered and must appear in at
+    least one actual usable pair comparison.
+    """
+    failures = []
+    if requested_oracles is not None:
+        requested = tuple(dict.fromkeys(requested_oracles))
+        if len(requested) < 2:
+            failures.append({
+                "kind": "TOO_FEW_REQUESTED_ENGINES",
+                "detail": "at least two distinct engines are required",
+                "engines": list(requested),
+            })
+        missing = sorted(set(requested) - set(discovered_oracles))
+        if missing:
+            failures.append({
+                "kind": "REQUESTED_ENGINE_MISSING",
+                "detail": "explicitly requested engine was not available",
+                "engines": missing,
+            })
+        untested = sorted(set(requested) - set(compared_oracles))
+        if not missing and untested:
+            failures.append({
+                "kind": "REQUESTED_ENGINE_NOT_COMPARED",
+                "detail": "explicitly requested engine never joined a real comparison",
+                "engines": untested,
+            })
+    if comparison_count == 0:
+        failures.append({
+            "kind": "ZERO_COMPARISONS",
+            "detail": "the run produced no actual engine-to-engine comparison",
+        })
+    return failures
+
+
 # ───────────────────────────── round orchestration ───────────────────────────
 
 def main(argv=None):
@@ -1064,6 +1114,21 @@ def main(argv=None):
     if not harness.oracles:
         print("no execution oracle is available under %s" % harness.build,
               file=sys.stderr)
+        return 2
+
+    requested_setup_failures = comparison_gate_failures(
+        harness.requested_oracles, harness.oracles, (), 0)
+    requested_setup_failures = [failure for failure in requested_setup_failures
+                                if failure["kind"] in (
+                                    "TOO_FEW_REQUESTED_ENGINES",
+                                    "REQUESTED_ENGINE_MISSING")]
+    if requested_setup_failures:
+        for failure in requested_setup_failures:
+            print("comparison gate: %s: %s" %
+                  (failure["kind"], failure["detail"]), file=sys.stderr)
+        harness.emit("comparison_gate", {"failures": requested_setup_failures},
+                     status="FAIL")
+        harness.close()
         return 2
 
     print("=== whole-language differential suite ===")
@@ -1255,8 +1320,12 @@ def main(argv=None):
             resilience_findings.extend(findings)
 
     # ---- summary ------------------------------------------------------
+    comparison_failures = comparison_gate_failures(
+        harness.requested_oracles, harness.oracles,
+        harness.compared_oracles, harness.comparison_count)
     print("\n=== summary ===")
     print("programs executed    : %d" % totals["programs"])
+    print("real comparisons     : %d" % harness.comparison_count)
     print("gating divergences   : %d" % totals["gating_divergences"])
     print("numeric observations : %d" % totals["numeric_observations"])
     print("laws not holding     : %d" % totals["failed_laws"])
@@ -1274,10 +1343,19 @@ def main(argv=None):
         print("\nno differential finding survived verification")
 
     failed = (totals["gating_divergences"] > 0 or totals["failed_laws"] > 0
-              or bool(resilience_findings))
+              or bool(resilience_findings) or bool(comparison_failures))
+    if comparison_failures:
+        print("comparison gate      : FAIL")
+        for failure in comparison_failures:
+            print("  %s: %s" % (failure["kind"], failure["detail"]))
+    else:
+        print("comparison gate      : PASS")
     harness.emit("whole_lang_fuzz_oracle", {
         "totals": totals, "rounds": round_reports,
         "resilience_findings": resilience_findings,
+        "comparison_gate_failures": comparison_failures,
+        "comparison_count": harness.comparison_count,
+        "compared_oracles": sorted(harness.compared_oracles),
         "findings": [{k: v for k, v in f.items() if k != "divergences"}
                      for f in harness.findings],
         "surface_heads": len(harness.seen_heads),
