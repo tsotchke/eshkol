@@ -14330,7 +14330,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // R7RS string-copy!: copy characters between strings
         if (func_name == "string-copy!") {
             // (string-copy! to at from) or (string-copy! to at from start end)
-            // For now, implement as runtime call
+            // Native strings are raw char* aliases. The runtime helper performs
+            // codepoint-to-byte translation, overlap-safe copying, and rejects
+            // width-changing replacements that this ABI cannot resize safely.
+            if (op->call_op.num_vars < 3 || op->call_op.num_vars > 5) {
+                eshkol_warn("string-copy! requires 3 to 5 arguments");
+                co_return nullptr;
+            }
             TypedValue to_tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
             TypedValue at_tv = (co_await codegenTypedASTTask(&op->call_op.variables[1]));
             TypedValue from_tv = (co_await codegenTypedASTTask(&op->call_op.variables[2]));
@@ -14338,41 +14344,34 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* to_val = typedValueToTaggedValue(to_tv);
             Value* at_val = typedValueToTaggedValue(at_tv);
             Value* from_val = typedValueToTaggedValue(from_tv);
-            // Extract string pointers
+            // Extract string pointers. R7RS indices are Unicode character
+            // indices, never UTF-8 byte offsets.
             Value* to_ptr = builder->CreateIntToPtr(
                 builder->CreateExtractValue(to_val, {4}), PointerType::getUnqual(*context));
             Value* from_ptr = builder->CreateIntToPtr(
                 builder->CreateExtractValue(from_val, {4}), PointerType::getUnqual(*context));
             Value* at_idx = safeExtractInt64(at_val);
-            // Get from length via strlen
-            llvm::FunctionCallee strlen_fn = module->getOrInsertFunction("strlen",
-                FunctionType::get(size_type, {PointerType::getUnqual(*context)}, false));
-            Value* from_len_size = builder->CreateCall(strlen_fn, {from_ptr});
-            Value* from_len = from_len_size->getType() == int64_type
-                ? from_len_size : builder->CreateZExt(from_len_size, int64_type);
-            // Compute copy length (use full from string if no start/end given)
-            Value* copy_len = from_len;
+            FunctionCallee copy_fn = module->getOrInsertFunction("eshkol_utf8_copy_bang",
+                FunctionType::get(builder->getInt32Ty(),
+                    {PointerType::getUnqual(*context), int64_type,
+                     PointerType::getUnqual(*context), int64_type,
+                     builder->getInt32Ty(), int64_type}, false));
+            Value* start = ConstantInt::get(int64_type, 0);
+            Value* has_end = ConstantInt::get(builder->getInt32Ty(), 0);
+            Value* end = ConstantInt::get(int64_type, 0);
             if (op->call_op.num_vars >= 4) {
                 TypedValue start_tv = (co_await codegenTypedASTTask(&op->call_op.variables[3]));
                 if (start_tv.llvm_value) {
-                    Value* start = safeExtractInt64(typedValueToTaggedValue(start_tv));
-                    from_ptr = builder->CreateGEP(int8_type, from_ptr, start);
-                    copy_len = builder->CreateSub(from_len, start);
-                    if (op->call_op.num_vars >= 5) {
-                        TypedValue end_tv = (co_await codegenTypedASTTask(&op->call_op.variables[4]));
-                        if (end_tv.llvm_value) {
-                            Value* end = safeExtractInt64(typedValueToTaggedValue(end_tv));
-                            copy_len = builder->CreateSub(end, start);
-                        }
-                    }
+                    start = safeExtractInt64(typedValueToTaggedValue(start_tv));
                 }
             }
-            // memmove(to + at, from, copy_len) — R7RS 6.7 permits overlapping to == from
-            Value* dest = builder->CreateGEP(int8_type, to_ptr, at_idx);
-            llvm::FunctionCallee memmove_fn = module->getOrInsertFunction("memmove",
-                FunctionType::get(PointerType::getUnqual(*context),
-                    {PointerType::getUnqual(*context), PointerType::getUnqual(*context), int64_type}, false));
-            builder->CreateCall(memmove_fn, {dest, from_ptr, copy_len});
+            if (op->call_op.num_vars >= 5) {
+                TypedValue end_tv = (co_await codegenTypedASTTask(&op->call_op.variables[4]));
+                if (!end_tv.llvm_value) co_return nullptr;
+                end = safeExtractInt64(typedValueToTaggedValue(end_tv));
+                has_end = ConstantInt::get(builder->getInt32Ty(), 1);
+            }
+            builder->CreateCall(copy_fn, {to_ptr, at_idx, from_ptr, start, has_end, end});
             co_return packNullToTaggedValue();
         }
         // Extended string functions (dispatched to StringIOCodegen)

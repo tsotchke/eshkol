@@ -423,6 +423,9 @@ extern "C" {
     int64_t eshkol_check_recursion_depth(void);
     void eshkol_decrement_recursion_depth(void);
     int64_t eshkol_utf8_strlen(const char* s);
+    int64_t eshkol_utf8_byte_offset(const char* s, int64_t index);
+    int32_t eshkol_utf8_copy_bang(char* to, int64_t at, const char* from,
+                                  int64_t start, int32_t has_end, int64_t end);
     int64_t eshkol_string_byte_length(const char* s);
     int64_t eshkol_utf8_ref(const char* s, int64_t k);
     void* eshkol_runtime_string_to_list(void* arena, const char* s);
@@ -2070,6 +2073,8 @@ void ReplJITContext::registerRuntimeSymbols() {
     ADD_SYMBOL(eshkol_resident_compact);
     ADD_SYMBOL(eshkol_resident_stat);
     ADD_SYMBOL(eshkol_utf8_strlen);
+    ADD_SYMBOL(eshkol_utf8_byte_offset);
+    ADD_SYMBOL(eshkol_utf8_copy_bang);
     ADD_SYMBOL(eshkol_string_byte_length);
     ADD_SYMBOL(eshkol_utf8_ref);
     ADD_SYMBOL(eshkol_runtime_string_to_list);

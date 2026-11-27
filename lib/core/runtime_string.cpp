@@ -170,6 +170,70 @@ int64_t eshkol_utf8_strlen(const char* s) {
     return count;
 }
 
+/** Return the byte offset of codepoint index @p index, or -1 if out of range. */
+int64_t eshkol_utf8_byte_offset(const char* s, int64_t index) {
+    if (!s || index < 0) return -1;
+    const int64_t byte_len = eshkol_string_byte_length(s);
+    int64_t cp = 0;
+    for (int64_t byte = 0; byte < byte_len; ) {
+        if (cp == index) return byte;
+        const unsigned char b = (unsigned char)s[byte];
+        if ((b & 0x80u) == 0) byte += 1;
+        else if ((b & 0xE0u) == 0xC0u) byte += 2;
+        else if ((b & 0xF0u) == 0xE0u) byte += 3;
+        else if ((b & 0xF8u) == 0xF0u) byte += 4;
+        else byte += 1;
+        if (byte > byte_len) byte = byte_len;
+        cp++;
+    }
+    return cp == index ? byte_len : -1;
+}
+
+/* In-place native string-copy! can safely preserve aliases only when the
+ * replacement has the same encoded byte extent as the destination run. The
+ * VM owns a resizable VmString and supports width-changing replacements; the
+ * native ABI exposes only char*, so reject those cases rather than corrupting
+ * UTF-8 or moving the terminator. */
+int32_t eshkol_utf8_copy_bang(char* to, int64_t at, const char* from,
+                              int64_t start, int32_t has_end, int64_t end) {
+    if (!to || !from || at < 0 || start < 0) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: invalid index");
+        return 0;
+    }
+    const int64_t to_len = eshkol_utf8_strlen(to);
+    const int64_t from_len = eshkol_utf8_strlen(from);
+    if (!has_end) end = from_len;
+    if (end < start || at > to_len || end > from_len) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: index out of range");
+        return 0;
+    }
+    const int64_t n = end - start;
+    if (n > to_len - at) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: destination too small");
+        return 0;
+    }
+    const int64_t src_lo = eshkol_utf8_byte_offset(from, start);
+    const int64_t src_hi = eshkol_utf8_byte_offset(from, end);
+    const int64_t dst_lo = eshkol_utf8_byte_offset(to, at);
+    const int64_t dst_hi = eshkol_utf8_byte_offset(to, at + n);
+    if (src_lo < 0 || src_hi < src_lo || dst_lo < 0 || dst_hi < dst_lo) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: invalid UTF-8 index");
+        return 0;
+    }
+    const int64_t src_bytes = src_hi - src_lo;
+    if (src_bytes != dst_hi - dst_lo) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: width-changing replacement unsupported by native ABI");
+        return 0;
+    }
+    std::memmove(to + dst_lo, from + src_lo, (size_t)src_bytes);
+    return 1;
+}
+
 /** Find a byte-delimited substring and return its UTF-8 codepoint index. */
 int64_t eshkol_utf8_index_of(const char* s, const char* sub) {
     if (!s || !sub) return -1;
