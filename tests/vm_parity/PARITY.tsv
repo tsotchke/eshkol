@@ -64,7 +64,7 @@ and	vm-supported
 angle	vm-supported	
 ansi-strip	vm-supported	
 append	vm-supported	
-append-file	gap	port/file IO surface missing in VM
+append-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 apply	vm-supported	
 apply-window	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 arange	vm-supported	#322: 1/2/3-arg (arange stop | start stop | start stop step) via a VM-compiler special form; native handler pops (start,stop,step)
@@ -96,7 +96,7 @@ batch-norm	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 bce-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 begin	vm-supported	
 binary-cross-entropy-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
-binary-port?	gap	port/file IO surface missing in VM
+binary-port?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 bit-count	vm-supported	native fid + VM BUILTINS 2202; alias of popcount (docs/API_REFERENCE.md spelling)
 bit-shift-left	vm-supported	native fid + VM BUILTINS 2200; arithmetic-shift with a positive count
 bit-shift-right	vm-supported	native fid + VM BUILTINS 2201; arithmetic-shift with a negated count
@@ -125,9 +125,9 @@ cadar	vm-supported
 cadddr	vm-supported	
 caddr	vm-supported	
 cadr	vm-supported	
-call-with-input-file	gap	port/file IO surface missing in VM
-call-with-output-file	gap	port/file IO surface missing in VM
-call-with-port	gap	port/file IO surface missing in VM
+call-with-input-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+call-with-output-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+call-with-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 car	vm-supported	the operation is verified; a user top-level (define (car x) ...) shadowing it is IGNORED because compile_form() claims the spelling for OP_CAR before local resolution, where native routes to the user's define (audit Bug G) — R7RS 5.3.1 shadowing gap, needs the user-scope check ahead of the whole VM dispatch chain (resolved/builtin_shadow_ignored_by_opcode_dispatch.esk)
 causal-mask	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 cbrt	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
@@ -164,8 +164,8 @@ char>?	vm-supported
 char?	vm-supported	
 check-grad-health	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 clip-grad-norm!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
-close-input-port	gap	port/file IO surface missing in VM
-close-output-port	gap	port/file IO surface missing in VM
+close-input-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+close-output-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 close-port	vm-supported	
 command-line	vm-supported	
 compiler-fence	native-only-justified	low-level memory/FFI primitive tied to native codegen
@@ -197,12 +197,12 @@ current-coroutine	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; 
 current-directory	vm-supported	
 current-environment	gap	eval/environment reflection has no VM binding
 current-error-port	vm-supported	
-current-input-port	gap	port/file IO surface missing in VM
-current-jiffy	gap	time surface has no VM binding
-current-output-port	gap	port/file IO surface missing in VM
-current-second	gap	time surface has no VM binding
-current-seconds	gap	time surface has no VM binding
-current-time	gap	time surface has no VM binding
+current-input-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-jiffy	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-output-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-second	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-seconds	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-time	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 current-time-ms	vm-supported	
 current-time-ns	vm-supported	
 current-timestamp	vm-supported	
@@ -211,7 +211,7 @@ dataloader-length	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 dataloader-next	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 dataloader-reset	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 dataloader-reset!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
-delete-directory	gap	port/file IO surface missing in VM
+delete-directory	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 delete-file	vm-supported	
 denominator	vm-supported	
 dequant-q4_0	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
@@ -220,8 +220,8 @@ det	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 diff-lines	vm-supported	
 digit-value	vm-supported	ADR-0064 Wave 1 verified parity
 directory-delete-recursive	vm-supported	
-directory-exists?	gap	port/file IO surface missing in VM
-directory-list	gap	port/file IO surface missing in VM
+directory-exists?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+directory-list	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 directory-walk	vm-supported	
 display	vm-supported	appends a newline per call — known divergence, normalized by run_vm_parity.sh (found/display_newline_per_call.esk)
 display-error	vm-supported	
@@ -239,7 +239,7 @@ einsum	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 elu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 embedding	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 emergency-exit	vm-supported	ADR-0064 Wave 1 verified parity
-eof-object	gap	port/file IO surface missing in VM
+eof-object	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 eof-object?	vm-supported	
 eq?	vm-supported	ADR-0064 Wave 1 verified parity
 equal?	vm-supported	deep structural equality over pairs/vectors/tensors/strings/numbers (vm_deep_equal)
@@ -284,18 +284,18 @@ fg-update-cpt!	vm-supported
 file-atime	vm-supported	
 file-chmod	vm-supported	
 file-copy	vm-supported	
-file-delete	gap	port/file IO surface missing in VM
+file-delete	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 file-exists?	vm-supported	
 file-lock	vm-supported	
 file-mmap	vm-supported	
 file-mtime	vm-supported	
 file-munmap	vm-supported	
-file-readable?	gap	port/file IO surface missing in VM
+file-readable?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 file-rename	vm-supported	
 file-size	vm-supported	
 file-stat	vm-supported	
 file-unlock	vm-supported	
-file-writable?	gap	port/file IO surface missing in VM
+file-writable?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 filter	vm-supported	
 finite?	vm-supported	
 fir-filter	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
@@ -304,7 +304,7 @@ floor	vm-supported	preserves exactness: (floor 2.5) is the inexact 2.0, not the 
 floor-quotient	vm-supported	ADR-0064 Wave 1 verified parity
 floor-remainder	vm-supported	ADR-0064 Wave 1 verified parity
 floor/	vm-supported	ADR-0064 Wave 1 verified parity
-flush-output-port	gap	port/file IO surface missing in VM
+flush-output-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 focal-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 force	vm-supported	ADR-0064 Wave 1 verified parity
 fork	vm-supported	
@@ -403,21 +403,21 @@ inexact?	vm-supported
 infinite?	vm-supported	
 inject-left	vm-supported	ADR-0064 Wave 1 verified parity
 inject-right	vm-supported	ADR-0064 Wave 1 verified parity
-input-port-open?	gap	port/file IO surface missing in VM
+input-port-open?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 input-port?	vm-supported	
 integer->char	vm-supported	VAL_CHAR immediate type; #\ literals and char ops carry char-ness so display renders the glyph
 integer?	vm-supported	
 interaction-environment	gap	eval/environment reflection has no VM binding
 jacobian	vm-supported	ADR-0027: every column is a forward level pass, returned as the m x n matrix native returns; nests inside and around every other pass (tests/ad/nested_operator_levels_test.esk, resolved/ad_gradient_wrong.esk)
-jiffies-per-second	gap	time surface has no VM binding
+jiffies-per-second	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 kaiming-normal!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 kaiming-uniform!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 kaiser-window	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 kb-assert!	vm-supported	
 kb-count	vm-supported	
-kb-load	gap	KB persistence/prefix query has no VM binding
+kb-load	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 kb-query	vm-supported	task #100: returns a list of SUBSTITUTIONS in KB insertion order, byte-identical to native. The row was previously unqualified while the VM returned matching FACTS and matched only "?"-string patterns, so the documented '(parent alice ?child) form matched nothing. Pinned by corpus/54_logic_var_kb_query.esk
-kb-query-prefix	gap	KB persistence/prefix query has no VM binding
+kb-query-prefix	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 kb-retract!	vm-supported	
 kb-save	vm-supported	
 kb?	vm-supported	
@@ -461,7 +461,7 @@ magnitude	vm-supported
 make-bytevector	vm-supported	
 make-coroutine	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
 make-dataloader	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
-make-directory	gap	port/file IO surface missing in VM
+make-directory	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 make-dnc-memory	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 make-fact	vm-supported	task #100: both (make-fact 'p 'a 'b) and (make-fact '(p a b)) build the same fact on both substrates, and a fact displays as its (p a b) datum
 make-factor-graph	vm-supported	
@@ -515,7 +515,7 @@ number?	vm-supported
 numerator	vm-supported	
 odd?	vm-supported	
 ones	vm-supported	
-onnx-export-tensor	gap	port/file IO surface missing in VM
+onnx-export-tensor	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 op:ADD	vm-supported	OP_ADD bytecode
 op:AND	vm-supported	vm_compiler special-form dispatch
 op:BORROW	native-only-justified	OALR ownership — native-arena construct
@@ -572,7 +572,7 @@ op:JACOBIAN	vm-supported	forward level pass per column, matrix result matching n
 op:KB_ASSERT	vm-supported	BUILTINS fid 511
 op:KB_PRED	vm-supported	BUILTINS fid 510
 op:KB_QUERY	vm-supported	BUILTINS fid 512
-op:KB_QUERY_PREFIX	gap	kb-query-prefix has no VM binding
+op:KB_QUERY_PREFIX	vm-supported	ADR-0064 Wave 3 VmHostOps (kb-query-prefix fid 2745)
 op:LAMBDA	vm-supported	vm_compiler special-form dispatch
 op:LAPLACIAN	gap	AD surface diverges in VM
 op:LET	vm-supported	vm_compiler special-form dispatch (incl named let); a named let is treated as a lambda scope by the capture analysis and opens its captured slots by reference (corpus/36_set_from_named_let.esk)
@@ -637,13 +637,13 @@ open-binary-output-file	vm-supported
 open-input-file	vm-supported	
 open-input-string	vm-supported	
 open-output-file	vm-supported	
-open-output-file-append	gap	port/file IO surface missing in VM
+open-output-file-append	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 open-output-string	vm-supported	
 or	vm-supported	
 os-arch	vm-supported	
 os-type	vm-supported	
 outer	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
-output-port-open?	gap	port/file IO surface missing in VM
+output-port-open?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 output-port?	vm-supported	
 pad	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 padding-mask	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
@@ -662,8 +662,8 @@ path-join	vm-supported
 path-normalize	vm-supported	
 path-relative	vm-supported	
 path-resolve	vm-supported	
-peek-char	gap	port/file IO surface missing in VM
-peek-u8	gap	port/file IO surface missing in VM
+peek-char	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+peek-u8	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 poll-fd	native-only-justified	OS/process interface — native runtime only
 popcount	vm-supported	native fid + VM BUILTINS 2202; R6RS bitwise-bit-count convention for negatives
 port?	vm-supported	
@@ -696,19 +696,19 @@ quantum-random-int	vm-supported
 quantum-random-range	vm-supported	
 quotient	vm-supported	exact operands agree; inexact operands truncate toward zero, remain inexact, and large quotients avoid int64 packing (corpus/77_inexact_division_contagion.esk)
 rand	vm-supported	Variadic tensor random generation uses the same canonical seeded PRNG state as native AOT/JIT (corpus/58_rng_seed_parity.esk)
-randint	gap	PRNG surface has no VM binding
-randn	gap	PRNG surface has no VM binding
+randint	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+randn	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 random	vm-supported	Uses the shared drand48-compatible runtime state across native AOT/JIT and the VM (corpus/58_rng_seed_parity.esk)
 range	vm-supported	ADR-0064 Wave 1 verified parity
 rational?	vm-supported	
 rationalize	vm-supported	
 read	vm-supported	
 read-bytevector	vm-supported	
-read-bytevector!	gap	port/file IO surface missing in VM
+read-bytevector!	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 read-char	vm-supported	returns a Unicode character or the EOF object on file and string input ports
-read-file	gap	port/file IO surface missing in VM
+read-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 read-line	vm-supported	
-read-string	gap	port/file IO surface missing in VM
+read-string	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 read-u8	vm-supported	
 real-part	vm-supported	
 real?	vm-supported	
@@ -735,7 +735,7 @@ rmsprop-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 rotary-embedding	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 round	vm-supported	
 scaled-dot-attention	vm-supported	forward dual carrier and scalar scaled-dot-attention path agree with native for issue #551; corpus/551_tensor_transformer_dual.esk
-scheme-report-environment	gap	port/file IO surface missing in VM
+scheme-report-environment	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 sdnc-improve!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 sdnc-params	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 sdnc-program	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
@@ -898,12 +898,12 @@ term-hyperlink	vm-supported
 term-read-mouse-event	vm-supported	
 term-reset-scroll-region	vm-supported	
 term-set-scroll-region	vm-supported	
-textual-port?	gap	port/file IO surface missing in VM
+textual-port?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 thread-pool-info	vm-supported	
 thread-pool-size	vm-supported	
 thread-pool-stats	native-only-justified	parallel runtime is native-only
 tile	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
-time	gap	time surface has no VM binding
+time	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 trace	vm-supported	ADR-0064 Wave 1 verified parity
 train-test-split	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 transpose	vm-supported	MATERIALIZES the transpose; it used to return a strided view sharing the source buffer, so every LINEAR reader (printer, tensor-data, flatten, matmul, element-wise kernels) returned the untransposed elements under the transposed shape (corpus/41_tensor_literals.esk)
@@ -926,7 +926,7 @@ ts-query-new	vm-supported
 ts-tree-free	vm-supported	
 ts-tree-root	vm-supported	
 type-of	vm-supported	
-u8-ready?	gap	port/file IO surface missing in VM
+u8-ready?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 unify	vm-supported	task #100: takes (t1 t2 subst) as documented (the VM read (subst a b)), accepts ?-symbols and logic variables, unifies facts and cons cells structurally, and fails the occurs check. Pinned by corpus/54_logic_var_kb_query.esk
 unix-socket-connect	vm-supported	
 unless	vm-supported	
@@ -965,16 +965,16 @@ websocket-send	vm-supported
 websocket-send-binary	vm-supported	
 when	vm-supported	
 with-exception-handler	vm-supported	
-with-input-from-file	gap	port/file IO surface missing in VM
-with-output-to-file	gap	port/file IO surface missing in VM
+with-input-from-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+with-output-to-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 workspace?	vm-supported	
 write	vm-supported
 write-bytevector	vm-supported	
 write-char	vm-supported	writes a Unicode character to stdout or the explicit output port
-write-file	gap	port/file IO surface missing in VM
-write-line	gap	port/file IO surface missing in VM
-write-shared	gap	port/file IO surface missing in VM
-write-simple	gap	port/file IO surface missing in VM
+write-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+write-line	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+write-shared	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+write-simple	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 write-string	vm-supported	
 write-u8	vm-supported	
 ws-register!	vm-supported	

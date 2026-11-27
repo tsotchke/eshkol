@@ -149,6 +149,14 @@ typedef void regex_t;
 /* Unified numeric tower types */
 #include "vm_numeric.h"
 
+/* ADR-0064 Wave 3: Host capability adapter (hosted POSIX/Windows vs fail-closed WASM) */
+#include "eshkol/backend/vm_host_ops.h"
+#if defined(ESHKOL_VM_WASM) || defined(__EMSCRIPTEN__)
+#include "vm_host_ops_wasm.c"
+#else
+#include "vm_host_ops_hosted.c"
+#endif
+
 /* Shortest round-trip double->text formatter, shared byte-for-byte with the
  * native runtime (eshkol_format_double) so VM display / number->string agree
  * with the JIT/AOT paths (issue #310, ADR-0003 parity). */
@@ -1243,6 +1251,55 @@ static const BuiltinDef BUILTINS[] = {
     {"sdnc-set-params!", 2654, 2},
     {"sdnc-weight-grad", 2655, 4, 3},
     {"sdnc-improve!", 2656, 4},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 3: Host I/O, Time, PRNG, KB & ONNX (2700-2745)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"binary-port?", 2700, 1},
+    {"textual-port?", 2701, 1},
+    {"input-port-open?", 2702, 1},
+    {"output-port-open?", 2703, 1},
+    {"_wave3-input-parameter", 2704, 0}, /* mirrors: current-input-port */
+    {"_wave3-output-parameter", 2705, 0}, /* mirrors: current-output-port */
+    {"close-input-port", 2706, 1},
+    {"close-output-port", 2707, 1},
+    {"_wave3-flush-output-port", 2708, 1}, /* mirrors: flush-output-port */
+    {"eof-object", 2709, 0},
+    {"_wave3-u8-ready", 2710, 1}, /* mirrors: u8-ready? */
+    {"_wave3-peek-char", 2711, 1}, /* mirrors: peek-char */
+    {"_wave3-peek-u8", 2712, 1}, /* mirrors: peek-u8 */
+    {"_wave3-read-string", 2713, 1}, /* mirrors: read-string */
+    {"_wave3-read-bytevector", 2714, 1}, /* mirrors: read-bytevector! */
+    {"read-file", 2715, 1},
+    {"write-file", 2716, 2},
+    {"append-file", 2717, 2},
+    {"open-output-file-append", 2718, 1},
+    {"file-delete", 2719, 1},
+    {"file-readable?", 2720, 1},
+    {"file-writable?", 2721, 1},
+    {"directory-exists?", 2722, 1},
+    {"make-directory", 2723, 1},
+    {"delete-directory", 2724, 1},
+    {"directory-list", 2725, 1},
+    {"_wave3-call-input", 2726, 1}, /* mirrors: call-with-input-file */
+    {"_wave3-call-output", 2727, 1}, /* mirrors: call-with-output-file */
+    {"_wave3-check-port", 2728, 1}, /* mirrors: call-with-port */
+    {"_wave3-with-input", 2729, 1}, /* mirrors: with-input-from-file */
+    {"_wave3-with-output", 2730, 1}, /* mirrors: with-output-to-file */
+    {"_wave3-write-line", 2731, 1}, /* mirrors: write-line */
+    {"_wave3-write-simple", 2732, 1}, /* mirrors: write-simple */
+    {"_wave3-write-shared", 2733, 1}, /* mirrors: write-shared */
+    {"onnx-export-tensor", 2734, 2},
+    {"_wave3-report-environment", 2735, 1}, /* mirrors: scheme-report-environment */
+    {"current-jiffy", 2736, 0},
+    {"jiffies-per-second", 2737, 0},
+    {"current-second", 2738, 0},
+    {"current-seconds", 2739, 0},
+    {"current-time", 2740, 0},
+    {"_wave3-time-result", 2741, 2}, /* mirrors: time */
+    {"_wave3-randint", 2742, 3}, /* mirrors: randint */
+    {"_wave3-randn", 2743, 1}, /* mirrors: randn */
+    {"kb-load", 2744, 1},
+    {"kb-query-prefix", 2745, 2},
     /* Sentinel */
     {NULL, 0, 0}
 };

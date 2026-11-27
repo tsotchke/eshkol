@@ -347,9 +347,36 @@ static const char* const ESHKOL_VM_PRELUDE_SOURCE =
     /* R7RS 6.13.1: the standard ports are parameter objects, so
      * `parameterize` rebinds them and a write or read that names no port
      * uses the current one (vm_current_port in vm_native.c). */
-    "(define current-input-port (_std-port-parameter 0))\n"
-    "(define current-output-port (_std-port-parameter 1))\n"
+    "(define current-input-port (_wave3-input-parameter))\n"
+    "(define current-output-port (_wave3-output-parameter))\n"
     "(define current-error-port (_std-port-parameter 2))\n"
+    "(define (flush-output-port . a) (_wave3-flush-output-port a))\n"
+    "(define (u8-ready? . a) (_wave3-u8-ready a))\n"
+    "(define (peek-char . a) (_wave3-peek-char a))\n"
+    "(define (peek-u8 . a) (_wave3-peek-u8 a))\n"
+    "(define (read-string . a) (_wave3-read-string a))\n"
+    "(define (read-bytevector! . a) (_wave3-read-bytevector a))\n"
+    "(define (write-line . a) (_wave3-write-line a))\n"
+    "(define (write-simple . a) (_wave3-write-simple a))\n"
+    "(define (write-shared . a) (_wave3-write-shared a))\n"
+    "(define (scheme-report-environment . a) (_wave3-report-environment a))\n"
+    "(define (call-with-port port proc)\n"
+    "  (let ((port (_wave3-check-port port)))\n"
+    "    (dynamic-wind (lambda () #f)\n"
+    "                  (lambda () (proc port))\n"
+    "                  (lambda () (close-port port)))))\n"
+    "(define (call-with-input-file path proc)\n"
+    "  (call-with-port (_wave3-call-input path) proc))\n"
+    "(define (call-with-output-file path proc)\n"
+    "  (call-with-port (_wave3-call-output path) proc))\n"
+    "(define (with-input-from-file path thunk)\n"
+    "  (call-with-port (_wave3-with-input path)\n"
+    "    (lambda (port) (parameterize ((current-input-port port)) (thunk)))))\n"
+    "(define (with-output-to-file path thunk)\n"
+    "  (call-with-port (_wave3-with-output path)\n"
+    "    (lambda (port) (parameterize ((current-output-port port)) (thunk)))))\n"
+    "(define (randint lo hi . dimensions) (_wave3-randint lo hi dimensions))\n"
+    "(define (randn . dimensions) (_wave3-randn dimensions))\n"
     /* (swish x [beta]): tensor calls route through Wave 2B kernel (fid 2560),
      * scalar calls use (* x (sigmoid (* beta x))) so first-class 1-arg use
      * and forward/reverse AD stay exact. */

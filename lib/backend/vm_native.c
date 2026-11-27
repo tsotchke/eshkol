@@ -7172,8 +7172,11 @@ static void vm_run_wind_after(VM* vm, Value after) {
  * calls this from OP_CALL/OP_TAIL_CALL; a zero-arity call reads the dynamic
  * stack and a one-or-more-arity call updates its current slot with the first
  * converted argument, matching the hosted native path's legacy setter API. */
+static int vm_host_current_port_arity(VM *vm, Value parameter, int argc);
+
 static Value vm_parameter_invoke(VM* vm, Value parameter_value,
                                  const Value* args, int argc) {
+    if (!vm_host_current_port_arity(vm, parameter_value, argc)) return NIL_VAL;
     VmParameter* parameter = vm_parameter_from_value(vm, parameter_value);
     if (!parameter) {
         if (vm) vm->error = 1;
@@ -10336,6 +10339,7 @@ static void vm_dispatch_sqlite_extern(VM* vm, int fid) {
 }
 
 #include "vm_char_string_ext.c"
+#include "vm_host_ext.c"
 #include "vm_ml_ext.c"
 #include "vm_dnc_ext.c"
 
@@ -10395,6 +10399,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         vm->error = 1;
         return;
     }
+    if (vm_host_dispatch(vm, fid)) return;
     switch (fid) {
     /* ══════════════════════════════════════════════════════════════════════
      * Math functions (20-35)

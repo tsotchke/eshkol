@@ -14287,26 +14287,26 @@
     }
   },
   "counts": {
-    "builtins_total": 1088,
-    "builtins_in_vm_table": 972,
+    "builtins_total": 1109,
+    "builtins_in_vm_table": 1034,
     "builtins_in_llvm_aot_dispatch": 812,
-    "builtins_aot_only": 94,
+    "builtins_aot_only": 53,
     "quantum_agent_ffi_builtins": 22,
     "special_forms": 122,
     "ast_ops": 114,
-    "prelude": 698
+    "prelude": 715
   },
   "builtins_by_category": {
     "ffi_system": 302,
     "tensor_ad": 243,
     "numeric": 90,
     "predicate": 76,
+    "misc": 68,
     "geometry": 56,
     "list_pair": 53,
     "io_port": 52,
-    "misc": 48,
     "string_char": 42,
-    "consciousness": 35,
+    "consciousness": 36,
     "vector": 24,
     "hash": 22,
     "control_flow": 15,
@@ -14940,6 +14940,266 @@
       ],
       "category": "misc",
       "mirrors": "swish"
+    },
+    {
+      "name": "_wave3-call-input",
+      "ids": [
+        2726
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "call-with-input-file"
+    },
+    {
+      "name": "_wave3-call-output",
+      "ids": [
+        2727
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "call-with-output-file"
+    },
+    {
+      "name": "_wave3-check-port",
+      "ids": [
+        2728
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "call-with-port"
+    },
+    {
+      "name": "_wave3-flush-output-port",
+      "ids": [
+        2708
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "flush-output-port"
+    },
+    {
+      "name": "_wave3-input-parameter",
+      "ids": [
+        2704
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "current-input-port"
+    },
+    {
+      "name": "_wave3-output-parameter",
+      "ids": [
+        2705
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "current-output-port"
+    },
+    {
+      "name": "_wave3-peek-char",
+      "ids": [
+        2711
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "peek-char"
+    },
+    {
+      "name": "_wave3-peek-u8",
+      "ids": [
+        2712
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "peek-u8"
+    },
+    {
+      "name": "_wave3-randint",
+      "ids": [
+        2742
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "randint"
+    },
+    {
+      "name": "_wave3-randn",
+      "ids": [
+        2743
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "randn"
+    },
+    {
+      "name": "_wave3-read-bytevector",
+      "ids": [
+        2714
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "read-bytevector!"
+    },
+    {
+      "name": "_wave3-read-string",
+      "ids": [
+        2713
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "read-string"
+    },
+    {
+      "name": "_wave3-report-environment",
+      "ids": [
+        2735
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "scheme-report-environment"
+    },
+    {
+      "name": "_wave3-time-result",
+      "ids": [
+        2741
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "time"
+    },
+    {
+      "name": "_wave3-u8-ready",
+      "ids": [
+        2710
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "u8-ready?"
+    },
+    {
+      "name": "_wave3-with-input",
+      "ids": [
+        2729
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "with-input-from-file"
+    },
+    {
+      "name": "_wave3-with-output",
+      "ids": [
+        2730
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "with-output-to-file"
+    },
+    {
+      "name": "_wave3-write-line",
+      "ids": [
+        2731
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "write-line"
+    },
+    {
+      "name": "_wave3-write-shared",
+      "ids": [
+        2733
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "write-shared"
+    },
+    {
+      "name": "_wave3-write-simple",
+      "ids": [
+        2732
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "write-simple"
     },
     {
       "name": "_write1",
@@ -15608,10 +15868,13 @@
     },
     {
       "name": "append-file",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2717
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -15951,10 +16214,13 @@
     },
     {
       "name": "binary-port?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2700
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -16359,6 +16625,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -16369,6 +16636,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -16379,6 +16647,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -17027,20 +17296,26 @@
     },
     {
       "name": "close-input-port",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2706
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
     },
     {
       "name": "close-output-port",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2707
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -17500,10 +17775,13 @@
     },
     {
       "name": "current-jiffy",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2736
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -17521,30 +17799,39 @@
     },
     {
       "name": "current-second",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2738
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "current-seconds",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2739
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "current-time",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2740
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -17755,10 +18042,13 @@
     },
     {
       "name": "delete-directory",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2724
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -17928,20 +18218,26 @@
     },
     {
       "name": "directory-exists?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2722
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "directory-list",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2725
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -18375,10 +18671,13 @@
     },
     {
       "name": "eof-object",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2709
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -19023,10 +19322,13 @@
     },
     {
       "name": "file-delete",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2719
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -19098,10 +19400,13 @@
     },
     {
       "name": "file-readable?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2720
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -19160,10 +19465,13 @@
     },
     {
       "name": "file-writable?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2721
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -19284,6 +19592,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -20695,10 +21004,13 @@
     },
     {
       "name": "input-port-open?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2702
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -20827,10 +21139,13 @@
     },
     {
       "name": "jiffies-per-second",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2737
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -20948,10 +21263,13 @@
     },
     {
       "name": "kb-load",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2744
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "consciousness"
@@ -20960,6 +21278,18 @@
       "name": "kb-query",
       "ids": [
         512
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "consciousness"
+    },
+    {
+      "name": "kb-query-prefix",
+      "ids": [
+        2745
       ],
       "arity": 2,
       "min_arity": 2,
@@ -21536,10 +21866,13 @@
     },
     {
       "name": "make-directory",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2723
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -22534,10 +22867,13 @@
     },
     {
       "name": "onnx-export-tensor",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2734
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22609,10 +22945,13 @@
     },
     {
       "name": "open-output-file-append",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2718
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -22671,10 +23010,13 @@
     },
     {
       "name": "output-port-open?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2703
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -22953,6 +23295,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -22963,6 +23306,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -23448,6 +23792,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -23458,6 +23803,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -23540,10 +23886,13 @@
     },
     {
       "name": "read-file",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2715
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -23567,6 +23916,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -23996,6 +24346,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -26398,10 +26749,13 @@
     },
     {
       "name": "textual-port?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2701
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -26796,6 +27150,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -27280,6 +27635,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -27302,6 +27658,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -27357,10 +27714,13 @@
     },
     {
       "name": "write-file",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2716
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -27371,6 +27731,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -27381,6 +27742,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -27391,6 +27753,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -33047,6 +33410,36 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.list.compound:lib/core/list/compound.esk#cadr"
+    },
+    {
+      "name": "call-with-input-file",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "call-with-output-file",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "call-with-port",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "capability-allowed?",
@@ -41583,6 +41976,16 @@
     {
       "name": "floor/",
       "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "flush-output-port",
+      "category": "io_port",
       "also_builtin": true,
       "sources": [
         "vm_bootstrap"
@@ -55582,6 +55985,26 @@
       "binding_identity": "core.files:lib/core/files.esk#path-directory"
     },
     {
+      "name": "peek-char",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "peek-u8",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "poly",
       "category": "misc",
       "also_builtin": false,
@@ -57192,6 +57615,26 @@
       "binding_identity": "core.io:lib/core/io.esk#println"
     },
     {
+      "name": "randint",
+      "category": "ffi_system",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "randn",
+      "category": "ffi_system",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "random-normal-tensor",
       "category": "misc",
       "also_builtin": false,
@@ -57339,6 +57782,26 @@
     },
     {
       "name": "read",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "read-bytevector!",
+      "category": "io_port",
+      "also_builtin": false,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "read-string",
       "category": "io_port",
       "also_builtin": true,
       "sources": [
@@ -58676,6 +59139,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.ad.interval_jet:lib/core/ad/interval_jet.esk#rn/"
+    },
+    {
+      "name": "scheme-report-environment",
+      "category": "misc_core",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "second",
@@ -70704,6 +71177,16 @@
       "binding_category": "unknown"
     },
     {
+      "name": "u8-ready?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "uncurry2",
       "category": "misc",
       "also_builtin": false,
@@ -71264,7 +71747,57 @@
       "binding_identity": "core.files:lib/core/files.esk#with-atomic-output-file"
     },
     {
+      "name": "with-input-from-file",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "with-output-to-file",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "write",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "write-line",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "write-shared",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "write-simple",
       "category": "io_port",
       "also_builtin": true,
       "sources": [

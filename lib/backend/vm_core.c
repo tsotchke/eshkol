@@ -879,6 +879,10 @@ typedef struct VmNativeEscape {
 } VmNativeEscape;
 
 typedef struct VM {
+    const VmHostOps *host_ops;
+    VmHostPrng host_prng;
+    int host_prng_initialized;
+
     /* Program */
     Instr* code;
     int code_len;
@@ -1434,6 +1438,11 @@ static int vm_ensure_const_cap(VM* vm, int need) {
 
 static void vm_init(VM* vm) {
     memset(vm, 0, sizeof(VM));
+#if defined(ESHKOL_VM_WASM) || defined(__EMSCRIPTEN__)
+    vm->host_ops = &vm_host_ops_wasm;
+#else
+    vm->host_ops = &vm_host_ops_hosted;
+#endif
     heap_init(&vm->heap);
     vm->handler_region_bracket_mark = -1;
     vm->constants = NULL;

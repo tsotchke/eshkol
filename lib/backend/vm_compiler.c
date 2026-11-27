@@ -5794,6 +5794,18 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
         return;
     }
 
+    if (is_sym(head, "time")) {
+        if (node->n_children != 2) {
+            vm_compile_error("time requires exactly 1 argument", NULL);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
+        chunk_emit(c, OP_NATIVE_CALL, 2736);
+        compile_expr(c, node->children[1], 0);
+        chunk_emit(c, OP_NATIVE_CALL, 2741);
+        return;
+    }
+
     /* (rand dim1 dim2 ...) is the native tensor-random form. Pack its
      * dimensions once so the VM consumes exactly the written arguments and
      * validates the whole shape before allocating or generating output. */
