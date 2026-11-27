@@ -5,6 +5,7 @@
  * test failure, not a green CPU-only result. */
 
 import http from 'node:http';
+import { checkSf64Addition } from './sf64_addition_boundaries.mjs';
 import { webgpuLaunchOptions, requireHardwareWebGpu, loadWebGpuPlaywright } from '../../scripts/lib/webgpu_test_browser.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,6 +34,7 @@ try {
     await requireHardwareWebGpu(browser, `http://localhost:${port}/`);
     const page = await browser.newPage();
     await page.goto(`http://localhost:${port}/`);
+    await page.addScriptTag({content: 'window.checkSf64Addition = ' + checkSf64Addition.toString()});
     const result = await page.evaluate(async () => {
         const assert = (condition, message) => {
             if (!condition) throw new Error(message);
@@ -49,6 +51,7 @@ try {
         const backend = created.backend;
         assert.equal(backend.precision, 'exact');
         assert(backend.hasFp64(), 'exact tier must report an f64 path');
+        await window.checkSf64Addition(backend, G.ELEM);
         const limit = backend.maxComputeWorkgroupsPerDimension;
         assert(Number.isSafeInteger(limit) && limit > 0,
                'device workgroup limit was not captured');
