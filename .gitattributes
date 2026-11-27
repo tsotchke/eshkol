@@ -1,0 +1,4 @@
+
+
+# Keep the published Unicode reference bytes identical on every platform.
+scripts/unicode/*/CaseFolding.txt -text -whitespace

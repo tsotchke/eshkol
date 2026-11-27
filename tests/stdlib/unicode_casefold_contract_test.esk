@@ -34,6 +34,15 @@
 (check "string-ci Unicode" (string-ci=? "Ä" "ä") #t)
 (check "string-ci Arabic digits" (string-ci=? "٣" "٣") #t)
 
+(check "folded less" (string-ci<? "Straße" "STRASSF") #t)
+(check "folded less or equal" (string-ci<=? "Straße" "STRASSE") #t)
+(check "folded greater" (string-ci>? "STRASSF" "Straße") #t)
+(check "folded greater or equal" (string-ci>=? "STRASSE" "Straße") #t)
+(check "first-class folded equality"
+       ((lambda (compare) (compare "Straße" "STRASSE")) string-ci=?) #t)
+(check "simple sharp S" (char->integer (char-foldcase (integer->char #x1E9E))) #x00DF)
+(check "simple Greek" (char->integer (char-foldcase (integer->char #x1F88))) #x1F80)
+(check "simple ligature" (char->integer (char-foldcase (integer->char #xFB05))) #xFB06)
 (if (= failures 0)
     (begin (display "unicode-casefold: PASS") (newline))
     (begin

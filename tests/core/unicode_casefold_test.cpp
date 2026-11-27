@@ -14,6 +14,9 @@ int main() {
            folded[0] == 's' && folded[1] == 's');
     CHECK(eshkol_unicode_simple_foldcase(0x10400) == 0x10428);
     CHECK(eshkol_unicode_simple_foldcase(0x1F600) == 0x1F600);
+    CHECK(eshkol_unicode_simple_foldcase(0x1E9E) == 0x00DF);
+    CHECK(eshkol_unicode_simple_foldcase(0x1F88) == 0x1F80);
+    CHECK(eshkol_unicode_simple_foldcase(0xFB05) == 0xFB06);
     CHECK(eshkol_unicode_decimal_value(0x663) == 3);
     CHECK(eshkol_unicode_decimal_value(0xFF13) == 3);
     CHECK(eshkol_unicode_decimal_value(0xB2) == -1);
@@ -34,6 +37,7 @@ int main() {
         for (int i = 0; i < n; ++i) {
             uint32_t part[3];
             const int count = eshkol_unicode_casefold(once[i], part);
+            CHECK(count >= 1 && count <= 3 - m);
             for (int j = 0; j < count; ++j) twice[m++] = part[j];
         }
         CHECK(m == n);
