@@ -24,14 +24,16 @@ class WasmModulePackTest(unittest.TestCase):
             self.assertEqual(first, pack.render(ROOT))
             self.assertNotIn(str(ROOT).encode(), first)
             self.assertIn(b"core/sblc/relax.esk", first)
-            self.assertGreater(len(first), 100_000)
-            self.assertLess(len(first), 250_000)
+            self.assertIn(b"core/manifold.esk", first)
+            self.assertIn(b"core/ad/taylor_models.esk", first)
+            self.assertGreater(len(first), 500_000)
+            self.assertLess(len(first), 5_000_000)
 
     def test_pack_sources_are_utf8_and_exist(self):
         spec = importlib.util.spec_from_file_location("pack", GEN)
         pack = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pack)
-        for rel in pack.MODULE_PATHS:
+        for rel in pack.module_paths(ROOT):
             source = (ROOT / "lib" / rel).read_text(encoding="utf-8")
             self.assertTrue(source)
 

@@ -417,9 +417,15 @@ static void vm_clear_redefined_toplevel_names(void) {
 /* Top-level procedure bindings are allocated before any user form is
  * compiled. This lets mutually recursive definitions be separated by
  * expressions without changing those expressions' evaluation order. */
+/* Loaded-module closures can contain more than 256 procedures (SBLC alone
+ * crosses that threshold through core.blc/dbsp/ad helpers). Keep this table
+ * live-sized instead of silently dropping reservations and later reporting
+ * mangled private calls as undefined globals. The parse scratch limit remains
+ * deliberately bounded; it is independent of the live reservation table. */
 #define VM_MAX_FORWARD_FUNCTIONS 256
-static char g_vm_forward_function_names[VM_MAX_FORWARD_FUNCTIONS][128];
-static int g_vm_forward_function_slots[VM_MAX_FORWARD_FUNCTIONS];
+static char (*g_vm_forward_function_names)[128] = NULL;
+static int *g_vm_forward_function_slots = NULL;
+static int g_vm_forward_functions_capacity = 0;
 static int g_vm_n_forward_functions = 0;
 
 /** @brief Register @p name as defined more than once at the program's top
@@ -486,6 +492,30 @@ static void vm_clear_forward_function_slots(void) {
     g_vm_n_forward_functions = 0;
 }
 
+static int vm_grow_forward_function_slots(int needed) {
+    if (needed <= g_vm_forward_functions_capacity) return 1;
+    int capacity = g_vm_forward_functions_capacity ? g_vm_forward_functions_capacity : 256;
+    while (capacity < needed) {
+        if (capacity > 1000000) return 0;
+        capacity *= 2;
+    }
+    void* names = realloc(g_vm_forward_function_names,
+                          (size_t)capacity * sizeof(*g_vm_forward_function_names));
+    if (!names) return 0;
+    int* slots = realloc(g_vm_forward_function_slots,
+                         (size_t)capacity * sizeof(*g_vm_forward_function_slots));
+    if (!slots) {
+        /* Keep the successfully-grown names allocation; the old table remains
+         * valid and the caller will fail closed rather than truncate. */
+        g_vm_forward_function_names = names;
+        return 0;
+    }
+    g_vm_forward_function_names = names;
+    g_vm_forward_function_slots = slots;
+    g_vm_forward_functions_capacity = capacity;
+    return 1;
+}
+
 /** @return the predeclared root slot for @p name, or -1 if none exists. */
 static int vm_forward_function_slot(FuncChunk* c, const char* name) {
     if (!c || c->enclosing != NULL || !name) return -1;
@@ -499,10 +529,14 @@ static int vm_forward_function_slot(FuncChunk* c, const char* name) {
  *         definition while preserving source order for execution. */
 static void vm_reserve_function_slots(FuncChunk* c, Node** forms, int n) {
     if (!c || !forms) return;
-    for (int i = 0; i < n && g_vm_n_forward_functions < VM_MAX_FORWARD_FUNCTIONS; ++i) {
+    for (int i = 0; i < n; ++i) {
         const char* name = vm_define_function_name(forms[i]);
         if (!name || vm_is_redefined_toplevel_name(name)) continue;
         if (vm_forward_function_slot(c, name) >= 0) continue;
+        if (!vm_grow_forward_function_slots(g_vm_n_forward_functions + 1)) {
+            vm_compile_error("cannot grow forward-function binding table", name);
+            return;
+        }
         chunk_emit(c, OP_NIL, 0);
         int slot = add_local(c, name);
         strncpy(g_vm_forward_function_names[g_vm_n_forward_functions], name, 127);

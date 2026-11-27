@@ -283,6 +283,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>oracle</title>
+<script src="eshkol-vm-modules.js"></script>
 <script src="%s"></script>
 <script>
 window.__eshkolRun = async function (source) {
@@ -349,7 +350,8 @@ function runChrome(opts) {
   // Deliberately NOT a system temporary directory: this host wipes those on
   // every boot, so every intermediate this suite writes lives under the
   // repository's ignored scratch root instead.
-  const scratchRoot = path.join(REPO_ROOT, '.scratch', 'wasm-oracle');
+  const scratchRoot = process.env.ESHKOL_WASM_ORACLE_SCRATCH ||
+    path.join(REPO_ROOT, '.scratch', 'wasm-oracle');
   fs.mkdirSync(scratchRoot, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(scratchRoot, 'run-'));
   const driver = path.join(tmp, 'chrome_wasm_driver.py');
