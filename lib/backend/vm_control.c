@@ -284,6 +284,7 @@ static int vm_continuation_result(VM* vm, const Value* args, int argc,
 }
 
 static void vm_continuation_resume(VM* vm, VmContinuation* cont, Value val) {
+    if (!vm_coroutine_continuation_gate(vm, cont)) return;
     if (!vm_reroot_winds(vm, cont)) { vm->error = 1; return; }
     vm_promise_eval_unwind_to(vm, cont->promise_mark);
     if (cont->sp > STACK_SIZE ||

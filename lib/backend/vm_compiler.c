@@ -5508,6 +5508,8 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
             vm_compile_error("module-private binding is not visible to this importer",
                              node->symbol);
             chunk_emit(c, OP_NIL, 0);
+        } else if (vm_eval_unbound(node->symbol)) {
+            chunk_emit(c, OP_NIL, 0);
         } else {
             if (!g_vm_bootstrapping_standard_library)
                 fprintf(stderr, "WARNING: undefined variable '%s'\n", node->symbol);
@@ -5519,6 +5521,8 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
     if (node->type != N_LIST || node->n_children == 0) { chunk_emit(c, OP_NIL, 0); return; }
 
     Node* head = node->children[0];
+    if (!vm_eval_allow_head(c, head)) { chunk_emit(c, OP_NIL, 0); return; }
+    if (vm_eval_ad_lower(c, node)) return;
 
     if (is_sym(head, "differentiate") && !vm_head_user_rebound(c, head) && node->n_children >= 2) {
         Node* mode = node->children[1];

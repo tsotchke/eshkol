@@ -55,6 +55,7 @@ void vm_free(VM* vm) {
         vm->n_open_uvs = vm->cap_open_uvs = 0;
     }
     if (!vm) return;
+    vm_coroutine_destroy(vm);
     vm_regex_free_all(vm);
     vm_dlopen_close_all(vm);
     for (int i = 0; i < vm->n_handlers; ++i)

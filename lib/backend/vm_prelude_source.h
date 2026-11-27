@@ -360,6 +360,7 @@ static const char* const ESHKOL_VM_PRELUDE_SOURCE =
     "(define (write-simple . a) (_wave3-write-simple a))\n"
     "(define (write-shared . a) (_wave3-write-shared a))\n"
     "(define (scheme-report-environment . a) (_wave3-report-environment a))\n"
+    "(define current-environment interaction-environment)\n"
     "(define (call-with-port port proc)\n"
     "  (let ((port (_wave3-check-port port)))\n"
     "    (dynamic-wind (lambda () #f)\n"

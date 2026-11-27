@@ -221,14 +221,14 @@ typedef struct EshkolVmHostNative {
 
 /* Instance host slots use ESHKOL_VM_HOST_NATIVE_BASE + the array index.
  * Callbacks are trusted C code. The table is validated and copied by create. */
-typedef struct VmHostOps {
+typedef struct EshkolVmHostNatives {
     const EshkolVmHostNative* natives;
     size_t native_count;
-} VmHostOps;
+} EshkolVmHostNatives;
 
 typedef struct EshkolVmInstance EshkolVmInstance;
 typedef struct EshkolVmConfig {
-    const void* host_ops;       /* Pointer to a VmHostOps, or NULL. */
+    const void* host_ops;       /* Pointer to an EshkolVmHostNatives, or NULL. */
     size_t max_steps;          /* 0 selects the default (1,000,000 per call). */
     size_t memory_budget_bytes; /* 0 selects the default (64 MiB). */
     int fail_closed_host;      /* Nonzero disables every host callback. */

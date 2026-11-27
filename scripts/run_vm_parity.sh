@@ -159,7 +159,7 @@ else
         "vm_gap_canonicalization" "gap evidence sidecar is stale or incomplete"
 fi
 
-audit_out=$(python3 "$REPO_ROOT/scripts/vm_parity_audit.py" 2>&1); audit_rc=$?
+audit_out=$(python3 "$REPO_ROOT/scripts/vm_parity_audit.py" --max-gaps 0 2>&1); audit_rc=$?
 echo "$audit_out"
 if [ $audit_rc -eq 0 ]; then
     report PASS "tests/vm_parity/PARITY.tsv::surface-audit" "vm_parity_audit" \

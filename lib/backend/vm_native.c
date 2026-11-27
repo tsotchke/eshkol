@@ -9173,6 +9173,8 @@ static void vm_dispatch_exception(VM* vm, Value exn) {
         }
         vm->handler_call_pending = 1;
         vm_escape_native_control(vm);
+    } else if (vm_coroutine_unhandled(vm, exn)) {
+        return;
     } else if (vm->isolated_worker) {
         vm->error = 1;   /* settled by the caller; see VM.isolated_worker */
     } else {
@@ -10344,6 +10346,8 @@ static void vm_dispatch_sqlite_extern(VM* vm, int fid) {
 #include "vm_dnc_ext.c"
 
 static void vm_dispatch_native(VM* vm, int fid) {
+    if (vm_embed_native_gate(vm, fid)) return;
+    if (vm_dispatch_coroutine(vm, fid) || vm_eval_env_ext_dispatch(vm, fid)) return;
     vm_timers_poll_due(vm);
     if (vm->native_policy == ESHKOL_VM_NATIVE_POLICY_HOST_ONLY &&
         ESHKOL_VM_IS_PACKED_LITERAL_FID(fid)) {

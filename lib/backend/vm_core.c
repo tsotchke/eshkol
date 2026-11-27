@@ -878,7 +878,11 @@ typedef struct VmNativeEscape {
     void* active_tape;    /* reverse tape owned by the surviving interpreter */
 } VmNativeEscape;
 
+struct VmCoroutine;
+struct VmCoroutineRuntime;
 typedef struct VM {
+    struct VmCoroutineRuntime* coroutines;
+    void* eval_chunk;
     const VmHostOps *host_ops;
     VmHostPrng host_prng;
     int host_prng_initialized;
@@ -2162,6 +2166,7 @@ typedef struct {
      * saved_stack holds slots [stack_base, sp) only. Slots below it are
      * top-level bindings — the store — which R7RS `call/cc` does not capture
      * and a re-entry must therefore never roll back (SW-52). */
+    struct VmCoroutine* coroutine_owner;
     int stack_base;
     int pc, fp, sp, frame_count, n_handlers, n_winds, n_parameter_bindings;
     /* `with-region` brackets open at capture. Invoking the continuation closes

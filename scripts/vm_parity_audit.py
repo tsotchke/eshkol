@@ -324,7 +324,7 @@ def seed(cg, vm):
                               else "TODO: classify"))
 
 
-def audit(cg, vm):
+def audit(cg, vm, max_gaps=None):
     manifest = load_manifest()
     failures, warnings = [], []
 
@@ -355,6 +355,10 @@ def audit(cg, vm):
                  if s == "native-only-justified")
     n_gap = sum(1 for s, _ in manifest.values() if s == "gap")
     auto = sorted(n for n in cg if n in vm and n not in manifest)
+    if max_gaps is not None and n_gap > max_gaps:
+        failures.append(
+            "GAP-CEILING %d gap row(s) exceed --max-gaps %d (ADR-0064 ratchet)" %
+            (n_gap, max_gaps))
 
     print("vm_parity_audit: codegen surface = %d symbols "
           "(%d builtins + %d ops)" %
@@ -393,7 +397,13 @@ def main(argv):
     if "--seed" in argv:
         seed(cg, vm)
         return 0
-    return audit(cg, vm)
+    max_gaps = None
+    for i, a in enumerate(argv):
+        if a == "--max-gaps" and i + 1 < len(argv):
+            max_gaps = int(argv[i + 1])
+        elif a.startswith("--max-gaps="):
+            max_gaps = int(a.split("=", 1)[1])
+    return audit(cg, vm, max_gaps=max_gaps)
 
 
 if __name__ == "__main__":

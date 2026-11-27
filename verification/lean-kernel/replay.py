@@ -14,7 +14,7 @@ except ModuleNotFoundError:  # Python 3.10
     import tomli as tomllib
 
 HERE = Path(__file__).resolve().parent
-RECEIPT_SHA256 = "9059bd6ab4e48b43510d3215ad0cdc8217dd9e260a6581359d8af5a614010c8b"
+RECEIPT_SHA256 = "c71de413850440b1ecd8c466a817254e556fc32d13b1552abf737042f460360d"
 DIGESTS = {
     "mt.ndjson": "d4cb6b03bc24222a3c3c1608158da7aedbc466602d63bfee40ac31a41eb7d664",
     "mt-wrong-body.ndjson": "f834bcebd6b66b0d4a6350b99b3d446dc619e154c0951bec44104462b1dd5b5d",

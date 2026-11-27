@@ -150,6 +150,7 @@ static void vm_exec_closure_long(VM* vm, int32_t const_idx) {
 }
 
 static void vm_exec_return(VM* vm) {
+    if (vm_coroutine_return(vm)) return;
     int result_slot = vm->sp - 1;
     int result_node = (vm->active_tape && result_slot >= 0 && result_slot < STACK_SIZE)
         ? vm->ad_node_map[result_slot] : -1;

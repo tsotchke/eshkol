@@ -14287,21 +14287,21 @@
     }
   },
   "counts": {
-    "builtins_total": 1109,
-    "builtins_in_vm_table": 1034,
+    "builtins_total": 1126,
+    "builtins_in_vm_table": 1064,
     "builtins_in_llvm_aot_dispatch": 812,
-    "builtins_aot_only": 53,
+    "builtins_aot_only": 40,
     "quantum_agent_ffi_builtins": 22,
     "special_forms": 122,
     "ast_ops": 114,
-    "prelude": 715
+    "prelude": 716
   },
   "builtins_by_category": {
     "ffi_system": 302,
-    "tensor_ad": 243,
+    "tensor_ad": 244,
     "numeric": 90,
+    "misc": 84,
     "predicate": 76,
-    "misc": 68,
     "geometry": 56,
     "list_pair": 53,
     "io_port": 52,
@@ -14684,6 +14684,30 @@
       "category": "vector"
     },
     {
+      "name": "_diff-quoted",
+      "ids": [
+        2830
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_directional-derivative-eval",
+      "ids": [
+        2828
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "_display2",
       "ids": [
         2226
@@ -14709,6 +14733,30 @@
       "category": "misc"
     },
     {
+      "name": "_environment-packed",
+      "ids": [
+        2826
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_eval-packed",
+      "ids": [
+        2824
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "_format-list",
       "ids": [
         2035
@@ -14718,6 +14766,30 @@
       "backends": [
         "vm",
         "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_interaction-environment-packed",
+      "ids": [
+        2825
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_laplacian-eval",
+      "ids": [
+        2829
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
       ],
       "category": "misc"
     },
@@ -14781,6 +14853,18 @@
       ],
       "category": "misc",
       "mirrors": "newline"
+    },
+    {
+      "name": "_null-environment-packed",
+      "ids": [
+        2827
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "_number->string-2",
@@ -15200,6 +15284,66 @@
       ],
       "category": "misc",
       "mirrors": "write-simple"
+    },
+    {
+      "name": "_wave4b-reserved-2835",
+      "ids": [
+        2835
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_wave4b-reserved-2836",
+      "ids": [
+        2836
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_wave4b-reserved-2837",
+      "ids": [
+        2837
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_wave4b-reserved-2838",
+      "ids": [
+        2838
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_wave4b-reserved-2839",
+      "ids": [
+        2839
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "_write1",
@@ -16094,6 +16238,30 @@
         "native_llvm"
       ],
       "category": "ffi_system"
+    },
+    {
+      "name": "autodiff-forward",
+      "ids": [
+        2833
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "autodiff-reverse",
+      "ids": [
+        2834
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "avg-pool2d",
@@ -17558,70 +17726,91 @@
     },
     {
       "name": "coroutine-raise",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2805
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-release!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2806
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-resume",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2802
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-stats",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2807
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-status",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2804
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-yield",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2803
+      ],
+      "arity": 1,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2801
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
@@ -17718,10 +17907,13 @@
     },
     {
       "name": "current-coroutine",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2808
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
@@ -17745,6 +17937,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -18535,6 +18728,18 @@
       "category": "tensor_ad"
     },
     {
+      "name": "dual-number?",
+      "ids": [
+        2832
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
       "name": "dual-primal",
       "ids": [
         371
@@ -18670,6 +18875,18 @@
       "category": "ffi_system"
     },
     {
+      "name": "environment",
+      "ids": [
+        2822
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "eof-object",
       "ids": [
         2709
@@ -18788,10 +19005,13 @@
     },
     {
       "name": "eval",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2820
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -21069,10 +21289,13 @@
     },
     {
       "name": "interaction-environment",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2821
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -21843,10 +22066,13 @@
     },
     {
       "name": "make-coroutine",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2800
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
@@ -21900,6 +22126,18 @@
         "vm"
       ],
       "category": "tensor_ad"
+    },
+    {
+      "name": "make-dual-number",
+      "ids": [
+        2831
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "make-euclidean-manifold-handle",
@@ -22735,10 +22973,13 @@
     },
     {
       "name": "null-environment",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2823
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -38940,6 +39181,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.data.csv:lib/core/data/csv.esk#csv-write-file"
+    },
+    {
+      "name": "current-environment",
+      "category": "misc_core",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "current-error-port",

@@ -1,6 +1,6 @@
 # Eshkol Quick Reference Card
 
-**1,109 built-in functions**
+**1,126 built-in functions**
 
 ## Basics
 

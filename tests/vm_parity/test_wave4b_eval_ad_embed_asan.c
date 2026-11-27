@@ -65,7 +65,7 @@ static int test_public_api(void) {
 }
 
 static int test_policy(void) {
-    VmHostOps bad_ops = {.natives = NULL, .native_count = 1};
+    EshkolVmHostNatives bad_ops = {.natives = NULL, .native_count = 1};
     EshkolVmConfig invalid = {.host_ops = &bad_ops};
     CHECK(eshkol_vm_create(&invalid) == NULL);
 

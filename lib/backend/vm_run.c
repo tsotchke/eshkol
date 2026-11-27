@@ -255,6 +255,7 @@ void vm_run(VM* vm) {
 
     #define DISPATCH() do { \
         if (vm->halted || vm->error || vm->pc >= vm->code_len) goto vm_exit; \
+        if (!vm_embed_step(vm)) goto vm_exit; \
         if (--vm_check_budget == 0) { \
             vm_check_budget = VM_CHECK_INTERVAL; \
             if (!vm_limits_checkpoint(vm, &vm->insns_executed, vm_max_insn)) \
@@ -638,6 +639,7 @@ void vm_run(VM* vm) {
         cont->frame_count = vm->frame_count;
         cont->n_handlers = vm->n_handlers;
         cont->promise_mark = vm->promise_eval_head;
+        cont->coroutine_owner = vm_coroutine_current(vm);
         vm_capture_continuation_stack(vm, cont);
         if (!vm_capture_continuation_dynamic_state(vm, cont)) {
             vm->error = 1;
@@ -759,6 +761,7 @@ vm_exit:
     const uint64_t vm_max_insn = g_eshkol_vm_max_insn;
     unsigned vm_check_budget = VM_CHECK_INTERVAL;
     while (!vm->halted && !vm->error && vm->pc < vm->code_len) {
+        if (!vm_embed_step(vm)) break;
         if (--vm_check_budget == 0) {
             vm_check_budget = VM_CHECK_INTERVAL;
             if (!vm_limits_checkpoint(vm, &vm->insns_executed, vm_max_insn)) break;
@@ -1074,6 +1077,7 @@ vm_exit:
             cont->frame_count = vm->frame_count;
             cont->n_handlers = vm->n_handlers;
             cont->promise_mark = vm->promise_eval_head;
+            cont->coroutine_owner = vm_coroutine_current(vm);
             vm_capture_continuation_stack(vm, cont);
             if (!vm_capture_continuation_dynamic_state(vm, cont)) {
                 vm->error = 1;

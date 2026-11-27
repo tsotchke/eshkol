@@ -1,17 +1,1 @@
 # name<TAB>disposition<TAB>reproducer<TAB>PARITY.tsv evidence
-coroutine-raise	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-release!	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-resume	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-stats	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-status	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-yield	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine?	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-current-coroutine	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-current-environment	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	eval/environment reflection has no VM binding
-eval	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	eval/environment reflection has no VM binding
-interaction-environment	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	eval/environment reflection has no VM binding
-make-coroutine	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-null-environment	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	eval/environment reflection has no VM binding
-op:DIFF	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	AD surface diverges in VM
-op:DIRECTIONAL_DERIV	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	AD surface diverges in VM
-op:LAPLACIAN	vm-unimplemented	generated:scripts/canonicalize_vm_gaps.py	AD surface diverges in VM

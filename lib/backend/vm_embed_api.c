@@ -354,7 +354,8 @@ EshkolVmInstance* eshkol_vm_create(const EshkolVmConfig* cfg) {
     inst->max_steps = cfg && cfg->max_steps ? cfg->max_steps : 1000000;
     vm_embed_active = inst;
 
-    const VmHostOps* ops = cfg && !cfg->fail_closed_host ? cfg->host_ops : NULL;
+    const EshkolVmHostNatives* ops = cfg && !cfg->fail_closed_host
+        ? (const EshkolVmHostNatives*)cfg->host_ops : NULL;
     if (ops && ops->native_count) {
         if (!ops->natives || ops->native_count > (size_t)eshkol_vm_host_native_capacity())
             goto fail;

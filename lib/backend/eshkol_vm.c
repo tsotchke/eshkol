@@ -96,8 +96,18 @@
 #include "eshkol/backend/vm_limits.h"
 #include "eshkol/core/resource_limits.h"
 #include "eshkol/core/unicode.h"
+#define ESHKOL_VM_WAVE4B_CORE 1
 #include "eshkol/backend/vm.h"
-#include "eshkol/core/unicode.h"
+#define VAL_ENV 38
+#define HEAP_ENV 36
+#ifndef ESHKOL_VM_WASM
+#define ESHKOL_VM_EMBED_PRELUDE 1
+#include "vm_embed_api.c"
+#undef ESHKOL_VM_EMBED_PRELUDE
+#else
+static inline int vm_embed_step(VM* vm) { (void)vm; return 1; }
+static inline int vm_embed_native_gate(VM* vm, int fid) { (void)vm; (void)fid; return 0; }
+#endif
 #ifndef ESHKOL_VM_WASM
 #include "eshkol/core/runtime.h"
 #endif
@@ -234,6 +244,10 @@ static void vm_language_coverage_read(VM* vm, int binding_hash);
 
 /* Native function dispatch (550+ functions) */
 static int vm_tensor_linalg_ext_dispatch_stack(VM *, int);
+static int vm_dispatch_coroutine(VM* vm, int fid);
+static int vm_coroutine_unhandled(VM* vm, Value exn);
+static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont);
+static int vm_eval_env_ext_dispatch(VM* vm, int fid);
 #include "vm_native.c"
 #include "../core/kernels/kernels_tensor_linalg.c"
 #include "vm_tensor_linalg_ext.c"
@@ -250,6 +264,7 @@ static int vm_tensor_linalg_ext_dispatch_stack(VM *, int);
 #include "vm_limits.c"      /* runaway-instruction guard, timeout checkpoint */
 #include "vm_ops.c"         /* comparison, pair, vector, operand-stack opcodes */
 #include "vm_control.c"     /* continuations, dynamic wind, handler stack */
+#include "vm_coroutine_ext.c"
 #include "vm_frame.c"       /* upvalues, closure construction, return */
 
 /* VM interpreter: 63-opcode dispatch loop */
@@ -281,7 +296,11 @@ static int vm_builtin_arity_at_index(int local_index, const char* name);
 static int vm_builtin_operands_at_index(int local_index, const char* name);
 
 /* Bytecode compiler */
+static int vm_eval_ad_lower(FuncChunk* c, Node* node);
+static int vm_eval_allow_head(FuncChunk* c, Node* head);
+static int vm_eval_unbound(const char* name);
 #include "vm_compiler.c"
+#include "vm_eval_env_ext.c"
 #include "vm_match.c"
 
 /* Peephole optimizer */
@@ -349,6 +368,7 @@ static int run_compiled_chunk(FuncChunk* chunk) {
     }
     vm->n_constants = chunk->n_constants;
 
+    vm->eval_chunk = chunk;
     vm_run(vm);
     vm_run_exit_handlers(vm);
     int failed = vm_report_fatal(vm);
@@ -1300,6 +1320,41 @@ static const BuiltinDef BUILTINS[] = {
     {"_wave3-randn", 2743, 1}, /* mirrors: randn */
     {"kb-load", 2744, 1},
     {"kb-query-prefix", 2745, 2},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 4A: Pure-C11 stackful coroutines (2800-2808)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"make-coroutine",     2800, 1, 0},
+    {"coroutine?",         2801, 1, 0},
+    {"coroutine-resume",   2802, 2, 1},
+    {"coroutine-yield",    2803, 1, -2},
+    {"coroutine-status",   2804, 1, 0},
+    {"coroutine-raise",    2805, 2, 0},
+    {"coroutine-release!", 2806, 1, 0},
+    {"coroutine-stats",    2807, 0, 0},
+    {"current-coroutine",  2808, 0, 0},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 4B: eval, environments, AD AST, & embeddable VM (2820-2839)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"eval", 2820, 2, 1},
+    {"interaction-environment", 2821, 0},
+    {"environment", 2822, 0},
+    {"null-environment", 2823, 1},
+    {"_eval-packed", 2824, 1},
+    {"_interaction-environment-packed", 2825, 1},
+    {"_environment-packed", 2826, 1},
+    {"_null-environment-packed", 2827, 1},
+    {"_directional-derivative-eval", 2828, 3},
+    {"_laplacian-eval", 2829, 2},
+    {"_diff-quoted", 2830, 1},
+    {"make-dual-number", 2831, 2},
+    {"dual-number?", 2832, 1},
+    {"autodiff-forward", 2833, 2},
+    {"autodiff-reverse", 2834, 2},
+    {"_wave4b-reserved-2835", 2835, 0},
+    {"_wave4b-reserved-2836", 2836, 0},
+    {"_wave4b-reserved-2837", 2837, 0},
+    {"_wave4b-reserved-2838", 2838, 0},
+    {"_wave4b-reserved-2839", 2839, 0},
     /* Sentinel */
     {NULL, 0, 0}
 };
@@ -2675,6 +2730,7 @@ static ReplSession* repl_session_create(void) {
     /* Create VM and transfer prelude code */
     rs->vm = vm_create();
     if (!rs->vm) { free(rs); return NULL; }
+    rs->vm->eval_chunk = &rs->chunk;
 
     free(rs->vm->code);
     rs->vm->code = (Instr*)calloc(rs->chunk.code_len, sizeof(Instr));
@@ -2726,9 +2782,10 @@ static void repl_session_echo(VM* vm) {
     if (vm->n_outputs < 256) vm->outputs[vm->n_outputs++] = v;
 }
 
-static void repl_session_eval(ReplSession* rs, const char* source, int auto_print) {
-    if (!vm_reader_source_within_cap(source)) { vm_clear_compile_failure(); return; }
-    if (!rs || !rs->initialized) return;
+static int repl_session_eval(ReplSession* rs, const char* source, int auto_print) {
+    if (!vm_reader_source_within_cap(source)) { vm_clear_compile_failure(); return -1; }
+    if (!rs || !rs->initialized) return -1;
+    rs->vm->eval_chunk = &rs->chunk;
 
     vm_clear_compile_failure();
     vm_set_user_locals_base(rs->user_locals_base);
@@ -2764,7 +2821,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         rs->vm->error = 0;
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
-        return;
+        return -1;
     }
 
     /* Parse and compile user expression INTO the existing chunk */
@@ -2781,7 +2838,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         vm_module_state_restore(&module_state_before);
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
-        return;
+        return -1;
     }
     vm_preregister_unit_syntax(&rs->chunk, top_exprs, n_top);
 
@@ -2837,7 +2894,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         vm_clear_compile_failure();
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
-        return;
+        return -1;
     }
     chunk_emit(&rs->chunk, OP_HALT, 0);
 
@@ -2849,7 +2906,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         rs->vm->code[i] = rs->chunk.code[i];
 
     /* Update VM constants */
-    if (!vm_ensure_const_cap(rs->vm, rs->chunk.n_constants)) return;
+    if (!vm_ensure_const_cap(rs->vm, rs->chunk.n_constants)) { g_repl_jmp_active = 0; return -1; }
     for (int i = const_start; i < rs->chunk.n_constants; i++)
         rs->vm->constants[i] = rs->chunk.constants[i];
     rs->vm->n_constants = rs->chunk.n_constants;
@@ -2860,10 +2917,11 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
     rs->vm->error = 0;
     vm_run(rs->vm);
 
-    if (!rs->vm->error && echo_pending && rs->vm->sp > saved_sp)
+    int had_error = rs->vm->error;
+    if (!had_error && echo_pending && rs->vm->sp > saved_sp)
         repl_session_echo(rs->vm);
 
-    if (rs->vm->error) {
+    if (had_error) {
         /* Error occurred — roll back to pre-eval state.
          * Definitions from this eval are discarded. */
         rs->chunk.code_len = code_start;
@@ -2885,6 +2943,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
     rs->vm->halted = 0;
     rs->vm->error = 0;
     g_repl_jmp_active = 0;
+    return had_error ? -1 : 0;
 }
 
 static void repl_session_destroy(ReplSession* rs) {
@@ -3329,7 +3388,7 @@ int eshkol_vm_function_info(EshkolVmHandle* h, int index,
     return 0;
 }
 
-void eshkol_vm_destroy(EshkolVmHandle* h) {
+static void vm_destroy_loaded_handle(EshkolVmHandle* h) {
     if (!h) return;
     if (h->vm) {
         vm_run_exit_handlers(h->vm);
@@ -3338,6 +3397,11 @@ void eshkol_vm_destroy(EshkolVmHandle* h) {
     if (h->mod_owned) eskb_module_free(&h->mod);
     free(h);
 }
+#ifdef ESHKOL_VM_WASM
+void eshkol_vm_destroy(EshkolVmInstance* inst) {
+    vm_destroy_loaded_handle((EshkolVmHandle*)(void*)inst);
+}
+#endif
 
 /* Top-of-stack inspector — exposes the last-pushed value as int64 for tests
  * that want to do a return-value smoke check without exposing Value internals.
@@ -3351,6 +3415,10 @@ int eshkol_vm_top_int64(EshkolVmHandle* h, int64_t* out) {
     if (v.type == VAL_BOOL) { *out = v.as.b ? 1 : 0; return 0; }
     return -1;
 }
+
+#ifndef ESHKOL_VM_WASM
+#include "vm_embed_api.c"
+#endif
 
 #if !defined(ESHKOL_VM_LIBRARY_MODE) && !defined(GENERATE_PRELUDE_CACHE)
 #include <eshkol/core/config.h>

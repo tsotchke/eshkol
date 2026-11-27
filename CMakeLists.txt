@@ -3149,6 +3149,18 @@ if(TARGET eshkol-vm-unity-obj)
     eshkol_apply_common_compile_settings(eshkol-vm-unity-obj)
     eshkol_apply_vm_limit_definitions(eshkol-vm-unity-obj)
 endif()
+if(ESHKOL_VM_UNITY_SRC)
+    add_library(eshkol-vm-static STATIC lib/backend/eshkol_vm.c)
+    set_target_properties(eshkol-vm-static PROPERTIES
+        OUTPUT_NAME "eshkol-vm"
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON)
+    target_compile_definitions(eshkol-vm-static PRIVATE ESHKOL_VM_LIBRARY_MODE)
+    target_include_directories(eshkol-vm-static PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>)
+    eshkol_apply_common_compile_settings(eshkol-vm-static)
+    eshkol_apply_vm_limit_definitions(eshkol-vm-static)
+endif()
 if(TARGET eshkol-gpu-runtime-obj)
     eshkol_apply_common_compile_settings(eshkol-gpu-runtime-obj)
     if(CUDAToolkit_FOUND)
