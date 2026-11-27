@@ -53,7 +53,26 @@ def stage_reference(root, artifacts):
     return reference
 
 
-def replay(candidate=None, candidate_binders=None):
+def export_reference(directory, work, corpus, receipt):
+    directory.mkdir(parents=True, exist_ok=True)
+    inputs = {"binders.tsv": corpus}
+    for case in receipt["required_verdicts"]:
+        proof, target = case.split("/")
+        for name in (proof, target + ".ndjson"):
+            inputs[name] = (work / name).read_bytes()
+    digests = {name: hashlib.sha256(value).hexdigest() for name, value in inputs.items()}
+    inputs["manifest.json"] = (json.dumps({"receipt_sha256": RECEIPT_SHA256,
+        "sha256": digests}, sort_keys=True, indent=2) + "\n").encode()
+    for name, value in inputs.items():
+        dest = directory / name
+        if dest.exists() and dest.read_bytes() != value:
+            raise ValueError(f"existing reference input has different bytes: {dest}")
+        if not dest.exists():
+            dest.write_bytes(value)
+    print(f"Exported {len(digests)} reference inputs with {receipt['binder_corpus']['cases']} binder cases.")
+
+
+def replay(candidate=None, candidate_binders=None, export_dir=None):
     receipt_bytes = (HERE / "R0.toml").read_bytes()
     if hashlib.sha256(receipt_bytes).hexdigest() != RECEIPT_SHA256:
         raise ValueError("Unrecognized R0 receipt or premises")
@@ -105,18 +124,6 @@ def replay(candidate=None, candidate_binders=None):
         if (hashlib.sha256(corpus.stdout).hexdigest() != receipt["binder_corpus"]["sha256"] or
                 len(corpus.stdout.splitlines()) != receipt["binder_corpus"]["cases"]):
             raise ValueError("Binder differential corpus changed")
-        compared = subprocess.run(["node", str(reference / "binder-replay.cjs")],
-                                  input=corpus.stdout, cwd=work, env=env,
-                                  capture_output=True, timeout=60)
-        verify(compared)
-        print(compared.stdout.decode().strip())
-        if candidate_binders is not None:
-            candidate_comparison = subprocess.run(["node", str(candidate_binders)],
-                input=corpus.stdout, cwd=work, env=env, capture_output=True, timeout=60)
-            verify(candidate_comparison)
-            if candidate_comparison.stdout != compared.stdout:
-                raise ValueError("Candidate binder comparison differs from the frozen result")
-            print("Candidate: " + candidate_comparison.stdout.decode().strip())
         # Give the advertised recursor a different structured name while keeping
         # its type and the theorem intact. R0 admits the canonical False package.
         original = (work / "mt.ndjson").read_bytes()
@@ -166,6 +173,22 @@ def replay(candidate=None, candidate_binders=None):
         (work / "axiom.ndjson").write_bytes(original + extra_name + axiom)
         opaque = {"name":17, "levelParams":[], "isUnsafe":False, "all":[17], "type":20, "value":28}
         (work / "opaque.ndjson").write_bytes(original + extra_name + json.dumps({"opaque":opaque}).encode() + b"\n")
+        if export_dir is not None:
+            export_reference(export_dir, work, corpus.stdout, receipt)
+            return
+
+        compared = subprocess.run(["node", str(reference / "binder-replay.cjs")],
+                                  input=corpus.stdout, cwd=work, env=env,
+                                  capture_output=True, timeout=60)
+        verify(compared)
+        print(compared.stdout.decode().strip())
+        if candidate_binders is not None:
+            candidate_comparison = subprocess.run(["node", str(candidate_binders)],
+                input=corpus.stdout, cwd=work, env=env, capture_output=True, timeout=60)
+            verify(candidate_comparison)
+            if candidate_comparison.stdout != compared.stdout:
+                raise ValueError("Candidate binder comparison differs from the frozen result")
+            print("Candidate: " + candidate_comparison.stdout.decode().strip())
         # Use the actual CLI with only Node on PATH. The candidate operates on
         # serialized inputs; reference tools are only used in the phase above.
         node = shutil.which("node")
@@ -215,10 +238,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", type=Path, help="path to a built standalone checker")
     parser.add_argument("--candidate-binders", type=Path, help="binder checker for the candidate VM")
+    parser.add_argument("--export-reference", type=Path,
+                        help="only generate and retain the independently checked inputs")
     args = parser.parse_args()
+    if args.export_reference and (args.candidate or args.candidate_binders):
+        parser.error("--export-reference is a separate reference generation operation")
     try:
         candidate = args.candidate.resolve() if args.candidate else None
         binders = args.candidate_binders.resolve() if args.candidate_binders else None
-        replay(candidate, binders)
+        replay(candidate, binders, args.export_reference)
     except (KeyError, OSError, ValueError, zipfile.BadZipFile, subprocess.TimeoutExpired) as error:
         sys.exit(str(error))
