@@ -106,6 +106,7 @@ if ! emcc -O2 -ffp-contract=off \
         -s EXPORTED_FUNCTIONS='["_malloc","_free"]' \
         -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=67108864 -s STACK_SIZE=8388608 \
         "${ESHKOL_WASM_VM_FLAGS[@]}" \
+        --js-library "$REPO_ROOT/scripts/lib/wasm_guest_wait.js" \
         -I "$REPO_ROOT/inc" -I "$BUILD_DIR/generated" -I "$REPO_ROOT/lib/backend" \
         "${ESHKOL_WASM_VM_SOURCES[@]}" \
         -o "$OUT" -lm 2> "$LOG"; then
