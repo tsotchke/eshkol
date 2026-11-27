@@ -880,6 +880,26 @@ typedef struct VmNativeEscape {
 
 struct VmCoroutine;
 struct VmCoroutineRuntime;
+#if defined(ESHKOL_VM_WASM)
+/* Guest-only, bounded pipe/event-loop state.  Descriptors are opaque indices
+ * and never escape the VM into the browser host. */
+#define VM_GUEST_FD_MAX 64
+#define VM_GUEST_PIPE_MAX 32
+#define VM_GUEST_LOOP_MAX 16
+typedef struct {
+    int open;
+    int pipe;
+    int writable;
+    size_t len;
+    unsigned char data[4096];
+} VmGuestFd;
+typedef struct {
+    int open;
+    int fds[VM_GUEST_FD_MAX];
+    int events[VM_GUEST_FD_MAX];
+    int n_fds;
+} VmGuestLoop;
+#endif
 typedef struct VM {
     struct VmCoroutineRuntime* coroutines;
     void* eval_chunk;
@@ -974,6 +994,10 @@ typedef struct VM {
     int halted;
     int error;
     int native_policy;
+#if defined(ESHKOL_VM_WASM)
+    VmGuestFd guest_fds[VM_GUEST_FD_MAX];
+    VmGuestLoop guest_loops[VM_GUEST_LOOP_MAX];
+#endif
 
     /* Promise evaluation is an intrusive chain stored in each evaluating
      * promise's cached slot.  Nonlocal control rolls this chain back to the
