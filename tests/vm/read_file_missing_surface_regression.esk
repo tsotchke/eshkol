@@ -1,0 +1,6 @@
+; Hosted read-file returns the false boolean when it cannot open a file.
+; A missing file does not produce the empty list.
+(if (eq? (read-file "/nonexistent-vm-parity-probe") #f)
+    (display "PASS: hosted read-file returned #f")
+    (error "read-file did not return #f for a missing file"))
+(newline)

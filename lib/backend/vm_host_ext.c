@@ -228,7 +228,7 @@ static void vm_host_file(VM *vm, const VmHostOps *ops, int fid) {
         FILE *file = NULL;
         VmHostResult result = ops->open(ops->policy, path, mode, &file);
         if (result.code == VM_HOST_ERR_IO) {
-            vm_push(vm, fid == 2715 ? NIL_VAL : BOOL_VAL(0));
+            vm_push(vm, BOOL_VAL(0));
         } else if (vm_host_check(vm, result)) {
             if (fid == 2715) {
                 vm_host_read_file(vm, file);
