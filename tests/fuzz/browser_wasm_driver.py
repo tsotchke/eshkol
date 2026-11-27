@@ -42,13 +42,16 @@ def main():
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             launch = {"headless": True, "timeout": int(request.get("launch_timeout_ms", 180000))}
-            browser_type = {"chrome": pw.chromium, "firefox": pw.firefox, "webkit": pw.webkit}[engine]
+            browser_type = {"chrome": pw.chromium, "edge": pw.chromium, "firefox": pw.firefox, "webkit": pw.webkit}[engine]
             if engine == "chrome":
                 launch["chromium_sandbox"] = True
                 if chrome_binary and os.path.exists(chrome_binary):
                     launch["executable_path"] = chrome_binary
                 else:
                     launch["channel"] = "chrome"
+            if engine == "edge":
+                launch["channel"] = "msedge"
+                launch["chromium_sandbox"] = True
             browser = browser_type.launch(**launch)
             try:
                 for program, entry in programs:

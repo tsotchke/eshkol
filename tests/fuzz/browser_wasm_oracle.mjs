@@ -28,7 +28,7 @@
  * Options:
  *   --wasm PATH       Emscripten loader JS (its sibling .wasm is used).
  *   --chrome          Execute in real headless Google Chrome via Playwright.
- *   --browser ENGINE  Execute in Chrome, Firefox or WebKit (chrome|firefox|webkit|safari).
+ *   --browser ENGINE  Execute in Chrome, Firefox or WebKit (chrome|edge|firefox|webkit|safari).
  *   --project PATH    JSON map of virtual file paths to source text for this invocation.
  *   --product         Run the public browser VM API used by the Playground.
  *   --raw-bytes       Include lossless base64 stdout and its capture method in each record.
@@ -106,7 +106,7 @@ function parseArgs(argv) {
     else if (a === '--chrome') opts.browser = 'chrome';
     else if (a === '--browser') {
       opts.browser = need('--browser');
-      if (!['chrome', 'firefox', 'webkit', 'safari'].includes(opts.browser)) usage('unknown browser ' + opts.browser);
+      if (!['chrome', 'edge', 'firefox', 'webkit', 'safari'].includes(opts.browser)) usage('unknown browser ' + opts.browser);
     }
     else if (a === '--chrome-binary') opts.chromeBinary = need('--chrome-binary');
     else if (a === '--python') opts.python = need('--python');

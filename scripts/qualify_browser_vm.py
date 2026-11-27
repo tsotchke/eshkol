@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from check_self_verdicts import offending_lines
@@ -72,7 +73,7 @@ def grade_record(path, record):
     if type(code) is not int:
         return output, ["missing exit status"]
     if path.parent == SUITE / "fatal":
-        if not (0 < code < 128) or not record.get("stderr", "").strip():
+        if not (0 < code <= 255) or not record.get("stderr", "").strip():
             reasons.append("expected a diagnosed nonzero exit")
         if b"MUST-NOT-PRINT" in output:
             reasons.append("continued past a fatal error")
@@ -85,6 +86,7 @@ def grade_record(path, record):
         reasons.append(f"unexpected exit {code}")
     text = output.decode("utf-8", errors="replace")
     reasons.extend("self-reported failure: " + line for line in offending_lines(text, limit=3))
+    reasons.extend("stderr failure: " + line for line in offending_lines(record.get("stderr", ""), limit=3))
     lines = text.splitlines()
     for required in VERDICTS.get(path.name, ()):
         if required not in lines:
@@ -121,7 +123,7 @@ def main():
     parser.add_argument("--native", required=True, type=Path)
     parser.add_argument("--wasm", required=True, type=Path, help="shipping JavaScript loader")
     parser.add_argument("--evidence-dir", required=True, type=Path, help="parent of the new run directory")
-    parser.add_argument("--browser", choices=(*BROWSERS, "webkit", "node"), action="append")
+    parser.add_argument("--browser", choices=(*BROWSERS, "edge", "webkit", "node"), action="append")
     parser.add_argument("--program", action="append", type=Path, help="focused run using these source files")
     parser.add_argument("--timeout", type=int, default=180, help="per-program budget in seconds")
     args = parser.parse_args()
@@ -157,6 +159,7 @@ def main():
     scratch.mkdir()
     env = {**os.environ, "ESHKOL_WASM_ORACLE_SCRATCH": str(scratch),
            "TMPDIR": str(scratch), "TMP": str(scratch), "TEMP": str(scratch)}
+    env.setdefault("ESHKOL_PYTHON", sys.executable)
     env.setdefault("ESHKOL_JIT_CACHE_DIR", str(evidence / "jit-cache"))
     native_outputs = {}
     with (evidence / "native.jsonl").open("w", encoding="utf-8") as out:

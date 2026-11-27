@@ -96,7 +96,7 @@ WASM_MODULE = os.path.join(REPO_ROOT, "site", "static", "eshkol-vm.js")
 SCRATCH_ROOT = os.path.join(REPO_ROOT, ".scratch")
 
 DEFAULT_ORACLES = ("jit-cached", "jit-uncached", "aot-o0", "aot-o2", "vm-src", "vm-eskb", "wasm-node")
-BROWSER_ORACLES = ("wasm-chrome", "wasm-firefox", "wasm-webkit", "wasm-safari")
+BROWSER_ORACLES = ("wasm-chrome", "wasm-edge", "wasm-firefox", "wasm-webkit", "wasm-safari")
 ALL_ORACLES = DEFAULT_ORACLES + BROWSER_ORACLES
 
 # Oracles whose `display` appends a newline per call (a filed framing quirk of

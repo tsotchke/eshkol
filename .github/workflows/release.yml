@@ -470,6 +470,38 @@ jobs:
 
           tar -czf "$RUNNER_TEMP/$archive_root.tar.gz" -C "$RUNNER_TEMP" "$archive_root"
 
+      - name: Set up Python for the public browser VM
+        if: matrix.name == 'linux-x64-lite' || matrix.name == 'macos-arm64-lite'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Qualify the packaged native runner and shipping browser VM
+        if: matrix.name == 'linux-x64-lite' || matrix.name == 'macos-arm64-lite'
+        shell: bash
+        run: |
+          set -euo pipefail
+          native="$RUNNER_TEMP/eshkol-${RELEASE_TAG}-${{ matrix.name }}/bin/eshkol-run"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python -m pip install playwright==1.59.0
+            python -m playwright install --with-deps chrome firefox
+            engines=(--browser chrome --browser firefox)
+          else
+            sudo /usr/bin/safaridriver --enable
+            engines=(--browser safari)
+          fi
+          python scripts/generate_wasm_module_pack.py --output site/static/eshkol-vm-modules.js --check
+          python scripts/qualify_browser_vm.py --native "$native" --wasm site/static/eshkol-vm.js \
+            --evidence-dir "$RUNNER_TEMP/eshkol-browser-verdicts" --timeout 240 "${engines[@]}"
+
+      - name: Retain the browser release verdicts
+        if: always() && (matrix.name == 'linux-x64-lite' || matrix.name == 'macos-arm64-lite')
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-vm-${{ matrix.name }}
+          path: ${{ runner.temp }}/eshkol-browser-verdicts
+          if-no-files-found: error
+
       - name: Upload Packaged Asset
         uses: actions/upload-artifact@v7
         with:
@@ -1158,6 +1190,32 @@ jobs:
             ${{ runner.temp }}\eshkol-crash-dumps-${{ matrix.name }}\*.dmp
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Set up Python for Windows browser parity
+        if: matrix.name == 'windows-x64-lite'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Qualify the installed Edge browser and Windows package
+        if: matrix.name == 'windows-x64-lite'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install playwright==1.59.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $native = Join-Path $env:RUNNER_TEMP "eshkol-$env:RELEASE_TAG-${{ matrix.name }}/bin/eshkol-run.exe"
+          $evidence = Join-Path $env:RUNNER_TEMP 'eshkol-browser-verdicts'
+          python scripts/qualify_browser_vm.py --native $native --wasm site/static/eshkol-vm.js --browser edge --evidence-dir $evidence --timeout 240
+          exit $LASTEXITCODE
+
+      - name: Retain Windows browser release verdicts
+        if: always() && matrix.name == 'windows-x64-lite'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-vm-${{ matrix.name }}
+          path: ${{ runner.temp }}/eshkol-browser-verdicts
+          if-no-files-found: error
 
       - name: Upload Packaged Asset
         uses: actions/upload-artifact@v7
