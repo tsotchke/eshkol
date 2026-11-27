@@ -47,6 +47,7 @@ case "$BUILD_DIR" in
     *) BUILD_DIR="$REPO_ROOT/$BUILD_DIR" ;;
 esac
 OUT="${OUT:-$REPO_ROOT/site/static/eshkol-vm.js}"
+MODULE_PACK_OUT="${MODULE_PACK_OUT:-$(dirname "$OUT")/eshkol-vm-modules.js}"
 
 if ! command -v emcc >/dev/null 2>&1; then
     if [ -n "${EMSDK:-}" ] && [ -f "$EMSDK/emsdk_env.sh" ]; then
@@ -72,6 +73,11 @@ fi
 if ! python3 "$REPO_ROOT/scripts/generate_wasm_embedded_modules.py" \
         --output "$BUILD_DIR/generated/vm_embedded_modules.h"; then
     echo "build-wasm-repl.sh: failed to generate embedded module sources" >&2
+    exit 1
+fi
+if ! python3 "$REPO_ROOT/scripts/generate_wasm_module_pack.py" \
+        --output "$MODULE_PACK_OUT"; then
+    echo "build-wasm-repl.sh: failed to generate external module pack" >&2
     exit 1
 fi
 
