@@ -38,7 +38,67 @@
  * Copyright (C) Tsotchke Corporation. MIT License.
  */
 
-#ifdef GENERATE_PRELUDE_CACHE
+/* Version 2 numeric stream: signed integers use zigzag ULEB128;
+ * floating payloads use eight little-endian IEEE-754 bytes. */
+#ifndef ESHKOL_PRELUDE_CODEC_INCLUDED
+#define ESHKOL_PRELUDE_CODEC_INCLUDED
+#include <stddef.h>
+#include <float.h>
+#include <stdint.h>
+#include <string.h>
+
+_Static_assert(sizeof(double) == 8 && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,
+               "prelude cache requires IEEE-754 binary64");
+
+static inline size_t prelude_put_integer(uint8_t out[10], int64_t value) {
+    uint64_t bits = ((uint64_t)value << 1) ^ (uint64_t)-(value < 0);
+    size_t n = 0;
+    do {
+        uint8_t byte = (uint8_t)(bits & 127u);
+        bits >>= 7;
+        out[n++] = (uint8_t)(byte | (bits ? 128u : 0u));
+    } while (bits);
+    return n;
+}
+
+/* Reject truncated, overflowing and noncanonical encodings. */
+static inline int prelude_get_integer(const uint8_t **cursor,
+                                      const uint8_t *end, int64_t *value) {
+    const uint8_t *p = *cursor;
+    uint64_t bits = 0;
+    for (unsigned i = 0; i < 10; ++i) {
+        if (p == end) return 0;
+        uint8_t b = *p++;
+        if (i == 9 && b > 1) return 0;
+        bits |= (uint64_t)(b & 127u) << (7 * i);
+        if (!(b & 128u)) {
+            if (i && b == 0) return 0;
+            *value = (bits & 1) ? -1 - (int64_t)(bits >> 1) : (int64_t)(bits >> 1);
+            *cursor = p;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static inline void prelude_put_float(uint8_t out[8], double value) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    for (unsigned i = 0; i < 8; ++i) out[i] = (uint8_t)(bits >> (8 * i));
+}
+
+static inline int prelude_get_float(const uint8_t **cursor,
+                                    const uint8_t *end, double *value) {
+    if ((size_t)(end - *cursor) < 8) return 0;
+    uint64_t bits = 0;
+    for (unsigned i = 0; i < 8; ++i) bits |= (uint64_t)(*cursor)[i] << (8 * i);
+    memcpy(value, &bits, sizeof(bits));
+    *cursor += 8;
+    return 1;
+}
+#endif
+
+#if defined(GENERATE_PRELUDE_CACHE) && !defined(ESHKOL_PRELUDE_CODEC_ONLY)
 
 #if !defined(ESHKOL_VM_BUILDING_STDLIB_CACHE)
 #error "GENERATE_PRELUDE_CACHE requires ESHKOL_VM_BUILDING_STDLIB_CACHE"
@@ -105,13 +165,13 @@ int main(void) {
     }
     printf("\n};\n");
 
-    printf("\nstatic const int32_t prelude_operands[] = {\n    ");
-    for (int i = 0; i < chunk.code_len; i++) {
-        printf("%d", chunk.code[i].operand);
-        if (i < chunk.code_len - 1) {
-            printf(",");
-            printf((i + 1) % 15 == 0 ? "\n    " : " ");
-        }
+    printf("\n#define ESHKOL_VM_PRELUDE_COMPACT 2\n");
+    printf("static const uint8_t prelude_operand_bytes[] = {\n");
+    for (int i = 0; i < chunk.code_len; ++i) {
+        uint8_t bytes[10];
+        size_t n = prelude_put_integer(bytes, chunk.code[i].operand);
+        for (size_t j = 0; j < n; ++j) printf("%u,", bytes[j]);
+        if (i % 16 == 15) printf("\n");
     }
     printf("\n};\n");
 
@@ -126,38 +186,23 @@ int main(void) {
     }
     printf("\n};\n");
 
-    printf("\nstatic const int64_t prelude_const_ints[] = {\n    ");
-    for (int i = 0; i < chunk.n_constants; i++) {
-        if (chunk.constants[i].type == VAL_INT || chunk.constants[i].type == VAL_BOOL)
-            printf("%lldLL", (long long)chunk.constants[i].as.i);
-        else
-            printf("0LL");
-        if (i < chunk.n_constants - 1) {
-            printf(",");
-            printf((i + 1) % 10 == 0 ? "\n    " : " ");
-        }
-    }
-    printf("\n};\n");
-
-    printf("\nstatic const double prelude_const_floats[] = {\n    ");
-    for (int i = 0; i < chunk.n_constants; i++) {
-        if (chunk.constants[i].type == VAL_FLOAT) {
-            double value = chunk.constants[i].as.f;
-            if (isnan(value))
-                printf("NAN");
-            else if (isinf(value))
-                printf("%sINFINITY", signbit(value) ? "-" : "");
-            else if (value == 0.0 && signbit(value))
-                printf("-0.0");
-            else
-                printf("%.17g", value);
+    printf("\nstatic const uint8_t prelude_constant_bytes[] = {\n");
+    for (int i = 0; i < chunk.n_constants; ++i) {
+        uint8_t bytes[10];
+        size_t n = 0;
+        Value v = chunk.constants[i];
+        if (v.type == VAL_FLOAT) {
+            prelude_put_float(bytes, v.as.f);
+            n = 8;
+        } else if (v.type == VAL_INT || v.type == VAL_BOOL) {
+            n = prelude_put_integer(bytes, v.as.i);
         } else {
-            printf("0.0");
+            fprintf(stderr, "unsupported prelude constant type %d\n", v.type);
+            chunk_free_arrays(&chunk);
+            return 1;
         }
-        if (i < chunk.n_constants - 1) {
-            printf(",");
-            printf((i + 1) % 8 == 0 ? "\n    " : " ");
-        }
+        for (size_t j = 0; j < n; ++j) printf("%u,", bytes[j]);
+        if (i % 16 == 15) printf("\n");
     }
     printf("\n};\n");
 
