@@ -121,8 +121,8 @@ metadata. The VM rebuilds that environment on load, allowing `eval` with
 `interaction-environment` to resolve and mutate live user bindings, including
 boxed bindings. Older images remain loadable; they support literal and builtin
 evaluation but fail closed for source names whose metadata was not persisted.
-Nested lexical closures remain owned by their closure path rather than being
-serialized as arbitrary host objects.
+The supported persisted surface is the top-level interaction environment;
+nested lexical `eval` environments are not serialized and remain unsupported.
 
 ### Key Opcodes
 
