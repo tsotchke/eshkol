@@ -142,11 +142,13 @@ check_linear_refusal "$LOAD" "$WORKDIR/loaded.eskb"
 
 # A VM procedure application must leave the rest of the unit visible to the checker.
 CALL="$WORKDIR/call-and-clone.esk"
-cat > "$CALL" <<'EOF'
+CALL_TMP="$(eshkol_install_tmp "$CALL")" || exit $?
+cat > "$CALL_TMP" <<'EOF'
 (define (matrix values) values)
 (define sample (matrix (vector 1)))
 (define (duplicate (token : qubit)) (cons token token))
 EOF
+eshkol_install_checked "$CALL_TMP" "$CALL" || exit $?
 check_linear_refusal "$CALL" "$WORKDIR/call-and-clone.eskb"
 
 if [ "$FAILED" -ne 0 ]; then
