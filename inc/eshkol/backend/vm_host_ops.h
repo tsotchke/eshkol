@@ -38,7 +38,20 @@ typedef struct {
  * The browser table has a permanently empty filesystem and OS ceiling. */
 typedef struct {
     unsigned ceiling;
+    /* Per-VM context.  The browser backend uses this for its private MEMFS
+     * workspace; hosted policies leave it NULL. */
+    void *opaque;
 } VmHostPolicy;
+
+typedef struct {
+    int enabled;
+    char root[128];
+} VmGuestFilesystem;
+
+/* The WASM backend creates one private in-memory workspace per VM instance.
+ * These are no-ops on non-Emscripten WASM, where the default remains deny. */
+int vm_guest_filesystem_init(VmHostPolicy *policy, VmGuestFilesystem *workspace);
+void vm_guest_filesystem_dispose(VmHostPolicy *policy, VmGuestFilesystem *workspace);
 
 typedef enum {
     VM_HOST_OPEN_READ,

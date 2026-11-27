@@ -28,6 +28,17 @@ static const VmHostPolicy vm_host_hosted_policy = {
     VM_HOST_FILE_READ | VM_HOST_FILE_WRITE
 };
 
+int vm_guest_filesystem_init(VmHostPolicy *policy, VmGuestFilesystem *workspace) {
+    if (policy) policy->opaque = NULL;
+    if (workspace) memset(workspace, 0, sizeof(*workspace));
+    return 1;
+}
+
+void vm_guest_filesystem_dispose(VmHostPolicy *policy, VmGuestFilesystem *workspace) {
+    (void)workspace;
+    if (policy) policy->opaque = NULL;
+}
+
 static VmHostResult vm_host_hosted_authorize(const VmHostPolicy *policy,
                                               VmHostCapability capability) {
     const char *name;

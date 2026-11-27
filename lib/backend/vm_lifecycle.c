@@ -58,6 +58,7 @@ void vm_free(VM* vm) {
     vm_coroutine_destroy(vm);
     vm_regex_free_all(vm);
     vm_dlopen_close_all(vm);
+    vm_guest_filesystem_dispose(&vm->host_policy, &vm->guest_filesystem);
     for (int i = 0; i < vm->n_handlers; ++i)
         vm_release_handler(&vm->handler_stack[i]);
     free(vm->handler_stack);
