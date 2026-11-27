@@ -477,6 +477,7 @@ class BareHarness(run.Harness):
         self.args = FakeArgs()
         self.oracles = list(oracles)
         self.requested_oracles = None
+        self.explicit_oracle_selection = False
         self.main_comparison_count = 0
         self.main_compared_oracles = set()
         self.events = []
@@ -546,9 +547,15 @@ class TestComparison(unittest.TestCase):
 
     def test_comparison_gate_rejects_one_requested_engine(self):
         failures = run.comparison_gate_failures(("jit-cached",),
-                                                 ("jit-cached",), (), 0)
+                                                 ("jit-cached",), (), 0,
+                                                 require_two_requested=True)
         self.assertIn("TOO_FEW_REQUESTED_ENGINES",
                       {failure["kind"] for failure in failures})
+
+    def test_default_chrome_request_does_not_trigger_explicit_minimum(self):
+        failures = run.comparison_gate_failures(
+            ("wasm-chrome",), run.ALL_ORACLES, run.ALL_ORACLES, 28)
+        self.assertEqual(failures, [])
 
     def test_comparison_gate_rejects_zero_comparisons(self):
         failures = run.comparison_gate_failures(None,

@@ -253,6 +253,7 @@ class Harness:
         self.surface = (gen.Surface.load(args.surface)
                         if os.path.exists(args.surface) else gen.Surface.empty())
         self.requested_oracles = None
+        self.explicit_oracle_selection = False
         self.main_comparison_count = 0
         self.main_compared_oracles = set()
         self.oracles = self._select_oracles(args)
@@ -266,6 +267,7 @@ class Harness:
     # ---- plumbing ------------------------------------------------------
     def _select_oracles(self, args):
         explicit_oracles = args.oracles is not None
+        self.explicit_oracle_selection = explicit_oracles
         if explicit_oracles:
             wanted = [o.strip() for o in args.oracles.split(",") if o.strip()]
             unknown = [o for o in wanted if o not in ALL_ORACLES]
@@ -1035,19 +1037,22 @@ def parse_guide_output(text):
 
 
 def comparison_gate_failures(requested_oracles, discovered_oracles,
-                             compared_oracles, comparison_count):
+                             compared_oracles, comparison_count,
+                             require_two_requested=False):
     """Return hard failures for a differential run with no real comparison.
 
-    ``requested_oracles`` is ``None`` for the optional default discovery path;
+    ``requested_oracles`` is ``None`` for ordinary default discovery;
     discovery may therefore omit unavailable engines without turning that
-    omission into a requested-engine failure.  An explicit request is stricter:
-    every distinct requested engine must be discovered and must appear in at
-    least one actual usable pair comparison.
+    omission into a requested-engine failure.  Explicitly selected engines
+    (including ``--chrome``) must be discovered and must appear in at least one
+    actual usable pair comparison.  Only an explicit ``--oracles`` selection
+    enables the minimum-two-engine check; ``--chrome`` alone augments default
+    discovery and still requires Chrome participation.
     """
     failures = []
     if requested_oracles is not None:
         requested = tuple(dict.fromkeys(requested_oracles))
-        if len(requested) < 2:
+        if require_two_requested and len(requested) < 2:
             failures.append({
                 "kind": "TOO_FEW_REQUESTED_ENGINES",
                 "detail": "at least two distinct engines are required",
@@ -1125,7 +1130,8 @@ def main(argv=None):
         return 2
 
     requested_setup_failures = comparison_gate_failures(
-        harness.requested_oracles, harness.oracles, (), 0)
+        harness.requested_oracles, harness.oracles, (), 0,
+        require_two_requested=harness.explicit_oracle_selection)
     requested_setup_failures = [failure for failure in requested_setup_failures
                                 if failure["kind"] in (
                                     "TOO_FEW_REQUESTED_ENGINES",
@@ -1331,7 +1337,8 @@ def main(argv=None):
     # ---- summary ------------------------------------------------------
     comparison_failures = comparison_gate_failures(
         harness.requested_oracles, harness.oracles,
-        harness.main_compared_oracles, harness.main_comparison_count)
+        harness.main_compared_oracles, harness.main_comparison_count,
+        require_two_requested=harness.explicit_oracle_selection)
     print("\n=== summary ===")
     print("programs executed    : %d" % totals["programs"])
     print("real comparisons     : %d" % harness.main_comparison_count)
