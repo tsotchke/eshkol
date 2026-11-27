@@ -172,8 +172,8 @@ static void *vm_ml_alloc(void *ctx, size_t bytes) {
 }
 
 static double vm_ml_random(void *ctx) {
-    (void)ctx;
-    return vm_prng_next();
+    VM *vm = (VM *)ctx;
+    return vm_host_prng_uniform(vm_host_random_state(vm));
 }
 
 static bool vm_ml_unbox_tensor(VM *vm, EshkolMlArena arena, VmMlArg *arg, const char *name) {
@@ -259,7 +259,7 @@ static bool vm_ml_make_loader(VM *vm, const VmMlArg *source, int64_t batch_size,
     bool shuffle = flag.type == VAL_BOOL && flag.as.b;
     /* Native seeds its shuffle from a tensor address. Use the seeded VM
      * stream for a reproducible seed while retaining the permutation loop. */
-    uint64_t seed = shuffle ? (uint64_t)(vm_ml_random(NULL) * 0x1p48) : 0;
+    uint64_t seed = shuffle ? (uint64_t)(vm_ml_random(vm) * 0x1p48) : 0;
     ml_loader_order((size_t *)indices->data, samples, shuffle, seed);
     Value args[] = { { .type = VAL_VOID }, source->value, INT_VAL(batch_size),
                      INT_VAL(0), NIL_VAL };
@@ -392,7 +392,7 @@ static bool vm_ml_layer_call(VM *vm, EshkolMlArena arena, int fid, const VmMlArg
         return vm_ml_size_arg(argc >= 3 ? a[2].integer : 1, &first) &&
                ml_window(arena, result, x, y, 3, first, 0, a[3].integer, false);
     case VM_ML_DROPOUT:
-        return ml_dropout(arena, result, x, a[1].number, vm_ml_random, NULL);
+        return ml_dropout(arena, result, x, a[1].number, vm_ml_random, vm);
     case VM_ML_EMBEDDING:
         return ml_embedding(arena, result, x, y);
     case VM_ML_FEED_FORWARD:
@@ -443,7 +443,7 @@ static bool vm_ml_call(VM *vm, EshkolMlArena arena, int fid, VmMlArg *a, int arg
     *out = a[0].value;
     if (fid <= VM_ML_LECUN_NORMAL)
         return ml_initialize((EshkolMlInit)(fid - VM_ML_KAIMING_NORMAL),
-                             &a[0].tensor, a[1].number, a[2].number, vm_ml_random, NULL);
+                             &a[0].tensor, a[1].number, a[2].number, vm_ml_random, vm);
     if (fid >= VM_ML_SGD && fid <= VM_ML_RMSPROP)
         return vm_ml_opt_call(fid, a, argc);
     if (fid >= VM_ML_COSINE_LR && fid <= VM_ML_STEP_LR) {

@@ -31,6 +31,7 @@ inline constexpr const char* stderr_stream_symbol = "eshkol_stderr_stream";
 inline constexpr const char* jmp_buf_size_symbol = "eshkol_jmp_buf_size";
 inline constexpr const char* drand48_symbol = "eshkol_drand48";
 inline constexpr const char* srand48_symbol = "eshkol_srand48";
+inline constexpr const char* lrand48_symbol = "eshkol_lrand48";
 inline constexpr const char* getenv_symbol = "eshkol_getenv";
 inline constexpr const char* setenv_symbol = "eshkol_setenv";
 inline constexpr const char* unsetenv_symbol = "eshkol_unsetenv";
@@ -97,6 +98,10 @@ double eshkol_drand48();
  * @note Thread-safe.
  */
 void eshkol_srand48(std::int64_t seed);
+
+/** @brief Returns the next non-negative top-31-bit draw from the shared
+ * drand48-compatible state. */
+long eshkol_lrand48();
 
 /**
  * @brief Reads an environment variable, gated by the "env-read" capability.
