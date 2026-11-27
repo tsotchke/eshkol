@@ -20,6 +20,12 @@ sources:
 
 ---
 
+## Release scope amendment, 2026-11-27
+
+The release includes the entire declared language surface. The 45 historical native-only rows are outstanding requirements. The release surface gate uses `scripts/vm_parity_audit.py --require-full-support` and requires zero gaps and zero waivers.
+
+Two browser deployments require separate execution evidence. Standalone Eshkol runs inside the browser sandbox, including language experiments and simulations. The mesh-backed deployment supplies explicitly granted native resources through a provisioned execution environment. For each host-dependent operation, record the resource being used, what a successful call returned and how refusal is reported when that resource is unavailable. Test the published WASM image in an actual browser. A result from one deployment cannot qualify the other.
+
 ## 1. Context
 
 Eshkol executes through two backends:

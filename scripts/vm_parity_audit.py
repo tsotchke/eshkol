@@ -42,6 +42,7 @@ drift breaks the audit loudly instead of quietly extracting nothing.
 
 Usage:
   scripts/vm_parity_audit.py                 # audit (exit 0/1)
+  scripts/vm_parity_audit.py --require-full-support  # release: zero gaps and zero waivers
   scripts/vm_parity_audit.py --dump-codegen  # print codegen surface
   scripts/vm_parity_audit.py --dump-vm       # print VM surface
   scripts/vm_parity_audit.py --seed          # print a fresh TSV skeleton
@@ -324,7 +325,7 @@ def seed(cg, vm):
                               else "TODO: classify"))
 
 
-def audit(cg, vm, max_gaps=None):
+def audit(cg, vm, max_gaps=None, require_full_support=False):
     manifest = load_manifest()
     failures, warnings = [], []
 
@@ -355,6 +356,11 @@ def audit(cg, vm, max_gaps=None):
                  if s == "native-only-justified")
     n_gap = sum(1 for s, _ in manifest.values() if s == "gap")
     auto = sorted(n for n in cg if n in vm and n not in manifest)
+    if require_full_support:
+        max_gaps = 0
+        for name, (status, _) in sorted(manifest.items()):
+            if status == "native-only-justified":
+                failures.append("FULL-PARITY %s: a native-only waiver is still open" % name)
     if max_gaps is not None and n_gap > max_gaps:
         failures.append(
             "GAP-CEILING %d gap row(s) exceed --max-gaps %d (ADR-0064 ratchet)" %
@@ -403,7 +409,8 @@ def main(argv):
             max_gaps = int(argv[i + 1])
         elif a.startswith("--max-gaps="):
             max_gaps = int(a.split("=", 1)[1])
-    return audit(cg, vm, max_gaps=max_gaps)
+    return audit(cg, vm, max_gaps=max_gaps,
+                 require_full_support="--require-full-support" in argv)
 
 
 if __name__ == "__main__":
