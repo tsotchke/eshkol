@@ -29,6 +29,7 @@ def main():
     handler = functools.partial(QuietHandler, directory=asset_dir)
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     httpd.loader = loader
+    httpd.product = bool(request.get("product"))
     port = httpd.server_address[1]
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -40,7 +41,7 @@ def main():
             return 0
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
-            launch = {"headless": True}
+            launch = {"headless": True, "timeout": int(request.get("launch_timeout_ms", 180000))}
             browser_type = {"chrome": pw.chromium, "firefox": pw.firefox, "webkit": pw.webkit}[engine]
             if engine == "chrome":
                 launch["chromium_sandbox"] = True
@@ -79,7 +80,10 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         if self.path != "/__oracle__":
             super().do_GET()
             return
-        data = (PAGE % self.server.loader).encode("utf-8")
+        import html
+        loader = html.escape(self.server.loader, quote=True)
+        helper = '<script src="eshkol-webgpu.js"></script>' if self.server.product else ''
+        data = (PAGE % (helper, loader, json.dumps(self.server.product), json.dumps(self.server.loader))).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -95,12 +99,12 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>oracle</title>
-<script src="%s"></script>
+%s<script src="%s"></script>
 <script>
 window.__eshkolRun = async function (request) {
   const bytes = [], lines = [], diagnostics = [];
   let trapped = false, exit = 0;
-  const mod = await EshkolVM({
+  const product = %s;\n  const loader = %s;\n  const options = {
     eshkolFiles: request.files,
     print: function (s) { lines.push(s); },
     printErr: function (s) { diagnostics.push(s); },
@@ -108,12 +112,18 @@ window.__eshkolRun = async function (request) {
     noExitRuntime: true,
     onAbort: function (w) { trapped = true; diagnostics.push('WASM-ORACLE-ABORT: ' + String(w)); },
     quit: function (c, t) { if (t) throw t; }
-  });
+  };
+  const mod = product
+      ? await EshkolWebGPU.openVm(options, null, {loader: loader})
+      : await EshkolVM(options);
   try {
-    const status = mod._run_program_at
+    const status = product
+      ? await EshkolWebGPU.vmCall(mod, 'run_program_at', request.source, request.entry)
+      : mod._run_program_at
       ? mod.ccall('run_program_at', 'number', ['string', 'string'], [request.source, request.entry])
       : mod.ccall('run_program', 'number', ['string'], [request.source]);
-    if (Number.isInteger(status)) exit = status;
+    if (!Number.isInteger(status)) throw new Error('missing guest exit status');
+    exit = status;
   } catch (e) {
     if (e && e.name === 'ExitStatus' && typeof e.status === 'number') exit = e.status;
     else { trapped = true; diagnostics.push('WASM-ORACLE-EXCEPTION: ' + (e && e.message ? e.message : String(e))); }
@@ -122,7 +132,8 @@ window.__eshkolRun = async function (request) {
   let out = '';
   if (bytes.length) out = new TextDecoder('utf-8').decode(new Uint8Array(bytes));
   else if (lines.length) out = lines.join('\\n') + '\\n';
-  const result = { stdout: out, stderr: diagnostics.join('\\n'), exit: trapped ? 1 : exit, trapped: trapped };
+  const result = { invocation: product ? (mod.__eshkolAsyncify ? 'asyncify' : 'jspi') : 'raw',
+                   stdout: out, stderr: diagnostics.join('\\n'), exit: trapped ? 1 : exit, trapped: trapped };
   if (request.raw_bytes) {
     var binary = '';
     for (var i = 0; i < bytes.length; i += 8192) {
@@ -147,8 +158,13 @@ def run_one(browser, base, loader, program, entry, project, timeout_ms, engine, 
         page.set_default_timeout(timeout_ms)
         page.goto(base + "__oracle__", wait_until="load")
         page.wait_for_function("typeof window.__eshkolRun === 'function'")
-        result = page.evaluate("request => window.__eshkolRun(request)",
-                               {"source": source, "entry": entry, "files": project, "raw_bytes": raw_bytes})
+        page.evaluate("""request => {
+          setTimeout(() => window.__eshkolRun(request).then(
+            value => { window.__eshkolResult = value; },
+            error => { window.__eshkolResult = {stdout:'', stderr:String(error), exit:1, trapped:true}; }
+          ), 0);
+        }""", {"source": source, "entry": entry, "files": project, "raw_bytes": raw_bytes})
+        result = page.wait_for_function("window.__eshkolResult", timeout=timeout_ms).json_value()
     except Exception as exc:
         result = {"stdout": "", "stderr": "WASM-ORACLE-%s: %s" % (engine.upper(), exc),
                   "exit": 1, "trapped": True}
@@ -156,6 +172,7 @@ def run_one(browser, base, loader, program, entry, project, timeout_ms, engine, 
         page.close()
     result["file"] = program
     result["mode"] = engine
+    result["browser_version"] = browser.version
     result["elapsed_ms"] = int((time.time() - started) * 1000)
     return result
 

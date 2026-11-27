@@ -30,6 +30,7 @@
  *   --chrome          Execute in real headless Google Chrome via Playwright.
  *   --browser ENGINE  Execute in Chrome, Firefox or WebKit (chrome|firefox|webkit|safari).
  *   --project PATH    JSON map of virtual file paths to source text for this invocation.
+ *   --product         Run the public browser VM API used by the Playground.
  *   --raw-bytes       Include lossless base64 stdout and its capture method in each record.
  *   --chrome-binary P Chrome executable (default: the macOS app bundle path,
  *                     overridable with ESHKOL_CHROME_BINARY).
@@ -58,6 +59,7 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
@@ -81,9 +83,11 @@ function parseArgs(argv) {
     browser: null,
     project: null,
     rawBytes: false,
+    product: false,
     chromeBinary: DEFAULT_CHROME,
     python: process.env.ESHKOL_PYTHON || 'python3',
     timeout: DEFAULT_TIMEOUT_MS,
+    launchTimeout: Number(process.env.ESHKOL_BROWSER_LAUNCH_TIMEOUT_MS || 180000),
     jsonl: false,
     quiet: false,
     programs: [],
@@ -98,6 +102,7 @@ function parseArgs(argv) {
     if (a === '--wasm') opts.wasm = need('--wasm');
     else if (a === '--project') opts.project = need('--project');
     else if (a === '--raw-bytes') opts.rawBytes = true;
+    else if (a === '--product') opts.product = true;
     else if (a === '--chrome') opts.browser = 'chrome';
     else if (a === '--browser') {
       opts.browser = need('--browser');
@@ -112,6 +117,7 @@ function parseArgs(argv) {
     else if (a.startsWith('--')) usage(`unknown option ${a}`);
     else opts.programs.push(a);
   }
+  if (!Number.isSafeInteger(opts.launchTimeout) || opts.launchTimeout <= 0) usage('invalid browser launch timeout');
   if (!opts.wasm) usage('--wasm is required');
   if (!opts.programs.length) usage('at least one program is required');
   if (!Number.isFinite(opts.timeout) || opts.timeout <= 0) usage('--timeout must be positive');
@@ -226,9 +232,65 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, guard]).finally(() => { if (timer) clearTimeout(timer); });
 }
 
-// ──────────────────────────── chrome lane ────────────────────────────
+// A synchronous WASM loop cannot service a timer on its own event loop.
+async function runNodePrograms(opts) {
+  const records = [];
+  let worker;
+  try {
+    for (const program of opts.programs) {
+      const file = path.resolve(program);
+      if (!worker) worker = new Worker(new URL(import.meta.url), {workerData: {
+        wasm: path.resolve(opts.wasm), project: opts.project, rawBytes: opts.rawBytes, timeout: opts.timeout
+      }});
+      const active = worker;
+      try {
+        const record = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => finish(reject, new Error('program timed out')), opts.timeout);
+          const message = value => finish(resolve, value);
+          const failed = error => finish(reject, error);
+          const exited = code => failed(new Error('worker exited ' + code + ' without a program result'));
+          function finish(settle, value) {
+            clearTimeout(timer);
+            active.off('message', message);
+            active.off('error', failed);
+            active.off('exit', exited);
+            settle(value);
+          }
+          active.once('message', message);
+          active.once('error', failed);
+          active.once('exit', exited);
+          active.postMessage(file);
+        });
+        if (record.file !== file) throw new Error('unexpected program identity');
+        records.push(record);
+      } catch (error) {
+        records.push({file, mode: 'node', stdout: '', stderr: 'WASM-ORACLE-WORKER: ' + describe(error),
+                      exit: 1, trapped: true, unavailable: true, elapsed_ms: null});
+        await active.terminate();
+        worker = null;
+      }
+    }
+  } finally {
+    if (worker) await worker.terminate();
+  }
+  return records;
+}
 
+function serveNodePrograms() {
+  let loaded;
+  parentPort.on('message', async file => {
+    try {
+      loaded ||= loadFactory(workerData.wasm);
+      parentPort.postMessage(await runOneNode(loaded.factory, loaded.dir, file,
+          workerData.timeout, workerData.project, workerData.rawBytes));
+    } catch (error) {
+      parentPort.postMessage({file, mode: 'node', stdout: '', stderr: 'WASM-ORACLE-LOAD: ' + describe(error),
+                              exit: 1, trapped: true, unavailable: true, elapsed_ms: null});
+    }
+  });
+}
 
+// ─────────────────────────── browser lanes ───────────────────────────
 
 function runBrowser(opts) {
   const loaderPath = path.resolve(opts.wasm);
@@ -243,7 +305,9 @@ function runBrowser(opts) {
     programs: opts.programs.map((p) => [path.resolve(p), guestEntryName(path.resolve(p))]),
     project: opts.project,
     raw_bytes: opts.rawBytes,
+    product: opts.product,
     timeout_ms: opts.timeout,
+    launch_timeout_ms: opts.launchTimeout,
     chrome_binary: opts.chromeBinary,
     browser: opts.browser,
   });
@@ -254,7 +318,7 @@ function runBrowser(opts) {
     env: {...process.env, TMPDIR: scratchRoot},
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
-    timeout: opts.timeout * (opts.programs.length + 2) + 120000,
+    timeout: opts.launchTimeout + opts.timeout * (opts.programs.length + 2) + 30000,
   });
   const records = [];
   let oracleError = null;
@@ -294,23 +358,7 @@ async function main() {
   if (opts.browser) {
     records = runBrowser(opts);
   } else {
-    let loaded;
-    try {
-      loaded = loadFactory(opts.wasm);
-    } catch (e) {
-      const stderr = `WASM-ORACLE-LOAD: ${describe(e)}`;
-      records = opts.programs.map((p) => ({
-        file: path.resolve(p), mode: 'node', stdout: '', stderr,
-        exit: 1, trapped: true, unavailable: true, elapsed_ms: 0,
-      }));
-      emit(records, jsonl, opts);
-      process.exit(jsonl ? 0 : 1);
-      return;
-    }
-    records = [];
-    for (const p of opts.programs) {
-      records.push(await runOneNode(loaded.factory, loaded.dir, path.resolve(p), opts.timeout, opts.project, opts.rawBytes));
-    }
+    records = await runNodePrograms(opts);
   }
 
   emit(records, jsonl, opts);
@@ -328,7 +376,8 @@ function emit(records, jsonl, opts) {
   if (r.stderr && !opts.quiet) process.stderr.write(`${r.stderr}\n`);
 }
 
-main().catch((e) => {
+if (!isMainThread) serveNodePrograms();
+else main().catch((e) => {
   process.stderr.write(`WASM-ORACLE-FATAL: ${describe(e)}\n`);
   process.exit(1);
 });
