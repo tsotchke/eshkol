@@ -14,8 +14,7 @@
  * normal source-copy path and avoids adding the pack to linear memory. */
 EM_JS(char*, vm_external_module_source, (const char* path), {
     var name = UTF8ToString(path);
-    var pack = (typeof Module !== 'undefined' && Module.eshkolModulePack) ||
-               (typeof globalThis !== 'undefined' && globalThis.EshkolModulePack);
+    var pack = Module['eshkolModulePack'];
     if (!pack || !Object.prototype.hasOwnProperty.call(pack, name) || typeof pack[name] !== 'string') return 0;
     return stringToNewUTF8(pack[name]);
 });
@@ -1052,9 +1051,11 @@ static int gpu_reduce_native_id(Node* fn) {
  *         is set. Non-last body expressions are compiled and popped
  *         (implicit begin). */
 static void compile_form_cond(FuncChunk* c, Node* node, int tail) {
-    Node* head = node->children[0];
-    (void)head; (void)tail;
-    int end_patches[64];
+    int* end_patches = (int*)calloc((size_t)node->n_children, sizeof(*end_patches));
+    if (!end_patches) {
+        vm_compile_error("cannot allocate cond branch targets", NULL);
+        return;
+    }
     int n_patches = 0;
     for (int i = 1; i < node->n_children; i++) {
         Node* clause = node->children[i];
@@ -1069,7 +1070,7 @@ static void compile_form_cond(FuncChunk* c, Node* node, int tail) {
             compile_expr(c, clause->children[0], 0);   /* test -> TOS */
             chunk_emit(c, OP_DUP, 0);                  /* keep a copy       */
             int jfall = placeholder(c);                /* pops the copy     */
-            if (n_patches < 64) end_patches[n_patches++] = placeholder(c);
+            end_patches[n_patches++] = placeholder(c);
             patch(c, jfall, OP_JUMP_IF_FALSE, c->code_len);
             chunk_emit(c, OP_POP, 0);                  /* falsy: discard it  */
             continue;
@@ -1081,6 +1082,7 @@ static void compile_form_cond(FuncChunk* c, Node* node, int tail) {
                 if (j < clause->n_children - 1) { compile_expr(c, clause->children[j], 0); chunk_emit(c, OP_POP, 0); }
                 else compile_expr(c, clause->children[j], tail);
             }
+            end_patches[n_patches++] = placeholder(c);
             break;
         }
         /* R7RS 4.2.1 `(test => receiver)`: apply the receiver to the TEST's
@@ -1125,74 +1127,89 @@ static void compile_form_cond(FuncChunk* c, Node* node, int tail) {
                 else compile_expr(c, clause->children[j], tail);
             }
         }
-        if (n_patches < 64) end_patches[n_patches++] = placeholder(c); /* jump to end */
+        end_patches[n_patches++] = placeholder(c); /* jump to end */
         patch(c, jnext, OP_JUMP_IF_FALSE, c->code_len);
         if (is_arrow) chunk_emit(c, OP_POP, 0); /* falsy: discard the copy */
         c->n_locals = saved_clause_locals;
     }
+    chunk_emit(c, OP_VOID, 0); /* no clause matched */
     /* Patch all end jumps */
     for (int i = 0; i < n_patches; i++) patch(c, end_patches[i], OP_JUMP, c->code_len);
-    return;
+    free(end_patches);
 }
 
-/** @brief Compile a `(case key-expr ((datum...) body...)... [(else
- *         body...)])` special form: evaluates the key once, then for each
- *         clause tests it (via the existing eqv? native against each quoted datum) and
- *         branches to the matching clause's body, with `else` always
- *         taken as a fallback. */
+/* The key is still at the top of the stack when a case clause matches. */
+static void vm_compile_case_body(FuncChunk* c, Node* clause, int tail) {
+    if (is_sym(clause->children[1], "=>")) {
+        if (clause->n_children != 3) {
+            vm_compile_error("case receiver requires one procedure", NULL);
+            return;
+        }
+        const int saved_locals = c->n_locals;
+        int key_slot = add_temporary_local(c, "__case_arrow_key__");
+        compile_expr(c, clause->children[2], 0);
+        chunk_emit(c, OP_GET_LOCAL, key_slot);
+        chunk_emit(c, tail ? OP_TAIL_CALL : OP_CALL, 1);
+        if (!tail) chunk_emit(c, OP_SET_LOCAL, key_slot);
+        c->n_locals = saved_locals;
+        return;
+    }
+    chunk_emit(c, OP_POP, 0);
+    for (int i = 1; i < clause->n_children; ++i) {
+        int last = i + 1 == clause->n_children;
+        compile_expr(c, clause->children[i], last && tail);
+        if (!last) chunk_emit(c, OP_POP, 0);
+    }
+}
+
+/* Compile case with one evaluation of the key and eqv? on quoted datums. */
 static void compile_form_case(FuncChunk* c, Node* node, int tail) {
-    Node* head = node->children[0];
-    (void)head; (void)tail;
-    compile_expr(c, node->children[1], 0); /* evaluate key expression → TOS */
-    int end_patches_c[64]; int n_patches_c = 0;
-    for (int i = 2; i < node->n_children; i++) {
+    if (node->n_children < 2) {
+        vm_compile_error("case requires a key", NULL);
+        return;
+    }
+    int* end_patches = (int*)calloc((size_t)node->n_children, sizeof(*end_patches));
+    if (!end_patches) {
+        vm_compile_error("cannot allocate case branch targets", NULL);
+        return;
+    }
+    int end_count = 0;
+    compile_expr(c, node->children[1], 0);
+    for (int i = 2; i < node->n_children; ++i) {
         Node* clause = node->children[i];
         if (clause->type != N_LIST || clause->n_children < 2) continue;
-        if (is_sym(clause->children[0], "else")) {
-            chunk_emit(c, OP_POP, 0); /* discard key */
-            for (int j = 1; j < clause->n_children; j++) {
-                if (j < clause->n_children - 1) { compile_expr(c, clause->children[j], 0); chunk_emit(c, OP_POP, 0); }
-                else compile_expr(c, clause->children[j], tail);
-            }
+        Node* datums = clause->children[0];
+        if (is_sym(datums, "else")) {
+            vm_compile_case_body(c, clause, tail);
+            end_patches[end_count++] = placeholder(c);
             break;
         }
-        /* ((val1 val2 ...) body ...) */
-        Node* vals = clause->children[0];
-        if (vals->type != N_LIST) continue;
-        /* case uses eqv?, not numeric =: OP_EQ coerces symbols to zero. */
-        int body_patches[16]; int n_bp = 0;
-        for (int v = 0; v < vals->n_children; v++) {
+        if (datums->type != N_LIST || datums->n_children == 0) continue;
+        int* to_body = (int*)calloc((size_t)datums->n_children, sizeof(*to_body));
+        if (!to_body) {
+            vm_compile_error("cannot allocate case datum targets", NULL);
+            free(end_patches);
+            return;
+        }
+        for (int j = 0; j < datums->n_children; ++j) {
             chunk_emit(c, OP_DUP, 0);
-            compile_quote(c, vals->children[v]);
+            compile_quote(c, datums->children[j]);
             chunk_emit(c, OP_NATIVE_CALL, 133); /* eqv? */
-            /* If true, jump to body */
-            if (n_bp < 16) body_patches[n_bp++] = c->code_len;
-            chunk_emit(c, OP_JUMP_IF_FALSE, 0); /* placeholder: if false, continue */
-            /* Match! Jump to body code */
-            int jbody = c->code_len;
-            chunk_emit(c, OP_JUMP, 0); /* placeholder: jump to body */
-            /* Patch the JIF to skip the JUMP (continue testing) */
-            patch(c, body_patches[n_bp-1], OP_JUMP_IF_FALSE, c->code_len);
-            body_patches[n_bp-1] = jbody; /* reuse slot for body jump */
+            int next_datum = placeholder(c);
+            to_body[j] = placeholder(c);
+            patch(c, next_datum, OP_JUMP_IF_FALSE, c->code_len);
         }
-        /* No val matched — jump to next clause */
-        int jnext = c->code_len;
-        chunk_emit(c, OP_JUMP, 0);
-        /* Body code (reached by any matching val's jump) */
-        for (int bp = 0; bp < n_bp; bp++)
-            patch(c, body_patches[bp], OP_JUMP, c->code_len);
-        chunk_emit(c, OP_POP, 0); /* discard key */
-        for (int j = 1; j < clause->n_children; j++) {
-            if (j < clause->n_children - 1) { compile_expr(c, clause->children[j], 0); chunk_emit(c, OP_POP, 0); }
-            else compile_expr(c, clause->children[j], tail);
-        }
-        if (n_patches_c < 64) end_patches_c[n_patches_c++] = c->code_len;
-        chunk_emit(c, OP_JUMP, 0);
-        /* Patch jnext to after body */
-        patch(c, jnext, OP_JUMP, c->code_len);
+        int next_clause = placeholder(c);
+        for (int j = 0; j < datums->n_children; ++j) patch(c, to_body[j], OP_JUMP, c->code_len);
+        free(to_body);
+        vm_compile_case_body(c, clause, tail);
+        end_patches[end_count++] = placeholder(c);
+        patch(c, next_clause, OP_JUMP, c->code_len);
     }
-    for (int i = 0; i < n_patches_c; i++) patch(c, end_patches_c[i], OP_JUMP, c->code_len);
-    return;
+    chunk_emit(c, OP_POP, 0);
+    chunk_emit(c, OP_VOID, 0); /* no clause matched */
+    for (int i = 0; i < end_count; ++i) patch(c, end_patches[i], OP_JUMP, c->code_len);
+    free(end_patches);
 }
 
 /* `-D NAME[=VALUE]` contributes a feature identifier to cond-expand on the
@@ -3529,7 +3546,6 @@ static void compile_form_guard(FuncChunk* c, Node* node, int tail) {
      * result must return through the suspended guard continuation (for example
      * a guard used as an argument to equal? at top level). */
     /* Compile clauses inside the handler function */
-    int hf_end_patches[32]; int hf_n_end = 0;
     for (int ci = 1; ci < clause_list->n_children; ci++) {
         Node* clause = clause_list->children[ci];
         if (clause->type != N_LIST || clause->n_children < 1) continue;

@@ -12,18 +12,17 @@
     return Object.freeze(Object.assign(Object.create(null), data));
   }
   function install() {
-    var cache = globalThis['__eshkolVerifiedModulePacks'];
-    if (!cache) cache = globalThis['__eshkolVerifiedModulePacks'] = new Map();
-    if (cache.has(ESHKOL_MODULE_PACK_INTEGRITY)) {
-      Module['eshkolModulePack'] = cache.get(ESHKOL_MODULE_PACK_INTEGRITY);
-      return;
-    }
     function retain(text) {
-      var pack = unpack(text);
-      cache.set(ESHKOL_MODULE_PACK_INTEGRITY, pack);
-      Module['eshkolModulePack'] = pack;
+      Module['eshkolModulePack'] = unpack(text);
     }
     var supplied = Module['eshkolModulePackBytes'];
+    if (supplied != null) {
+      // Keep the bytes checked by the digest identical to the bytes decoded.
+      var view = ArrayBuffer.isView(supplied)
+        ? new Uint8Array(supplied.buffer, supplied.byteOffset, supplied.byteLength)
+        : new Uint8Array(supplied);
+      supplied = view.slice();
+    }
     if (typeof process === 'object' && process.versions && process.versions.node &&
         typeof require === 'function') {
       var path = locateFile(filename);
