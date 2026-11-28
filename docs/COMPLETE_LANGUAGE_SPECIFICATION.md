@@ -3,7 +3,7 @@
 **Status:** Comprehensive implementation documentation from source code
 
 **Specified release:** `v1.4.0-connection` (2026-11-25), RELEASE CANDIDATE. The
-canonical surface is 1,651 declared constructs with 1,069 built-in functions and
+canonical surface is 1,651 declared constructs with 1,127 built-in functions and
 122 special forms; see [FEATURE_MATRIX.md](FEATURE_MATRIX.md) for the
 per-feature matrix.
 
@@ -4981,8 +4981,8 @@ This document provides a **complete** specification of the Eshkol programming la
 
 **Total Coverage:** (counts from `tests/coverage/language_surface.json` and `tests/coverage/coverage_policy.json`, the machine sources the coverage gate reads)
 - All 122 special forms and 114 parser AST operations
-- All 1,126 built-in functions, on a declared language surface of 1,686 constructs
-- 1,064 registered VM builtin names and aliases (the manifest's `builtins_in_vm_table` count)
+- All 1,127 built-in functions, on a declared language surface of 1,686 constructs
+- 1,065 registered VM builtin names and aliases (the manifest's `builtins_in_vm_table` count)
 - 73-opcode bytecode VM with ESKB binary format
 - Complete type system (15+ types with 18+ heap subtypes)
 - Full memory management system (OALR arenas)

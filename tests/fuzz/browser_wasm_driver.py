@@ -36,8 +36,9 @@ def main():
     base = "http://127.0.0.1:%d/" % port
 
     try:
-        if engine == "safari":
-            run_safari(base, programs, project, timeout_ms, raw_bytes)
+        if engine == "safari" or (engine == "firefox" and os.getenv("ESHKOL_FIREFOX_WEBDRIVER")):
+            run_webdriver(engine, base, programs, project, timeout_ms, raw_bytes,
+                          int(request.get("launch_timeout_ms", 180000)))
             return 0
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -53,12 +54,23 @@ def main():
                 launch["channel"] = "msedge"
                 launch["chromium_sandbox"] = True
             browser = browser_type.launch(**launch)
+            context = browser.new_context()
             try:
                 for program, entry in programs:
-                    record = run_one(browser, base, loader, program, entry, project, timeout_ms, engine, raw_bytes)
-                    sys.stdout.write(json.dumps(record) + "\n")
-                    sys.stdout.flush()
+                    page = context.new_page()
+                    try:
+                        page.set_default_timeout(timeout_ms)
+                        page.goto(base + "__oracle__", wait_until="load")
+                        record = run_one(page, program, entry, project, timeout_ms, engine, raw_bytes)
+                    except Exception as exc:
+                        record = {"file": program, "mode": engine, "stdout": "", "stderr": str(exc),
+                                  "exit": 1, "trapped": True, "unavailable": True, "elapsed_ms": None}
+                    finally:
+                        page.close()
+                    record["browser_version"] = browser.version
+                    print(json.dumps(record), flush=True)
             finally:
+                context.close()
                 browser.close()
     except Exception as exc:
         json.dump({"oracle_error": "%s lane unavailable: %s" % (engine, exc)}, sys.stdout)
@@ -97,7 +109,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         return
 
     def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "no-store" if self.path == "/__oracle__" else "private, max-age=3600, immutable")
         super().end_headers()
 
 
@@ -138,9 +150,10 @@ window.__eshkolRun = async function (request) {
   const result = { invocation: product ? (mod.__eshkolAsyncify ? 'asyncify' : 'jspi') : 'raw',
                    stdout: out, stderr: diagnostics.join('\\n'), exit: trapped ? 1 : exit, trapped: trapped };
   if (request.raw_bytes) {
+    const raw = Uint8Array.from(bytes);
     var binary = '';
-    for (var i = 0; i < bytes.length; i += 8192) {
-      binary += String.fromCharCode.apply(null, bytes.slice(i, i + 8192));
+    for (var i = 0; i < raw.length; i += 8192) {
+      binary += String.fromCharCode.apply(null, raw.subarray(i, i + 8192));
     }
     result.stdout_b64 = btoa(binary);
     result.stdout_exact = bytes.length > 0 || lines.length === 0;
@@ -151,17 +164,15 @@ window.__eshkolRun = async function (request) {
 """
 
 
-def run_one(browser, base, loader, program, entry, project, timeout_ms, engine, raw_bytes):
+def run_one(page, program, entry, project, timeout_ms, engine, raw_bytes):
     import time
     with open(program, "r", encoding="utf-8") as handle:
         source = handle.read()
     started = time.time()
-    page = browser.new_page()
     try:
-        page.set_default_timeout(timeout_ms)
-        page.goto(base + "__oracle__", wait_until="load")
         page.wait_for_function("typeof window.__eshkolRun === 'function'")
         page.evaluate("""request => {
+          delete window.__eshkolResult;
           setTimeout(() => window.__eshkolRun(request).then(
             value => { window.__eshkolResult = value; },
             error => { window.__eshkolResult = {stdout:'', stderr:String(error), exit:1, trapped:true}; }
@@ -171,16 +182,13 @@ def run_one(browser, base, loader, program, entry, project, timeout_ms, engine, 
     except Exception as exc:
         result = {"stdout": "", "stderr": "WASM-ORACLE-%s: %s" % (engine.upper(), exc),
                   "exit": 1, "trapped": True}
-    finally:
-        page.close()
     result["file"] = program
     result["mode"] = engine
-    result["browser_version"] = browser.version
     result["elapsed_ms"] = int((time.time() - started) * 1000)
     return result
 
 
-def run_safari(base, programs, project, timeout_ms, raw_bytes):
+def run_webdriver(engine, base, programs, project, timeout_ms, raw_bytes, launch_timeout_ms):
     """Exercise the system browser through its local W3C automation endpoint."""
     import http.client
     import shutil
@@ -188,9 +196,18 @@ def run_safari(base, programs, project, timeout_ms, raw_bytes):
     import subprocess
     import time
 
-    executable = shutil.which("safaridriver")
-    if not executable:
-        raise RuntimeError("safaridriver is unavailable")
+    from pathlib import Path
+    if engine == "safari":
+        executable = shutil.which("safaridriver")
+        capabilities = {"browserName": "Safari"}
+    else:
+        executable = os.environ["ESHKOL_FIREFOX_WEBDRIVER"]
+        options = {"args": ["-headless"]}
+        if os.environ.get("ESHKOL_FIREFOX_BINARY"):
+            options["binary"] = os.environ["ESHKOL_FIREFOX_BINARY"]
+        capabilities = {"browserName": "firefox", "moz:firefoxOptions": options}
+    if not executable or not Path(executable).is_file():
+        raise RuntimeError(engine + " WebDriver executable is unavailable")
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -204,25 +221,29 @@ def run_safari(base, programs, project, timeout_ms, raw_bytes):
             value = json.loads(response.read()).get("value")
             if response.status >= 400:
                 detail = value.get("message", value) if isinstance(value, dict) else value
-                raise RuntimeError("Safari WebDriver: " + str(detail))
+                raise RuntimeError(engine + " WebDriver: " + str(detail))
             return value
         finally:
             conn.close()
 
     session = None
-    driver = subprocess.Popen([executable, "-p", str(port)], stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL)
+    driver_args = [executable, "-p", str(port)] if engine == "safari" else [
+        executable, "--host", "127.0.0.1", "--port", str(port)]
+    if engine == "firefox" and os.environ.get("ESHKOL_WASM_ORACLE_SCRATCH"):
+        driver_args += ["--profile-root", os.environ["ESHKOL_WASM_ORACLE_SCRATCH"]]
+    driver = subprocess.Popen(driver_args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + launch_timeout_ms / 1000
         while True:
             try:
                 request("GET", "/status", timeout=1)
                 break
             except OSError:
                 if driver.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError("Safari WebDriver did not start")
+                    raise RuntimeError(engine + " WebDriver did not start")
                 time.sleep(0.25)
-        created = request("POST", "/session", {"capabilities": {"alwaysMatch": {"browserName": "Safari"}}})
+        created = request("POST", "/session", {"capabilities": {"alwaysMatch": capabilities}},
+                          timeout=launch_timeout_ms / 1000 + 5)
         session = "/session/" + created["sessionId"]
         version = created["capabilities"].get("browserVersion")
         request("POST", session + "/timeouts", {"script": timeout_ms, "pageLoad": timeout_ms})
@@ -242,11 +263,11 @@ def run_safari(base, programs, project, timeout_ms, raw_bytes):
                                  {"script": script, "args": [{"source": source, "entry": entry, "files": project, "raw_bytes": raw_bytes}]},
                                  timeout=budget)
                 if not isinstance(record, dict) or not isinstance(record.get("exit"), int):
-                    raise RuntimeError("Safari returned an incomplete program result")
+                    raise RuntimeError(engine + " returned an incomplete program result")
             except Exception as exc:
-                record = {"stdout": "", "stderr": "WASM-ORACLE-SAFARI: " + str(exc),
+                record = {"stdout": "", "stderr": "WASM-ORACLE-" + engine.upper() + ": " + str(exc),
                           "exit": 1, "trapped": True}
-            record.update(mode="safari", file=program, browser_version=version,
+            record.update(mode=engine, file=program, browser_version=version,
                           elapsed_ms=round((time.monotonic() - started) * 1000))
             print(json.dumps(record), flush=True)
     finally:
@@ -260,7 +281,8 @@ def run_safari(base, programs, project, timeout_ms, raw_bytes):
             try:
                 driver.wait(timeout=15)
             except subprocess.TimeoutExpired:
-                pass
+                driver.kill()
+                driver.wait(timeout=5)
 
 
 if __name__ == "__main__":

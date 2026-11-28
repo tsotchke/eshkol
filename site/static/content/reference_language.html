@@ -1,6 +1,6 @@
 <h1 id="eshkol-language-core-reference">Eshkol Language Core Reference</h1>
 <p>Complete reference for the Eshkol language core, targeting <strong>v1.4.0-connection</strong>.</p>
-<p>The declared language surface is <strong>1,651</strong> constructs and the compiler provides <strong>1,069 built-in functions</strong>; <code>docs/FEATURE_MATRIX.md</code> is the canonical surface count and both figures are re-derived from <code>tests/coverage/</code> by <code>scripts/check_surface_counts.py</code> on every run.</p>
+<p>The declared language surface is <strong>1,686</strong> constructs and the compiler provides <strong>1,127 built-in functions</strong>; <code>docs/FEATURE_MATRIX.md</code> is the canonical surface count and both figures are re-derived from <code>tests/coverage/</code> by <code>scripts/check_surface_counts.py</code> on every run.</p>
 <p>Every example in these documents was executed against a fresh build of the compiler (<code>cmake --build build --target eshkol-run stdlib</code>) and the shown output is the real program output. Examples are run with the JIT runner:</p>
 <pre class="sh"><code>eshkol-run -r file.esk        # JIT-run a file
 eshkol-run -e &#39;(display (+ 2 3))&#39;   # JIT-evaluate one expression

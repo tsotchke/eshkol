@@ -595,7 +595,7 @@ every claim about the distribution is decided rather than estimated.
 | Debugger | Planned | Interactive debugging | Planned |
 | Profiler | Planned | Performance analysis | Planned |
 | **Documentation** |
-| API Reference | Yes | Complete | 1,126 builtins across a 1,686-construct declared surface (canonical count, see below) |
+| API Reference | Yes | Complete | 1,127 builtins across a 1,686-construct declared surface (canonical count, see below) |
 | Quickstart Guide | Yes | Tutorial | 15-minute intro |
 | Architecture Guide | Yes | Internals | System design |
 | Type System Guide | Yes | HoTT types | Dependent types |
@@ -996,7 +996,7 @@ are not yet scheduled to a specific release.
 
 ### Production-Ready (v1.4.0-connection)
 
-- Core language (122 special forms, 1,126 builtins — 1,686-construct canonical surface, see "Language surface count" below)
+- Core language (122 special forms, 1,127 builtins — 1,686-construct canonical surface, see "Language surface count" below)
 - Automatic differentiation (3 modes)
 - Tensor operations (30+ functions)
 - List processing (50+ operations)

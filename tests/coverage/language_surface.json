@@ -14287,20 +14287,20 @@
     }
   },
   "counts": {
-    "builtins_total": 1126,
-    "builtins_in_vm_table": 1064,
+    "builtins_total": 1127,
+    "builtins_in_vm_table": 1065,
     "builtins_in_llvm_aot_dispatch": 812,
     "builtins_aot_only": 40,
     "quantum_agent_ffi_builtins": 22,
     "special_forms": 122,
     "ast_ops": 114,
-    "prelude": 716
+    "prelude": 739
   },
   "builtins_by_category": {
     "ffi_system": 302,
     "tensor_ad": 244,
     "numeric": 90,
-    "misc": 84,
+    "misc": 85,
     "predicate": 76,
     "geometry": 56,
     "list_pair": 53,
@@ -14616,6 +14616,18 @@
         "native_llvm"
       ],
       "category": "numeric"
+    },
+    {
+      "name": "__eshkol-emergency-exit",
+      "ids": [
+        2259
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "__eshkol_parameter_convert",
@@ -18915,7 +18927,7 @@
     {
       "name": "eq?",
       "ids": [
-        133
+        2258
       ],
       "arity": 2,
       "min_arity": 2,
@@ -29587,6 +29599,56 @@
       "binding_category": "unknown"
     },
     {
+      "name": "<",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "<=",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "=",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": ">",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": ">=",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "__keyword-arg",
       "category": "misc",
       "also_builtin": false,
@@ -35163,6 +35225,56 @@
       "binding_category": "unknown"
     },
     {
+      "name": "char-ci<=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci<?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci>=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci>?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "char<=?",
       "category": "predicate",
       "also_builtin": true,
@@ -35173,7 +35285,37 @@
       "binding_category": "unknown"
     },
     {
+      "name": "char<?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "char>=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char>?",
       "category": "predicate",
       "also_builtin": true,
       "sources": [
@@ -63363,6 +63505,56 @@
       "binding_category": "unknown"
     },
     {
+      "name": "string-ci<=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string-ci<?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string-ci=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string-ci>=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string-ci>?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "string-contains",
       "category": "string_char",
       "also_builtin": true,
@@ -64851,6 +65043,56 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.strings:lib/core/strings.esk#string-upcase"
+    },
+    {
+      "name": "string<=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string<?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string>=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string>?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "sub",

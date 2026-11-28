@@ -519,7 +519,7 @@ for f in "${fatal_files[@]}"; do
     elif ! grep -qE "ERROR|OVERFLOW|BY ZERO" "$d/vm.err"; then
         report FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
             "VM exited $vrc but printed no diagnostic on stderr"
-    elif grep -q "MUST-NOT-PRINT" "$d/vm.raw"; then
+    elif grep -qE "MUST-NOT-PRINT|UNREACHABLE" "$d/vm.raw"; then
         report FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
             "VM continued past the fatal form"
     else
