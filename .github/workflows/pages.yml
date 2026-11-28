@@ -54,6 +54,10 @@ on:
       - 'scripts/check_site_examples.cjs'
       - 'scripts/build_site_content.py'
       - 'scripts/verify_site_release.py'
+      - 'scripts/generate_wasm_module_pack.py'
+      - 'scripts/check_wasm_size_budget.py'
+      - 'tests/vm/product_wasm_module_integrity_test.cjs'
+      - 'verification/lean-kernel/**'
       - 'scripts/site_smoke.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -153,6 +157,14 @@ jobs:
       # homepage, the downloads page, both documentation views and pages
       # opened from the sidebar, a #page= address and an in-page link, with
       # no console error. External hosts are stubbed inside the test.
+      - name: Qualify the checked-in browser package against the frozen reference
+        run: |
+          python3 scripts/generate_wasm_module_pack.py --output site/static/eshkol-vm-modules.js --check
+          python3 scripts/check_wasm_size_budget.py --wasm site/static/eshkol-vm.wasm
+          python3 scripts/check_wasm_size_budget.py --wasm site/static/eshkol-vm-asyncify.wasm
+          node tests/vm/product_wasm_module_integrity_test.cjs site/static/eshkol-vm.js
+          python3 verification/lean-kernel/replay.py --product-only
+
       - name: Browser smoke test
         shell: bash
         run: |

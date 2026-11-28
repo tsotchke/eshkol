@@ -18262,6 +18262,14 @@ if(ESHKOL_BUILD_TESTS)
         add_test(NAME module_resolution_browser_bundle
             COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/product_wasm_embedded_modules_test.cjs"
                     "${CMAKE_CURRENT_SOURCE_DIR}/site/static/eshkol-vm.js")
+        add_test(NAME product_wasm_module_integrity
+            COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/product_wasm_module_integrity_test.cjs"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/site/static/eshkol-vm.js")
+        if(Python3_EXECUTABLE)
+            add_test(NAME verificatum_product_verdicts
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/verification/lean-kernel/replay.py" --product-only)
+            set_tests_properties(verificatum_product_verdicts PROPERTIES TIMEOUT 320)
+        endif()
     endif()
     foreach(_engine IN ITEMS jit aot vm repl)
         if(_engine STREQUAL "vm")
