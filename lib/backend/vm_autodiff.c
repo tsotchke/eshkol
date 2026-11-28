@@ -1,3 +1,4 @@
+#include <eshkol/core/scalar_adjoint.h>
 /**
  * @file vm_autodiff.c
  * @brief Reverse-mode automatic differentiation via Wengert tape.
@@ -284,7 +285,7 @@ void ad_backward(AdTape* tape, int output) {
             {
                 double rv = n->saved; /* saved = right.value at forward time */
                 tape->nodes[L].gradient += g / rv;
-                tape->nodes[R].gradient -= g * tape->nodes[L].value / (rv * rv);
+                tape->nodes[R].gradient += eshkol_ad_divisor_contribution(g, tape->nodes[L].value, rv);
             }
             break;
 

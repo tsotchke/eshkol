@@ -3,6 +3,7 @@
 #include <eshkol/core/reader_limits.h>
 #include <eshkol/core/stack_guard.h>
 #include <eshkol/module_resolver.h>
+#include <eshkol/frontend/feature_identifiers.h>
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
 #ifndef ESHKOL_VM_EXTERNAL_MODULE_PACK
 #include "vm_embedded_modules.h"
@@ -1214,7 +1215,19 @@ static void compile_form_case(FuncChunk* c, Node* node, int tail) {
 
 /* `-D NAME[=VALUE]` contributes a feature identifier to cond-expand on the
  * VM path just as it does in the native parser. */
+#if defined(__EMSCRIPTEN__) && defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
+EM_JS(int, vm_browser_feature_defined, (const char* name), {
+    var features = Module['eshkolDefines'], key = UTF8ToString(name);
+    return Array.isArray(features) && features.some(function(value) {
+        return typeof value === 'string' && value.split('=', 1)[0] === key;
+    }) ? 1 : 0;
+});
+#endif
+
 static int vm_command_line_feature_defined(const char* feature) {
+#if defined(__EMSCRIPTEN__) && defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
+    if (feature && *feature && vm_browser_feature_defined(feature)) return 1;
+#endif
     const char* encoded = getenv("ESHKOL_COMMAND_DEFINES");
     if (!encoded || !*encoded || !feature || !*feature) return 0;
     const size_t wanted = strlen(feature);
@@ -1231,17 +1244,42 @@ static int vm_command_line_feature_defined(const char* feature) {
     return 0;
 }
 
+static int vm_library_name_from_datum(const Node*, char*, size_t);
+static int vm_unit_library_defined(const char*);
+static void vm_source_base_dir(const char*, char*, size_t);
+
+static int vm_cond_expand_library(const Node* datum) {
+    char name[VM_MAX_MODULE_PATH], path[VM_MAX_MODULE_PATH];
+    if (!vm_library_name_from_datum(datum, name, sizeof(name)) || !eshkol_module_name_allowed(name))
+        return 0;
+    if (vm_unit_library_defined(name) || eshkol_stdlib_module_path(name)) return 1;
+#if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
+    char* source = vm_guest_source(name, g_compiler_ctx.source_path, path, sizeof(path));
+    int present = source != NULL;
+    free(source);
+    return present;
+#else
+#ifndef ESHKOL_VM_WASM
+    if (vm_embed_active && vm_embed_active->executing) return 0;
+#endif
+    char base[VM_MAX_MODULE_PATH];
+    vm_source_base_dir(g_compiler_ctx.source_path, base, sizeof(base));
+    return eshkol_resolve_module_source_path_c(name, base, NULL, path, sizeof(path));
+#endif
+}
+
 static int vm_cond_expand_requirement(Node* requirement) {
     if (!requirement) return 0;
-    if (requirement->type == N_SYMBOL)
-        return vm_command_line_feature_defined(requirement->symbol) ||
-               eshkol_syntax_base_is(requirement->symbol, "r7rs") ||
-               eshkol_syntax_base_is(requirement->symbol, "eshkol") ||
-               eshkol_syntax_base_is(requirement->symbol, "ieee-float") ||
-               eshkol_syntax_base_is(requirement->symbol, "ratios") ||
-               eshkol_syntax_base_is(requirement->symbol, "exact-complex");
+    if (requirement->type == N_SYMBOL) {
+        if (vm_command_line_feature_defined(requirement->symbol)) return 1;
+        for (const char* const* it = eshkol_cond_expand_features; *it; ++it)
+            if (eshkol_syntax_base_is(requirement->symbol, *it)) return 1;
+        return 0;
+    }
     if (requirement->type != N_LIST || requirement->n_children < 1) return 0;
     Node* head = requirement->children[0];
+    if (is_sym(head, "library") && requirement->n_children == 2)
+        return vm_cond_expand_library(requirement->children[1]);
     if (head->type == N_SYMBOL && eshkol_syntax_base_is(head->symbol, "and")) {
         for (int i = 1; i < requirement->n_children; ++i)
             if (!vm_cond_expand_requirement(requirement->children[i])) return 0;
@@ -1259,15 +1297,7 @@ static int vm_cond_expand_requirement(Node* requirement) {
 }
 
 static int vm_cond_expand_clause_matches(Node* requirement, int is_else) {
-    if (is_else || !requirement) return is_else;
-    if (requirement->type == N_SYMBOL)
-        return vm_command_line_feature_defined(requirement->symbol) ||
-               eshkol_syntax_base_is(requirement->symbol, "r7rs") ||
-               eshkol_syntax_base_is(requirement->symbol, "eshkol") ||
-               eshkol_syntax_base_is(requirement->symbol, "ieee-float") ||
-               eshkol_syntax_base_is(requirement->symbol, "ratios") ||
-               eshkol_syntax_base_is(requirement->symbol, "exact-complex");
-    return vm_cond_expand_requirement(requirement);
+    return is_else || vm_cond_expand_requirement(requirement);
 }
 
 static void compile_form_cond_expand(FuncChunk* c, Node* node, int tail) {
