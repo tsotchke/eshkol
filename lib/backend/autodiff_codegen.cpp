@@ -3343,6 +3343,11 @@ void AutodiffCodegen::accumulateTensorGradient(
  * @return pointer to the newly allocated AD node, or nullptr on failure.
  */
 llvm::Value* AutodiffCodegen::createADVariable(llvm::Value* value, size_t var_index) {
+    (void)var_index;
+    return createADVariableInArena(value, getArenaPtr());
+}
+
+llvm::Value* AutodiffCodegen::createADVariableInArena(llvm::Value* value, llvm::Value* owner_arena) {
     if (!value) return nullptr;
 
     // Convert value to double if needed
@@ -3350,16 +3355,18 @@ llvm::Value* AutodiffCodegen::createADVariable(llvm::Value* value, size_t var_in
         value = ctx_.builder().CreateSIToFP(value, ctx_.doubleType());
     }
 
-    // Allocate AD node
-    llvm::Value* arena_ptr = getArenaPtr();
-    if (!arena_ptr) return nullptr;
-
-    llvm::Function* alloc_func = mem_.getArenaAllocateAdNodeWithHeader();
-    if (!alloc_func) return nullptr;
-
-    llvm::Value* node_ptr = ctx_.builder().CreateCall(alloc_func, {arena_ptr});
-
+    // A seed can be created before its tape becomes the active recording
+    // context. Allocate it in the explicitly selected arena so a region
+    // entered by the differentiated function can still recognize its slots.
     llvm::StructType* ad_type = ctx_.adNodeType();
+    llvm::Function* allocate = mem_.getArenaAllocateWithHeader();
+    if (!allocate || !owner_arena) return nullptr;
+    auto* size_type = allocate->getFunctionType()->getParamType(1);
+    auto size = ctx_.module().getDataLayout().getTypeAllocSize(ad_type).getFixedValue();
+    llvm::Value* node_ptr = ctx_.builder().CreateCall(allocate, {
+        owner_arena, llvm::ConstantInt::get(size_type, size),
+        ctx_.builder().getInt8(CALLABLE_SUBTYPE_AD_NODE), ctx_.builder().getInt8(0)});
+    ctx_.builder().CreateStore(llvm::Constant::getNullValue(ad_type), node_ptr);
 
     // Set type = AD_NODE_VARIABLE (1)
     llvm::Value* type_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 0);
@@ -3368,17 +3375,6 @@ llvm::Value* AutodiffCodegen::createADVariable(llvm::Value* value, size_t var_in
     // Set value
     llvm::Value* value_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 1);
     ctx_.builder().CreateStore(value, value_ptr);
-
-    // Initialize gradient = 0.0 (will be set during backward pass)
-    llvm::Value* grad_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 2);
-    ctx_.builder().CreateStore(llvm::ConstantFP::get(ctx_.doubleType(), 0.0), grad_ptr);
-
-    // Set input pointers to null (variables have no inputs)
-    llvm::Value* input1_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 3);
-    ctx_.builder().CreateStore(llvm::ConstantPointerNull::get(ctx_.ptrType()), input1_ptr);
-
-    llvm::Value* input2_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 4);
-    ctx_.builder().CreateStore(llvm::ConstantPointerNull::get(ctx_.ptrType()), input2_ptr);
 
     // Set node ID
     llvm::Value* id_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 5);
@@ -5205,7 +5201,7 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
                     // this block (to rvt_fov), so no tape
                     // pointer can reach the cast and become a subnormal ~1e-310.
                     Value* rvt_edbl = b.CreateBitCast(rvt_ebits, ctx_.doubleType());
-                    Value* rvt_node = createADVariable(rvt_edbl, 0);
+                    Value* rvt_node = createADVariableInArena(rvt_edbl, rvt_tape_arena);
                     b.CreateStore(rvt_node, b.CreateGEP(ctx_.ptrType(), rvt_nodes_t, rvt_jv));
                     b.CreateStore(b.CreatePtrToInt(rvt_node, ctx_.int64Type()),
                         b.CreateGEP(ctx_.int64Type(), rvt_ad_elems, rvt_jv));
@@ -7626,14 +7622,14 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // Extract the VALUE from outer AD node and create NEW variable for inner gradient
     Value* detected_outer_val_ptr = ctx_.builder().CreateStructGEP(ctx_.adNodeType(), detected_outer_node, 1);
     Value* detected_outer_val = ctx_.builder().CreateLoad(ctx_.doubleType(), detected_outer_val_ptr);
-    Value* new_inner_var = createADVariable(detected_outer_val, 0);
+    Value* new_inner_var = createADVariableInArena(detected_outer_val, partial_tape_arena);
     ctx_.builder().CreateBr(merge_elem);
     BasicBlock* use_ad_exit = ctx_.builder().GetInsertBlock();
 
     // NOT AN AD NODE: Treat as double
     ctx_.builder().SetInsertPoint(not_ad_node);
     Value* elem_as_double2 = ctx_.builder().CreateBitCast(elem_val_int64, ctx_.doubleType());
-    Value* new_var_node2 = createADVariable(elem_as_double2, 0);
+    Value* new_var_node2 = createADVariableInArena(elem_as_double2, partial_tape_arena);
     ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
         "eshkol_ad_node_set_exact_value",
         FunctionType::get(ctx_.voidType(),
@@ -7645,7 +7641,7 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // REGULAR DOUBLE: Normal case - just treat as double
     ctx_.builder().SetInsertPoint(is_regular_double);
     Value* elem_val = ctx_.builder().CreateBitCast(elem_val_int64, ctx_.doubleType());
-    Value* new_var_node = createADVariable(elem_val, 0);
+    Value* new_var_node = createADVariableInArena(elem_val, partial_tape_arena);
     ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
         "eshkol_ad_node_set_exact_value",
         FunctionType::get(ctx_.voidType(),
@@ -9282,7 +9278,7 @@ llvm::Value* AutodiffCodegen::jacobian(const eshkol_operations_t* op) {
 
     // FIX 1b: BitCast preserves IEEE754 bits, SIToFP corrupts them
     Value* jac_elem_val = ctx_.builder().CreateBitCast(jac_elem_int64, ctx_.doubleType());
-    Value* jac_var_node = createADVariable(jac_elem_val, 0);
+    Value* jac_var_node = createADVariableInArena(jac_elem_val, jac_tape_arena);
     
     Value* jac_node_slot = ctx_.builder().CreateGEP(PointerType::getUnqual(ctx_.context()),
         typed_jac_var_nodes, jac_init_i);

@@ -27,6 +27,7 @@ VERDICTS = {
     "cond_expand_libraries.esk": ("PASS: library availability and empty feature combinations",),
     "gradient_vector_dispatch.esk": ("PASS: vector gradient dispatch preserves the argument",),
     "complex_loss_coordinates.esk": ("PASS: complex intermediate coordinate derivatives",),
+    "tensor_storage_matrix.esk": ("PASS: dense matrix and scoped tensor derivatives",),
     "tensor_dot_reverse_operands.esk": ("PASS: tensor dot reverse operands",),
     "gradient_empty_vector.esk": ("PASS: empty vector gradient preserves shape",),
     "sleep_seconds_deadline.esk": ("PASS: fractional sleep observes deadline",),
