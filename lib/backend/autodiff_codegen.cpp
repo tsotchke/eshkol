@@ -13885,9 +13885,11 @@ void AutodiffCodegen::propagateGradient(llvm::Value* node_ptr) {
 
         llvm::Value* grad_input1 = ctx_.builder().CreateFDiv(node_grad, input2_val);
 
-        llvm::Value* y_squared = ctx_.builder().CreateFMul(input2_val, input2_val);
-        llvm::Value* neg_x_over_y2 = ctx_.builder().CreateFDiv(ctx_.builder().CreateFNeg(input1_val), y_squared);
-        llvm::Value* grad_input2 = ctx_.builder().CreateFMul(node_grad, neg_x_over_y2);
+        llvm::Type* scalar = node_grad->getType();
+        llvm::FunctionCallee divisor_pullback = ctx_.module().getOrInsertFunction(
+            "eshkol_ad_divisor_pullback", llvm::FunctionType::get(scalar, {scalar, scalar, scalar}, false));
+        llvm::Value* grad_input2 = ctx_.builder().CreateCall(
+            divisor_pullback, {node_grad, input1_val, input2_val});
 
         accumulateGradient(input1, grad_input1);
         accumulateGradient(input2, grad_input2);

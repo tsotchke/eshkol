@@ -3866,6 +3866,14 @@ if(REPL_SRC)
   # REPL library
   add_library(eshkol-repl-lib STATIC ${REPL_SRC})
   install(TARGETS eshkol-repl-lib ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol)
+  if(TARGET eshkol-static AND TARGET eshkol-repl-lib)
+    install(FILES "$<TARGET_FILE:eshkol-static>" DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol
+            RENAME "${CMAKE_STATIC_LIBRARY_PREFIX}eshkol-evaluator-compiler${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    if(WIN32)
+      install(FILES "${CMAKE_BINARY_DIR}/eshkol-run_runtime_exports.def"
+              DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol RENAME eshkol-evaluator-runtime.def)
+    endif()
+  endif()
 
   target_include_directories(eshkol-repl-lib
     PUBLIC
@@ -6236,7 +6244,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         add_test(NAME keychain_native_denial_jit
             COMMAND $<TARGET_FILE:eshkol-run> --run
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent/keychain_native_denial_test.esk"
-                    -L"${CMAKE_CURRENT_BINARY_DIR}")
+                    "-L${CMAKE_CURRENT_BINARY_DIR}")
         add_test(NAME keychain_native_denial_aot
             COMMAND sh -c
                 "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/keychain_native_denial_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/agent/keychain_native_denial_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' && '${CMAKE_CURRENT_BINARY_DIR}/keychain_native_denial_aot'")

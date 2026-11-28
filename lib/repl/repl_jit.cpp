@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 //
 
+#include <eshkol/core/scalar_adjoint.h>
 #include "repl_jit.h"
 #include <eshkol/core/introspection.h>
 #include <eshkol/eshkol.h>
@@ -1937,6 +1938,7 @@ void ReplJITContext::registerRuntimeSymbols() {
     ADD_SYMBOL(arena_tape_get_node);
     ADD_SYMBOL(arena_tape_get_node_count);
     // ESH-0093: mixed-mode AD (reverse tape over inner forward derivative)
+    ADD_SYMBOL(eshkol_ad_divisor_pullback);
     ADD_SYMBOL(eshkol_ad_seed_swap);
     ADD_SYMBOL(eshkol_ad_seed_flag);
     ADD_SYMBOL(eshkol_ad_mixed_record);

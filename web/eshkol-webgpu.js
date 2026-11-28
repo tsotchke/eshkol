@@ -1249,6 +1249,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         const url = new URL(opts.loader || 'eshkol-vm.js', browserVmAssets || document.baseURI);
         let factory = opts.factory || globalThis.EshkolVM;
         const m = moduleArg;
+        if (m.eshkolGuestFilesystem === undefined) m.eshkolGuestFilesystem = true;
         const asyncify = !jspiAvailable();
         if (asyncify) {
             const fallback = new URL('eshkol-vm-asyncify.js', url);

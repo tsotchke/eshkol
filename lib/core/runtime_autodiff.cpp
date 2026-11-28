@@ -11,6 +11,7 @@
 #include "../../inc/eshkol/core/rational.h"
 #include "../../inc/eshkol/core/bignum.h"
 
+#include <eshkol/core/scalar_adjoint.h>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -20,6 +21,10 @@ extern "C" void eshkol_runtime_fatal(eshkol_exception_type_t type,
                                       const char* fmt, ...);
 
 extern "C" {
+double eshkol_ad_divisor_pullback(double upstream, double numerator, double denominator) {
+    return eshkol_ad_divisor_contribution(upstream, numerator, denominator);
+}
+
 
 // Global tape pointer for AD operations.
 // NOTE: Not thread_local — LLVM ExternalLinkage globals cannot link against

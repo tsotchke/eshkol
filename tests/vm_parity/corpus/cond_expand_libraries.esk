@@ -1,0 +1,10 @@
+(define-library (local feature sample) (export sample) (begin (define sample 7)))
+(define answer
+  (cond-expand
+    ((and (library (scheme base)) (library (local feature sample))
+          (not (library (unavailable eshkol qualification))) (and) (not (or)))
+     42)
+    (else 0)))
+(if (= answer 42)
+    (begin (display "PASS: library availability and empty feature combinations") (newline))
+    (error "FAIL: cond-expand library requirements"))

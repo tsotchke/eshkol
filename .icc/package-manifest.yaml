@@ -66,6 +66,11 @@ package_surface:
       dirs: [lib, lib/eshkol]
       required: true
       description: Core hosted runtime (arena, tagged values, printer, AD tower).
+    - stem: eshkol-evaluator-compiler
+      posix_prefix: true
+      dirs: [lib, lib/eshkol]
+      required: true
+      description: Compiler archive selected by native programs that evaluate Scheme at runtime.
     - stem: eshkol-agent-ffi
       posix_prefix: true
       dirs: [lib, lib/eshkol]

@@ -39,6 +39,11 @@
 #include "../lib/frontend/library_registry.h"
 
 #include <llvm/Config/llvm-config.h>
+#include <llvm/BinaryFormat/Magic.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/Object/SymbolicFile.h>
+#include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/Errc.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/SHA256.h>
@@ -2538,6 +2543,82 @@ static llvm::Error validate_resolved_stdlib_artifacts(
 // order — every location for `eshkol-runtime` first — is what let a stale
 // system archive win over the compiler's own (RC B3): an install that ships
 // only the legacy aggregate name silently linked someone else's runtime.
+/* Object inputs include cached compiler output and user-supplied .o files.
+ * An undefined evaluator entry requires the same runtime as the JIT host. */
+static llvm::Expected<bool> aot_requires_evaluator(const std::vector<char*>& objects) {
+    llvm::LLVMContext context;
+    for (const char* path : objects) {
+        auto buffer = llvm::MemoryBuffer::getFile(path);
+        if (!buffer) return llvm::errorCodeToError(buffer.getError());
+        auto symbols = llvm::object::SymbolicFile::createSymbolicFile(
+            (*buffer)->getMemBufferRef(), llvm::file_magic::unknown, &context);
+        if (!symbols) {
+            // The platform linker also accepts native formats LLVM cannot inspect.
+            llvm::consumeError(symbols.takeError());
+            continue;
+        }
+        for (const auto& symbol : (*symbols)->symbols()) {
+            auto flags = symbol.getFlags();
+            if (!flags) return flags.takeError();
+            if (!(*flags & llvm::object::BasicSymbolRef::SF_Undefined)) continue;
+            std::string spelling;
+            llvm::raw_string_ostream writer(spelling);
+            if (auto error = symbol.printName(writer)) return error;
+            llvm::StringRef name(spelling);
+            name.consume_front("__imp_");
+            name.consume_front("_");
+            if (name == "eshkol_eval" || name.starts_with("eshkol_eval_") ||
+                name == "eshkol_compile" || name == "eshkol_compile_with_env" ||
+                name == "eshkol_compile_sret")
+                return true;
+        }
+    }
+    return false;
+}
+
+static bool append_aot_evaluator_archives(std::vector<std::string>& args,
+                                          const std::filesystem::path& directory) {
+    using eshkol::platform::static_library_name;
+    auto compiler = directory / static_library_name("eshkol-evaluator-compiler");
+    if (!std::filesystem::is_regular_file(compiler))
+        compiler = directory / static_library_name("eshkol-static");
+    const auto repl = directory / static_library_name("eshkol-repl-lib");
+    if (!std::filesystem::is_regular_file(compiler) || !std::filesystem::is_regular_file(repl)) {
+        eshkol_error("Runtime eval requires the matching evaluator compiler and REPL archives in %s",
+                     directory.string().c_str());
+        return false;
+    }
+#ifdef _WIN32
+    auto exports = directory / "eshkol-evaluator-runtime.def";
+    if (!std::filesystem::is_regular_file(exports))
+        exports = directory / "eshkol-run_runtime_exports.def";
+    if (!std::filesystem::is_regular_file(exports))
+        exports = directory.parent_path() / "eshkol-run_runtime_exports.def";
+    if (!std::filesystem::is_regular_file(exports)) {
+        eshkol_error("Runtime eval requires the matching Windows runtime export definition");
+        return false;
+    }
+#endif
+#ifdef __APPLE__
+    args.insert(args.end(), {"-Xlinker", "-force_load", "-Xlinker", compiler.string(),
+                             "-Xlinker", "-force_load", "-Xlinker", repl.string(),
+                             "-Xlinker", "-export_dynamic"});
+#elif defined(_WIN32) && defined(_MSC_VER)
+    // The same bounded PE exports used by the compiler retain the runtime.
+    args.insert(args.end(), {compiler.string(), repl.string(), "-Xlinker", "/DEF:" + exports.string(),
+                             "-Xlinker", "/INCLUDE:eshkol_eval_bridge_linked"});
+#else
+    args.insert(args.end(), {"-Wl,--whole-archive", compiler.string(), repl.string(),
+                             "-Wl,--no-whole-archive"});
+#ifdef _WIN32
+    args.push_back(exports.string());
+#else
+    args.push_back("-Wl,--export-dynamic");
+#endif
+#endif
+    return true;
+}
+
 static eshkol::platform::ResolvedInstallArtifact resolve_runtime_archive(
     const std::vector<char*>& lib_paths)
 {
@@ -6218,7 +6299,17 @@ static int eshkol_run_main(int argc, char **argv)
         }
         report_artifact_resolution("runtime archive", runtime_archive);
 
-        if (needs_agent_ffi) {
+        auto evaluator = aot_requires_evaluator(compiled_files);
+        if (!evaluator) {
+            eshkol_error("Cannot inspect AOT input symbols: %s", llvm::toString(evaluator.takeError()).c_str());
+            return 1;
+        }
+        const bool needs_evaluator = *evaluator;
+        if (needs_evaluator &&
+            !append_aot_evaluator_archives(link_args, std::filesystem::path(runtime_lib).parent_path()))
+            return 1;
+
+        if (needs_agent_ffi || needs_evaluator) {
             const auto agent_ffi_path =
                 std::filesystem::path(runtime_lib).parent_path() /
                 eshkol::platform::static_library_name("eshkol-agent-ffi");
@@ -6237,7 +6328,7 @@ static int eshkol_run_main(int argc, char **argv)
         // eshkol-agent-ffi.  Keeping it after the agent dependency closure is
         // the portable static-link order; no archive repetition or linker-
         // specific rescan group is required.
-        link_args.emplace_back(runtime_lib);
+        if (!needs_evaluator) link_args.emplace_back(runtime_lib);
 
         // Add linked libraries
         for (const auto &linked_lib : linked_libs) {
@@ -6306,7 +6397,7 @@ static int eshkol_run_main(int argc, char **argv)
         const bool uses_legacy_compiler_archive =
             std::filesystem::path(runtime_lib).filename() ==
             eshkol::platform::static_library_name("eshkol-static");
-        if (uses_legacy_compiler_archive) {
+        if (uses_legacy_compiler_archive || needs_evaluator) {
             append_host_llvm_link_args(link_args);
         }
 

@@ -223,19 +223,26 @@
             const selected = Object.create(null);
             const decoder = new TextDecoder('utf-8', {fatal: true});
             for (const file of picker.files) {
-              if (!/\.(esk|scm|ss|sld)$/i.test(file.name)) continue;
               const name = file.webkitRelativePath
                 ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
               if (Object.prototype.hasOwnProperty.call(selected, name)) {
                 throw new Error('Duplicate project path: ' + name);
               }
-              selected[name] = decoder.decode(await file.arrayBuffer());
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              selected[name] = /\.(esk|scm|ss|sld)$/i.test(name) ? decoder.decode(bytes) : bytes;
             }
-            if (picker.dataset.eshkolProject === 'folder') {
-              for (const name of Object.keys(projectFiles)) delete projectFiles[name];
-            }
-            Object.assign(projectFiles, selected);
-            if (status) status.textContent = Object.keys(projectFiles).length + ' source files available';
+            const vm = window._eshkolVM;
+            const applySelection = () => {
+              if (picker.dataset.eshkolProject === 'folder') {
+                for (const name of Object.keys(projectFiles)) delete projectFiles[name];
+              }
+              Object.assign(projectFiles, selected);
+              if (vm) vm.eshkolGuestFS.syncProject();
+              const count = Object.keys(projectFiles).length;
+              if (status) status.textContent = count + (count === 1 ? ' project file available' : ' project files available');
+            };
+            if (vm) await window.EshkolWebGPU.vmSerial(vm, applySelection);
+            else applySelection();
           } catch (error) {
             if (status) status.textContent = error.message;
           }

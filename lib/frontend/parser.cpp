@@ -5,6 +5,7 @@
  *
  */
 #include <eshkol/module_resolver.h>
+#include <eshkol/frontend/feature_identifiers.h>
 #include <eshkol/builtin_libraries.h>
 #include <eshkol/core/ast_routing.h>
 #include <eshkol/eshkol.h>
@@ -357,6 +358,7 @@ private:
     std::vector<Token> pushback_buffer;  // Buffer for pushed back tokens
     bool fold_case_symbols_;
     std::vector<std::set<std::string>> macro_names_;
+    std::set<std::string> declared_libraries_;
     // Every token this tokenizer has read, in reading order (ADR-0026). A
     // call keeps a reference into the tape, so the reader syntax of any
     // call can be recovered if the expander later finds its head is a
@@ -365,6 +367,11 @@ private:
     std::shared_ptr<std::vector<Token>> tape_;
 
 public:
+    void noteLibrary(const std::string& name) { declared_libraries_.insert(name); }
+    bool hasLibrary(const std::string& name) const {
+        return declared_libraries_.count(name) != 0;
+    }
+
     SchemeTokenizer(const std::string& text, uint32_t start_line = 1,
                     uint32_t start_column = 1, bool fold_case_symbols = false)
         : input(text), pos(0), length(text.length()),
@@ -5330,6 +5337,7 @@ static ParserTask<eshkol_ast_t> parse_define_library_form(SchemeTokenizer& token
         }
     }
 
+    tokenizer.noteLibrary(library_name);
     lowered_forms.push_back(make_library_definition_ast(
         library_name, library_exports, form_token.line, form_token.column));
 
@@ -8092,24 +8100,10 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
         if (ast.operation.op == ESHKOL_COND_EXPAND_OP) {
             // Define supported features
             auto hasFeature = [](const std::string& feature) -> bool {
-                return command_line_feature_defined(feature) ||
-                       feature == "r7rs" || feature == "eshkol" ||
-                       feature == "ieee-float" || feature == "ratios" ||
-                       feature == "exact-complex" ||
-                #ifdef __APPLE__
-                       feature == "macosx" || feature == "darwin" ||
-                       feature == "unix" || feature == "posix" ||
-                #endif
-                #ifdef __linux__
-                       feature == "linux" || feature == "unix" || feature == "posix" ||
-                #endif
-                #if defined(__x86_64__) || defined(_M_X64)
-                       feature == "x86-64" ||
-                #endif
-                #if defined(__aarch64__) || defined(_M_ARM64)
-                       feature == "aarch64" ||
-                #endif
-                       feature == "eshkol-1.1";
+                if (command_line_feature_defined(feature)) return true;
+                for (const char* const* it = eshkol_cond_expand_features; *it; ++it)
+                    if (feature == *it) return true;
+                return false;
             };
 
             // Parse clauses until we find a match
@@ -8125,11 +8119,9 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                 if (head.type == TOKEN_SYMBOL) {
                     if (token_is_keyword(head, "and") || token_is_keyword(head, "or")) {
                         bool result = token_is_keyword(head, "and");
-                        bool saw_operand = false;
                         while (true) {
                             Token operand = tokenizer.nextToken();
                             if (operand.type == TOKEN_RPAREN) break;
-                            saw_operand = true;
                             bool value = false;
                             if (operand.type == TOKEN_LPAREN) {
                                 value = co_await parse_feature_requirement();
@@ -8139,7 +8131,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                             if (token_is_keyword(head, "and")) result = result && value;
                             else result = result || value;
                         }
-                        co_return saw_operand && result;
+                        co_return result;
                     }
                     if (token_is_keyword(head, "not")) {
                         Token operand = tokenizer.nextToken();
@@ -8157,9 +8149,26 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                         co_return !value;
                     }
 
-                    // `(library ...)` and future compound feature forms are
-                    // syntactically consumed as one requirement. They do not
-                    // match until the corresponding feature is implemented.
+                    if (token_is_keyword(head, "library")) {
+                        std::string name;
+                        if (!parse_r7rs_library_name(tokenizer, head, &name, "cond-expand library"))
+                            co_return false;
+                        Token close = tokenizer.nextToken();
+                        if (close.type != TOKEN_RPAREN) {
+                            PARSE_ERROR_AT(close, "cond-expand library requires one library name");
+                            co_return false;
+                        }
+                        if (!eshkol_module_name_allowed(name.c_str())) co_return false;
+                        if (tokenizer.hasLibrary(name) || eshkol_stdlib_module_path(name.c_str()))
+                            co_return true;
+                        const auto separator = g_parse_filename.find_last_of("/\\");
+                        const auto base = separator == std::string::npos ? std::string(".")
+                            : g_parse_filename.substr(0, separator + 1);
+                        char path[4096];
+                        co_return eshkol_resolve_module_source_path_c(
+                            name.c_str(), base.c_str(), nullptr, path, sizeof(path)) != 0;
+                    }
+                    // Consume an unrecognized compound requirement as one datum.
                     int depth = 1;
                     while (depth > 0) {
                         Token rest = tokenizer.nextToken();

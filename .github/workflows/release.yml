@@ -361,6 +361,9 @@ jobs:
           test -s "$agent_yoga_archive"
           cp "$runtime_archive" "$pkg_dir/lib/"
           cp "$runtime_archive" "$pkg_dir/lib/eshkol/"
+          for dest in "$pkg_dir/lib" "$pkg_dir/lib/eshkol"; do
+            cp "${{ matrix.build_dir }}/libeshkol-static.a" "$dest/libeshkol-evaluator-compiler.a"
+          done
           cp "$repl_lib_archive" "$pkg_dir/lib/"
           cp "$repl_lib_archive" "$pkg_dir/lib/eshkol/"
           cp "$agent_ffi_archive" "$pkg_dir/lib/"
@@ -1090,6 +1093,13 @@ jobs:
           Copy-Item -LiteralPath $stdlibBitcode -Destination $libEshkolDir
           Copy-Item -LiteralPath $runtimeLibrary -Destination $libDir
           Copy-Item -LiteralPath $runtimeLibrary -Destination $libEshkolDir
+          $evalArchive = Join-Path $binaryDir 'eshkol-static.lib'
+          if (-not (Test-Path -LiteralPath $evalArchive)) { $evalArchive = Join-Path '${{ matrix.build_dir }}' 'eshkol-static.lib' }
+          $evalExports = Join-Path '${{ matrix.build_dir }}' 'eshkol-run_runtime_exports.def'
+          foreach ($dest in @($libDir, $libEshkolDir)) {
+            Copy-Item -LiteralPath $evalArchive -Destination (Join-Path $dest 'eshkol-evaluator-compiler.lib')
+            Copy-Item -LiteralPath $evalExports -Destination (Join-Path $dest 'eshkol-evaluator-runtime.def')
+          }
           Copy-Item -LiteralPath $replLibrary -Destination $libDir
           Copy-Item -LiteralPath $replLibrary -Destination $libEshkolDir
           Copy-Item -LiteralPath $agentFfiLibrary -Destination $libDir

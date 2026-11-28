@@ -9,7 +9,8 @@
 (define (check ok text) (unless ok (error text)))
 (define account "eshkol-denied-regression")
 (define output "sentinel")
-(capability-install-policy! '(file-read))
+;; Allow dispatch to the native bridge while denying its Keychain capability.
+(capability-install-policy! '(file-read ffi))
 (check (= (kc-size account (string-byte-length account)) -1) "native size bypassed denial")
 (check (= (kc-get account (string-byte-length account) output 8) -1) "native get bypassed denial")
 (check (string=? output "sentinel") "denied native get modified output")

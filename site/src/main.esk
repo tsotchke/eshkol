@@ -1429,7 +1429,6 @@
           (let ((picker (web-create-element "input")))
             (web-set-attribute picker "type" "file")
             (web-set-attribute picker "multiple" "multiple")
-            (web-set-attribute picker "accept" ".esk,.scm,.ss,.sld")
             (web-set-attribute picker "data-eshkol-project" "files")
             (web-append-child label picker)))
         (let ((label (create-text "label" "Project folder " controls)))
