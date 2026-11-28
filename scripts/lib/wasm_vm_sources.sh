@@ -35,6 +35,7 @@ ESHKOL_WASM_VM_SOURCES=(
     "$REPO_ROOT/lib/core/unicode.cpp"
     "$REPO_ROOT/lib/core/platform_runtime.cpp"
     "$REPO_ROOT/lib/core/model_io_atomic.c"
+    "$REPO_ROOT/lib/core/onnx_export.c"
     "$REPO_ROOT/lib/core/tensor_validation.cpp"
     "$REPO_ROOT/lib/core/linear_solve_portable.c"
     "$REPO_ROOT/lib/core/tensor_cross_entropy.c"

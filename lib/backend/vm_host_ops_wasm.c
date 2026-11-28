@@ -3,6 +3,7 @@
 #endif
 
 #include "eshkol/backend/vm_host_ops.h"
+#include "eshkol/core/onnx_export.h"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
@@ -26,37 +27,21 @@ EM_JS(int, vm_guest_fs_enabled, (), {
 });
 
 EM_JS(int, vm_guest_fs_sync, (const char* root), {
-    var files = typeof Module !== 'undefined' ? Module['eshkolFiles'] : 0;
-    if (!files || typeof FS === 'undefined') return 1;
-    var base = UTF8ToString(root);
-    function normalize(value) {
-        var parts = value.split('/'), path = [];
-        for (var i = 0; i < parts.length; ++i) {
-            if (parts[i].length === 0 || parts[i] === '.') continue;
-            if (parts[i] === '..') {
-                if (!path.length) return null;
-                path.pop();
-            } else path.push(parts[i]);
-        }
-        return path.join('/');
+    var api = Module['eshkolGuestFS'];
+    if (!api) return 0;
+    try {
+        api.create(UTF8ToString(root));
+        return 1;
+    } catch (error) {
+        if (Module['printErr']) Module['printErr']('guest filesystem: ' + error.message);
+        return 0;
     }
-    try { FS.mkdir(base); } catch (_) {}
-    Object.keys(files).forEach(function(name) {
-        var key = normalize(name), source = files[name];
-        if (!key || typeof source !== 'string' || source.indexOf('\u0000') >= 0) return;
-        var target = base + '/' + key, slash = target.lastIndexOf('/');
-        if (slash > base.length) { try { FS.mkdirTree(target.slice(0, slash)); } catch (_) {} }
-        try { FS.writeFile(target, source, {encoding: 'utf8'}); } catch (_) {}
-    });
-    var api = Module['eshkolGuestFilesystem'];
-    if (api && typeof api === 'object') {
-        if (!Array.isArray(api.workspaces)) api.workspaces = [];
-        api.workspaces.push(base);
-    }
-    if (!Array.isArray(Module['eshkolGuestWorkspaces'])) Module['eshkolGuestWorkspaces'] = [];
-    Module['eshkolGuestWorkspaces'].push(base);
-    return 1;
 });
+EM_JS(void, vm_guest_fs_close, (const char* root), {
+    var api = Module['eshkolGuestFS'];
+    if (api) api.close(UTF8ToString(root));
+});
+
 #endif
 
 static const VmHostPolicy vm_host_wasm_policy = {0, NULL};
@@ -139,7 +124,9 @@ int vm_guest_filesystem_init(VmHostPolicy *policy, VmGuestFilesystem *workspace)
 #endif
 
 void vm_guest_filesystem_dispose(VmHostPolicy *policy, VmGuestFilesystem *workspace) {
-    /* Keep the root so browser callers can inspect guest-created files. */
+#if defined(__EMSCRIPTEN__)
+    if (workspace && workspace->enabled) vm_guest_fs_close(workspace->root);
+#endif
     if (policy) policy->opaque = NULL;
     if (workspace) workspace->enabled = 0;
 }
@@ -225,16 +212,12 @@ static VmHostResult vm_host_wasm_export(const VmHostPolicy *policy, const char *
     if (!shape || rank <= 0 || !data || count <= 0 ||
         !vm_guest_resolve(policy, path, resolved, sizeof(resolved)))
         return vm_host_result(VM_HOST_ERR_INVALID);
-    FILE *file = fopen(resolved, "wb");
-    if (!file) return vm_host_result(VM_HOST_ERR_IO);
-    int ok = fprintf(file, "# eshkol tensor rank %d\n", rank) >= 0;
-    for (int i = 0; ok && i < rank; ++i)
-        ok = fprintf(file, "%s%lld", i ? " " : "", (long long)shape[i]) >= 0;
-    if (ok) ok = fputc('\n', file) != EOF;
-    for (int64_t i = 0; ok && i < count; ++i)
-        ok = fprintf(file, "%.17g%s", data[i], (i + 1 == count) ? "\n" : " ") >= 0;
-    if (fclose(file) != 0) ok = 0;
-    return vm_host_result(ok ? VM_HOST_OK : VM_HOST_ERR_IO);
+    if (rank > 8) rank = 8; /* Match the hosted exporter ceiling. */
+    const char *names[] = {"tensor"};
+    const int64_t *shapes[] = {shape};
+    const double *items[] = {data};
+    return vm_host_result(eshkol_onnx_export(resolved, names, shapes, &rank, items, &count, 1)
+                          == 0 ? VM_HOST_OK : VM_HOST_ERR_IO);
 #else
     (void)path; (void)shape; (void)rank; (void)data; (void)count;
     return vm_host_result(VM_HOST_ERR_CAPABILITY_DENIED);

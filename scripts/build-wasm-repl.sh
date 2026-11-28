@@ -95,6 +95,7 @@ echo "== building browser REPL bundle (emcc) -> $OUT"
 if ! emcc -O2 -ffp-contract=off \
         --pre-js "$BUILD_DIR/generated/vm_module_pack_identity.js" \
         --pre-js "$REPO_ROOT/scripts/lib/wasm_product_modules.js" \
+        --pre-js "$REPO_ROOT/scripts/lib/wasm_guest_files.js" \
         -DESHKOL_VM_PRODUCT_EMBEDDED_MODULES -DESHKOL_VM_EXTERNAL_MODULE_PACK \
         -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME='EshkolVM' \
         -s ERROR_ON_UNDEFINED_SYMBOLS=0 \

@@ -737,6 +737,10 @@ static void vm_host_export_tensor(VM *vm, const VmHostOps *ops) {
         vm_push(vm, BOOL_VAL(0));
         return;
     }
+    if (tensor->n_dims > 8) {
+        vm_raise_error_msg(vm, "onnx-export-tensor: maximum supported rank is 8");
+        return;
+    }
     if (!tensor->owns_data) tensor = vm_tensor_copy(&vm->heap.regions, tensor);
     if (!tensor) {
         vm_push(vm, BOOL_VAL(0));
