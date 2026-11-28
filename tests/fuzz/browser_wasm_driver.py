@@ -38,7 +38,8 @@ def main(request=None, handler_class=None):
     base = "http://127.0.0.1:%d/" % port
 
     try:
-        if engine == "safari" or (engine == "firefox" and os.getenv("ESHKOL_FIREFOX_WEBDRIVER")):
+        driver_override = {"edge": "ESHKOL_EDGE_WEBDRIVER", "firefox": "ESHKOL_FIREFOX_WEBDRIVER"}.get(engine)
+        if engine == "safari" or (driver_override and os.getenv(driver_override)):
             run_webdriver(engine, base, programs, project, timeout_ms, raw_bytes,
                           int(request.get("launch_timeout_ms", 180000)))
             return 0
@@ -206,6 +207,12 @@ def run_webdriver(engine, base, programs, project, timeout_ms, raw_bytes, launch
     if engine == "safari":
         executable = shutil.which("safaridriver")
         capabilities = {"browserName": "Safari"}
+    elif engine == "edge":
+        executable = os.environ["ESHKOL_EDGE_WEBDRIVER"]
+        options = {"args": ["--headless=new", "--no-first-run"]}
+        if os.environ.get("ESHKOL_EDGE_BINARY"):
+            options["binary"] = os.environ["ESHKOL_EDGE_BINARY"]
+        capabilities = {"browserName": "MicrosoftEdge", "ms:edgeOptions": options}
     else:
         executable = os.environ["ESHKOL_FIREFOX_WEBDRIVER"]
         options = {"args": ["-headless"]}
@@ -233,8 +240,12 @@ def run_webdriver(engine, base, programs, project, timeout_ms, raw_bytes, launch
             conn.close()
 
     session = None
-    driver_args = [executable, "-p", str(port)] if engine == "safari" else [
-        executable, "--host", "127.0.0.1", "--port", str(port)]
+    if engine == "safari":
+        driver_args = [executable, "-p", str(port)]
+    elif engine == "edge":
+        driver_args = [executable, "--port=" + str(port)]
+    else:
+        driver_args = [executable, "--host", "127.0.0.1", "--port", str(port)]
     if engine == "firefox" and os.environ.get("ESHKOL_WASM_ORACLE_SCRATCH"):
         driver_args += ["--profile-root", os.environ["ESHKOL_WASM_ORACLE_SCRATCH"]]
     scratch = os.environ.get("ESHKOL_WASM_ORACLE_SCRATCH")
