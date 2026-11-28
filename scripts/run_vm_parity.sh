@@ -568,6 +568,16 @@ else
     rc=0
 fi
 
+# Only the full native/VM/ESKB run can attest this v1.4 release criterion.
+if [ "$DO_ESKB" -eq 1 ]; then
+    case "$rc" in
+        0) strict_verdict=PASS ;;
+        1) strict_verdict=FAIL ;;
+        *) strict_verdict=INFRA ;;
+    esac
+    emit_event "vm_parity_strict_full" "$strict_verdict" "$gate_summary"
+fi
+
 # Mirror only after every event (including the final gate verdict) has been
 # appended, so a durable-root mirror is never missing the summary line.
 eshkol_durable_mirror_trace "$TRACE_FILE" vm_parity.jsonl

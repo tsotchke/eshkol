@@ -155,8 +155,9 @@ cat > "$raw_extern_ok" <<'ESK'
 (define p (c-getenv "PATH"))
 (display (if (null? p) "unset" "set"))
 (newline)
-(extern ptr c-strchr ptr i32 :real strchr)
-(display (if (null? (c-strchr #f 65)) "null-ok" "null-ok"))
+;; strtod explicitly permits a null end pointer and returns the parsed value.
+(extern f64 c-strtod ptr ptr :real strtod)
+(display (if (= (c-strtod "6.5" #f) 6.5) "null-ok" (error "strtod result")))
 (newline)
 ESK
 

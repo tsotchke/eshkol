@@ -17,7 +17,10 @@
 set -u
 ESHKOL_RUN="${1:?usage}"; VM="${2:?usage}"; WORK="${3:?usage}"; LIBDIR="${4:?usage}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/../../scripts/lib/harness_outcome.sh"
 mkdir -p "$WORK" || { echo "FAIL: cannot create $WORK"; exit 1; }
+# Keep the byte-oriented timeout helper on a locale available on Darwin and Linux.
+export LC_ALL=C LC_CTYPE=C LANG=C
 export ESHKOL_VM_NO_DISASM=1
 PASS=0; FAILED=0
 fail() { echo "FAIL: $1"; FAILED=$((FAILED + 1)); }
@@ -48,7 +51,7 @@ start_peer() {   # fixture -> sets PEER_PID, exports TYPES_EXT_PORT_FILE
     fi
     export TYPES_EXT_PORT_FILE="$WORK/$(basename "$1" .esk).port"
     rm -f "$TYPES_EXT_PORT_FILE"
-    timeout 120 "$pbin" > "$WORK/peer.out" 2> "$WORK/peer.err" &
+    eshkol_outcome_guarded 120 "$pbin" > "$WORK/peer.out" 2> "$WORK/peer.err" &
     PEER_PID=$!
     for _ in $(seq 1 300); do
         grep -q . "$TYPES_EXT_PORT_FILE" 2>/dev/null && return 0
@@ -79,18 +82,18 @@ for f in "$HERE"/*_ok.esk; do
     done < <(sed -n 's/^;; EXPECT-SCHEME: //p' "$f")
     if has_engine "$f" aot; then
         start_peer "$f" || { ok=0; continue; }
-        timeout 120 "$bin" > "$WORK/$name.aot" 2> "$WORK/$name.aot.err" || { fail "$name [aot]: exit $?"; ok=0; }
+        eshkol_outcome_guarded 120 "$bin" > "$WORK/$name.aot" 2> "$WORK/$name.aot.err" || { fail "$name [aot]: exit $?"; ok=0; }
         stop_peer "$f" aot || ok=0
         check_output "$f" "$WORK/$name.aot" aot || ok=0
     fi
     if has_engine "$f" jit; then
         start_peer "$f" || { ok=0; continue; }
-        timeout 300 "$ESHKOL_RUN" -r "$f" -L "$LIBDIR" > "$WORK/$name.jit" 2> "$WORK/$name.jit.err" || { fail "$name [jit]: exit $?"; ok=0; }
+        eshkol_outcome_guarded 300 "$ESHKOL_RUN" -r "$f" -L "$LIBDIR" > "$WORK/$name.jit" 2> "$WORK/$name.jit.err" || { fail "$name [jit]: exit $?"; ok=0; }
         stop_peer "$f" jit || ok=0
         check_output "$f" "$WORK/$name.jit" jit || ok=0
     fi
     if has_engine "$f" vm && [ "$VM" != none ] && [ -x "$VM" ]; then
-        (cd "$(dirname "$LIBDIR")" && timeout 300 "$VM" "$f") > "$WORK/$name.vm" 2> "$WORK/$name.vm.err" || { fail "$name [vm]: exit $?"; ok=0; }
+        (cd "$(dirname "$LIBDIR")" && eshkol_outcome_guarded 300 "$VM" "$f") > "$WORK/$name.vm" 2> "$WORK/$name.vm.err" || { fail "$name [vm]: exit $?"; ok=0; }
         check_output "$f" "$WORK/$name.vm" vm || ok=0
     fi
     [ $ok -eq 1 ] && { PASS=$((PASS + 1)); echo "ok   $name"; }
@@ -105,12 +108,12 @@ for f in "$HERE"/reject/*.esk; do
     if [ -e "$bin" ]; then fail "$name: a binary was written for a refused program"; ok=0; fi
     grep -qF -- "$want" "$WORK/$name.cerr" || { fail "$name: missing diagnostic '$want': $(grep -m2 -i error "$WORK/$name.cerr")"; ok=0; }
     if has_engine "$f" jit; then
-        timeout 300 "$ESHKOL_RUN" -r "$f" -L "$LIBDIR" > "$WORK/$name.jit" 2> "$WORK/$name.jit.err"; jrc=$?
+        eshkol_outcome_guarded 300 "$ESHKOL_RUN" -r "$f" -L "$LIBDIR" > "$WORK/$name.jit" 2> "$WORK/$name.jit.err"; jrc=$?
         [ $jrc -ne 0 ] || { fail "$name [jit]: the JIT ran a program the checker refuses"; ok=0; }
         grep -qF -- "$want" "$WORK/$name.jit.err" || { fail "$name [jit]: missing diagnostic '$want'"; ok=0; }
     fi
     if has_engine "$f" vm && [ "$VM" != none ] && [ -x "$VM" ]; then
-        (cd "$(dirname "$LIBDIR")" && timeout 120 "$VM" "$f") > "$WORK/$name.vm" 2> "$WORK/$name.vm.err"; vrc=$?
+        (cd "$(dirname "$LIBDIR")" && eshkol_outcome_guarded 120 "$VM" "$f") > "$WORK/$name.vm" 2> "$WORK/$name.vm.err"; vrc=$?
         [ $vrc -ne 0 ] || { fail "$name [vm]: the VM ran a program the checker refuses"; ok=0; }
         grep -qF -- "$want" "$WORK/$name.vm.err" || { fail "$name [vm]: missing diagnostic '$want'"; ok=0; }
     fi

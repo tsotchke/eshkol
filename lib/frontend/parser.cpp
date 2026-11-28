@@ -73,6 +73,7 @@ static thread_local std::string g_parse_filename = "<unknown>";
 static thread_local uint32_t g_parse_filename_id = 0;
 static thread_local const char* g_parse_source = NULL;
 static thread_local std::set<std::string>* g_parser_macro_names = nullptr;
+static thread_local std::set<std::string>* g_parser_library_names = nullptr;
 
 namespace {
 int parser_macro_names_slot() {
@@ -88,20 +89,33 @@ void parser_macro_names_event(std::ios_base::event event, std::ios_base& stream,
         stored = new std::set<std::string>(*static_cast<std::set<std::string>*>(stored));
     }
 }
+int parser_library_names_slot() {
+    static const int slot = std::ios_base::xalloc();
+    return slot;
+}
+std::set<std::string>& parser_stream_names(std::istream& stream, int slot) {
+    auto*& stored = stream.pword(slot);
+    if (!stored) {
+        stored = new std::set<std::string>;
+        stream.register_callback(parser_macro_names_event, slot);
+    }
+    return *static_cast<std::set<std::string>*>(stored);
+}
 class ParserMacroStreamBinding {
-    std::set<std::string>* previous_;
+    std::set<std::string>* previous_macros_;
+    std::set<std::string>* previous_libraries_;
 public:
     explicit ParserMacroStreamBinding(std::istream& stream)
-        : previous_(g_parser_macro_names) {
-        const int slot = parser_macro_names_slot();
-        auto*& stored = stream.pword(slot);
-        if (!stored) {
-            stored = new std::set<std::string>;
-            stream.register_callback(parser_macro_names_event, slot);
-        }
-        g_parser_macro_names = static_cast<std::set<std::string>*>(stored);
+        : previous_macros_(g_parser_macro_names), previous_libraries_(g_parser_library_names) {
+        auto& macros = parser_stream_names(stream, parser_macro_names_slot());
+        auto& libraries = parser_stream_names(stream, parser_library_names_slot());
+        g_parser_macro_names = &macros;
+        g_parser_library_names = &libraries;
     }
-    ~ParserMacroStreamBinding() { g_parser_macro_names = previous_; }
+    ~ParserMacroStreamBinding() {
+        g_parser_macro_names = previous_macros_;
+        g_parser_library_names = previous_libraries_;
+    }
 };
 }
 
@@ -370,7 +384,14 @@ private:
 public:
     void noteLibrary(const std::string& name) { declared_libraries_.insert(name); }
     bool hasLibrary(const std::string& name) const {
-        return declared_libraries_.count(name) != 0;
+        return declared_libraries_.count(name) != 0 ||
+               (g_parser_library_names && g_parser_library_names->count(name));
+    }
+    const std::set<std::string>& formLibraries() const { return declared_libraries_; }
+    void restoreFormLibraries(std::set<std::string> names) { declared_libraries_ = std::move(names); }
+    void commitFormLibraries() const {
+        if (g_parser_library_names)
+            g_parser_library_names->insert(declared_libraries_.begin(), declared_libraries_.end());
     }
 
     SchemeTokenizer(const std::string& text, uint32_t start_line = 1,
@@ -398,6 +419,7 @@ public:
           pushback_buffer(other.pushback_buffer),
           fold_case_symbols_(other.fold_case_symbols_),
           macro_names_(other.macro_names_),
+          declared_libraries_(other.declared_libraries_),
           tape_(std::make_shared<std::vector<Token>>(*other.tape_)) {}
     SchemeTokenizer& operator=(const SchemeTokenizer&) = delete;
 
@@ -8217,7 +8239,9 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     clause_matches = !matched && (co_await parse_feature_requirement());
                 }
 
-                // Parse body expressions of this clause
+                const bool select = clause_matches && !matched;
+                std::set<std::string> previous_libraries;
+                if (!select) previous_libraries = tokenizer.formLibraries();
                 std::vector<eshkol_ast_t> clause_body;
                 while (true) {
                     token = tokenizer.nextToken();
@@ -8235,9 +8259,11 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     clause_body.push_back(expr);
                 }
 
-                if (clause_matches && !matched) {
+                if (select) {
                     matched = true;
-                    matched_body = clause_body;
+                    matched_body = std::move(clause_body);
+                } else {
+                    tokenizer.restoreFormLibraries(std::move(previous_libraries));
                 }
             }
 
@@ -10041,9 +10067,17 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
 
             // Parse the variable to differentiate with respect to
             token = tokenizer.nextToken();
-            // Accept both bare symbol and quoted symbol: (diff expr x) or (diff expr 'x)
+            // Accept a variable and both equivalent spellings of its quoted symbol.
             if (token.type == TOKEN_QUOTE) {
                 token = tokenizer.nextToken();
+            } else if (token.type == TOKEN_LPAREN) {
+                Token quote = tokenizer.nextToken();
+                token = tokenizer.nextToken();
+                Token end_quote = tokenizer.nextToken();
+                if (!token_is_keyword(quote, "quote") || end_quote.type != TOKEN_RPAREN) {
+                    PARSE_ERROR_AT(quote, "diff requires variable name as second argument");
+                    co_return {.type = ESHKOL_INVALID};
+                }
             }
             if (token.type != TOKEN_SYMBOL) {
                 PARSE_ERROR_AT(token, "diff requires variable name as second argument");
@@ -12243,6 +12277,7 @@ static eshkol_ast_t parse_next_ast_from_stream_body(std::istream &in_stream)
             {
                 eshkol::ToplevelFormParseScope toplevel;
                 result = parse_expression(tokenizer).run();
+                if (result.type != ESHKOL_INVALID) tokenizer.commitFormLibraries();
             }
             g_parse_source = NULL;
 

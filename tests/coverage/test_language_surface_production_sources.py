@@ -243,6 +243,7 @@ class ProductionSurfaceSources(unittest.TestCase):
             module_surface = SURFACE.extract_stdlib_surface(str(REPO))
             inputs = {
                 "lib/backend/eshkol_vm.c", "lib/backend/llvm_codegen.cpp",
+                "lib/backend/vm_numeric.h",
                 "lib/backend/vm_prelude_source.h", "lib/frontend/parser.cpp",
                 "inc/eshkol/eshkol.h", "lib/agent/quantum.esk",
                 "lib/agent/pqc.esk",

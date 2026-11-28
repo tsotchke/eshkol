@@ -96,7 +96,7 @@ sha256 = "62afaa3b96016d45405a1989c0046500ce568a7d6f93b8fc6998dc1d610a5b8d"
 
 [[file]]
 path = "run.py"
-sha256 = "89ffc79d8ab0b1033c02ff35a17aeef4b4a1ec3599feeebfbbf33340e352d562"
+sha256 = "eeb97a0c077c2b24e13351f2fa56d8faa006d42297fee679c9806030ac8da481"
 
 [[file]]
 path = "probe.esk"
@@ -172,7 +172,7 @@ sha256 = "ae4f507b5719482579e8cd0b193aa6fdc1e1ce2f24586835a3e981e7528e0423"
 
 [[file]]
 path = "review_self_test.py"
-sha256 = "4a86b3cd0c7bcdf617688090c5dd980703809f09850c2d8de537bc3d18bf200e"
+sha256 = "38aa990ffedf92f373d5f11d532f99e124badffca89bcf63757d46f7be581370"
 
 [[file]]
 path = "REVIEW.md"

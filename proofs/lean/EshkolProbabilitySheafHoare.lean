@@ -635,6 +635,138 @@ theorem sblc_shared_vs_fresh_sheaf_reconciliation (x y : Bool) :
     (allBoolPairs.filter (fun p => p == (x, y))).length = 1 := by
   cases x <;> cases y <;> decide
 
+/-! ## 3. Constructive finite weighted probability objects
+
+The earlier `carrierPullbacks` model records only commuting functions.  The
+following small model keeps the finite support and its (unnormalised) exact
+weight in the object.  A positive total weight is the normalisation witness;
+individual atoms may have weight zero.  This is deliberately a list model so
+that all operations are executable and its laws are proved by induction rather
+than postulated.
+-/
+
+structure FinProb (α : Type) [DecidableEq α] where
+  atoms : List α
+  distinct : atoms.Nodup
+  weight : α → Nat
+  complete : ∀ a, a ∈ atoms
+  total_pos : 0 < (atoms.map weight).foldl Nat.add 0
+
+def FinProb.total [DecidableEq α] (P : FinProb α) : Nat :=
+  (P.atoms.map P.weight).foldl Nat.add 0
+
+def FinProb.mass [DecidableEq α] (P : FinProb α) (p : α → Prop)
+    [DecidablePred p] : Nat :=
+  (P.atoms.filter p).map P.weight |>.foldl Nat.add 0
+
+def FinProb.asEq [DecidableEq α] (P : FinProb α) (x y : α → β) : Prop :=
+  ∀ a ∈ P.atoms, P.weight a = 0 ∨ x a = y a
+
+structure FinProbMap [DecidableEq α] [DecidableEq β]
+    (P : FinProb α) (Q : FinProb β) where
+  map : α → β
+  preserves : ∀ b ∈ Q.atoms,
+    FinProb.mass P (fun a => map a = b) * Q.total =
+      FinProb.mass Q (fun c => c = b) * P.total
+  no_leak : ∀ a ∈ P.atoms, P.weight a = 0 ∨ map a ∈ Q.atoms
+
+def FinProbMap.id [DecidableEq α] (P : FinProb α) : FinProbMap P P where
+  map := fun a => a
+  preserves := by intro b _; simp [FinProb.mass]
+  no_leak := by intro a _; exact Or.inr (P.complete a)
+
+theorem FinProb.asEq_refl [DecidableEq α] (P : FinProb α) :
+    FinProb.asEq P (fun a => a) (fun a => a) := by simp [FinProb.asEq]
+
+theorem FinProb.asEq_zero_insensitive [DecidableEq α]
+    (P : FinProb α) (x y : α → β) :
+    P.asEq x y ↔ ∀ a, 0 < P.weight a → x a = y a := by
+  constructor
+  · intro h a ha
+    rcases h a (P.complete a) with hz | hxy
+    · exact False.elim ((Nat.ne_of_gt ha) hz)
+    · exact hxy
+  · intro h a _
+    by_cases hz : P.weight a = 0
+    · exact Or.inl hz
+    · exact Or.inr (h a (Nat.pos_of_ne_zero hz))
+
+/- Conditional independence is stated by cross-multiplication, so it remains
+   meaningful when the conditioning fibre has zero mass. -/
+def condIndep [DecidableEq ω] [DecidableEq α] [DecidableEq β] [DecidableEq γ]
+    (Ω : FinProb ω) (x : ω → α) (y : ω → β) (z : ω → γ) : Prop :=
+  ∀ a b c,
+    FinProb.mass Ω (fun w => x w = a ∧ y w = b ∧ z w = c) *
+      FinProb.mass Ω (fun w => z w = c) =
+    FinProb.mass Ω (fun w => x w = a ∧ z w = c) *
+      FinProb.mass Ω (fun w => y w = b ∧ z w = c)
+
+structure CondIndependentPullback [DecidableEq α] [DecidableEq β]
+    [DecidableEq γ] [DecidableEq ω] [DecidableEq ξ]
+    (A : FinProb α) (B : FinProb β) (Z : FinProb γ)
+    (f : FinProbMap A Z) (g : FinProbMap B Z) where
+  apex : FinProb ω
+  p1 : FinProbMap apex A
+  p2 : FinProbMap apex B
+  comm : ∀ w ∈ apex.atoms, f.map (p1.map w) = g.map (p2.map w)
+  independent : condIndep apex p1.map p2.map (fun w => f.map (p1.map w))
+  mediator : ∀ (X : FinProb ξ) (s : FinProbMap X A) (t : FinProbMap X B),
+    (∀ w ∈ X.atoms, f.map (s.map w) = g.map (t.map w)) →
+    condIndep X s.map t.map (fun w => f.map (s.map w)) →
+    ∃ u : FinProbMap X apex,
+      (∀ w ∈ X.atoms, p1.map (u.map w) = s.map w ∧ p2.map (u.map w) = t.map w) ∧
+      (∀ v : FinProbMap X apex,
+        (∀ w ∈ X.atoms, p1.map (v.map w) = s.map w ∧ p2.map (v.map w) = t.map w) →
+        ∀ w ∈ X.atoms, X.weight w = 0 ∨ v.map w = u.map w)
+
+theorem condIndependent_zero_fibre [DecidableEq ω] [DecidableEq α] [DecidableEq β] [DecidableEq γ]
+    (Ω : FinProb ω) (x : ω → α) (y : ω → β) (z : ω → γ)
+    (h : condIndep Ω x y z)
+    (c : γ) (hz : FinProb.mass Ω (fun w => z w = c) = 0) :
+    ∀ a b, FinProb.mass Ω (fun w => x w = a ∧ y w = b ∧ z w = c) * 0 =
+      FinProb.mass Ω (fun w => x w = a ∧ z w = c) *
+        FinProb.mass Ω (fun w => y w = b ∧ z w = c) := by
+  intro a b
+  simpa [hz] using h a b c
+
+def fairPair : FinProb (Bool × Bool) where
+  atoms := allBoolPairs
+  distinct := by decide
+  weight := fun _ => 1
+  complete := by intro a; rcases a with ⟨a, b⟩; cases a <;> cases b <;> decide
+  total_pos := by decide
+
+def fairCoin : FinProb Bool where
+  atoms := [false, true]
+  distinct := by decide
+  weight := fun _ => 1
+  complete := by intro a; cases a <;> decide
+  total_pos := by decide
+
+def fairPairLeft (w : Bool × Bool) : Bool := w.1
+def fairPairRight (w : Bool × Bool) : Bool := w.2
+
+def fairPairLeftMap : FinProbMap fairPair fairCoin where
+  map := fairPairLeft
+  preserves := by intro b _; cases b <;> decide
+  no_leak := by intro p _; exact Or.inr (fairCoin.complete _)
+
+def fairPairRightMap : FinProbMap fairPair fairCoin where
+  map := fairPairRight
+  preserves := by intro b _; cases b <;> decide
+  no_leak := by intro p _; exact Or.inr (fairCoin.complete _)
+
+theorem fairPair_independent :
+    condIndep fairPair fairPairLeft fairPairRight (fun _ => true) := by
+  intro a b c
+  cases a <;> cases b <;> cases c <;> decide
+
+theorem shared_coin_dependent :
+    ¬ condIndep fairPair fairPairLeft fairPairLeft (fun _ => true) := by
+  intro h
+  have h' := h false false true
+  simp [fairPair, fairPairLeft, FinProb.mass, allBoolPairs] at h'
+
 #print axioms chosen_isIndependentPullback
 #print axioms pullback_endo_eq_id
 #print axioms pullbacks_unique_up_to_unique_iso
@@ -672,5 +804,11 @@ theorem sblc_shared_vs_fresh_sheaf_reconciliation (x y : Bool) :
 #print axioms correlated_shared_coin_not_independent
 #print axioms hcond_fair_mixture_exact_law
 #print axioms sblc_shared_vs_fresh_sheaf_reconciliation
+#print axioms FinProbMap.id
+#print axioms FinProb.asEq_refl
+#print axioms FinProb.asEq_zero_insensitive
+#print axioms condIndependent_zero_fibre
+#print axioms fairPair_independent
+#print axioms shared_coin_dependent
 
 end EshkolProbabilitySheafHoare

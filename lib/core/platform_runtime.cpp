@@ -882,6 +882,24 @@ const StdlibModule* stdlib_module(const std::string& name) {
     return find_stdlib_module(module_path_candidates(name));
 }
 
+// A relocated build executable may use its own source installation when
+// explicitly selected. An environment path cannot grant this status to a
+// different directory, and module contents still have to match the manifest.
+#ifndef __EMSCRIPTEN__
+bool configured_build_source_requested() {
+    const char* configured = nonempty_env("ESHKOL_PATH");
+    if (!configured) return false;
+    std::istringstream entries(configured);
+    std::string entry;
+    while (std::getline(entries, entry, module_path_separator)) {
+        std::error_code ec;
+        if (!entry.empty() && std::filesystem::equivalent(entry, ESHKOL_MODULE_SOURCE_DIR, ec))
+            return true;
+    }
+    return false;
+}
+#endif
+
 std::string verified_module(const std::filesystem::path& root, const StdlibModule& module) {
     std::string path = module_file_if_regular(root / module.path);
     if (path.empty()) return {};
@@ -932,6 +950,11 @@ InstallSearchRoot module_source_root() {
             return root;
         }
     }
+
+#ifndef __EMSCRIPTEN__
+    if (configured_build_source_requested())
+        return {std::filesystem::path(ESHKOL_MODULE_SOURCE_DIR), InstallOrigin::WorkingTree};
+#endif
 
     // No root carried stdlib.esk. Fall back to the first directory that at
     // least exists, so a partial install still resolves user modules — but
@@ -987,6 +1010,9 @@ std::string resolve_module_source_path(const std::string& module_name,
             auto path = verified_module(root, *module);
             if (!path.empty()) return path;
         }
+#ifndef __EMSCRIPTEN__
+        if (configured_build_source_requested()) return verified_module(ESHKOL_MODULE_SOURCE_DIR, *module);
+#endif
         return {};
     }
 
@@ -1614,6 +1640,65 @@ std::vector<std::string> host_runtime_link_args() {
     while (std::getline(stream, item, ';')) {
         if (!item.empty()) {
 #ifdef __APPLE__
+            static constexpr std::string_view provider_marker =
+                "__ESHKOL_PROVIDER__/";
+            if (item.rfind(provider_marker, 0) == 0) {
+                // The payload is filename|build-tree fallback.  Prefer the
+                // package-local provider after relocation; source-tree builds
+                // retain the fallback so normal developer AOT remains usable.
+                const std::string payload = item.substr(provider_marker.size());
+                const auto separator = payload.find('|');
+                const std::string filename = payload.substr(0, separator);
+                const std::string fallback = separator == std::string::npos
+                    ? std::string{}
+                    : payload.substr(separator + 1);
+                const auto executable_dir = executable_directory();
+                const auto provider_dir = executable_dir.empty()
+                    ? std::filesystem::path{}
+                    : executable_dir.parent_path() / "lib" / "eshkol" /
+                          "providers";
+                std::error_code ec;
+                const auto provider_status = std::filesystem::symlink_status(
+                    provider_dir, ec);
+                auto packaged = provider_dir / filename;
+                ec.clear();
+                const bool safe_provider_dir = !provider_dir.empty() &&
+                    !ec && std::filesystem::is_directory(provider_status) &&
+                    !std::filesystem::is_symlink(provider_status);
+                // SDK packages commonly publish a fully-versioned filename
+                // (libfoo.0.1.23.dylib) while the imported target records its
+                // ABI filename (libfoo.0.dylib). Accept only a same-family,
+                // regular dylib from the package; never scan outside it.
+                if (safe_provider_dir &&
+                    !std::filesystem::is_regular_file(packaged)) {
+                    const auto stem_end = filename.find('.');
+                    const std::string family = filename.substr(
+                        0, stem_end == std::string::npos ? filename.size() : stem_end);
+                    for (const auto& entry : std::filesystem::directory_iterator(
+                             provider_dir, std::filesystem::directory_options::none, ec)) {
+                        if (ec) break;
+                        const auto name = entry.path().filename().string();
+                        if (name.rfind(family, 0) == 0 &&
+                            entry.path().extension() == ".dylib" &&
+                            std::filesystem::is_regular_file(entry.path())) {
+                            packaged = entry.path();
+                            break;
+                        }
+                    }
+                }
+                ec.clear();
+                const auto file_status = std::filesystem::symlink_status(packaged, ec);
+                if (safe_provider_dir && !ec &&
+                    std::filesystem::is_regular_file(file_status)) {
+                    args.push_back(std::filesystem::absolute(packaged).string());
+                    args.push_back("-Wl,-rpath,@loader_path/../lib/eshkol/providers");
+                } else if (!fallback.empty()) {
+                    args.push_back(fallback);
+                } else {
+                    args.push_back("/__eshkol_provider_missing__/" + filename);
+                }
+                continue;
+            }
             static constexpr std::string_view openssl_static_marker =
                 "__ESHKOL_OPENSSL_STATIC__/";
             if (item.rfind(openssl_static_marker, 0) == 0) {
@@ -1976,6 +2061,20 @@ extern "C" int eshkol_path_is_stdlib_module(const char* host_path) {
         if (*root_it != *file_it) return 0;
     }
     return 1;
+}
+
+extern "C" int eshkol_visit_module_candidates(const char* name,
+                                               int (*visit)(const char*, void*),
+                                               void* context) {
+    if (!eshkol_module_name_allowed(name) || !visit) return 0;
+    const auto candidates = eshkol::platform::module_path_candidates(name);
+    for (const auto& path : candidates) {
+        if (visit(path.c_str(), context)) return 1;
+    }
+    for (const auto& path : eshkol::platform::module_entry_points(candidates)) {
+        if (visit(path.c_str(), context)) return 1;
+    }
+    return 0;
 }
 
 extern "C" int eshkol_resolve_module_source_path_c(const char* module_name,

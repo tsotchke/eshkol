@@ -31,6 +31,41 @@ class ReleaseGateInputs(unittest.TestCase):
                                          "--tag", tag, "--target", oracle], capture_output=True)
                 self.assertEqual(result.returncode, expected, result.stderr)
 
+    def test_connection_sweep_cannot_accept_partial_or_foreign_evidence(self):
+        import json
+        from check_connection_sweep import evaluate
+
+        target = "v1.4-connection"
+        contracts = {"oracles": [{"name": target, "requires": [
+            {"action": "run_v14_connection_gate", "runtime_event": {"event_names": [name]}}
+            for name in ("network", "memory", "v14_connection_sweep_clean")
+        ]}]}
+        network = {"name": "network", "kind": "v1_4_connection", "value": "PASS", "run_id": "current"}
+        memory = dict(network, name="memory")
+
+        def grade(rows):
+            return evaluate(target, map(json.dumps, rows), "current", contracts)
+
+        self.assertEqual(grade([network, memory]), 2)
+        for rows in ([], [network], [network, network, memory],
+                     [network, dict(memory, value="FAIL")], [network, dict(memory, value="SKIP")],
+                     [network, dict(memory, run_id="previous")],
+                     [network, dict(memory, kind="another-producer")],
+                     [network, memory, dict(memory, name="v14_connection_sweep_clean")]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                grade(rows)
+
+    def test_abi_stage_criteria_belong_to_their_own_oracle(self):
+        data = yaml.safe_load((ROOT / ".icc/completion-oracles.yaml").read_text())
+        names = {oracle["name"]: {name for row in oracle["requires"]
+                                 for name in row.get("runtime_event", {}).get("event_names", [])}
+                 for oracle in data["oracles"] if oracle["name"] in
+                 ("v1.4-connection", "v1.4.1-abi-stage")}
+        stage = {"v14_1_oalr_abi_v2_header", "v14_1_portable_tail_transfer"}
+        self.assertEqual(names["v1.4.1-abi-stage"], stage)
+        self.assertTrue(names["v1.4-connection"].isdisjoint(stage))
+        self.assertIn("v14_connection_sweep_clean", names["v1.4-connection"])
+
     def test_criterion_count_matches_oracle_requires(self):
         from verify_v1_3_release_evidence import EXPECTED_CRITERION_COUNTS
         data = yaml.safe_load((ROOT / ".icc/completion-oracles.yaml").read_text(encoding="utf-8"))

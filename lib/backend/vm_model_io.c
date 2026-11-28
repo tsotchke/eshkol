@@ -261,6 +261,7 @@ static VmTensor* vm_model_make_special_tensor(VmRegionStack* rs,
     if (!tensor) return NULL;
     memset(tensor, 0, sizeof(*tensor));
     if (ndims == 0) {
+        tensor->storage_id = vm_tensor_new_storage_id();
         tensor->shape = tensor->inline_shape;
         tensor->strides = tensor->inline_strides;
     } else {

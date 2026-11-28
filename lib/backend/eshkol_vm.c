@@ -1358,6 +1358,7 @@ static const BuiltinDef BUILTINS[] = {
     {"_wave4b-reserved-2839", 2839, 0},
     /* Sentinel */
     {"__eshkol-emergency-exit", VM_NATIVE_EMERGENCY_EXIT, 1},
+    {"sleep", 1718, 1},
     {NULL, 0, 0}
 };
 
@@ -2744,7 +2745,8 @@ static ReplSession* repl_session_create(void) {
 #endif
     }
 
-    /* Add HALT so we can run the prelude */
+    /* Keep committed top-level slots visible across REPL inputs. */
+    chunk_emit(&rs->chunk, OP_GLOBAL_MARK, rs->chunk.n_locals);
     int halt_pos = rs->chunk.code_len;
     chunk_emit(&rs->chunk, OP_HALT, 0);
 
@@ -2822,6 +2824,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
     int saved_sp = rs->vm->sp;
     int saved_fp = rs->vm->fp;
     int saved_frame_count = rs->vm->frame_count;
+    int saved_global_top = rs->vm->global_top;
     VmModuleStateSnapshot module_state_before;
     vm_module_state_snapshot(&module_state_before);
 
@@ -2837,6 +2840,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
+        rs->vm->global_top = saved_global_top;
         vm_module_state_restore(&module_state_before);
         rs->vm->halted = 0;
         rs->vm->error = 0;
@@ -2894,6 +2898,8 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
                 echo_pending = 1;  /* value stays on the stack for the echo */
             else
                 chunk_emit(&rs->chunk, OP_POP, 0);
+        } else {
+            chunk_emit(&rs->chunk, OP_GLOBAL_MARK, rs->chunk.n_locals);
         }
         free_node(top_exprs[i]);
     }
@@ -2911,6 +2917,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
+        rs->vm->global_top = saved_global_top;
         vm_module_state_restore(&module_state_before);
         vm_clear_compile_failure();
         g_repl_jmp_active = 0;
@@ -2955,6 +2962,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
+        rs->vm->global_top = saved_global_top;
         vm_module_state_restore(&module_state_before);
     } else {
         /* Success — remove just the HALT, keep new definitions */
@@ -3550,7 +3558,7 @@ int main(int argc, char** argv) {
             } else if (!positional_only && strcmp(argv[i], "--trace") == 0) {
                 trace = 1; g_trace_on = 1;
             } else if (!positional_only && strcmp(argv[i], "--emit-eskb") == 0 && i + 1 < argc) {
-                eskb_output = argv[++i]; g_eskb_output_path = eskb_output;
+                eskb_output = argv[++i];
             } else if (!positional_only &&
                        strncmp(argv[i], "--max-source-bytes=", 19) == 0) {
                 size_t bytes = 0;
@@ -3654,7 +3662,10 @@ int main(int argc, char** argv) {
                 fread(source, 1, (size_t)flen, f); source[flen] = 0; fclose(f);
                 fprintf(stderr, "=== Eshkol VM+Compiler — compiling %s ===\n", input);
                 g_source_file_path = input;
-                run_failed = compile_and_run(source);
+                if (eskb_output && eshkol_emit_eskb_with_source_path(source, eskb_output, input) != 0)
+                    run_failed = 1;
+                else
+                    run_failed = compile_and_run(source);
                 free(source);
                 /* A program the compiler REFUSED never executed, so saying it
                  * completed would contradict the nonzero exit right above it

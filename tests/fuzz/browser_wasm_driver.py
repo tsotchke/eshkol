@@ -15,8 +15,9 @@ import sys
 import threading
 
 
-def main():
-    request = json.loads(sys.stdin.read())
+def main(request=None, handler_class=None):
+    if request is None:
+        request = json.loads(sys.stdin.read())
     asset_dir = request["asset_dir"]
     loader = request["loader"]
     programs = request["programs"]
@@ -26,9 +27,10 @@ def main():
     chrome_binary = request.get("chrome_binary")
     engine = request["browser"]
 
-    handler = functools.partial(QuietHandler, directory=asset_dir)
+    handler = functools.partial(handler_class or QuietHandler, directory=asset_dir)
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     httpd.loader = loader
+    httpd.native_reference_b64 = request.get("native_reference_b64")
     httpd.product = bool(request.get("product"))
     port = httpd.server_address[1]
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -51,7 +53,11 @@ def main():
                 else:
                     launch["channel"] = "chrome"
             if engine == "edge":
-                launch["channel"] = "msedge"
+                binary = os.environ.get("ESHKOL_EDGE_BINARY")
+                if binary:
+                    launch["executable_path"] = binary
+                else:
+                    launch["channel"] = "msedge"
                 launch["chromium_sandbox"] = True
             browser = browser_type.launch(**launch)
             context = browser.new_context()
@@ -231,7 +237,16 @@ def run_webdriver(engine, base, programs, project, timeout_ms, raw_bytes, launch
         executable, "--host", "127.0.0.1", "--port", str(port)]
     if engine == "firefox" and os.environ.get("ESHKOL_WASM_ORACLE_SCRATCH"):
         driver_args += ["--profile-root", os.environ["ESHKOL_WASM_ORACLE_SCRATCH"]]
-    driver = subprocess.Popen(driver_args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    scratch = os.environ.get("ESHKOL_WASM_ORACLE_SCRATCH")
+    if scratch:
+        import tempfile
+        with tempfile.NamedTemporaryFile(prefix=engine + "-webdriver-", suffix=".log",
+                                         dir=scratch, delete=False) as log:
+            if engine == "firefox" and os.environ.get("ESHKOL_WEBDRIVER_DEBUG") == "1":
+                driver_args += ["--log", "debug"]
+            driver = subprocess.Popen(driver_args, stdout=log, stderr=subprocess.STDOUT)
+    else:
+        driver = subprocess.Popen(driver_args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + launch_timeout_ms / 1000
         while True:

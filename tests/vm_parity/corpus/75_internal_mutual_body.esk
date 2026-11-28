@@ -1,0 +1,10 @@
+;; R7RS 5.3.2: procedure bodies pre-bind internal definitions.
+;; The local e?/o? pair must see each other, and the local name must shadow
+;; an enclosing binding with the same spelling.
+(define o? (lambda (n) #t))
+(define (test)
+  (define (e? n) (if (= n 0) #t (o? (- n 1))))
+  (define (o? n) (if (= n 0) #f (e? (- n 1))))
+  (e? 6))
+(display (test))
+(newline)

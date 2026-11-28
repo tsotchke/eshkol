@@ -2161,6 +2161,13 @@ oracles:
   - name: v1.4-connection
     aliases: [v1.4.0-connection, v1.4, v1.4-release, release-1.4, connection]
     requires:
+      - runtime_event:
+          event_kinds: [vm_parity]
+          event_names: ["vm_parity_strict_full"]
+          event_values: ["PASS"]
+        severity: high
+        label: 'ADR-0064 requires zero unsupported or waived rows and the complete native runner, VM source and persisted ESKB differential suite.'
+        action: ./scripts/run_vm_parity.sh
       - id: and_or_operand_kinds_jit
         test_evidence: true
         severity: high
@@ -2530,30 +2537,6 @@ oracles:
         action: run_v14_connection_gate
 
       # ─────────────────────────────────────────────────────────
-      # v1.4.1-STAGE (docs/design/adr/0000-unified-trajectory.md Stage 4:
-      # "OALR ABI v2 and portable tail transfer"). v1.4.1 is its own
-      # release, one stage AFTER v1.4.0-connection (this target); these
-      # two criteria are included per the task that authored this stanza
-      # and are explicitly labelled so a v1.4.0 readiness reader does not
-      # mistake them for blocking the v1.4.0 cut.
-      # ─────────────────────────────────────────────────────────
-      - runtime_event:
-          event_kinds: [v1_4_connection]
-          event_names: ["v14_1_oalr_abi_v2_header"]
-          event_values: ["PASS"]
-        severity: low
-        label: 'v1.4.1-STAGE (S4): OALR ABI v2 — 8->32 byte header, exact layout descriptors ("every pointer-bearing layout registers a descriptor or startup fails"), alias-preserving escape ledgers, structured cross-thread transfer capsules — Phase A exists (inc/eshkol/memory_abi_v2.h declares the v2 header layout and the ESHKOL_MEMORY_ABI_V2_ENABLED build switch) but is OFF by default, is not wired into the live allocator/object-header path (eshkol_object_header_t, statically asserted at 8 bytes, remains the active header), and the migration is not stageable per subsystem (see ABI_V2_MIGRATION_INVENTORY.md). Planned for v1.4.1: default-path migration'
-        action: run_v14_connection_gate
-
-      - runtime_event:
-          event_kinds: [v1_4_connection]
-          event_names: ["v14_1_portable_tail_transfer"]
-          event_values: ["PASS"]
-        severity: low
-        label: 'v1.4.1-STAGE (S4): portable tail transfer — mutual tail calls lower to LLVM `musttail` (constant stack) on AArch64, and to a portable tail-transfer dispatcher on backends where `musttail` cannot express an aggregate-return mutual call (non-AArch64 backends); scripts/run_recursion_depth.sh''s mutual_tail_{cond,forms,arity} depth cells exercise both lowerings — including the spelling-independence (cond/when/or/case) and arity-independence of the dispatcher — at up to 100,000,000 hops in constant stack, on JIT (-r), AOT `musttail`, and the AOT `aot-xfer` lane that forces the portable dispatcher (ESHKOL_TAIL_TRANSFER_ONLY=1) on an AArch64 host. No VM-backend (bytecode interpreter) equivalent exists; the internal i128 tagged-return ABI and heap-owned continuation-chain generalization ADR-0000 Stage 4 also names remain open. Planned for v1.4.1: VM-backend tail transfer and the general continuation-chain ABI'
-        action: run_v14_connection_gate
-
-      # ─────────────────────────────────────────────────────────
       # Assurance (docs/design/adr/0010-closed-loop-assurance.md A8,
       # A10-A13 — all target v1.4)
       # ─────────────────────────────────────────────────────────
@@ -2684,8 +2667,8 @@ oracles:
           event_kinds: [v1_4_connection]
           event_names: ["v14_connection_sweep_clean"]
           event_values: ["PASS"]
-        severity: low
-        label: 'Running-total sweep: every v1.4-connection probe above is green. Expected FAIL until the release actually ships — this criterion is a progress counter, not a release gate (see scripts/run_v14_connection_gate.sh''s summary line for the live pass/fail count)'
+        severity: high
+        label: 'Release sweep requires exactly one passing observation for every v1.4.0 Connection probe from this invocation.'
         action: run_v14_connection_gate
 
       # core.sheaf (ADR-0033): sheaf theory on finite sites as one library.
@@ -2911,6 +2894,25 @@ oracles:
         severity: medium
         label: 'Manifolds glued from charts (ADR-0018 amendment): core.manifold.atlas checks the cocycle condition and the chain rule of transition Jacobians exactly on exact atlases and to a stated tolerance on float ones, with core.sheaf obstructions as witnesses; the stereographic sphere atlas and the ball/half-space atlas contain the ADR-0018 chart and agree with core.manifold and core.curvature, with the K = 0 contract preserved; w1 and Cech and derived cohomology of the nerve with constant and orientation coefficients on triangulated surfaces; manifold_atlas_jit/aot, signed_curvature_jit/aot and the manifold.md examples all pass'
         action: ./scripts/run_manifold_atlas_gate.sh
+
+  - name: v1.4.1-abi-stage
+    requires:
+      - runtime_event:
+          event_kinds: [v1_4_connection]
+          event_names: ["v14_1_oalr_abi_v2_header"]
+          event_values: ["PASS"]
+        severity: low
+        label: 'v1.4.1-STAGE (S4): OALR ABI v2 — 8->32 byte header, exact layout descriptors ("every pointer-bearing layout registers a descriptor or startup fails"), alias-preserving escape ledgers, structured cross-thread transfer capsules — Phase A exists (inc/eshkol/memory_abi_v2.h declares the v2 header layout and the ESHKOL_MEMORY_ABI_V2_ENABLED build switch) but is OFF by default, is not wired into the live allocator/object-header path (eshkol_object_header_t, statically asserted at 8 bytes, remains the active header), and the migration is not stageable per subsystem (see ABI_V2_MIGRATION_INVENTORY.md). Planned for v1.4.1: default-path migration'
+        action: ./scripts/run_v14_connection_gate.sh --v1.4.1-stage
+
+      - runtime_event:
+          event_kinds: [v1_4_connection]
+          event_names: ["v14_1_portable_tail_transfer"]
+          event_values: ["PASS"]
+        severity: low
+        label: 'v1.4.1-STAGE (S4): portable tail transfer — mutual tail calls lower to LLVM `musttail` (constant stack) on AArch64, and to a portable tail-transfer dispatcher on backends where `musttail` cannot express an aggregate-return mutual call (non-AArch64 backends); scripts/run_recursion_depth.sh''s mutual_tail_{cond,forms,arity} depth cells exercise both lowerings — including the spelling-independence (cond/when/or/case) and arity-independence of the dispatcher — at up to 100,000,000 hops in constant stack, on JIT (-r), AOT `musttail`, and the AOT `aot-xfer` lane that forces the portable dispatcher (ESHKOL_TAIL_TRANSFER_ONLY=1) on an AArch64 host. No VM-backend (bytecode interpreter) equivalent exists; the internal i128 tagged-return ABI and heap-owned continuation-chain generalization ADR-0000 Stage 4 also names remain open. Planned for v1.4.1: VM-backend tail transfer and the general continuation-chain ABI'
+        action: ./scripts/run_v14_connection_gate.sh --v1.4.1-stage
+
 
   # -----------------------------------------------------------------
   # v1.9.0-types readiness -- the type system becomes a proof system

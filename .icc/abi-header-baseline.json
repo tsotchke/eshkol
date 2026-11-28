@@ -94,7 +94,8 @@
       "lib/core/runtime_tensor_alloc.cpp": 2,
       "lib/core/symbol_intern.cpp": 3,
       "tests/core/abi_layout_pin_test.cpp": 3,
-      "tests/core/memory_abi_v2_test.cpp": 4
+      "tests/core/memory_abi_v2_test.cpp": 4,
+      "verification/nested-regions/fixture/nested_regions.cpp": 1
     },
     "D2_ir_field_offset": {
       "lib/backend/llvm_codegen.cpp": 8,
@@ -1286,6 +1287,16 @@
       "reason": "Scoped Unix socket FFI bytevector boundary registration: read/write guards validate HEAP_SUBTYPE_BYTEVECTOR through ESHKOL_GET_SUBTYPE before reading payload length or accessing bytes. These sanctioned central accessor uses migrate with the active object-header ABI. Only the measured Unix binding file/class counts and corresponding totals are added here; the earlier PROCESS registration/provenance is preserved verbatim and unrelated control violations remain unadmitted.",
       "scanner_manifest_sha256": "7bb72ca2bdd60579d2ef5cfe824644923a85a9feb9cce6024a4da6698556c00d",
       "source_commit": "8d99676f6467e362da34122bbe7f36d7e6e63907"
+    },
+    {
+      "class": "C_sizeof_header",
+      "before": {},
+      "after": {
+        "verification/nested-regions/fixture/nested_regions.cpp": 1
+      },
+      "source": "verification/nested-regions/fixture/nested_regions.cpp",
+      "reason": "The historical nested-region observation fixture asserts the v1 object-header size at compile time. Its independently sealed source bytes, receipt and ABI assertion are part of the reproduced observation.",
+      "verification": "verification/nested-regions/review.py checks observations.json and the exact fixture SHA-256 b11dd581cc8d7851eaf6fb6ee0cf4692ccdb836064f5c64531d81c7a2b945a02."
     }
   ],
   "schema": 1,
@@ -1297,7 +1308,7 @@
   "totals": {
     "A_macro_api": 140,
     "B_header_type": 80,
-    "C_sizeof_header": 71,
+    "C_sizeof_header": 72,
     "D2_ir_field_offset": 10,
     "D_ir_const_offset": 47,
     "E_alloc_with_header": 234,

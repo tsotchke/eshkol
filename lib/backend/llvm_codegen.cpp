@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  *
  */
+#include "clause_body.h"
 #include <eshkol/frontend/ownership.h>
 #include "../core/ascription_tags.h"
 #include <functional>
@@ -28795,7 +28796,8 @@ bool EshkolLLVMCodeGen::isInTailPosition(const eshkol_ast_t* expr, const eshkol_
                         const eshkol_ast_t* clause = &op->call_op.variables[i];
                         if (clause->type != ESHKOL_OP ||
                             clause->operation.op != ESHKOL_CALL_OP ||
-                            clause->operation.call_op.num_vars == 0) {
+                            clause->operation.call_op.num_vars == 0 ||
+                            eshkol::arrowClauseReceiver(clause)) {
                             continue;
                         }
                         uint64_t last = clause->operation.call_op.num_vars - 1;
@@ -28819,7 +28821,8 @@ bool EshkolLLVMCodeGen::isInTailPosition(const eshkol_ast_t* expr, const eshkol_
                         const eshkol_ast_t* body = clause->cons_cell.cdr;
                         if (body->type != ESHKOL_OP ||
                             body->operation.op != ESHKOL_CALL_OP ||
-                            body->operation.call_op.num_vars == 0) {
+                            body->operation.call_op.num_vars == 0 ||
+                            eshkol::arrowClauseReceiver(body)) {
                             continue;
                         }
                         uint64_t last = body->operation.call_op.num_vars - 1;
@@ -29463,7 +29466,8 @@ void EshkolLLVMCodeGen::collectMutualTailCallSites(const eshkol_ast_t* ast, cons
                         const eshkol_ast_t* clause = &op->call_op.variables[i];
                         if (clause->type != ESHKOL_OP ||
                             clause->operation.op != ESHKOL_CALL_OP ||
-                            clause->operation.call_op.num_vars == 0) {
+                            clause->operation.call_op.num_vars == 0 ||
+                            eshkol::arrowClauseReceiver(clause)) {
                             continue;
                         }
                         uint64_t last = clause->operation.call_op.num_vars - 1;
@@ -29484,7 +29488,8 @@ void EshkolLLVMCodeGen::collectMutualTailCallSites(const eshkol_ast_t* ast, cons
                         const eshkol_ast_t* clause_body = clause->cons_cell.cdr;
                         if (clause_body->type != ESHKOL_OP ||
                             clause_body->operation.op != ESHKOL_CALL_OP ||
-                            clause_body->operation.call_op.num_vars == 0) {
+                            clause_body->operation.call_op.num_vars == 0 ||
+                            eshkol::arrowClauseReceiver(clause_body)) {
                             continue;
                         }
                         uint64_t last = clause_body->operation.call_op.num_vars - 1;
@@ -45794,6 +45799,17 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
         trace_object_emit_phase("optimizeModule", "begin", *module, filename,
                                 std::string(), object_triple_str, cpu_name);
         optimizeModule(*module, target_machine.get());
+        // At -O0, an unused user extern still has an internal capability gate.
+        // Its unreachable call would make the native linker require the symbol.
+        // Keep every referenced gate, including references from llvm.used.
+        for (auto next = module->begin(); next != module->end();) {
+            Function& candidate = *next++;
+            if (candidate.hasInternalLinkage() && candidate.use_empty() &&
+                candidate.getName().starts_with("__eshkol_ffi_gate.")) {
+                candidate.eraseFromParent();
+            }
+        }
+
         auto phase_elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - phase_start);
         trace_object_emit_phase("optimizeModule", "end", *module, filename,

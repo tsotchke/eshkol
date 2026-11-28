@@ -5092,8 +5092,10 @@ typedef struct {
     int64_t got;      /* length actually found (-1 when that level is not a vector) */
 } VmVecMismatch;
 
+static int vm_tensor_write_node(VM* vm, const VmTensor* tensor, int64_t pos, int node);
+
 static int vm_vec_fill(VM* vm, Value v, const int64_t* shape, int depth, int rank,
-                       double* out, int64_t* pos, int64_t cap, VmVecMismatch* bad) {
+                       VmTensor* out, int64_t* pos, int64_t cap, VmVecMismatch* bad, int node) {
     if (depth == rank) {
         if (v.type != VAL_INT && v.type != VAL_FLOAT) {
             /* A vector where the shape says a number belongs: this branch nests
@@ -5108,7 +5110,8 @@ static int vm_vec_fill(VM* vm, Value v, const int64_t* shape, int depth, int ran
             return -1;
         }
         if (*pos >= cap) return -1;
-        out[(*pos)++] = as_number(v);
+        if (!vm_tensor_write_node(vm, out, *pos, node)) return -1;
+        out->data[(*pos)++] = as_number(v);
         return 0;
     }
     if (v.type != VAL_VECTOR || !is_valid_heap_ptr(vm, v.as.ptr)) {
@@ -5126,7 +5129,9 @@ static int vm_vec_fill(VM* vm, Value v, const int64_t* shape, int depth, int ran
         return -1;
     }
     for (int i = 0; i < vec->len; i++) {
-        if (vm_vec_fill(vm, vec->items[i], shape, depth + 1, rank, out, pos, cap, bad) != 0)
+        int child = vm->active_tape ?
+            heap_ad_indexed_node(&vm->heap, v.as.ptr, vm->ad_tape_generation, i) : -1;
+        if (vm_vec_fill(vm, vec->items[i], shape, depth + 1, rank, out, pos, cap, bad, child) != 0)
             return -1;
     }
     return 0;
@@ -5190,6 +5195,24 @@ static Value vm_tensor_collection_at(VM* vm, Value v, int index) {
     return NIL_VAL;
 }
 
+static int vm_tensor_read_node(VM* vm, const VmTensor* tensor, int64_t pos) {
+    size_t extent = (size_t)(tensor->storage_extent ? tensor->storage_extent : tensor->total);
+    int* nodes = ad_tensor_nodes((AdTape*)vm->active_tape, tensor->storage_id, extent, 0);
+    return nodes ? nodes[tensor->storage_offset + pos] : -1;
+}
+
+static int vm_tensor_write_node(VM* vm, const VmTensor* tensor, int64_t pos, int node) {
+    if (!vm->active_tape) return 1;
+    size_t extent = (size_t)(tensor->storage_extent ? tensor->storage_extent : tensor->total);
+    int* nodes = ad_tensor_nodes((AdTape*)vm->active_tape, tensor->storage_id, extent, node >= 0);
+    if (!nodes && node >= 0) {
+        vm_raise_error_msg(vm, "tensor: derivative storage allocation failed");
+        return 0;
+    }
+    if (nodes) nodes[tensor->storage_offset + pos] = node;
+    return 1;
+}
+
 /**
  * @brief The VM half of the tensor slot store boundary for a value that may
  *        be a derivative carrier (ADR-0020 amendment 2).
@@ -5241,7 +5264,7 @@ static int vm_tensor_store_value(VM* vm, VmTensor* t, int64_t i, Value v) {
  *         @p v is ragged (a level's length disagrees with the shape) or nests
  *         deeper/shallower than the inferred rank. */
 static int vm_tensor_nested_fill(VM* vm, Value v, const int64_t* shape, int level,
-                                 int rank, VmTensor* out, int64_t* pos, int64_t cap) {
+                                 int rank, VmTensor* out, int64_t* pos, int64_t cap, int source_node) {
     if (level == rank) {
         if (vm_tensor_collection_len(vm, v) >= 0) return -1;  /* deeper than rank */
         /* MS-04 / SW-166: a tensor's elements are homogeneous doubles, so an
@@ -5255,14 +5278,30 @@ static int vm_tensor_nested_fill(VM* vm, Value v, const int64_t* shape, int leve
             v.type != VAL_RATIONAL && v.type != VAL_BIGNUM && v.type != VAL_DUAL) return -1;
         if (*pos >= cap) return -1;
         /* A derivative carrier leaf is kept whole (ADR-0020 amendment 2). */
-        if (!vm_tensor_store_value(vm, out, (*pos)++, v)) return -1;
+        if (!vm_tensor_store_value(vm, out, *pos, v) ||
+            !vm_tensor_write_node(vm, out, *pos, source_node)) return -1;
+        ++*pos;
         return 0;
     }
     int len = vm_tensor_collection_len(vm, v);
     if (len != (int)shape[level]) return -1;                  /* ragged */
+    Value cell = v;
     for (int i = 0; i < len; i++) {
-        if (vm_tensor_nested_fill(vm, vm_tensor_collection_at(vm, v, i),
-                                  shape, level + 1, rank, out, pos, cap) != 0)
+        int node = -1;
+        Value value;
+        if (v.type == VAL_PAIR) {
+            value = vm->heap.objects[cell.as.ptr]->cons.car;
+            if (vm->active_tape)
+                node = heap_ad_pair_field_node(&vm->heap, cell.as.ptr, vm->ad_tape_generation, 0);
+            cell = vm->heap.objects[cell.as.ptr]->cons.cdr;
+        } else {
+            value = vm_tensor_collection_at(vm, v, i);
+            if (vm->active_tape && v.type == VAL_VECTOR)
+                node = heap_ad_indexed_node(&vm->heap, v.as.ptr, vm->ad_tape_generation, i);
+            else if (vm->active_tape && v.type == VAL_TENSOR)
+                node = vm_tensor_read_node(vm, (VmTensor*)vm->heap.objects[v.as.ptr]->opaque.ptr, i);
+        }
+        if (vm_tensor_nested_fill(vm, value, shape, level + 1, rank, out, pos, cap, node) != 0)
             return -1;
     }
     return 0;
@@ -5307,7 +5346,7 @@ static VmTensor* vm_tensor_from_nested(VM* vm, Value v, const char** err) {
     VmTensor* t = vm_tensor_new(&vm->heap.regions, shape, rank);
     if (!t) { if (err) *err = "tensor: allocation failed"; return NULL; }
     int64_t pos = 0;
-    if (vm_tensor_nested_fill(vm, v, shape, 0, rank, t, &pos, t->total) != 0
+    if (vm_tensor_nested_fill(vm, v, shape, 0, rank, t, &pos, t->total, -1) != 0
         || pos != t->total) {
         if (err) *err = "tensor: nested collection is not rectangular";
         return NULL;
@@ -5527,8 +5566,13 @@ static VmTensor* vm_tensor_operand_carrier(VM* vm, Value v, const char* op_name)
             VmTensor* t = vm_tensor_new(&vm->heap.regions, shape1, 1);
             if (!t) return NULL;
             int stored = 1;
-            for (int i = 0; i < vec->len && stored; i++)
+            for (int i = 0; i < vec->len && stored; i++) {
                 stored = vm_tensor_store_value(vm, t, i, vec->items[i]);
+                if (stored && vm->active_tape) {
+                    int node = heap_ad_indexed_node(&vm->heap, v.as.ptr, vm->ad_tape_generation, i);
+                    if (!vm_tensor_write_node(vm, t, i, node)) return NULL;
+                }
+            }
             if (stored) return t;
         }
 
@@ -5546,7 +5590,7 @@ static VmTensor* vm_tensor_operand_carrier(VM* vm, Value v, const char* op_name)
             VmVecMismatch bad = { -1, 0, 0 };
             if (t) {
                 int64_t pos = 0;
-                if (vm_vec_fill(vm, v, shape, 0, rank, t->data, &pos, total, &bad) == 0 &&
+                if (vm_vec_fill(vm, v, shape, 0, rank, t, &pos, total, &bad, -1) == 0 &&
                     pos == total) {
                     return t;
                 }
@@ -5661,9 +5705,80 @@ static int vm_tensor_attach_tangent(VM* vm, VmTensor* out, const VmTensor* tange
 /* First-order tangent for the elementwise tensor family.  Keeping the chain
  * rule here means every VM unary builtin uses the same carrier boundary and
  * never falls back to reading a dual tensor's primal (SW-186). */
+static int vm_tensor_unary_derivative(int fid, double x, double y, double dx, double* result) {
+    double d = 0.0;
+    switch (fid) {
+        case 450: d = -dx; break;                         /* neg */
+        case 451: d = (x > 0.0 ? dx : (x < 0.0 ? -dx : 0.0)); break;
+        case 452: d = dx / (2.0 * sqrt(x)); break;
+        case 453: d = y * dx; break;
+        case 454: d = dx / x; break;
+        case 455: d = cos(x) * dx; break;
+        case 461: d = -sin(x) * dx; break;
+        case 462: d = x > 0.0 ? dx : 0.0; break;          /* relu */
+        case 464: d = y * (1.0 - y) * dx; break;
+        case 465: d = (1.0 - y * y) * dx; break; /* tanh */
+        case 466: d = (x > 0.0 ? 1.0 : 0.01) * dx; break;
+        case 467: d = x > 0.0 ? dx : exp(x) * dx; break; /* elu */
+        case 468: {                                      /* gelu */
+            const double k = 0.7978845608028654;
+            double u = k * (x + 0.044715 * x * x * x);
+            double du = k * (1.0 + 3.0 * 0.044715 * x * x);
+            d = (0.5 * (1.0 + tanh(u)) + 0.5 * x * (1.0 - tanh(u) * tanh(u)) * du) * dx;
+            break;
+        }
+        case 469: {                                      /* swish */
+            double s = 1.0 / (1.0 + exp(-x));
+            d = (s + x * s * (1.0 - s)) * dx;
+            break;
+        }
+        default:
+            return 0;
+    }
+    *result = d;
+    return 1;
+}
+
+static int vm_ad_finish_weights(VM* vm, int begin, double primal, int* result) {
+    AdTape* tape = (AdTape*)vm->active_tape;
+    *result = -1;
+    if (tape->n_edges == begin) return 1;
+    *result = ad_tape_push(tape, AD_WEIGHTED_PARENTS, primal, begin, tape->n_edges, 0.0);
+    if (*result >= 0) return 1;
+    tape->n_edges = begin;
+    vm_raise_error_msg(vm, "tensor: derivative tape allocation failed");
+    return 0;
+}
+
+static int vm_ad_tensor_element(VM* vm, VmTensor* out, int64_t i,
+                                int left, double dl, int right, double dr) {
+    if (left < 0 && right < 0) return 1;
+    AdTape* tape = (AdTape*)vm->active_tape;
+    int begin = tape->n_edges, result;
+    if (!ad_append_weight(tape, left, dl) || !ad_append_weight(tape, right, dr)) {
+        tape->n_edges = begin;
+        vm_raise_error_msg(vm, "tensor: could not record derivative edges");
+        return 0;
+    }
+    return vm_ad_finish_weights(vm, begin, out->data[i], &result) &&
+           vm_tensor_write_node(vm, out, i, result);
+}
+
 static VmTensor* vm_tensor_unary_with_tangent(VM* vm, const VmTensor* t,
                                               VmTensor* out, int fid,
                                               const char* who) {
+    if (out && vm->active_tape) {
+        for (int64_t i = 0; i < t->total; ++i) {
+            int parent = vm_tensor_read_node(vm, t, i);
+            if (parent < 0) continue;
+            double slope;
+            if (!vm_tensor_unary_derivative(fid, t->data[i], out->data[i], 1.0, &slope)) {
+                vm_raise_error_msg(vm, who);
+                return NULL;
+            }
+            if (!vm_ad_tensor_element(vm, out, i, parent, slope, -1, 0.0)) return NULL;
+        }
+    }
     if (!out || !vm_tensor_has_tangent(t)) return out;
     VmRegionStack* rs = &vm->heap.regions;
     VmTensor* tangent = vm_tensor_new(rs, t->shape, t->n_dims);
@@ -5672,34 +5787,9 @@ static VmTensor* vm_tensor_unary_with_tangent(VM* vm, const VmTensor* t,
         double x = t->data[i];
         double dx = t->dual_data ? t->dual_data[i].tangent : 0.0;
         double d = 0.0;
-        switch (fid) {
-            case 450: d = -dx; break;                         /* neg */
-            case 451: d = (x > 0.0 ? dx : (x < 0.0 ? -dx : 0.0)); break;
-            case 452: d = dx / (2.0 * sqrt(x)); break;
-            case 453: d = out->data[i] * dx; break;
-            case 454: d = dx / x; break;
-            case 455: d = cos(x) * dx; break;
-            case 461: d = -sin(x) * dx; break;
-            case 462: d = x > 0.0 ? dx : 0.0; break;          /* relu */
-            case 464: d = out->data[i] * (1.0 - out->data[i]) * dx; break;
-            case 465: d = (1.0 - out->data[i] * out->data[i]) * dx; break; /* tanh */
-            case 466: d = (x > 0.0 ? 1.0 : 0.01) * dx; break;
-            case 467: d = x > 0.0 ? dx : exp(x) * dx; break; /* elu */
-            case 468: {                                      /* gelu */
-                const double k = 0.7978845608028654;
-                double u = k * (x + 0.044715 * x * x * x);
-                double du = k * (1.0 + 3.0 * 0.044715 * x * x);
-                d = (0.5 * (1.0 + tanh(u)) + 0.5 * x * (1.0 - tanh(u) * tanh(u)) * du) * dx;
-                break;
-            }
-            case 469: {                                      /* swish */
-                double s = 1.0 / (1.0 + exp(-x));
-                d = (s + x * s * (1.0 - s)) * dx;
-                break;
-            }
-            default:
-                vm_raise_error_msg(vm, who ? who : "tensor unary operation");
-                return NULL;
+        if (!vm_tensor_unary_derivative(fid, x, out->data[i], dx, &d)) {
+            vm_raise_error_msg(vm, who);
+            return NULL;
         }
         tangent->data[i] = d;
     }
@@ -5709,6 +5799,28 @@ static VmTensor* vm_tensor_unary_with_tangent(VM* vm, const VmTensor* t,
 
 static VmTensor* vm_tensor_softmax_with_tangent(VM* vm, const VmTensor* t,
                                                 VmTensor* out) {
+    if (out && vm->active_tape) {
+        AdTape* tape = (AdTape*)vm->active_tape;
+        int64_t width = t->n_dims ? t->shape[t->n_dims - 1] : t->total;
+        /* dy_i = y_i (dx_i - sum_j y_j dx_j). Share the weighted sum
+         * within the row instead of constructing a quadratic Jacobian. */
+        for (int64_t base = 0; width > 0 && base < t->total; base += width) {
+            int begin = tape->n_edges, center;
+            for (int64_t i = base; i < base + width; ++i) {
+                if (!ad_append_weight(tape, vm_tensor_read_node(vm, t, i), out->data[i])) {
+                    tape->n_edges = begin;
+                    vm_raise_error_msg(vm, "softmax: derivative tape allocation failed");
+                    return NULL;
+                }
+            }
+            if (!vm_ad_finish_weights(vm, begin, 0.0, &center)) return NULL;
+            if (center < 0) continue;
+            for (int64_t i = base; i < base + width; ++i) {
+                if (!vm_ad_tensor_element(vm, out, i, vm_tensor_read_node(vm, t, i),
+                                          out->data[i], center, -out->data[i])) return NULL;
+            }
+        }
+    }
     if (!out || !vm_tensor_has_tangent(t)) return out;
     VmTensor* tangent = vm_tensor_new(&vm->heap.regions, t->shape, t->n_dims);
     if (!tangent) return NULL;
@@ -5731,6 +5843,54 @@ static VmTensor* vm_tensor_softmax_with_tangent(VM* vm, const VmTensor* t,
 
 /* Broadcast-aware tangent rules for tensor-pow/max/min.  Ties follow the
  * existing native rule: maximum/minimum select the second operand when equal. */
+static int vm_tensor_binary_reverse(VM* vm, const VmTensor* a, const VmTensor* b,
+                                    VmTensor* out, int fid) {
+    AdTape* tape = (AdTape*)vm->active_tape;
+    if (!out || !tape) return out != NULL;
+    int64_t* indices = vm_tensor_dim_scratch(&vm->heap.regions, out->n_dims);
+    if (!indices) { vm_raise_error_msg(vm, "tensor: derivative index allocation failed"); return 0; }
+    for (int64_t i = 0; i < out->total; ++i) {
+        int64_t ai = vm_broadcast_src_index(i, out->shape, out->n_dims,
+                                            a->shape, a->n_dims, a->strides, indices);
+        int64_t bi = vm_broadcast_src_index(i, out->shape, out->n_dims,
+                                            b->shape, b->n_dims, b->strides, indices);
+        int left = vm_tensor_read_node(vm, a, ai), right = vm_tensor_read_node(vm, b, bi);
+        if (left < 0 && right < 0) continue;
+        double x = a->data[ai], y = b->data[bi];
+        if (fid == 446 || fid == 447) {
+            /* Native extrema select the right operand on a tie. */
+            int chosen = (fid == 446 ? x > y : x < y) ? left : right;
+            if (!vm_tensor_write_node(vm, out, i, chosen)) return 0;
+        } else if (fid == 445) {
+            if (right >= 0 && x <= 0.0) {
+                vm_raise_error_msg(vm, "tensor-pow: derivative with respect to exponent requires a positive base");
+                return 0;
+            }
+            if (left >= 0 && x < 0.0 && floor(y) != y) {
+                vm_raise_error_msg(vm, "tensor-pow: derivative domain requires a positive base or constant integer exponent");
+                return 0;
+            }
+            double dx = left < 0 ? 0.0 : (x == 0.0 ? (y == 1.0 ? 1.0 : 0.0)
+                                                      : y * pow(x, y - 1.0));
+            double dy = right < 0 ? 0.0 : out->data[i] * log(x);
+            if (!vm_ad_tensor_element(vm, out, i, left, dx, right, dy)) return 0;
+        } else if (fid == 444) {
+            /* Use the same scalar division rule as the native backend for
+             * rounding and exponent-range handling on the denominator. */
+            if (left < 0) left = ad_const(tape, x);
+            if (right < 0) right = ad_const(tape, y);
+            int result = left < 0 || right < 0 ? -1 : ad_div(tape, left, right);
+            if (result < 0) { vm_raise_error_msg(vm, "tensor-div: tape allocation failed"); return 0; }
+            if (!vm_tensor_write_node(vm, out, i, result)) return 0;
+        } else {
+            double dl = fid == 443 ? y : 1.0;
+            double dr = fid == 443 ? x : (fid == 442 ? -1.0 : 1.0);
+            if (!vm_ad_tensor_element(vm, out, i, left, dl, right, dr)) return 0;
+        }
+    }
+    return 1;
+}
+
 static VmTensor* vm_tensor_binary_special_tangent(VM* vm, const VmTensor* a,
                                                   const VmTensor* b, VmTensor* out,
                                                   int fid) {
@@ -5820,6 +5980,32 @@ static Value vm_tensor_element_value(VM* vm, const VmTensor* t, int64_t flat) {
     return FLOAT_VAL(t->data[flat]);
 }
 
+/* Tensor operations can read a rectangular Scheme vector as a dense tensor.
+ * Its numbers are copied on coercion, but reverse-mode variable nodes belong
+ * to the original vector slots. Resolve the validated flat offset back to the
+ * leaf slot; this works for both scalar and multi-index reads. */
+static int vm_tensor_operand_node(VM* vm, Value operand, const VmTensor* t, int64_t flat) {
+    if (operand.type == VAL_TENSOR) return vm_tensor_read_node(vm, t, flat);
+    if (operand.type != VAL_VECTOR) return -1;
+    for (int axis = 0; axis < t->n_dims; ++axis) {
+        int index = (int)(flat / t->strides[axis]);
+        if (axis == t->n_dims - 1)
+            return heap_ad_indexed_node(&vm->heap, operand.as.ptr, vm->ad_tape_generation, index);
+        VmVector* vector = (VmVector*)vm->heap.objects[operand.as.ptr]->opaque.ptr;
+        operand = vector->items[index];
+        flat %= t->strides[axis];
+    }
+    return -1;
+}
+
+static void vm_push_tensor_read(VM* vm, Value operand, const VmTensor* t, int64_t flat) {
+    Value element = vm_tensor_element_value(vm, t, flat);
+    if (vm->error) return;
+    if (vm->active_tape && vm->sp < STACK_SIZE)
+        vm->ad_node_map[vm->sp] = vm_tensor_operand_node(vm, operand, t, flat);
+    vm_push(vm, element);
+}
+
 static int vm_vecref_tensor_path(VM* vm, Value tensor_val, Value idx_val) {
     /* An element read keeps the element's derivative carrier (SW-186). */
     VmTensor* t = vm_tensor_operand_carrier(vm, tensor_val, "vector-ref");
@@ -5830,7 +6016,7 @@ static int vm_vecref_tensor_path(VM* vm, Value tensor_val, Value idx_val) {
             vm_raise_error_msg(vm, "vector-ref: index out of bounds");
             return 0;
         }
-        vm_push(vm, vm_tensor_element_value(vm, t, idx));
+        vm_push_tensor_read(vm, tensor_val, t, idx);
         return 1;
     }
     if (idx < 0 || idx >= t->shape[0]) {
@@ -5864,7 +6050,7 @@ static int vm_vecref_tensor_path(VM* vm, Value tensor_val, Value idx_val) {
  * VAL_VECTOR path's convention). On an out-of-range index this RAISES a
  * catchable "vector-set!: index out of bounds" error and returns 0.
  */
-static int vm_vecset_tensor_path(VM* vm, Value tensor_val, Value idx_val, Value val) {
+static int vm_vecset_tensor_path(VM* vm, Value tensor_val, Value idx_val, Value val, int node) {
     VmTensor* t = vm_tensor_operand(vm, tensor_val, "vector-set!");
     if (!t) return 0;
     int64_t idx = (int64_t)as_number(idx_val);
@@ -5878,6 +6064,7 @@ static int vm_vecset_tensor_path(VM* vm, Value tensor_val, Value idx_val, Value 
                                "tensor slot (a tensor-backed vector holds real numbers only)");
         return 0;
     }
+    if (!vm_tensor_write_node(vm, t, idx, node)) return 0;
     t->data[idx] = slot;
     return 1;
 }
@@ -6993,6 +7180,184 @@ static int vm_ad_vector_op_nested(VM* vm, const Value* comps, int n) {
 
 
 
+/* Reverse mode tracks real scalars. Keep the level-aware forward path when the
+ * callable or one of its captures invokes another differentiation operator.
+ * Inspect the bytecode and values without invoking any Scheme code. */
+typedef struct {
+    VM* vm;
+    unsigned char* seen;
+    int32_t* pending;
+    int count;
+} VmGradientInspection;
+
+static int vm_gradient_inspect_value(VmGradientInspection* scan, Value value) {
+    if (value.type == VAL_DUAL || value.type == VAL_HYPER_DUAL ||
+        value.type == VAL_HASH || value.type == VAL_PARAMETER_OBJ ||
+        value.type == VAL_CONTINUATION) return 0;
+    if (value.type != VAL_CLOSURE && value.type != VAL_PAIR && value.type != VAL_VECTOR) return 1;
+    int32_t index = value.as.ptr;
+    if (index < 0 || index >= scan->vm->heap.next_free ||
+        !scan->vm->heap.objects[index]) return 0;
+    if (!scan->seen[index]) {
+        scan->seen[index] = 1;
+        scan->pending[scan->count++] = index;
+    }
+    return 1;
+}
+
+static int vm_gradient_first_order(VM* vm, Value function) {
+    if (function.type != VAL_CLOSURE || vm->heap.next_free <= 0) return 0;
+    size_t capacity = (size_t)vm->heap.next_free;
+    if (capacity > SIZE_MAX / sizeof(int32_t)) return 0;
+    VmGradientInspection scan = {vm, (unsigned char*)calloc(capacity, 1),
+                                 (int32_t*)malloc(capacity * sizeof(int32_t)), 0};
+    int safe = scan.seen && scan.pending && vm_gradient_inspect_value(&scan, function);
+    while (safe && scan.count) {
+        HeapObject* object = vm->heap.objects[scan.pending[--scan.count]];
+        if (object->type == HEAP_CONS) {
+            safe = vm_gradient_inspect_value(&scan, object->cons.car) &&
+                   vm_gradient_inspect_value(&scan, object->cons.cdr);
+        } else if (object->type == HEAP_VECTOR) {
+            VmVector* vector = (VmVector*)object->opaque.ptr;
+            if (!vector) { safe = 0; break; }
+            for (int i = 0; safe && i < vector->len; ++i)
+                safe = vm_gradient_inspect_value(&scan, vector->items[i]);
+        } else if (object->type == HEAP_CLOSURE) {
+            int pc = object->closure.func_pc;
+            /* The compiler and ESKB writer preserve the jump around a closure
+             * body. An older or unfamiliar layout uses the forward path. */
+            if (pc <= 0 || pc >= vm->code_len || vm->code[pc-1].op != OP_JUMP) {
+                safe = 0; break;
+            }
+            int end = vm->code[pc-1].operand;
+            if (end <= pc || end > vm->code_len) { safe = 0; break; }
+            for (; safe && pc < end; ++pc) {
+                if (vm->code[pc].op != OP_NATIVE_CALL) continue;
+                int fid = vm->code[pc].operand;
+                /* derivative, gradient through derivative-n, and reverse-gradient */
+                if (fid == 393 || (fid >= 750 && fid <= 758) || fid == 1840) safe = 0;
+            }
+            for (int i = 0; safe && i < object->closure.n_upvalues; ++i) {
+                int slot = object->closure.open_slots[i];
+                if (slot >= STACK_SIZE) { safe = 0; break; }
+                Value captured = slot >= 0 ? vm->stack[slot] : object->closure.upvalues[i];
+                safe = vm_gradient_inspect_value(&scan, captured);
+            }
+        } else safe = 0;
+    }
+    free(scan.pending);
+    free(scan.seen);
+    return safe;
+}
+
+/* Differentiate once on the scalar tape. Vector parameters retain the node
+ * of each element through the same heap-slot metadata as captured scalars. */
+static double* vm_real_reverse_components(VM* vm, Value f_val, Value x_val,
+                                          const double* point, int n, int vector_argument) {
+    if (vm->active_tape) {
+        vm_raise_error_msg(vm, "reverse-gradient: nested reverse tapes are unsupported");
+        return NULL;
+    }
+    if (!vm_ad_real_point_value(vm, x_val)) {
+        vm_raise_error_msg(vm, "reverse-gradient: point must contain only real scalar values");
+        return NULL;
+    }
+
+    /* Create tape and variable nodes */
+    AdTape* tape = ad_tape_new(&vm->heap.regions);
+    if (!tape) { vm_raise_error_msg(vm, "reverse-gradient: tape allocation failed"); return NULL; }
+    vm->ad_tape_allocations++;
+    tape->allow_complex_intermediates = vector_argument;
+
+    int* var_nodes = (int*)vm_alloc(&vm->heap.regions, (size_t)n * sizeof(int));
+    Value* args = vm_ad_arg_slots(vm, n);
+    if (!var_nodes || !args) {
+        vm_raise_error_msg(vm, "reverse-gradient: workspace allocation failed");
+        return NULL;
+    }
+    for (int i = 0; i < n; i++) {
+        var_nodes[i] = ad_var(tape, point[i]);
+        if (var_nodes[i] < 0) {
+            vm_raise_error_msg(vm, "reverse-gradient: variable allocation failed");
+            return NULL;
+        }
+        args[i] = FLOAT_VAL(point[i]);
+    }
+
+    /* Activate tape tracing on VM */
+    void* saved_tape = vm->active_tape;
+    /* Stack slots and persistent globals may still hold node indices from
+     * an earlier reverse-gradient call. A fresh tape starts with no such
+     * edges; only the argument slots below become variables. */
+    memset(vm->ad_node_map, -1, sizeof(vm->ad_node_map));
+    vm->ad_tape_generation++;
+    if (vm->ad_tape_generation == 0) vm->ad_tape_generation = 1;
+    vm->active_tape = tape;
+
+    /* Set up ad_node_map for the argument slots.
+     * The closure bridge pushes: closure, arg0, arg1, ..., argN-1
+     * at stack positions sp, sp+1, ..., sp+N.
+     * After frame setup, locals start at fp = sp+N-N = sp.
+     * So arg[i] is at stack position (current_sp + 1 + i). */
+    int base_sp = vm->sp + 1;
+    int output_node = -1;
+    Value output_value = NIL_VAL;
+    if (vector_argument) {
+        Value vector = vm_make_value_vector(vm, args, n);
+        if (vector.type != VAL_VECTOR) {
+            vm_raise_error_msg(vm, "gradient: vector allocation failed");
+        } else {
+            for (int i = 0; i < n; ++i) {
+                if (!heap_ad_indexed_node_set(&vm->heap, vector.as.ptr, vm->ad_tape_generation,
+                                              i, n, var_nodes[i])) {
+                    vm_raise_error_msg(vm, "gradient: vector tape metadata allocation failed");
+                    break;
+                }
+            }
+            if (!vm->error) output_value = vm_ad_call_closure_traced(vm, f_val, &vector, 1, &output_node);
+        }
+    } else {
+        if (n > STACK_SIZE - base_sp) {
+            vm_raise_error_msg(vm, "reverse-gradient: argument frame exceeds the operand stack");
+        } else {
+            for (int i = 0; i < n; ++i) vm->ad_node_map[base_sp+i] = var_nodes[i];
+            output_value = vm_ad_call_closure_traced(vm, f_val, args, n, &output_node);
+        }
+    }
+    vm->active_tape = saved_tape;
+    if (vm->error) return NULL;
+    if (!vm_ad_real_scalar_value(vm, output_value)) {
+        vm_raise_error_msg(vm,
+            "reverse-gradient: expected a real scalar result; complex, dual, hyper-dual and container outputs are unsupported");
+        return NULL;
+    }
+    if (output_node == -1) {
+        /* A real constant result (including a body whose differentiable
+         * work was discarded) has zero gradient. Record that exact output
+         * value rather than selecting the tape's unrelated final node. */
+        output_node = ad_const(tape, as_number_vm(vm, output_value));
+    }
+    if (output_node < 0 || output_node >= tape->len) {
+        vm_raise_error_msg(vm, "reverse-gradient: invalid output tape mapping");
+        return NULL;
+    }
+    vm->ad_tape_nodes += (uint64_t)tape->len;
+    vm->ad_scalar_ad_nodes += (uint64_t)tape->len - tape->matrix_tape_nodes;
+    vm->ad_tensor_ad_nodes += tape->product_count;
+
+    /* Run backward pass */
+    ad_backward(tape, output_node);
+    vm->ad_reverse_passes++;
+    double* grads = vm_ad_double_buf(vm, n);
+    if (!grads) {
+        vm_raise_error_msg(vm, "reverse-gradient: gradient allocation failed");
+        return NULL;
+    }
+    for (int i = 0; i < n; ++i) grads[i] = ad_gradient(tape, var_nodes[i]);
+    return grads;
+
+}
+
 /** @brief Exact forward-mode gradient of @p f_val at @p x_val.
  *
  * Arity-resolved to mirror the native codegen path exactly:
@@ -7008,6 +7373,12 @@ static int vm_ad_vector_op_nested(VM* vm, const Value* comps, int n) {
  * multi-argument scalar loss, so the two agree to the last bit. */
 static Value vm_gradient_compute(VM* vm, Value f_val, Value x_val) {
     int arity = vm_closure_arity(vm, f_val);
+
+    /* A vector with no coordinates has an empty gradient. */
+    if (x_val.type == VAL_VECTOR && is_valid_heap_ptr(vm, x_val.as.ptr)) {
+        const VmVector* vector = (const VmVector*)vm->heap.objects[x_val.as.ptr]->opaque.ptr;
+        if (vector && vector->len == 0) return vm_make_value_vector(vm, NULL, 0);
+    }
 
     /* ADR-0027: a scalar point inside a live pass, or a point that is
      * already a carrier, runs as an order-1 level, so the enclosing
@@ -7071,6 +7442,18 @@ static Value vm_gradient_compute(VM* vm, Value f_val, Value x_val) {
     Value* comps = vm_ad_point_values(vm, x_val, n);
     int nested = vm->ad_live_passes > 0;
     for (int j = 0; comps && j < n && !nested; j++) nested = comps[j].type == VAL_DUAL;
+    if (!nested && !vm->active_tape && arity == 1 && n > 1 && comps && x_val.type == VAL_VECTOR) {
+        int inexact_real = 1;
+        for (int j = 0; j < n; ++j) {
+            if (comps[j].type != VAL_FLOAT) { inexact_real = 0; break; }
+        }
+        if (inexact_real && vm_gradient_first_order(vm, f_val)) {
+            double* reverse = vm_real_reverse_components(vm, f_val, x_val, point, n, 1);
+            if (!reverse) return NIL_VAL;
+            for (int j = 0; j < n; ++j) gradient_values[j] = FLOAT_VAL(reverse[j]);
+            return vm_make_value_vector(vm, gradient_values, n);
+        }
+    }
     if (nested && comps) {
         Value* args = vm_ad_arg_slots(vm, n);
         if (!args) return FLOAT_VAL(0);
@@ -9374,6 +9757,56 @@ static void vm_raise_error_msg(VM* vm, const char* msg) {
     vm_raise_error_msg_with_irritants(vm, msg, NIL_VAL);
 }
 
+static int vm_tensor_has_reverse(VM* vm, const VmTensor* t) {
+    size_t extent = (size_t)(t->storage_extent ? t->storage_extent : t->total);
+    int* slots = ad_tensor_nodes((AdTape*)vm->active_tape, t->storage_id, extent, 0);
+    if (!slots) return 0;
+    for (int64_t i = 0; i < t->total; ++i)
+        if (slots[t->storage_offset + i] >= 0) return 1;
+    return 0;
+}
+
+static int vm_record_matmul(VM* vm, const VmTensor* a, const VmTensor* b, VmTensor* out) {
+    AdTape* tape = (AdTape*)vm->active_tape;
+    if (!tape || !out->total || (!vm_tensor_has_reverse(vm, a) && !vm_tensor_has_reverse(vm, b)))
+        return 1;
+    if (out->total >= INT_MAX - tape->len || tape->product_count >= INT_MAX ||
+        (uint64_t)a->total > SIZE_MAX - (uint64_t)b->total) return 0;
+    size_t needed = (size_t)a->total + (size_t)b->total;
+    AdMatrixProduct* products = (AdMatrixProduct*)ad_reserve_array(
+        tape, tape->products, tape->product_count, &tape->product_capacity, 1, sizeof(*products));
+    if (!products) return 0;
+    tape->products = products;
+    AdMatrixInput* inputs = (AdMatrixInput*)ad_reserve_array(
+        tape, tape->matrix_inputs, tape->input_count, &tape->input_capacity, needed, sizeof(*inputs));
+    if (!inputs) return 0;
+    tape->matrix_inputs = inputs;
+    size_t cursor = tape->input_count;
+    const VmTensor* operands[] = {a, b};
+    for (int side = 0; side < 2; ++side) {
+        const VmTensor* t = operands[side];
+        for (int64_t i = 0; i < t->total; ++i)
+            inputs[cursor++] = (AdMatrixInput){vm_tensor_read_node(vm, t, i), t->data[i]};
+    }
+    int trigger = ad_tape_push(tape, AD_MATMUL_BACKWARD, 0.0, (int)tape->product_count, -1, 0.0);
+    if (trigger < 0) return 0;
+    /* The output is freshly allocated, so failure cannot publish partial
+     * matrix nodes through an existing tensor alias. */
+    for (int64_t i = 0; i < out->total; ++i) {
+        int node = ad_tape_push(tape, AD_MATMUL_ELEMENT, out->data[i], trigger, -1, 0.0);
+        if (node < 0 || !vm_tensor_write_node(vm, out, i, node)) {
+            tape->len = trigger;
+            return 0;
+        }
+    }
+    products[tape->product_count++] = (AdMatrixProduct){
+        a->n_dims == 1 ? 1 : a->shape[0], a->shape[a->n_dims - 1],
+        b->n_dims == 1 ? 1 : b->shape[1], tape->input_count};
+    tape->input_count = cursor;
+    tape->matrix_tape_nodes += (size_t)out->total + 1;
+    return 1;
+}
+
 static void vm_push_matmul(VM* vm, VmTensor* a, VmTensor* b) {
     const int mm_tangent = vm_tensor_has_tangent(a) || vm_tensor_has_tangent(b);
     /* Try GPU first, fall through to CPU */
@@ -9394,6 +9827,10 @@ static void vm_push_matmul(VM* vm, VmTensor* a, VmTensor* b) {
             vm_raise_error_msg(vm, "matmul: could not propagate the derivative");
             return;
         }
+    }
+    if (!vm_record_matmul(vm, a, b, out)) {
+        if (!vm->error) vm_raise_error_msg(vm, "matmul: derivative tape allocation failed");
+        return;
     }
     VM_PUSH_TENSOR(vm, out);
 }
@@ -9985,7 +10422,7 @@ static Value vm_complex_value(VM* vm, VmComplex* result) {
     return (Value){.type = VAL_COMPLEX, .as.ptr = ptr};
 }
 
-static int vm_math_complex_dispatch(VM* vm, Value a, int fid) {
+static int vm_math_complex_value(VM* vm, Value a, int fid) {
     VmComplex z;
     VmComplex* result = NULL;
     int32_t ptr;
@@ -10015,6 +10452,273 @@ static int vm_math_complex_dispatch(VM* vm, Value a, int fid) {
     vm_push_complex_result(vm, result);
     return 1;
 }
+
+static int vm_complex_arity(int fid) {
+    return (fid == 300 || fid == 301 || (fid >= 307 && fid <= 310) ||
+            fid == 318 || fid == 319) ? 2 : 1;
+}
+
+static void vm_complex_native_value(VM* vm, int fid) {
+    do {
+        /* The complex-number family is not on the reverse tape. In
+         * particular, a real-part projection after make-rectangular used to
+         * look like an untracked real constant and silently report zero.
+         * Refuse any operation that consumes a tracked argument, including
+         * constructors, predicates, and projections. */
+        if (vm->active_tape) {
+            int arity = vm_complex_arity(fid);
+            int tracked = 0;
+            for (int i = 0; i < arity && vm->sp - 1 - i >= 0; ++i)
+                if (vm->ad_node_map[vm->sp - 1 - i] >= 0) tracked = 1;
+            if (tracked) {
+                vm_raise_error_msg(vm,
+                    "reverse-gradient: complex-number operations are unsupported for tracked values");
+                break;
+            }
+        }
+        if (fid == 300) { /* make-rectangular */
+            Value imag = vm_pop(vm), real = vm_pop(vm);
+            /* ADR-0025/0027: a derivative entering a complex number is kept,
+             * whole: each part is a carrier of any kind. */
+            if (real.type == VAL_DUAL || imag.type == VAL_DUAL) {
+                vm_push_complex_result(vm, vm_complex_from_parts(&vm->heap.regions,
+                    vm_real_carrier(vm, real), vm_real_carrier(vm, imag)));
+                break;
+            }
+            double re, dre, im, dim;
+            if (!vm_real_with_tangent(vm, real, &re, &dre, "make-rectangular") ||
+                !vm_real_with_tangent(vm, imag, &im, &dim, "make-rectangular")) break;
+            vm_push_complex_result(vm, vm_complex_new_d(&vm->heap.regions, re, im, dre, dim));
+        } else if (fid == 301) { /* make-polar */
+            /* Arguments are pushed left-to-right, so angle is on top.  This
+             * must be handled before the unary complex-operation path: that
+             * path used to pop angle as the magnitude and then magnitude as
+             * the angle, silently constructing the wrong complex number. */
+            Value angle = vm_pop(vm), magnitude = vm_pop(vm);
+            if (angle.type == VAL_DUAL || magnitude.type == VAL_DUAL) {
+                VmRegionStack* rs = &vm->heap.regions;
+                VmDual* md = vm_real_carrier(vm, magnitude);
+                VmDual* td = vm_real_carrier(vm, angle);
+                VmDual* re = md && td ? vm_dual_mul(rs, md, vm_dual_cos(rs, td)) : NULL;
+                VmDual* im = md && td ? vm_dual_mul(rs, md, vm_dual_sin(rs, td)) : NULL;
+                vm_push_complex_result(vm, vm_complex_from_parts(rs, re, im));
+                break;
+            }
+            double m, dm, t, dt;
+            if (!vm_real_with_tangent(vm, magnitude, &m, &dm, "make-polar") ||
+                !vm_real_with_tangent(vm, angle, &t, &dt, "make-polar")) break;
+            /* d(m cos t) = dm cos t - m sin t dt;  d(m sin t) = dm sin t + m cos t dt */
+            vm_push_complex_result(vm, vm_complex_new_d(&vm->heap.regions,
+                m * cos(t), m * sin(t),
+                dm * cos(t) - m * sin(t) * dt,
+                dm * sin(t) + m * cos(t) * dt));
+        } else if (fid == 302) { /* real-part */
+            Value z_val = vm_pop(vm);
+            if (z_val.type == VAL_COMPLEX) {
+                VmComplex* z = (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr;
+                /* SW-200: the part's carrier is the part; reading only its
+                 * first-order tangent dropped every higher coefficient. */
+                vm_push(vm, z->creal ? vm_ad_coeff_value(vm, z->creal)
+                                     : vm_real_result(vm, z->real, z->dreal));
+            } else if (z_val.type == VAL_DUAL || z_val.type == VAL_HYPER_DUAL) {
+                vm_push(vm, z_val);   /* a real carrier is its own real part */
+            } else { vm_push(vm, FLOAT_VAL(as_number_vm(vm, z_val))); }
+        } else if (fid == 303) { /* imag-part */
+            Value z_val = vm_pop(vm);
+            if (z_val.type == VAL_COMPLEX) {
+                VmComplex* z = (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr;
+                vm_push(vm, z->cimag ? vm_ad_coeff_value(vm, z->cimag)
+                                     : vm_real_result(vm, z->imag, z->dimag));
+            } else { vm_push(vm, FLOAT_VAL(0.0)); }
+        } else if (fid == 304) { /* magnitude */
+            Value z_val = vm_pop(vm);
+            if (z_val.type == VAL_COMPLEX && vm_complex_has_level_parts(
+                    (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr)) {
+                VmComplex* z = (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr;
+                VmRegionStack* rs = &vm->heap.regions;
+                if (z->real == 0.0 && z->imag == 0.0) {
+                    vm_raise_error_msg(vm, "magnitude: not differentiable at 0");
+                    break;
+                }
+                VmDual* re = vm_cpx_component(rs, z, 0);
+                VmDual* im = vm_cpx_component(rs, z, 1);
+                VmDual* r = vm_dual_sqrt(rs, vm_dual_add(rs, vm_dual_mul(rs, re, re),
+                                                         vm_dual_mul(rs, im, im)));
+                vm_push(vm, vm_ad_coeff_value(vm, r));
+            } else if (z_val.type == VAL_COMPLEX) {
+                VmComplex* z = (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr;
+                double dm = vm_complex_magnitude_tangent(&vm->heap.regions, z);
+                if (vm->heap.regions.complex_error) { const char* msg = vm->heap.regions.complex_error; vm->heap.regions.complex_error = NULL; vm_raise_error_msg(vm, msg); break; }
+                vm_push(vm, vm_real_result(vm, vm_complex_magnitude(z), dm));
+            } else if (z_val.type == VAL_DUAL) {
+                vm_push(vm, z_val); vm_dispatch_native(vm, 35);   /* abs keeps the tangent */
+            } else { vm_push(vm, FLOAT_VAL(fabs(as_number(z_val)))); }
+        } else if (fid == 317) { /* complex? */
+            Value v = vm_pop(vm);
+            /* SW-31: R7RS 6.2.1 — EVERY number is complex, not only a boxed one. */
+            vm_push(vm, BOOL_VAL(vm_tag_is_number(v)));
+        } else {
+            int is_binary = (fid >= 307 && fid <= 310) || fid == 318 || fid == 319;
+            if (is_binary) {
+                Value b_val = vm_pop(vm), a_val = vm_pop(vm);
+                VmComplex a_z, b_z;
+                if (!vm_complex_operand(vm, a_val, &a_z, "complex arithmetic") ||
+                    !vm_complex_operand(vm, b_val, &b_z, "complex arithmetic")) break;
+                VmComplex* result = NULL;
+                switch (fid) {
+                    case 307: result = vm_complex_add(&vm->heap.regions, &a_z, &b_z); break;
+                    case 308: result = vm_complex_sub(&vm->heap.regions, &a_z, &b_z); break;
+                    case 309: result = vm_complex_mul(&vm->heap.regions, &a_z, &b_z); break;
+                    case 310: result = vm_complex_div(&vm->heap.regions, &a_z, &b_z); break;
+                    case 318: result = vm_complex_expt(&vm->heap.regions, &a_z, &b_z); break;
+                    case 319: vm_push(vm, BOOL_VAL(a_z.real == b_z.real && a_z.imag == b_z.imag)); break;
+                }
+                if (fid != 319) vm_push_complex_result(vm, result);
+            } else {
+                Value a_val = vm_pop(vm);
+                if (fid == 306 && (a_val.type == VAL_DUAL || a_val.type == VAL_HYPER_DUAL)) {
+                    vm_push(vm, a_val);   /* the conjugate of a real carrier is itself */
+                    break;
+                }
+                VmComplex a_z;
+                if (!vm_complex_operand(vm, a_val, &a_z, "complex operation")) break;
+                VmComplex* result = NULL;
+                switch (fid) {
+                    case 305: {
+                        if (vm_complex_has_level_parts(&a_z)) {
+                            VmRegionStack* rs = &vm->heap.regions;
+                            if (a_z.real == 0.0 && a_z.imag == 0.0) {
+                                vm_raise_error_msg(vm, "angle: not differentiable at 0");
+                                break;
+                            }
+                            VmDual* r = vm_dual_atan2(rs, vm_cpx_component(rs, &a_z, 1),
+                                                      vm_cpx_component(rs, &a_z, 0));
+                            vm_push(vm, vm_ad_coeff_value(vm, r));
+                            break;
+                        }
+                        double da = vm_complex_angle_tangent(&vm->heap.regions, &a_z);
+                        if (vm->heap.regions.complex_error) { const char* msg = vm->heap.regions.complex_error; vm->heap.regions.complex_error = NULL; vm_raise_error_msg(vm, msg); break; }
+                        vm_push(vm, vm_real_result(vm, vm_complex_angle(&a_z), da));
+                        break;
+                    }
+                    case 306: result = vm_complex_conjugate(&vm->heap.regions, &a_z); break;
+                    case 311: result = vm_complex_sqrt(&vm->heap.regions, &a_z); break;
+                    case 312: result = vm_complex_exp(&vm->heap.regions, &a_z); break;
+                    case 313: result = vm_complex_log(&vm->heap.regions, &a_z); break;
+                    case 314: result = vm_complex_sin(&vm->heap.regions, &a_z); break;
+                    case 315: result = vm_complex_cos(&vm->heap.regions, &a_z); break;
+                    case 316: result = vm_complex_tan(&vm->heap.regions, &a_z); break;
+                }
+                if (fid != 305) vm_push_complex_result(vm, result);
+            }
+        }
+    } while (0);
+}
+
+static void vm_complex_kernel(VM* vm, int fid) {
+    if (fid >= 300 && fid <= 319) vm_complex_native_value(vm, fid);
+    else vm_math_complex_value(vm, vm_pop(vm), fid);
+}
+
+/* A complex number has two real coordinates. Reuse the established
+ * forward rules of this pure primitive to record its local real Jacobian
+ * on the outer tape. Only tracked input coordinates are seeded. Original
+ * operands and the primal result remain VM roots during the local calls. */
+static void vm_trace_complex_primitive(VM* vm, int fid, int arity) {
+    AdTape* tape = (AdTape*)vm->active_tape;
+    int sp = vm->sp, base = sp - arity, pc = vm->pc;
+    if (base < 0 || sp + 1 + arity > STACK_SIZE) {
+        vm_raise_error_msg(vm, "complex derivative: operand stack capacity exceeded");
+        return;
+    }
+    int parents[4] = {-1, -1, -1, -1};
+    for (int i = 0; i < arity; ++i) {
+        Value v = vm->stack[base + i];
+        if (v.type == VAL_COMPLEX) {
+            for (int part = 0; part < 2; ++part)
+                parents[2*i + part] = heap_ad_pair_field_node(
+                    &vm->heap, v.as.ptr, vm->ad_tape_generation, part);
+        } else {
+            parents[2*i] = vm->ad_node_map[base + i];
+        }
+        vm_push(vm, v);
+    }
+    vm->active_tape = NULL;
+    vm_complex_kernel(vm, fid);
+    if (vm->error || vm->pc != pc || vm->sp != sp + 1) {
+        vm->active_tape = tape;
+        return;
+    }
+    Value primal = vm->stack[sp];
+    int is_complex = primal.type == VAL_COMPLEX;
+    double partial[2][4] = {{0}};
+    for (int axis = 0; axis < 2 * arity && primal.type != VAL_BOOL; ++axis) {
+        if (parents[axis] < 0) continue;
+        for (int i = 0; i < arity; ++i) {
+            Value v = vm->stack[base + i];
+            if (i != axis / 2) {
+                vm_push(vm, v);
+            } else if (v.type == VAL_COMPLEX) {
+                const VmComplex* z = (VmComplex*)vm->heap.objects[v.as.ptr]->opaque.ptr;
+                vm_push_complex_result(vm, vm_complex_new_d(&vm->heap.regions,
+                    z->real, z->imag, (axis & 1) ? 0.0 : 1.0, (axis & 1) ? 1.0 : 0.0));
+            } else {
+                vm_push(vm, vm_make_dual_val(vm, as_number_vm(vm, v), 1.0));
+            }
+            if (vm->error || vm->pc != pc) { vm->active_tape = tape; return; }
+        }
+        vm_complex_kernel(vm, fid);
+        if (vm->error || vm->pc != pc || vm->sp != sp + 2) {
+            vm->active_tape = tape;
+            return;
+        }
+        Value tangent = vm_pop(vm);
+        if (tangent.type == VAL_COMPLEX) {
+            const VmComplex* z = (VmComplex*)vm->heap.objects[tangent.as.ptr]->opaque.ptr;
+            partial[0][axis] = z->dreal;
+            partial[1][axis] = z->dimag;
+        } else {
+            partial[0][axis] = vm_dual_tangent_of(vm, tangent);
+        }
+    }
+    vm->active_tape = tape;
+    vm->stack[base] = primal;
+    vm->sp = base + 1;
+    for (int i = base; i < sp + 1 + arity; ++i) vm->ad_node_map[i] = -1;
+    if (primal.type == VAL_BOOL) return;
+    int nodes[2] = {-1, -1};
+    const VmComplex* z = is_complex ? (VmComplex*)vm->heap.objects[primal.as.ptr]->opaque.ptr : NULL;
+    for (int part = 0; part < (is_complex ? 2 : 1); ++part) {
+        int begin = tape->n_edges;
+        for (int axis = 0; axis < 2 * arity; ++axis) {
+            if (partial[part][axis] == 0.0) continue;
+            if (!ad_append_weight(tape, parents[axis], partial[part][axis])) {
+                tape->n_edges = begin;
+                vm_raise_error_msg(vm, "complex derivative: tape allocation failed");
+                return;
+            }
+        }
+        double value = z ? (part ? z->imag : z->real) : as_number_vm(vm, primal);
+        if (!vm_ad_finish_weights(vm, begin, value, &nodes[part])) return;
+    }
+    if (is_complex) {
+        if (!heap_ad_pair_nodes_set(&vm->heap, primal.as.ptr, vm->ad_tape_generation, nodes[0], nodes[1]))
+            vm_raise_error_msg(vm, "complex derivative: component storage allocation failed");
+    } else {
+        vm->ad_node_map[base] = nodes[0];
+    }
+}
+
+static int vm_math_complex_dispatch(VM* vm, Value a, int fid) {
+    if (a.type == VAL_COMPLEX && vm->active_tape &&
+        ((AdTape*)vm->active_tape)->allow_complex_intermediates) {
+        vm_push(vm, a);
+        vm_trace_complex_primitive(vm, fid, 1);
+        return 1;
+    }
+    return vm_math_complex_value(vm, a, fid);
+}
+
 
 /* Build a packed string/symbol when the compiler supplied the exact pack
  * count in the native-call id.  The old ids 100/101 are still handled by the
@@ -11264,159 +11968,10 @@ static void vm_dispatch_native(VM* vm, int fid) {
     case 300: case 301: case 302: case 303: case 304: case 305: case 306:
     case 307: case 308: case 309: case 310: case 311: case 312: case 313:
     case 314: case 315: case 316: case 317: case 318: case 319: {
-        /* The complex-number family is not on the reverse tape. In
-         * particular, a real-part projection after make-rectangular used to
-         * look like an untracked real constant and silently report zero.
-         * Refuse any operation that consumes a tracked argument, including
-         * constructors, predicates, and projections. */
-        if (vm->active_tape) {
-            int arity = (fid == 300 || fid == 301 ||
-                         (fid >= 307 && fid <= 310) || fid == 318 || fid == 319) ? 2 : 1;
-            int tracked = 0;
-            for (int i = 0; i < arity && vm->sp - i >= 0; ++i)
-                if (vm->ad_node_map[vm->sp - i] >= 0) tracked = 1;
-            if (tracked) {
-                vm_raise_error_msg(vm,
-                    "reverse-gradient: complex-number operations are unsupported for tracked values");
-                break;
-            }
-        }
-        if (fid == 300) { /* make-rectangular */
-            Value imag = vm_pop(vm), real = vm_pop(vm);
-            /* ADR-0025/0027: a derivative entering a complex number is kept,
-             * whole: each part is a carrier of any kind. */
-            if (real.type == VAL_DUAL || imag.type == VAL_DUAL) {
-                vm_push_complex_result(vm, vm_complex_from_parts(&vm->heap.regions,
-                    vm_real_carrier(vm, real), vm_real_carrier(vm, imag)));
-                break;
-            }
-            double re, dre, im, dim;
-            if (!vm_real_with_tangent(vm, real, &re, &dre, "make-rectangular") ||
-                !vm_real_with_tangent(vm, imag, &im, &dim, "make-rectangular")) break;
-            vm_push_complex_result(vm, vm_complex_new_d(&vm->heap.regions, re, im, dre, dim));
-        } else if (fid == 301) { /* make-polar */
-            /* Arguments are pushed left-to-right, so angle is on top.  This
-             * must be handled before the unary complex-operation path: that
-             * path used to pop angle as the magnitude and then magnitude as
-             * the angle, silently constructing the wrong complex number. */
-            Value angle = vm_pop(vm), magnitude = vm_pop(vm);
-            if (angle.type == VAL_DUAL || magnitude.type == VAL_DUAL) {
-                VmRegionStack* rs = &vm->heap.regions;
-                VmDual* md = vm_real_carrier(vm, magnitude);
-                VmDual* td = vm_real_carrier(vm, angle);
-                VmDual* re = md && td ? vm_dual_mul(rs, md, vm_dual_cos(rs, td)) : NULL;
-                VmDual* im = md && td ? vm_dual_mul(rs, md, vm_dual_sin(rs, td)) : NULL;
-                vm_push_complex_result(vm, vm_complex_from_parts(rs, re, im));
-                break;
-            }
-            double m, dm, t, dt;
-            if (!vm_real_with_tangent(vm, magnitude, &m, &dm, "make-polar") ||
-                !vm_real_with_tangent(vm, angle, &t, &dt, "make-polar")) break;
-            /* d(m cos t) = dm cos t - m sin t dt;  d(m sin t) = dm sin t + m cos t dt */
-            vm_push_complex_result(vm, vm_complex_new_d(&vm->heap.regions,
-                m * cos(t), m * sin(t),
-                dm * cos(t) - m * sin(t) * dt,
-                dm * sin(t) + m * cos(t) * dt));
-        } else if (fid == 302) { /* real-part */
-            Value z_val = vm_pop(vm);
-            if (z_val.type == VAL_COMPLEX) {
-                VmComplex* z = (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr;
-                /* SW-200: the part's carrier is the part; reading only its
-                 * first-order tangent dropped every higher coefficient. */
-                vm_push(vm, z->creal ? vm_ad_coeff_value(vm, z->creal)
-                                     : vm_real_result(vm, z->real, z->dreal));
-            } else if (z_val.type == VAL_DUAL || z_val.type == VAL_HYPER_DUAL) {
-                vm_push(vm, z_val);   /* a real carrier is its own real part */
-            } else { vm_push(vm, FLOAT_VAL(as_number_vm(vm, z_val))); }
-        } else if (fid == 303) { /* imag-part */
-            Value z_val = vm_pop(vm);
-            if (z_val.type == VAL_COMPLEX) {
-                VmComplex* z = (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr;
-                vm_push(vm, z->cimag ? vm_ad_coeff_value(vm, z->cimag)
-                                     : vm_real_result(vm, z->imag, z->dimag));
-            } else { vm_push(vm, FLOAT_VAL(0.0)); }
-        } else if (fid == 304) { /* magnitude */
-            Value z_val = vm_pop(vm);
-            if (z_val.type == VAL_COMPLEX && vm_complex_has_level_parts(
-                    (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr)) {
-                VmComplex* z = (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr;
-                VmRegionStack* rs = &vm->heap.regions;
-                if (z->real == 0.0 && z->imag == 0.0) {
-                    vm_raise_error_msg(vm, "magnitude: not differentiable at 0");
-                    break;
-                }
-                VmDual* re = vm_cpx_component(rs, z, 0);
-                VmDual* im = vm_cpx_component(rs, z, 1);
-                VmDual* r = vm_dual_sqrt(rs, vm_dual_add(rs, vm_dual_mul(rs, re, re),
-                                                         vm_dual_mul(rs, im, im)));
-                vm_push(vm, vm_ad_coeff_value(vm, r));
-            } else if (z_val.type == VAL_COMPLEX) {
-                VmComplex* z = (VmComplex*)vm->heap.objects[z_val.as.ptr]->opaque.ptr;
-                double dm = vm_complex_magnitude_tangent(&vm->heap.regions, z);
-                if (vm->heap.regions.complex_error) { const char* msg = vm->heap.regions.complex_error; vm->heap.regions.complex_error = NULL; vm_raise_error_msg(vm, msg); break; }
-                vm_push(vm, vm_real_result(vm, vm_complex_magnitude(z), dm));
-            } else if (z_val.type == VAL_DUAL) {
-                vm_push(vm, z_val); vm_dispatch_native(vm, 35);   /* abs keeps the tangent */
-            } else { vm_push(vm, FLOAT_VAL(fabs(as_number(z_val)))); }
-        } else if (fid == 317) { /* complex? */
-            Value v = vm_pop(vm);
-            /* SW-31: R7RS 6.2.1 — EVERY number is complex, not only a boxed one. */
-            vm_push(vm, BOOL_VAL(vm_tag_is_number(v)));
-        } else {
-            int is_binary = (fid >= 307 && fid <= 310) || fid == 318 || fid == 319;
-            if (is_binary) {
-                Value b_val = vm_pop(vm), a_val = vm_pop(vm);
-                VmComplex a_z, b_z;
-                if (!vm_complex_operand(vm, a_val, &a_z, "complex arithmetic") ||
-                    !vm_complex_operand(vm, b_val, &b_z, "complex arithmetic")) break;
-                VmComplex* result = NULL;
-                switch (fid) {
-                    case 307: result = vm_complex_add(&vm->heap.regions, &a_z, &b_z); break;
-                    case 308: result = vm_complex_sub(&vm->heap.regions, &a_z, &b_z); break;
-                    case 309: result = vm_complex_mul(&vm->heap.regions, &a_z, &b_z); break;
-                    case 310: result = vm_complex_div(&vm->heap.regions, &a_z, &b_z); break;
-                    case 318: result = vm_complex_expt(&vm->heap.regions, &a_z, &b_z); break;
-                    case 319: vm_push(vm, BOOL_VAL(a_z.real == b_z.real && a_z.imag == b_z.imag)); break;
-                }
-                if (fid != 319) vm_push_complex_result(vm, result);
-            } else {
-                Value a_val = vm_pop(vm);
-                if (fid == 306 && (a_val.type == VAL_DUAL || a_val.type == VAL_HYPER_DUAL)) {
-                    vm_push(vm, a_val);   /* the conjugate of a real carrier is itself */
-                    break;
-                }
-                VmComplex a_z;
-                if (!vm_complex_operand(vm, a_val, &a_z, "complex operation")) break;
-                VmComplex* result = NULL;
-                switch (fid) {
-                    case 305: {
-                        if (vm_complex_has_level_parts(&a_z)) {
-                            VmRegionStack* rs = &vm->heap.regions;
-                            if (a_z.real == 0.0 && a_z.imag == 0.0) {
-                                vm_raise_error_msg(vm, "angle: not differentiable at 0");
-                                break;
-                            }
-                            VmDual* r = vm_dual_atan2(rs, vm_cpx_component(rs, &a_z, 1),
-                                                      vm_cpx_component(rs, &a_z, 0));
-                            vm_push(vm, vm_ad_coeff_value(vm, r));
-                            break;
-                        }
-                        double da = vm_complex_angle_tangent(&vm->heap.regions, &a_z);
-                        if (vm->heap.regions.complex_error) { const char* msg = vm->heap.regions.complex_error; vm->heap.regions.complex_error = NULL; vm_raise_error_msg(vm, msg); break; }
-                        vm_push(vm, vm_real_result(vm, vm_complex_angle(&a_z), da));
-                        break;
-                    }
-                    case 306: result = vm_complex_conjugate(&vm->heap.regions, &a_z); break;
-                    case 311: result = vm_complex_sqrt(&vm->heap.regions, &a_z); break;
-                    case 312: result = vm_complex_exp(&vm->heap.regions, &a_z); break;
-                    case 313: result = vm_complex_log(&vm->heap.regions, &a_z); break;
-                    case 314: result = vm_complex_sin(&vm->heap.regions, &a_z); break;
-                    case 315: result = vm_complex_cos(&vm->heap.regions, &a_z); break;
-                    case 316: result = vm_complex_tan(&vm->heap.regions, &a_z); break;
-                }
-                if (fid != 305) vm_push_complex_result(vm, result);
-            }
-        }
+        if (vm->active_tape && ((AdTape*)vm->active_tape)->allow_complex_intermediates)
+            vm_trace_complex_primitive(vm, fid, vm_complex_arity(fid));
+        else
+            vm_complex_native_value(vm, fid);
         break;
     }
 
@@ -12407,9 +12962,23 @@ static void vm_dispatch_native(VM* vm, int fid) {
          * carrier is kept whole instead of being read as its primal (SW-197),
          * and a value that is not a number is refused rather than stored as
          * the 0.0 as_number_vm answers for it. */
-        int stored = 1;
-        for (int64_t i = 0; i < t->total && stored; i++)
+        int stored = 1, derivative_stored = 1;
+        Value cell = arg_src;
+        if (vm->active_tape && fid == 473)
+            for (int j = 0; j < first_value; ++j)
+                cell = vm->heap.objects[cell.as.ptr]->cons.cdr;
+        for (int64_t i = 0; i < t->total && stored; i++) {
             stored = vm_tensor_store_value(vm, t, i, args[first_value + i]);
+            if (stored && vm->active_tape) {
+                int node = fid == 473
+                    ? heap_ad_pair_field_node(&vm->heap, cell.as.ptr, vm->ad_tape_generation, 0)
+                    : vm->ad_node_map[vm->sp];
+                derivative_stored = vm_tensor_write_node(vm, t, i, node);
+                if (!derivative_stored) break;
+                if (fid == 473) cell = vm->heap.objects[cell.as.ptr]->cons.cdr;
+            }
+        }
+        if (!derivative_stored) break;
         if (!stored) {
             vm_raise_error_msg(vm, "tensor: value has no representation in a numeric tensor slot");
             break;
@@ -12483,7 +13052,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
                 vm_raise_error_msg(vm, "tensor-ref: index out of bounds");
                 break;
             }
-            vm_push(vm, vm_tensor_element_value(vm, t, flat));
+            vm_push_tensor_read(vm, t_val, t, flat);
         } else if (idx_val.type == VAL_PAIR || idx_val.type == VAL_VECTOR) {
             /* Multi-dim index, given as a list or a vector.  Same bounds
              * contract as the flat path above: vm_tensor_ref() answers 0.0 for
@@ -12498,7 +13067,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
                 break;
             }
             int64_t flat = vm_tensor_flat_offset(t, indices, nd);
-            vm_push(vm, vm_tensor_element_value(vm, t, flat));
+            vm_push_tensor_read(vm, t_val, t, flat);
         } else {
             /* Anything else is not an index — fabricating 0.0 hid the mistake. */
             vm_raise_error_msg(vm, "tensor-ref: index must be an integer, list or vector");
@@ -12508,6 +13077,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
     case 412: { /* tensor-set!(tensor, indices, value) — mutates in place, so the
                  * operand must already be a real tensor: coercing a vector here
                  * would silently mutate a throwaway copy and drop the write. */
+        int node = vm->active_tape && vm->sp > 0 ? vm->ad_node_map[vm->sp - 1] : -1;
         Value val = vm_pop(vm), idx_val = vm_pop(vm), t_val = vm_pop(vm);
         if (t_val.type != VAL_TENSOR) {
             fprintf(stderr, "ERROR: tensor-set!: expected a tensor operand\n");
@@ -12544,6 +13114,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
                 vm_raise_error_msg(vm, "tensor-set!: index out of bounds");
                 break;
             }
+            if (!vm_tensor_write_node(vm, t, indices[0], node)) break;
             t->data[indices[0]] = slot;
             vm_push(vm, NIL_VAL);
             break;
@@ -12552,6 +13123,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
             vm_raise_error_msg(vm, "tensor-set!: index out of bounds");
             break;
         }
+        if (!vm_tensor_write_node(vm, t, vm_tensor_flat_offset(t, indices, n), node)) break;
         vm_tensor_set(t, indices, n, slot);
         vm_push(vm, NIL_VAL);
         break;
@@ -12796,6 +13368,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
             out = vm_tensor_binary_special_tangent(vm, a, b, out, fid);
             if (!out) break;
         }
+        if (!vm_tensor_binary_reverse(vm, a, b, out, fid)) break;
         VM_PUSH_TENSOR(vm, out);
         break;
     }
@@ -12845,6 +13418,29 @@ static void vm_dispatch_native(VM* vm, int fid) {
             break;
         }
         double dot_value = vm_tensor_dot(a, b);
+        if (vm->active_tape) {
+            AdTape* tape = (AdTape*)vm->active_tape;
+            int begin = tape->n_edges;
+            int ok = 1;
+            for (int64_t i = 0; i < a->total && ok; ++i) {
+                int a_node = vm_tensor_operand_node(vm, a_val, a, i);
+                int b_node = vm_tensor_operand_node(vm, b_val, b, i);
+                ok = ad_append_weight(tape, a_node, b->data[i]) &&
+                     ad_append_weight(tape, b_node, a->data[i]);
+            }
+            int result = -1;
+            if (ok && begin != tape->n_edges) {
+                result = ad_tape_push(tape, AD_WEIGHTED_PARENTS, dot_value,
+                                      begin, tape->n_edges, 0.0);
+                ok = result >= 0;
+            }
+            if (!ok) {
+                tape->n_edges = begin;
+                vm_raise_error_msg(vm, "tensor-dot: could not record reduction on derivative tape");
+                break;
+            }
+            if (vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = result;
+        }
         if (vm_tensor_has_tangent(a) || vm_tensor_has_tangent(b)) {
             /* d(a . b) = da . b + a . db */
             VmTensor* ta = vm_tensor_tangent_of(vm, a, "tensor-dot");
@@ -12876,6 +13472,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         break;
     }
     case 456: { /* scale(tensor, scalar) */
+        int scalar_node = vm->active_tape && vm->sp > 0 ? vm->ad_node_map[vm->sp - 1] : -1;
         Value scalar = vm_pop(vm), t_val = vm_pop(vm);
         VmTensor* t = vm_tensor_operand_carrier(vm, t_val, "tensor-scale");
         if (!t) break;   /* raised: push nothing */
@@ -12895,6 +13492,13 @@ static void vm_dispatch_native(VM* vm, int fid) {
                 vm_raise_error_msg(vm, "tensor-scale: could not propagate the derivative");
                 break;
             }
+        }
+        if (vm->active_tape) {
+            int ok = 1;
+            for (int64_t i = 0; ok && i < t->total; ++i)
+                ok = vm_ad_tensor_element(vm, out, i, vm_tensor_read_node(vm, t, i), sv,
+                                           scalar_node, t->data[i]);
+            if (!ok) break;
         }
         VM_PUSH_TENSOR(vm, out);
         break;
@@ -12970,6 +13574,21 @@ static void vm_dispatch_native(VM* vm, int fid) {
                                                         VM_REDUCE_MAX, VM_REDUCE_MIN};
             double r = vm_gpu_try_reduce(t, gpu_reduce_ops[fid - 457]);
             if (isnan(r)) r = vm_tensor_reduce_all(t, cpu_reduce_ops[fid - 457]);
+            if (vm->active_tape && (fid == 457 || fid == 458)) {
+                AdTape* tape = (AdTape*)vm->active_tape;
+                int begin = tape->n_edges, result;
+                double weight = fid == 458 && t->total ? 1.0 / (double)t->total : 1.0;
+                int ok = 1;
+                for (int64_t i = 0; ok && i < t->total; ++i)
+                    ok = ad_append_weight(tape, vm_tensor_read_node(vm, t, i), weight);
+                if (!ok) {
+                    tape->n_edges = begin;
+                    vm_raise_error_msg(vm, "tensor reduction: derivative tape allocation failed");
+                    break;
+                }
+                if (!vm_ad_finish_weights(vm, begin, r, &result)) break;
+                if (vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = result;
+            }
             vm_push(vm, FLOAT_VAL(r));
             break;
         }
@@ -18518,6 +19137,7 @@ tensor_inverse_done:
     case 216: { Value a = vm_pop(vm); vm_push(vm, INT_VAL((int64_t)as_number(a))); break; } /* char->integer */
     case 217: { Value a = vm_pop(vm); vm_push(vm, (Value){.type = VAL_CHAR, .as.i = (int64_t)as_number(a)}); break; } /* integer->char */
     case 218: { /* make-vector(k [, fill]) */
+        int fill_node = vm->active_tape && vm->sp > 0 ? vm->ad_node_map[vm->sp-1] : -1;
         Value fill = vm_pop(vm), size_v = vm_pop(vm);
         /* `(make-vector 3)` fills with 0 on native (collection_codegen.cpp). */
         if (vm_native_absent(fill)) fill = INT_VAL(0);
@@ -18534,7 +19154,16 @@ tensor_inverse_done:
         VmVector* v = (VmVector*)vm_alloc(&vm->heap.regions, sizeof(VmVector));
         v->len = sz; v->cap = sz;
         v->items = (Value*)vm_alloc(&vm->heap.regions, sz * sizeof(Value));
-        for (int i = 0; i < sz; i++) v->items[i] = fill;
+        for (int i = 0; i < sz; i++) {
+            v->items[i] = fill;
+            if (fill_node >= 0 && !heap_ad_indexed_node_set(&vm->heap, p, vm->ad_tape_generation,
+                                                            i, sz, fill_node)) {
+                vm_raise_error_msg(vm, "make-vector: tape metadata allocation failed");
+                break;
+            }
+        }
+        if (vm->error) break;
+        if (vm->active_tape) vm->ad_node_map[vm->sp] = -1;
         vm->heap.objects[p]->opaque.ptr = v;
         vm_push(vm, (Value){VAL_VECTOR, {.ptr = p}}); break; }
     /* vector-ref / vector-set! / vector-length as first-class natives run the
@@ -18863,6 +19492,7 @@ tensor_inverse_done:
                   * or level) answers its primal, exact when the carrier
                   * holds it exactly; anything else passes through. */
         Value a = vm_pop(vm);
+        if (vm->active_tape && vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = -1;
         if (a.type == VAL_DUAL) {
             VmDual* d = (VmDual*)vm->heap.objects[a.as.ptr]->opaque.ptr;
             VmRational* ex = vm_dual_exact_value(d);
@@ -19535,6 +20165,37 @@ tensor_inverse_done:
         break;
     }
 
+    case 1718: { /* sleep(seconds), including fractional seconds */
+        Value seconds = vm_pop(vm);
+        if (seconds.type != VAL_INT && seconds.type != VAL_FLOAT) {
+            vm_raise_error_msg(vm, "sleep: expected a number");
+            break;
+        }
+        /* Match the native compiler's truncation and signed usleep limit. */
+        double scaled = as_number(seconds) * 1000000.0;
+        int64_t us = (int64_t)fmax(0.0, fmin(scaled, (double)INT32_MAX));
+        if (us > 0) {
+#if defined(ESHKOL_VM_WASM)
+            if (!vm_guest_wait_ms_host((int)((us + 999) / 1000))) {
+                vm_raise_error_msg(vm, "sleep: host timer unavailable");
+                break;
+            }
+#elif defined(_WIN32)
+            Sleep((DWORD)((us + 999) / 1000));
+#else
+            struct timespec delay = {us / 1000000, (us % 1000000) * 1000};
+            int rc;
+            do { rc = nanosleep(&delay, &delay); } while (rc != 0 && errno == EINTR);
+            if (rc != 0) {
+                vm_raise_error_msg(vm, "sleep: host timer failed");
+                break;
+            }
+#endif
+        }
+        vm_push(vm, NIL_VAL);
+        break;
+    }
+
     case 1711: { /* sleep-ms(milliseconds) → void */
         Value ms_val = vm_pop(vm);
         /* ESH-0228: type-check the argument. as_number() silently returns 0.0
@@ -19555,7 +20216,23 @@ tensor_inverse_done:
             nanosleep(&ts, NULL);
         }
 #else
-        (void)ms_val;
+        /* Browser timers accept a signed 32-bit millisecond interval. */
+        if (ms_val.type == VAL_FLOAT &&
+            (!isfinite(ms_val.as.f) || ms_val.as.f >= 0x1p63)) {
+            vm_raise_error_msg(vm, "sleep-ms: duration outside the supported range");
+            break;
+        }
+        int64_t remaining = ms_val.type == VAL_INT ? ms_val.as.i :
+            (ms_val.as.f > 0.0 ? (int64_t)ms_val.as.f : 0);
+        while (remaining > 0) {
+            int interval = remaining > INT_MAX ? INT_MAX : (int)remaining;
+            if (!vm_guest_wait_ms_host(interval)) {
+                vm_raise_error_msg(vm, "sleep-ms: host timer unavailable");
+                break;
+            }
+            remaining -= interval;
+        }
+        if (remaining > 0) break;
 #endif
         vm_push(vm, NIL_VAL);
         break;
@@ -21075,112 +21752,22 @@ tensor_inverse_done:
         break;
     }
 
-    case 1840: { /* reverse-gradient(f, point) → tensor of gradients
-                  * Uses reverse-mode AD via Wengert tape tracing.
-                  * Activates the tape, calls f with traced inputs,
-                  * runs backward pass, returns gradient tensor.
-                  * This VM convenience differentiates real scalar arithmetic. */
-        Value x_val = vm_pop(vm), f_val = vm_pop(vm);
+    case 1840: { /* Public reverse-gradient returns the hosted tensor shape. */
+        Value x = vm_pop(vm), f = vm_pop(vm);
         if (vm->sp >= 0 && vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = -1;
-        if (vm->active_tape) {
-            vm_raise_error_msg(vm, "reverse-gradient: nested reverse tapes are unsupported");
-            break;
-        }
-        if (!vm_ad_real_point_value(vm, x_val)) {
+        if (!vm_ad_real_point_value(vm, x)) {
             vm_raise_error_msg(vm, "reverse-gradient: point must contain only real scalar values");
             break;
         }
-
-        /* Points are classified by runtime value, never by construction form:
-         * a scheme (vector ...) point behaves exactly like the equivalent
-         * #(...) tensor or list point, and the buffers are sized by the point
-         * (see vm_ad_extract_point) so a >64-parameter reverse gradient is
-         * differentiated in full rather than on a truncated prefix. */
-        int64_t point_n = 0;
-        double* point = vm_ad_extract_point(vm, x_val, &point_n, NULL);
-        int n = point ? (int)point_n : 0;
-
-        if (n == 0) { vm_push(vm, FLOAT_VAL(0)); break; }
-
-        /* Create tape and variable nodes */
-        AdTape* tape = ad_tape_new(&vm->heap.regions);
-        if (!tape) { vm_raise_error_msg(vm, "reverse-gradient: tape allocation failed"); break; }
-        vm->ad_tape_allocations++;
-
-        int* var_nodes = (int*)vm_alloc(&vm->heap.regions, (size_t)n * sizeof(int));
-        Value* args = vm_ad_arg_slots(vm, n);
-        if (!var_nodes || !args) {
-            vm_raise_error_msg(vm, "reverse-gradient: workspace allocation failed");
-            break;
-        }
-        for (int i = 0; i < n; i++) {
-            var_nodes[i] = ad_var(tape, point[i]);
-            args[i] = FLOAT_VAL(point[i]);
-        }
-
-        /* Activate tape tracing on VM */
-        void* saved_tape = vm->active_tape;
-        /* Stack slots and persistent globals may still hold node indices from
-         * an earlier reverse-gradient call. A fresh tape starts with no such
-         * edges; only the argument slots below become variables. */
-        memset(vm->ad_node_map, -1, sizeof(vm->ad_node_map));
-        vm->ad_tape_generation++;
-        if (vm->ad_tape_generation == 0) vm->ad_tape_generation = 1;
-        vm->active_tape = tape;
-
-        /* Set up ad_node_map for the argument slots.
-         * The closure bridge pushes: closure, arg0, arg1, ..., argN-1
-         * at stack positions sp, sp+1, ..., sp+N.
-         * After frame setup, locals start at fp = sp+N-N = sp.
-         * So arg[i] is at stack position (current_sp + 1 + i). */
-        int base_sp = vm->sp + 1; /* +1 for closure push */
-        if (vm->sp >= 0 && vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = -1;
-        for (int i = 0; i < n; i++) {
-            if (base_sp + i >= 0 && base_sp + i < STACK_SIZE)
-                vm->ad_node_map[base_sp + i] = var_nodes[i];
-        }
-
-        /* Capture the mapping of the actual returned stack slot. Appended tape
-         * nodes may be dead computations or constants discarded by the body. */
-        int output_node = -1;
-        Value output_value = vm_ad_call_closure_traced(vm, f_val, args, n, &output_node);
-        vm->active_tape = saved_tape;
-        if (vm->error) break;
-        if (!vm_ad_real_scalar_value(vm, output_value)) {
-            vm_raise_error_msg(vm,
-                "reverse-gradient: expected a real scalar result; complex, dual, hyper-dual and container outputs are unsupported");
-            break;
-        }
-        if (output_node == -1) {
-            /* A real constant result (including a body whose differentiable
-             * work was discarded) has zero gradient. Record that exact output
-             * value rather than selecting the tape's unrelated final node. */
-            output_node = ad_const(tape, as_number_vm(vm, output_value));
-        }
-        if (output_node < 0 || output_node >= tape->len) {
-            vm_raise_error_msg(vm, "reverse-gradient: invalid output tape mapping");
-            break;
-        }
-        vm->ad_tape_nodes += (uint64_t)tape->len;
-        vm->ad_scalar_ad_nodes += (uint64_t)tape->len;
-
-        /* Run backward pass */
-        ad_backward(tape, output_node);
-        vm->ad_reverse_passes++;
-
-        /* Collect gradients from variable nodes */
-        if (n == 1) {
-            vm_push(vm, FLOAT_VAL(ad_gradient(tape, var_nodes[0])));
-        } else {
-            double* grads = vm_ad_double_buf(vm, n);
-            if (!grads) { vm_raise_error_msg(vm, "reverse-gradient: gradient allocation failed"); break; }
-            for (int i = 0; i < n; i++)
-                grads[i] = ad_gradient(tape, var_nodes[i]);
-            int64_t shape[1] = { n };
-            VmTensor* t = vm_tensor_from_data(&vm->heap.regions, grads, shape, 1);
-            if (t) { VM_PUSH_HEAP_OPAQUE(vm, HEAP_TENSOR, VAL_TENSOR, t); }
-            else { vm_raise_error_msg(vm, "reverse-gradient: gradient allocation failed"); }
-        }
+        int64_t n = 0;
+        double* point = vm_ad_extract_point(vm, x, &n, NULL);
+        if (!point || n == 0) { vm_push(vm, FLOAT_VAL(0)); break; }
+        double* grads = vm_real_reverse_components(vm, f, x, point, (int)n, 0);
+        if (!grads) break;
+        if (n == 1) { vm_push(vm, FLOAT_VAL(grads[0])); break; }
+        VmTensor* tensor = vm_tensor_from_data(&vm->heap.regions, grads, &n, 1);
+        if (tensor) { VM_PUSH_HEAP_OPAQUE(vm, HEAP_TENSOR, VAL_TENSOR, tensor); }
+        else vm_raise_error_msg(vm, "reverse-gradient: gradient allocation failed");
         break;
     }
 

@@ -789,9 +789,9 @@ static int heap_ad_pair_field_set(Heap* h, int32_t ptr, uint64_t generation,
     return heap_ad_pair_nodes_set(h, ptr, generation, car_node, cdr_node);
 }
 
-/* Closed scalar captures keep their tape nodes outside HeapObject. The table
+/* Closure captures and vector elements keep their tape nodes outside HeapObject. The table
  * is indexed by stable heap slots; reuse and heap teardown release each array. */
-static int heap_ad_capture_node_set(Heap* h, int32_t ptr, uint64_t generation,
+static int heap_ad_indexed_node_set(Heap* h, int32_t ptr, uint64_t generation,
                                     int index, int count, int node) {
     if (!h || ptr < 0 || index < 0 || index >= count || count <= 0 ||
         (size_t)count > SIZE_MAX / sizeof(int)) return 0;
@@ -812,7 +812,7 @@ static int heap_ad_capture_node_set(Heap* h, int32_t ptr, uint64_t generation,
     h->ad_pair_nodes[ptr].capture_count = count;
     return 1;
 }
-static int heap_ad_capture_node(const Heap* h, int32_t ptr, uint64_t generation, int index) {
+static int heap_ad_indexed_node(const Heap* h, int32_t ptr, uint64_t generation, int index) {
     if (!h || ptr < 0 || ptr >= h->ad_nodes_capacity || index < 0) return -1;
     const VmAdPairNodes* row = &h->ad_pair_nodes[ptr];
     return row->generation == generation && row->captures && index < row->capture_count
@@ -1245,7 +1245,7 @@ static void vm_close_open_upvalues_from(VM* vm, int first_dead_slot) {
             cl->closure.open_slots && cl->closure.open_slots[e.uv] == e.slot) {
             if (e.slot >= 0 && e.slot < vm->sp) {
                 cl->closure.upvalues[e.uv] = vm->stack[e.slot];
-                if (vm->active_tape && !heap_ad_capture_node_set(&vm->heap, e.obj,
+                if (vm->active_tape && !heap_ad_indexed_node_set(&vm->heap, e.obj,
                         vm->ad_tape_generation, e.uv, cl->closure.n_upvalues,
                         vm->ad_node_map[e.slot])) {
                     fprintf(stderr, "ERROR: reverse-gradient capture metadata allocation failed\n");

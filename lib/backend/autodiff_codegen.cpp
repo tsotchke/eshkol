@@ -6682,6 +6682,18 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     bool grad_vec_point_reverse =
         (grad_arity_early <= 1) &&
         (grad_fn_uses_tensors || grad_fn_arith_whole_point || grad_fn_routes_cons);
+    // Top-level ordinary numeric Scheme vectors can use the existing
+    // vector-to-tensor reverse bridge. Nested forward levels retain dual
+    // vectors so their mixed coefficient remains available.
+    Value* grad_top_level_vector = ctx_.builder().CreateAnd(
+        ctx_.builder().CreateICmpEQ(adPertLevelLoad(),
+            ConstantInt::get(ctx_.int64Type(), 0)),
+        ctx_.builder().CreateICmpEQ(
+            ctx_.builder().CreateLoad(ctx_.ptrType(), ctx_.currentAdTape()),
+            ConstantPointerNull::get(ctx_.ptrType())));
+    Value* grad_vec_reverse_runtime = ctx_.builder().CreateOr(
+        grad_top_level_vector,
+        ConstantInt::get(ctx_.int1Type(), grad_vec_point_reverse ? 1 : 0));
 
     // Extract type from input (may be DOUBLE, INT64, TENSOR_PTR, or AD_NODE_PTR for nested gradients)
     Value* input_type = tagged_.getType(vector_val);
@@ -6809,9 +6821,10 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // the reverse-mode tape (via svec→tensor), identical to a #(…)/(tensor …)
     // point; otherwise the forward-mode dual path drops the tangent through the
     // tensor op and returns a silent all-zero gradient.
-    BasicBlock* grad_vec_subtype_target =
-        grad_vec_point_reverse ? grad_vec_to_tensor : scheme_vector_input;
-    ctx_.builder().CreateCondBr(is_vec_subtype_grad, grad_vec_subtype_target, grad_check_cons);
+    BasicBlock* grad_vec_dispatch = BasicBlock::Create(ctx_.context(), "grad_vec_dispatch", current_func);
+    ctx_.builder().CreateCondBr(is_vec_subtype_grad, grad_vec_dispatch, grad_check_cons);
+    ctx_.builder().SetInsertPoint(grad_vec_dispatch);
+    ctx_.builder().CreateCondBr(grad_vec_reverse_runtime, grad_vec_to_tensor, scheme_vector_input);
 
     // A (list …) input is a cons cell (HEAP_SUBTYPE_CONS): convert it to a
     // Scheme vector so it goes through the same path as a (vector …) input.
@@ -6847,7 +6860,7 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
         // reverse-mode tape too (grad_vec_to_tensor reads the converted svec via
         // svec_input_ptr), so its gradient agrees with the equivalent (vector …)
         // point instead of silently zeroing on the forward-mode dual path.
-        ctx_.builder().CreateBr(grad_vec_subtype_target);
+        ctx_.builder().CreateBr(grad_vec_dispatch);
     }
 
     // Check for TENSOR subtype — convert to Scheme vector ONLY for multi-param functions.

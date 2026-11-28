@@ -248,7 +248,7 @@ int eskb_write_file_with_functions_and_env(const char* path,
     size_t total = sizeof(hdr) + payload.len;
     int total_code_len = 0;
     for (int i = 0; i < n_functions; i++) total_code_len += functions[i].code_len;
-    printf("[ESKB] Wrote %zu bytes to %s (%d functions, %d instructions, %d constants)\n",
+    fprintf(stderr, "[ESKB] Wrote %zu bytes to %s (%d functions, %d instructions, %d constants)\n",
            total, path, n_functions, total_code_len, n_constants);
 
     eskb_buf_free(&const_buf);

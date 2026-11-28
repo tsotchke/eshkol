@@ -644,8 +644,18 @@ if(ESHKOL_TENSORCORE_ENABLED)
             "Could not resolve an installed link artifact for ${ESHKOL_TENSORCORE_TARGET}")
     endif()
     file(TO_CMAKE_PATH "${_eshkol_tc_link_artifact}" _eshkol_tc_link_artifact)
-    list(APPEND ESHKOL_HOST_TENSORCORE_LINK_ARGS "${_eshkol_tc_link_artifact}")
-    if(NOT WIN32)
+    if(APPLE)
+        # Keep generated AOT links relocatable.  The marker is resolved by the
+        # installed compiler beside lib/eshkol/providers, with the build-tree
+        # path retained only as a source-build fallback.
+        get_filename_component(_eshkol_tc_filename
+                               "${_eshkol_tc_link_artifact}" NAME)
+        list(APPEND ESHKOL_HOST_TENSORCORE_LINK_ARGS
+            "__ESHKOL_PROVIDER__/${_eshkol_tc_filename}|${_eshkol_tc_link_artifact}")
+    else()
+        list(APPEND ESHKOL_HOST_TENSORCORE_LINK_ARGS "${_eshkol_tc_link_artifact}")
+    endif()
+    if(NOT WIN32 AND NOT APPLE)
         get_filename_component(_eshkol_tc_library_dir "${_eshkol_tc_link_artifact}" DIRECTORY)
         list(APPEND ESHKOL_HOST_TENSORCORE_LINK_ARGS
             "-Wl,-rpath,${_eshkol_tc_library_dir}")
@@ -2181,8 +2191,15 @@ endif()
 # runtime lookup deterministic on Unix instead of relying on ambient loader
 # paths.
 if(ESHKOL_QUANTUM_ENABLED AND TARGET quantumsim AND ESHKOL_MOONLAB_LIBRARY_FILE)
-    eshkol_append_host_runtime_link_arg("${ESHKOL_MOONLAB_LIBRARY_FILE}")
-    if(NOT WIN32)
+    if(APPLE)
+        get_filename_component(_eshkol_moonlab_filename
+                               "${ESHKOL_MOONLAB_LIBRARY_FILE}" NAME)
+        eshkol_append_host_runtime_link_arg(
+            "__ESHKOL_PROVIDER__/${_eshkol_moonlab_filename}|${ESHKOL_MOONLAB_LIBRARY_FILE}")
+    else()
+        eshkol_append_host_runtime_link_arg("${ESHKOL_MOONLAB_LIBRARY_FILE}")
+    endif()
+    if(NOT WIN32 AND NOT APPLE)
         eshkol_append_host_runtime_link_arg("-Wl,-rpath,${ESHKOL_MOONLAB_LIBRARY_DIR}")
     endif()
 endif()
@@ -11741,6 +11758,10 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-vm-standalone-test AND NOT WIN32)
         $<TARGET_FILE:eshkol-vm-standalone-test>
         $<TARGET_FILE:eshkol-vm-switch-dispatch-test>)
     set_tests_properties(standalone_eskb_admission PROPERTIES TIMEOUT 20)
+    add_test(NAME standalone_eskb_emit_roundtrip COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/standalone_emit_eskb_test.py
+        $<TARGET_FILE:eshkol-vm-standalone-test>)
+    set_tests_properties(standalone_eskb_emit_roundtrip PROPERTIES TIMEOUT 120)
     if(TARGET eshkol-run)
         add_test(NAME eskb_compiler_tensor_literal_admission
             COMMAND ${Python3_EXECUTABLE}

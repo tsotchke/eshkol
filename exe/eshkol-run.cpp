@@ -151,6 +151,46 @@ static void append_space_separated_link_args(const char* raw_args,
     std::string item;
     while (stream >> item) {
 #ifdef __APPLE__
+        static constexpr std::string_view provider_marker =
+            "__ESHKOL_PROVIDER__/";
+        if (item.rfind(provider_marker, 0) == 0) {
+            const std::string payload = item.substr(provider_marker.size());
+            const auto separator = payload.find('|');
+            const std::string filename = payload.substr(0, separator);
+            const std::string fallback = separator == std::string::npos
+                ? std::string{}
+                : payload.substr(separator + 1);
+            const auto provider_dir =
+                eshkol::platform::executable_directory().parent_path() /
+                "lib" / "eshkol" / "providers";
+            std::error_code ec;
+            const auto dir_status = std::filesystem::symlink_status(provider_dir, ec);
+            std::filesystem::path packaged = provider_dir / filename;
+            const bool safe_dir = !ec && std::filesystem::is_directory(dir_status) &&
+                !std::filesystem::is_symlink(dir_status);
+            if (safe_dir && !std::filesystem::is_regular_file(packaged)) {
+                const auto dot = filename.find('.');
+                const std::string family = filename.substr(0, dot);
+                for (const auto& entry : std::filesystem::directory_iterator(provider_dir, ec)) {
+                    if (ec) break;
+                    const auto name = entry.path().filename().string();
+                    if (name.rfind(family, 0) == 0 && entry.path().extension() == ".dylib" &&
+                        std::filesystem::is_regular_file(entry.path())) {
+                        packaged = entry.path();
+                        break;
+                    }
+                }
+            }
+            if (safe_dir && std::filesystem::is_regular_file(packaged)) {
+                link_args.emplace_back(std::filesystem::absolute(packaged).string());
+                link_args.emplace_back("-Wl,-rpath,@loader_path/../lib/eshkol/providers");
+            } else if (!fallback.empty()) {
+                link_args.emplace_back(fallback);
+            } else {
+                link_args.emplace_back("/__eshkol_provider_missing__/" + filename);
+            }
+            continue;
+        }
         if (item == "-lc++" || item == "-lc++abi") {
             continue;
         }

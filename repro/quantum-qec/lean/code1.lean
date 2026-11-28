@@ -11,10 +11,11 @@ def recovery : List (Bits × Bits) := [([0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0
 
 def zero : Bits := List.replicate (2*n) 0
 def syndrome (e : Bits) : Bits := checks.map (fun c => inner n c e)
-def singles : List Bits := (List.range n).flatMap (fun q =>
+def errorsAt (q : Nat) : List Bits :=
   [[1,0], [1,1], [0,1]].map (fun xz =>
     (List.range n).map (fun i => if i == q then xz[0]! else 0) ++
-    (List.range n).map (fun i => if i == q then xz[1]! else 0)))
+    (List.range n).map (fun i => if i == q then xz[1]! else 0))
+def singles : List Bits := (List.range n).foldr (fun q rest => errorsAt q ++ rest) []
 def group : List Bits := checks.foldl (fun acc g => acc ++ acc.map (xorBits g)) [zero]
 def corrects (e : Bits) : Bool :=
   match recovery.find? (fun row => row.1 == syndrome e) with

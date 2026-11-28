@@ -19,6 +19,7 @@
 #include <eshkol/tensor_validation.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -47,6 +48,13 @@
 #define VM_TENSOR_DTYPE_I8   4
 #define VM_TENSOR_DTYPE_DUAL 64  /* elements carry VmDual primal/tangent pairs */
 
+/* A new backing allocation gets a new identity even when a popped VM arena
+ * reuses its address. Views retain that identity and their element offset. */
+static atomic_uint_fast64_t vm_tensor_storage_sequence;
+static uint64_t vm_tensor_new_storage_id(void) {
+    return atomic_fetch_add_explicit(&vm_tensor_storage_sequence, 1, memory_order_relaxed) + 1;
+}
+
 /* ── Tensor ── */
 typedef struct {
     int      n_dims;
@@ -54,6 +62,9 @@ typedef struct {
     int64_t* strides;      /* n_dims entries: inline_strides, or arena beyond it */
     double*  data;         /* arena-allocated */
     int64_t  total;        /* total number of elements */
+    uint64_t storage_id;
+    int64_t storage_offset;
+    int64_t storage_extent; /* zero for an owner: its extent is total */
     int      owns_data;    /* 1 = owns data (allocated), 0 = view (shared) */
     int      dtype;        /* VM_TENSOR_DTYPE_* metadata; data stays double-backed */
     VmDual*  dual_data;    /* optional forward-mode carrier, parallel to data */
@@ -70,6 +81,9 @@ typedef struct {
  * The ESKM I/O adapter alone binds rank-0 scalars to zeroed inline arrays. */
 static int vm_tensor_bind_dims(VmRegionStack* rs, VmTensor* t, int n_dims) {
     if (!t || n_dims <= 0) return 0;
+    t->storage_id = vm_tensor_new_storage_id();
+    t->storage_offset = 0;
+    t->storage_extent = 0;
     if (n_dims <= VM_TENSOR_INLINE_DIMS) {
         t->shape = t->inline_shape;
         t->strides = t->inline_strides;
@@ -286,7 +300,7 @@ static void vm_tensor_unravel(int64_t flat, const int64_t* shape, int n_dims, in
 static VmTensor* vm_tensor_new(VmRegionStack* rs, const int64_t* shape, int n_dims) {
     if (n_dims <= 0) return NULL;
     int64_t checked_total = eshkol_tensor_shape_total(shape, n_dims);
-    if (checked_total < 0 ||
+    if (checked_total < 0 || (uint64_t)checked_total > SIZE_MAX / sizeof(double) ||
         (g_eshkol_vm_tensor_limit_active &&
          (uint64_t)checked_total > g_eshkol_vm_max_tensor_elements)) return NULL;
 
@@ -389,6 +403,9 @@ static VmTensor* vm_tensor_reshape(VmRegionStack* rs, const VmTensor* t,
     if (!vm_tensor_bind_dims(rs, v, new_dims)) return NULL;
     memcpy(v->shape, new_shape, (size_t)new_dims * sizeof(int64_t));
     v->total = vm_tensor_compute_strides(new_shape, new_dims, v->strides);
+    v->storage_id = t->storage_id;
+    v->storage_offset = t->storage_offset;
+    v->storage_extent = t->storage_extent ? t->storage_extent : t->total;
     v->data = t->data;   /* shared data */
     v->owns_data = 0;
     v->dtype = t->dtype;
@@ -616,6 +633,9 @@ static VmTensor* vm_tensor_slice(VmRegionStack* rs, const VmTensor* t, int64_t i
         v->shape[i] = t->shape[i + 1];
         v->strides[i] = t->strides[i + 1];
     }
+    v->storage_id = t->storage_id;
+    v->storage_offset = t->storage_offset + index * t->strides[0];
+    v->storage_extent = t->storage_extent ? t->storage_extent : t->total;
     v->data = t->data + index * t->strides[0];
     v->total = t->total / t->shape[0];
     v->owns_data = 0;

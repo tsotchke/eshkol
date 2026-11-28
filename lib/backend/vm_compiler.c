@@ -220,6 +220,7 @@ static void vm_compile_toplevel_sequence(FuncChunk* c, Node* node, int start) {
          * value above its slots. Decided by the slots it bound, not by its
          * spelling, so every splicing form nests. */
         int is_def = c->n_locals > locals_before;
+        if (is_def) chunk_emit(c, OP_GLOBAL_MARK, c->n_locals);
         if (is_last) {
             if (is_def) chunk_emit(c, OP_VOID, 0);
         } else if (!is_def) {
@@ -367,6 +368,30 @@ static int vm_numeric_reader_vector(const Node* node) {
  * added. */
 static void vm_compile_scope_body(FuncChunk* c, Node* node, int body_start,
                                   int saved_locals, int tail);
+
+/* Internal definitions are mutually visible throughout an R7RS body.  Reserve
+ * their locations before compiling any initializer so an earlier procedure
+ * can capture a later sibling rather than being diagnosed as a global. */
+static void vm_predeclare_scope_definitions(FuncChunk* c, Node* node,
+                                            int body_start) {
+    if (!c || !node) return;
+    for (int i = body_start; i < node->n_children; ++i) {
+        Node* form = node->children[i];
+        if (!vm_is_definition_form(form) || form->n_children < 2 ||
+            !eshkol_syntax_base_is(form->children[0]->symbol, "define")) continue;
+        Node* name = form->children[1];
+        const char* binding = name->type == N_SYMBOL ? name->symbol :
+            (name->type == N_LIST && name->n_children > 0 &&
+             name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
+        if (!binding || resolve_local(c, binding) >= 0) continue;
+        /* Internal definitions are locations, and function definitions must
+         * capture the same cell for self/mutual recursion. */
+        chunk_emit(c, OP_NIL, 0);
+        chunk_emit(c, OP_VEC_CREATE, 1);
+        int slot = add_local(c, binding);
+        if (slot >= 0) c->locals[slot].boxed = 1;
+    }
+}
 
 static void vm_emit_call(FuncChunk* c, int argc, int tail) {
     if (!tail) {
@@ -1254,7 +1279,7 @@ static int vm_cond_expand_library(const Node* datum) {
         return 0;
     if (vm_unit_library_defined(name) || eshkol_stdlib_module_path(name)) return 1;
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
-    char* source = vm_guest_source(name, g_compiler_ctx.source_path, path, sizeof(path));
+    char* source = vm_guest_module_source(name, g_compiler_ctx.source_path, path, sizeof(path));
     int present = source != NULL;
     free(source);
     return present;
@@ -1301,23 +1326,30 @@ static int vm_cond_expand_clause_matches(Node* requirement, int is_else) {
 }
 
 static void compile_form_cond_expand(FuncChunk* c, Node* node, int tail) {
-    int matched = 0;
     for (int i = 1; i < node->n_children; ++i) {
         Node* clause = node->children[i];
         if (!clause || clause->type != N_LIST || clause->n_children < 1) continue;
         Node* requirement = clause->children[0];
-        int is_else = requirement->type == N_SYMBOL &&
-                      eshkol_syntax_base_is(requirement->symbol, "else");
-        if (matched || !vm_cond_expand_clause_matches(requirement, is_else)) continue;
-        matched = 1;
-        for (int body = 1; body < clause->n_children; ++body) {
-            if (body > 1) chunk_emit(c, OP_POP, 0);
-            compile_expr(c, clause->children[body],
-                         tail && body == clause->n_children - 1);
+        int is_else = is_sym(requirement, "else");
+        if (!vm_cond_expand_clause_matches(requirement, is_else)) continue;
+        if (clause->n_children == 1) {
+            chunk_emit(c, OP_VOID, 0);
+        } else if (vm_at_top_level(c)) {
+            int before = c->n_locals;
+            vm_compile_toplevel_sequence(c, clause, 1);
+            vm_end_toplevel_sequence(c, before);
+        } else {
+            for (int j = 1; j < clause->n_children; ++j) {
+                int last = j == clause->n_children - 1;
+                int before = c->n_locals;
+                compile_expr(c, clause->children[j], last && tail);
+                if (!last && c->n_locals == before) chunk_emit(c, OP_POP, 0);
+                if (last && c->n_locals != before) chunk_emit(c, OP_VOID, 0);
+            }
         }
-        break;
+        return;
     }
-    if (!matched) chunk_emit(c, OP_NIL, 0);
+    chunk_emit(c, OP_VOID, 0);
 }
 
 /**
@@ -2337,9 +2369,11 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
             }
         }
     } else {
-        provided_source = vm_guest_source(mod_name, g_compiler_ctx.source_path, path, sizeof(path));
+        provided_source = vm_guest_module_source(mod_name, g_compiler_ctx.source_path, path, sizeof(path));
         if (!provided_source) {
-            vm_compile_error("project module source is unavailable", mod_name);
+            char message[512];
+            snprintf(message, sizeof(message), "module source not found: %s", mod_name);
+            vm_compile_error(message, "load/require must resolve an existing source file");
             return -1;
         }
     }
@@ -3902,12 +3936,16 @@ static void compile_form_delay(FuncChunk* c, Node* node, int tail) {
 static void vm_compile_scope_body(FuncChunk* c, Node* node, int body_start,
                                   int saved_locals, int tail) {
     int prior_cleanup = c->tail_cleanup;
+    vm_predeclare_scope_definitions(c, node, body_start);
     for (int i = body_start; i < node->n_children; i++) {
         c->tail_cleanup = prior_cleanup + (c->n_locals - saved_locals);
         int is_last = (i == node->n_children - 1);
         compile_expr(c, node->children[i], is_last ? tail : 0);
-        if (!is_last && !vm_is_definition_form(node->children[i]))
+        if (vm_is_definition_form(node->children[i])) {
+            if (is_last) chunk_emit(c, OP_VOID, 0);
+        } else if (!is_last) {
             chunk_emit(c, OP_POP, 0);
+        }
     }
     c->tail_cleanup = prior_cleanup;
     /* Scope cleanup: remove every local this scope introduced, keeping the
@@ -4362,6 +4400,8 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
     if (node->children[1]->type == N_SYMBOL) {
         /* Simple variable definition */
         int redef_slot = vm_redefinition_target_slot(c, node->children[1]->symbol);
+        if (redef_slot < 0 && (c->enclosing != NULL || c->scope_depth > 0))
+            redef_slot = resolve_local(c, node->children[1]->symbol);
         if (redef_slot < 0 && g_vm_module_predeclared_depth > 0 &&
             c->enclosing == NULL)
             redef_slot = resolve_local(c, node->children[1]->symbol);
@@ -4374,7 +4414,10 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             compile_expr(c, node->children[2], 0);
             chunk_emit(c, OP_VEC_SET, 0);
             chunk_emit(c, OP_POP, 0); /* discard VEC_SET's unspecified value */
-            chunk_emit(c, OP_NIL, 0);
+            /* Internal definitions keep their predeclared slot as a local.
+             * Only a top-level redefinition also provides a top-level result. */
+            if (c->enclosing == NULL && c->scope_depth == 0)
+                chunk_emit(c, OP_NIL, 0);
             return;
         }
         if (redef_slot < 0 && c->enclosing == NULL && c->scope_depth == 0) {
@@ -4437,6 +4480,7 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             root_definition)
             redef_slot = resolve_local(c, fname);
         int forward_slot = root_definition ? vm_forward_function_slot(c, fname) : -1;
+        int predeclared_local = !root_definition ? resolve_local(c, fname) : -1;
         /* A lexical shorthand definition is a mutable binding location, just
          * like a local variable definition.  Establish its box before
          * compiling the procedure body so self and sibling closures capture
@@ -4444,16 +4488,20 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
          * definitions keep their long-standing open-slot/repatch behavior. */
         const int local_function_cell = !root_definition;
         int func_slot;
-        if (local_function_cell && redef_slot < 0 && forward_slot < 0) {
+        if (local_function_cell && redef_slot < 0 && forward_slot < 0 &&
+            predeclared_local < 0) {
             chunk_emit(c, OP_NIL, 0);
             chunk_emit(c, OP_VEC_CREATE, 1);
             func_slot = add_local(c, fname);
             vm_mark_local_slot_boxed(c, func_slot);
+        } else if (predeclared_local >= 0) {
+            func_slot = predeclared_local;
         } else {
             func_slot = redef_slot >= 0 ? redef_slot :
                         (forward_slot >= 0 ? forward_slot : add_local(c, fname));
         }
-        int stores_existing_slot = redef_slot >= 0 || forward_slot >= 0;
+        int stores_existing_slot = (redef_slot >= 0 || forward_slot >= 0) &&
+                                   predeclared_local < 0;
 
         /* Compile function body into a separate chunk.
          * The body can reference fname via GET_UPVALUE which will be captured
@@ -4504,13 +4552,9 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             free(body_nodes);
         }
 
-        /* Compile body expressions */
-        for (int i = body_start; i < node->n_children; i++) {
-            int is_last = (i == node->n_children - 1);
-            compile_expr(&func, node->children[i], is_last);
-            if (!is_last && !vm_is_definition_form(node->children[i]))
-                chunk_emit(&func, OP_POP, 0);
-        }
+        /* Compile the procedure body as one lexical scope.  The prepass
+         * reserves all internal definitions, including later mutual siblings. */
+        vm_compile_scope_body(&func, node, body_start, func.n_locals, 1);
         chunk_emit(&func, OP_RETURN, 0);
 
         /* Emit function code at end of current chunk, record its PC */
@@ -5058,12 +5102,7 @@ static void compile_form_lambda(FuncChunk* c, Node* node, int tail) {
         free(body_nodes);
     }
 
-    for (int i = 2; i < node->n_children; i++) {
-        int is_last = (i == node->n_children - 1);
-        compile_expr(&func, node->children[i], is_last);
-        if (!is_last && !vm_is_definition_form(node->children[i]))
-            chunk_emit(&func, OP_POP, 0);
-    }
+    vm_compile_scope_body(&func, node, 2, func.n_locals, 1);
     chunk_emit(&func, OP_RETURN, 0);
 
     int cfunc = chunk_add_const(c, INT_VAL(0));
@@ -5185,12 +5224,7 @@ static void compile_form_lambda_2(FuncChunk* c, Node* node, int tail) {
         free(body_nodes);
     }
 
-    for (int i = 2; i < node->n_children; i++) {
-        int is_last = (i == node->n_children - 1);
-        compile_expr(&func, node->children[i], is_last);
-        if (!is_last && !vm_is_definition_form(node->children[i]))
-            chunk_emit(&func, OP_POP, 0);
-    }
+    vm_compile_scope_body(&func, node, 2, func.n_locals, 1);
     chunk_emit(&func, OP_RETURN, 0);
 
     /* Emit: JUMP over lambda body, then body, then CLOSURE */
@@ -5758,9 +5792,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
         } else if (vm_eval_unbound(node->symbol)) {
             chunk_emit(c, OP_NIL, 0);
         } else {
-            if (!g_vm_bootstrapping_standard_library)
-                fprintf(stderr, "WARNING: undefined variable '%s'\n", node->symbol);
-            chunk_emit(c, OP_NIL, 0);
+            /* A closure or delayed body may run after another REPL input or
+             * later definition has created this binding. Preserve its spelling
+             * in the bytecode so a read consults the executing VM's globals. */
+            compile_packed_string_literal(c, node->symbol, strlen(node->symbol));
+            chunk_emit(c, OP_NATIVE_CALL, VM_NATIVE_LATE_GLOBAL_READ);
         }
         return;
     }
@@ -6925,7 +6961,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
     if ((is_sym(head, "__vm_case_lambda_exact_arity_internal__") ||
          is_sym(head, "__vm_case_lambda_min_arity_internal__")) &&
         node->n_children == 3) {
+        /* The comparison consumes both operands. They contribute no lexical
+         * slots to the enclosing clause dispatcher. */
+        int before_operands = c->n_locals;
         compile_operands_tracked(c, node, 1, 2);
+        c->n_locals = before_operands;
         /* Don't resolve Scheme `=`/`>=` here: case-lambda dispatch must stay
          * independent of lexical bindings with those names. */
         chunk_emit(c, is_sym(head, "__vm_case_lambda_exact_arity_internal__")

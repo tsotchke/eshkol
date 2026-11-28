@@ -12,6 +12,7 @@
  * - Sequencing (begin)
  */
 
+#include "clause_body.h"
 #include <eshkol/backend/control_flow_codegen.h>
 #include <eshkol/backend/llvm_compat.h>
 
@@ -414,10 +415,7 @@ llvm::Value* ControlFlowCodegen::codegenCond(const eshkol_operations_t* op) {
             // procedure) is applied to the test's value and the cond returns
             // that result. The parser lowers this to a clause whose body is
             // [`=>`, receiver], so detect a leading `=>` identifier.
-            bool is_arrow = (clause->operation.call_op.num_vars == 2 &&
-                clause->operation.call_op.variables[0].type == ESHKOL_VAR &&
-                clause->operation.call_op.variables[0].variable.id &&
-                strcmp(clause->operation.call_op.variables[0].variable.id, "=>") == 0);
+            const auto* arrow_receiver = eshkol::arrowClauseReceiver(clause);
 
             // Regular clause — evaluate test using direct AST callback
             llvm::Value* test = codegen_ast_callback_(clause->operation.call_op.func, callback_context_);
@@ -432,11 +430,11 @@ llvm::Value* ControlFlowCodegen::codegenCond(const eshkol_operations_t* op) {
             // Then block — evaluate body expressions using direct AST callback
             ctx_.builder().SetInsertPoint(then_block);
             llvm::Value* result = nullptr;
-            if (is_arrow) {
+            if (arrow_receiver) {
                 // Evaluate the receiver to a procedure value, then apply it to
                 // the (tagged) test value via the closure-call dispatcher.
                 llvm::Value* receiver = codegen_ast_callback_(
-                    &clause->operation.call_op.variables[1], callback_context_);
+                    arrow_receiver, callback_context_);
                 llvm::Value* test_val = test;
                 if (test_val->getType() != ctx_.taggedValueType() && detect_and_pack_callback_) {
                     test_val = detect_and_pack_callback_(test_val, callback_context_);
@@ -894,15 +892,10 @@ llvm::Value* ControlFlowCodegen::codegenCase(const eshkol_operations_t* op) {
     auto compile_clause_body = [&](const eshkol_ast_t* body_ast) -> llvm::Value* {
         llvm::Value* result = nullptr;
         // R7RS §5.5 `=>` receiver form in case: (datums => receiver).
-        bool is_arrow = (body_ast && body_ast->type == ESHKOL_OP &&
-            body_ast->operation.op == ESHKOL_CALL_OP &&
-            body_ast->operation.call_op.num_vars == 2 &&
-            body_ast->operation.call_op.variables[0].type == ESHKOL_VAR &&
-            body_ast->operation.call_op.variables[0].variable.id &&
-            strcmp(body_ast->operation.call_op.variables[0].variable.id, "=>") == 0);
-        if (is_arrow && codegen_ast_callback_ && closure_call_callback_) {
+        const auto* arrow_receiver = eshkol::arrowClauseReceiver(body_ast);
+        if (arrow_receiver && codegen_ast_callback_ && closure_call_callback_) {
             llvm::Value* receiver = codegen_ast_callback_(
-                &body_ast->operation.call_op.variables[1], callback_context_);
+                arrow_receiver, callback_context_);
             if (receiver && receiver->getType() != ctx_.taggedValueType() && detect_and_pack_callback_) {
                 receiver = detect_and_pack_callback_(receiver, callback_context_);
             }

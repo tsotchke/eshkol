@@ -938,15 +938,17 @@ llvm::Value* TensorCodegen::tensorDot(const eshkol_operations_t* op) {
     llvm::Value* val_b = codegenAST(&op->call_op.variables[1]);
     if (!val_a || !val_b) return nullptr;
 
-    // Check type of first argument: Scheme vector vs Tensor (using consolidated type checks)
-    llvm::Value* is_scheme_vector = tagged_.isVector(val_a);
+    // The tagged-element loop reads the Scheme vector layout on both sides.
+    // Normalize mixed operands on the checked tensor path.
+    llvm::Value* both_scheme_vectors = ctx_.builder().CreateAnd(
+        tagged_.isVector(val_a), tagged_.isVector(val_b), "dot_both_scheme_vectors");
 
     llvm::Function* current_func = ctx_.builder().GetInsertBlock()->getParent();
     llvm::BasicBlock* scheme_vec_block = llvm::BasicBlock::Create(ctx_.context(), "dot_scheme_vec", current_func);
     llvm::BasicBlock* tensor_block = llvm::BasicBlock::Create(ctx_.context(), "dot_tensor", current_func);
     llvm::BasicBlock* final_merge = llvm::BasicBlock::Create(ctx_.context(), "dot_final_merge", current_func);
 
-    ctx_.builder().CreateCondBr(is_scheme_vector, scheme_vec_block, tensor_block);
+    ctx_.builder().CreateCondBr(both_scheme_vectors, scheme_vec_block, tensor_block);
 
     // === SCHEME VECTOR PATH ===
     ctx_.builder().SetInsertPoint(scheme_vec_block);

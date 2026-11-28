@@ -20,9 +20,18 @@ SUITE = ROOT / "tests" / "vm_parity"
 STDLIB = ROOT / "tests" / "stdlib"
 EXIT_PROBE = SUITE / "exit" / "emergency_seven.esk"
 NO_STDLIB = {"17_guard_raise", "18_call_cc", "73_guard_return_cleanup"}
-BROWSERS = ("chrome", "firefox", "safari")
+BROWSERS = ("chrome", "firefox", "safari", "edge")
 VERDICTS = {
     "include_project_tree.esk": ("PASS: multiple source-relative includes",),
+    "quotient_adjoint_range.esk": ("PASS: common quotient adjoint over the binary64 range",),
+    "cond_expand_libraries.esk": ("PASS: library availability and empty feature combinations",),
+    "gradient_vector_dispatch.esk": ("PASS: vector gradient dispatch preserves the argument",),
+    "complex_loss_coordinates.esk": ("PASS: complex intermediate coordinate derivatives",),
+    "tensor_dot_reverse_operands.esk": ("PASS: tensor dot reverse operands",),
+    "gradient_empty_vector.esk": ("PASS: empty vector gradient preserves shape",),
+    "sleep_seconds_deadline.esk": ("PASS: fractional sleep observes deadline",),
+    "sleep_ms_deadline.esk": ("PASS: sleep-ms observes the deadline",),
+    "forward_global_locations.esk": ("PASS: late global locations and self-referential promises",),
     "variable_branch_counts.esk": ("PASS: all cond and case branches, datums and receivers",),
     "mutable_heap_identity.esk": ("PASS: heap object identity and numeric equivalence",),
     "named_procedure_identity.esk": ("PASS: named procedure identity, arity and independent captures",),
@@ -86,6 +95,8 @@ def grade_record(path, record):
             reasons.append("expected a diagnosed nonzero exit")
         if path.name == "explicit_syntax_error.esk" and "syntax-error" not in record.get("stderr", ""):
             reasons.append("missing explicit syntax-error diagnostic")
+        if path.name == "sleep_type_error.esk" and "sleep" not in record.get("stderr", ""):
+            reasons.append("missing sleep type error")
         if b"MUST-NOT-PRINT" in output or b"UNREACHABLE" in output:
             reasons.append("continued past a fatal error")
         return output, reasons
@@ -134,7 +145,7 @@ def main():
     parser.add_argument("--native", required=True, type=Path)
     parser.add_argument("--wasm", required=True, type=Path, help="shipping JavaScript loader")
     parser.add_argument("--evidence-dir", required=True, type=Path, help="parent of the new run directory")
-    parser.add_argument("--browser", choices=(*BROWSERS, "edge", "webkit", "node"), action="append")
+    parser.add_argument("--browser", choices=(*BROWSERS, "webkit", "node"), action="append")
     parser.add_argument("--program", action="append", type=Path, help="focused run using these source files")
     parser.add_argument("--timeout", type=int, default=180, help="per-program budget in seconds")
     args = parser.parse_args()
@@ -213,7 +224,9 @@ def main():
     passed = not changed and not errors and counts["passed"] == len(paths) * len(engines)
     totals = {"programs": len(paths), "engine_program_pairs": len(paths) * len(engines),
               "passed": counts["passed"], "failed": counts["failed"], "inputs_changed": changed,
-              "oracle_errors": errors, "all_requested_passed": passed}
+              "oracle_errors": errors, "all_requested_passed": passed,
+              "all_required_browsers_passed": (
+                  passed and not args.program and set(BROWSERS).issubset(engines))}
     write_json(evidence / "results.json", {**totals, "results": details})
     print(json.dumps(totals), flush=True)
     return 0 if passed else 1

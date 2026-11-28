@@ -1,0 +1,2 @@
+(sleep #f)
+(display "MUST-NOT-PRINT") (newline)

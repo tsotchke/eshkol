@@ -95,17 +95,8 @@
     (unix-stream-socket-listen 1 "/tmp/socket") #f))
 (set! path-error 0)
 (set! reply 0)
-(capability-install-policy! '())
-(set! calls '())
-(assert "revoked read denied specifically" (denied? (lambda () (unix-stream-socket-read! 1 (make-bytevector 1 0) 0 1))))
-(assert "denied I/O never reaches native" (null? calls))
-(assert "cleanup cancellation survives revocation" (= (unix-stream-socket-cancel! 1) 0))
-(assert "cleanup close survives revocation" (= (unix-stream-socket-close! 1) 0))
-(assert "cleanup uses only ownership operations" (equal? calls '(-unix-stream-socket-close-raw -unix-stream-socket-cancel-raw)))
-(assert "invalid cleanup handle still rejected" (guard (e ((error-object? e) #t)) (unix-stream-socket-close! 0) #f))
 ;; Scope-owned terminal tickets are released even when cleanup fails. Normal
 ;; returns report a plain snapshot; exceptional exits preserve their object.
-(capability-install-policy! '(network))
 (set! scope-mode 'terminal)
 (set! scope-retries 0) (set! scope-releases 0) (set! scope-detaches 0)
 (assert "normal scope reports terminal path cleanup"
@@ -141,4 +132,13 @@
 (assert "unresolved ownership stays detached rather than released"
   (and (= scope-detaches 1) (= scope-releases 0)))
 (set! scope-mode #f)
+;; Revocation must follow all operations requiring network in this process.
+(capability-install-policy! '())
+(set! calls '())
+(assert "revoked read denied specifically" (denied? (lambda () (unix-stream-socket-read! 1 (make-bytevector 1 0) 0 1))))
+(assert "denied I/O never reaches native" (null? calls))
+(assert "cleanup cancellation survives revocation" (= (unix-stream-socket-cancel! 1) 0))
+(assert "cleanup close survives revocation" (= (unix-stream-socket-close! 1) 0))
+(assert "cleanup uses only ownership operations" (equal? calls '(-unix-stream-socket-close-raw -unix-stream-socket-cancel-raw)))
+(assert "invalid cleanup handle still rejected" (guard (e ((error-object? e) #t)) (unix-stream-socket-close! 0) #f))
 (display "PASS: Unix stream Scheme wrapper unit contract (") (display count) (display " checks)") (newline)

@@ -80,6 +80,19 @@ async function main() {
   assert.equal(paths.stdout.toString(), '73\nRefused module reference ../sample.esk\nRefused module reference /sample.esk\n');
   assert.deepEqual(paths.stderr, []);
 
+  mod.eshkolFiles = {
+    'local/receipt.esk': '(provide contribution) (define contribution 19)',
+    'qualifier/index.esk': '(provide extra) (define extra 23)'
+  };
+  const project = capture(() => batch(`
+    (cond-expand ((and (library (local receipt)) (library (qualifier)))
+                  (require local.receipt) (require qualifier)
+                  (display (+ contribution extra)) (newline))
+                 (else (error "missing project library")))
+  `));
+  assert.equal(project.stdout.toString(), '42\n');
+  assert.deepEqual(project.stderr, []);
+
   const missing = capture(() => batch(`
     (display "visible-prefix")
     (require core.not-embedded)
@@ -119,6 +132,17 @@ async function main() {
   const recoveredDefinition = evaluate('(define recovered-after-failure 41)');
   assert.deepEqual(recoveredDefinition.stderr, [], 'the session remained poisoned after rollback');
   assert.equal(evaluate('recovered-after-failure').stdout.toString(), '41\n');
+
+  const lateReader = evaluate('(define (read-future-value) future-value)');
+  assert.deepEqual(lateReader.stderr, []);
+  assert.match(evaluate("(guard (e (#t 'caught)) (read-future-value))").stdout.toString(), /^caught\n$/);
+  evaluate('(define future-value 5)');
+  assert.equal(evaluate('(read-future-value)').stdout.toString(), '5\n');
+  const failedDefinition = evaluate('(define discarded-future 19) (error "rollback")');
+  assert.ok(failedDefinition.stderr.length > 0);
+  assert.equal(evaluate("(guard (e (#t 'caught)) discarded-future)").stdout.toString(), 'caught\n');
+  evaluate('(set! future-value 9)');
+  assert.equal(evaluate('(read-future-value)').stdout.toString(), '9\n');
 
   process.stdout.write('product WASM embedded modules: PASS (42 + 80 checks, reset, constructor, aliases, refusal, rollback)\n');
 }

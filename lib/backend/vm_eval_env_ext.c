@@ -241,7 +241,45 @@ static Value vm_env_descriptor(VM* vm, int syntax_only) {
     return (Value){.type = VAL_ENV, .as.ptr = handle};
 }
 
+static void vm_read_late_global(VM* vm) {
+    if (vm->sp <= 0) {
+        vm_raise_error_msg(vm, "invalid late global reference");
+        return;
+    }
+    Value key = vm_pop(vm);
+    VmString* name = key.type == VAL_STRING ? vm_value_as_string(vm, key) : NULL;
+    if (!name || !name->data || memchr(name->data, 0, (size_t)name->byte_len)) {
+        vm_raise_error_msg(vm, "invalid late global name");
+        return;
+    }
+    /* eval_chunk owns the public root-local metadata for this instance; the
+     * ESKB environment section reconstructs the same table after a load. */
+    FuncChunk* root = (FuncChunk*)vm->eval_chunk;
+    for (int i = root ? root->n_locals - 1 : -1; i >= 0; --i) {
+        const Local* local = &root->locals[i];
+        int slot = local->slot;
+        if (local->compiler_temporary || local->depth != 0 || !local->name ||
+            slot < 0 || slot >= vm->global_top || slot >= vm->sp ||
+            strcmp(local->name, name->data) != 0) continue;
+        if (vm->active_tape && vm->sp < STACK_SIZE)
+            vm->ad_node_map[vm->sp] = vm->ad_node_map[slot];
+        vm_push(vm, vm->stack[slot]);
+        if (local->boxed && !vm->error) {
+            vm_push(vm, INT_VAL(0));
+            if (!vm->error) vm_exec_vec_ref(vm);
+        }
+        return;
+    }
+    char message[512];
+    snprintf(message, sizeof(message), "undefined variable '%s'", name->data);
+    vm_raise_error_msg(vm, message);
+}
+
 static int vm_eval_env_ext_dispatch(VM* vm, int fid) {
+    if (fid == VM_NATIVE_LATE_GLOBAL_READ) {
+        vm_read_late_global(vm);
+        return 1;
+    }
     if (fid >= VM_RESERVED_2835 && fid <= VM_RESERVED_2839) {
         vm_raise_error_msg(vm, "Wave 4B reserved native ID");
         return 1;
@@ -511,7 +549,9 @@ static int vm_eval_ad_lower(FuncChunk* c, Node* node) {
     if (head->type != N_SYMBOL || vm_head_user_rebound(c, head)) return 0;
     int argc = node->n_children - 1;
     if (is_sym(head, "diff")) {
-        if (argc != 2 || node->children[2]->type != N_SYMBOL) {
+        Node* variable = argc == 2 ? node->children[2] : NULL;
+        if (variable && is_quoted_symbol(variable)) variable = variable->children[1];
+        if (!variable || variable->type != N_SYMBOL) {
             vm_compile_error("diff requires an expression and a variable identifier", NULL);
             chunk_emit(c, OP_NIL, 0);
         } else if (is_quoted_symbol(node->children[1]) ||
@@ -519,7 +559,7 @@ static int vm_eval_ad_lower(FuncChunk* c, Node* node) {
                     is_sym(node->children[1]->children[0], "quote"))) {
             chunk_emit(c, OP_NATIVE_CALL, VM_DIFF_QUOTED);
         } else {
-            Node* result = vm_diff_datum(node->children[1], node->children[2]->symbol, 0);
+            Node* result = vm_diff_datum(node->children[1], variable->symbol, 0);
             if (!result) vm_compile_error("diff: expression could not be differentiated", NULL);
             compile_quote(c, result);
             free_node(result);
