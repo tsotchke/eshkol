@@ -69,7 +69,7 @@ last shipped tag is v1.3.6-evolve (2026-10-19), and before it v1.3.5-evolve
 atomic persistence, socket collectives, subprocess sandboxing, shared-library
 tail transfer, WebGPU browser VM dispatch, exact-rational tensors), the full
 mathematics programme with its formal proofs, and the SBLC slice of ADR-0017.
-The canonical surface inventory contains 1,069 builtins across a 1,651-construct
+The canonical surface inventory contains 1,127 builtins across a 1,686-construct
 declared surface, with 122 special forms. The VM parity manifest carries 997
 rows (630 `vm-supported`, 45 `native-only-justified`, 322 `gap`) — backend
 parity is a documented subset, never complete parity. Publication requires the

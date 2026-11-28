@@ -4,6 +4,7 @@ import argparse
 import base64
 import binascii
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -21,6 +22,8 @@ EXIT_PROBE = SUITE / "exit" / "emergency_seven.esk"
 NO_STDLIB = {"17_guard_raise", "18_call_cc", "73_guard_return_cleanup"}
 BROWSERS = ("chrome", "firefox", "safari")
 VERDICTS = {
+    "include_project_tree.esk": ("PASS: multiple source-relative includes",),
+    "variable_branch_counts.esk": ("PASS: all cond and case branches, datums and receivers",),
     "mutable_heap_identity.esk": ("PASS: heap object identity and numeric equivalence",),
     "named_procedure_identity.esk": ("PASS: named procedure identity, arity and independent captures",),
     "procedure_operand_contracts.esk": ("PASS: promise identity, hash failure thunk and removal predicates",),
@@ -48,13 +51,19 @@ def all_programs():
 
 def capture_native(executable, path, env, timeout):
     flags = ["-n"] if path.parent == SUITE / "fatal" or path.stem in NO_STDLIB else []
-    try:
-        proc = subprocess.run([str(executable), *flags, "-r", str(path)], cwd=ROOT, env=env,
-                              capture_output=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"unavailable": True, "stderr": str(exc)}
-    return {"exit": proc.returncode, "stdout_b64": base64.b64encode(proc.stdout).decode("ascii"),
-            "stdout_exact": True, "stderr": proc.stderr.decode("utf-8", errors="replace")}
+    for attempt in range(1, 3):
+        try:
+            proc = subprocess.run([str(executable), *flags, "-r", str(path)], cwd=ROOT, env=env,
+                                  capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            if attempt == 1:
+                continue
+            return {"unavailable": True, "stderr": str(exc), "attempts": attempt}
+        except OSError as exc:
+            return {"unavailable": True, "stderr": str(exc), "attempts": attempt}
+        return {"exit": proc.returncode, "stdout_b64": base64.b64encode(proc.stdout).decode("ascii"),
+                "stdout_exact": True, "stderr": proc.stderr.decode("utf-8", errors="replace"),
+                "attempts": attempt}
 
 
 def grade_record(path, record):
@@ -75,7 +84,9 @@ def grade_record(path, record):
     if path.parent == SUITE / "fatal":
         if not (0 < code <= 255) or not record.get("stderr", "").strip():
             reasons.append("expected a diagnosed nonzero exit")
-        if b"MUST-NOT-PRINT" in output:
+        if path.name == "explicit_syntax_error.esk" and "syntax-error" not in record.get("stderr", ""):
+            reasons.append("missing explicit syntax-error diagnostic")
+        if b"MUST-NOT-PRINT" in output or b"UNREACHABLE" in output:
             reasons.append("continued past a fatal error")
         return output, reasons
     if path == EXIT_PROBE:
@@ -162,17 +173,26 @@ def main():
     env.setdefault("ESHKOL_PYTHON", sys.executable)
     env.setdefault("ESHKOL_JIT_CACHE_DIR", str(evidence / "jit-cache"))
     native_outputs = {}
-    with (evidence / "native.jsonl").open("w", encoding="utf-8") as out:
-        for path in paths:
-            row = capture_native(native, path, env, args.timeout)
-            out.write(json.dumps({**row, "file": str(path)}) + "\n")
-            out.flush()
-            native_outputs[path] = (row.get("exit"), *grade_record(path, row))
     command = ["node", str(ROOT / "tests/fuzz/browser_wasm_oracle.mjs"), "--wasm", str(loader),
                "--product", "--raw-bytes", "--jsonl", "--timeout", str(1000 * args.timeout), "--project", str(project)]
+
+    def collect_browsers():
+        return {engine: browser_records(engine, command, paths, evidence, env, args.timeout)
+                for engine in engines}
+
+    # The native reference and one serial browser lane can run independently.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(collect_browsers)
+        with (evidence / "native.jsonl").open("w", encoding="utf-8") as out:
+            for path in paths:
+                row = capture_native(native, path, env, args.timeout)
+                out.write(json.dumps({**row, "file": str(path)}) + "\n")
+                out.flush()
+                native_outputs[path] = (row.get("exit"), *grade_record(path, row))
+        browser_results = pending.result()
     counts, details, errors = Counter(), [], {}
     for engine in engines:
-        records, issues = browser_records(engine, command, paths, evidence, env, args.timeout)
+        records, issues = browser_results[engine]
         if issues:
             errors[engine] = issues
         for path in paths:
