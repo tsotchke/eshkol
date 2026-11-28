@@ -907,6 +907,8 @@ typedef struct VM {
     struct VmCoroutineRuntime* coroutines;
     void* eval_chunk;
     const VmHostOps *host_ops;
+    VmHostPolicy host_policy;
+    VmGuestFilesystem guest_filesystem;
     VmHostPrng host_prng;
     int host_prng_initialized;
 
@@ -1474,6 +1476,8 @@ static void vm_init(VM* vm) {
 #else
     vm->host_ops = &vm_host_ops_hosted;
 #endif
+    vm->host_policy = *vm->host_ops->policy;
+    (void)vm_guest_filesystem_init(&vm->host_policy, &vm->guest_filesystem);
     heap_init(&vm->heap);
     vm->handler_region_bracket_mark = -1;
     vm->constants = NULL;

@@ -16,6 +16,10 @@ static int vm_host_check(VM *vm, VmHostResult result) {
     return 0;
 }
 
+static const VmHostPolicy *vm_host_policy(VM *vm) {
+    return vm ? &vm->host_policy : NULL;
+}
+
 static const char *vm_host_path_text(VM *vm, Value value) {
     VmString *path = value.type == VAL_STRING ? vm_value_as_string(vm, value) : NULL;
     if (!path || memchr(path->data, '\0', (size_t)path->byte_len)) return NULL;
@@ -43,7 +47,7 @@ static void vm_host_open_port(VM *vm, const VmHostOps *ops, VmHostOpenMode mode,
                               int binary, VmHostOpenFailure failure) {
     const char *path = vm_host_path_text(vm, vm_pop(vm));
     FILE *file = NULL;
-    VmHostResult result = ops->open(ops->policy, path, mode, &file);
+    VmHostResult result = ops->open(vm_host_policy(vm), path, mode, &file);
     if (result.code != VM_HOST_OK) {
         if (result.code != VM_HOST_ERR_CAPABILITY_DENIED && failure != VM_HOST_OPEN_RAISE)
             vm_push(vm, failure == VM_HOST_OPEN_FALSE ? BOOL_VAL(0) : NIL_VAL);
@@ -183,7 +187,7 @@ static void vm_host_file(VM *vm, const VmHostOps *ops, int fid) {
     const char *path = vm_host_path_text(vm, vm_pop(vm));
     if (fid == 2725 || fid == 2752) {
         VmHostDirectory directory = {vm, NIL_VAL, fid == 2752};
-        VmHostResult result = ops->list(ops->policy, path, vm_host_collect_name, &directory);
+        VmHostResult result = ops->list(vm_host_policy(vm), path, vm_host_collect_name, &directory);
         if (result.code == VM_HOST_ERR_IO ||
             (result.code == VM_HOST_ERR_INVALID && fid == 2752)) {
             vm_push(vm, NIL_VAL);
@@ -210,7 +214,7 @@ static void vm_host_file(VM *vm, const VmHostOps *ops, int fid) {
         int answer = 0;
         VmHostPathOp op = fid == 2751 ? VM_HOST_PATH_EXISTS :
                           fid == 2753 ? VM_HOST_PATH_DELETE : operations[fid - 2719];
-        VmHostResult result = ops->path(ops->policy, path, op, &answer);
+        VmHostResult result = ops->path(vm_host_policy(vm), path, op, &answer);
         if ((result.code == VM_HOST_ERR_INVALID && (fid == 2751 || fid == 2753)) ||
             vm_host_check(vm, result))
             vm_push(vm, fid == 2753 ? NIL_VAL : BOOL_VAL(answer));
@@ -221,12 +225,12 @@ static void vm_host_file(VM *vm, const VmHostOps *ops, int fid) {
         /* Keep the target intact when the content is invalid. Authorization
          * still takes precedence over argument details on a closed host. */
         if (fid != 2715 && !string) {
-            if (vm_host_check(vm, ops->authorize(ops->policy, VM_HOST_FILE_WRITE)))
+            if (vm_host_check(vm, ops->authorize(vm_host_policy(vm), VM_HOST_FILE_WRITE)))
                 vm_raise_error_msg(vm, "expected a string for file content");
             return;
         }
         FILE *file = NULL;
-        VmHostResult result = ops->open(ops->policy, path, mode, &file);
+        VmHostResult result = ops->open(vm_host_policy(vm), path, mode, &file);
         if (result.code == VM_HOST_ERR_IO) {
             vm_push(vm, BOOL_VAL(0));
         } else if (vm_host_check(vm, result)) {
@@ -501,7 +505,7 @@ static int vm_host_kb_encode(VM *vm, FILE *file, const VmKnowledgeBase *kb) {
 static void vm_host_kb_save(VM *vm, const VmHostOps *ops) {
     Value kb_value = vm_pop(vm);
     const char *path = vm_host_path_text(vm, vm_pop(vm));
-    if (!vm_host_check(vm, ops->authorize(ops->policy, VM_HOST_FILE_WRITE))) return;
+    if (!vm_host_check(vm, ops->authorize(vm_host_policy(vm), VM_HOST_FILE_WRITE))) return;
     VmKnowledgeBase *kb = is_heap_type(vm, kb_value, HEAP_KB) ?
         vm->heap.objects[kb_value.as.ptr]->opaque.ptr : NULL;
     if (!path || !kb || !vm_host_kb_encode(vm, NULL, kb)) {
@@ -509,7 +513,7 @@ static void vm_host_kb_save(VM *vm, const VmHostOps *ops) {
         return;
     }
     FILE *file = NULL;
-    VmHostResult result = ops->open(ops->policy, path, VM_HOST_OPEN_WRITE, &file);
+    VmHostResult result = ops->open(vm_host_policy(vm), path, VM_HOST_OPEN_WRITE, &file);
     if (result.code == VM_HOST_ERR_IO) {
         vm_push(vm, BOOL_VAL(0));
     } else if (vm_host_check(vm, result)) {
@@ -522,7 +526,7 @@ static void vm_host_kb_save(VM *vm, const VmHostOps *ops) {
 static void vm_host_kb_load(VM *vm, const VmHostOps *ops) {
     const char *path = vm_host_path_text(vm, vm_pop(vm));
     FILE *file = NULL;
-    VmHostResult result = ops->open(ops->policy, path, VM_HOST_OPEN_READ, &file);
+    VmHostResult result = ops->open(vm_host_policy(vm), path, VM_HOST_OPEN_READ, &file);
     if (result.code == VM_HOST_ERR_IO) {
         vm_push(vm, NIL_VAL);
     } else if (vm_host_check(vm, result)) {
@@ -726,11 +730,15 @@ static void vm_host_optional(VM *vm, int fid) {
 static void vm_host_export_tensor(VM *vm, const VmHostOps *ops) {
     Value value = vm_pop(vm);
     const char *path = vm_host_path_text(vm, vm_pop(vm));
-    if (!vm_host_check(vm, ops->authorize(ops->policy, VM_HOST_FILE_WRITE))) return;
+    if (!vm_host_check(vm, ops->authorize(vm_host_policy(vm), VM_HOST_FILE_WRITE))) return;
     VmTensor *tensor = is_heap_type(vm, value, HEAP_TENSOR) ?
         vm->heap.objects[value.as.ptr]->opaque.ptr : NULL;
     if (!path || !tensor || !tensor->total) {
         vm_push(vm, BOOL_VAL(0));
+        return;
+    }
+    if (tensor->n_dims > 8) {
+        vm_raise_error_msg(vm, "onnx-export-tensor: maximum supported rank is 8");
         return;
     }
     if (!tensor->owns_data) tensor = vm_tensor_copy(&vm->heap.regions, tensor);
@@ -738,7 +746,7 @@ static void vm_host_export_tensor(VM *vm, const VmHostOps *ops) {
         vm_push(vm, BOOL_VAL(0));
         return;
     }
-    VmHostResult result = ops->export_tensor(ops->policy, path, tensor->shape,
+    VmHostResult result = ops->export_tensor(vm_host_policy(vm), path, tensor->shape,
                                             tensor->n_dims, tensor->data, tensor->total);
     if (result.code == VM_HOST_ERR_IO || result.code == VM_HOST_ERR_INVALID)
         vm_push(vm, BOOL_VAL(0));

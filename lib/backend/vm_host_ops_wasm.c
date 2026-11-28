@@ -3,53 +3,225 @@
 #endif
 
 #include "eshkol/backend/vm_host_ops.h"
+#include "eshkol/core/onnx_export.h"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
+#include <dirent.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #elif defined(_WIN32)
 #include <windows.h>
 #endif
+#include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
-static const VmHostPolicy vm_host_wasm_policy = {0};
+#if defined(__EMSCRIPTEN__)
+/* Browser code opts into a private MEMFS workspace explicitly.  Keeping this
+ * check closed by default preserves the embedded denial policy. */
+EM_JS(int, vm_guest_fs_enabled, (), {
+    var value = typeof Module !== 'undefined' ? Module['eshkolGuestFilesystem'] : 0;
+    return value && value !== false ? 1 : 0;
+});
+
+EM_JS(int, vm_guest_fs_sync, (const char* root), {
+    var api = Module['eshkolGuestFS'];
+    if (!api) return 0;
+    try {
+        api.create(UTF8ToString(root));
+        return 1;
+    } catch (error) {
+        if (Module['printErr']) Module['printErr']('guest filesystem: ' + error.message);
+        return 0;
+    }
+});
+EM_JS(void, vm_guest_fs_close, (const char* root), {
+    var api = Module['eshkolGuestFS'];
+    if (api) api.close(UTF8ToString(root));
+});
+
+#endif
+
+static const VmHostPolicy vm_host_wasm_policy = {0, NULL};
+#if defined(__EMSCRIPTEN__)
+static unsigned vm_guest_workspace_serial = 0;
+#endif
+
+static VmGuestFilesystem *vm_guest_workspace(const VmHostPolicy *policy) {
+    return policy ? (VmGuestFilesystem *)policy->opaque : NULL;
+}
 
 static VmHostResult vm_host_wasm_authorize(const VmHostPolicy *policy,
                                             VmHostCapability capability) {
-    (void)policy;
-    return vm_host_refusal(capability);
+    VmGuestFilesystem *workspace = vm_guest_workspace(policy);
+    if (!policy || !workspace || !workspace->enabled ||
+        !(policy->ceiling & (unsigned)capability))
+        return vm_host_refusal(capability);
+    return vm_host_result(VM_HOST_OK);
+}
+
+#if defined(__EMSCRIPTEN__)
+/* Resolve only within the VM's MEMFS root.  Traversal is rejected before any
+ * libc filesystem call; absolute guest paths are root-relative. */
+static int vm_guest_resolve(const VmHostPolicy *policy, const char *path,
+                            char *out, size_t capacity) {
+    VmGuestFilesystem *workspace = vm_guest_workspace(policy);
+    if (!workspace || !workspace->enabled || !path || !*path) return 0;
+    char relative[1024];
+    relative[0] = '\0';
+    char *parts[128];
+    size_t used = 0;
+    int depth = 0;
+    const char *cursor = path;
+    while (*cursor) {
+        while (*cursor == '/') ++cursor;
+        if (!*cursor) break;
+        const char *end = strchr(cursor, '/');
+        size_t length = end ? (size_t)(end - cursor) : strlen(cursor);
+        if (length == 1 && cursor[0] == '.') {
+            /* no-op */
+        } else if (length == 2 && cursor[0] == '.' && cursor[1] == '.') {
+            if (depth == 0) return 0;
+            used = (size_t)(parts[--depth] - relative);
+            if (used) --used;
+            relative[used] = '\0';
+        } else {
+            if (!length || length >= sizeof(relative) - used || depth >= 128) return 0;
+            if (used) relative[used++] = '/';
+            parts[depth++] = relative + used;
+            memcpy(relative + used, cursor, length);
+            used += length;
+            relative[used] = '\0';
+        }
+        cursor = end ? end + 1 : cursor + length;
+    }
+    int written = snprintf(out, capacity, "%s/%s", workspace->root, relative);
+    return written >= 0 && (size_t)written < capacity;
+}
+
+int vm_guest_filesystem_init(VmHostPolicy *policy, VmGuestFilesystem *workspace) {
+    if (!policy || !workspace) return 0;
+    memset(workspace, 0, sizeof(*workspace));
+    policy->opaque = workspace;
+    if (!vm_guest_fs_enabled()) return 1;
+    unsigned serial = ++vm_guest_workspace_serial;
+    if (!serial || snprintf(workspace->root, sizeof(workspace->root),
+                            "/eshkol-guest-%u", serial) < 0)
+        return 0;
+    workspace->enabled = vm_guest_fs_sync(workspace->root);
+    if (workspace->enabled)
+        policy->ceiling = VM_HOST_FILE_READ | VM_HOST_FILE_WRITE;
+    return 1;
+}
+#else
+int vm_guest_filesystem_init(VmHostPolicy *policy, VmGuestFilesystem *workspace) {
+    if (policy) { policy->opaque = workspace; policy->ceiling = 0; }
+    if (workspace) memset(workspace, 0, sizeof(*workspace));
+    return 1;
+}
+#endif
+
+void vm_guest_filesystem_dispose(VmHostPolicy *policy, VmGuestFilesystem *workspace) {
+#if defined(__EMSCRIPTEN__)
+    if (workspace && workspace->enabled) vm_guest_fs_close(workspace->root);
+#endif
+    if (policy) policy->opaque = NULL;
+    if (workspace) workspace->enabled = 0;
 }
 
 static VmHostResult vm_host_wasm_open(const VmHostPolicy *policy, const char *path,
                                      VmHostOpenMode mode, FILE **out) {
-    (void)path;
     if (out) *out = NULL;
-    return vm_host_wasm_authorize(policy, vm_host_open_capability(mode));
+    VmHostResult result = vm_host_wasm_authorize(policy, vm_host_open_capability(mode));
+    if (result.code != VM_HOST_OK) return result;
+#if defined(__EMSCRIPTEN__)
+    char resolved[1200];
+    if (!out || !vm_guest_resolve(policy, path, resolved, sizeof(resolved)))
+        return vm_host_result(VM_HOST_ERR_INVALID);
+    static const char *const modes[] = {"rb", "wb", "ab"};
+    *out = fopen(resolved, modes[mode]);
+    return vm_host_result(*out ? VM_HOST_OK : VM_HOST_ERR_IO);
+#else
+    (void)path; (void)mode;
+    return vm_host_result(VM_HOST_ERR_CAPABILITY_DENIED);
+#endif
 }
 
 static VmHostResult vm_host_wasm_path(const VmHostPolicy *policy, const char *path,
                                      VmHostPathOp op, int *out) {
-    (void)path;
     if (out) *out = 0;
-    return vm_host_wasm_authorize(policy, vm_host_path_capability(op));
+    VmHostResult result = vm_host_wasm_authorize(policy, vm_host_path_capability(op));
+    if (result.code != VM_HOST_OK) return result;
+#if defined(__EMSCRIPTEN__)
+    char resolved[1200];
+    if (!out || !vm_guest_resolve(policy, path, resolved, sizeof(resolved)))
+        return vm_host_result(VM_HOST_ERR_INVALID);
+    struct stat info;
+    switch (op) {
+    case VM_HOST_PATH_READABLE: *out = access(resolved, R_OK) == 0; break;
+    case VM_HOST_PATH_WRITABLE: *out = access(resolved, W_OK) == 0; break;
+    case VM_HOST_PATH_EXISTS: *out = access(resolved, F_OK) == 0; break;
+    case VM_HOST_PATH_DIRECTORY:
+        *out = stat(resolved, &info) == 0 && S_ISDIR(info.st_mode); break;
+    case VM_HOST_PATH_MKDIR: *out = mkdir(resolved, 0755) == 0; break;
+    case VM_HOST_PATH_RMDIR: *out = rmdir(resolved) == 0; break;
+    case VM_HOST_PATH_DELETE: *out = remove(resolved) == 0; break;
+    default: return vm_host_result(VM_HOST_ERR_INVALID);
+    }
+    return vm_host_result(VM_HOST_OK);
+#else
+    (void)path; (void)op;
+    return vm_host_result(VM_HOST_ERR_CAPABILITY_DENIED);
+#endif
 }
 
 static VmHostResult vm_host_wasm_list(const VmHostPolicy *policy, const char *path,
                                      VmHostVisitName visit, void *context) {
-    (void)path;
-    (void)visit;
-    (void)context;
-    return vm_host_wasm_authorize(policy, VM_HOST_FILE_READ);
+    VmHostResult result = vm_host_wasm_authorize(policy, VM_HOST_FILE_READ);
+    if (result.code != VM_HOST_OK) return result;
+#if defined(__EMSCRIPTEN__)
+    char resolved[1200];
+    if (!visit || !vm_guest_resolve(policy, path, resolved, sizeof(resolved)))
+        return vm_host_result(VM_HOST_ERR_INVALID);
+    DIR *dir = opendir(resolved);
+    if (!dir) return vm_host_result(VM_HOST_ERR_IO);
+    int complete = 1;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(dir);
+        if (!entry) { complete = errno == 0; break; }
+        if (!visit(context, entry->d_name, strlen(entry->d_name))) { complete = 0; break; }
+    }
+    if (closedir(dir) != 0) complete = 0;
+    return vm_host_result(complete ? VM_HOST_OK : VM_HOST_ERR_IO);
+#else
+    (void)path; (void)visit; (void)context;
+    return vm_host_result(VM_HOST_ERR_CAPABILITY_DENIED);
+#endif
 }
 
 static VmHostResult vm_host_wasm_export(const VmHostPolicy *policy, const char *path,
                                        const int64_t *shape, int rank,
                                        const double *data, int64_t count) {
-    (void)path;
-    (void)shape;
-    (void)rank;
-    (void)data;
-    (void)count;
-    return vm_host_wasm_authorize(policy, VM_HOST_FILE_WRITE);
+    VmHostResult result = vm_host_wasm_authorize(policy, VM_HOST_FILE_WRITE);
+    if (result.code != VM_HOST_OK) return result;
+#if defined(__EMSCRIPTEN__)
+    char resolved[1200];
+    if (!shape || rank <= 0 || !data || count <= 0 ||
+        !vm_guest_resolve(policy, path, resolved, sizeof(resolved)))
+        return vm_host_result(VM_HOST_ERR_INVALID);
+    if (rank > 8) rank = 8; /* Match the hosted exporter ceiling. */
+    const char *names[] = {"tensor"};
+    const int64_t *shapes[] = {shape};
+    const double *items[] = {data};
+    return vm_host_result(eshkol_onnx_export(resolved, names, shapes, &rank, items, &count, 1)
+                          == 0 ? VM_HOST_OK : VM_HOST_ERR_IO);
+#else
+    (void)path; (void)shape; (void)rank; (void)data; (void)count;
+    return vm_host_result(VM_HOST_ERR_CAPABILITY_DENIED);
+#endif
 }
 
 static VmHostResult vm_host_wasm_clock(VmHostClock clock, int64_t *out) {
