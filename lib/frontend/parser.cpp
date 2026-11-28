@@ -41,6 +41,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <filesystem>
 #include <limits>
 #include <sstream>
 #include <vector>
@@ -8294,11 +8295,47 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     co_return ast;
                 }
 
-                // Read and parse the included file. Preserve the including
-                // source name so coverage and diagnostics remain attributable
-                // after the nested parse returns.
+                // Read and parse the included file. Resolve first beside the
+                // host file currently being parsed, then through the shared
+                // project/module search policy.  g_parse_filename is a
+                // display spelling (and may be repository-relative), so use
+                // the host path retained by its source-file id as the base.
                 std::string filename = token.value;
-                std::ifstream inc_file(filename);
+                const char* including_host =
+                    eshkol_source_file_host_path(g_parse_filename_id);
+                const std::filesystem::path including_path =
+                    (including_host && *including_host)
+                        ? std::filesystem::path(including_host)
+                        : std::filesystem::path(g_parse_filename);
+                std::string base_dir = including_path.parent_path().string();
+                if (base_dir.empty()) base_dir = ".";
+
+                char resolved_buffer[4096];
+                std::string resolved_filename;
+                if (eshkol_resolve_module_source_path_c(
+                        filename.c_str(), base_dir.c_str(), nullptr,
+                        resolved_buffer, sizeof(resolved_buffer))) {
+                    resolved_filename = resolved_buffer;
+                } else {
+                    // Keep legacy include spellings (absolute paths and
+                    // paths containing `..`) available when the module
+                    // resolver intentionally rejects them.
+                    std::error_code path_error;
+                    const auto beside = including_path.parent_path() / filename;
+                    if (std::filesystem::is_regular_file(beside, path_error) &&
+                        !path_error) {
+                        resolved_filename = beside.string();
+                    } else {
+                        path_error.clear();
+                        const std::filesystem::path from_cwd(filename);
+                        if (std::filesystem::is_regular_file(from_cwd, path_error) &&
+                            !path_error) {
+                            resolved_filename = from_cwd.string();
+                        }
+                    }
+                }
+
+                std::ifstream inc_file(resolved_filename, std::ios::binary);
                 if (!inc_file.is_open()) {
                     PARSE_ERROR_AT(token, "include: cannot open file '%s'", filename.c_str());
                     ast.type = ESHKOL_INVALID;
@@ -8306,7 +8343,13 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                 }
 
                 const std::string including_source = g_parse_filename;
-                g_parse_filename = filename;
+                const uint32_t including_file_id = g_parse_filename_id;
+                const uint32_t included_file_id = eshkol_intern_source_file(
+                    resolved_filename.c_str());
+                g_parse_filename_id = included_file_id;
+                const char* included_display =
+                    eshkol_source_file_name(included_file_id);
+                g_parse_filename = included_display ? included_display : resolved_filename;
                 if (case_insensitive) {
                     std::ostringstream buffer;
                     buffer << inc_file.rdbuf();
@@ -8326,6 +8369,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     }
                 }
                 g_parse_filename = including_source;
+                g_parse_filename_id = including_file_id;
                 inc_file.close();
             }
 

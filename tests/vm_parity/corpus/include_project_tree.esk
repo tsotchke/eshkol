@@ -1,0 +1,4 @@
+(include "fixtures/include-entry.scm" "fixtures/include-text.scm")
+(if (and (= (relative-value 2) 42) (string=? Mixed-Source-Literal "UnChAnGeD"))
+    (begin (display "PASS: multiple source-relative includes") (newline))
+    (error "FAIL: multiple source-relative includes"))
