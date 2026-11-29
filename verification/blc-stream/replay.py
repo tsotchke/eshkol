@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import os
+
+import lowering
 from pathlib import Path
 import re
 import shutil
@@ -199,6 +201,8 @@ def main():
                     "  exact linkBytes_correct pClosed qClosed\n")
         must_reject(lean, work, "a mapper one bit shorter", head +
                     f"example : (wire p).length = {FILES['p'][1] - 1} := rfl\n")
+
+        lowering.check(lean, work, build, run, must_reject, fail)
     print("BLC-STREAM REPLAY: PASS")
 
 
