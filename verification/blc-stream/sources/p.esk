@@ -1,0 +1,4 @@
+(require core.streams)
+(provide map-cr)
+(define (normalize-cr byte) (if (= byte 13) 10 byte))
+(define (map-cr input) (stream-map normalize-cr input))

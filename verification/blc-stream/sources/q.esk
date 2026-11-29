@@ -1,0 +1,4 @@
+(require prefix)
+(provide first-line)
+(define (line-end? byte) (= byte 10))
+(define (first-line input) (prefix-through line-end? input))

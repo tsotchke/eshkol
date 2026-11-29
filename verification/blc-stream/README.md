@@ -12,7 +12,7 @@ From the repository root, with Python 3 and Lean 4.35.0 on PATH (or pass `--lean
 python3 verification/blc-stream/replay.py
 ```
 
-The driver checks the four packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It compares 24 axiom reports with a pinned list and requires Lean to refuse three false statements. It needs only Lean's `Init` library and no Eshkol executable.
+The driver checks the four packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It reads the named module sources, builds `Resolution` and checks the module-to-file statements. It compares 45 axiom reports with a pinned list and requires Lean to refuse five false statements. It needs only Lean's `Init` library and no Eshkol executable.
 
 ## From source to the packed files
 
@@ -24,6 +24,26 @@ The driver checks the four packed files against pinned SHA-256 digests. It build
 | Compiled execution | A weak-head relation follows the live closure across each interaction. A separate adequacy proof reaches the fuel-indexed machine. [Residual.lean](Residual.lean) · [Filters.lean](Filters.lean) · [Normalizer.lean](Normalizer.lean) |
 
 The packed files are inputs to the proof. They were produced by a source-to-BLC8 compiler that is outside this repository. The proof does not trust that compiler: the kernel recomputes the bytes from the resolved models.
+
+## From named modules to the resolved source
+
+`sourceP` and `sourceQ` above are written by hand. [Resolution.lean](Resolution.lean) starts one step earlier, at named module syntax. Its reference resolver follows each global name to a declaration and produces a graph whose lexical references are de Bruijn slots. For `p.map-cr` and `q.first-line`, lowering that graph yields the term decoded from `p.blc8` and `q.blc8`, so both resolved programs satisfy `StreamCorrect`. `pFromModules`, `qFromModules`
+
+The module text comes from [sources/](sources/) and from this checkout's `lib/core/streams.esk` and `lib/core/list/transform.esk`. Each entry reaches seven declarations beyond itself: five stream operations in `core.streams`, plus `stream-map` and `normalize-cr` for P, or `prefix-through` and `line-end?` for Q. `pDependencies` and `qDependencies` fix those sets exactly. `core.list.transform` is required for loading and supplies no reachable definition.
+
+| Property | Theorem |
+|---|---|
+| The resolver finds a graph at some search depth exactly when the module environment is admitted, the declaration is exported and its body has a finite derivation | `exportCorrespondence` |
+| Every sufficiently large search depth finds that graph, and the graph is unique | `complete`, `uniqueGraph` |
+| A lexical reference lowers to the level of its nearest binder | `firstBinder`, `lowerLocal` |
+| An imported name expands in its defining module's environment, whatever the caller binds | `importedBinding`, `definitionSite` |
+| A successful entry lowers to a closed term | `entrySound`, `entryClosed` |
+
+Controls, each a checked theorem: shadowing in a `let` and of a function's own name; identically defined functions from two providers give different graphs; a forged capture of a private global is refused; an ambiguous or private name is refused; a stale import after a rename is refused (`staleRefused`); a consistent rename changes the graph and leaves the code unchanged (`renamePreservesCode`); removing the transitively required library refuses Q (`missingTransitive`); changing the imported predicate application changes the packed bytes (`changedImportedCode`).
+
+For the last control, Lean computes the changed 181-byte file itself. The replay requires its SHA-256 to equal `5b69180c8419ceaf977590a28634f62264a6231ee75cd84eea9cbd20d45ca1a2`, recorded from a build of the same change by the external compiler.
+
+The workflow also runs on changes to the two library modules. A change to `stream-map` or the stream primitives that alters the lowered term fails `pFromModules` or `qFromModules`. That is the intended signal: the packed files would no longer be the compilation of the library.
 
 ## What survives across an interaction
 
@@ -62,15 +82,15 @@ A general source theorem needs a premise justifying each elided strict evaluatio
 
 ## Controls
 
-The replay requires Lean to refuse a changed bit in `p.blc8`, the claim that linking P then Q yields the file for Q then P, and a mapper one bit shorter than 1,225. `Core.lean` also runs three machine observations on the linked term with an open writer at elaboration time.
+The replay requires Lean to refuse a changed bit in `p.blc8`, the claim that linking P then Q yields the file for Q then P, a mapper one bit shorter than 1,225, a stale import presented as resolved, and a renamed export presented as the same graph. `Core.lean` also runs three machine observations on the linked term with an open writer at elaboration time.
 
 ## Axioms
 
 | Theorems | Axioms reported by `#print axioms` |
 |---|---|
-| `streaming_correct` | `propext` |
-| `lowerScoped`, `compileClosed` | `propext`, `Quot.sound` |
-| The other 21 pinned theorems, including every packed-file statement | `propext`, `Classical.choice`, `Quot.sound` |
+| `streaming_correct`, `definitionSite`, `importedBinding`, `firstBinder`, the three resolver `Controls` theorems other than `refusesWrongCapture`, `staleRefused`, `missingTransitive`, `renamePreservesCode`, `changedImportedCode` | `propext` |
+| `lowerScoped`, `compileClosed`, `entrySound`, `entryClosed` | `propext`, `Quot.sound` |
+| The other 30 pinned theorems, including every packed-file and module-to-file statement | `propext`, `Classical.choice`, `Quot.sound` |
 
 The replay fails when any report differs from its pinned list.
 
@@ -78,7 +98,9 @@ The replay fails when any report differs from its pinned list.
 
 **Index convention.** All terms are `Verificatum.Lazy.Term`, zero-based. No statement here concerns `core.blc`'s one-based representation or any Eshkol executable.
 
-**Resolved source.** The core language covers lexical functions, curried application, single bindings, conditionals, explicit delay and self recursion. `sourceP` and `sourceQ` begin after import resolution. Correctness of a source reader, a name resolver or a general compiler is not claimed.
+**Resolved source.** The core language covers lexical functions, curried application, single bindings, conditionals, explicit delay and self recursion.
+
+**Resolution.** The theorems concern the Lean reference resolver on the admitted module forms: `require`, `provide` and `define` with the expressions above. Reading text into that syntax is done by [resolution.py](resolution.py) and is outside the kernel. Filesystem module selection, import aliases and refinement of Eshkol's own resolver or of any compiler's resolver are not claimed.
 
 **Fuel.** Logical fuel is existential at each observation. No cost bound is stated.
 
