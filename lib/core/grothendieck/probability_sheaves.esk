@@ -61,6 +61,9 @@
   gpsh-disintegrate
   gpsh-independent-square?
   gpsh-indep-pullback
+  gpsh-pullback-valid?
+  gpsh-pullback-pairing
+  gpsh-pullback-factor?
   gpsh-rv-independent?
   gpsh-mutually-independent?
   gpsh-verify-ip-axioms
@@ -215,7 +218,11 @@
 (define (gpsh-space-valid? sp)
   (let ((es (gpsh-space-entries sp)))
     (and (not (null? es))
-         (gpsh-all? (lambda (e) (gpsh-rat<=? gpsh-r0 (cdr e))) es)
+         (gpsh-all? (lambda (e)
+                      (and (pair? e) (pair? (cdr e))
+                           (integer? (cadr e)) (exact? (cadr e)) (>= (cadr e) 0)
+                           (integer? (cddr e)) (exact? (cddr e)) (> (cddr e) 0)))
+                    es)
          (gpsh-rat=? (gpsh-sum-rats (map cdr es)) gpsh-r1))))
 
 (define (gpsh-space-unit)
@@ -346,6 +353,25 @@
             (gpsh-rat/ (gpsh-space-prob spA a) pb)
             gpsh-r0))))
 
+;; After checking the four marginals and commutativity, verify the joint law
+;; h by r(z) h(u,v) = p(u) q(v). Zero base mass forces zero joint mass.
+(define (gpsh-independent-cells? source x y base a b f g)
+  (let ((joint (gpsh-rv-law source (lambda (t) (cons (a t) (b t)))))
+        (ys (gpsh-space-atoms y)))
+    (gpsh-all?
+      (lambda (u)
+        (let* ((z (f u)) (r (gpsh-space-prob base z)) (p (gpsh-space-prob x u)))
+          (gpsh-all?
+            (lambda (v)
+              (or (not (equal? z (g v)))
+                  (let ((h (gpsh-law-prob joint (cons u v))))
+                    (if (gpsh-rat=? r gpsh-r0)
+                        (gpsh-rat=? h gpsh-r0)
+                        (gpsh-rat=? (gpsh-rat* r h)
+                                    (gpsh-rat* p (gpsh-space-prob y v)))))))
+            ys)))
+      (gpsh-space-atoms x))))
+
 ;; Conditional independence square (Example 3.10):
 ;;   sp1 --f--> sp2
 ;;    |          |
@@ -363,78 +389,76 @@
        (gpsh-measure-preserving? sp2 sp4 g)
        (gpsh-measure-preserving? sp3 sp4 i)
        (gpsh-rv-as-equal? sp1 (lambda (w) (g (f w))) (lambda (w) (i (h w))))
-       (let* ((es1 (gpsh-space-entries sp1))
-              (supp4 (gpsh-space-support sp4))
-              (a2 (gpsh-space-atoms sp2))
-              (a3 (gpsh-space-atoms sp3)))
-         (gpsh-all?
-           (lambda (x)
-             (let ((px (gpsh-space-prob sp4 x)))
-               (gpsh-all?
-                 (lambda (u)
-                   (gpsh-all?
-                     (lambda (v)
-                       (let* ((p-uvx
-                                (gpsh-sum-rats
-                                  (map (lambda (e)
-                                         (let ((w (car e)))
-                                           (if (and (equal? (f w) u)
-                                                    (equal? (h w) v)
-                                                    (equal? (g (f w)) x))
-                                               (cdr e)
-                                               gpsh-r0)))
-                                       es1)))
-                              (p-ux
-                                (gpsh-sum-rats
-                                  (map (lambda (e)
-                                         (let ((w (car e)))
-                                           (if (and (equal? (f w) u)
-                                                    (equal? (g (f w)) x))
-                                               (cdr e)
-                                               gpsh-r0)))
-                                       es1)))
-                              (p-vx
-                                (gpsh-sum-rats
-                                  (map (lambda (e)
-                                         (let ((w (car e)))
-                                           (if (and (equal? (h w) v)
-                                                    (equal? (i (h w)) x))
-                                               (cdr e)
-                                               gpsh-r0)))
-                                       es1))))
-                         ;; Multiply through by px^2 to avoid division:
-                         ;; (p_uvx / px) = (p_ux / px) * (p_vx / px)
-                         ;; <=> p_uvx * px = p_ux * p_vx
-                         (gpsh-rat=? (gpsh-rat* p-uvx px)
-                                     (gpsh-rat* p-ux p-vx))))
-                     a3))
-                 a2)))
-           supp4))))
+       (gpsh-independent-cells? sp1 sp2 sp3 sp4 f h g i)))
 
-;; Independent pullback f (x) g over cospan sp1 --f--> spBase <--g-- sp2 (IP5):
-;; P_{f (x) g}(u, v) = sum_{x in supp(spBase)} P_1(u | f=x) * P_2(v | g=x) * P_base(x).
-(define (gpsh-indep-pullback sp1 sp2 spBase f g)
-  (let ((a1 (gpsh-space-atoms sp1))
-        (a2 (gpsh-space-atoms sp2))
-        (suppB (gpsh-space-support spBase)))
-    (gpsh-make-space
-      (let outer ((r1 a1) (acc '()))
-        (if (null? r1)
-            (reverse acc)
-            (let inner ((r2 a2) (acc2 acc))
-              (if (null? r2)
-                  (outer (cdr r1) acc2)
-                  (let* ((u (car r1))
-                         (v (car r2))
-                         (mass
-                           (gpsh-sum-rats
-                             (map (lambda (x)
-                                    (gpsh-rat*
-                                      (gpsh-rat* (gpsh-disintegrate sp1 f u x)
-                                                 (gpsh-disintegrate sp2 g v x))
-                                      (gpsh-space-prob spBase x)))
-                                  suppB))))
-                    (inner (cdr r2) (cons (cons (cons u v) mass) acc2))))))))))
+;; A strict map is defined into its declared carrier even on null atoms.
+(define (gpsh-strict-map? source target f)
+  (let ((atoms (gpsh-space-atoms target)))
+    (and (gpsh-all? (lambda (t) (gpsh-member? (f t) atoms))
+                    (gpsh-space-atoms source))
+         (gpsh-measure-preserving? source target f))))
+
+(define (gpsh-cospan-valid? x y base f g)
+  (and (gpsh-space-valid? x) (gpsh-space-valid? y) (gpsh-space-valid? base)
+       (gpsh-strict-map? x base f) (gpsh-strict-map? y base g)))
+
+;; Simpson (2017), Theorem 4, finite rational specialization. The carrier is
+;; the set of compatible pairs, including every compatible pair of mass zero.
+(define (gpsh-indep-pullback x y base f g)
+  (if (not (gpsh-cospan-valid? x y base f g))
+      (error "gpsh-indep-pullback: invalid finite probability cospan")
+      (let ((ys (gpsh-unique (gpsh-space-atoms y))))
+        (gpsh-make-space
+          (let outer ((xs (gpsh-unique (gpsh-space-atoms x))) (acc '()))
+            (if (null? xs)
+                (reverse acc)
+                (let* ((u (car xs)) (z (f u))
+                       (r (gpsh-space-prob base z)) (p (gpsh-space-prob x u)))
+                  (let inner ((rest ys) (entries acc))
+                    (cond
+                      ((null? rest) (outer (cdr xs) entries))
+                      ((equal? z (g (car rest)))
+                       (let* ((v (car rest))
+                              (w (if (gpsh-rat=? r gpsh-r0) gpsh-r0
+                                     (gpsh-rat/ (gpsh-rat* p (gpsh-space-prob y v)) r))))
+                         (inner (cdr rest) (cons (cons (cons u v) w) entries))))
+                      (else (inner (cdr rest) entries)))))))))))
+
+;; Check a supplied table independently of the constructor. Inclusion in both
+;; directions matters: a missing null pair has the right mass but wrong carrier.
+(define (gpsh-pullback-valid? apex x y base f g)
+  (and (gpsh-cospan-valid? x y base f g)
+       (gpsh-space-valid? apex)
+       (let ((atoms (gpsh-space-atoms apex)))
+         (and (gpsh-all? pair? atoms)
+              (gpsh-strict-map? apex x car) (gpsh-strict-map? apex y cdr)
+              (gpsh-all? (lambda (uv) (equal? (f (car uv)) (g (cdr uv)))) atoms)
+              (gpsh-all?
+                (lambda (u)
+                  (gpsh-all? (lambda (v)
+                               (or (not (equal? (f u) (g v)))
+                                   (gpsh-member? (cons u v) atoms)))
+                             (gpsh-space-atoms y)))
+                (gpsh-space-atoms x))
+              (gpsh-independent-cells? apex x y base car cdr f g)))))
+
+;; Both projection equations force this value at every t, including null t.
+(define (gpsh-pullback-pairing a b)
+  (lambda (t) (cons (a t) (b t))))
+
+;; Verify a proposed mediator m for a supplied cone and a supplied apex.
+;; This checks a finite instance. Uniqueness follows pointwise since an ordered
+;; pair is determined by its two coordinates.
+(define (gpsh-pullback-factor? apex source x y base a b f g m)
+  (and (gpsh-pullback-valid? apex x y base f g)
+       (gpsh-space-valid? source)
+       (gpsh-strict-map? source x a) (gpsh-strict-map? source y b)
+       (gpsh-all? (lambda (t) (equal? (f (a t)) (g (b t))))
+                  (gpsh-space-atoms source))
+       (gpsh-independent-cells? source x y base a b f g)
+       (gpsh-all? (lambda (t) (equal? (m t) (cons (a t) (b t))))
+                  (gpsh-space-atoms source))
+       (gpsh-strict-map? source apex m)))
 
 ;; Pairwise probabilistic independence X _|_ Y on sp:
 ;; P(X=u, Y=v) = P(X=u) * P(Y=v) for all u, v.
