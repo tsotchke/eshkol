@@ -29,6 +29,7 @@ tensors are documented in [rigorous_numerics.md](rigorous_numerics.md).
 | Module | Auto | Reference | Provided symbols |
 |---|---|---|---|
 | [`core.blc_bytes`](../../../lib/core/blc_bytes.esk) | no | [blc_bytes.md](blc_bytes.md) | `blc-run-bytes` |
+| [`core.blc_link`](../../../lib/core/blc_link.esk) | no | [blc_link.md](blc_link.md) | `blc-closed?` `blc-link` `blc8-pack` `blc8-read-frame` `blc8-artifact` `blc8-link` |
 | [`core.dbsp.sqlite_changefeed`](../../../lib/core/dbsp/sqlite_changefeed.esk) | no | [dbsp_sqlite_changefeed.md](dbsp_sqlite_changefeed.md) | `dbsp-sqlite-create!` `dbsp-sqlite-enqueue!` `dbsp-sqlite-consume!` `dbsp-sqlite-state` |
 | [`core.certified_native_solve`](../../../lib/core/certified_native_solve.esk) | no | [certified_native_solve.md](certified_native_solve.md) | `solve-certified-native` `verify-certified-native-solve` |
 | [`core.certified_solve_pullback`](../../../lib/core/certified_solve_pullback.esk) | no | [certified_solve_pullback.md](certified_solve_pullback.md) | `solve-certified-native-pullback` `verify-certified-native-pullback` |

@@ -10,6 +10,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE.parent / "blc-memo"
+# Expected results for the core.blc_link gate, which runs without Lean.
+ROWS = HERE.parents[1] / "tests/fixtures/blc/link-rows.txt"
 # Syntax imports Correspondence, which needs the preceding machine modules.
 MODEL_MODULES = ("Lazy", "Heap", "Publication", "Lookup", "Observation", "Dispatch",
                  "Readback", "Correspondence", "Syntax")
@@ -95,10 +97,10 @@ def main():
             done = run(lean, ["-o", module + ".olean", module + ".lean"], work)
             if done.returncode:
                 fail(f"Lean rejected the blc-memo module {module}:\n{done.stderr[-2000:]}")
-        for module in ("Link", "Controls"):
+        for module in ("Link", "Controls", "Rows"):
             shutil.copyfile(HERE / f"{module}.lean", work / f"{module}.lean")
             build(lean, work, module)
-        print(f"Lean accepted Link and Controls over {len(MODEL_MODULES)} blc-memo modules.")
+        print(f"Lean accepted Link, Controls and Rows over {len(MODEL_MODULES)} blc-memo modules.")
 
         for name, axioms in axiom_report(lean, work).items():
             if axioms != THEOREMS[name]:
@@ -117,6 +119,16 @@ def main():
             if "is false" not in done.stdout + done.stderr:
                 fail(f"{reason} failed for another cause:\n{done.stdout[-1000:]}{done.stderr[-1000:]}")
             print(f"Rejected {reason}.")
+
+        # The Eshkol gate trusts the committed rows. They must be exactly what
+        # the Lean definitions produce.
+        (work / "Emit.lean").write_text("import Rows\n#eval Verificatum.Link.Rows.emit\n")
+        done = run(lean, ["Emit.lean"], work)
+        if done.returncode:
+            fail(f"row generation failed:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
+        if done.stdout != ROWS.read_text():
+            fail(f"{ROWS.relative_to(HERE.parents[1])} differs from the Lean definitions")
+        print(f"Committed codec rows match the Lean definitions: {len(done.stdout.splitlines())}.")
     print("BLC-LINK REPLAY: PASS")
 
 
