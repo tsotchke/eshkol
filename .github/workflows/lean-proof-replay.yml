@@ -4,6 +4,7 @@ on:
     paths:
       - "verification/**"
       - "tests/fixtures/blc/stream-rows.txt"
+      - "tests/fixtures/blc/realizer-rows.txt"
       - "lib/core/blc.esk"
       - "lib/core/streams.esk"
       - "lib/core/list/transform.esk"
@@ -15,6 +16,7 @@ on:
     paths:
       - "verification/**"
       - "tests/fixtures/blc/stream-rows.txt"
+      - "tests/fixtures/blc/realizer-rows.txt"
       - "lib/core/blc.esk"
       - "lib/core/streams.esk"
       - "lib/core/list/transform.esk"
