@@ -1,0 +1,10 @@
+(require core.streams)
+(provide prefix-through)
+(define (prefix-through stop? input)
+  (if (stream-null? input)
+      stream-null
+      (let ((head (stream-car input)))
+        (stream-cons head
+                     (delay (if (stop? head)
+                                stream-null
+                                (prefix-through stop? (stream-cdr input))))))))

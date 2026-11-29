@@ -12,6 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 MODEL = HERE.parent / "blc-memo"
 LINK = HERE.parent / "blc-link"
+ROWS = HERE.parents[1] / "tests" / "fixtures" / "blc" / "stream-rows.txt"
 # Syntax imports Correspondence, which needs the preceding machine modules.
 MODEL_MODULES = ("Lazy", "Heap", "Publication", "Lookup", "Observation", "Dispatch",
                  "Readback", "Correspondence", "Syntax")
@@ -199,6 +200,18 @@ def main():
                     "  exact linkBytes_correct pClosed qClosed\n")
         must_reject(lean, work, "a mapper one bit shorter", head +
                     f"example : (wire p).length = {FILES['p'][1] - 1} := rfl\n")
+
+        # The native Eshkol gate trusts the committed rows. They must be exactly
+        # what the specification produces.
+        shutil.copyfile(HERE / "Rows.lean", work / "Rows.lean")
+        build(lean, work, "Rows")
+        (work / "Emit.lean").write_text("import Rows\n#eval StreamRows.emit\n")
+        done = run(lean, ["Emit.lean"], work)
+        if done.returncode:
+            fail(f"row generation failed:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
+        if done.stdout != ROWS.read_text():
+            fail(f"{ROWS.relative_to(HERE.parents[1])} differs from the specification")
+        print(f"Committed native rows match the specification: {len(done.stdout.splitlines())}.")
     print("BLC-STREAM REPLAY: PASS")
 
 

@@ -14,6 +14,8 @@ python3 verification/blc-stream/replay.py
 
 The driver checks the four packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It compares 24 axiom reports with a pinned list and requires Lean to refuse three false statements. It needs only Lean's `Init` library and no Eshkol executable.
 
+The native gate described below is separate and needs a built `eshkol-run`.
+
 ## From source to the packed files
 
 | Obligation | Evidence |
@@ -59,6 +61,24 @@ Two results bound the claim.
 | Packed strict-let artifact | `9fb4b7082119e16723d16dc1ff095b101ba44cc063afabbc7dc8d174a696bdca` |
 
 A general source theorem needs a premise justifying each elided strict evaluation, or a lowering that preserves the required demand.
+
+## Native evaluation of the sources
+
+The theorems above are about packed terms and a specification written in Lean. A separate gate runs the Eshkol sources themselves and compares them with that specification.
+
+```sh
+BUILD_DIR=build bash scripts/run_blc_stream_native_gate.sh
+```
+
+[Rows.lean](Rows.lean) evaluates the specification of P, of Q and of Q after P on every input over `41`, `0d`, `0a`, `ff` of length at most three and on four longer inputs, with the writer open and closed, at every output position up to one past the input length. That is 2,580 rows, committed as `tests/fixtures/blc/stream-rows.txt`. The replay fails unless the committed rows are exactly what Lean prints.
+
+[blc_stream_native_test.esk](../../tests/stdlib/blc_stream_native_test.esk) loads [sources/p.esk](sources/p.esk), [sources/q.esk](sources/q.esk) and `strict-let.esk` as ordinary modules over the stock `core.streams`. It presents each finite input as a stream whose tail past the available bytes is empty when the writer has closed and otherwise raises a demand for input. It requires the reply at each position to equal the row, on JIT and AOT with identical output.
+
+Since `pFileCorrect`, `qFileCorrect` and `packedCorrespondence` equate the packed files with the same specification, the native sources and the packed files agree on these rows.
+
+The test also fixes the native replies of the strict-let probe by hand: with one byte available and the writer open it demands input; with the writer closed or a second byte available it emits the first byte and completes. This is the strict behaviour that the compact packed file does not have.
+
+This gate observes the sources in one process, with a demand modelled as a raised condition. It does not run them against an operating-system pipe, so the recorded observation above stays recorded. Agreement is on the row corpus; it is not a proof about the native compiler.
 
 ## Controls
 

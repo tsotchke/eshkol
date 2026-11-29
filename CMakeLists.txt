@@ -5074,6 +5074,17 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     endif()
 endif()
 
+# Native stream filters: the sources of the packed files in
+# verification/blc-stream, evaluated on JIT and AOT against the replies of
+# their Lean specification.
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    add_test(NAME blc_stream_native_gate
+        COMMAND ${CMAKE_COMMAND} -E env "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_blc_stream_native_gate.sh")
+    set_tests_properties(blc_stream_native_gate PROPERTIES TIMEOUT 900
+        LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "BLC-STREAM-NATIVE GATE: PASS")
+endif()
+
 # Stochastic Binary Lambda Calculus (ADR-0017): the gate runs the core.sblc
 # suite on JIT and AOT, requires every oracle on both engines and
 # byte-identical output (fixed-seed parity), and writes its ICC trace into
