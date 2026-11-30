@@ -190,3 +190,36 @@ The replay fails when any report differs from its pinned list.
 **Fuel.** Logical fuel is existential at each observation. No cost bound is stated.
 
 **Hosts.** The theorems concern the model's observer. Delivery by an operating-system pipe, arbitrary schedules and I/O failure are outside the claim. The two link orders are both checked as artifacts. The composition theorem is stated for Q after P.
+
+## Certified erasure of unused initializers
+
+The eager lowering evaluates every `let` initializer, used or not. [Selective.lean](Selective.lean) defines a checker for one rewrite: removing an unused initializer at the outer binding of a unary stream entry. The checker takes the original packed file, the proposed file and a certificate naming the stage and the evidence that the initializer returns without input. Evidence is one of three forms: an octet literal, construction of a closure, or the identity function applied to an octet literal.
+
+| Statement | Theorem |
+|---|---|
+| The admitted binding reaches its continuation silently, for any environment and argument stack | `administrative`, `identityAdministrative`, `discharge` |
+| An admitted value returns, and discarding it does not change the strict source observation | `valueReturns`, `valueErasure` |
+| If `check` accepts, both files decode, each satisfies `StreamCorrect` for the stage, and their observations are equal | `checked` |
+| After any emitted prefix, the eager P, Q and linked files have a finite next reply | `EagerCursor.mapper`, `through`, `linked` |
+
+[selective/controls.esk](selective/controls.esk) holds eleven entries, and `selective/*.blc8` their eager lowerings, produced by an external compiler and pinned by digest. Lean decides every one by evaluation:
+
+| Entry | Initializer | Decision |
+|---|---|---|
+| `pure` | `65` | accepted, equals `plain` |
+| `deferred` | `(delay (stream-cdr s))` | accepted, equals `plain` |
+| `computed` | `((lambda (x) x) 65)` | accepted, equals `plain` |
+| `guarded-p` | `19`, around the CR mapper | accepted, equals `eager-p.blc8` |
+| `guarded-q` | `(delay (spin s))`, around the LF filter | accepted, equals `eager-q.blc8` |
+| `requesting` | `(stream-cdr s)` | refused: it requests input |
+| `divergent` | `(spin s)` | refused; Lean also proves it has no finite head |
+| `callback`, `benign-callback` | a call through an unknown function | refused, including the one that returns |
+| `live` | a used binding | refused |
+
+Five more refusals change one part of the first accepted submission: another stage, another octet, a longer candidate, a longer original, and an unchanged file.
+
+[select_unused.py](select_unused.py) proposes the rewrites and is untrusted. The replay requires its five proposals to be byte-for-byte the separately compiled bodies and requires it to decline the five retained entries. Acceptance is by the Lean checker alone.
+
+Lean must also refuse five false statements: an input-requesting initializer, a diverging one and an unknown callback as erasable, a certificate for another stage, and a rewrite to a different body.
+
+**Scope.** The checker admits this one rewrite on these entry shapes. It is not a general dead-code elimination, has no branch rule, and infers nothing about callbacks. It runs on packed files after resolution. No compiler performs the rewrite here; the claim is that an accepted pair is observationally equal.
