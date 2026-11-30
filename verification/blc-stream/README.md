@@ -222,3 +222,38 @@ The replay fails when any report differs from its pinned list.
 **Fuel.** Logical fuel is existential at each observation. No cost bound is stated.
 
 **Hosts.** The theorems concern the model's observer. Delivery by an operating-system pipe, arbitrary schedules and I/O failure are outside the claim. The two link orders are both checked as artifacts. The composition theorem is stated for Q after P.
+
+## A plan as a free word
+
+[plans/plan.esk](plans/plan.esk) is one Eshkol definition:
+
+```scheme
+(define (plan compose identity a b)
+  (compose (compose a a) b))
+```
+
+[Plan.lean](Plan.lean) admits expressions built from two generators, an identity and binary composition, and interprets them in any carrier. Lean checks that rendering its admitted expression reproduces `plan.esk` byte for byte (`admittedSource`).
+
+| Statement | Theorem |
+|---|---|
+| The plan reifies to the word `aab` | `aab` |
+| A map preserving identity and composition commutes with interpretation | `natural` |
+| Folding a word preserves concatenation, is unique, and recovers the interpretation of the expression it came from | `liftAppend`, `liftUnique`, `recovery`, `actionRecovery` |
+| Folding a word over `Compose` with callbacks that realize byte functions realizes the composed function; so does the expression's own association | `callbackOK`, `directOK`, `mappedPlan` |
+| Two expressions with the same word give equal mapped stream observations, though their terms differ | `equalWords`, `associationDistinct` |
+| The Church term of any word acts as that word in any carrier with a representation relation | `churchOperator`, `churchOK`, `mappedChurch` |
+| Running an encoded word on append actions recovers it; a family natural in the free action is the action of its recovered word | `recoverEncoded`, `parametricWord` |
+| The Church word applied to letter appenders writes the word, then copies its input | `spellCorrect` |
+| `aab` sends every octet to 128 and `baa` to 0 | `orderControl` |
+
+The Church form of `aab` is `λa.λb.λx. b (a (a x))`, 25 bits, four octets: [plans/church-aab.blc8](plans/church-aab.blc8). Five packed files are bound to their Lean terms, and five consumers have the all-prefix correspondence of the eager section: the fold over `Compose`, the expression's own association, the Church word applied to the generators, the reversed word, and the spelling program.
+
+### Native gate
+
+```sh
+BUILD_DIR=build bash scripts/run_blc_stream_plan_gate.sh
+```
+
+The gate runs `plan.esk` itself, on JIT and AOT. Given the operations of `theory-free-model` for the monoid theory, the plan returns `(a a b)`. Given byte functions it returns 128 at 37, directly and through `free-model-lift`. Given the BLC operations it builds a term. The native word then drives a fold over the decoded constructor terms, and the result must equal the Lean term bit for bit before `blc-run-bytes` runs it. Thirteen checks.
+
+**Scope.** `admittedSource` is a certificate for this one expression and its grammar, not for an Eshkol reader or compiler. The general laws are proved of the Lean interpretation; the gate establishes that the library's free model and the evaluator agree with them on this plan. Reification keeps order and multiplicity and forgets association, identity insertions and sharing. Nothing is claimed about allocation or time.
