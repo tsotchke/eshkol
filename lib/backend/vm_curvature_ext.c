@@ -382,10 +382,20 @@ static void vm_dispatch_curvature_ext(VM* vm, int fid) {
         vm_push(vm, INT_VAL(why ? vm_curv_fail(vm, why) : vm_curv_ok(vm)));
         break;
     }
-    case 2373: { /* VM-internal ptr->string passthrough for typed extern error strings */
+    case 2373: { /* ptr->string: passthrough for typed extern strings or decode guest pointer */
         Value val = vm_pop(vm);
         if (val.type == VAL_STRING) {
             vm_push(vm, val);
+        } else if (val.type == VAL_INT) {
+            char* s = NULL;
+            size_t len = 0;
+            VmLowLevelErr err = vm_llmem_ptr_to_string(&vm->llmem, (uint64_t)val.as.i, &s, &len);
+            if (err != VM_LLMEM_OK) {
+                vm_raise_error_msg(vm, vm_llmem_err_str(err));
+            } else {
+                vm_push(vm, vm_curv_make_string(vm, s ? s : "", (int)len));
+                free(s);
+            }
         } else {
             vm_push(vm, vm_curv_make_string(vm, "", 0));
         }

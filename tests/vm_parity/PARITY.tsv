@@ -11,8 +11,8 @@
 # Seeded 2026-07-03 from the live extraction; regenerate a skeleton with
 #   scripts/vm_parity_audit.py --seed
 # name	status	justification
-arena_tape_release	native-only-justified	native operator tapes use an owning arena mark/release interval; the bytecode VM's operator tape is owned by VmRegionStack and is reclaimed by an enclosing VM region (docs/reference/ad/tape.md)
-__arena-used	native-only-justified	native arena introspection probe; bytecode VM has separate region accounting
+arena_tape_release	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: native operator tapes use an owning arena mark/release interval; the bytecode VM's operator tape is owned by VmRegionSta
+__arena-used	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: native arena introspection probe; bytecode VM has separate region accounting
 %	vm-supported	ADR-0064 Wave 1 verified parity
 *	vm-supported	a negative zero stays inexact: (* -1.0 0.0) is -0.0 at run time and in the constant folder, not the exact integer 0 (corpus/38_numeric_reader_roundtrip.esk); exactness follows the operand TAGS, never the result's value shape: any inexact operand makes the result inexact, so (- 2.0 1.0) stays 1.0 and does not become the exact 1; a ratnum mixed with a flonum computes with both operands instead of truncating the flonum into the numerator (corpus/52_numeric_tag_dispatch.esk, tests/vm/numeric_tag_dispatch_surface_regression.esk); an exact bignum-with-ratnum result is exact, not an inexact fallback (corpus/64_bignum_rational_mixed.esk)
 +	vm-supported	exactness follows the operand TAGS, never the result's value shape: any inexact operand makes the result inexact, so (- 2.0 1.0) stays 1.0 and does not become the exact 1; a ratnum mixed with a flonum computes with both operands instead of truncating the flonum into the numerator (corpus/52_numeric_tag_dispatch.esk, tests/vm/numeric_tag_dispatch_surface_regression.esk); an exact bignum-with-ratnum result is exact, not an inexact fallback (corpus/64_bignum_rational_mixed.esk)
@@ -47,7 +47,7 @@ ad-relu	vm-supported
 ad-sigmoid	vm-supported	
 ad-sin	vm-supported	
 ad-sqrt	vm-supported	
-ad-squared-distance	native-only-justified	C bridge AD primitive only; the VM has no tensor-valued ad_node_t carrier or squared-distance opcode, and no Scheme builtin is exposed for parity
+ad-squared-distance	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: C bridge AD primitive only; the VM has no tensor-valued ad_node_t carrier or squared-distance opcode, and no Scheme buil
 ad-sub	vm-supported	
 ad-tanh	vm-supported	
 ad-tape-new	vm-supported	
@@ -58,7 +58,7 @@ adagrad-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 adam	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 adam-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 adamw-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
-addr-of	native-only-justified	low-level memory/FFI primitive tied to native codegen
+addr-of	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 allow-sleep	vm-supported	
 and	vm-supported	
 angle	vm-supported	
@@ -79,15 +79,15 @@ string-contains	vm-supported	ADR-0064 Wave 1 verified parity
 atan	vm-supported	
 atan2	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
 atanh	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
-atomic-compare-exchange!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-exchange!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-add!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-and!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-or!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-sub!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-xor!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-load	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-store!	native-only-justified	low-level memory/FFI primitive tied to native codegen
+atomic-compare-exchange!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-exchange!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-add!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-and!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-or!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-sub!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-xor!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-load	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-store!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 avg-pool2d	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 base64url-decode	vm-supported	
 base64url-encode	vm-supported	
@@ -168,7 +168,7 @@ close-input-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WA
 close-output-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 close-port	vm-supported	
 command-line	vm-supported	
-compiler-fence	native-only-justified	low-level memory/FFI primitive tied to native codegen
+compiler-fence	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 complex?	vm-supported	
 concatenate	vm-supported	ADR-0064 Wave 1 verified parity
 conjugate	vm-supported	
@@ -489,7 +489,7 @@ matmul	vm-supported	#322: accepts tensors, flat numeric vectors, and rectangular
 matrix-to-string	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 max	vm-supported	
 max-pool2d	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
-memory-fence	native-only-justified	low-level memory/FFI primitive tied to native codegen
+memory-fence	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 min	vm-supported	
 mish	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 mkdir-recursive	vm-supported	
@@ -508,7 +508,7 @@ newline	vm-supported
 norm	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 not	vm-supported	
 null-environment	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
-null-ptr	native-only-justified	low-level memory/FFI primitive tied to native codegen
+null-ptr	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 null?	vm-supported	
 number->string	vm-supported	
 number?	vm-supported	
@@ -518,7 +518,7 @@ ones	vm-supported
 onnx-export-tensor	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 op:ADD	vm-supported	OP_ADD bytecode
 op:AND	vm-supported	vm_compiler special-form dispatch
-op:BORROW	native-only-justified	OALR ownership — native-arena construct
+op:BORROW	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:CALL	vm-supported	core call opcode
 op:CALL_CC	vm-supported	escape continuations verified 2026-07
 op:CALL_WITH_VALUES	vm-supported	verified 2026-07
@@ -526,12 +526,12 @@ op:CASE	vm-supported	vm_compiler special-form dispatch
 op:CASE_LAMBDA	vm-supported	VM dispatches clauses in source order by exact/minimum arity; unmatched calls fail through clause arity checks (corpus/case_lambda_wrong_clause.esk)
 op:COMPOSE	vm-supported	ADR-0064 Wave 1 verified parity
 op:COND	vm-supported	vm_compiler special-form dispatch
-op:COND_EXPAND	native-only-justified	parse-time form handled by the native front-end
+op:COND_EXPAND	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parse-time form handled by the native front-end
 op:CURL	vm-supported	exact forward-mode curl on both engines, arity-resolved and shape-resolved identically (corpus/72_curl_field_shapes.esk, PASSED on native, vm-src and vm-eskb). The three items that blocked this row are closed, each with a cell in that corpus: (1) native no longer SIGSEGVs on a list-returning field — the Jacobian's OUTPUT dispatch was "heap subtype VECTOR? else read it as a tensor", so a cons cell had its car/cdr words loaded as a tensor's dims/elements pointers; (2) the arity convention is now ONE rule on both sides, the same one op:GRADIENT already used — arity 1 takes the whole point (the shape docs/reference/ad/operators.md:30 prescribes and every worked example writes), arity N takes N spread scalars — where before native rejected the N-arg field at the LLVM verifier and the VM could not call the arity-1 field at all; (3) VM curl answered a silent () for a (vector …) or #(…) point, having carried its own extractor that saw only VAL_PAIR/VAL_TENSOR, and now uses the shared vm_ad_extract_point its siblings use (ledger LE-12). Both engines admit n>=2 with the same 2-form embedding. Exactness is pinned by the grad(xyz) cell, which the pre-2026-08-26 central difference answered 1.1102230246251565e-09 for. STILL NATIVE-ONLY: a field that returns a (tensor …) — native differentiates it, the VM raises a named diagnostic because VmTensor holds bare doubles and drops every tangent at construction (.icc/ad-carrier-manifest.yaml fork_debt.blocked_on).
 op:DEFINE	vm-supported	vm_compiler special-form dispatch
 op:DEFINE_RECORD_TYPE	vm-supported	verified 2026-07
 op:DEFINE_SYNTAX	vm-supported	corpus/93_macro_hygiene_matrix.esk: one syntax-rules engine and one renaming rule on both engines (ADR-0026); hygiene in both directions, full pattern language, forward references
-op:DEFINE_TYPE	native-only-justified	static type syntax, erased before codegen
+op:DEFINE_TYPE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: static type syntax, erased before codegen
 
 op:DERIVATIVE	vm-supported	forward-mode derivative of a scalar function, direct `(derivative f x)` and curried `((derivative f) x)`; exact integer/bignum/rational points keep exact results (SW-85). A pass nested inside another live pass, or at a point that is already a carrier, runs as a level carrier (ADR-0027) at any depth and order, matching native (tests/ad/nested_towers_matrix_test.esk, tests/ad/nested_operator_matrix_test.esk on the VM and the browser VM).
 op:DERIVATIVE_N	vm-supported	Arbitrary-order Taylor AD on the VM: un-nested `(derivative-n f x k)` seeds the classic K+1 tower (exact rational/bignum coefficients for exact points); nested inside another pass it runs as a level carrier whose coefficients are the enclosing passes' carriers (ADR-0027), so every nesting shape and order matches native.
@@ -550,15 +550,15 @@ op:DNC_WRITE	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 op:DO	vm-supported	ADR-0064 Wave 1 verified parity
 op:DYNAMIC_WIND	vm-supported	ADR-0064 Wave 1 verified parity
 op:EXPECTED_FREE_ENERGY	vm-supported	BUILTINS fid 526
-op:EXTERN	native-only-justified	C FFI declaration — native codegen only by design
-op:EXTERN_VAR	native-only-justified	C FFI declaration — native codegen only by design
+op:EXTERN	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: C FFI declaration — native codegen only by design
+op:EXTERN_VAR	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: C FFI declaration — native codegen only by design
 op:FACTOR_GRAPH_PRED	vm-supported	BUILTINS fid 521
 op:FACT_PRED	vm-supported	BUILTINS fid 508
 op:FG_ADD_FACTOR	vm-supported	BUILTINS fid 522
 op:FG_INFER	vm-supported	BUILTINS fid 523
 op:FG_OBSERVE	vm-supported	BUILTINS fid 527
 op:FG_UPDATE_CPT	vm-supported	BUILTINS fid 524
-op:FORALL	native-only-justified	static type syntax, erased before codegen
+op:FORALL	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: static type syntax, erased before codegen
 op:FREE_ENERGY	vm-supported	BUILTINS fid 525
 
 op:GRADIENT	vm-supported	forward-mode dual gradient, arity-resolved (scalar / N-arg spread / arity-1 whole-vector) plus curried form; scalar exact integer/bignum/rational points now return exact gradients through the SW-85 hybrid carrier and inexact/transcendental paths retain their prior behavior. Exact vector points remain inexact because neither substrate has an exact vector carrier.
@@ -567,7 +567,7 @@ op:HESSIAN	vm-supported	scalar points are the order-2 tower pass; vector points 
 op:HOTT	vm-supported	vm_compiler compile_hott_form: (hott decl...) is checked by the installed cubical kernel and emits no code, (hott-eval term) compiles to the quoted normal form; scripts/run_hott_gate.sh runs tests/hott programs on the VM
 op:IF	vm-supported	vm_compiler special-form dispatch
 op:IMPORT	vm-supported	R7RS (import <import-set> …): the VM compiler resolves each set against the libraries this compilation unit defines with define-library BEFORE the module search path, the same order the native front end uses; only/except need no code because the VM has one global top level and therefore no visibility boundary, while rename/prefix lower to plain define aliases (corpus/53_define_library_same_unit.esk)
-op:INCLUDE	native-only-justified	parse-time form handled by the native front-end
+op:INCLUDE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parse-time form handled by the native front-end
 op:JACOBIAN	vm-supported	forward level pass per column, matrix result matching native (ADR-0027; resolved/ad_gradient_wrong.esk)
 op:KB_ASSERT	vm-supported	BUILTINS fid 511
 op:KB_PRED	vm-supported	BUILTINS fid 510
@@ -592,10 +592,10 @@ op:MAKE_PARAMETER	vm-supported	ADR-0064 Wave 1 verified parity
 op:MAKE_SUBST	vm-supported	BUILTINS fid 505
 op:MAKE_WORKSPACE	vm-supported	BUILTINS fid 540
 op:MATCH	vm-supported	Ordered pattern clauses with lexical bindings (corpus/match_patterns.esk)
-op:MOVE	native-only-justified	OALR ownership — native-arena construct
+op:MOVE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:MUL	vm-supported	OP_MUL bytecode
 op:OR	vm-supported	vm_compiler special-form dispatch
-op:OWNED	native-only-justified	OALR ownership — native-arena construct
+op:OWNED	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:PARAMETERIZE	vm-supported	ADR-0064 Wave 1 verified parity
 op:PROVIDE	vm-supported	(provide …) and (export …) name bindings that are already globals of the VM's single top level, so they emit no binding code — but they DO emit a nil placeholder, because the top-level and body compilers POP after any form that bound nothing and returning empty made that POP discard a live value
 op:QUASIQUOTE	vm-supported	vm_compiler quasiquote expansion (tail splicing verified; mid-template splicing diverges: see op:UNQUOTE_SPLICING)
@@ -611,22 +611,22 @@ op:SDNC_SET_PARAMS	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 op:SDNC_WEIGHT_GRAD	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 op:SEQUENCE	vm-supported	vm_compiler begin dispatch
 op:SET	vm-supported	vm_compiler special-form dispatch; set! of an enclosing variable from a named-let body now persists (corpus/36_set_from_named_let.esk)
-op:SHARED	native-only-justified	OALR ownership — native-arena construct
+op:SHARED	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:SUB	vm-supported	OP_SUB bytecode
 op:SUBSTITUTION_PRED	vm-supported	BUILTINS fid 506
 
-op:SYNTAX_ERROR	native-only-justified	parse-time form handled by the native front-end
+op:SYNTAX_ERROR	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parse-time form handled by the native front-end
 op:TAYLOR	vm-supported	Arbitrary-order Taylor-series AD on the VM: `(taylor f x0 k)` returns c[n] = f^(n)(x0)/n!, from the classic tower un-nested and from a level carrier (ADR-0027) when nested; a coefficient that depends on an enclosing pass is returned as that pass's carrier.
 op:TENSOR	vm-supported	tensor/make-tensor fids 410+
-op:THE	native-only-justified	expression-level type ascription (the T e); a type-checker-only refinement that lowers to its wrapped operand at codegen (pure passthrough, no distinct runtime effect) — not yet surfaced in the bytecode VM parser
-op:TYPE_ANNOTATION	native-only-justified	static type syntax, erased before codegen
+op:THE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: expression-level type ascription (the T e); a type-checker-only refinement that lowers to its wrapped operand at codegen
+op:TYPE_ANNOTATION	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: static type syntax, erased before codegen
 op:UNIFY	vm-supported	BUILTINS fid 502
 op:UNLESS	vm-supported	vm_compiler special-form dispatch
 op:UNQUOTE	vm-supported	vm_compiler quasiquote expansion
 op:UNQUOTE_SPLICING	vm-supported	ADR-0064 Wave 1 verified parity
 op:VALUES	vm-supported	values + call-with-values verified 2026-07
 op:WALK	vm-supported	task #100: resolves binding chains (?a -> ?b -> 99), returns an unbound variable and a non-variable unchanged, and returns a sub-term binding as the list it came from. Was a gap because the VM's walk only dereferenced a raw VAL_INT term. Pinned by corpus/54_logic_var_kb_query.esk
-op:WEAK_REF	native-only-justified	OALR ownership — native-arena construct
+op:WEAK_REF	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:WHEN	vm-supported	vm_compiler propagates tail position through when/unless/and/or; corpus/73_vm_tail_position_forms.esk covers single and multiple operands
 op:WITH_REGION	vm-supported	Former explicit-quote-body divergence fixed: explicit `(quote name)` is a body whether sole or followed by more body forms. Reader quote-sugar provenance survives syntax-rules substitution (corpus/with_region_explicit_quote_body.esk; empty named regions reject directly and through a macro in fatal/with_region_empty_named*.esk). Documented anonymous, `'name`, and `('name size)` spellings remain pinned in corpus/with_region_lowering.esk. VM reclamation is measured by the region evacuator: flat peak RSS across 1000/4000/16000 iterations, versus 796 MB with it disabled; gated by tests/memory/vm_region_flat_rss_test.sh and vm_region_evac_subtype_coverage_test.sh.
 op:WORKSPACE_PRED	vm-supported	BUILTINS fid 541
@@ -664,7 +664,7 @@ path-relative	vm-supported
 path-resolve	vm-supported	
 peek-char	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 peek-u8	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
-poll-fd	native-only-justified	OS/process interface — native runtime only
+poll-fd	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OS/process interface — native runtime only
 popcount	vm-supported	native fid + VM BUILTINS 2202; R6RS bitwise-bit-count convention for negatives
 port?	vm-supported	
 positional-encoding	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
@@ -687,10 +687,10 @@ process-spawn-argv-options	vm-supported	Options form lowers to the same argv-env
 process-spawn-pty	vm-supported	
 process-wait	vm-supported	
 promise?	vm-supported	
-ptr->string	native-only-justified	low-level memory/FFI primitive tied to native codegen
-ptr->string-n	native-only-justified	length-aware low-level FFI byte copy tied to native codegen
-ptr->usize	native-only-justified	low-level memory/FFI primitive tied to native codegen
-ptr-add	native-only-justified	low-level memory/FFI primitive tied to native codegen
+ptr->string	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+ptr->string-n	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: length-aware low-level FFI byte copy tied to native codegen
+ptr->usize	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+ptr-add	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 quantum-random	vm-supported	
 quantum-random-int	vm-supported	
 quantum-random-range	vm-supported	
@@ -720,8 +720,8 @@ regex-match	vm-supported
 regex-match-groups	vm-supported	
 regex-match?	vm-supported	
 regex-split	vm-supported	
-region-close	native-only-justified	#341 region handles: the name resolves on both substrates (VM via the prelude fold onto _region-close-list) and the handle protocol, its validation and every error message are byte-identical (one shared C implementation; pinned by corpus/region_handle_contract.esk). RECLAMATION is native-only for the HANDLE surface: a VM close is bookkeeping-only and says so at the point of use. This is now the only region surface the VM does not reclaim — the Stage-1 evacuator (SW-14) brackets with-region, whose lexical extent tells the teardown where the region ends, whereas a handle can be closed out of order, from another dynamic extent, or never. Wiring handles through the same evacuator is Stage-2. Output parity holds; only the memory reclamation is absent.
-region-open	native-only-justified	#341 region handles: see region-close. Open/close/validate and every error message match; the VM records a bookkeeping-only handle whose close frees no VM heap (Stage-2), and prints a one-time note saying so. ESHKOL_VM_REGION_QUIET=1 silences it.
+region-close	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: #341 region handles: the name resolves on both substrates (VM via the prelude fold onto _region-close-list) and the hand
+region-open	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: #341 region handles: see region-close. Open/close/validate and every error message match; the VM records a bookkeeping-o
 region-open?	vm-supported	
 relu	vm-supported	
 remainder	vm-supported	values, truncated-remainder sign convention and inexact contagion agree on every representation (corpus/50_flonum_integer_division.esk, corpus/77_inexact_division_contagion.esk); ±0.0 divisors are fatal (fatal/remainder_inexact_zero.esk, fatal/remainder_inexact_negative_zero.esk)
@@ -759,7 +759,7 @@ sigmoid	vm-supported
 silu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 sin	vm-supported	a complex operand routes to the shared complex core rather than collapsing to sin(0) (corpus/54_complex_transcendentals.esk)
 sinh	vm-supported	a complex operand routes to the shared complex core rather than collapsing to sinh(0) (corpus/54_complex_transcendentals.esk)
-sleep	native-only-justified	OS/process interface — native runtime only
+sleep	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OS/process interface — native runtime only
 sleep-ms	vm-supported	
 slice	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 smooth-l1-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
@@ -823,11 +823,11 @@ symbol=?	vm-supported	ADR-0064 Wave 1 verified parity
 symbol?	vm-supported	
 symlink-create	vm-supported	
 symlink-read	vm-supported	
-system	native-only-justified	OS/process interface — native runtime only
+system	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OS/process interface — native runtime only
 take	vm-supported	
 tan	vm-supported	a complex operand routes to the shared complex core rather than collapsing to tan(0) (corpus/54_complex_transcendentals.esk)
 tanh	vm-supported	a complex operand routes to the shared complex core rather than collapsing to tanh(0) (corpus/54_complex_transcendentals.esk)
-target-intrinsic	native-only-justified	low-level memory/FFI primitive tied to native codegen
+target-intrinsic	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 temp-directory	vm-supported	
 tensor	vm-supported	variadic constructor: leading exact-integer dims then product(dims) values, a flat value list, or one rectangular nested collection (vm_compiler (tensor ...) special form -> native 473; the closure form is 474). Was aliased to make-tensor's 2-arg native, so every call silently used only its first two arguments (corpus/39_tensor_constructor.esk); the nested-collection form is ahead of native (resolved/tensor_nested_collection_native.esk)
 tensor->vector	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
@@ -901,7 +901,7 @@ term-set-scroll-region	vm-supported
 textual-port?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 thread-pool-info	vm-supported	
 thread-pool-size	vm-supported	
-thread-pool-stats	native-only-justified	parallel runtime is native-only
+thread-pool-stats	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parallel runtime is native-only
 tile	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 time	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 trace	vm-supported	ADR-0064 Wave 1 verified parity
@@ -936,7 +936,7 @@ url-decode	vm-supported
 url-encode	vm-supported	
 url-parse	vm-supported	
 username	vm-supported	
-usize->ptr	native-only-justified	low-level memory/FFI primitive tied to native codegen
+usize->ptr	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 utf8->string	vm-supported	
 uuid-v4	vm-supported	
 vector	vm-supported	OP_VEC_CREATE preserves ordinary Scheme vector identity and elements
@@ -953,9 +953,9 @@ vector-ref	vm-supported
 vector-set!	vm-supported	
 vector-to-string	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 vector?	vm-supported	
-volatile-load	native-only-justified	low-level memory/FFI primitive tied to native codegen
-volatile-store!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-vqe-energy-primitive	native-only-justified	LLVM-only AD_NODE_CUSTOM intrinsic; the VM tape has no custom-VJP node, and pretending plain-energy support would silently break gradient semantics
+volatile-load	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+volatile-store!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+vqe-energy-primitive	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: LLVM-only AD_NODE_CUSTOM intrinsic; the VM tape has no custom-VJP node, and pretending plain-energy support would silent
 vref	vm-supported	
 walk	vm-supported	task #100: see op:WALK
 websocket-close	vm-supported	

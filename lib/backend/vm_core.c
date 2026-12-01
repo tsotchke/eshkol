@@ -1213,6 +1213,7 @@ typedef struct VM {
     struct VmOpenUpvalue { int32_t obj; int32_t uv; int32_t slot; }* open_uvs;
     int n_open_uvs;
     int cap_open_uvs;
+    VmLowLevelMem llmem;
 } VM;
 
 /* Record that upvalue @p uv of closure object @p obj reads stack slot @p slot. */

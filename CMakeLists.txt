@@ -4063,7 +4063,7 @@ if(REPL_SRC)
   # time via platform_runtime.cpp.
   if(UNIX AND NOT APPLE)
     set(_eshkol_packaged_runtime_rpath
-        "\$ORIGIN/../lib/eshkol/runtime-deps")
+        "\$ORIGIN/../lib:\$ORIGIN/../lib/eshkol/runtime-deps")
     set_property(TARGET eshkol-run APPEND PROPERTY
         BUILD_RPATH "${_eshkol_packaged_runtime_rpath}")
     set_property(TARGET eshkol-run APPEND PROPERTY
@@ -4071,6 +4071,18 @@ if(REPL_SRC)
     if(TARGET eshkol-repl)
       set_property(TARGET eshkol-repl APPEND PROPERTY
           BUILD_RPATH "${_eshkol_packaged_runtime_rpath}")
+      set_property(TARGET eshkol-repl APPEND PROPERTY
+          INSTALL_RPATH "${_eshkol_packaged_runtime_rpath}")
+    endif()
+  elseif(APPLE)
+    # Keep Darwin packaged tools relocatable so staged providers
+    # (libquantumsim, libtensorcore, libeshkol-vm-embed) resolve from the
+    # relocated package before any host/developer SDK path.
+    set(_eshkol_packaged_runtime_rpath
+        "@executable_path/../lib;@executable_path/../lib/eshkol/runtime-deps")
+    set_property(TARGET eshkol-run APPEND PROPERTY
+        INSTALL_RPATH "${_eshkol_packaged_runtime_rpath}")
+    if(TARGET eshkol-repl)
       set_property(TARGET eshkol-repl APPEND PROPERTY
           INSTALL_RPATH "${_eshkol_packaged_runtime_rpath}")
     endif()

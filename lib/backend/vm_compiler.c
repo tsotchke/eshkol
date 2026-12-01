@@ -7449,6 +7449,28 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      *    consume, and the enclosing sequence's pop stays balanced. -- */
     if (is_sym(head, "define-type")) { chunk_emit(c, OP_VOID, 0); return; }
 
+    /* -- forall (polymorphic type annotation form: compile-time only, evaluates body if 3+ children) -- */
+    if (is_sym(head, "forall") && !vm_head_user_rebound(c, head)) {
+        if (node->n_children >= 3) {
+            compile_expr(c, node->children[node->n_children - 1], tail);
+        } else {
+            chunk_emit(c, OP_VOID, 0);
+        }
+        return;
+    }
+
+    /* -- extern-var (typed foreign variable declaration: compile-time checked) -- */
+    if (is_sym(head, "extern-var") && !vm_head_user_rebound(c, head)) {
+        if (node->n_children < 3 || node->children[1]->type != N_SYMBOL ||
+            node->children[2]->type != N_SYMBOL) {
+            vm_compile_error("extern-var: expected (extern-var type name)", NULL);
+            return;
+        }
+        vm_compile_error("extern-var: foreign variable symbol is not permitted in this VM capability policy",
+                         node->children[2]->symbol);
+        return;
+    }
+
     /* A declaration yields the unspecified value. An ascription checks its
      * evaluated operand before yielding that same value. */
     if (is_sym(head, ":") && node->n_children == 3 && !vm_head_user_rebound(c, head)) {

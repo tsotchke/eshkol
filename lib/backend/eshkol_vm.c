@@ -200,6 +200,7 @@ typedef void regex_t;
 #include "vm_multivalue.c"
 #include "vm_error.c"
 #include "vm_parameter.c"
+#include "vm_lowlevel_mem.c"
 
 /* VM core: types, heap, stack operations */
 #include "vm_core.c"
@@ -1359,6 +1360,36 @@ static const BuiltinDef BUILTINS[] = {
     /* Sentinel */
     {"__eshkol-emergency-exit", VM_NATIVE_EMERGENCY_EXIT, 1},
     {"sleep", 1718, 1},
+    /* Zero-waiver parity closure (v1.4.0) */
+    {"arena_tape_release", 2900, 1},
+    {"ad-squared-distance", 2901, 2},
+    {"vqe-energy-primitive", 2902, 2},
+    {"__arena-used", 2903, 0},
+    {"thread-pool-stats", 2904, 0},
+    {"system", 2905, 1},
+    {"poll-fd", 2906, 3},
+    /* Low-level guest memory, pointers, volatile, atomics, fences, target-intrinsic */
+    {"null-ptr", 2910, 0},
+    {"addr-of", 2911, 1},
+    {"ptr->usize", 2912, 1},
+    {"usize->ptr", 2913, 1},
+    {"ptr-add", 2914, 2},
+    {"ptr->string", 2915, 1},
+    {"ptr->string-n", 2916, 2},
+    {"volatile-load", 2917, 2},
+    {"volatile-store!", 2918, 3},
+    {"atomic-load", 2919, 3},
+    {"atomic-store!", 2920, 4},
+    {"atomic-exchange!", 2921, 4},
+    {"atomic-compare-exchange!", 2922, 6},
+    {"atomic-fetch-add!", 2923, 4},
+    {"atomic-fetch-sub!", 2924, 4},
+    {"atomic-fetch-and!", 2925, 4},
+    {"atomic-fetch-or!", 2926, 4},
+    {"atomic-fetch-xor!", 2927, 4},
+    {"compiler-fence", 2928, 1},
+    {"memory-fence", 2929, 1},
+    {"target-intrinsic", 2930, 3, -2},
     {NULL, 0, 0}
 };
 
