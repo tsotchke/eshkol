@@ -38,7 +38,7 @@
 (define *log-level* 'info)
 (define *log-output* #f)  ; lazily resolved to current-output-port
 (define *log-owned-output* #f)
-(define *log-trace-id* #f)
+(define *log-trace-id* (make-parameter #f))
 
 (define (log-level) *log-level*)
 (define (log-output-port) (log-target-port))
@@ -79,16 +79,8 @@
   (>= (log-level-priority lvl) (log-level-priority *log-level*)))
 
 (define (log-with-trace! trace-id thunk)
-  "Run `thunk` with *log-trace-id* bound to trace-id; restore after."
-  (let ((prev *log-trace-id*))
-    (guard (e (#t
-               (begin
-                 (set! *log-trace-id* prev)
-                 (raise e))))
-      (dynamic-wind
-        (lambda () (set! *log-trace-id* trace-id))
-        thunk
-        (lambda () (set! *log-trace-id* prev))))))
+  "Run thunk with trace-id in its dynamic context."
+  (parameterize ((*log-trace-id* trace-id)) (thunk)))
 
 (define (log-target-port)
   (if *log-output* *log-output* (current-output-port)))
@@ -189,13 +181,13 @@
         (log-emit-fields port (cdr fields) #f))))
 
 (define (log-emit level msg fields)
-  (let ((port (log-target-port)))
+  (let ((port (log-target-port)) (trace-id (*log-trace-id*)))
     (display "{" port)
     (log-emit-field port "ts" (format-iso8601 (current-time-ns)) #t)
     (log-emit-field port "level" (symbol->string level) #f)
     (log-emit-field port "msg" msg #f)
-    (if *log-trace-id*
-        (log-emit-field port "trace_id" *log-trace-id* #f))
+    (if trace-id
+        (log-emit-field port "trace_id" trace-id #f))
     (log-emit-fields port fields #f)
     (display "}" port)
     (newline port)))
