@@ -1,6 +1,7 @@
 """Replay the source-to-BLC8 stream correspondence proofs. Requires Lean 4.35.0."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -8,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+import resolution
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE.parent / "blc-memo"
@@ -51,6 +54,27 @@ THEOREMS = {
     "qFileCursor": CLASSICAL,
     "pqFileCursor": CLASSICAL,
     "packedCorrespondence": CLASSICAL,
+    "ModuleResolution.complete": CLASSICAL,
+    "ModuleResolution.exportCorrespondence": CLASSICAL,
+    "ModuleResolution.lowerLocal": CLASSICAL,
+    "ModuleResolution.definitionSite": ["propext"],
+    "ModuleResolution.importedBinding": ["propext"],
+    "ModuleResolution.Controls.distinctProviders": ["propext"],
+    "ModuleResolution.Controls.refusesWrongCapture": CLASSICAL,
+    "ModuleResolution.Controls.moduleRefusals": ["propext"],
+    "ModuleResolution.Controls.shadowAndDelay": ["propext"],
+    "ModuleResolution.firstBinder": ["propext"],
+    "ModuleResolution.uniqueGraph": CLASSICAL,
+    "ModuleResolution.entrySound": CORE,
+    "ModuleResolution.entryClosed": CORE,
+    "pFromModules": CLASSICAL,
+    "pDependencies": CLASSICAL,
+    "qFromModules": CLASSICAL,
+    "qDependencies": CLASSICAL,
+    "staleRefused": ["propext"],
+    "missingTransitive": ["propext"],
+    "renamePreservesCode": ["propext"],
+    "changedImportedCode": ["propext"],
 }
 
 
@@ -130,7 +154,7 @@ def artifact_proofs(files):
 
 
 def axiom_report(lean, work):
-    lines = ["import Artifacts"] + [f"#print axioms {name}" for name in THEOREMS]
+    lines = ["import ModuleArtifacts"] + [f"#print axioms {name}" for name in THEOREMS]
     (work / "Axioms.lean").write_text("\n".join(lines) + "\n")
     done = run(lean, ["Axioms.lean"], work)
     if done.returncode:
@@ -179,6 +203,25 @@ def main():
         print(f"Lean accepted {len(MODULES)} stream modules and the packed-file statements.",
               flush=True)
 
+        # Resolve the named module sources and relate them to the same files.
+        shutil.copyfile(HERE / "Resolution.lean", work / "Resolution.lean")
+        build(lean, work, "Resolution")
+        statements, digests = resolution.statements(work)
+        (work / "ModuleArtifacts.lean").write_text(statements)
+        build(lean, work, "ModuleArtifacts")
+        for module, digest in sorted(digests.items()):
+            print(f"module {module}: {digest}")
+        (work / "Changed.lean").write_text(
+            "import ModuleArtifacts\n#eval changedBytes.map (·.toNat)\n")
+        done = run(lean, ["Changed.lean"], work)
+        if done.returncode:
+            fail(f"changed-predicate bytes unavailable:\n{done.stdout[-1000:]}{done.stderr[-1000:]}")
+        changed_bytes = bytes(json.loads(done.stdout))
+        if hashlib.sha256(changed_bytes).hexdigest() != resolution.CHANGED_Q_SHA256:
+            fail("Lean's bytes for the changed predicate differ from the recorded compiler build")
+        print(f"Lean accepted the resolver and both module-to-file statements; the changed "
+              f"predicate gives the recorded {len(changed_bytes)}-byte file.", flush=True)
+
         report = axiom_report(lean, work)
         for name, axioms in report.items():
             print(f"{name}: {', '.join(axioms) if axioms else 'no axioms'}")
@@ -199,6 +242,11 @@ def main():
                     "  exact linkBytes_correct pClosed qClosed\n")
         must_reject(lean, work, "a mapper one bit shorter", head +
                     f"example : (wire p).length = {FILES['p'][1] - 1} := rfl\n")
+        modules = head.replace("import Artifacts", "import ModuleArtifacts")
+        must_reject(lean, work, "a stale import as resolved", modules +
+                    "example : (qEntry stale).isSome = true := by decide\n")
+        must_reject(lean, work, "a renamed export as the same graph", modules +
+                    "example : qEntry modules = qEntry renamed := by decide\n")
     print("BLC-STREAM REPLAY: PASS")
 
 

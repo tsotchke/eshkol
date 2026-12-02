@@ -4,6 +4,8 @@ on:
     paths:
       - "verification/**"
       - "lib/core/blc.esk"
+      - "lib/core/streams.esk"
+      - "lib/core/list/transform.esk"
       - "site/static/eshkol-vm.*"
       - ".github/workflows/lean-proof-replay.yml"
   merge_group:
@@ -12,6 +14,8 @@ on:
     paths:
       - "verification/**"
       - "lib/core/blc.esk"
+      - "lib/core/streams.esk"
+      - "lib/core/list/transform.esk"
       - "site/static/eshkol-vm.*"
       - ".github/workflows/lean-proof-replay.yml"
   workflow_dispatch:
