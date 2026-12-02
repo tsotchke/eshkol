@@ -35066,10 +35066,11 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
 
                         builder->restoreIP(saved_ip);
 
-                        // Redirect all existing loads/stores of stack_alloca to arena_storage
-                        // and remove the now-dead stack alloca.
+                        // Redirect all existing loads/stores of stack_alloca to arena_storage.
+                        // Keep the now-unused stack_alloca alive in the IR (LLVM eliminates
+                        // dead allocas during optimization/isel) so enclosing BindingCodegen::let
+                        // saved-symbol maps never hold a dangling llvm::Value* pointer.
                         stack_alloca->replaceAllUsesWith(arena_storage);
-                        stack_alloca->eraseFromParent();
 
                         // Update symbol tables to point to arena storage (so outer scope uses it too).
                         // This ensures set! in both outer scope and lambda modify the same storage.

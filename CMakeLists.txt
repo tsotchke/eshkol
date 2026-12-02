@@ -18532,7 +18532,8 @@ endif()
 # actual output allocation extents, including in Release/NDEBUG builds.
 if(ESHKOL_BUILD_TESTS)
     add_executable(vm_string_case_capacity_test
-        tests/vm/vm_string_case_capacity_test.c)
+        tests/vm/vm_string_case_capacity_test.c
+        lib/core/unicode.cpp)
     target_include_directories(vm_string_case_capacity_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/inc)
     add_test(NAME vm_string_case_capacity COMMAND vm_string_case_capacity_test)

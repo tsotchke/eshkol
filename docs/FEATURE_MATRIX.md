@@ -1,6 +1,6 @@
 # Eshkol Feature Matrix
 
-**Current release:** `v1.4.0-connection` (2026-12-02) — SHIPPED. See
+**Current release:** `v1.4.0-connection` (2026-12-04) — SHIPPED. See
 [RELEASE_NOTES.md](../RELEASE_NOTES.md) and [ROADMAP.md](../ROADMAP.md).
 
 **Status Key** (table cells): `Yes` = Production | `WIP` = In Progress | `Planned` = Planned | `No` = Not Planned | `Partial` = Partially supported
@@ -839,7 +839,7 @@ every claim about the distribution is decided rather than estimated.
 > This section is a historical snapshot and may lag; see the canonical,
 > continuously-updated [ROADMAP.md](../ROADMAP.md) for current status. The
 > entire v1.1-accelerate through v1.4.0-connection line has shipped
-> (`v1.4.0-connection`, SHIPPED 2026-12-02). See
+> (`v1.4.0-connection`, SHIPPED 2026-12-04). See
 > ROADMAP.md's "Development workstreams" section for the six workstreams
 > (W1-W6, including distributed computing as a first-class W6 track) every
 > release from v1.3.5 forward draws from.

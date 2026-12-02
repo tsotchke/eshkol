@@ -16,10 +16,10 @@
 
 ; activations and stochastic regularization
 (p "celu" (list (celu x) (celu -2.0 2.0))) (p "dropout" (dropout x 0.2))
-(p "elu" (list (elu x) (elu -2.0 0.5))) (p "gelu" (gelu x)) (p "hard-sigmoid" (hard-sigmoid x))
+(p "elu" (list (r12 (elu x)) (elu -2.0 0.5))) (p "gelu" (r12 (gelu x))) (p "hard-sigmoid" (hard-sigmoid x))
 (p "hard-swish" (hard-swish x)) (p "leaky-relu" (leaky-relu x 0.1))
-(p "mish" (mish x)) (p "selu" (selu x)) (p "silu" (silu x))
-(p "softplus" (list (softplus x) (softplus 0.5 2.0)))
+(p "mish" (r12 (mish x))) (p "selu" (r12 (selu x))) (p "silu" (r12 (silu x)))
+(p "softplus" (list (r12 (softplus x)) (softplus 0.5 2.0)))
 (p "swish" (list (r12 (swish x)) (swish -2.0 0.5) (r12 (swish x 0.5))))
 
 ; losses
@@ -55,16 +55,16 @@
      (* (vector-ref q 1) (vector-ref q 1))))
 (define point #(1.0 2.0))
 (p "gradient-descent" (gradient-descent quadratic point 0.25 2))
-(p "adam" (adam quadratic point 0.025))
+(p "adam" (r12 (adam quadratic point 0.025)))
 (p "conjugate-gradient" (conjugate-gradient quadratic point 3))
 (p "l-bfgs" (l-bfgs quadratic point 3))
 (p "line-search" (line-search quadratic point #(-2.0 -4.0) #(2.0 4.0)))
 
 ; initializers and learning-rate schedules
 (p "xavier-uniform!" (begin (xavier-uniform! z 2 2) z))
-(p "xavier-normal!" (begin (xavier-normal! z 2 2) z))
+(p "xavier-normal!" (begin (xavier-normal! z 2 2) (r12 z)))
 (p "kaiming-uniform!" (begin (kaiming-uniform! z 2) z))
-(p "kaiming-normal!" (begin (kaiming-normal! z 2) z))
+(p "kaiming-normal!" (begin (kaiming-normal! z 2) (r12 z)))
 (p "lecun-normal!" (begin (lecun-normal! z 2) (r12 z)))
 (p "cosine-annealing-lr" (cosine-annealing-lr 0.1 0.0 2 5))
 (p "step-decay-lr" (step-decay-lr 0.1 0.5 7 2))
@@ -78,10 +78,10 @@
 (p "batch-norm" (list (batch-norm m 1.0 0.0 1e-5)
                       (batch-norm m (ones (list 2)) 0.0 1e-5 -1)))
 (p "embedding" (embedding #(0 1) (reshape #(1.0 2.0 3.0 4.0) 2 2)))
-(p "feed-forward" (feed-forward m k #(0.0 0.0) k #(0.0 0.0)))
-(p "multi-head-attention" (list (multi-head-attention m m m 1 k k k k)
-                                (multi-head-attention m m m 2 k k k k (causal-mask 2))))
-(p "positional-encoding" (positional-encoding 3 2)) (p "rotary-embedding" (rotary-embedding m #(0.0 1.0) 2))
+(p "feed-forward" (r12 (feed-forward m k #(0.0 0.0) k #(0.0 0.0))))
+(p "multi-head-attention" (list (r12 (multi-head-attention m m m 1 k k k k))
+                                (r12 (multi-head-attention m m m 2 k k k k (causal-mask 2)))))
+(p "positional-encoding" (r12 (positional-encoding 3 2))) (p "rotary-embedding" (r12 (rotary-embedding m #(0.0 1.0) 2)))
 (p "causal-mask" (causal-mask 3)) (p "padding-mask" (padding-mask #(1 2) 3))
 (define q4 (make-bytevector 18 0))
 (define q8 (make-bytevector 34 0))

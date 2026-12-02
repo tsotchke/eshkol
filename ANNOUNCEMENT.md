@@ -1,6 +1,6 @@
 # Eshkol v1.4.0-connection — systems profile, exact mathematics, and verified execution
 
-SHIPPED. Release date: Wednesday, December 2, 2026.
+SHIPPED. Release date: Friday, December 4, 2026.
 Eshkol compiles R7RS Scheme through LLVM and runs the same language on its
 bytecode VM and in the browser.
 

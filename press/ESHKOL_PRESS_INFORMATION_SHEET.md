@@ -33,7 +33,7 @@ examples, built-in image codecs, and the SDNC paper artefact.
 | Project | Eshkol |
 | Version | v1.4.0-connection |
 | Release status | SHIPPED (release record, `tests/coverage/release_record.json`) |
-| Release date | 2 December 2026 |
+| Release date | 4 December 2026 |
 | Builds on | v1.3.6-evolve (19 October 2026), v1.3.5-evolve (22 September 2026), v1.3.4-evolve (19 August 2026), v1.3.3-evolve (16 July 2026), v1.3.2-evolve (9 July 2026), v1.3.1-evolve, v1.3.0-evolve (7 July 2026) |
 | Licence | MIT |
 | Source | https://github.com/tsotchke/eshkol |
