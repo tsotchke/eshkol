@@ -1,3 +1,13 @@
+---
+kind: project
+status: current
+owner-area: runtime
+since: v1.2.0
+sources:
+  - tests/security/v140_redteam_regression_test.py
+  - lib/agent/c/agent_subprocess.c
+  - lib/backend/eshkol_vm.c
+---
 # Eshkol Hardening Status
 
 Per-module hardening audit and mitigation record, current as of
