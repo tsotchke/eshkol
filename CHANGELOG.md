@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- An offline Eshkol reader projects closed-enum compiler-assurance records to OTLP JSON. (#985)
+
 - **Mathematics now runs on finite structures that decide their own claims.** Add `core.sheaf`
   (sites, sieves, Grothendieck topologies, sheaf cohomology by Cech descent), `core.topos`
   (presheaf toposes with Kripke–Joyal forcing cross-checked against the subobject classifier),
