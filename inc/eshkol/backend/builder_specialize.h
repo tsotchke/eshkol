@@ -2,10 +2,13 @@
 #pragma once
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/InstIterator.h>
 #include <llvm/Transforms/Utils/BasicBlockUtils.h>
 #include <llvm/Transforms/Utils/Cloning.h>
 #include <map>
-#include <tuple>
+#include <set>
+#include <vector>
+#include <memory>
 
 namespace eshkol::builder_specialize {
 using namespace llvm;
@@ -151,52 +154,151 @@ inline void promote(CallInst* old, Function& target) {
     result->addIncoming(old,no->getParent());
 }
 
+// Only capture-free literal targets enter a context. Other formals retain
+// their ordinary runtime value and continue through generic closure dispatch.
+using KnownTargets = std::map<unsigned, Function*>;
+using Formal = std::pair<Function*, unsigned>;
+
+struct Supply {
+    unsigned position;
+    Function* literal;
+    Argument* forwarded;
+};
+
+struct CallEdge {
+    CallInst* call;
+    Function* callee;
+    SmallVector<Supply, 4> supplies;
+};
+
+struct HelperBody {
+    SmallVector<CallEdge, 4> edges;
+    SmallVector<std::pair<CallInst*, unsigned>, 4> dispatches;
+};
+
+inline Argument* originalFormal(Value* value, Function& caller) {
+    for (auto& arg : caller.args()) {
+        if (arg.getType() == value->getType() && sameFormal(value, &arg)) return &arg;
+    }
+    return nullptr;
+}
+
 inline void run(Module& module) {
-    struct Site {CallInst* outer; Function* builder; unsigned parameter; Function* target;};
-    SmallVector<Site> sites;
-    for (auto& caller:module) for (auto& bb:caller) for (auto& inst:bb) {
-        auto* outer=dyn_cast<CallInst>(&inst);
-        auto* builder=outer ? outer->getCalledFunction() : nullptr;
-        if (!builder || !builder->hasLocalLinkage() || builder->isDeclaration() || builder->isVarArg())
-            continue;
-        for (unsigned i=0;i<builder->arg_size();++i)
-            if (auto* target=literalTarget(outer->getArgOperand(i))) {
-                sites.push_back({outer,builder,i,target});
+    std::map<Function*, HelperBody> bodies;
+    std::map<Formal, SmallVector<Formal, 2>> predecessors;
+    std::set<Formal> relevant;
+    std::vector<Formal> pending;
+    std::vector<Function*> originals;
+
+    for (auto& caller : module) {
+        originals.push_back(&caller);
+        for (auto& inst : instructions(caller)) {
+            auto* call = dyn_cast<CallInst>(&inst);
+            if (!call) continue;
+            if (auto* value = dispatchedValue(*call)) {
+                if (auto* formal = originalFormal(value, caller)) {
+                    bodies[&caller].dispatches.emplace_back(call, formal->getArgNo());
+                    Formal position{&caller, formal->getArgNo()};
+                    if (relevant.insert(position).second) pending.push_back(position);
+                }
+                continue;
             }
+
+            auto* callee = call->getCalledFunction();
+            if (!callee || !callee->hasLocalLinkage() || callee->isDeclaration() ||
+                callee->isVarArg() || callee->getFunctionType() != call->getFunctionType()) continue;
+
+            CallEdge edge{call, callee, {}};
+            for (auto& arg : callee->args()) {
+                if (!arg.getType()->isStructTy()) continue;
+                unsigned position = arg.getArgNo();
+                auto* value = call->getArgOperand(position);
+                Function* literal = literalTarget(value);
+                Argument* forwarded = literal ? nullptr : originalFormal(value, caller);
+                if (literal || forwarded) edge.supplies.push_back({position, literal, forwarded});
+                if (forwarded) predecessors[{callee, position}].push_back({&caller, forwarded->getArgNo()});
+            }
+            // Cloning a recursive body can redirect a self-call to the clone.
+            // Retain unknown self-edges so we can restore the generic call.
+            if (!edge.supplies.empty() || callee == &caller) bodies[&caller].edges.push_back(std::move(edge));
+        }
     }
-    std::map<std::tuple<Function*,unsigned,Function*>,Function*> variants;
-    std::map<Function*,unsigned> counts;
+
+    // Propagate relevance backwards from actual applications. Receiving or
+    // storing a callback alone does not justify cloning a helper.
+    for (size_t i = 0; i < pending.size(); ++i) {
+        for (auto position : predecessors[pending[i]]) {
+            if (relevant.insert(position).second) pending.push_back(position);
+        }
+    }
+
+    struct Variant {
+        Function* source;
+        KnownTargets known;
+        ValueToValueMapTy values;
+    };
+    std::map<std::pair<Function*, KnownTargets>, Function*> variants;
+    std::map<Function*, unsigned> counts;
+    std::vector<std::unique_ptr<Variant>> work;
     size_t clonedInstructions = 0;
-    for (auto [outer,builder,parameter,target]:sites) {
-        if (outer->getCalledFunction()!=builder) continue;
-        const auto key = std::make_tuple(builder, parameter, target);
+    auto selectCallee = [&](const CallEdge& edge, const KnownTargets& parent) -> Function* {
+        auto* helper = edge.callee;
+        KnownTargets known;
+        for (const auto& supply : edge.supplies) {
+            if (!relevant.count({helper, supply.position})) continue;
+            Function* target = supply.literal;
+            if (supply.forwarded) {
+                auto found = parent.find(supply.forwarded->getArgNo());
+                if (found != parent.end()) target = found->second;
+            }
+            if (target) known.emplace(supply.position, target);
+        }
+        if (known.empty()) return helper;
+        auto key = std::make_pair(helper, known);
         auto previous = variants.find(key);
-        if (previous != variants.end()) {
-            outer->setCalledFunction(previous->second);
-            continue;
+        if (previous != variants.end()) return previous->second;
+        size_t cost = helper->getInstructionCount();
+        if (counts[helper] >= 8 || variants.size() >= 64 || cost > 131072 - clonedInstructions)
+            return helper;
+
+        auto instance = std::make_unique<Variant>();
+        instance->source = helper;
+        instance->known = std::move(known);
+        Function* clone = CloneFunction(helper, instance->values);
+        clone->setLinkage(GlobalValue::InternalLinkage);
+        std::string name = helper->getName().str() + ".callback";
+        for (const auto& binding : instance->known) name += "." + binding.second->getName().str();
+        clone->setName(name);
+        variants.emplace(std::move(key), clone);
+        ++counts[helper];
+        clonedInstructions += cost;
+        work.push_back(std::move(instance));
+        return clone;
+    };
+
+    // Defer edits to the originals so each variant clones pristine generic IR.
+    SmallVector<std::pair<CallInst*, Function*>> roots;
+    for (auto* helper : originals) {
+        for (const auto& edge : bodies[helper].edges) {
+            auto* chosen = selectCallee(edge, {});
+            if (chosen != edge.callee) roots.emplace_back(edge.call, chosen);
         }
-        const size_t cost = builder->getInstructionCount();
-        if (counts[builder] >= 8 || variants.size() >= 64 ||
-            cost > 131072 - clonedInstructions) continue;
-        Function* clone = nullptr;
-        {
-            SmallVector<CallInst*> calls;
-            for (auto& bb:*builder) for (auto& inst:bb)
-                if (auto* call=dyn_cast<CallInst>(&inst))
-                    if (auto* value = dispatchedValue(*call))
-                        if (compatible(*call, *target) && sameFormal(value, builder->getArg(parameter)))
-                            calls.push_back(call);
-            if (calls.empty()) continue;
-            ValueToValueMapTy map;
-            clone=CloneFunction(builder,map);
-            clone->setLinkage(GlobalValue::InternalLinkage);
-            clone->setName(builder->getName()+".callback."+target->getName());
-            for (auto* call:calls) promote(cast<CallInst>(map[call]),*target);
-            variants.emplace(key, clone);
-            clonedInstructions += cost;
-            ++counts[builder];
-        }
-        outer->setCalledFunction(clone);
     }
+    for (size_t i = 0; i < work.size(); ++i) {
+        Variant& instance = *work[i];
+        const HelperBody& body = bodies[instance.source];
+        for (const auto& edge : body.edges) {
+            auto* call = cast<CallInst>(instance.values.lookup(edge.call));
+            call->setCalledFunction(selectCallee(edge, instance.known));
+        }
+        for (auto [site, position] : body.dispatches) {
+            auto target = instance.known.find(position);
+            if (target != instance.known.end() && compatible(*site, *target->second)) {
+                auto* call = cast<CallInst>(instance.values.lookup(site));
+                promote(call, *target->second);
+            }
+        }
+    }
+    for (auto [call, target] : roots) call->setCalledFunction(target);
 }
 } // namespace eshkol::builder_specialize
