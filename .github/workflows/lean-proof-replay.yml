@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "verification/**"
+      - "tests/fixtures/blc/stream-rows.txt"
       - "lib/core/blc.esk"
       - "lib/core/streams.esk"
       - "lib/core/list/transform.esk"
@@ -13,6 +14,7 @@ on:
     branches: [master]
     paths:
       - "verification/**"
+      - "tests/fixtures/blc/stream-rows.txt"
       - "lib/core/blc.esk"
       - "lib/core/streams.esk"
       - "lib/core/list/transform.esk"
