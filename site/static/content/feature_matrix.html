@@ -1,5 +1,5 @@
 <h1 id="eshkol-feature-matrix">Eshkol Feature Matrix</h1>
-<p><strong>Current release:</strong> <code>v1.4.0-connection</code> (2026-11-25) — RELEASE CANDIDATE. Final publication is bound to fresh exact-commit qualification; see <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a> and <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a>.</p>
+<p><strong>Current release:</strong> <code>v1.4.0-connection</code> (2026-12-01) — RELEASE CANDIDATE. Final publication is bound to fresh exact-commit qualification; see <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a> and <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a>.</p>
 <p><strong>Status Key</strong> (table cells): <code>Yes</code> = Production | <code>WIP</code> = In Progress | <code>Planned</code> = Planned | <code>No</code> = Not Planned | <code>Partial</code> = Partially supported</p>
 <p>This matrix lists every implemented and planned feature in the Eshkol ecosystem. Feature implementation status is recorded here; release verification is recorded separately, in the “Final verification” section of <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a>, and is bound to the tagged commit.</p>
 <p><strong>Language surface count (canonical):</strong> the declared language surface is <strong>1,686</strong> constructs. The generated manifest records 1,126 builtins, 122 special forms, 114 internal AST operations and 716 prelude records; the categories overlap, and the public count deduplicates names and excludes internal-only entries. See <code>tests/coverage/language_surface.json</code> and <code>scripts/language_coverage.py</code> for the exact inventory and counting rules.</p>
@@ -2965,7 +2965,7 @@
 <td>API Reference</td>
 <td>Yes</td>
 <td>Complete</td>
-<td>1,127 builtins across a 1,686-construct declared surface (canonical count, see below)</td>
+<td>1,144 builtins across a 1,686-construct declared surface (canonical count, see below)</td>
 </tr>
 <tr>
 <td>Quickstart Guide</td>
@@ -4220,7 +4220,7 @@
 <hr />
 <h2 id="roadmap">Roadmap</h2>
 <blockquote>
-<p>This section is a historical snapshot and may lag; see the canonical, continuously-updated <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a> for current status. The entire v1.1-accelerate through v1.3.6-evolve line has shipped, and <code>v1.4.0-connection</code> (2026-11-25) is the current RELEASE CANDIDATE. See ROADMAP.md’s “Development workstreams” section for the six workstreams (W1-W6, including distributed computing as a first-class W6 track) every release from v1.3.5 forward draws from.</p>
+<p>This section is a historical snapshot and may lag; see the canonical, continuously-updated <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a> for current status. The entire v1.1-accelerate through v1.3.6-evolve line has shipped, and <code>v1.4.0-connection</code> (2026-12-01) is the current RELEASE CANDIDATE. See ROADMAP.md’s “Development workstreams” section for the six workstreams (W1-W6, including distributed computing as a first-class W6 track) every release from v1.3.5 forward draws from.</p>
 </blockquote>
 <h3 id="v11-accelerate-q1-2026--completed">v1.1-accelerate (Q1 2026) — COMPLETED</h3>
 <ul>
@@ -4307,7 +4307,7 @@
 <h2 id="production-readiness">Production Readiness</h2>
 <h3 id="production-ready-v140-connection">Production-Ready (v1.4.0-connection)</h3>
 <ul>
-<li>Core language (122 special forms, 1,127 builtins — 1,686-construct canonical surface, see “Language surface count” below)</li>
+<li>Core language (122 special forms, 1,144 builtins — 1,686-construct canonical surface, see “Language surface count” below)</li>
 <li>Automatic differentiation (3 modes)</li>
 <li>Tensor operations (30+ functions)</li>
 <li>List processing (50+ operations)</li>
@@ -4506,7 +4506,7 @@
 <tr>
 <td>VM Production</td>
 <td>Partial (documented subset)</td>
-<td>Zero stubs, zero stdout contamination on the surface it implements, gated by the VM source suite, the 81/81 C-API suite, and the release differential (<code>scripts/run_vm_parity.sh</code>): <!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->. <code>tests/vm_parity/PARITY.tsv</code> carries 997 manifest rows on the v1.4.0-connection cut — 630 <code>vm-supported</code>, 45 <code>native-only-justified</code> (conscious, permanent waivers) and 322 <code>gap</code>; the separate <code>tests/vm_parity/SURFACE_BASELINE.tsv</code> ratchet has no remaining entries (see <a href="/docs#page=vm_parity" data-url="/content/vm_parity.html">VM_PARITY.md</a>). Backend parity is a documented subset, never complete parity</td>
+<td>Zero stubs, zero stdout contamination on the surface it implements, gated by the VM source suite, the 81/81 C-API suite, and the release differential (<code>scripts/run_vm_parity.sh</code>): <!-- release-record:vm-parity -->VM parity differential <strong>512/512</strong><!-- /release-record -->. <code>tests/vm_parity/PARITY.tsv</code> carries 997 manifest rows on the v1.4.0-connection cut — 630 <code>vm-supported</code>, 45 <code>native-only-justified</code> (conscious, permanent waivers) and 322 <code>gap</code>; the separate <code>tests/vm_parity/SURFACE_BASELINE.tsv</code> ratchet has no remaining entries (see <a href="/docs#page=vm_parity" data-url="/content/vm_parity.html">VM_PARITY.md</a>). Backend parity is a documented subset, never complete parity</td>
 </tr>
 <tr>
 <td>KB Pattern Matching</td>

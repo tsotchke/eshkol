@@ -1,6 +1,6 @@
 # Eshkol Feature Matrix
 
-**Current release:** `v1.4.0-connection` (2026-11-25) — RELEASE CANDIDATE. Final
+**Current release:** `v1.4.0-connection` (2026-12-01) — RELEASE CANDIDATE. Final
 publication is bound to fresh exact-commit qualification; see
 [RELEASE_NOTES.md](../RELEASE_NOTES.md) and [ROADMAP.md](../ROADMAP.md).
 
@@ -595,7 +595,7 @@ every claim about the distribution is decided rather than estimated.
 | Debugger | Planned | Interactive debugging | Planned |
 | Profiler | Planned | Performance analysis | Planned |
 | **Documentation** |
-| API Reference | Yes | Complete | 1,127 builtins across a 1,686-construct declared surface (canonical count, see below) |
+| API Reference | Yes | Complete | 1,144 builtins across a 1,686-construct declared surface (canonical count, see below) |
 | Quickstart Guide | Yes | Tutorial | 15-minute intro |
 | Architecture Guide | Yes | Internals | System design |
 | Type System Guide | Yes | HoTT types | Dependent types |
@@ -840,7 +840,7 @@ every claim about the distribution is decided rather than estimated.
 > This section is a historical snapshot and may lag; see the canonical,
 > continuously-updated [ROADMAP.md](../ROADMAP.md) for current status. The
 > entire v1.1-accelerate through v1.3.6-evolve line has shipped, and
-> `v1.4.0-connection` (2026-11-25) is the current RELEASE CANDIDATE. See
+> `v1.4.0-connection` (2026-12-01) is the current RELEASE CANDIDATE. See
 > ROADMAP.md's "Development workstreams" section for the six workstreams
 > (W1-W6, including distributed computing as a first-class W6 track) every
 > release from v1.3.5 forward draws from.
@@ -996,7 +996,7 @@ are not yet scheduled to a specific release.
 
 ### Production-Ready (v1.4.0-connection)
 
-- Core language (122 special forms, 1,127 builtins — 1,686-construct canonical surface, see "Language surface count" below)
+- Core language (122 special forms, 1,144 builtins — 1,686-construct canonical surface, see "Language surface count" below)
 - Automatic differentiation (3 modes)
 - Tensor operations (30+ functions)
 - List processing (50+ operations)
@@ -1096,7 +1096,7 @@ not-yet-production, and is listed above accordingly.)
 | Eshkol↔qLLM tensors | Yes | Type conversion (double↔float32) with AD integration |
 | Web Platform | Complete | WebAssembly compilation, 59 DOM bindings, browser REPL, eshkol.ai |
 | VM Dual Number AD | Complete | Forward-mode AD via dual numbers in bytecode VM |
-| VM Production | Partial (documented subset) | Zero stubs, zero stdout contamination on the surface it implements, gated by the VM source suite, the 81/81 C-API suite, and the release differential (`scripts/run_vm_parity.sh`): <!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->. `tests/vm_parity/PARITY.tsv` carries 997 manifest rows on the v1.4.0-connection cut — 630 `vm-supported`, 45 `native-only-justified` (conscious, permanent waivers) and 322 `gap`; the separate `tests/vm_parity/SURFACE_BASELINE.tsv` ratchet has no remaining entries (see [VM_PARITY.md](VM_PARITY.md)). Backend parity is a documented subset, never complete parity |
+| VM Production | Partial (documented subset) | Zero stubs, zero stdout contamination on the surface it implements, gated by the VM source suite, the 81/81 C-API suite, and the release differential (`scripts/run_vm_parity.sh`): <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->. `tests/vm_parity/PARITY.tsv` carries 997 manifest rows on the v1.4.0-connection cut — 630 `vm-supported`, 45 `native-only-justified` (conscious, permanent waivers) and 322 `gap`; the separate `tests/vm_parity/SURFACE_BASELINE.tsv` ratchet has no remaining entries (see [VM_PARITY.md](VM_PARITY.md)). Backend parity is a documented subset, never complete parity |
 | KB Pattern Matching | Complete | Knowledge base queries with ?-wildcard pattern matching |
 
 ## Tensor Linear Algebra (v1.1)

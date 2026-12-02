@@ -7,10 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.4.0-connection] - 2026-11-25
+## [1.4.0-connection] - 2026-12-01
 
-RELEASE CANDIDATE. Planned release date: Wednesday, November 25, 2026;
-final-source qualification and publication remain pending.
+RELEASE CANDIDATE. Planned release date: Tuesday, December 1, 2026;
+multi-platform hardware verification and final publication in progress.
+
+### Added & Hardened (v1.4.0-connection integration)
+
+- **Zero-waiver VM parity & hardware layout support:** Closed all VM parity
+  waivers (`1,007/1,007 vm-supported`, `0` waivers, `0` gaps), including all 71
+  provider VM/ESKB externs, exact-dtype VM tensors, Stage-2 handle-scoped VM
+  region reclamation, `tensor-apply` reverse-mode AD, and all 33 low-level
+  guest memory, atomic, fence, `define-layout`, bitfield, and `unsafe-asm`
+  operations across native VM and browser WASM.
+- **Generalized Ozaki Scheme II (arXiv:2609.37693):** Added portable 256-bit
+  fractional CRT reconstruction (up to 32 moduli), $K$-adaptive mixed 1-limb
+  and Toom-2 ($R \triangleright C$) modulus tables for `INT8`, `FP8 E4M3`,
+  `FP6 E2M3`, `FP4 E2M1`, and `INT4`, bounded output-slab tiling, skewed-row
+  guard, Apple Metal `N <= 24` scaling, CUDA SM architecture auto-dispatch, and
+  the `math.ozaki` Scheme library.
+- **Eshkol OS & CE-12 Starlight:** Integrated the complete Eshkol OS stack
+  (kernel ABI, declarative hardware layouts, userspace ELF, drivers/VFS,
+  services/self-hosting, and frame-mapping isolation proof without
+  ASID-uniqueness assumption) (#960, #963) and CE-12 Starlight differentiable
+  ZX / Lean 4 solver evidence (#959).
+- **Quantum verification & VM safety:** Added Steane `[[7,1,3]]` recovery
+  readout verification (#952) and hardened `is_heap_type` / `as_number_vm`
+  null-pointer guards in `vm_core.c` (#839).
+- **BLC & SBLC verification:** Integrated packed BLC linking, eager/strict
+  stream filter verification, and native stream evaluation gates (#971-#980).
 
 ### Capabilities and processes
 

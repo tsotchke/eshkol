@@ -320,7 +320,7 @@ VM-vs-native differential over `tests/vm_parity/corpus/` then keeps shared
 symbols honest. Full write-up in [VM_PARITY.md](VM_PARITY.md).
 
 For v1.4.0-connection, release qualification requires
-<!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->.
+<!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->.
 The release workflow rechecks parity at the final SHA. The v1.3.5-evolve
 differential passed 388 checks and the v1.3.6-evolve preparation snapshot
 recorded 411/411. The current manifest has **997 rows — 630

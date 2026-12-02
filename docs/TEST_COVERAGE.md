@@ -4,7 +4,7 @@
 
 Publication requires
 <!-- release-record:ctest -->the full CTest suite<!-- /release-record --> and
-<!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->
+<!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->
 at the final source commit, with independent exact-commit evidence, 100%
 execution-backed language coverage (1,651/1,651 constructs, 0 deficit), and an
 ICC ready/100 verdict.

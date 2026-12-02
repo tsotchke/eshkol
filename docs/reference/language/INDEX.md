@@ -4,7 +4,7 @@ Complete reference for the Eshkol language core, targeting
 **v1.4.0-connection**.
 
 The declared language surface is **1,686** constructs and the compiler provides
-**1,127 built-in functions**; `docs/FEATURE_MATRIX.md` is the canonical surface
+**1,144 built-in functions**; `docs/FEATURE_MATRIX.md` is the canonical surface
 count and both figures are re-derived from `tests/coverage/` by
 `scripts/check_surface_counts.py` on every run.
 
