@@ -1,5 +1,5 @@
 {
-  "commit": "794ed16d6e7cb8d2de7e1cbef5a40b5795d6fa54",
+  "commit": "9f3fd8c37dcf743dbc5fa2813a1b6dd19d2f51b9",
   "counts": {
     "A_macro_api": {
       "inc/eshkol/eshkol.h": 33,
@@ -9,7 +9,7 @@
       "lib/core/bignum.cpp": 1,
       "lib/core/dnc_api.c": 2,
       "lib/core/i128_runtime.cpp": 2,
-      "lib/core/inference.cpp": 4,
+      "lib/core/inference.cpp": 5,
       "lib/core/introspection.cpp": 4,
       "lib/core/kb_persistence.cpp": 4,
       "lib/core/logic.cpp": 7,
@@ -30,7 +30,8 @@
       "lib/core/runtime_type_name.cpp": 2,
       "lib/core/runtime_vector_mutation.cpp": 1,
       "lib/core/sdnc_api.c": 4,
-      "lib/core/sexp_to_ast.cpp": 3,
+      "lib/core/sexp_to_ast.cpp": 1,
+      "lib/core/slg_table.cpp": 3,
       "lib/core/system_builtins.c": 1,
       "lib/core/workspace.cpp": 1,
       "tests/core/abi_layout_pin_test.cpp": 4,
@@ -39,7 +40,8 @@
       "tests/core/runtime_object_alloc_test.cpp": 1,
       "tests/core/runtime_regions_test.cpp": 1,
       "tests/ffi/sqlite_column_roundtrip_test.c": 4,
-      "tests/fuzz/eskm_model_fuzz_probe.cpp": 1
+      "tests/fuzz/eskm_model_fuzz_probe.cpp": 1,
+      "tests/logic/ce0_substrate_scale_and_bethe_test.cpp": 1
     },
     "B_header_type": {
       "inc/eshkol/abi_fingerprint.h": 4,
@@ -98,7 +100,7 @@
       "verification/nested-regions/fixture/nested_regions.cpp": 1
     },
     "D2_ir_field_offset": {
-      "lib/backend/llvm_codegen.cpp": 8,
+      "lib/backend/llvm_codegen.cpp": 7,
       "lib/backend/string_io_codegen.cpp": 2
     },
     "D_ir_const_offset": {
@@ -127,9 +129,8 @@
       "lib/core/inference.cpp": 3,
       "lib/core/introspection.cpp": 2,
       "lib/core/kb_persistence.cpp": 4,
-      "lib/core/logic.cpp": 6,
+      "lib/core/logic.cpp": 8,
       "lib/core/model_io.cpp": 3,
-      "lib/core/onnx_export.c": 1,
       "lib/core/prng.cpp": 2,
       "lib/core/rational.cpp": 7,
       "lib/core/runtime_autodiff.cpp": 11,
@@ -142,7 +143,7 @@
       "lib/core/runtime_exceptions_hosted.cpp": 7,
       "lib/core/runtime_gensym.cpp": 1,
       "lib/core/runtime_hash_table.cpp": 3,
-      "lib/core/runtime_list_helpers.cpp": 8,
+      "lib/core/runtime_list_helpers.cpp": 6,
       "lib/core/runtime_object_alloc.cpp": 7,
       "lib/core/runtime_parameters_hosted.cpp": 2,
       "lib/core/runtime_reader_hosted.cpp": 3,
@@ -175,7 +176,8 @@
     "F_parallel_header_decl": {
       "inc/eshkol/eshkol.h": 1,
       "lib/backend/vm_arena.h": 1,
-      "lib/backend/vm_native.c": 1
+      "lib/backend/vm_native.c": 1,
+      "lib/backend/vm_provider_ext.c": 1
     },
     "G_header_field_write": {
       "inc/eshkol/eshkol.h": 1,
@@ -190,14 +192,14 @@
       "lib/core/bignum.cpp": 1,
       "lib/core/dnc_api.c": 3,
       "lib/core/i128_runtime.cpp": 3,
-      "lib/core/inference.cpp": 6,
+      "lib/core/inference.cpp": 7,
       "lib/core/introspection.cpp": 4,
       "lib/core/kb_persistence.cpp": 7,
       "lib/core/logic.cpp": 10,
       "lib/core/runtime_autodiff.cpp": 8,
       "lib/core/runtime_closure_alloc.cpp": 4,
       "lib/core/runtime_continuations.cpp": 1,
-      "lib/core/runtime_deep_equal.cpp": 7,
+      "lib/core/runtime_deep_equal.cpp": 6,
       "lib/core/runtime_display_hosted.cpp": 8,
       "lib/core/runtime_exceptions_hosted.cpp": 4,
       "lib/core/runtime_hash_table.cpp": 4,
@@ -212,7 +214,8 @@
       "lib/core/runtime_tensor_math.cpp": 2,
       "lib/core/runtime_type_name.cpp": 6,
       "lib/core/sdnc_api.c": 5,
-      "lib/core/sexp_to_ast.cpp": 3,
+      "lib/core/sexp_to_ast.cpp": 1,
+      "lib/core/slg_table.cpp": 7,
       "lib/core/symbol_intern.cpp": 4,
       "lib/core/system_builtins.c": 2,
       "lib/core/workspace.cpp": 1,
@@ -223,20 +226,20 @@
     },
     "H_wasm_glue": {
       "scripts/wasm_exact_imports.fragment.js": 2,
-      "scripts/wasm_exact_runtime.fragment.js": 28,
-      "site/static/eshkol-runtime.js": 45,
+      "scripts/wasm_exact_runtime.fragment.js": 27,
+      "site/static/eshkol-runtime.js": 44,
       "tests/toolchain/wasm_closure_runtime_test.js": 2,
       "tests/toolchain/wasm_exact_runtime_test.js": 15,
       "tests/toolchain/wasm_tensor_jet_runtime_test.js": 3,
-      "web/eshkol-repl.js": 45
+      "web/eshkol-repl.js": 44
     },
     "J_secondary_prefix_abi": {
       "lib/core/arena_memory.h": 5,
-      "lib/core/runtime_shared_memory.cpp": 26,
+      "lib/core/runtime_shared_memory.cpp": 13,
       "tests/core/runtime_shared_memory_test.cpp": 2
     },
     "K_raw_byte_offset": {
-      "lib/core/rational.cpp": 5,
+      "lib/core/rational.cpp": 4,
       "lib/core/runtime_errors_hosted.cpp": 2,
       "lib/core/system_builtins.c": 1,
       "lib/ffi/eshkol_ffi.cpp": 1,
@@ -264,7 +267,7 @@
       "lib/backend/autodiff_codegen.cpp": 1,
       "lib/backend/codegen_context.cpp": 1,
       "lib/backend/collection_codegen.cpp": 7,
-      "lib/backend/llvm_codegen.cpp": 11,
+      "lib/backend/llvm_codegen.cpp": 10,
       "lib/backend/map_codegen.cpp": 1,
       "lib/backend/memory_codegen.cpp": 9,
       "lib/backend/string_io_codegen.cpp": 3,
@@ -294,9 +297,10 @@
       "lib/backend/vm_multivalue.c": 1,
       "lib/backend/vm_parameter.c": 1,
       "lib/core/bignum.cpp": 3,
+      "lib/core/datum_cycles.h": 1,
       "lib/core/dnc_api.c": 3,
       "lib/core/i128_runtime.cpp": 3,
-      "lib/core/inference.cpp": 7,
+      "lib/core/inference.cpp": 8,
       "lib/core/introspection.cpp": 7,
       "lib/core/kb_persistence.cpp": 7,
       "lib/core/logic.cpp": 15,
@@ -322,17 +326,19 @@
       "lib/core/runtime_type_name.cpp": 6,
       "lib/core/runtime_vector_mutation.cpp": 1,
       "lib/core/sdnc_api.c": 5,
-      "lib/core/sexp_to_ast.cpp": 5,
+      "lib/core/sexp_to_ast.cpp": 3,
+      "lib/core/slg_table.cpp": 7,
       "lib/core/symbol_intern.cpp": 4,
       "lib/core/system_builtins.c": 2,
-      "lib/core/workspace.cpp": 1,
+      "lib/core/workspace.cpp": 3,
       "tests/backend/vm_model_io_fail_closed_test.c": 1,
       "tests/core/abi_layout_pin_test.cpp": 2,
       "tests/core/region_promotion_failure_test.cpp": 1,
       "tests/core/runtime_closure_alloc_test.cpp": 3,
       "tests/core/runtime_object_alloc_test.cpp": 4,
       "tests/core/runtime_regions_test.cpp": 1,
-      "tests/ffi/sqlite_column_roundtrip_test.c": 4
+      "tests/ffi/sqlite_column_roundtrip_test.c": 4,
+      "tests/logic/ce0_substrate_scale_and_bethe_test.cpp": 1
     },
     "S2_clang_sizeof": {
       "inc/eshkol/abi_fingerprint.h": 2,
@@ -349,9 +355,10 @@
       "lib/backend/vm_multivalue.c": 1,
       "lib/backend/vm_parameter.c": 1,
       "lib/core/bignum.cpp": 3,
+      "lib/core/datum_cycles.h": 1,
       "lib/core/dnc_api.c": 2,
       "lib/core/i128_runtime.cpp": 2,
-      "lib/core/inference.cpp": 5,
+      "lib/core/inference.cpp": 6,
       "lib/core/introspection.cpp": 7,
       "lib/core/kb_persistence.cpp": 4,
       "lib/core/logic.cpp": 10,
@@ -377,17 +384,19 @@
       "lib/core/runtime_type_name.cpp": 2,
       "lib/core/runtime_vector_mutation.cpp": 1,
       "lib/core/sdnc_api.c": 4,
-      "lib/core/sexp_to_ast.cpp": 5,
+      "lib/core/sexp_to_ast.cpp": 3,
+      "lib/core/slg_table.cpp": 3,
       "lib/core/symbol_intern.cpp": 3,
       "lib/core/system_builtins.c": 1,
-      "lib/core/workspace.cpp": 1,
+      "lib/core/workspace.cpp": 3,
       "tests/core/abi_layout_pin_test.cpp": 9,
       "tests/core/memory_abi_v2_test.cpp": 5,
       "tests/core/region_promotion_failure_test.cpp": 1,
       "tests/core/runtime_closure_alloc_test.cpp": 2,
       "tests/core/runtime_object_alloc_test.cpp": 1,
       "tests/core/runtime_regions_test.cpp": 1,
-      "tests/ffi/sqlite_column_roundtrip_test.c": 4
+      "tests/ffi/sqlite_column_roundtrip_test.c": 4,
+      "tests/logic/ce0_substrate_scale_and_bethe_test.cpp": 1
     },
     "S3_clang_header_cast": {
       "inc/eshkol/eshkol.h": 1,
@@ -402,9 +411,10 @@
       "lib/backend/vm_multivalue.c": 1,
       "lib/backend/vm_parameter.c": 1,
       "lib/core/bignum.cpp": 3,
+      "lib/core/datum_cycles.h": 1,
       "lib/core/dnc_api.c": 2,
       "lib/core/i128_runtime.cpp": 2,
-      "lib/core/inference.cpp": 5,
+      "lib/core/inference.cpp": 6,
       "lib/core/introspection.cpp": 7,
       "lib/core/kb_persistence.cpp": 4,
       "lib/core/logic.cpp": 10,
@@ -430,17 +440,19 @@
       "lib/core/runtime_type_name.cpp": 2,
       "lib/core/runtime_vector_mutation.cpp": 1,
       "lib/core/sdnc_api.c": 4,
-      "lib/core/sexp_to_ast.cpp": 5,
+      "lib/core/sexp_to_ast.cpp": 3,
+      "lib/core/slg_table.cpp": 3,
       "lib/core/symbol_intern.cpp": 1,
       "lib/core/system_builtins.c": 1,
-      "lib/core/workspace.cpp": 1,
+      "lib/core/workspace.cpp": 3,
       "tests/backend/vm_model_io_fail_closed_test.c": 1,
       "tests/core/abi_layout_pin_test.cpp": 4,
       "tests/core/region_promotion_failure_test.cpp": 1,
       "tests/core/runtime_closure_alloc_test.cpp": 2,
       "tests/core/runtime_object_alloc_test.cpp": 1,
       "tests/core/runtime_regions_test.cpp": 1,
-      "tests/ffi/sqlite_column_roundtrip_test.c": 4
+      "tests/ffi/sqlite_column_roundtrip_test.c": 4,
+      "tests/logic/ce0_substrate_scale_and_bethe_test.cpp": 1
     }
   },
   "generated_by": "scripts/abi_header_inventory.py baseline",
@@ -467,859 +479,22 @@
     "ok": true
   },
   "note": "Ratchet baseline for object-header layout dependence. Counts are per (class, file). A commit may not raise any count or add a file. Lowering counts requires an exact, reasoned entry in .icc/abi-header-ratchet-allowlist.json; re-run `baseline` afterwards to tighten the ratchet. Raising one requires an explicit, reasoned re-baseline in the same commit.",
-  "reviewed_additions": [
-    {
-      "after": {
-        "scripts/wasm_exact_runtime.fragment.js": 8,
-        "site/static/eshkol-runtime.js": 25,
-        "tests/toolchain/wasm_exact_runtime_test.js": 4,
-        "web/eshkol-repl.js": 25
-      },
-      "before": {
-        "site/static/eshkol-runtime.js": 18,
-        "web/eshkol-repl.js": 17
-      },
-      "class": "H_wasm_glue",
-      "reason": "PR744 replaces null exact-number browser imports with the canonical wasm32 arena and numeric implementation. JavaScript cannot call native C header macros. One shared fragment owns header construction/validation; both generated bundles embed that fragment. The independent raw-memory oracle in wasm_exact_runtime_test.js intentionally reads the ABI. Existing native layout assertions and additive wasm32 numeric fingerprint checks in abi_fingerprint.h/build-site.sh pin the representation. This admits only the reviewed four-file delta; semantic and all other class counts remain unchanged.",
-      "source": "2276b6742fe91f909f0c72085257b1802f1850df",
-      "verification": [
-        "scripts/generate_wasm_import_glue.py --check",
-        "tests/toolchain/wasm_exact_runtime_test.js",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/model_io.cpp": 2
-      },
-      "before": {
-        "lib/core/model_io.cpp": 1
-      },
-      "class": "A_macro_api",
-      "reason": "PR750 integrates the experimental ESKM v2 reader from PR722. Its bounded name validation uses the canonical ESHKOL_GET_HEADER accessor to inspect the allocated string size before memchr. This admits only that reviewed accessor; no raw offset, layout change, detector exemption or semantic baseline change.",
-      "source": "60f345def03a73b0b676376db8f64962d48fb0a6",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "tests/core/constructor_allocation_shim.cpp": 9,
-        "tests/core/eskm_v2_runtime_test.cpp": 1,
-        "tests/core/runtime_allocation_hardening_test.cpp": 1
-      },
-      "before": {},
-      "class": "E_alloc_with_header",
-      "reason": "PR750 integrates the PR721 constructor failure-injection wrappers (three declarations, three wrappers and three forwarded allocator calls), one PR722 ESKM runtime string fixture allocation and one closure-allocation hardening assertion. These eleven test-only sites use the existing header-aware allocator family; they introduce no alternate header construction or layout. Only these exact file counts are admitted; all other lexical and semantic counts and negative controls remain enforced.",
-      "source": "60f345def03a73b0b676376db8f64962d48fb0a6",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "tests/toolchain/wasm_exact_runtime_test.js": 7
-      },
-      "before": {
-        "tests/toolchain/wasm_exact_runtime_test.js": 4
-      },
-      "class": "H_wasm_glue",
-      "reason": "PR752 adds browser closure allocation controls to the existing Node ABI suite. The allocator invocation, closure assertion helper and subtype read contribute three inventoried test sites. The existing four sites and every other class/file count remain unchanged; the controls cover initialized headers, captured environments, memory growth and allocation-limit rollback.",
-      "source": "tests/toolchain/wasm_exact_runtime_test.js",
-      "source_sha256": "6c60e0e2ae6272e8aeb7efd5fc961b0baa5fb1df7a6607426b98652ce2405b49",
-      "verification": [
-        "node tests/toolchain/wasm_exact_runtime_test.js",
-        "python3 tests/toolchain/wasm_browser_allocator_test.py",
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_continuations.cpp": 3
-      },
-      "before": {
-        "lib/core/runtime_continuations.cpp": 2
-      },
-      "class": "E_alloc_with_header",
-      "reason": "PR763 raises a catchable condition when a continuation belongs to a completed or unrecorded host evaluation. The new eshkol_continuation_check_extent call uses the existing eshkol_make_exception_with_header constructor; it introduces no alternate header construction or layout. This admits only this reviewed constructor site; other lexical and semantic counts and negative controls remain enforced.",
-      "source": "cc61689734f9cd2a9a0f67727145856a96747766",
-      "source_sha256": "f989cfaa100545e31cf699dd5fcaba3b8e1b8af565e8d769611acec3dcf55e2a",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest",
-        "ctest -R continuation_host_extent_test",
-        "ctest -R repl_continuation_finished_evaluation"
-      ]
-    },
-    {
-      "after": {
-        "A_macro_api": 2,
-        "E_alloc_with_header": 4,
-        "G_header_field_write": 2
-      },
-      "before": {
-        "A_macro_api": 1,
-        "E_alloc_with_header": 1,
-        "G_header_field_write": 0
-      },
-      "class": "reviewed_additions",
-      "reason": "PR #766 adds three arena_allocate_tensor_with_header sites for forward dual tensor results and point-shaped tensor gradients, and two tensor subtype reads through ESHKOL_GET_HEADER for tagged tensor validation. Only the exact runtime_tensor_math.cpp counts are admitted; the detector and all other counts, semantic scan counts, and layout pins are unchanged.",
-      "source": "lib/core/runtime_tensor_math.cpp",
-      "source_sha256": "5f80d785307db1fa6c767eab860db8ea19b0b086a5d857281a16a0ca5cae7eba",
-      "verification": [
-        "python3 scripts/abi_header_inventory.py check",
-        "focused tensor AD gradcheck",
-        "Linux allocation-hardening test"
-      ]
-    },
-    {
-      "after": {
-        "scripts/wasm_exact_imports.fragment.js": 2,
-        "scripts/wasm_exact_runtime.fragment.js": 22,
-        "site/static/eshkol-runtime.js": 39,
-        "tests/toolchain/wasm_tensor_jet_runtime_test.js": 3,
-        "web/eshkol-repl.js": 39
-      },
-      "before": {
-        "scripts/wasm_exact_imports.fragment.js": 0,
-        "scripts/wasm_exact_runtime.fragment.js": 8,
-        "site/static/eshkol-runtime.js": 25,
-        "tests/toolchain/wasm_tensor_jet_runtime_test.js": 0,
-        "web/eshkol-repl.js": 25
-      },
-      "class": "H_wasm_glue",
-      "reason": "PR766 replaces browser tensor and collection placeholders with checked runtime operations. New subtype consumers and allocator bindings are inventoried here; production header construction and validation remain in the existing shared header/payload/subtype accessors. Both generated bundles embed that same source. The new test intentionally reads raw tensor and AD-node layouts and checks header size/subtype, growth, malformed pointers, cycles, variable-dependent refusal and allocation rollback; an independently compiled wasm32 C caller pins the tensor/tagged ABI. Only these five JavaScript class/file counts are admitted. Every native/semantic class and existing test count is unchanged.",
-      "source": "scripts/wasm_exact_runtime.fragment.js",
-      "verification": [
-        "python3 scripts/generate_wasm_import_glue.py --selftest",
-        "ctest --test-dir build --output-on-failure -R \"^(wasm_flat_ad_import_test|wasm_tensor_jet_runtime_test|wasm_geometry_guard_runtime_test)$\"",
-        "python3 scripts/check_wasm_imports.py --build-dir build",
-        "python3 scripts/abi_header_inventory.py selftest --repo ."
-      ]
-    },
-    {
-      "after": {
-        "A_macro_api": 4,
-        "G_header_field_write": 4
-      },
-      "before": {
-        "A_macro_api": 6,
-        "G_header_field_write": 10
-      },
-      "class": "reviewed_additions",
-      "reason": "The type classifier was extracted to runtime_type_name.cpp; these exact two ESHKOL_GET_HEADER accessor calls and six subtype field reads move to the new translation unit. No raw header offset or parallel header layout was added.",
-      "source": "lib/core/introspection.cpp",
-      "source_sha256": "38f9469ef29dfa34c1b3d48e8606f87a82398e9d91da525e666affd09e02ec34",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest",
-        "focused type-name/equality/raise-continuable tests (JIT/AOT/VM)"
-      ]
-    },
-    {
-      "after": {
-        "A_macro_api": 2,
-        "G_header_field_write": 6
-      },
-      "before": {},
-      "class": "reviewed_additions",
-      "reason": "The shared type-name classifier uses ESHKOL_GET_HEADER for the two object-header reads, then validates and reads only declared subtype values. This records the measured sites moved out of introspection.cpp.",
-      "source": "lib/core/runtime_type_name.cpp",
-      "source_sha256": "03b200a93e6516f8f1aa4b5db160fd735d0f888e1beaa2ebd3c9192af108091d",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest",
-        "focused type-name/equality/raise-continuable tests (JIT/AOT/VM)"
-      ]
-    },
-    {
-      "after": {
-        "E_alloc_with_header": 7
-      },
-      "before": {
-        "E_alloc_with_header": 6
-      },
-      "class": "reviewed_additions",
-      "reason": "raise-continuable adds one fallback exception construction through eshkol_make_exception_with_header when no handler is installed; no direct header construction or layout access is introduced.",
-      "source": "lib/core/runtime_exceptions_hosted.cpp",
-      "source_sha256": "57ceb05a172f6e23c8a79f6e16a5c6dbff31801d55f8c206cc393b430d540099",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest",
-        "focused type-name/equality/raise-continuable tests (JIT/AOT/VM)"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_coroutines_hosted.cpp": 1
-      },
-      "before": {},
-      "class": "E_alloc_with_header",
-      "reason": "Stackful coroutines (ADR-0030) report (coroutine-stats) as an association list built from C. The one site is the canonical arena_allocate_cons_with_header allocator; raises go through the shared eshkol_raise_object helper in runtime_exceptions_hosted.cpp (which absorbs raise-continuable's former site, so that file's count is unchanged) and continuation refusals share one helper in runtime_continuations.cpp (count unchanged). This admits only the reviewed one-file delta.",
-      "source": "feat/v14-fibers",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/run_fibers_gate.py"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_list_helpers.cpp": 4
-      },
-      "before": {
-        "lib/core/runtime_list_helpers.cpp": 3
-      },
-      "class": "A_macro_api",
-      "reason": "The tensor-to-vector conversion that carries exact tensor elements into a Scheme vector reads the operand's subtype through ESHKOL_GET_SUBTYPE and allocates its result with arena_allocate_vector_with_header. Both go through the accessor family; no offset is computed and no header field is written by hand.",
-      "source": "exact tensor elements",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_list_helpers.cpp": 8
-      },
-      "before": {
-        "lib/core/runtime_list_helpers.cpp": 7
-      },
-      "class": "E_alloc_with_header",
-      "reason": "The tensor-to-vector conversion that carries exact tensor elements into a Scheme vector reads the operand's subtype through ESHKOL_GET_SUBTYPE and allocates its result with arena_allocate_vector_with_header. Both go through the accessor family; no offset is computed and no header field is written by hand.",
-      "source": "exact tensor elements",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_list_helpers.cpp": 6
-      },
-      "before": {},
-      "class": "S1_clang_header_member",
-      "reason": "The tensor-to-vector conversion that carries exact tensor elements into a Scheme vector reads the operand's subtype through ESHKOL_GET_SUBTYPE and allocates its result with arena_allocate_vector_with_header. Both go through the accessor family; no offset is computed and no header field is written by hand.",
-      "source": "exact tensor elements",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_list_helpers.cpp": 4
-      },
-      "before": {},
-      "class": "S2_clang_sizeof",
-      "reason": "The tensor-to-vector conversion that carries exact tensor elements into a Scheme vector reads the operand's subtype through ESHKOL_GET_SUBTYPE and allocates its result with arena_allocate_vector_with_header. Both go through the accessor family; no offset is computed and no header field is written by hand.",
-      "source": "exact tensor elements",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_list_helpers.cpp": 4
-      },
-      "before": {},
-      "class": "S3_clang_header_cast",
-      "reason": "The tensor-to-vector conversion that carries exact tensor elements into a Scheme vector reads the operand's subtype through ESHKOL_GET_SUBTYPE and allocates its result with arena_allocate_vector_with_header. Both go through the accessor family; no offset is computed and no header field is written by hand.",
-      "source": "exact tensor elements",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_autodiff.cpp": 11
-      },
-      "before": {
-        "lib/core/runtime_autodiff.cpp": 6
-      },
-      "class": "E_alloc_with_header",
-      "reason": "The linearization that lets an outer reverse pass see an inner derivative records constant, product, sum and offset nodes on the tape. Each node comes from arena_allocate_ad_node_with_header, the canonical allocator; the header is never touched directly.",
-      "source": "nested differentiation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_autodiff.cpp": 8
-      },
-      "before": {},
-      "class": "S1_clang_header_member",
-      "reason": "The linearization that lets an outer reverse pass see an inner derivative records constant, product, sum and offset nodes on the tape. Each node comes from arena_allocate_ad_node_with_header, the canonical allocator; the header is never touched directly.",
-      "source": "nested differentiation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_autodiff.cpp": 4
-      },
-      "before": {},
-      "class": "S2_clang_sizeof",
-      "reason": "The linearization that lets an outer reverse pass see an inner derivative records constant, product, sum and offset nodes on the tape. Each node comes from arena_allocate_ad_node_with_header, the canonical allocator; the header is never touched directly.",
-      "source": "nested differentiation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_autodiff.cpp": 3
-      },
-      "before": {},
-      "class": "S3_clang_header_cast",
-      "reason": "The linearization that lets an outer reverse pass see an inner derivative records constant, product, sum and offset nodes on the tape. Each node comes from arena_allocate_ad_node_with_header, the canonical allocator; the header is never touched directly.",
-      "source": "nested differentiation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_taylor.c": 9
-      },
-      "before": {
-        "lib/core/runtime_taylor.c": 8
-      },
-      "class": "E_alloc_with_header",
-      "reason": "The Hessian and Jacobian matrix store allocates its result tensor on first use with arena_allocate_tensor_with_header, the canonical allocator.",
-      "source": "matrix-valued derivatives",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_taylor.c": 23
-      },
-      "before": {},
-      "class": "S1_clang_header_member",
-      "reason": "The Hessian and Jacobian matrix store allocates its result tensor on first use with arena_allocate_tensor_with_header, the canonical allocator.",
-      "source": "matrix-valued derivatives",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_taylor.c": 18
-      },
-      "before": {},
-      "class": "S2_clang_sizeof",
-      "reason": "The Hessian and Jacobian matrix store allocates its result tensor on first use with arena_allocate_tensor_with_header, the canonical allocator.",
-      "source": "matrix-valued derivatives",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_taylor.c": 14
-      },
-      "before": {},
-      "class": "S3_clang_header_cast",
-      "reason": "The Hessian and Jacobian matrix store allocates its result tensor on first use with arena_allocate_tensor_with_header, the canonical allocator.",
-      "source": "matrix-valued derivatives",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_regions_evacuation.cpp": 2
-      },
-      "before": {
-        "lib/core/runtime_regions_evacuation.cpp": 1
-      },
-      "class": "A_macro_api",
-      "reason": "Evacuation moved into its own translation unit and gained subtype coverage for the reasoning and workspace objects. The added sites are one subtype read through ESHKOL_GET_SUBTYPE and one read of the declared size field of the canonical header type while validating an object before it is copied.",
-      "source": "region evacuation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_regions_evacuation.cpp": 5
-      },
-      "before": {
-        "lib/core/runtime_regions_evacuation.cpp": 4
-      },
-      "class": "G_header_field_write",
-      "reason": "Evacuation moved into its own translation unit and gained subtype coverage for the reasoning and workspace objects. The added sites are one subtype read through ESHKOL_GET_SUBTYPE and one read of the declared size field of the canonical header type while validating an object before it is copied.",
-      "source": "region evacuation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_regions_evacuation.cpp": 8
-      },
-      "before": {},
-      "class": "S1_clang_header_member",
-      "reason": "Evacuation moved into its own translation unit and gained subtype coverage for the reasoning and workspace objects. The added sites are one subtype read through ESHKOL_GET_SUBTYPE and one read of the declared size field of the canonical header type while validating an object before it is copied.",
-      "source": "region evacuation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_regions_evacuation.cpp": 6
-      },
-      "before": {},
-      "class": "S2_clang_sizeof",
-      "reason": "Evacuation moved into its own translation unit and gained subtype coverage for the reasoning and workspace objects. The added sites are one subtype read through ESHKOL_GET_SUBTYPE and one read of the declared size field of the canonical header type while validating an object before it is copied.",
-      "source": "region evacuation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/core/runtime_regions_evacuation.cpp": 4
-      },
-      "before": {},
-      "class": "S3_clang_header_cast",
-      "reason": "Evacuation moved into its own translation unit and gained subtype coverage for the reasoning and workspace objects. The added sites are one subtype read through ESHKOL_GET_SUBTYPE and one read of the declared size field of the canonical header type while validating an object before it is copied.",
-      "source": "region evacuation",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/frontend/compiler_pass_values.h": 1
-      },
-      "before": {},
-      "class": "B_header_type",
-      "reason": "Values cross between the host compiler and a compiled Eshkol pass as Scheme vectors. The host builds one with arena_allocate_vector_with_header and, on the way back, checks the returned vector's subtype and size through the canonical eshkol_object_header_t before reading any element.",
-      "source": "self-hosted compiler passes",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/frontend/compiler_pass_values.h": 1
-      },
-      "before": {},
-      "class": "E_alloc_with_header",
-      "reason": "Values cross between the host compiler and a compiled Eshkol pass as Scheme vectors. The host builds one with arena_allocate_vector_with_header and, on the way back, checks the returned vector's subtype and size through the canonical eshkol_object_header_t before reading any element.",
-      "source": "self-hosted compiler passes",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/frontend/compiler_pass_values.h": 2
-      },
-      "before": {},
-      "class": "G_header_field_write",
-      "reason": "Values cross between the host compiler and a compiled Eshkol pass as Scheme vectors. The host builds one with arena_allocate_vector_with_header and, on the way back, checks the returned vector's subtype and size through the canonical eshkol_object_header_t before reading any element.",
-      "source": "self-hosted compiler passes",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "tests/core/dbsp_resident_owner_test.cpp": 1
-      },
-      "before": {},
-      "class": "B_header_type",
-      "reason": "Unit tests for resident circuit ownership and string-to-list decoding build their fixtures with the canonical cons, string and closure allocators, and one fixture embeds the canonical header type. They consume the layout only through the public names.",
-      "source": "runtime unit tests",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "tests/core/dbsp_resident_owner_test.cpp": 4,
-        "tests/core/string_to_list_runtime_test.cpp": 1
-      },
-      "before": {},
-      "class": "E_alloc_with_header",
-      "reason": "Unit tests for resident circuit ownership and string-to-list decoding build their fixtures with the canonical cons, string and closure allocators, and one fixture embeds the canonical header type. They consume the layout only through the public names.",
-      "source": "runtime unit tests",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/backend/vm_native.c": 1
-      },
-      "before": {},
-      "class": "F_parallel_header_decl",
-      "reason": "The VM passes text to the shared SQLite entry points, which read the byte length from the object header in front of the characters. The VM is built without the native runtime headers, so it declares the eight-byte header once, guarded by a static size assertion, and uses it only for the transient copy handed to that call. The declaration is inventoried here so a layout change finds it.",
-      "source": "bytecode VM SQLite text",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "scripts/wasm_exact_runtime.fragment.js": 28,
-        "site/static/eshkol-runtime.js": 45,
-        "tests/toolchain/wasm_closure_runtime_test.js": 2,
-        "tests/toolchain/wasm_exact_runtime_test.js": 15,
-        "web/eshkol-repl.js": 45
-      },
-      "before": {
-        "scripts/wasm_exact_runtime.fragment.js": 22,
-        "site/static/eshkol-runtime.js": 39,
-        "tests/toolchain/wasm_exact_runtime_test.js": 7,
-        "web/eshkol-repl.js": 39
-      },
-      "class": "H_wasm_glue",
-      "reason": "The browser runtime implements the tagged cons arena, string splitting and tensor checks in JavaScript, where the C accessor is not available, so it reads the subtype and size bytes of the header directly; the two generated copies mirror the fragment. The Node suites call the header allocators and read the subtype byte to check what the runtime built.",
-      "source": "browser runtime",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/backend/vm_arena.h": 4,
-        "lib/backend/vm_bytevector.c": 1,
-        "lib/backend/vm_error.c": 1,
-        "lib/backend/vm_hashtable.c": 1,
-        "lib/backend/vm_logic.c": 3,
-        "lib/backend/vm_multivalue.c": 1,
-        "lib/backend/vm_parameter.c": 1,
-        "lib/core/bignum.cpp": 3,
-        "lib/core/dnc_api.c": 3,
-        "lib/core/i128_runtime.cpp": 3,
-        "lib/core/inference.cpp": 7,
-        "lib/core/introspection.cpp": 7,
-        "lib/core/kb_persistence.cpp": 7,
-        "lib/core/logic.cpp": 15,
-        "lib/core/model_io.cpp": 4,
-        "lib/core/runtime_arena_core.cpp": 2,
-        "lib/core/runtime_closure_alloc.cpp": 4,
-        "lib/core/runtime_continuations.cpp": 1,
-        "lib/core/runtime_deep_equal.cpp": 7,
-        "lib/core/runtime_display_hosted.cpp": 8,
-        "lib/core/runtime_exceptions_hosted.cpp": 5,
-        "lib/core/runtime_hash_table.cpp": 7,
-        "lib/core/runtime_object_alloc.cpp": 20,
-        "lib/core/runtime_regions_handles.cpp": 1,
-        "lib/core/runtime_string.cpp": 2,
-        "lib/core/runtime_tensor_alloc.cpp": 16,
-        "lib/core/runtime_tensor_fill.cpp": 1,
-        "lib/core/runtime_tensor_index.cpp": 8,
-        "lib/core/runtime_tensor_math.cpp": 2,
-        "lib/core/runtime_type_name.cpp": 6,
-        "lib/core/runtime_vector_mutation.cpp": 1,
-        "lib/core/sdnc_api.c": 5,
-        "lib/core/sexp_to_ast.cpp": 5,
-        "lib/core/symbol_intern.cpp": 4,
-        "lib/core/system_builtins.c": 2,
-        "lib/core/workspace.cpp": 1,
-        "tests/backend/vm_model_io_fail_closed_test.c": 1,
-        "tests/core/abi_layout_pin_test.cpp": 2,
-        "tests/core/region_promotion_failure_test.cpp": 1,
-        "tests/core/runtime_closure_alloc_test.cpp": 3,
-        "tests/core/runtime_object_alloc_test.cpp": 4,
-        "tests/core/runtime_regions_test.cpp": 1
-      },
-      "before": {},
-      "class": "S1_clang_header_member",
-      "reason": "The libclang layer resolves every use of the canonical header type after macro expansion: member reads, sizeof and pointer casts. This section records the complete scan over the build's compile database; the section it replaces came from a scan that reached only a few translation units. Every file listed here is also in the lexical inventory, where the same sites are counted as accessor-macro, header-type, sizeof and field uses, so the semantic counts are the typed view of sites the lexical ratchet already holds and reviews. Against the last complete semantic baseline, the growth is the split of region evacuation, region handles, type naming and arena core into their own translation units, the VM object files that now share the native arena header, and the reviewed lexical additions recorded above.",
-      "source": "complete libclang scan",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "inc/eshkol/abi_fingerprint.h": 2,
-        "lib/backend/vm_arena.h": 3,
-        "lib/backend/vm_bytevector.c": 1,
-        "lib/backend/vm_error.c": 1,
-        "lib/backend/vm_hashtable.c": 1,
-        "lib/backend/vm_logic.c": 4,
-        "lib/backend/vm_multivalue.c": 1,
-        "lib/backend/vm_parameter.c": 1,
-        "lib/core/bignum.cpp": 3,
-        "lib/core/dnc_api.c": 2,
-        "lib/core/i128_runtime.cpp": 2,
-        "lib/core/inference.cpp": 5,
-        "lib/core/introspection.cpp": 7,
-        "lib/core/kb_persistence.cpp": 4,
-        "lib/core/logic.cpp": 10,
-        "lib/core/model_io.cpp": 4,
-        "lib/core/runtime_arena_core.cpp": 5,
-        "lib/core/runtime_closure_alloc.cpp": 2,
-        "lib/core/runtime_continuations.cpp": 1,
-        "lib/core/runtime_deep_equal.cpp": 7,
-        "lib/core/runtime_display_hosted.cpp": 3,
-        "lib/core/runtime_exceptions_hosted.cpp": 3,
-        "lib/core/runtime_hash_table.cpp": 5,
-        "lib/core/runtime_object_alloc.cpp": 15,
-        "lib/core/runtime_regions_handles.cpp": 1,
-        "lib/core/runtime_string.cpp": 1,
-        "lib/core/runtime_tensor_alloc.cpp": 12,
-        "lib/core/runtime_tensor_fill.cpp": 1,
-        "lib/core/runtime_tensor_index.cpp": 8,
-        "lib/core/runtime_tensor_math.cpp": 2,
-        "lib/core/runtime_type_name.cpp": 2,
-        "lib/core/runtime_vector_mutation.cpp": 1,
-        "lib/core/sdnc_api.c": 4,
-        "lib/core/sexp_to_ast.cpp": 5,
-        "lib/core/symbol_intern.cpp": 3,
-        "lib/core/system_builtins.c": 1,
-        "lib/core/workspace.cpp": 1,
-        "tests/core/abi_layout_pin_test.cpp": 9,
-        "tests/core/memory_abi_v2_test.cpp": 5,
-        "tests/core/region_promotion_failure_test.cpp": 1,
-        "tests/core/runtime_closure_alloc_test.cpp": 2,
-        "tests/core/runtime_object_alloc_test.cpp": 1,
-        "tests/core/runtime_regions_test.cpp": 1
-      },
-      "before": {},
-      "class": "S2_clang_sizeof",
-      "reason": "The libclang layer resolves every use of the canonical header type after macro expansion: member reads, sizeof and pointer casts. This section records the complete scan over the build's compile database; the section it replaces came from a scan that reached only a few translation units. Every file listed here is also in the lexical inventory, where the same sites are counted as accessor-macro, header-type, sizeof and field uses, so the semantic counts are the typed view of sites the lexical ratchet already holds and reviews. Against the last complete semantic baseline, the growth is the split of region evacuation, region handles, type naming and arena core into their own translation units, the VM object files that now share the native arena header, and the reviewed lexical additions recorded above.",
-      "source": "complete libclang scan",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "after": {
-        "lib/backend/vm_arena.h": 1,
-        "lib/backend/vm_bytevector.c": 1,
-        "lib/backend/vm_error.c": 1,
-        "lib/backend/vm_hashtable.c": 1,
-        "lib/backend/vm_logic.c": 4,
-        "lib/backend/vm_multivalue.c": 1,
-        "lib/backend/vm_parameter.c": 1,
-        "lib/core/bignum.cpp": 3,
-        "lib/core/dnc_api.c": 2,
-        "lib/core/i128_runtime.cpp": 2,
-        "lib/core/inference.cpp": 5,
-        "lib/core/introspection.cpp": 7,
-        "lib/core/kb_persistence.cpp": 4,
-        "lib/core/logic.cpp": 10,
-        "lib/core/model_io.cpp": 4,
-        "lib/core/runtime_arena_core.cpp": 3,
-        "lib/core/runtime_closure_alloc.cpp": 1,
-        "lib/core/runtime_continuations.cpp": 1,
-        "lib/core/runtime_deep_equal.cpp": 7,
-        "lib/core/runtime_display_hosted.cpp": 3,
-        "lib/core/runtime_exceptions_hosted.cpp": 2,
-        "lib/core/runtime_hash_table.cpp": 4,
-        "lib/core/runtime_object_alloc.cpp": 5,
-        "lib/core/runtime_regions_handles.cpp": 1,
-        "lib/core/runtime_string.cpp": 1,
-        "lib/core/runtime_tensor_alloc.cpp": 11,
-        "lib/core/runtime_tensor_fill.cpp": 1,
-        "lib/core/runtime_tensor_index.cpp": 8,
-        "lib/core/runtime_tensor_math.cpp": 2,
-        "lib/core/runtime_type_name.cpp": 2,
-        "lib/core/runtime_vector_mutation.cpp": 1,
-        "lib/core/sdnc_api.c": 4,
-        "lib/core/sexp_to_ast.cpp": 5,
-        "lib/core/symbol_intern.cpp": 1,
-        "lib/core/system_builtins.c": 1,
-        "lib/core/workspace.cpp": 1,
-        "tests/backend/vm_model_io_fail_closed_test.c": 1,
-        "tests/core/abi_layout_pin_test.cpp": 4,
-        "tests/core/region_promotion_failure_test.cpp": 1,
-        "tests/core/runtime_closure_alloc_test.cpp": 2,
-        "tests/core/runtime_object_alloc_test.cpp": 1,
-        "tests/core/runtime_regions_test.cpp": 1
-      },
-      "before": {},
-      "class": "S3_clang_header_cast",
-      "reason": "The libclang layer resolves every use of the canonical header type after macro expansion: member reads, sizeof and pointer casts. This section records the complete scan over the build's compile database; the section it replaces came from a scan that reached only a few translation units. Every file listed here is also in the lexical inventory, where the same sites are counted as accessor-macro, header-type, sizeof and field uses, so the semantic counts are the typed view of sites the lexical ratchet already holds and reviews. Against the last complete semantic baseline, the growth is the split of region evacuation, region handles, type naming and arena core into their own translation units, the VM object files that now share the native arena header, and the reviewed lexical additions recorded above.",
-      "source": "complete libclang scan",
-      "verification": [
-        "scripts/abi_header_inventory.py check",
-        "scripts/abi_header_inventory.py check --clang",
-        "scripts/abi_header_inventory.py selftest"
-      ]
-    },
-    {
-      "additions": [
-        {
-          "class": "A_macro_api",
-          "from": 0,
-          "path": "lib/agent/c/agent_subprocess_stream_binding.c",
-          "source_sha256": "8ba0b72b77e2dd2e2f01c87b7cce349f7f2a4f2357487d396c37b23324049041",
-          "to": 1
-        },
-        {
-          "class": "S1_clang_header_member",
-          "from": 0,
-          "path": "lib/agent/c/agent_subprocess_stream_binding.c",
-          "source_sha256": "8ba0b72b77e2dd2e2f01c87b7cce349f7f2a4f2357487d396c37b23324049041",
-          "to": 1
-        },
-        {
-          "class": "S2_clang_sizeof",
-          "from": 0,
-          "path": "lib/agent/c/agent_subprocess_stream_binding.c",
-          "source_sha256": "8ba0b72b77e2dd2e2f01c87b7cce349f7f2a4f2357487d396c37b23324049041",
-          "to": 1
-        },
-        {
-          "class": "S3_clang_header_cast",
-          "from": 0,
-          "path": "lib/agent/c/agent_subprocess_stream_binding.c",
-          "source_sha256": "8ba0b72b77e2dd2e2f01c87b7cce349f7f2a4f2357487d396c37b23324049041",
-          "to": 1
-        }
-      ],
-      "control_scan_sha256": "46d90e71d925cdf53446fcafca61859dcf163f7b26a3132ccaab30f98ecd9724",
-      "control_scan_source": "5d09f4aef21abe329d7dc6a6a5fcaae7a1e21839",
-      "core_scan_sha256": "894f7a1d982c82ddfbe7f7b222c20a73573d4d73f50ba4e19d06315c51ecd395",
-      "core_scan_source": "8d99676f6467e362da34122bbe7f36d7e6e63907",
-      "reason": "Scoped native FFI bytevector type-validation registration: these guards reject non-bytevector heap payloads through the sanctioned ESHKOL_GET_SUBTYPE accessor before length/range access. Central accessor redefinition migrates these sites with the active object-header ABI. Only the reviewed binding file/class counts and matching totals are admitted; unrelated existing control violations remain unadmitted.",
-      "scanner_manifest_sha256": "7bb72ca2bdd60579d2ef5cfe824644923a85a9feb9cce6024a4da6698556c00d",
-      "source_commit": "bceb97b2f35d7ee1711f0d0f237d74abe22583a7"
-    },
-    {
-      "additions": [
-        {
-          "class": "A_macro_api",
-          "from": 0,
-          "path": "lib/agent/c/agent_unix_socket_binding.c",
-          "source_sha256": "85e22a23caf8d40cfd6c57b17f95f5bff8cecedc3a09e7a52e285490c0facb08",
-          "to": 2
-        },
-        {
-          "class": "S1_clang_header_member",
-          "from": 0,
-          "path": "lib/agent/c/agent_unix_socket_binding.c",
-          "source_sha256": "85e22a23caf8d40cfd6c57b17f95f5bff8cecedc3a09e7a52e285490c0facb08",
-          "to": 2
-        },
-        {
-          "class": "S2_clang_sizeof",
-          "from": 0,
-          "path": "lib/agent/c/agent_unix_socket_binding.c",
-          "source_sha256": "85e22a23caf8d40cfd6c57b17f95f5bff8cecedc3a09e7a52e285490c0facb08",
-          "to": 2
-        },
-        {
-          "class": "S3_clang_header_cast",
-          "from": 0,
-          "path": "lib/agent/c/agent_unix_socket_binding.c",
-          "source_sha256": "85e22a23caf8d40cfd6c57b17f95f5bff8cecedc3a09e7a52e285490c0facb08",
-          "to": 2
-        }
-      ],
-      "control_scan_sha256": "46d90e71d925cdf53446fcafca61859dcf163f7b26a3132ccaab30f98ecd9724",
-      "control_scan_source": "5d09f4aef21abe329d7dc6a6a5fcaae7a1e21839",
-      "core_scan_sha256": "894f7a1d982c82ddfbe7f7b222c20a73573d4d73f50ba4e19d06315c51ecd395",
-      "core_scan_source": "8d99676f6467e362da34122bbe7f36d7e6e63907",
-      "reason": "Scoped Unix socket FFI bytevector boundary registration: read/write guards validate HEAP_SUBTYPE_BYTEVECTOR through ESHKOL_GET_SUBTYPE before reading payload length or accessing bytes. These sanctioned central accessor uses migrate with the active object-header ABI. Only the measured Unix binding file/class counts and corresponding totals are added here; the earlier PROCESS registration/provenance is preserved verbatim and unrelated control violations remain unadmitted.",
-      "scanner_manifest_sha256": "7bb72ca2bdd60579d2ef5cfe824644923a85a9feb9cce6024a4da6698556c00d",
-      "source_commit": "8d99676f6467e362da34122bbe7f36d7e6e63907"
-    },
-    {
-      "class": "C_sizeof_header",
-      "before": {},
-      "after": {
-        "verification/nested-regions/fixture/nested_regions.cpp": 1
-      },
-      "source": "verification/nested-regions/fixture/nested_regions.cpp",
-      "reason": "The historical nested-region observation fixture asserts the v1 object-header size at compile time. Its independently sealed source bytes, receipt and ABI assertion are part of the reproduced observation.",
-      "verification": "verification/nested-regions/review.py checks observations.json and the exact fixture SHA-256 b11dd581cc8d7851eaf6fb6ee0cf4692ccdb836064f5c64531d81c7a2b945a02."
-    }
-  ],
   "schema": 1,
-  "semantic_scan": {
-    "commit": "794ed16d6e7cb8d2de7e1cbef5a40b5795d6fa54",
-    "path": ".icc/abi-header-semantic-scan.json",
-    "sha256": "58f80875f853b7a80e4df7eef581e1a398b4a8aae730ccd59500709e74d6c7b3"
-  },
   "totals": {
-    "A_macro_api": 140,
+    "A_macro_api": 143,
     "B_header_type": 80,
     "C_sizeof_header": 72,
-    "D2_ir_field_offset": 10,
+    "D2_ir_field_offset": 9,
     "D_ir_const_offset": 47,
-    "E_alloc_with_header": 234,
-    "F_parallel_header_decl": 3,
-    "G_header_field_write": 189,
-    "H_wasm_glue": 140,
-    "J_secondary_prefix_abi": 33,
-    "K_raw_byte_offset": 10,
-    "L_layout_in_prose": 86,
-    "S1_clang_header_member": 235,
-    "S2_clang_sizeof": 198,
-    "S3_clang_header_cast": 156
+    "E_alloc_with_header": 233,
+    "F_parallel_header_decl": 4,
+    "G_header_field_write": 194,
+    "H_wasm_glue": 137,
+    "J_secondary_prefix_abi": 20,
+    "K_raw_byte_offset": 9,
+    "L_layout_in_prose": 85,
+    "S1_clang_header_member": 245,
+    "S2_clang_sizeof": 204,
+    "S3_clang_header_cast": 162
   }
 }

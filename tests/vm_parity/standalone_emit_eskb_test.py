@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Standalone VM --emit-eskb writes a real metadata-carrying module."""
+import os
 import struct
 import subprocess
 import sys
@@ -21,9 +22,10 @@ def main() -> int:
             "(define later 5)\n"
             "(display (read-later))\n(newline)\n"
         )
+        env = {**os.environ, "ESHKOL_VM_NO_DISASM": "1"}
         result = subprocess.run(
             [str(vm), "--emit-eskb", str(output), str(source)],
-            capture_output=True, text=True, check=False, timeout=120,
+            capture_output=True, text=True, check=False, timeout=120, env=env,
         )
         if result.returncode != 0 or not output.is_file():
             print(f"FAIL: rc={result.returncode} output={result.stdout!r} "
@@ -36,7 +38,7 @@ def main() -> int:
             print(f"FAIL: forward-reference output={result.stdout!r}", file=sys.stderr)
             return 1
         replay = subprocess.run(
-            [str(vm), str(output)], capture_output=True, text=True, check=False, timeout=120,
+            [str(vm), str(output)], capture_output=True, text=True, check=False, timeout=120, env=env,
         )
         if replay.returncode != 0 or replay.stdout != result.stdout:
             print(f"FAIL: saved ESKB replay returned {replay.returncode} and {replay.stdout!r}",

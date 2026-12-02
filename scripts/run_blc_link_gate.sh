@@ -15,7 +15,7 @@ export ESHKOL_LIB_DIR="$PROJECT_ROOT/lib"
 export ESHKOL_JIT_CACHE=0 ESHKOL_JIT_COMPILE_THREADS=1
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export ESHKOL_BLC_LINK_ROWS="$PROJECT_ROOT/tests/fixtures/blc/link-rows.txt"
-ROWS="$(wc -l < "$ESHKOL_BLC_LINK_ROWS")"
+ROWS="$(wc -l < "$ESHKOL_BLC_LINK_ROWS" | tr -d '[:space:]')"
 ARGS=(--no-stdlib -I "$PROJECT_ROOT/lib" -L "$PROJECT_ROOT/lib" -O0)
 TEST="$PROJECT_ROOT/tests/stdlib/blc_link_test.esk"
 WORK="$ESHKOL_TEST_TMPDIR"

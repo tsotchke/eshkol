@@ -105,7 +105,8 @@ typedef enum VmLowLevelErr {
     VM_LLMEM_ERR_ARITY,
     VM_LLMEM_ERR_TYPE_MISMATCH,
     VM_LLMEM_ERR_UNKNOWN_INTRINSIC,
-    VM_LLMEM_ERR_TRAP
+    VM_LLMEM_ERR_TRAP,
+    VM_LLMEM_ERR_UNSAFE_ASM_TRAP
 } VmLowLevelErr;
 
 static inline const char* vm_llmem_err_str(VmLowLevelErr err) {
@@ -124,6 +125,7 @@ static inline const char* vm_llmem_err_str(VmLowLevelErr err) {
         case VM_LLMEM_ERR_TYPE_MISMATCH:     return "intrinsic signature type mismatch";
         case VM_LLMEM_ERR_UNKNOWN_INTRINSIC: return "unknown target intrinsic";
         case VM_LLMEM_ERR_TRAP:              return "target-intrinsic llvm.trap executed";
+        case VM_LLMEM_ERR_UNSAFE_ASM_TRAP:   return "unsafe-asm: privileged or host-only instruction trapped in VM";
         default:                             return "unknown low-level memory error";
     }
 }
@@ -143,6 +145,8 @@ typedef enum VmLowLevelType {
     VM_LLTYPE_U64,
     VM_LLTYPE_USIZE,
     VM_LLTYPE_PTR,
+    VM_LLTYPE_F32,
+    VM_LLTYPE_F64,
     VM_LLTYPE_NULL
 } VmLowLevelType;
 
@@ -153,12 +157,14 @@ static inline size_t vm_llmem_type_size(VmLowLevelType t) {
         case VM_LLTYPE_I16:
         case VM_LLTYPE_U16:   return 2;
         case VM_LLTYPE_I32:
-        case VM_LLTYPE_U32:   return 4;
+        case VM_LLTYPE_U32:
+        case VM_LLTYPE_F32:   return 4;
         case VM_LLTYPE_I64:
         case VM_LLTYPE_ISIZE:
         case VM_LLTYPE_U64:
         case VM_LLTYPE_USIZE:
-        case VM_LLTYPE_PTR:   return 8;
+        case VM_LLTYPE_PTR:
+        case VM_LLTYPE_F64:   return 8;
         case VM_LLTYPE_NULL:
         default:              return 0;
     }
@@ -179,6 +185,10 @@ static inline bool vm_llmem_type_is_pointer(VmLowLevelType t) {
     return t == VM_LLTYPE_PTR;
 }
 
+static inline bool vm_llmem_type_is_float(VmLowLevelType t) {
+    return t == VM_LLTYPE_F32 || t == VM_LLTYPE_F64;
+}
+
 static inline bool vm_llmem_type_is_integer(VmLowLevelType t) {
     switch (t) {
         case VM_LLTYPE_I8:
@@ -197,6 +207,10 @@ static inline bool vm_llmem_type_is_integer(VmLowLevelType t) {
 
 static inline bool vm_llmem_type_is_memory_scalar(VmLowLevelType t) {
     return vm_llmem_type_is_integer(t) || t == VM_LLTYPE_PTR;
+}
+
+static inline bool vm_llmem_type_is_layout_scalar(VmLowLevelType t) {
+    return vm_llmem_type_is_memory_scalar(t) || vm_llmem_type_is_float(t);
 }
 
 static int vm_llmem_ascii_tolower(int c) {
@@ -269,6 +283,15 @@ static VmLowLevelErr vm_llmem_parse_type(const char* name, bool allow_null,
     }
     if (vm_llmem_streq_nocase(name, "ptr") || vm_llmem_streq_nocase(name, "pointer")) {
         *out_type = VM_LLTYPE_PTR;
+        return VM_LLMEM_OK;
+    }
+    if (vm_llmem_streq_nocase(name, "f32") || vm_llmem_streq_nocase(name, "float32")) {
+        *out_type = VM_LLTYPE_F32;
+        return VM_LLMEM_OK;
+    }
+    if (vm_llmem_streq_nocase(name, "f64") || vm_llmem_streq_nocase(name, "float64") ||
+        vm_llmem_streq_nocase(name, "double")) {
+        *out_type = VM_LLTYPE_F64;
         return VM_LLMEM_OK;
     }
     if (vm_llmem_streq_nocase(name, "null") || vm_llmem_streq_nocase(name, "nil")) {
@@ -1558,6 +1581,278 @@ static VmLowLevelErr vm_llmem_target_intrinsic(VmLowLevelMem* mem,
     }
 
     return VM_LLMEM_ERR_UNKNOWN_INTRINSIC;
+}
+
+/* ── Group F: Hardware Layout Field Access (field-ref / field-set! / volatile-*) ── */
+
+static VmLowLevelErr vm_llmem_read_raw_bits(const VmLowLevelMem* mem,
+                                            uint64_t ptr,
+                                            size_t sz,
+                                            bool is_volatile,
+                                            uint64_t* out_bits) {
+    if (!out_bits) return VM_LLMEM_ERR_INVALID_PTR;
+    *out_bits = 0;
+    if (sz != 1 && sz != 2 && sz != 4 && sz != 8) return VM_LLMEM_ERR_INVALID_TYPE;
+
+    VmLowLevelSlot* slot = NULL;
+    uint32_t off = 0;
+    VmLowLevelErr err = vm_llmem_resolve(mem, ptr, sz, &slot, &off);
+    if (err != VM_LLMEM_OK) return err;
+
+    if (is_volatile) atomic_signal_fence(memory_order_seq_cst);
+    uint64_t raw = 0;
+    uint64_t sz_mask = (sz == 8) ? ~0ULL : ((1ULL << (sz * 8)) - 1ULL);
+    if ((off % sz) == 0) {
+        size_t word_idx = (size_t)off / 8;
+        unsigned shift = (unsigned)((off % 8) * 8);
+        uint64_t word = (uint64_t)atomic_load_explicit(&slot->words[word_idx],
+                                                       memory_order_relaxed);
+        raw = (word >> shift) & sz_mask;
+    } else {
+        for (size_t i = 0; i < sz; i++) {
+            raw |= ((uint64_t)vm_llmem_read_byte_relaxed(slot, (size_t)off + i)) << (i * 8);
+        }
+    }
+    if (is_volatile) atomic_signal_fence(memory_order_seq_cst);
+
+    *out_bits = raw;
+    return VM_LLMEM_OK;
+}
+
+static VmLowLevelErr vm_llmem_write_raw_bits(VmLowLevelMem* mem,
+                                             uint64_t ptr,
+                                             size_t sz,
+                                             uint64_t raw_bits,
+                                             bool is_volatile) {
+    if (sz != 1 && sz != 2 && sz != 4 && sz != 8) return VM_LLMEM_ERR_INVALID_TYPE;
+
+    VmLowLevelSlot* slot = NULL;
+    uint32_t off = 0;
+    VmLowLevelErr err = vm_llmem_resolve(mem, ptr, sz, &slot, &off);
+    if (err != VM_LLMEM_OK) return err;
+
+    if (is_volatile) atomic_signal_fence(memory_order_seq_cst);
+    if (sz == 8 && (off % 8) == 0) {
+        size_t word_idx = (size_t)off / 8;
+        atomic_store_explicit(&slot->words[word_idx], (int64_t)raw_bits, memory_order_relaxed);
+    } else if ((off % sz) == 0) {
+        size_t word_idx = (size_t)off / 8;
+        unsigned shift = (unsigned)((off % 8) * 8);
+        uint64_t field_mask = (sz == 8) ? ~0ULL : ((1ULL << (sz * 8)) - 1ULL);
+        uint64_t word_mask = field_mask << shift;
+        uint64_t shifted = (raw_bits & field_mask) << shift;
+        _Atomic int64_t* word_ptr = &slot->words[word_idx];
+        int64_t cur = atomic_load_explicit(word_ptr, memory_order_relaxed);
+        for (;;) {
+            int64_t next = (int64_t)((((uint64_t)cur) & ~word_mask) | shifted);
+            if (atomic_compare_exchange_weak_explicit(word_ptr, &cur, next,
+                                                      memory_order_relaxed,
+                                                      memory_order_relaxed)) {
+                break;
+            }
+        }
+    } else {
+        for (size_t i = 0; i < sz; i++) {
+            vm_llmem_write_byte_relaxed(slot, (size_t)off + i,
+                                        (uint8_t)((raw_bits >> (i * 8)) & 0xFFu));
+        }
+    }
+    if (is_volatile) atomic_signal_fence(memory_order_seq_cst);
+    return VM_LLMEM_OK;
+}
+
+/**
+ * @brief Read a scalar or unsigned LSB-first bitfield from a layout field address.
+ */
+static VmLowLevelErr vm_llmem_layout_field_load(const VmLowLevelMem* mem,
+                                                uint64_t ptr,
+                                                VmLowLevelType type,
+                                                uint32_t bit_offset,
+                                                uint32_t bit_width,
+                                                bool is_bitfield,
+                                                bool is_volatile,
+                                                int64_t* out_int,
+                                                double* out_float,
+                                                bool* out_is_float) {
+    if (!out_int || !out_float || !out_is_float) return VM_LLMEM_ERR_INVALID_PTR;
+    *out_int = 0;
+    *out_float = 0.0;
+    *out_is_float = false;
+
+    if (!vm_llmem_type_is_layout_scalar(type)) return VM_LLMEM_ERR_INVALID_TYPE;
+    size_t sz = vm_llmem_type_size(type);
+    uint64_t raw = 0;
+    VmLowLevelErr err = vm_llmem_read_raw_bits(mem, ptr, sz, is_volatile, &raw);
+    if (err != VM_LLMEM_OK) return err;
+
+    if (is_bitfield) {
+        if (bit_offset >= 64 || bit_width == 0 || bit_width > 64) {
+            return VM_LLMEM_ERR_INVALID_TYPE;
+        }
+        uint64_t shifted = raw >> bit_offset;
+        uint64_t mask = (bit_width >= 64) ? ~0ULL : ((1ULL << bit_width) - 1ULL);
+        *out_int = (int64_t)(shifted & mask);
+        *out_is_float = false;
+        return VM_LLMEM_OK;
+    }
+
+    if (type == VM_LLTYPE_F32) {
+        uint32_t u32 = (uint32_t)(raw & 0xFFFFFFFFULL);
+        float f = 0.0f;
+        memcpy(&f, &u32, sizeof(f));
+        *out_float = (double)f;
+        *out_is_float = true;
+        return VM_LLMEM_OK;
+    }
+    if (type == VM_LLTYPE_F64) {
+        double d = 0.0;
+        memcpy(&d, &raw, sizeof(d));
+        *out_float = d;
+        *out_is_float = true;
+        return VM_LLMEM_OK;
+    }
+
+    *out_int = vm_llmem_extend_scalar(raw, type);
+    *out_is_float = false;
+    return VM_LLMEM_OK;
+}
+
+/**
+ * @brief Write a scalar or unsigned LSB-first bitfield (RMW) at a layout field address.
+ */
+static VmLowLevelErr vm_llmem_layout_field_store(VmLowLevelMem* mem,
+                                                 uint64_t ptr,
+                                                 VmLowLevelType type,
+                                                 uint32_t bit_offset,
+                                                 uint32_t bit_width,
+                                                 bool is_bitfield,
+                                                 bool is_volatile,
+                                                 int64_t int_val,
+                                                 double float_val) {
+    if (!vm_llmem_type_is_layout_scalar(type)) return VM_LLMEM_ERR_INVALID_TYPE;
+    size_t sz = vm_llmem_type_size(type);
+
+    if (is_bitfield) {
+        if (bit_offset >= 64 || bit_width == 0 || bit_width > 64) {
+            return VM_LLMEM_ERR_INVALID_TYPE;
+        }
+        uint64_t cur = 0;
+        VmLowLevelErr err = vm_llmem_read_raw_bits(mem, ptr, sz, is_volatile, &cur);
+        if (err != VM_LLMEM_OK) return err;
+
+        uint64_t mask = (bit_width >= 64) ? ~0ULL : ((1ULL << bit_width) - 1ULL);
+        uint64_t clear_mask = ~(mask << bit_offset);
+        uint64_t new_bits = (((uint64_t)int_val) & mask) << bit_offset;
+        uint64_t updated = (cur & clear_mask) | new_bits;
+        return vm_llmem_write_raw_bits(mem, ptr, sz, updated, is_volatile);
+    }
+
+    if (type == VM_LLTYPE_F32) {
+        float f = (float)float_val;
+        uint32_t u32 = 0;
+        memcpy(&u32, &f, sizeof(u32));
+        return vm_llmem_write_raw_bits(mem, ptr, 4, (uint64_t)u32, is_volatile);
+    }
+    if (type == VM_LLTYPE_F64) {
+        double d = float_val;
+        uint64_t u64 = 0;
+        memcpy(&u64, &d, sizeof(u64));
+        return vm_llmem_write_raw_bits(mem, ptr, 8, u64, is_volatile);
+    }
+
+    return vm_llmem_write_raw_bits(mem, ptr, sz, (uint64_t)int_val, is_volatile);
+}
+
+/* ── Group G: Inline Assembly (unsafe-asm) ── */
+
+/**
+ * @brief Portable C11 VM execution for `(unsafe-asm ret-type template constraints [arg-type arg-val]...)`.
+ *
+ * Known portable/harmless instructions (`""`, `nop`, `pause`, `yield`, memory
+ * fences, and cycle-counter reads) are emulated deterministically in C11.
+ * Privileged or host-ISA-only instructions fail closed with
+ * VM_LLMEM_ERR_UNSAFE_ASM_TRAP rather than invoking undefined behavior.
+ */
+static VmLowLevelErr vm_llmem_unsafe_asm(VmLowLevelMem* mem,
+                                         VmLowLevelType ret_type,
+                                         const char* asm_template,
+                                         const char* constraints,
+                                         size_t num_args,
+                                         const VmLowLevelType* arg_types,
+                                         const int64_t* arg_vals,
+                                         int64_t* out_val) {
+    if (!asm_template || !constraints || !out_val) return VM_LLMEM_ERR_INVALID_TYPE;
+    *out_val = 0;
+
+    if (ret_type == VM_LLTYPE_INVALID) return VM_LLMEM_ERR_INVALID_TYPE;
+    if (num_args > 0 && (!arg_types || !arg_vals)) return VM_LLMEM_ERR_ARITY;
+    for (size_t i = 0; i < num_args; i++) {
+        if (!vm_llmem_type_is_memory_scalar(arg_types[i])) {
+            return VM_LLMEM_ERR_INVALID_TYPE;
+        }
+    }
+
+    /* Trim leading/trailing ASCII whitespace and lowercase for matching. */
+    const char* p = asm_template;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    size_t len = strlen(p);
+    while (len > 0 && (p[len - 1] == ' ' || p[len - 1] == '\t' ||
+                       p[len - 1] == '\r' || p[len - 1] == '\n' ||
+                       p[len - 1] == ';')) {
+        len--;
+    }
+
+    char norm[128];
+    if (len >= sizeof(norm)) {
+        return VM_LLMEM_ERR_UNSAFE_ASM_TRAP;
+    }
+    for (size_t i = 0; i < len; i++) {
+        norm[i] = (char)vm_llmem_ascii_tolower((unsigned char)p[i]);
+    }
+    norm[len] = '\0';
+
+    /* Compiler barrier / no-op / spin-wait hints */
+    if (norm[0] == '\0' ||
+        strcmp(norm, "nop") == 0 ||
+        strcmp(norm, "pause") == 0 ||
+        strcmp(norm, "rep; nop") == 0 ||
+        strcmp(norm, "yield") == 0 ||
+        strcmp(norm, "wfe") == 0 ||
+        strcmp(norm, "sev") == 0 ||
+        strcmp(norm, "isb") == 0 ||
+        strcmp(norm, "hint") == 0) {
+        atomic_signal_fence(memory_order_seq_cst);
+        *out_val = 0;
+        return VM_LLMEM_OK;
+    }
+
+    /* Portable memory fences */
+    if (strcmp(norm, "mfence") == 0 ||
+        strcmp(norm, "sfence") == 0 ||
+        strcmp(norm, "lfence") == 0 ||
+        strncmp(norm, "fence", 5) == 0 ||
+        strncmp(norm, "dmb", 3) == 0 ||
+        strncmp(norm, "dsb", 3) == 0 ||
+        strncmp(norm, "lock addl", 9) == 0) {
+        atomic_thread_fence(memory_order_seq_cst);
+        *out_val = 0;
+        return VM_LLMEM_OK;
+    }
+
+    /* Cycle / timestamp counter reads */
+    if (strcmp(norm, "rdtsc") == 0 ||
+        strcmp(norm, "rdtscp") == 0 ||
+        strstr(norm, "cntvct_el0") != NULL ||
+        strncmp(norm, "rdcycle", 7) == 0 ||
+        (strstr(norm, "csrr") != NULL &&
+         (strstr(norm, "cycle") != NULL || strstr(norm, "time") != NULL))) {
+        uint64_t c = mem ? ++mem->cycle_counter : 0;
+        *out_val = (ret_type == VM_LLTYPE_NULL) ? 0 : vm_llmem_extend_scalar(c, ret_type);
+        return VM_LLMEM_OK;
+    }
+
+    /* Privileged or host-ISA-specific instruction: fail closed cleanly. */
+    return VM_LLMEM_ERR_UNSAFE_ASM_TRAP;
 }
 
 #endif /* VM_LOWLEVEL_MEM_C_INCLUDED */

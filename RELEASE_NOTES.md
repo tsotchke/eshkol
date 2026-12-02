@@ -1,7 +1,7 @@
 # Eshkol v1.4.0-connection — Release Notes
 
 **Status:** RELEASE CANDIDATE.
-**Planned release date:** Wednesday, November 25, 2026.
+**Planned release date:** Tuesday, December 1, 2026.
 
 Final publication requires fresh exact-commit qualification (full CTest and VM
 parity suites) with no failed, skipped or infrastructure-only checks, and an

@@ -23106,6 +23106,68 @@ tensor_inverse_done:
         vm_push(vm, rty == VM_LLTYPE_NULL ? NIL_VAL : INT_VAL(out));
         break;
     }
+    case 2931: { /* layout field load: (field_ptr, packed_desc) -> int64 or float */
+        Value desc = vm_pop(vm), p = vm_pop(vm);
+        uint64_t d = (uint64_t)desc.as.i;
+        VmLowLevelType ty = (VmLowLevelType)(d & 0xFFu);
+        uint32_t bit_offset = (uint32_t)((d >> 8) & 0xFFu);
+        uint32_t bit_width = (uint32_t)((d >> 16) & 0xFFu);
+        bool is_bitfield = ((d >> 24) & 1u) != 0;
+        bool is_volatile = ((d >> 25) & 1u) != 0;
+        int64_t out_int = 0;
+        double out_float = 0.0;
+        bool out_is_float = false;
+        VmLowLevelErr err = vm_llmem_layout_field_load(
+            &vm->llmem, (uint64_t)p.as.i, ty, bit_offset, bit_width,
+            is_bitfield, is_volatile, &out_int, &out_float, &out_is_float);
+        if (err != VM_LLMEM_OK) { vm_raise_error_msg(vm, vm_llmem_err_str(err)); break; }
+        vm_push(vm, out_is_float ? FLOAT_VAL(out_float) : INT_VAL(out_int));
+        break;
+    }
+    case 2932: { /* layout field store: (field_ptr, val, packed_desc) -> null */
+        Value desc = vm_pop(vm), val = vm_pop(vm), p = vm_pop(vm);
+        uint64_t d = (uint64_t)desc.as.i;
+        VmLowLevelType ty = (VmLowLevelType)(d & 0xFFu);
+        uint32_t bit_offset = (uint32_t)((d >> 8) & 0xFFu);
+        uint32_t bit_width = (uint32_t)((d >> 16) & 0xFFu);
+        bool is_bitfield = ((d >> 24) & 1u) != 0;
+        bool is_volatile = ((d >> 25) & 1u) != 0;
+        int64_t iv = (val.type == VAL_INT) ? val.as.i : (int64_t)as_number_vm(vm, val);
+        double fv = as_number_vm(vm, val);
+        VmLowLevelErr err = vm_llmem_layout_field_store(
+            &vm->llmem, (uint64_t)p.as.i, ty, bit_offset, bit_width,
+            is_bitfield, is_volatile, iv, fv);
+        if (err != VM_LLMEM_OK) { vm_raise_error_msg(vm, vm_llmem_err_str(err)); break; }
+        vm_push(vm, NIL_VAL);
+        break;
+    }
+    case 2933: { /* unsafe-asm: (ret_type, tmpl, cons, [arg_type, arg_val]..., argc) -> val or null */
+        Value argc_v = vm_pop(vm);
+        int argc = (argc_v.type == VAL_INT) ? (int)argc_v.as.i : -1;
+        if (argc < 0 || argc > 16) {
+            vm_raise_error_msg(vm, "unsafe-asm: invalid argument count");
+            break;
+        }
+        VmLowLevelType arg_types[16];
+        int64_t arg_vals[16];
+        for (int i = argc - 1; i >= 0; i--) {
+            Value av = vm_pop(vm);
+            Value at = vm_pop(vm);
+            arg_types[i] = (VmLowLevelType)at.as.i;
+            arg_vals[i] = (av.type == VAL_INT) ? av.as.i : (int64_t)as_number_vm(vm, av);
+        }
+        Value cons_v = vm_pop(vm), tmpl_v = vm_pop(vm), ret_v = vm_pop(vm);
+        VmString* ts = vm_value_as_string(vm, tmpl_v);
+        VmString* cs = vm_value_as_string(vm, cons_v);
+        VmLowLevelType rty = (VmLowLevelType)ret_v.as.i;
+        int64_t out = 0;
+        VmLowLevelErr err = vm_llmem_unsafe_asm(
+            &vm->llmem, rty, ts ? ts->data : NULL, cs ? cs->data : NULL,
+            (size_t)argc, arg_types, arg_vals, &out);
+        if (err != VM_LLMEM_OK) { vm_raise_error_msg(vm, vm_llmem_err_str(err)); break; }
+        vm_push(vm, rty == VM_LLTYPE_NULL ? NIL_VAL : INT_VAL(out));
+        break;
+    }
 
     default:
         /* Check provider typed externs (TensorCore 3000-3030, Moonlab Quantum 3040-3075, PQC ML-KEM 3080-3083) */

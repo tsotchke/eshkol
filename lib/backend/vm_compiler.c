@@ -106,20 +106,25 @@ static const char* vm_macro_capture_name(const Node* identifier, char* buffer,
     return buffer;
 }
 
-/** @brief Make every top-level `define-syntax` of a unit visible to the
- *         whole unit before any form is compiled, as the native expander
- *         does: a procedure body may use a macro defined further down. Each
- *         form registers again where it stands, so a later redefinition
- *         still takes effect from its own position. */
+static int vm_register_hardware_layout(Node* node, int allow_redefine);
+
+/** @brief Make every top-level `define-syntax` and `define-layout` of a unit
+ *         visible to the whole unit before any form is compiled, as the native
+ *         expander/Pass-0 does: a procedure body may use a macro or layout
+ *         defined further down. Each form registers again where it stands, so
+ *         a later redefinition still takes effect from its own position. */
 static void vm_preregister_unit_syntax(FuncChunk* unit, Node** forms, int n) {
     for (int i = 0; i < n; ++i) {
         Node* form = forms[i];
-        if (!form || form->type != N_LIST || form->n_children != 3 ||
-            !is_sym(form->children[0], "define-syntax"))
+        if (!form || form->type != N_LIST || form->n_children < 2)
             continue;
-        if (vm_macro_define_syntax((const MacroNode*)form)) {
-            vm_macro_capture_definition(&g_macros[g_n_macros - 1], unit);
-            vm_macro_seal(&g_macros[g_n_macros - 1]);
+        if (form->n_children == 3 && is_sym(form->children[0], "define-syntax")) {
+            if (vm_macro_define_syntax((const MacroNode*)form)) {
+                vm_macro_capture_definition(&g_macros[g_n_macros - 1], unit);
+                vm_macro_seal(&g_macros[g_n_macros - 1]);
+            }
+        } else if (is_sym(form->children[0], "define-layout")) {
+            vm_register_hardware_layout(form, 1);
         }
     }
 }
@@ -1015,6 +1020,631 @@ static void compile_hott_form(FuncChunk* c, Node* node) {
         chunk_emit(c, OP_VOID, 0);  /* a declaration is an expression with no value */
     }
     free(result);
+}
+
+/* ── Hardware Layout, Static-Assert & Unsafe-Asm Compiler Support (PR #960 parity) ── */
+
+#define VM_MAX_HARDWARE_LAYOUTS 256
+#define VM_MAX_LAYOUT_FIELDS    256
+
+typedef struct VmLayoutField {
+    char           name[128];
+    char           type_name[128];
+    VmLowLevelType scalar_type;
+    uint64_t       byte_offset;
+    uint64_t       elem_size;
+    uint64_t       total_size;
+    uint64_t       alignment;
+    uint64_t       array_count;
+    uint32_t       bit_offset;
+    uint32_t       bit_width;
+    int            is_array;
+    int            is_nested_layout;
+    int            is_bitfield;
+} VmLayoutField;
+
+typedef struct VmLayoutDef {
+    char           name[128];
+    uint64_t       size;
+    uint64_t       alignment;
+    uint64_t       explicit_align;
+    int            is_packed;
+    int            side_effect_free_read;
+    int            n_fields;
+    VmLayoutField* fields;
+} VmLayoutDef;
+
+static VmLayoutDef g_vm_layouts[VM_MAX_HARDWARE_LAYOUTS];
+static int g_vm_n_layouts = 0;
+
+static uint64_t vm_layout_align_up(uint64_t v, uint64_t a) {
+    if (a <= 1) return v;
+    return (v + a - 1) & ~(a - 1);
+}
+
+static VmLayoutDef* vm_find_layout(const char* name) {
+    if (!name) return NULL;
+    for (int i = 0; i < g_vm_n_layouts; i++) {
+        if (strcmp(g_vm_layouts[i].name, name) == 0) {
+            return &g_vm_layouts[i];
+        }
+    }
+    return NULL;
+}
+
+static const VmLayoutField* vm_find_layout_field(const VmLayoutDef* layout, const char* fname) {
+    if (!layout || !fname) return NULL;
+    for (int i = 0; i < layout->n_fields; i++) {
+        if (strcmp(layout->fields[i].name, fname) == 0) {
+            return &layout->fields[i];
+        }
+    }
+    return NULL;
+}
+
+static int vm_eval_const_layout_expr(const Node* expr, int64_t* out_val, const char* who);
+
+static int vm_resolve_layout_type_metrics(const Node* type_node,
+                                          uint64_t* out_size,
+                                          uint64_t* out_align,
+                                          const char* who) {
+    if (!type_node || !out_size || !out_align) return 0;
+
+    /* Fixed inline array: (array <elem-type> <count>) */
+    if (type_node->type == N_LIST && type_node->n_children >= 1 &&
+        is_sym(type_node->children[0], "array")) {
+        if (type_node->n_children != 3) {
+            vm_compile_error("(array <elem-type> <count>) requires 2 arguments", who);
+            return 0;
+        }
+        int64_t count = 0;
+        if (!vm_eval_const_layout_expr(type_node->children[2], &count, who) || count <= 0) {
+            vm_compile_error("array count must be a positive compile-time integer", who);
+            return 0;
+        }
+        uint64_t elem_size = 0, elem_align = 1;
+        if (!vm_resolve_layout_type_metrics(type_node->children[1], &elem_size, &elem_align, who)) {
+            return 0;
+        }
+        *out_size = elem_size * (uint64_t)count;
+        *out_align = elem_align;
+        return 1;
+    }
+
+    if (type_node->type != N_SYMBOL || !type_node->symbol[0]) {
+        vm_compile_error("expected a machine scalar type, layout name, or (array T N)", who);
+        return 0;
+    }
+
+    const VmLayoutDef* def = vm_find_layout(type_node->symbol);
+    if (def) {
+        *out_size = def->size;
+        *out_align = def->alignment;
+        return 1;
+    }
+
+    VmLowLevelType st = VM_LLTYPE_INVALID;
+    if (vm_llmem_parse_type(type_node->symbol, false, &st) != VM_LLMEM_OK ||
+        !vm_llmem_type_is_layout_scalar(st)) {
+        vm_compile_error("unknown layout or scalar type", type_node->symbol);
+        return 0;
+    }
+    uint64_t sz = (uint64_t)vm_llmem_type_size(st);
+    *out_size = sz;
+    *out_align = sz;
+    return 1;
+}
+
+static int vm_eval_const_layout_expr(const Node* expr, int64_t* out_val, const char* who) {
+    if (!expr || !out_val) return 0;
+    if (expr->type == N_NUMBER) {
+        *out_val = expr->is_int ? expr->ival : (int64_t)expr->numval;
+        return 1;
+    }
+    if (expr->type == N_BOOL) {
+        *out_val = expr->numval != 0 ? 1 : 0;
+        return 1;
+    }
+    if (expr->type != N_LIST || expr->n_children < 1 ||
+        expr->children[0]->type != N_SYMBOL || !expr->children[0]->symbol[0]) {
+        vm_compile_error("non-constant expression in compile-time layout evaluation", who);
+        return 0;
+    }
+
+    const char* fn = expr->children[0]->symbol;
+    if (strcmp(fn, "sizeof") == 0 || strcmp(fn, "alignof") == 0) {
+        if (expr->n_children != 2) {
+            vm_compile_error("sizeof/alignof requires exactly 1 type/layout argument", who);
+            return 0;
+        }
+        uint64_t sz = 0, al = 1;
+        if (!vm_resolve_layout_type_metrics(expr->children[1], &sz, &al, fn)) {
+            return 0;
+        }
+        *out_val = (int64_t)(strcmp(fn, "sizeof") == 0 ? sz : al);
+        return 1;
+    }
+    if (strcmp(fn, "offsetof") == 0 || strcmp(fn, "bit-offset") == 0) {
+        if (expr->n_children != 3 ||
+            expr->children[1]->type != N_SYMBOL ||
+            expr->children[2]->type != N_SYMBOL) {
+            vm_compile_error("offsetof/bit-offset requires (<layout> <field>)", who);
+            return 0;
+        }
+        const VmLayoutDef* def = vm_find_layout(expr->children[1]->symbol);
+        if (!def) {
+            vm_compile_error("unknown layout", expr->children[1]->symbol);
+            return 0;
+        }
+        const VmLayoutField* f = vm_find_layout_field(def, expr->children[2]->symbol);
+        if (!f) {
+            vm_compile_error("unknown layout field", expr->children[2]->symbol);
+            return 0;
+        }
+        *out_val = (int64_t)(strcmp(fn, "offsetof") == 0 ? f->byte_offset : f->bit_offset);
+        return 1;
+    }
+    if (strcmp(fn, "and") == 0) {
+        for (int i = 1; i < expr->n_children; i++) {
+            int64_t v = 0;
+            if (!vm_eval_const_layout_expr(expr->children[i], &v, who)) return 0;
+            if (v == 0) { *out_val = 0; return 1; }
+        }
+        *out_val = 1;
+        return 1;
+    }
+    if (strcmp(fn, "or") == 0) {
+        for (int i = 1; i < expr->n_children; i++) {
+            int64_t v = 0;
+            if (!vm_eval_const_layout_expr(expr->children[i], &v, who)) return 0;
+            if (v != 0) { *out_val = 1; return 1; }
+        }
+        *out_val = 0;
+        return 1;
+    }
+    if (strcmp(fn, "not") == 0 && expr->n_children == 2) {
+        int64_t a = 0;
+        if (!vm_eval_const_layout_expr(expr->children[1], &a, who)) return 0;
+        *out_val = (a == 0) ? 1 : 0;
+        return 1;
+    }
+    if (expr->n_children == 3) {
+        int64_t a = 0, b = 0;
+        if (!vm_eval_const_layout_expr(expr->children[1], &a, who)) return 0;
+        if (!vm_eval_const_layout_expr(expr->children[2], &b, who)) return 0;
+        if (strcmp(fn, "+") == 0) { *out_val = a + b; return 1; }
+        if (strcmp(fn, "-") == 0) { *out_val = a - b; return 1; }
+        if (strcmp(fn, "*") == 0) { *out_val = a * b; return 1; }
+        if (strcmp(fn, "quotient") == 0 && b != 0) { *out_val = a / b; return 1; }
+        if (strcmp(fn, "remainder") == 0 && b != 0) { *out_val = a % b; return 1; }
+        if (strcmp(fn, "=") == 0) { *out_val = (a == b) ? 1 : 0; return 1; }
+        if (strcmp(fn, "<") == 0) { *out_val = (a < b) ? 1 : 0; return 1; }
+        if (strcmp(fn, "<=") == 0) { *out_val = (a <= b) ? 1 : 0; return 1; }
+        if (strcmp(fn, ">") == 0) { *out_val = (a > b) ? 1 : 0; return 1; }
+        if (strcmp(fn, ">=") == 0) { *out_val = (a >= b) ? 1 : 0; return 1; }
+    }
+
+    vm_compile_error("unsupported compile-time layout operator", fn);
+    return 0;
+}
+
+static int vm_register_hardware_layout(Node* node, int allow_redefine) {
+    if (!node || node->n_children < 3) {
+        vm_compile_error("define-layout requires a layout name and at least one field", NULL);
+        return 0;
+    }
+    if (node->children[1]->type != N_SYMBOL || !node->children[1]->symbol[0]) {
+        vm_compile_error("define-layout expects a symbol name as its first argument", NULL);
+        return 0;
+    }
+    const char* layout_name = node->children[1]->symbol;
+    VmLayoutDef* existing = vm_find_layout(layout_name);
+    if (existing && !allow_redefine) {
+        return 1;
+    }
+
+    VmLayoutDef def;
+    memset(&def, 0, sizeof(def));
+    strncpy(def.name, layout_name, sizeof(def.name) - 1);
+    def.name[sizeof(def.name) - 1] = '\0';
+
+    int idx = 2;
+    while (idx < node->n_children &&
+           node->children[idx]->type == N_SYMBOL &&
+           node->children[idx]->symbol[0] == ':') {
+        const char* mod = node->children[idx]->symbol;
+        if (strcmp(mod, ":repr-c") == 0) {
+            idx++;
+        } else if (strcmp(mod, ":packed") == 0) {
+            def.is_packed = 1;
+            idx++;
+        } else if (strcmp(mod, ":side-effect-free-read") == 0) {
+            def.side_effect_free_read = 1;
+            idx++;
+        } else if (strcmp(mod, ":align") == 0) {
+            if (idx + 1 >= node->n_children) {
+                vm_compile_error("define-layout: :align requires a power-of-two integer", layout_name);
+                return 0;
+            }
+            int64_t aval = 0;
+            if (!vm_eval_const_layout_expr(node->children[idx + 1], &aval, "define-layout") ||
+                aval <= 0 || ((aval & (aval - 1)) != 0)) {
+                vm_compile_error("define-layout: :align must be a positive power-of-two integer", layout_name);
+                return 0;
+            }
+            def.explicit_align = (uint64_t)aval;
+            idx += 2;
+        } else {
+            vm_compile_error("define-layout: unsupported layout modifier", mod);
+            return 0;
+        }
+    }
+
+    int num_fields = node->n_children - idx;
+    if (num_fields <= 0 || num_fields > VM_MAX_LAYOUT_FIELDS) {
+        vm_compile_error("define-layout requires between 1 and 256 fields", layout_name);
+        return 0;
+    }
+
+    VmLayoutField* fields = (VmLayoutField*)calloc((size_t)num_fields, sizeof(VmLayoutField));
+    if (!fields) {
+        vm_compile_error("define-layout: out of memory allocating field table", layout_name);
+        return 0;
+    }
+
+    uint64_t cur_offset = 0;
+    uint64_t max_align = 1;
+    int in_bf = 0;
+    uint64_t bf_unit_offset = 0;
+    uint64_t bf_unit_size = 0;
+    uint32_t bf_unit_bits = 0;
+    uint32_t bf_next_bit = 0;
+    int n_out = 0;
+
+    for (; idx < node->n_children; idx++) {
+        Node* fn_node = node->children[idx];
+        if (!fn_node || fn_node->type != N_LIST || fn_node->n_children < 2 ||
+            fn_node->children[0]->type != N_SYMBOL || !fn_node->children[0]->symbol[0]) {
+            free(fields);
+            vm_compile_error("define-layout: each field must be (<name> <type> [:bits N])", layout_name);
+            return 0;
+        }
+
+        const char* fname = fn_node->children[0]->symbol;
+        for (int k = 0; k < n_out; k++) {
+            if (strcmp(fields[k].name, fname) == 0) {
+                free(fields);
+                vm_compile_error("define-layout: duplicate field", fname);
+                return 0;
+            }
+        }
+
+        VmLayoutField* f = &fields[n_out];
+        memset(f, 0, sizeof(*f));
+        strncpy(f->name, fname, sizeof(f->name) - 1);
+        f->name[sizeof(f->name) - 1] = '\0';
+        f->array_count = 1;
+
+        Node* ftype_node = fn_node->children[1];
+
+        if (fn_node->n_children == 4) {
+            if (!is_sym(fn_node->children[2], ":bits")) {
+                free(fields);
+                vm_compile_error("define-layout: expected ':bits <width>'", fname);
+                return 0;
+            }
+            int64_t bw = 0;
+            if (!vm_eval_const_layout_expr(fn_node->children[3], &bw, "define-layout") || bw <= 0) {
+                free(fields);
+                vm_compile_error("define-layout: :bits width must be a positive integer", fname);
+                return 0;
+            }
+            f->is_bitfield = 1;
+            f->bit_width = (uint32_t)bw;
+        } else if (fn_node->n_children != 2) {
+            free(fields);
+            vm_compile_error("define-layout: invalid field descriptor", fname);
+            return 0;
+        }
+
+        if (f->is_bitfield) {
+            if (ftype_node->type != N_SYMBOL || !ftype_node->symbol[0]) {
+                free(fields);
+                vm_compile_error("define-layout: bitfield requires an unsigned scalar integer type", fname);
+                return 0;
+            }
+            VmLowLevelType st = VM_LLTYPE_INVALID;
+            if (vm_llmem_parse_type(ftype_node->symbol, false, &st) != VM_LLMEM_OK ||
+                !vm_llmem_type_is_integer(st) || vm_llmem_type_is_signed(st)) {
+                free(fields);
+                vm_compile_error("define-layout: bitfield requires an unsigned integer base type", fname);
+                return 0;
+            }
+            uint64_t unit_size = (uint64_t)vm_llmem_type_size(st);
+            uint64_t unit_align = unit_size;
+            uint32_t unit_bits = (uint32_t)(unit_size * 8);
+            if (f->bit_width > unit_bits) {
+                free(fields);
+                vm_compile_error("define-layout: bitfield width exceeds storage unit", fname);
+                return 0;
+            }
+
+            strncpy(f->type_name, ftype_node->symbol, sizeof(f->type_name) - 1);
+            f->scalar_type = st;
+            f->elem_size = unit_size;
+            f->total_size = unit_size;
+            f->alignment = def.is_packed ? 1 : unit_align;
+
+            if (in_bf && bf_unit_size == unit_size && (bf_next_bit + f->bit_width <= bf_unit_bits)) {
+                f->byte_offset = bf_unit_offset;
+                f->bit_offset = bf_next_bit;
+                bf_next_bit += f->bit_width;
+            } else {
+                uint64_t eff_align = def.is_packed ? 1 : unit_align;
+                bf_unit_offset = vm_layout_align_up(cur_offset, eff_align);
+                cur_offset = bf_unit_offset + unit_size;
+                if (eff_align > max_align) max_align = eff_align;
+                bf_unit_size = unit_size;
+                bf_unit_bits = unit_bits;
+                bf_next_bit = f->bit_width;
+                in_bf = 1;
+                f->byte_offset = bf_unit_offset;
+                f->bit_offset = 0;
+            }
+        } else {
+            in_bf = 0;
+            Node* elem_node = ftype_node;
+            if (ftype_node->type == N_LIST && ftype_node->n_children >= 1 &&
+                is_sym(ftype_node->children[0], "array")) {
+                if (ftype_node->n_children != 3) {
+                    free(fields);
+                    vm_compile_error("define-layout: (array T N) requires 2 arguments", fname);
+                    return 0;
+                }
+                int64_t cnt = 0;
+                if (!vm_eval_const_layout_expr(ftype_node->children[2], &cnt, "define-layout") || cnt <= 0) {
+                    free(fields);
+                    vm_compile_error("define-layout: array length must be a positive integer", fname);
+                    return 0;
+                }
+                f->is_array = 1;
+                f->array_count = (uint64_t)cnt;
+                elem_node = ftype_node->children[1];
+            }
+
+            if (!elem_node || elem_node->type != N_SYMBOL || !elem_node->symbol[0]) {
+                free(fields);
+                vm_compile_error("define-layout: invalid field element type", fname);
+                return 0;
+            }
+            strncpy(f->type_name, elem_node->symbol, sizeof(f->type_name) - 1);
+
+            uint64_t elem_size = 0, elem_align = 1;
+            const VmLayoutDef* nested = vm_find_layout(elem_node->symbol);
+            if (nested) {
+                f->is_nested_layout = 1;
+                elem_size = nested->size;
+                elem_align = nested->alignment;
+            } else {
+                VmLowLevelType st = VM_LLTYPE_INVALID;
+                if (vm_llmem_parse_type(elem_node->symbol, false, &st) != VM_LLMEM_OK ||
+                    !vm_llmem_type_is_layout_scalar(st)) {
+                    free(fields);
+                    vm_compile_error("define-layout: unknown field type", elem_node->symbol);
+                    return 0;
+                }
+                f->scalar_type = st;
+                elem_size = (uint64_t)vm_llmem_type_size(st);
+                elem_align = elem_size;
+            }
+
+            uint64_t eff_align = def.is_packed ? 1 : elem_align;
+            cur_offset = vm_layout_align_up(cur_offset, eff_align);
+            f->byte_offset = cur_offset;
+            f->elem_size = elem_size;
+            f->total_size = elem_size * f->array_count;
+            f->alignment = eff_align;
+            cur_offset += f->total_size;
+            if (eff_align > max_align) max_align = eff_align;
+        }
+
+        n_out++;
+    }
+
+    def.alignment = def.is_packed ? 1 : max_align;
+    if (def.explicit_align > def.alignment) {
+        def.alignment = def.explicit_align;
+    }
+    def.size = vm_layout_align_up(cur_offset, def.alignment);
+    def.n_fields = n_out;
+    def.fields = fields;
+
+    if (existing) {
+        free(existing->fields);
+        *existing = def;
+    } else {
+        if (g_vm_n_layouts >= VM_MAX_HARDWARE_LAYOUTS) {
+            free(fields);
+            vm_compile_error("define-layout: hardware layout table full", layout_name);
+            return 0;
+        }
+        g_vm_layouts[g_vm_n_layouts++] = def;
+    }
+    return 1;
+}
+
+static uint64_t vm_pack_layout_field_desc(const VmLayoutField* field, int is_volatile) {
+    return ((uint64_t)(field->scalar_type & 0xFFu)) |
+           (((uint64_t)(field->bit_offset & 0xFFu)) << 8) |
+           (((uint64_t)(field->bit_width & 0xFFu)) << 16) |
+           (((uint64_t)(field->is_bitfield ? 1u : 0u)) << 24) |
+           (((uint64_t)(is_volatile ? 1u : 0u)) << 25);
+}
+
+static void vm_compile_layout_field_access(FuncChunk* c, Node* node,
+                                           int is_set, int is_volatile, int is_addr,
+                                           const char* who) {
+    if (!node || node->n_children < 4) {
+        vm_compile_error("layout field access requires (<layout> <ptr> <field> ...)", who);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (node->children[1]->type != N_SYMBOL || node->children[3]->type != N_SYMBOL) {
+        vm_compile_error("layout field access requires symbol names for layout and field", who);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    const VmLayoutDef* layout = vm_find_layout(node->children[1]->symbol);
+    if (!layout) {
+        vm_compile_error("unknown layout", node->children[1]->symbol);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    const VmLayoutField* field = vm_find_layout_field(layout, node->children[3]->symbol);
+    if (!field) {
+        vm_compile_error("unknown layout field", node->children[3]->symbol);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    int expected_children = is_set
+        ? (field->is_array ? 6 : 5)
+        : (field->is_array ? 5 : 4);
+    int allow_array_base_addr = is_addr && field->is_array && node->n_children == 4;
+    if (node->n_children != expected_children && !allow_array_base_addr) {
+        vm_compile_error("wrong argument count for layout field access", field->name);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    if (!is_addr && field->is_nested_layout) {
+        vm_compile_error("nested layout field must be addressed with field-addr", field->name);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    /* Tsotchke-chan Invariant #2: volatile RMW on bitfield requires :side-effect-free-read */
+    if (is_set && is_volatile && field->is_bitfield && !layout->side_effect_free_read) {
+        vm_compile_error("volatile-field-set! on bitfield requires :side-effect-free-read on layout",
+                         layout->name);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    /* Compute field_ptr = ptr-add(base_ptr, byte_offset + [index * elem_size]) */
+    int saved_locals = c->n_locals;
+    compile_expr(c, node->children[2], 0); /* base_ptr */
+    add_operand_local(c);
+
+    if (field->is_array && !allow_array_base_addr) {
+        int off_saved = c->n_locals;
+        compile_expr(c, node->children[4], 0); /* index */
+        add_operand_local(c);
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->elem_size)));
+        c->n_locals = off_saved;
+        chunk_emit(c, OP_MUL, 0);
+        add_operand_local(c);
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->byte_offset)));
+        c->n_locals = off_saved;
+        chunk_emit(c, OP_ADD, 0);
+    } else {
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->byte_offset)));
+    }
+
+    c->n_locals = saved_locals;
+    chunk_emit(c, OP_NATIVE_CALL, 2914); /* vm_llmem_ptr_add(base_ptr, byte_off) -> field_ptr */
+
+    if (is_addr) {
+        return;
+    }
+
+    uint64_t packed = vm_pack_layout_field_desc(field, is_volatile);
+
+    if (!is_set) {
+        int load_saved = c->n_locals;
+        add_operand_local(c); /* field_ptr */
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)packed)));
+        c->n_locals = load_saved;
+        chunk_emit(c, OP_NATIVE_CALL, 2931); /* layout field load */
+        return;
+    }
+
+    int store_saved = c->n_locals;
+    add_operand_local(c); /* field_ptr */
+    int val_idx = field->is_array ? 5 : 4;
+    compile_expr(c, node->children[val_idx], 0); /* val */
+    add_operand_local(c);
+    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)packed)));
+    c->n_locals = store_saved;
+    chunk_emit(c, OP_NATIVE_CALL, 2932); /* layout field store */
+}
+
+static void vm_compile_unsafe_asm(FuncChunk* c, Node* node) {
+    if (!node || node->n_children < 4) {
+        vm_compile_error("unsafe-asm requires return type, template string, and constraints string", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (((node->n_children - 4) % 2) != 0) {
+        vm_compile_error("unsafe-asm requires argument type/value pairs after constraints", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (node->children[1]->type != N_SYMBOL || !node->children[1]->symbol[0]) {
+        vm_compile_error("unsafe-asm expects a return type symbol", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    VmLowLevelType rty = VM_LLTYPE_INVALID;
+    if (vm_llmem_parse_type(node->children[1]->symbol, true, &rty) != VM_LLMEM_OK) {
+        vm_compile_error("unsafe-asm: unsupported return type", node->children[1]->symbol);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (node->children[2]->type != N_STRING || node->children[3]->type != N_STRING) {
+        vm_compile_error("unsafe-asm expects string literals for template and constraints", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    int num_args = (node->n_children - 4) / 2;
+    if (num_args > 16) {
+        vm_compile_error("unsafe-asm: too many arguments (max 16)", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    VmLowLevelType arg_types[16];
+    for (int i = 0; i < num_args; i++) {
+        Node* ty_node = node->children[4 + i * 2];
+        if (!ty_node || ty_node->type != N_SYMBOL ||
+            vm_llmem_parse_type(ty_node->symbol, false, &arg_types[i]) != VM_LLMEM_OK ||
+            !vm_llmem_type_is_memory_scalar(arg_types[i])) {
+            vm_compile_error("unsafe-asm: unsupported argument type",
+                             (ty_node && ty_node->type == N_SYMBOL) ? ty_node->symbol : NULL);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
+    }
+
+    int saved_locals = c->n_locals;
+    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)rty)));
+    add_operand_local(c);
+    compile_packed_string_literal(c, node->children[2]->string_data ? node->children[2]->string_data : "",
+                                  node->children[2]->string_len);
+    add_operand_local(c);
+    compile_packed_string_literal(c, node->children[3]->string_data ? node->children[3]->string_data : "",
+                                  node->children[3]->string_len);
+    add_operand_local(c);
+    for (int i = 0; i < num_args; i++) {
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)arg_types[i])));
+        add_operand_local(c);
+        compile_expr(c, node->children[4 + i * 2 + 1], 0);
+        add_operand_local(c);
+    }
+    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)num_args)));
+    c->n_locals = saved_locals;
+    chunk_emit(c, OP_NATIVE_CALL, 2933);
 }
 
 static void compile_expr(FuncChunk* c, Node* node, int tail) {
@@ -7522,6 +8152,96 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      *    leaves one value -- the unspecified value -- for its context to
      *    consume, and the enclosing sequence's pop stays balanced. -- */
     if (is_sym(head, "define-type")) { chunk_emit(c, OP_VOID, 0); return; }
+
+    /* -- Hardware layouts, compile-time layout metrics, static-assert, field access, unsafe-asm -- */
+    if (is_sym(head, "define-layout") && !vm_head_user_rebound(c, head)) {
+        vm_register_hardware_layout(node, 1);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (is_sym(head, "static-assert") && !vm_head_user_rebound(c, head)) {
+        if (node->n_children < 2 || node->n_children > 3) {
+            vm_compile_error("static-assert requires 1 condition and optional message string", NULL);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
+        const char* msg = "assertion condition evaluated to false";
+        if (node->n_children == 3 && node->children[2]->type == N_STRING &&
+            node->children[2]->string_data) {
+            msg = node->children[2]->string_data;
+        }
+        int64_t val = 0;
+        if (vm_eval_const_layout_expr(node->children[1], &val, "static-assert") && val == 0) {
+            vm_compile_error("static-assert failed", msg);
+        }
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if ((is_sym(head, "sizeof") || is_sym(head, "alignof")) && !vm_head_user_rebound(c, head)) {
+        int is_sizeof = is_sym(head, "sizeof");
+        const char* who = is_sizeof ? "sizeof" : "alignof";
+        if (node->n_children != 2) {
+            vm_compile_error("sizeof/alignof requires 1 type/layout argument", who);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        uint64_t sz = 0, al = 1;
+        if (!vm_resolve_layout_type_metrics(node->children[1], &sz, &al, who)) {
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)(is_sizeof ? sz : al))));
+        return;
+    }
+    if ((is_sym(head, "offsetof") || is_sym(head, "bit-offset")) && !vm_head_user_rebound(c, head)) {
+        int is_offsetof = is_sym(head, "offsetof");
+        const char* who = is_offsetof ? "offsetof" : "bit-offset";
+        if (node->n_children != 3 ||
+            node->children[1]->type != N_SYMBOL ||
+            node->children[2]->type != N_SYMBOL) {
+            vm_compile_error("offsetof/bit-offset requires (<layout> <field>)", who);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        const VmLayoutDef* layout = vm_find_layout(node->children[1]->symbol);
+        if (!layout) {
+            vm_compile_error("unknown layout", node->children[1]->symbol);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        const VmLayoutField* field = vm_find_layout_field(layout, node->children[2]->symbol);
+        if (!field) {
+            vm_compile_error("unknown layout field", node->children[2]->symbol);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)(is_offsetof ? field->byte_offset : field->bit_offset))));
+        return;
+    }
+    if (is_sym(head, "field-addr") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 0, 0, 1, "field-addr");
+        return;
+    }
+    if (is_sym(head, "field-ref") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 0, 0, 0, "field-ref");
+        return;
+    }
+    if (is_sym(head, "field-set!") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 1, 0, 0, "field-set!");
+        return;
+    }
+    if (is_sym(head, "volatile-field-ref") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 0, 1, 0, "volatile-field-ref");
+        return;
+    }
+    if (is_sym(head, "volatile-field-set!") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 1, 1, 0, "volatile-field-set!");
+        return;
+    }
+    if (is_sym(head, "unsafe-asm") && !vm_head_user_rebound(c, head)) {
+        vm_compile_unsafe_asm(c, node);
+        return;
+    }
 
     /* -- forall (polymorphic type annotation form: compile-time only, evaluates body if 3+ children) -- */
     if (is_sym(head, "forall") && !vm_head_user_rebound(c, head)) {

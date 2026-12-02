@@ -1327,15 +1327,15 @@ static const BuiltinDef BUILTINS[] = {
     /* ═══════════════════════════════════════════════════════════════
      * ADR-0064 Wave 4A: Pure-C11 stackful coroutines (2800-2808)
      * ═══════════════════════════════════════════════════════════════ */
-    {"make-coroutine",     2800, 1, 0},
-    {"coroutine?",         2801, 1, 0},
-    {"coroutine-resume",   2802, 2, 1},
-    {"coroutine-yield",    2803, 1, -2},
-    {"coroutine-status",   2804, 1, 0},
-    {"coroutine-raise",    2805, 2, 0},
-    {"coroutine-release!", 2806, 1, 0},
-    {"coroutine-stats",    2807, 0, 0},
-    {"current-coroutine",  2808, 0, 0},
+    {"make-coroutine", 2800, 1},
+    {"coroutine?", 2801, 1},
+    {"coroutine-resume", 2802, 2, 1},
+    {"coroutine-yield", 2803, 1, -2},
+    {"coroutine-status", 2804, 1},
+    {"coroutine-raise", 2805, 2},
+    {"coroutine-release!", 2806, 1},
+    {"coroutine-stats", 2807, 0},
+    {"current-coroutine", 2808, 0},
     /* ═══════════════════════════════════════════════════════════════
      * ADR-0064 Wave 4B: eval, environments, AD AST, & embeddable VM (2820-2839)
      * ═══════════════════════════════════════════════════════════════ */
@@ -1369,7 +1369,7 @@ static const BuiltinDef BUILTINS[] = {
     {"__arena-used", 2903, 0},
     {"thread-pool-stats", 2904, 0},
     {"system", 2905, 1},
-    {"poll-fd", 2906, 3},
+    {"poll-fd", 2906, 3, 2},
     /* Low-level guest memory, pointers, volatile, atomics, fences, target-intrinsic */
     {"null-ptr", 2910, 0},
     {"addr-of", 2911, 1},
@@ -1391,7 +1391,7 @@ static const BuiltinDef BUILTINS[] = {
     {"atomic-fetch-xor!", 2927, 4},
     {"compiler-fence", 2928, 1},
     {"memory-fence", 2929, 1},
-    {"target-intrinsic", 2930, 3, -2},
+    {"target-intrinsic", 2930, 3},
     {NULL, 0, 0}
 };
 

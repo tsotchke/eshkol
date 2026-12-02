@@ -10,6 +10,7 @@ WORK_ROOT="$6"
 LLVM_AS="${7:-}"
 LLC="${8:-}"
 WORK="$(mktemp -d "$WORK_ROOT/stdlib-identity.XXXXXX")"
+WORK="$(cd "$WORK" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
 # Exercise all stamped/unstamped controls through one writable cache. Sharing
 # the source while changing the embedded marker must never reuse the old IR.

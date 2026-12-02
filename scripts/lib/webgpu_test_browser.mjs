@@ -4,8 +4,8 @@
 export async function loadWebGpuPlaywright(importModule = specifier => import(specifier)) {
     const candidates = [
         'playwright',
-        new URL('../../node_modules/playwright/index.mjs', import.meta.url).href,
         new URL('../../.scratch/node_modules/playwright/index.mjs', import.meta.url).href,
+        new URL('../../node_modules/playwright/index.mjs', import.meta.url).href,
     ];
     if (process.env.NODE_PATH) {
         for (const dir of process.env.NODE_PATH.split(':').filter(Boolean)) {

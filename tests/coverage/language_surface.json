@@ -14287,20 +14287,20 @@
     }
   },
   "counts": {
-    "builtins_total": 1127,
-    "builtins_in_vm_table": 1065,
-    "builtins_in_llvm_aot_dispatch": 812,
-    "builtins_aot_only": 40,
+    "builtins_total": 1144,
+    "builtins_in_vm_table": 1095,
+    "builtins_in_llvm_aot_dispatch": 825,
+    "builtins_aot_only": 27,
     "quantum_agent_ffi_builtins": 22,
     "special_forms": 122,
     "ast_ops": 114,
     "prelude": 739
   },
   "builtins_by_category": {
-    "ffi_system": 302,
-    "tensor_ad": 244,
+    "ffi_system": 304,
+    "tensor_ad": 245,
+    "misc": 99,
     "numeric": 90,
-    "misc": 85,
     "predicate": 76,
     "geometry": 56,
     "list_pair": 53,
@@ -14616,6 +14616,18 @@
         "native_llvm"
       ],
       "category": "numeric"
+    },
+    {
+      "name": "__arena-used",
+      "ids": [
+        2903
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "__eshkol-emergency-exit",
@@ -15757,6 +15769,18 @@
       "category": "tensor_ad"
     },
     {
+      "name": "ad-squared-distance",
+      "ids": [
+        2901
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
       "name": "ad-sub",
       "ids": [
         395
@@ -15951,13 +15975,26 @@
     },
     {
       "name": "addr-of",
+      "ids": [
+        2911
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm",
+        "native_llvm"
+      ],
+      "category": "ffi_system"
+    },
+    {
+      "name": "alignof",
       "ids": [],
       "arity": null,
       "min_arity": null,
       "backends": [
         "native_llvm"
       ],
-      "category": "ffi_system"
+      "category": "misc"
     },
     {
       "name": "allow-sleep",
@@ -16062,6 +16099,18 @@
       "category": "tensor_ad"
     },
     {
+      "name": "arena_tape_release",
+      "ids": [
+        2900
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "arithmetic-shift",
       "ids": [
         1696
@@ -16163,90 +16212,117 @@
     },
     {
       "name": "atomic-compare-exchange!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2922
+      ],
+      "arity": 6,
+      "min_arity": 6,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-exchange!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2921
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-add!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2923
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-and!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2925
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-or!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2926
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-sub!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2924
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-xor!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2927
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-load",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2919
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-store!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2920
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -16417,6 +16493,16 @@
         "native_llvm"
       ],
       "category": "numeric"
+    },
+    {
+      "name": "bit-offset",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
     },
     {
       "name": "bit-shift-left",
@@ -17528,10 +17614,13 @@
     },
     {
       "name": "compiler-fence",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2928
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -18231,6 +18320,16 @@
         "vm"
       ],
       "category": "ffi_system"
+    },
+    {
+      "name": "define-layout",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
     },
     {
       "name": "deflate",
@@ -19514,6 +19613,36 @@
       "category": "consciousness"
     },
     {
+      "name": "field-addr",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "field-ref",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "field-set!",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "file-atime",
       "ids": [
         1753
@@ -19939,6 +20068,19 @@
         "vm"
       ],
       "category": "consciousness"
+    },
+    {
+      "name": "free-energy-bethe",
+      "ids": [
+        528
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm",
+        "native_llvm"
+      ],
+      "category": "misc"
     },
     {
       "name": "fs-unwatch",
@@ -22674,10 +22816,13 @@
     },
     {
       "name": "memory-fence",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2929
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -22998,10 +23143,13 @@
     },
     {
       "name": "null-ptr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2910
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -23080,6 +23228,16 @@
         "vm"
       ],
       "category": "ffi_system"
+    },
+    {
+      "name": "offsetof",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
     },
     {
       "name": "on!",
@@ -23590,10 +23748,13 @@
     },
     {
       "name": "poll-fd",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2906
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -23905,40 +24066,52 @@
     },
     {
       "name": "ptr->string",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2915
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "ptr->string-n",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2916
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "ptr->usize",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2912
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "ptr-add",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2914
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -25021,11 +25194,24 @@
       "category": "numeric"
     },
     {
-      "name": "sleep",
+      "name": "sizeof",
       "ids": [],
       "arity": null,
       "min_arity": null,
       "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "sleep",
+      "ids": [
+        1718
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -25318,6 +25504,16 @@
         "native_llvm"
       ],
       "category": "tensor_ad"
+    },
+    {
+      "name": "static-assert",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
     },
     {
       "name": "step-decay-lr",
@@ -26030,10 +26226,13 @@
     },
     {
       "name": "system",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2905
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -26075,6 +26274,18 @@
         "native_llvm"
       ],
       "category": "numeric"
+    },
+    {
+      "name": "target-intrinsic",
+      "ids": [
+        2930
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "taylor",
@@ -27041,10 +27252,13 @@
     },
     {
       "name": "thread-pool-stats",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2904
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -27434,6 +27648,16 @@
       "category": "ffi_system"
     },
     {
+      "name": "unsafe-asm",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "unsetenv",
       "ids": [
         1713
@@ -27513,10 +27737,13 @@
     },
     {
       "name": "usize->ptr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2913
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -27741,31 +27968,60 @@
       "category": "misc_core"
     },
     {
-      "name": "volatile-load",
+      "name": "volatile-field-ref",
       "ids": [],
       "arity": null,
       "min_arity": null,
       "backends": [
+        "native_llvm"
+      ],
+      "category": "ffi_system"
+    },
+    {
+      "name": "volatile-field-set!",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "ffi_system"
+    },
+    {
+      "name": "volatile-load",
+      "ids": [
+        2917
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "volatile-store!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2918
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "vqe-energy-primitive",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2902
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc"

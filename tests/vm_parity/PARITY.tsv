@@ -11,8 +11,9 @@
 # Seeded 2026-07-03 from the live extraction; regenerate a skeleton with
 #   scripts/vm_parity_audit.py --seed
 # name	status	justification
-arena_tape_release	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: native operator tapes use an owning arena mark/release interval; the bytecode VM's operator tape is owned by VmRegionSta
-__arena-used	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: native arena introspection probe; bytecode VM has separate region accounting
+
+
+
 %	vm-supported	ADR-0064 Wave 1 verified parity
 *	vm-supported	a negative zero stays inexact: (* -1.0 0.0) is -0.0 at run time and in the constant folder, not the exact integer 0 (corpus/38_numeric_reader_roundtrip.esk); exactness follows the operand TAGS, never the result's value shape: any inexact operand makes the result inexact, so (- 2.0 1.0) stays 1.0 and does not become the exact 1; a ratnum mixed with a flonum computes with both operands instead of truncating the flonum into the numerator (corpus/52_numeric_tag_dispatch.esk, tests/vm/numeric_tag_dispatch_surface_regression.esk); an exact bignum-with-ratnum result is exact, not an inexact fallback (corpus/64_bignum_rational_mixed.esk)
 +	vm-supported	exactness follows the operand TAGS, never the result's value shape: any inexact operand makes the result inexact, so (- 2.0 1.0) stays 1.0 and does not become the exact 1; a ratnum mixed with a flonum computes with both operands instead of truncating the flonum into the numerator (corpus/52_numeric_tag_dispatch.esk, tests/vm/numeric_tag_dispatch_surface_regression.esk); an exact bignum-with-ratnum result is exact, not an inexact fallback (corpus/64_bignum_rational_mixed.esk)
@@ -24,6 +25,7 @@ __arena-used	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (
 =	vm-supported	
 >	vm-supported	
 >=	vm-supported	
+__arena-used	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: native arena introspection probe; bytecode VM has separate region accounting
 _format-list	vm-supported	
 _region-close-list	vm-supported	
 _region-open	vm-supported	
@@ -59,6 +61,7 @@ adam	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 adam-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 adamw-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 addr-of	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+alignof	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 hardware layout compile-time alignment (vm_compiler.c)
 allow-sleep	vm-supported	
 and	vm-supported	
 angle	vm-supported	
@@ -68,14 +71,12 @@ append-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 apply	vm-supported	
 apply-window	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 arange	vm-supported	#322: 1/2/3-arg (arange stop | start stop | start stop step) via a VM-compiler special form; native handler pops (start,stop,step)
+arena_tape_release	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: native operator tapes use an owning arena mark/release interval; the bytecode VM's operator tape is owned by VmRegionSta
 arithmetic-shift	vm-supported	
 asin	vm-supported	a complex operand routes to the shared complex core (principal branch) rather than collapsing to asin(0) (corpus/54_complex_transcendentals.esk)
 asinh	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
 assq	vm-supported	ADR-0064 Wave 1 verified parity
 assv	vm-supported	ADR-0064 Wave 1 verified parity
-memv	vm-supported	ADR-0064 Wave 1 verified parity
-partition	vm-supported	ADR-0064 Wave 1 verified parity
-string-contains	vm-supported	ADR-0064 Wave 1 verified parity
 atan	vm-supported	
 atan2	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
 atanh	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
@@ -98,6 +99,7 @@ begin	vm-supported
 binary-cross-entropy-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 binary-port?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 bit-count	vm-supported	native fid + VM BUILTINS 2202; alias of popcount (docs/API_REFERENCE.md spelling)
+bit-offset	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 hardware layout bitfield offset (vm_compiler.c)
 bit-shift-left	vm-supported	native fid + VM BUILTINS 2200; arithmetic-shift with a positive count
 bit-shift-right	vm-supported	native fid + VM BUILTINS 2201; arithmetic-shift with a negated count
 bitwise-and	vm-supported	
@@ -162,6 +164,25 @@ char=?	vm-supported
 char>=?	vm-supported	ADR-0064 Wave 1 verified parity
 char>?	vm-supported	
 char?	vm-supported	
+chart->sphere	vm-supported	ADR-0064 Wave 1 verified parity
+chart-alpha	vm-supported	ADR-0064 Wave 1 verified parity
+chart-attention	vm-supported	ADR-0064 Wave 1 verified parity
+chart-attention-weights	vm-supported	ADR-0064 Wave 1 verified parity
+chart-conformal-factor	vm-supported	ADR-0064 Wave 1 verified parity
+chart-convention-id	vm-supported	ADR-0064 Wave 1 verified parity
+chart-default-temperature	vm-supported	ADR-0064 Wave 1 verified parity
+chart-distance	vm-supported	ADR-0064 Wave 1 verified parity
+chart-distance-jet	vm-supported	ADR-0064 Wave 1 verified parity
+chart-exp-map	vm-supported	ADR-0064 Wave 1 verified parity
+chart-log-map	vm-supported	ADR-0064 Wave 1 verified parity
+chart-mobius-add	vm-supported	ADR-0064 Wave 1 verified parity
+chart-mobius-scalar	vm-supported	ADR-0064 Wave 1 verified parity
+chart-project	vm-supported	ADR-0064 Wave 1 verified parity
+chart-riemannian-grad	vm-supported	ADR-0064 Wave 1 verified parity
+chart-sq-distance	vm-supported	ADR-0064 Wave 1 verified parity
+chart-sq-distance-gradient	vm-supported	ADR-0064 Wave 1 verified parity
+chart-sq-distance-jet	vm-supported	ADR-0064 Wave 1 verified parity
+chart-transport	vm-supported	ADR-0064 Wave 1 verified parity
 check-grad-health	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 clip-grad-norm!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 close-input-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
@@ -211,6 +232,7 @@ dataloader-length	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 dataloader-next	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 dataloader-reset	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 dataloader-reset!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+define-layout	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 C ABI hardware layout declaration with bitfields/arrays/nested layouts (vm_compiler.c)
 delete-directory	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 delete-file	vm-supported	
 denominator	vm-supported	
@@ -281,6 +303,9 @@ fg-entropy	vm-supported
 fg-infer!	vm-supported	
 fg-marginal	vm-supported	
 fg-update-cpt!	vm-supported	
+field-addr	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 guest linear memory layout field address via vm_llmem_ptr_add (vm_compiler.c)
+field-ref	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 guest linear memory layout field scalar/bitfield load (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
+field-set!	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 guest linear memory layout field scalar/bitfield RMW store (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
 file-atime	vm-supported	
 file-chmod	vm-supported	
 file-copy	vm-supported	
@@ -322,6 +347,7 @@ future-ready?	vm-supported
 fuzzy-match	vm-supported	
 gcd	vm-supported	
 gelu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+geometry-header-check	vm-supported	ADR-0064 Wave 1 verified parity
 get-environment-variable	vm-supported	
 get-output-string	vm-supported	
 getenv	vm-supported	
@@ -463,13 +489,14 @@ make-coroutine	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD
 make-dataloader	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 make-directory	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 make-dnc-memory	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+make-event-loop	vm-supported	ESH-0011: integer handle on both surfaces; #f where the platform has no event loop, raise on an out-of-range max-events
 make-fact	vm-supported	task #100: both (make-fact 'p 'a 'b) and (make-fact '(p a b)) build the same fact on both substrates, and a fact displays as its (p a b) datum
 make-factor-graph	vm-supported	
+make-geometry-header	vm-supported	ADR-0064 Wave 1 verified parity
 make-hash-table	vm-supported	
 make-kb	vm-supported	
 make-line-reader	vm-supported	
 make-lru-cache	vm-supported	
-make-event-loop	vm-supported	ESH-0011: integer handle on both surfaces; #f where the platform has no event loop, raise on an out-of-range max-events
 make-parameter	vm-supported	ADR-0064 Wave 1 verified parity
 make-pipe	vm-supported	
 make-polar	vm-supported	
@@ -490,6 +517,10 @@ matrix-to-string	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 max	vm-supported	
 max-pool2d	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 memory-fence	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+memv	vm-supported	ADR-0064 Wave 1 verified parity
+migrate-legacy-ball-point	vm-supported	ADR-0064 Wave 1 verified parity
+migrate-legacy-ball-tangent	vm-supported	ADR-0064 Wave 1 verified parity
+migrate-legacy-temperature	vm-supported	ADR-0064 Wave 1 verified parity
 min	vm-supported	
 mish	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 mkdir-recursive	vm-supported	
@@ -514,6 +545,7 @@ number->string	vm-supported
 number?	vm-supported	
 numerator	vm-supported	
 odd?	vm-supported	
+offsetof	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 hardware layout compile-time byte offset (vm_compiler.c)
 ones	vm-supported	
 onnx-export-tensor	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 op:ADD	vm-supported	OP_ADD bytecode
@@ -532,7 +564,6 @@ op:DEFINE	vm-supported	vm_compiler special-form dispatch
 op:DEFINE_RECORD_TYPE	vm-supported	verified 2026-07
 op:DEFINE_SYNTAX	vm-supported	corpus/93_macro_hygiene_matrix.esk: one syntax-rules engine and one renaming rule on both engines (ADR-0026); hygiene in both directions, full pattern language, forward references
 op:DEFINE_TYPE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: static type syntax, erased before codegen
-
 op:DERIVATIVE	vm-supported	forward-mode derivative of a scalar function, direct `(derivative f x)` and curried `((derivative f) x)`; exact integer/bignum/rational points keep exact results (SW-85). A pass nested inside another live pass, or at a point that is already a carrier, runs as a level carrier (ADR-0027) at any depth and order, matching native (tests/ad/nested_towers_matrix_test.esk, tests/ad/nested_operator_matrix_test.esk on the VM and the browser VM).
 op:DERIVATIVE_N	vm-supported	Arbitrary-order Taylor AD on the VM: un-nested `(derivative-n f x k)` seeds the classic K+1 tower (exact rational/bignum coefficients for exact points); nested inside another pass it runs as a level carrier whose coefficients are the enclosing passes' carriers (ADR-0027), so every nesting shape and order matches native.
 op:DIFF	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
@@ -560,7 +591,6 @@ op:FG_OBSERVE	vm-supported	BUILTINS fid 527
 op:FG_UPDATE_CPT	vm-supported	BUILTINS fid 524
 op:FORALL	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: static type syntax, erased before codegen
 op:FREE_ENERGY	vm-supported	BUILTINS fid 525
-
 op:GRADIENT	vm-supported	forward-mode dual gradient, arity-resolved (scalar / N-arg spread / arity-1 whole-vector) plus curried form; scalar exact integer/bignum/rational points now return exact gradients through the SW-85 hybrid carrier and inexact/transcendental paths retain their prior behavior. Exact vector points remain inexact because neither substrate has an exact vector carrier.
 op:GUARD	vm-supported	guard/raise verified 2026-07
 op:HESSIAN	vm-supported	scalar points are the order-2 tower pass; vector points use hyper-duals un-nested and two nested levels per entry inside a live pass (ADR-0027; resolved/ad_gradient_wrong.esk)
@@ -614,7 +644,6 @@ op:SET	vm-supported	vm_compiler special-form dispatch; set! of an enclosing vari
 op:SHARED	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:SUB	vm-supported	OP_SUB bytecode
 op:SUBSTITUTION_PRED	vm-supported	BUILTINS fid 506
-
 op:SYNTAX_ERROR	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parse-time form handled by the native front-end
 op:TAYLOR	vm-supported	Arbitrary-order Taylor-series AD on the VM: `(taylor f x0 k)` returns c[n] = f^(n)(x0)/n!, from the classic tower un-nested and from a level carrier (ADR-0027) when nested; a coefficient that depends on an enclosing pass is returned as that pass's carrier.
 op:TENSOR	vm-supported	tensor/make-tensor fids 410+
@@ -654,6 +683,7 @@ parallel-fold	vm-supported
 parallel-for-each	vm-supported	
 parallel-map	vm-supported	
 parse-iso8601	vm-supported	
+partition	vm-supported	ADR-0064 Wave 1 verified parity
 path-basename	vm-supported	
 path-dirname	vm-supported	
 path-extname	vm-supported	
@@ -759,6 +789,7 @@ sigmoid	vm-supported
 silu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 sin	vm-supported	a complex operand routes to the shared complex core rather than collapsing to sin(0) (corpus/54_complex_transcendentals.esk)
 sinh	vm-supported	a complex operand routes to the shared complex core rather than collapsing to sinh(0) (corpus/54_complex_transcendentals.esk)
+sizeof	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 hardware layout compile-time byte size (vm_compiler.c)
 sleep	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OS/process interface — native runtime only
 sleep-ms	vm-supported	
 slice	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
@@ -768,12 +799,14 @@ socket-recv	vm-supported
 socket-send	vm-supported	
 softmax	vm-supported	
 softplus	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+sphere->chart	vm-supported	ADR-0064 Wave 1 verified parity
 split	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 split-at	vm-supported	ADR-0064 Wave 1 verified parity
 sqrt	vm-supported	a complex operand takes the principal complex square root from the shared core <eshkol/core/complex_math.h> that the native back end also calls, and a NEGATIVE EXACT real promotes into the complex domain per docs/reference/language/numeric-tower.md ((sqrt -1) is +i on both engines); an inexact negative keeps IEEE NaN. as_number() used to answer 0 for a complex, so the VM silently computed sqrt(0) (corpus/54_complex_transcendentals.esk)
 square	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
 squeeze	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 stack	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+static-assert	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 compile-time layout static-assert evaluation (vm_compiler.c)
 step-decay-lr	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 string	vm-supported	ADR-0064 Wave 1 verified parity
 string->list	vm-supported	
@@ -786,6 +819,7 @@ string-ci<?	vm-supported	ADR-0064 Wave 1 verified parity
 string-ci=?	vm-supported	
 string-ci>=?	vm-supported	ADR-0064 Wave 1 verified parity
 string-ci>?	vm-supported	ADR-0064 Wave 1 verified parity
+string-contains	vm-supported	ADR-0064 Wave 1 verified parity
 string-contains?	vm-supported	ADR-0064 Wave 1 verified parity
 string-copy	vm-supported	
 string-copy!	vm-supported	ADR-0064 Wave 1 verified parity
@@ -930,6 +964,7 @@ u8-ready?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 unify	vm-supported	task #100: takes (t1 t2 subst) as documented (the VM read (subst a b)), accepts ?-symbols and logic variables, unifies facts and cons cells structurally, and fails the occurs check. Pinned by corpus/54_logic_var_kb_query.esk
 unix-socket-connect	vm-supported	
 unless	vm-supported	
+unsafe-asm	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 portable C11 inline-asm VM dispatch and fail-closed privileged trap (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
 unsetenv	vm-supported	
 unsqueeze	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 url-decode	vm-supported	
@@ -953,6 +988,8 @@ vector-ref	vm-supported
 vector-set!	vm-supported	
 vector-to-string	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 vector?	vm-supported	
+volatile-field-ref	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 volatile guest linear memory layout field scalar/bitfield load (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
+volatile-field-set!	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 volatile guest linear memory layout field scalar/bitfield RMW store with :side-effect-free-read check (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
 volatile-load	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 volatile-store!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 vqe-energy-primitive	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: LLVM-only AD_NODE_CUSTOM intrinsic; the VM tape has no custom-VJP node, and pretending plain-energy support would silent
@@ -984,28 +1021,3 @@ xavier-uniform!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 zero-grad!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 zero?	vm-supported	
 zeros	vm-supported	
-chart-convention-id	vm-supported	ADR-0064 Wave 1 verified parity
-chart-alpha	vm-supported	ADR-0064 Wave 1 verified parity
-make-geometry-header	vm-supported	ADR-0064 Wave 1 verified parity
-geometry-header-check	vm-supported	ADR-0064 Wave 1 verified parity
-chart-distance	vm-supported	ADR-0064 Wave 1 verified parity
-chart-sq-distance	vm-supported	ADR-0064 Wave 1 verified parity
-chart-conformal-factor	vm-supported	ADR-0064 Wave 1 verified parity
-chart-distance-jet	vm-supported	ADR-0064 Wave 1 verified parity
-chart-sq-distance-jet	vm-supported	ADR-0064 Wave 1 verified parity
-chart-sq-distance-gradient	vm-supported	ADR-0064 Wave 1 verified parity
-chart-exp-map	vm-supported	ADR-0064 Wave 1 verified parity
-chart-log-map	vm-supported	ADR-0064 Wave 1 verified parity
-chart-transport	vm-supported	ADR-0064 Wave 1 verified parity
-chart-mobius-add	vm-supported	ADR-0064 Wave 1 verified parity
-chart-mobius-scalar	vm-supported	ADR-0064 Wave 1 verified parity
-chart-project	vm-supported	ADR-0064 Wave 1 verified parity
-chart-riemannian-grad	vm-supported	ADR-0064 Wave 1 verified parity
-chart-default-temperature	vm-supported	ADR-0064 Wave 1 verified parity
-chart-attention	vm-supported	ADR-0064 Wave 1 verified parity
-chart-attention-weights	vm-supported	ADR-0064 Wave 1 verified parity
-sphere->chart	vm-supported	ADR-0064 Wave 1 verified parity
-chart->sphere	vm-supported	ADR-0064 Wave 1 verified parity
-migrate-legacy-ball-point	vm-supported	ADR-0064 Wave 1 verified parity
-migrate-legacy-ball-tangent	vm-supported	ADR-0064 Wave 1 verified parity
-migrate-legacy-temperature	vm-supported	ADR-0064 Wave 1 verified parity

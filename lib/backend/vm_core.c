@@ -2131,13 +2131,16 @@ static Value vm_call_closure_from_native_impl(VM* vm, Value closure, Value* args
     int saved_halted = vm->halted;
     int saved_error = vm->error;
 
-    /* Push closure below args (calling convention: func at sp-argc-1) */
-    if (vm->active_tape && vm->sp >= 0 && vm->sp < STACK_SIZE)
+    /* Push closure below args (calling convention: func at sp-argc-1).
+     * Only overwrite ad_node_map slots when arg_ad_nodes is explicitly
+     * supplied; callers such as vm_reverse_gradient pre-seed ad_node_map
+     * before calling vm_call_closure_from_native_traced with arg_ad_nodes=NULL. */
+    if (arg_ad_nodes && vm->active_tape && vm->sp >= 0 && vm->sp < STACK_SIZE)
         vm->ad_node_map[vm->sp] = -1;
     vm_push(vm, closure);
     for (int i = 0; i < argc; i++) {
-        if (vm->active_tape && vm->sp >= 0 && vm->sp < STACK_SIZE)
-            vm->ad_node_map[vm->sp] = arg_ad_nodes ? arg_ad_nodes[i] : -1;
+        if (arg_ad_nodes && vm->active_tape && vm->sp >= 0 && vm->sp < STACK_SIZE)
+            vm->ad_node_map[vm->sp] = arg_ad_nodes[i];
         vm_push(vm, args[i]);
     }
 
