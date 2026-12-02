@@ -465,7 +465,7 @@ static int cuda_matmul_ozaki2_f64(const double* dA, const double* dB, double* dC
                     int32_t* Cl = d_Res + (uint64_t)l * bm * bn;
                     /* Column-major C^T (bn x bm) = B^T (bn x K) * A (K x bm) -> row-major C (bm x bn). */
                     cublasStatus_t st = cublas->gemm_ex(
-                        g_cublas_handle, CUBLAS_OP_T, CUBLAS_OP_N,
+                        g_cublas_loader.handle(), CUBLAS_OP_T, CUBLAS_OP_N,
                         (int)bn, (int)bm, (int)K,
                         &alpha, Bl, CUDA_R_8I, (int)K,
                                 Al, CUDA_R_8I, (int)K,
