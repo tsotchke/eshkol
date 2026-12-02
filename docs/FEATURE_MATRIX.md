@@ -1,7 +1,6 @@
 # Eshkol Feature Matrix
 
-**Current release:** `v1.4.0-connection` (2026-12-01) — RELEASE CANDIDATE. Final
-publication is bound to fresh exact-commit qualification; see
+**Current release:** `v1.4.0-connection` (2026-12-02) — SHIPPED. See
 [RELEASE_NOTES.md](../RELEASE_NOTES.md) and [ROADMAP.md](../ROADMAP.md).
 
 **Status Key** (table cells): `Yes` = Production | `WIP` = In Progress | `Planned` = Planned | `No` = Not Planned | `Partial` = Partially supported
@@ -839,8 +838,8 @@ every claim about the distribution is decided rather than estimated.
 
 > This section is a historical snapshot and may lag; see the canonical,
 > continuously-updated [ROADMAP.md](../ROADMAP.md) for current status. The
-> entire v1.1-accelerate through v1.3.6-evolve line has shipped, and
-> `v1.4.0-connection` (2026-12-01) is the current RELEASE CANDIDATE. See
+> entire v1.1-accelerate through v1.4.0-connection line has shipped
+> (`v1.4.0-connection`, SHIPPED 2026-12-02). See
 > ROADMAP.md's "Development workstreams" section for the six workstreams
 > (W1-W6, including distributed computing as a first-class W6 track) every
 > release from v1.3.5 forward draws from.
@@ -915,7 +914,7 @@ are not yet scheduled to a specific release.
 - Runtime and documentation wave on the v1.3.5 base; see
   [ROADMAP.md](../ROADMAP.md) for the shipped item list
 
-### v1.4.0-connection — the systems profile — RELEASE CANDIDATE (2026-11-25)
+### v1.4.0-connection — the systems profile — SHIPPED (2026-12-02)
 
 - **Connection & systems track**: TCP/UDP/TLS sockets, Unix domain sockets,
   HTTP/1.1 client and server on the portable event loop, WebSocket,

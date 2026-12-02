@@ -7,10 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.4.0-connection] - 2026-12-01
+## [1.4.0-connection] - 2026-12-02
 
-RELEASE CANDIDATE. Planned release date: Tuesday, December 1, 2026;
-multi-platform hardware verification and final publication in progress.
+SHIPPED. Release date: Wednesday, December 2, 2026.
 
 ### Added & Hardened (v1.4.0-connection integration)
 

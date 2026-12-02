@@ -1,9 +1,8 @@
 # Eshkol Development Roadmap
 
-> **Release candidate update, 2026-11-25:** `v1.4.0-connection` is in
-> **RELEASE CANDIDATE** preparation on `master` (`b4eac7abd`, 36/36 CI checks
-> green on integration PR #956). Final publication requires fresh exact-commit
-> qualification at the tagged commit. See [RELEASE_NOTES.md](RELEASE_NOTES.md)
+> **Release update, 2026-12-02:** `v1.4.0-connection` is **SHIPPED** on `master`
+> (1,667 CTests, 512/512 VM parity with zero waivers, multi-platform Darwin/Linux/WASM
+> security and precision hardening). See [RELEASE_NOTES.md](RELEASE_NOTES.md)
 > and [docs/RELEASE_LADDER.md](docs/RELEASE_LADDER.md).
 >
 > **Historical publication note, 2026-10-19:** [v1.3.6-evolve](https://github.com/tsotchke/eshkol/releases/tag/v1.3.6-evolve)
@@ -742,9 +741,9 @@ Ordered. These are v1.3.5-line items, not v1.4 features:
 
 ---
 
-## v1.4.0-connection — the systems profile (target: 2026-10-15) - RELEASE CANDIDATE
+## v1.4.0-connection — the systems profile (target: 2026-10-15) - SHIPPED
 
-Intended release date: Tuesday, December 1, 2026.
+Intended release date: Wednesday, December 2, 2026.
 
 **Focus:** A resource-sound systems profile — connect to the outside world
 under the same discipline that made `Qubit` linear.
@@ -1463,7 +1462,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 | **v1.3.1 → v1.3.4-evolve** | Jul-Aug 2026 | Evolve | **SHIPPED 2026-08-19** (tag `v1.3.4-evolve`, commit `694c3179`). v1.3.1: flat memory for resident/daemon loops, iterative reader. v1.3.2: thread-safe regions, deeper evacuation. v1.3.3: opt-in differentiable quantum computing (Moonlab VQE/CHSH), ML-KEM post-quantum crypto, `core.dbsp` incremental dataflow, 100% executable language coverage. v1.3.4: automatic per-iteration reclamation matching explicit regions (ESH-0214e), race-free `parallel-map`, exact gradients through every callable form on the LLVM backend (the bytecode VM's `divergence`/`curl` were still central-difference FD at the v1.3.4 cut; converted to exact forward duals in v1.3.5-evolve by #487), shortest-round-trip float printing, checked `(the <type> expr)` ascription + predicate narrowing, linear `Qubit`, high-precision numerics (Ozaki-II exact/fast GEMM, mixed-precision `linear-solve`, `i128`), Moonlab v1.2.0 (QGT/QNG), full hosted-VM tensor-matmul parity. Plus the consumer-hardening correctness wave: fatal compile diagnostics, tag-decided exactness on both engines, exact-point differentiation, same-unit `define-library` on all three back ends, a real `--shared-lib` (#377), the portable event loop, the fixed-point/`i128` accumulation engine, region handles, **the qLLM bridge implementation (#386/#392 — the completion the v1.1 line above claimed early)**, and embedding/Fréchet-mean backward passes. **Release gates** (RELEASE_NOTES.md, measured on the release cut): aggregate suite 45/45 suites / 770 tests; CTest 190/190 (remeasured 2026-08-25 against `4bf871a0`, `evidence/audit/07_ctest.log`; corrects the stale 183/183 figure); executable language coverage 1,106/1,106 (100.0%, canonical count — corrects the stale 1,091/1,091 figure, conformity audit item d3); SICP full-book gate 88/88; reference-Scheme differential 34/34 AGREE vs. chibi-scheme 0.12.0; VM parity differential 188/188 (remeasured 2026-08-25, `evidence/audit/06_vm_parity.log`; corrects "184/184", the corpus-differential count, not the full manifest) over a 956-row manifest (581/331/44) plus 328 further names in `tests/vm_parity/SURFACE_BASELINE.tsv` outside that ledger; qLLM oracle gate 10/10; ICC readiness 100, verdict `ready` |
 | **v1.3.5-evolve** | 2026-09-22 | Consolidation | **SHIPPED 2026-09-22** (tag `v1.3.5-evolve`). A parser with no recursion budget (16,000 levels on an 8 MiB stack, explicit continuation stack through parse, type check and codegen); dense tensor autodiff executing end to end (SW-48); `tensor-apply` calling the callable rather than a builtin name; the bytecode VM reclaiming memory under `with-region` (VM OALR Stage-1 evacuator, #461); multi-shot continuations on all three engines (#491); certified enclosures; one constant-curvature geometry implementation (#498, #499); validated ESKM v1 model I/O with atomic publication; compiler assurance measured against deliberate mutations; the exact tower and `core.exact_linalg`; every callable builtin first-class on both engines; EREPL v1; LLVM 18-24. CTest, parity and coverage are measured at the tagged commit and recorded in the release notes. |
 | **v1.3.6-evolve** | 2026-10-19 | Evolve | **SHIPPED 2026-10-19** (tag `v1.3.6-evolve`). The 46 mathematics examples documented with the scope of each result (#742); certified mixed exact/inexact intervals (#727); AOT loop RSS for the confirmed shapes (#729); the package contract documented (embedding SDK stays v1.4.1); checked allocation failures (#721); ESKM v2 as a gated experiment (#722); exact browser numerics (#744); UTF-8-complete hashing and reusable output-string ports (#748); on-demand cuBLAS (#740); measurement-bound publication. See [the reconciled release ladder](docs/RELEASE_LADDER.md). |
-| **v1.4.0-connection** | 2026-12-01 | Systems profile | **RELEASE CANDIDATE 2026-12-01.** O(1) event-loop scaling, TCP/UDP/TLS resource leases, Unix sockets, HTTP/WebSocket, bounded native HTTP SSE streaming, linear resource types (`--strict-resources`), Darwin Seatbelt and Linux seccomp/Landlock subprocess sandboxing, deterministic socket collectives, arbitrary-depth nested differentiation (ADR-0057), unified curvature chart (ADR-0018), finite decidable mathematics (`core.sheaf`/`topos`/`ring`/`category`), Verificatum ADR-0061 proof replay, Metal FP64 crossover dispatch, and shared-library tail-transfer export ordering (#845, #956). |
+| **v1.4.0-connection** | 2026-12-02 | Systems profile | **SHIPPED 2026-12-02.** O(1) event-loop scaling, TCP/UDP/TLS resource leases, Unix sockets, HTTP/WebSocket, bounded native HTTP SSE streaming, linear resource types (`--strict-resources`), Darwin Seatbelt and Linux seccomp/Landlock subprocess sandboxing, deterministic socket collectives, arbitrary-depth nested differentiation (ADR-0057), unified curvature chart (ADR-0018), finite decidable mathematics (`core.sheaf`/`topos`/`ring`/`category`), Verificatum ADR-0061 proof replay, Metal FP64 crossover dispatch, zero-waiver VM parity (`1,007/1,007 vm-supported`), lazy-bitcode JIT optimization, adversarial security hardening, and shared-library tail-transfer export ordering (#845, #956). |
 | **v1.4.1** | 2026-11-06 (prior target; review at joint rebaseline) | ABI | OALR ABI v2 Phase B, ADR-0012 object-ABI stages 3-6, PGO training workload, `vm_run.c` and `bignum.cpp` decomposition |
 | **v1.4.5-accelerate** | Joint rebaseline required (old target Q1 2027) | Device runtime | Nine XLA stages through accelerator training/inference; publish before v1.5.0; not shipped |
 | **v1.5.0-intelligence** | Conditional; joint rebaseline required (old target 2026-12-05) | Intelligence | `core.dbsp` GA, native PGO, Noesis M2 surface, symbol embeddings, differentiable logic, LSTM/GRU; W6 Tier-1 data-parallel + Tier-2 native-mesh bit-identity gate *(high-order AD P5/P7/P9/P10 already delivered in v1.3.0-evolve, ahead of schedule)* |
@@ -1655,11 +1654,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed contribution guidelines.
 
 ---
 
-*Last Updated: 2026-11-25 (v1.4.0-connection release-candidate documentation pass —
-v1.3.6-evolve recorded as SHIPPED 2026-10-19, v1.4.0-connection promoted to
-RELEASE CANDIDATE with all delivered systems, networking, WebGPU, recursive-AD,
-exact-tensor, mathematics, and W6 items marked complete against `master` at
-`b4eac7abd`. Previously 2026-10-09, v1.3.6-evolve documentation pass — the v1.3.6
+*Last Updated: 2026-12-02 (v1.4.0-connection SHIPPED documentation pass —
+v1.3.6-evolve recorded as SHIPPED 2026-10-19, v1.4.0-connection SHIPPED 2026-12-02
+with all delivered systems, networking, WebGPU, recursive-AD, exact-tensor,
+mathematics, W6, zero-waiver VM parity, JIT speedup, and redteam hardening items
+marked complete on `master`. Previously 2026-10-09, v1.3.6-evolve documentation pass — the v1.3.6
 section records what the release contains, each item with its pull request,
 and its timeline row replaces the conditional scope; the README headline view
 follows the publication order v1.4.0 → v1.4.1 → v1.4.5 → v1.5.0. Previously

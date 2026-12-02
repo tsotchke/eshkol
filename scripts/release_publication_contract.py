@@ -112,7 +112,7 @@ def _current_notes_section(text: str) -> str:
 
 
 def _date_from_notes(line: str) -> str | None:
-    match = re.fullmatch(r"\s*\*\*(?:Planned|Intended) release date:\*\*\s*(.+?)\.?\s*", line)
+    match = re.fullmatch(r"\s*\*\*(?:(?:Planned|Intended)\s+release|Release)\s+date:\*\*\s*(.+?)\.?\s*", line)
     if not match:
         return None
     value = match.group(1)
@@ -153,7 +153,7 @@ def validate_notes(text, record, tag, role="preparation"):
     if len([line for line in lines if line.startswith("# ")]) != 1:
         raise ContractError("current notes must contain exactly one release heading")
     statuses = [m.group(1) for line in lines if (m := re.fullmatch(r"\s*\*\*Status:\*\*\s*(.*?)\.?\s*", line))]
-    date_lines = [line for line in lines if re.match(r"\s*\*\*(?:Planned|Intended) release date:", line, re.I)]
+    date_lines = [line for line in lines if re.match(r"\s*\*\*(?:(?:Planned|Intended)\s+)?release date:", line, re.I)]
     dates = [_date_from_notes(line) for line in date_lines]
     if len(statuses) != 1 or statuses[0] != record.get("status"):
         raise ContractError("current release notes must contain one matching status line")

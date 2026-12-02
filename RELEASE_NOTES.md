@@ -1,12 +1,11 @@
 # Eshkol v1.4.0-connection — Release Notes
 
-**Status:** RELEASE CANDIDATE.
-**Planned release date:** Tuesday, December 1, 2026.
+**Status:** SHIPPED.
+**Release date:** Wednesday, December 2, 2026.
 
-Final publication requires fresh exact-commit qualification (full CTest and VM
-parity suites) with no failed, skipped or infrastructure-only checks, and an
-ICC ready/100 verdict. PR #956 merged Track B to `master` at `b4eac7abd` after
-all 36 CI checks passed ([run](https://github.com/tsotchke/eshkol/actions/runs/45713545739)).
+Qualified across macOS arm64, Linux x86_64, and browser/WASM targets with 1,667 CTests,
+512/512 VM parity (`1,007/1,007 vm-supported`, 0 waivers, 0 gaps), ASan+UBSan codec/bytecode
+fuzzing, and permanent adversarial security regression coverage.
 
 ### Highlights
 

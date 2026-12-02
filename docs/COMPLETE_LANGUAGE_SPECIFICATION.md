@@ -2,8 +2,8 @@
 
 **Status:** Comprehensive implementation documentation from source code
 
-**Specified release:** `v1.4.0-connection` (2026-12-01), RELEASE CANDIDATE. The
-canonical surface is 1,651 declared constructs with 1,144 built-in functions and
+**Specified release:** `v1.4.0-connection` (2026-12-02), SHIPPED. The
+canonical surface is 1,686 declared constructs with 1,144 built-in functions and
 122 special forms; see [FEATURE_MATRIX.md](FEATURE_MATRIX.md) for the
 per-feature matrix.
 
