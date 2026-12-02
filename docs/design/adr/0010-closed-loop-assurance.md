@@ -270,3 +270,32 @@ their shared architectural contract.
 - **Doctrine.** Consistent with the project's standing rules: fix at the architectural
   root, never dial back a test or feature to make a gate pass, and never let absence of
   evidence read as success. The coverage floor ratchets up and is never edited down.
+
+### Offline projection of closed-enum executions
+
+Compile the read-only reader and feed it the JSON Lines produced by
+`scripts/run_compiler_assurance.py`. One invocation writes one OTLP/JSON
+ExportLogsServiceRequest to standard output. It requires the hosted Eshkol
+toolchain to build. The compiled reader can run offline.
+
+```sh
+eshkol-run -o /tmp/project-compiler-assurance scripts/project_compiler_assurance_otlp.esk
+/tmp/project-compiler-assurance < .icc/runtime-traces/compiler-assurance.jsonl
+```
+
+The reader selects `compiler_assurance_execution` for `closed_enum_dispatch`.
+The allowlist preserves the execution UUID, control, dose, expected and actual
+exit codes, raw gate verdict and assurance value. A null actual exit omits that
+attribute. A detected removal retains gate FAIL, control verdict PASS and both
+exit codes equal to one. The local raw execution and assurance validator own
+the verdict.
+
+The accepted input is the producer's ASCII-escaped JSONL object stream, up
+to 65,536 bytes, 256 records and 32 nested value levels per invocation.
+Duplicate selected keys, invalid selected values, malformed input or exceeded
+limits return a nonzero exit. The reader validates all input before writing.
+The caller must check the exit on output failure.
+
+```sh
+python3 -IBS tests/toolchain/check_observatory_projection.py /tmp/project-compiler-assurance .
+```
