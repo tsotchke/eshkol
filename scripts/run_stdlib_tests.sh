@@ -111,6 +111,18 @@ for test_file in "$ROOT_DIR"/tests/stdlib/*.esk; do
                 ;;
         esac
     fi
+    # BLC gate harnesses require Lean-generated modules and/or ESHKOL_BLC_*_ROWS
+    # environment fixtures owned by their dedicated gate scripts.
+    case "$test_name" in
+        blc_link_test.esk)
+            printf "Skipping %-49s (owned by run_blc_link_gate.sh)\n" "$test_name"
+            continue
+            ;;
+        blc_stream_native_test.esk)
+            printf "Skipping %-49s (owned by run_blc_stream_native_gate.sh)\n" "$test_name"
+            continue
+            ;;
+    esac
     TEST_FILES+=("$test_file")
     TEST_NAMES+=("$test_name")
     ((TEST_COUNT++)) || true

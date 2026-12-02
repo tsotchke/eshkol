@@ -7369,6 +7369,58 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // variable). Reads the Scheme vector layout [len(8)][tagged elems] and
     // writes a plain-double tensor [dims|ndim=1|elems|total].
     ctx_.builder().SetInsertPoint(grad_vec_to_tensor);
+    // ADR-0057: a Scheme-vector/list point routed onto the reverse-mode tensor
+    // tape (grad_vec_point_reverse) cannot nest under a live outer reverse
+    // tape — its inner f64 adjoints would silently erase the outer dependency,
+    // identical to a HEAP_SUBTYPE_TENSOR point. When the enclosing outermost
+    // reverse pass armed its forward-column retry, defer and return a zero
+    // placeholder so the outer pass retries via forward columns.
+    {
+        Value* v2t_outer_tape = ctx_.builder().CreateLoad(ctx_.ptrType(), ctx_.currentAdTape());
+        Value* v2t_has_outer = ctx_.builder().CreateICmpNE(
+            v2t_outer_tape, ConstantPointerNull::get(ctx_.ptrType()));
+        BasicBlock* v2t_nested_check = BasicBlock::Create(ctx_.context(), "v2t_nested_check", current_func);
+        BasicBlock* v2t_defer = BasicBlock::Create(ctx_.context(), "v2t_defer_to_fwd_cols", current_func);
+        BasicBlock* v2t_refuse = BasicBlock::Create(ctx_.context(), "v2t_refuse_nested_rev", current_func);
+        BasicBlock* v2t_proceed = BasicBlock::Create(ctx_.context(), "v2t_proceed", current_func);
+        ctx_.builder().CreateCondBr(v2t_has_outer, v2t_nested_check, v2t_proceed);
+
+        ctx_.builder().SetInsertPoint(v2t_nested_check);
+        Value* v2t_armed = ctx_.builder().CreateICmpNE(
+            ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction("eshkol_ad_retry_armed",
+                FunctionType::get(ctx_.int32Type(), {}, false)), {}),
+            ConstantInt::get(ctx_.int32Type(), 0));
+        ctx_.builder().CreateCondBr(v2t_armed, v2t_defer, v2t_refuse);
+
+        ctx_.builder().SetInsertPoint(v2t_defer);
+        {
+            ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
+                "eshkol_ad_defer_to_forward_columns", FunctionType::get(ctx_.voidType(), {}, false)), {});
+            AllocaInst* defer_pt;
+            AllocaInst* defer_out;
+            {
+                IRBuilder<> eb(&current_func->getEntryBlock(), current_func->getEntryBlock().begin());
+                defer_pt = eb.CreateAlloca(ctx_.taggedValueType(), nullptr, "v2t_defer_point");
+                defer_out = eb.CreateAlloca(ctx_.taggedValueType(), nullptr, "v2t_defer_result");
+            }
+            ctx_.builder().CreateStore(vector_val, defer_pt);
+            ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction("eshkol_ad_zero_gradient",
+                FunctionType::get(ctx_.voidType(), {ctx_.ptrType(), ctx_.ptrType(), ctx_.ptrType()}, false)),
+                {getArenaPtr(), defer_pt, defer_out});
+            ctx_.builder().CreateStore(ctx_.builder().CreateLoad(ctx_.taggedValueType(), defer_out),
+                                       grad_result_slot);
+            ctx_.builder().CreateBr(grad_unified_exit);
+        }
+
+        ctx_.builder().SetInsertPoint(v2t_refuse);
+        ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
+            "eshkol_ad_refuse_perturbed_operand",
+            FunctionType::get(ctx_.voidType(), {ctx_.ptrType()}, false)),
+            {ctx_.builder().CreateGlobalString("reverse arithmetic")});
+        ctx_.builder().CreateUnreachable();
+
+        ctx_.builder().SetInsertPoint(v2t_proceed);
+    }
     // Read the EFFECTIVE Scheme vector (a (vector …) point stored unchanged, or
     // a (list …) point converted by grad_list_to_svec) so both reach the same
     // reverse-mode seeding.
