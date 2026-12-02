@@ -1556,22 +1556,22 @@ static double as_number_vm(VM* vm, Value v) {
     if (v.type == VAL_INT) return (double)v.as.i;
     if (v.type == VAL_FLOAT) return v.as.f;
     if (v.type == VAL_CHAR) return (double)v.as.i; /* codepoint */
-    if (v.type == VAL_RATIONAL && vm) {
+    if (v.type == VAL_RATIONAL && vm && is_valid_heap_ptr(vm, v.as.ptr)) {
         VmRational* r = (VmRational*)vm->heap.objects[v.as.ptr]->opaque.ptr;
         /* SW-18: a bignum-backed rational has num/denom = 0/1, so reading the
          * int64 halves unconditionally answered 0.0 for every big rational. */
         if (r && r->is_big) return vm_rational_to_double(r);
         if (r && r->denom != 0) return (double)r->num / (double)r->denom;
     }
-    if (v.type == VAL_BIGNUM && vm) {
+    if (v.type == VAL_BIGNUM && vm && is_valid_heap_ptr(vm, v.as.ptr)) {
         VmBignum* b = (VmBignum*)vm->heap.objects[v.as.ptr]->opaque.ptr;
         if (b) return bignum_to_double(b);
     }
-    if (v.type == VAL_DUAL && vm) {
+    if (v.type == VAL_DUAL && vm && is_valid_heap_ptr(vm, v.as.ptr)) {
         VmDual* d = (VmDual*)vm->heap.objects[v.as.ptr]->opaque.ptr;
         if (d) return d->primal;
     }
-    if (v.type == VAL_HYPER_DUAL && vm) {
+    if (v.type == VAL_HYPER_DUAL && vm && is_valid_heap_ptr(vm, v.as.ptr)) {
         VmHyperDual* hd = (VmHyperDual*)vm->heap.objects[v.as.ptr]->opaque.ptr;
         if (hd) return hd->f;
     }
@@ -1603,7 +1603,7 @@ static int vm_tensor_slot_value(VM* vm, Value v, double* out) {
 /** @brief Validate that @p v's heap pointer is in range AND its object
  *         header matches @p type. */
 static inline int is_heap_type(VM* vm, Value v, HeapType type) {
-    return v.as.ptr >= 0 && v.as.ptr < vm->heap.next_free &&
+    return is_valid_heap_ptr(vm, v.as.ptr) &&
            vm->heap.objects[v.as.ptr]->type == type;
 }
 
