@@ -49,6 +49,7 @@
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/SHA256.h>
 #include <llvm-c/Core.h>
+#include <eshkol/backend/builder_specialize.h>
 
 #include <stdio.h>
 #include <stdint.h>
@@ -1417,6 +1418,7 @@ static struct option long_options[] = {
      * with the bytecode VM and both readers (inc/eshkol/core/reader_limits.h).
      * Data nesting has no limit and none is configurable. */
     {"max-source-bytes", required_argument, nullptr, 270},
+    {"specialize-known-procs", no_argument, nullptr, 272},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -2274,6 +2276,7 @@ static void print_help(int x = 0)
         "\t    depfile listing the entry source plus every file transitively\n"
         "\t    reached via (load …)/(import …)/(require …), so a build system\n"
         "\t    (e.g. ninja DEPFILE) recompiles the object when any of them change.\n"
+        "\t--specialize-known-procs = Specialize known capture-free procedure calls in a native executable.\n"
         "\t--shared-lib:[-s] = Links a loadable shared library (.dylib/.so/.dll)\n"
         "\t    with no `main` and LinkOnceODR linkage on every definition. Its\n"
         "\t    exported functions use the platform C ABI for tagged values, so a\n"
@@ -4551,6 +4554,7 @@ static int eshkol_run_main(int argc, char **argv)
 
     char *output = nullptr;
     char *eval_expr = nullptr;  // For -e/--eval flag
+    bool specialize_known_procs = false;
     uint8_t run_mode = 0;       // For -r/--run flag (JIT run file)
     const char* profile_name = nullptr;
     const char* target_triple = nullptr;
@@ -4569,6 +4573,9 @@ static int eshkol_run_main(int argc, char **argv)
         switch (ch) {
         case 'h':
             print_help(0);
+            break;
+        case 272:
+            specialize_known_procs = true;
             break;
         case 'd':
             debug_mode = 1;
@@ -4958,6 +4965,13 @@ static int eshkol_run_main(int argc, char **argv)
             "(`eshkol-run -g -o <out> <file.esk>`) and debug that with "
             "lldb/gdb.",
             run_mode ? "-r/--run" : "-e/--eval");
+    }
+
+    if (specialize_known_procs && (run_mode || eval_expr || !output || optind == argc ||
+            vm_only_profile || eskb_output_path || shared_lib || wasm_output ||
+            compile_only || freestanding_native_profile)) {
+        eshkol_error("--specialize-known-procs requires native executable AOT compilation");
+        return 1;
     }
 
     if (!required_vm_entries.empty() && !vm_only_profile) {
@@ -5968,6 +5982,9 @@ static int eshkol_run_main(int argc, char **argv)
             // just refused; see kCacheBuildDiagnosticRejectExit.
             return running_as_cache_build_child() ? kCacheBuildDiagnosticRejectExit : 1;
         }
+
+        if (specialize_known_procs && !running_as_cache_build_child())
+            eshkol::builder_specialize::run(*llvm::unwrap(llvm_module));
 
         if (stdlib_identity_symbol) {
             const bool stdlib_source = source_files.size() == 1 &&
