@@ -359,7 +359,7 @@ static int eshkol_apply_linux_sandbox(const eshkol_subproc_sandbox_spec_t* spec)
             BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
             /* Load syscall nr */
             BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (offsetof(struct seccomp_data, nr))),
-            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 0, 5),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 0, 6),
             /* Load socket domain (args[0] low 32 bits on little-endian) */
             BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (offsetof(struct seccomp_data, args[0]))),
             BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_INET, 3, 0),

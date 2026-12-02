@@ -69,6 +69,11 @@ jit_completion_frames="$completion_frames"
 # keep the AOT proof at 100k and retain historical depths on larger hosts.
 if [ "$large_stack_kib" -ge $((59 * 1024)) ] && [ "$large_stack_kib" -lt $((60 * 1024)) ]; then
     jit_completion_frames=50000
+elif [ "$jit_completion_frames" -eq 2000000 ]; then
+    # -O0 JIT frames on x86-64/LLVM 21 spill ~540 B/frame (>1024 MiB at 2M),
+    # while 1M frames still overflows the 16 MiB small-stack guard by >30x
+    # and completes cleanly within the 1024 MiB completion stack.
+    jit_completion_frames=1000000
 fi
 JIT_TEST="$TEST"
 JIT_COMPLETION_TEST="$SCRATCH/deep_recursion_jit_completion.esk"

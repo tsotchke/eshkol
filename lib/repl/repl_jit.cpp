@@ -26,6 +26,7 @@
 #include <eshkol/core/rational.h>
 #include <eshkol/core/runtime.h>
 #include <eshkol/core/resource_limits.h>  // For the SW-10 limit poll symbol
+#include <eshkol/core/reader_limits.h>    // For eshkol_reader_max_pass_depth()
 #include <eshkol/types/hott_types.h>  // For TypeId decoding and BuiltinTypes
 #include "eshkol/core/net.h"
 #include "eshkol/core/tls.h"
@@ -267,8 +268,11 @@ static void register_repl_r7rs_import_bindings(
 
 static void rewrite_repl_import_bindings(
     eshkol_ast_t* ast,
-    const std::unordered_map<std::string, std::string>& bindings) {
-    if (!ast) return;
+    const std::unordered_map<std::string, std::string>& bindings,
+    size_t depth = 0) {
+    if (!ast || bindings.empty()) return;
+    const size_t max_depth = eshkol_reader_max_pass_depth();
+    if (max_depth > 0 && depth > max_depth) return;
     if (ast->type == ESHKOL_VAR && ast->variable.id) {
         auto it = bindings.find(ast->variable.id);
         if (it != bindings.end()) {
@@ -292,7 +296,7 @@ static void rewrite_repl_import_bindings(
                 scoped_bindings.erase(def.rest_param);
             }
         }
-        rewrite_repl_import_bindings(def.value, scoped_bindings);
+        rewrite_repl_import_bindings(def.value, scoped_bindings, depth + 1);
         break;
     }
     case ESHKOL_LAMBDA_OP: {
@@ -307,7 +311,7 @@ static void rewrite_repl_import_bindings(
         if (lambda.is_variadic && lambda.rest_param) {
             scoped_bindings.erase(lambda.rest_param);
         }
-        rewrite_repl_import_bindings(lambda.body, scoped_bindings);
+        rewrite_repl_import_bindings(lambda.body, scoped_bindings, depth + 1);
         break;
     }
     case ESHKOL_LET_OP:
@@ -333,9 +337,9 @@ static void rewrite_repl_import_bindings(
                 eshkol_ast_t& binding = let.bindings[i];
                 if (binding.type == ESHKOL_CONS && binding.cons_cell.cdr) {
                     rewrite_repl_import_bindings(binding.cons_cell.cdr,
-                                                 body_bindings);
+                                                 body_bindings, depth + 1);
                 } else {
-                    rewrite_repl_import_bindings(&binding, body_bindings);
+                    rewrite_repl_import_bindings(&binding, body_bindings, depth + 1);
                 }
             }
         } else if (ast->operation.op == ESHKOL_LET_STAR_OP) {
@@ -344,10 +348,10 @@ static void rewrite_repl_import_bindings(
                 eshkol_ast_t& binding = let.bindings[i];
                 if (binding.type == ESHKOL_CONS && binding.cons_cell.cdr) {
                     rewrite_repl_import_bindings(binding.cons_cell.cdr,
-                                                 initializer_bindings);
+                                                 initializer_bindings, depth + 1);
                 } else {
                     rewrite_repl_import_bindings(&binding,
-                                                 initializer_bindings);
+                                                 initializer_bindings, depth + 1);
                 }
                 erase_binding_name(initializer_bindings, binding);
             }
@@ -358,22 +362,22 @@ static void rewrite_repl_import_bindings(
                 eshkol_ast_t& binding = let.bindings[i];
                 if (binding.type == ESHKOL_CONS && binding.cons_cell.cdr) {
                     rewrite_repl_import_bindings(binding.cons_cell.cdr,
-                                                 bindings);
+                                                 bindings, depth + 1);
                 } else {
-                    rewrite_repl_import_bindings(&binding, bindings);
+                    rewrite_repl_import_bindings(&binding, bindings, depth + 1);
                 }
                 erase_binding_name(body_bindings, binding);
             }
         }
         if (let.name) body_bindings.erase(let.name);
-        rewrite_repl_import_bindings(let.body, body_bindings);
+        rewrite_repl_import_bindings(let.body, body_bindings, depth + 1);
         break;
     }
     case ESHKOL_SEQUENCE_OP:
     case ESHKOL_AND_OP:
     case ESHKOL_OR_OP:
         for (uint64_t i = 0; i < ast->operation.sequence_op.num_expressions; ++i)
-            rewrite_repl_import_bindings(&ast->operation.sequence_op.expressions[i], bindings);
+            rewrite_repl_import_bindings(&ast->operation.sequence_op.expressions[i], bindings, depth + 1);
         break;
     case ESHKOL_SET_OP:
         if (ast->operation.set_op.name) {
@@ -382,15 +386,15 @@ static void rewrite_repl_import_bindings(
                 ast->operation.set_op.name = eshkol_ast_string_copy(it->second);
             }
         }
-        rewrite_repl_import_bindings(ast->operation.set_op.value, bindings);
+        rewrite_repl_import_bindings(ast->operation.set_op.value, bindings, depth + 1);
         break;
     case ESHKOL_CALL_OP:
     case ESHKOL_IF_OP:
     case ESHKOL_WHEN_OP:
     case ESHKOL_UNLESS_OP:
-        rewrite_repl_import_bindings(ast->operation.call_op.func, bindings);
+        rewrite_repl_import_bindings(ast->operation.call_op.func, bindings, depth + 1);
         for (uint64_t i = 0; i < ast->operation.call_op.num_vars; ++i)
-            rewrite_repl_import_bindings(&ast->operation.call_op.variables[i], bindings);
+            rewrite_repl_import_bindings(&ast->operation.call_op.variables[i], bindings, depth + 1);
         break;
     default:
         break;

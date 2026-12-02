@@ -4261,6 +4261,13 @@ void EshkolLLVMCodeGen::preGenerateTopLevelLambdas(const eshkol_ast_t* asts, siz
 
 void EshkolLLVMCodeGen::declareNestedFunctions(const eshkol_ast_t* ast) {
         if (!ast) return;
+        thread_local size_t declare_depth = 0;
+        if (declare_depth >= eshkol_reader_max_pass_depth()) return;
+        struct DeclareDepthGuard {
+            size_t& d;
+            explicit DeclareDepthGuard(size_t& depth) : d(depth) { ++d; }
+            ~DeclareDepthGuard() { --d; }
+        } depth_guard(declare_depth);
 
         // Check if this is a function definition - just recurse, don't declare
         // (nested functions are handled at codegen time by codegenNestedFunctionDefinition)
@@ -31008,6 +31015,13 @@ void EshkolLLVMCodeGen::iterScopeWalkParallelReach(const eshkol_ast_t* node, boo
                                      const std::unordered_map<std::string, const eshkol_ast_t*>& all_fn_bodies,
                                      std::set<std::string>& visiting_fns) {
         if (!node) return;
+        thread_local size_t walk_depth = 0;
+        if (walk_depth >= eshkol_reader_max_pass_depth()) return;
+        struct WalkDepthGuard {
+            size_t& d;
+            explicit WalkDepthGuard(size_t& depth) : d(depth) { ++d; }
+            ~WalkDepthGuard() { --d; }
+        } depth_guard(walk_depth);
         if (mark) {
             // Dedup + cycle guard: once a node is recorded its whole subtree
             // has already been walked in mark mode.

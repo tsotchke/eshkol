@@ -248,10 +248,20 @@ void children(const eshkol_ast_t* a, std::vector<const eshkol_ast_t*>& out) {
 
 void forEachNode(const eshkol_ast_t* a, const std::function<void(const eshkol_ast_t*)>& f) {
     if (!a) return;
-    f(a);
+    std::vector<const eshkol_ast_t*> worklist;
     std::vector<const eshkol_ast_t*> cs;
-    children(a, cs);
-    for (const auto* c : cs) forEachNode(c, f);
+    worklist.push_back(a);
+    while (!worklist.empty()) {
+        const eshkol_ast_t* cur = worklist.back();
+        worklist.pop_back();
+        if (!cur) continue;
+        f(cur);
+        cs.clear();
+        children(cur, cs);
+        for (size_t i = cs.size(); i > 0; --i) {
+            worklist.push_back(cs[i - 1]);
+        }
+    }
 }
 
 bool typeHasRefinement(const hott_type_expr_t* t, int depth = 0) {
