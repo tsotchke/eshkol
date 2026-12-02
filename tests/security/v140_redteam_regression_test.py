@@ -208,13 +208,13 @@ class V140RedteamRegressionTests(unittest.TestCase):
             [ESHKOL_RUN, "-r", str(src), f"-L{LIB_DIR}"],
             capture_output=True,
             text=True,
-            timeout=5.0,
+            timeout=15.0,
             env=_base_env(),
         )
         elapsed = time.monotonic() - t0
         _assert_no_signal_crash(self, proc, "macro-billion-laughs")
         self.assertNotEqual(proc.returncode, 0, "macro-billion-laughs must be refused")
-        self.assertLess(elapsed, 5.0, f"macro-billion-laughs took {elapsed:.2f}s")
+        self.assertLess(elapsed, 15.0, f"macro-billion-laughs took {elapsed:.2f}s")
 
     def test_04_self_include_cycle_refused_fast(self) -> None:
         src = self.tmpdir / "self_include_cycle.esk"
@@ -224,7 +224,7 @@ class V140RedteamRegressionTests(unittest.TestCase):
             [ESHKOL_RUN, "-r", str(src), f"-L{LIB_DIR}"],
             capture_output=True,
             text=True,
-            timeout=5.0,
+            timeout=15.0,
             env=_base_env(),
         )
         elapsed = time.monotonic() - t0

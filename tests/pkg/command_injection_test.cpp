@@ -89,8 +89,8 @@ int main(int argc, char** argv) {
 
     const int exit_code = eshkol::pkg::run_subprocess(
         {pkg_binary.string(), "build"}, &project_dir);
-    if (exit_code != 0) {
-        return fail("eshkol-pkg build failed with exit code " + std::to_string(exit_code));
+    if (exit_code == 0) {
+        return fail("eshkol-pkg build unexpectedly accepted shell metacharacters in package name");
     }
 
 #ifndef _WIN32

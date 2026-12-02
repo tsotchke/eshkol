@@ -24514,15 +24514,7 @@ Value* EshkolLLVMCodeGen::codegenGuard(const eshkol_operations_t* op) {
                     FunctionType* set_type = FunctionType::get(builder->getVoidTy(), {builder->getPtrTy()}, false);
                     set_raised_fn = Function::Create(set_type, Function::ExternalLinkage, "eshkol_set_raised_value", module.get());
                 }
-                Value* fallthrough_raised_ptr = raised_alloca;
-                if (var_name) {
-                    auto sym_it = symbol_table.find(var_name);
-                    if (sym_it != symbol_table.end() && sym_it->second &&
-                        sym_it->second->getType()->isPointerTy()) {
-                        fallthrough_raised_ptr = sym_it->second;
-                    }
-                }
-                builder->CreateCall(set_raised_fn, {fallthrough_raised_ptr});
+                builder->CreateCall(set_raised_fn, {raised_alloca});
                 // Re-get exception pointer and re-raise it
                 Value* fallthrough_exc = builder->CreateCall(get_exception_func, {}, "fallthrough_exception");
                 builder->CreateCall(raise_func, {fallthrough_exc});
@@ -35048,34 +35040,42 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         //      binding stores and conditional set! stores) and LoadInst now
                         //      operates directly on arena_storage instead of the abandoned
                         //      stack slot.
-                        AllocaInst* stack_alloca = cast<AllocaInst>(var_value);
+                        AllocaInst* stack_alloca = dyn_cast<AllocaInst>(var_value);
+                        Instruction* seed_store = nullptr;
+                        if (stack_alloca) {
+                            for (User* u : stack_alloca->users()) {
+                                if (StoreInst* si = dyn_cast<StoreInst>(u)) {
+                                    if (si->getPointerOperand() == stack_alloca) {
+                                        seed_store = si;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
                         IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
-                        Instruction* next = stack_alloca->getNextNode();
-                        if (next) {
-                            builder->SetInsertPoint(next);
-                        } else {
-                            builder->SetInsertPoint(stack_alloca->getParent(),
-                                stack_alloca->getParent()->end());
+                        if (seed_store) {
+                            Instruction* next = seed_store->getNextNode();
+                            if (next) {
+                                builder->SetInsertPoint(next);
+                            } else {
+                                builder->SetInsertPoint(seed_store->getParent(),
+                                    seed_store->getParent()->end());
+                            }
                         }
 
                         Value* arena_ptr = getArenaPtr();
                         Value* alloc_size = sizeConst(16);  // sizeof(eshkol_tagged_value_t)
                         Value* arena_storage = builder->CreateCall(
-                            getArenaAllocateFunc(), {arena_ptr, alloc_size},
-                            var_name + "_arena");
+                            getArenaAllocateFunc(), {arena_ptr, alloc_size});
+
+                        Value* seed_val = builder->CreateLoad(
+                            tagged_value_type, var_value, var_name + "_val");
+                        builder->CreateStore(seed_val, arena_storage);
 
                         builder->restoreIP(saved_ip);
 
-                        // Redirect all existing loads/stores of stack_alloca to arena_storage.
-                        // Keep the now-unused stack_alloca alive in the IR (LLVM eliminates
-                        // dead allocas during optimization/isel) so enclosing BindingCodegen::let
-                        // saved-symbol maps never hold a dangling llvm::Value* pointer.
-                        stack_alloca->replaceAllUsesWith(arena_storage);
-
-                        // Update symbol tables to point to arena storage (so outer scope uses it too).
-                        // This ensures set! in both outer scope and lambda modify the same storage.
                         symbol_table[var_name] = arena_storage;
-                        prev_symbols[var_name] = arena_storage;
 
                         // Store arena pointer as int64 in closure environment
                         Value* arena_ptr_int = builder->CreatePtrToInt(arena_storage, int64_type);

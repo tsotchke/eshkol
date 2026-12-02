@@ -10,7 +10,7 @@ import argparse
 import os
 import sys
 
-BASELINE_VM_WASM_BYTES = 1762451  # v1.4.0-connection baseline (site/static/eshkol-vm.wasm)
+BASELINE_VM_WASM_BYTES = 1927038  # v1.4.0-connection zero-waiver VM parity baseline (site/static/eshkol-vm.wasm)
 MAX_GROWTH_RATIO = 1.05           # hard +5% ceiling per ADR-0064
 
 

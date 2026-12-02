@@ -925,18 +925,18 @@ char* eshkol_bignum_to_string(arena_t* arena, const eshkol_bignum_t* a) {
  * @param val Tagged value (expected HEAP_PTR bignum or INT64).
  * @return Bignum pointer, or NULL if @p val is neither a bignum nor an int64.
  */
+/** Test whether a tagged value currently holds a bignum (HEAP_PTR with HEAP_SUBTYPE_BIGNUM). */
+bool eshkol_is_bignum_tagged(const eshkol_tagged_value_t* val) {
+    return val && ESHKOL_IS_BIGNUM(*val);
+}
+
 static eshkol_bignum_t* tagged_to_bignum(arena_t* arena, const eshkol_tagged_value_t* val) {
     if (!val) return nullptr;
-    if (ESHKOL_IS_BIGNUM(*val))
+    if (eshkol_is_bignum_tagged(val))
         return (eshkol_bignum_t*)(void*)val->data.ptr_val;
     if (val->type == ESHKOL_VALUE_INT64)
         return eshkol_bignum_from_int64(arena, val->data.int_val);
     return nullptr;
-}
-
-/** Test whether a tagged value currently holds a bignum (HEAP_PTR with HEAP_SUBTYPE_BIGNUM). */
-bool eshkol_is_bignum_tagged(const eshkol_tagged_value_t* val) {
-    return ESHKOL_IS_BIGNUM(*val);
 }
 
 /**
@@ -993,11 +993,11 @@ void eshkol_bignum_binary_tagged(arena_t* arena,
     /* R7RS: exact + inexact → inexact. If either operand is double, compute as double. */
     if (left->type == ESHKOL_VALUE_DOUBLE || right->type == ESHKOL_VALUE_DOUBLE) {
         double ld = (left->type == ESHKOL_VALUE_DOUBLE) ? left->data.double_val
-                   : ESHKOL_IS_BIGNUM(*left)
+                   : eshkol_is_bignum_tagged(left)
                      ? eshkol_bignum_to_double((eshkol_bignum_t*)(void*)left->data.ptr_val)
                    : (left->type == ESHKOL_VALUE_INT64) ? (double)left->data.int_val : 0.0;
         double rd = (right->type == ESHKOL_VALUE_DOUBLE) ? right->data.double_val
-                   : ESHKOL_IS_BIGNUM(*right)
+                   : eshkol_is_bignum_tagged(right)
                      ? eshkol_bignum_to_double((eshkol_bignum_t*)(void*)right->data.ptr_val)
                    : (right->type == ESHKOL_VALUE_INT64) ? (double)right->data.int_val : 0.0;
         double r;
@@ -1190,8 +1190,8 @@ void eshkol_bignum_compare_tagged(
         return;
     }
 
-    bool left_is_bignum = ESHKOL_IS_BIGNUM(*left);
-    bool right_is_bignum = ESHKOL_IS_BIGNUM(*right);
+    bool left_is_bignum = eshkol_is_bignum_tagged(left);
+    bool right_is_bignum = eshkol_is_bignum_tagged(right);
 
     /* If either operand is double, fall back to double comparison */
     if (left->type == ESHKOL_VALUE_DOUBLE || right->type == ESHKOL_VALUE_DOUBLE) {
