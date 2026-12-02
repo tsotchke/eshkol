@@ -51,3 +51,5 @@ jobs:
         run: python3 verification/lean-kernel/replay.py
       - name: Replay BLC linking and framing proofs
         run: python3 verification/blc-link/replay.py
+      - name: Replay BLC stream correspondence proofs
+        run: python3 verification/blc-stream/replay.py

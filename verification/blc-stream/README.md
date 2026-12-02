@@ -1,0 +1,85 @@
+# Do two packed BLC8 stream filters compute their source streams on every finite input?
+
+P maps carriage return to line feed over a byte stream. Q emits its input through the first line feed, inclusive. Each is a closed BLC term packed into octets: P is 1,225 bits in 154 bytes and Q is 1,000 bits in 125 bytes. Lean 4.35.0 proves `StreamCore.StreamCorrect` for P, for Q and for Q after P. For every finite input cut, every output position and every proposed answer, the source stream gives that byte or completion exactly when the `blc-memo` closure normalizer returns its encoding at some finite fuel. A cut may end with the writer still open or at EOF. [Normalizer.lean](Normalizer.lean)
+
+The proofs reuse the existing model unchanged. `Lazy` supplies terms, the closure machine `run` and the reference reducer. `Syntax` supplies the wire codec. `Link` supplies `link`, `artifact`, `encodeBytes` and `linkBytes`. [blc-memo](../blc-memo/README.md) · [blc-link](../blc-link/README.md)
+
+## Replay
+
+From the repository root, with Python 3 and Lean 4.35.0 on PATH (or pass `--lean` with the binary path):
+
+```sh
+python3 verification/blc-stream/replay.py
+```
+
+The driver checks the four packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It compares 24 axiom reports with a pinned list and requires Lean to refuse three false statements. It needs only Lean's `Init` library and no Eshkol executable.
+
+## From source to the packed files
+
+| Obligation | Evidence |
+|---|---|
+| Source streaming law | For any composition of total byte maps and inclusive prefix predicates, one pull loop preserves emitted bytes and completion on every finite cut. `streaming_correct` in [Stream.lean](Stream.lean) |
+| Binding and closure | Every admitted resolved core expression lowers to an in-scope term, and a closed entry stays closed inside the byte-stream adapters. `lowerScoped`, `compileClosed` in [Core.lean](Core.lean) |
+| The actual bytes | `sourceP` and `sourceQ` are resolved models of the two filters, written by hand in the core language. Kernel reduction identifies `encodeBytes` of their lowerings with `p.blc8` and `q.blc8`, and `linkBytes` of those files with `pq.blc8` and `qp.blc8`. `pBytes`, `qBytes`, `pqArtifact`, `qpArtifact` in the generated module |
+| Compiled execution | A weak-head relation follows the live closure across each interaction. A separate adequacy proof reaches the fuel-indexed machine. [Residual.lean](Residual.lean) · [Filters.lean](Filters.lean) · [Normalizer.lean](Normalizer.lean) |
+
+The packed files are inputs to the proof. They were produced by a source-to-BLC8 compiler that is outside this repository. The proof does not trust that compiler: the kernel recomputes the bytes from the resolved models.
+
+## What survives across an interaction
+
+The relation `Residual.Related` identifies the target closure at a source cut. [Cursor.lean](Cursor.lean) and [Filters.lean](Filters.lean) state what each interaction preserves:
+
+| Theorem | Statement |
+|---|---|
+| `initialCursor` | The closure of each decoded file is related to the empty cut. |
+| `writeCursor` | After an emitted byte, the closure returned as the cell tail is related to the source after that byte. |
+| `requestCursor` | When the target requests input, the writer is open. Supplying a byte or EOF preserves the relation with the open tail filled. |
+| `doneCursor` | Completion exhibits the encoded empty list. |
+| `productiveCursor` | At a related cursor the next reply exists, is unique and equals the source's reply. |
+| `lookTerminates` | Internal reduction at an observation is accessible under the deterministic transition relation. No infinite silent alternative exists at that boundary. |
+| `internalResidual` | At every internal state reached during an observer query, the same terminal result stays reachable and internal evaluation terminates. |
+
+`pFileCursor`, `qFileCursor` and `pqFileCursor` start each relation at the closure of its decoded file. `pFileCorrect`, `qFileCorrect` and `pqFileCorrect` give the all-prefix statement for the decoded files. If a query forces the open tail or runs past the end, a neutral head cannot read back as the closed lambda that a successful answer requires. This gives both directions of the contract, including refusal of an incorrect proposed byte.
+
+The only exhaustive byte calculation checks that folding eight encoded bits recovers each of the 256 octets. The mapper and prefix routines admit other callbacks whose compiled behavior meets the stated per-octet premise. The proof discharges that premise for the carriage-return mapper and the line-feed predicate.
+
+## Where strict source evaluation and the target differ
+
+Two results bound the claim.
+
+**In Lean.** `completed_outputs_insufficient` in [Interaction.lean](Interaction.lean) exhibits a source probe and its EOF-strict wrapper that agree at every output position on every completed input. Against a client that waits for each echo before sending more, the wrapper blocks after the first byte and the original finishes. Equality on completed inputs therefore does not establish equality of interaction.
+
+**Recorded, not replayed here.** [strict-let.esk](strict-let.esk) binds `(stream-cdr s)` to an unused local and returns a singleton holding the first byte. Native Eshkol v1.4.0-connection at `-O 1`, given the byte `41` with the writer held open, consumed it, waited, and returned `41` only after EOF. The 467-bit BLC8 lowering of the same source returned `41` with the writer still open. Reproducing this needs the external compiler, so this directory records the observation and its digests and does not gate on it.
+
+| Recorded subject | SHA-256 |
+|---|---|
+| `strict-let.esk` | `16f0058c0d39e44f4fd0eca547c5c4cc6bd670508f59e7817ca17e0c64591bca` |
+| Native compiler executable | `e6031e07c7a353f94271a7e23efdba547306c57d9a4ced28c81670795bf42a0b` |
+| Native strict-let executable | `1897cda37314240e6a5ff4928e09421d617e3b83afaaabad345b44ca2430ca15` |
+| Packed strict-let artifact | `9fb4b7082119e16723d16dc1ff095b101ba44cc063afabbc7dc8d174a696bdca` |
+
+A general source theorem needs a premise justifying each elided strict evaluation, or a lowering that preserves the required demand.
+
+## Controls
+
+The replay requires Lean to refuse a changed bit in `p.blc8`, the claim that linking P then Q yields the file for Q then P, and a mapper one bit shorter than 1,225. `Core.lean` also runs three machine observations on the linked term with an open writer at elaboration time.
+
+## Axioms
+
+| Theorems | Axioms reported by `#print axioms` |
+|---|---|
+| `streaming_correct` | `propext` |
+| `lowerScoped`, `compileClosed` | `propext`, `Quot.sound` |
+| The other 21 pinned theorems, including every packed-file statement | `propext`, `Classical.choice`, `Quot.sound` |
+
+The replay fails when any report differs from its pinned list.
+
+## Scope
+
+**Index convention.** All terms are `Verificatum.Lazy.Term`, zero-based. No statement here concerns `core.blc`'s one-based representation or any Eshkol executable.
+
+**Resolved source.** The core language covers lexical functions, curried application, single bindings, conditionals, explicit delay and self recursion. `sourceP` and `sourceQ` begin after import resolution. Correctness of a source reader, a name resolver or a general compiler is not claimed.
+
+**Fuel.** Logical fuel is existential at each observation. No cost bound is stated.
+
+**Hosts.** The theorems concern the model's observer. Delivery by an operating-system pipe, arbitrary schedules and I/O failure are outside the claim. The two link orders are both checked as artifacts. The stream theorem is stated for Q after P.
