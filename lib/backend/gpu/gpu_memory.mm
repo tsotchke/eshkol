@@ -12,6 +12,7 @@
 
 #include "eshkol/backend/gpu/gpu_memory.h"
 #include "eshkol/backend/gpu/matmul_range_guard.h"
+#include "eshkol/backend/gpu/ozaki_scheme.h"
 #include <eshkol/logger.h>
 #include <cstdlib>
 #include <cstring>
@@ -245,17 +246,11 @@ struct OzakiCRTConstants {
 
 static OzakiCRTConstants g_ozaki_crt;
 
-// Maximum usable moduli count. precompute_ozaki_constants() forms the modulus
-// product P in a signed __int128 (~127 usable bits). log2(product of the first
-// 16 moduli) = 125.4 < 127, so N=16 is the largest count whose P (and the derived
-// s_l = (P/p_l)*q_l < P) fit exactly; N>=17 overflows __int128, wrapping P to a
-// bogus/negative value and silently poisoning every CRT constant (P1/P2/Pinv/s_l).
-// 16 moduli already admit the full-precision scaling exponent E=52 (exact f64) for
-// K up to ~4096, so this cap costs no accuracy in the supported regime. Lifting it
-// past 16 requires a P representation wider than __int128 (or Garner mixed-radix
-// reconstruction that never forms the full product).
-static const int OZAKI_MAX_MODULI = 16;
-static int g_ozaki_num_moduli = OZAKI_MAX_MODULI;
+// Maximum usable moduli count. Backed by exact 256-bit CRT precomputation in
+// ozaki_scheme.c (arXiv:2609.37693), lifting the former __int128 N=16 cap up
+// to N=24 moduli (log2(P) ≈ 184 bits, supporting exact f64 up to K=2^18+).
+static const int OZAKI_MAX_MODULI = 24;
+static int g_ozaki_num_moduli = 16;
 static id<MTLComputePipelineState> g_matmul_ozaki_gemm_pipeline = nil;
 
 // Ozaki-II reduced-precision FAST tier (opt-in): LINEAR CRT over near-peak MPS
@@ -297,60 +292,33 @@ static int mod_inverse(int64_t a, int64_t m) {
     return (int)((x % m + m) % m);
 }
 
-// Precompute CRT constants for N moduli using __int128 for exact P.
-// ARM64 note: long double == double (64-bit), so we use __int128 subtraction
-// for the double-double splits instead of long double arithmetic.
+// Precompute CRT constants for N moduli using exact 256-bit arithmetic
+// (eshkol_ozaki_precompute_crt, arXiv:2609.37693 — no __int128 overflow).
 static void precompute_ozaki_constants(int N, OzakiCRTConstants* crt) {
-    crt->num_moduli = N;
-
-    // Compute P = product of first N moduli using __int128 for exactness
-    __int128 P = 1;
-    for (int l = 0; l < N; l++) {
-        P *= OZAKI_MODULI[l];
+    EshkolOzakiCRT256 c256;
+    if (eshkol_ozaki_precompute_crt(N, &c256) != 0) {
+        fprintf(stderr, "[GPU] Ozaki-II: 256-bit CRT precompute failed for N=%d\n", N);
+        crt->num_moduli = 0;
+        return;
     }
-
-    // P as double-double: P1 + P2 where P1 = round(P) and P2 = P - P1 (exact via __int128)
-    crt->P1 = (double)P;  // rounds to nearest double (53 significant bits)
-    __int128 P1_int = (__int128)crt->P1;
-    __int128 P2_int = P - P1_int;           // exact residual (~72 bits)
-    crt->P2 = (double)P2_int;               // captures high 53 of those ~72 bits
-    crt->Pinv = 1.0 / (double)P;
-    crt->log2P = log2((double)P);
-
-    for (int l = 0; l < N; l++) {
-        int p = OZAKI_MODULI[l];
-        __int128 Pp = P / p;  // P/p_l
-        int64_t Pp_mod_p = (int64_t)(Pp % p);
-        crt->q[l] = mod_inverse(Pp_mod_p, p);
-
-        // CRT coefficient: s_l = (P/p_l) * q_l — huge integer (~125 bits)
-        __int128 s = Pp * (__int128)crt->q[l];
-
-        // Double-double split via Dekker + __int128 exact residual.
-        // sl1 retains the upper (53 - bits_to_remove) bits of s so that
-        // sl1 * W_l is exact in f64 (W_l has ≤ 12 bits for K ≤ 4096).
-        int bits_to_remove = 8 + (int)ceil(log2((double)N));
-        double s_d = (double)s;
-        double factor = (double)(1LL << (bits_to_remove + 1)) + 1.0;
-        double t = factor * s_d;
-        crt->sl1[l] = t - (t - s_d);  // high part, bottom bits_to_remove bits zeroed
-
-        // Exact residual via __int128: sl2 = s - sl1
-        __int128 sl1_int = (__int128)crt->sl1[l];
-        __int128 sl2_int = s - sl1_int;
-        crt->sl2[l] = (double)sl2_int;  // captures high 53 of ~(72+bits_to_remove) bits
+    crt->num_moduli = c256.num_moduli;
+    crt->P1 = c256.P1;
+    crt->P2 = c256.P2;
+    crt->Pinv = c256.Pinv;
+    crt->log2P = c256.log2P;
+    for (int l = 0; l < c256.num_moduli; l++) {
+        crt->sl1[l] = c256.sl1[l];
+        crt->sl2[l] = c256.sl2[l];
+        crt->q[l] = c256.q[l];
     }
 }
 
 // Get CRT constants for a given N, caching to avoid recomputation
 static const OzakiCRTConstants& get_ozaki_crt(int N) {
     if (N < 2) N = 2;
-    // Hard cap: N>OZAKI_MAX_MODULI overflows the __int128 modulus product in
-    // precompute_ozaki_constants() and returns silent garbage. Clamp loudly rather
-    // than ever hand back poisoned constants.
     if (N > OZAKI_MAX_MODULI) {
-        fprintf(stderr, "[GPU] Ozaki-II: requested N=%d exceeds max %d (would overflow "
-                        "__int128 P); clamping to %d\n", N, OZAKI_MAX_MODULI, OZAKI_MAX_MODULI);
+        fprintf(stderr, "[GPU] Ozaki-II: requested N=%d exceeds max %d; clamping to %d\n",
+                N, OZAKI_MAX_MODULI, OZAKI_MAX_MODULI);
         N = OZAKI_MAX_MODULI;
     }
     if (!g_ozaki_crt_cached[N]) {
@@ -2484,15 +2452,30 @@ static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBu
         const double* b_data = (const double*)B->host_ptr;
         dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 
+        // --- Skewed-row / skewed-column guard (arXiv:2609.37693 Section VIII-E).
+        // Extreme intra-row/col exponent skew can lose low-magnitude terms under
+        // fixed-point row/col scaling; fall back to exact sf64/CPU unless forced. ---
+        const char* force_env = std::getenv("ESHKOL_OZAKI_FORCE");
+        bool force_ozaki = force_env && strcmp(force_env, "1") == 0;
+        if (!force_ozaki && !eshkol_ozaki_check_operand_skew(a_data, b_data, M, K, N_cols, 44)) {
+            return -1;
+        }
+
         // --- frac bounds: needed for BOTH moduli selection and the E used to scale
         // inputs, so the CRT uniqueness bound is enforced consistently (Defect C fix). ---
         double frac_A = 0.0, frac_B = 0.0;
         ozaki_compute_frac_bounds(a_data, b_data, M, K, N_cols, &frac_A, &frac_B);
 
-        // --- Moduli count. Default: fixed g_ozaki_num_moduli (=16), which is provably
-        // exact for f64 at K<=~4096 and needs no per-input reasoning. Opt in to adaptive
-        // (full-precision-targeted) selection only via ESHKOL_OZAKI_ADAPTIVE=1. ---
+        // --- Moduli count. K-adaptive combinatorial selection from arXiv:2609.37693:
+        // stays at g_ozaki_num_moduli (=16) for K<=4096 and lifts smoothly up to
+        // OZAKI_MAX_MODULI (=24) for large K (up to K=2^18) via 256-bit CRT. ---
         int max_N = g_ozaki_num_moduli;
+        EshkolOzakiScheme k_scheme;
+        if (K > 4096 && eshkol_ozaki_select_scheme(ESHKOL_OZAKI_FMT_INT8, K, &k_scheme) == 0) {
+            if (k_scheme.num_channels > max_N && k_scheme.num_channels <= OZAKI_MAX_MODULI) {
+                max_N = k_scheme.num_channels;
+            }
+        }
         const char* adapt_env = std::getenv("ESHKOL_OZAKI_ADAPTIVE");
         bool adaptive = adapt_env && strcmp(adapt_env, "1") == 0;
         int num_moduli = adaptive

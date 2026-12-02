@@ -1804,10 +1804,12 @@ if(ESHKOL_GPU_ENABLED)
             # Add GPU source file (Objective-C++)
             set(GPU_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/gpu_memory.mm")
 
-            # Enable Objective-C++ with ARC for the GPU source
+            # Enable Objective-C++ with ARC for the Metal GPU source
             set_source_files_properties(${GPU_SOURCES} PROPERTIES
                 COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
             )
+            list(APPEND GPU_SOURCES
+                "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/ozaki_scheme.c")
         endif()
     else()
         # Try CUDA on Linux/Windows
@@ -1939,6 +1941,7 @@ if(ESHKOL_GPU_ENABLED)
             set(GPU_SOURCES
                 "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/gpu_memory_cuda.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/cublas_loader.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/ozaki_scheme.c"
                 "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/gpu_cuda_kernels.cu")
         else()
             message(STATUS "GPU: CUDA not found (install NVIDIA CUDA Toolkit for GPU support)")
@@ -2370,6 +2373,16 @@ set(ESHKOL_VM_HOSTED_COMPONENT_SRC
   # VmPort's FILE* — and because it reads its policy through the hosted
   # vm_host_env_* hooks, which CORE sources are forbidden from doing directly.
   lib/backend/vm_region_evac.c
+  lib/backend/vm_embed_api.c
+  lib/backend/vm_lowlevel_mem.c
+  lib/backend/vm_provider_ext.c
+  lib/backend/vm_prelude_cache.c
+  lib/backend/vm_host_ops_hosted.c
+  lib/backend/vm_host_ops_wasm.c
+  lib/backend/vm_coroutine_ext.c
+  lib/backend/vm_curvature_ext.c
+  lib/backend/vm_eval_env_ext.c
+  lib/backend/vm_tensor_linalg_ext.c
 )
 
 set(ESHKOL_VM_TOOLCHAIN_COMPONENT_SRC
@@ -4379,6 +4392,19 @@ if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/tensor_
     target_include_directories(tensor_validation_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/inc)
     target_link_libraries(tensor_validation_test PRIVATE eshkol-runtime)
     add_test(NAME tensor_validation_test COMMAND tensor_validation_test)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/ozaki_scheme_test.cpp")
+    add_executable(ozaki_scheme_test
+        tests/gpu/ozaki_scheme_test.cpp
+        lib/backend/gpu/ozaki_scheme.c)
+    target_compile_features(ozaki_scheme_test PRIVATE c_std_11 cxx_std_17)
+    target_include_directories(ozaki_scheme_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(ozaki_scheme_test PRIVATE m)
+    endif()
+    add_test(NAME ozaki_scheme_test COMMAND ozaki_scheme_test)
+    set_tests_properties(ozaki_scheme_test PROPERTIES LABELS "gpu;ozaki;numerics" TIMEOUT 60)
 endif()
 
 if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
