@@ -1,5 +1,5 @@
 <h1 id="eshkol-api-reference">Eshkol API Reference</h1>
-<p><strong>Version</strong>: 1.4.0-connection (RELEASE CANDIDATE, 2026-11-25) <strong>Last Updated</strong>: 2026-11-26 <strong>Audience</strong>: Scientific Computing &amp; AI Systems Programming</p>
+<p><strong>Version</strong>: 1.4.0-connection (2026-12-04) <strong>Last Updated</strong>: 2026-11-26 <strong>Audience</strong>: Scientific Computing &amp; AI Systems Programming</p>
 <p>This reference documents Eshkol’s language surface and implementation contracts. The generated language-surface inventory and the AD support matrix distinguish implemented operations, engine-specific restrictions, and measured parity.</p>
 <blockquote>
 <p><strong>Reading the <code>; =&gt;</code> annotations.</strong> They give an expression’s <strong>value</strong>, and an inexact value is written with its <code>.0</code> (<code>6.0</code>). That is also what the compiler <strong>prints</strong> for an integral double — <code>(derivative (lambda (x) (* x x)) 3.0)</code> displays <code>6.0</code> — so printed text reads back inexact; <code>-0.0</code> likewise prints in full, keeping its sign. Output shown inside a fenced result block is always the exact printed text. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/numeric-tower.md#exactness" target="_blank" rel="noopener noreferrer">reference/language/numeric-tower.md</a>.</p>
@@ -4424,7 +4424,7 @@ eshkol_tagged_value_t r = f(eshkol_make_int64(41, true));</code></pre>
 <hr />
 <h3 id="eshkol-repl--interactive-repl"><code>eshkol-repl</code> – Interactive REPL</h3>
 <p>A visual live coding environment with JIT compilation, tab completion, and fault recovery.</p>
-<p><strong>Features</strong>: - JIT compilation via LLVM ORC (expressions compiled and executed immediately) - Tab completion for all builtins (1,069) and user-defined symbols - Readline integration with persistent history (<code>~/.eshkol_history</code>) - Fault recovery: a memory fault during JIT execution is caught and reported without terminating the session - Multi-line input with automatic bracket balancing</p>
+<p><strong>Features</strong>: - JIT compilation via LLVM ORC (expressions compiled and executed immediately) - Tab completion for all builtins (1,144) and user-defined symbols - Readline integration with persistent history (<code>~/.eshkol_history</code>) - Fault recovery: a memory fault during JIT execution is caught and reported without terminating the session - Multi-line input with automatic bracket balancing</p>
 <p><strong>REPL Commands</strong>:</p>
 <table>
 <colgroup>

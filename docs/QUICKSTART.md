@@ -767,7 +767,7 @@ Solve the 1D heat equation: ∂u/∂t = α∇²u
 
 ### Learn More
 
-1. **[API Reference](API_REFERENCE.md)** — Complete function reference (1,069 built-in functions)
+1. **[API Reference](API_REFERENCE.md)** — Complete function reference (1,144 built-in functions)
 2. **[Architecture Guide](ESHKOL_V1_ARCHITECTURE.md)** — System internals (memory, types, compilation)
 3. **[Language Reference](reference/language/INDEX.md)** — Comprehensive language guide
 4. **[Autodiff Deep Dive](breakdown/AUTODIFF.md)** — Three differentiation modes in detail

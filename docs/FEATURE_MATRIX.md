@@ -8,14 +8,14 @@
 This matrix lists every implemented and planned feature in the Eshkol ecosystem. Feature implementation status is recorded here; release verification is recorded separately, in the "Final verification" section of [RELEASE_NOTES.md](../RELEASE_NOTES.md), and is bound to the tagged commit.
 
 **Language surface count (canonical):** the declared language surface is
-**1,702** constructs. The generated manifest records 1,126 builtins,
+**1,702** constructs. The generated manifest records 1,144 builtins,
 122 special forms, 114 internal AST operations and 716 prelude records;
 the categories overlap, and the public count deduplicates names and excludes
 internal-only entries. See `tests/coverage/language_surface.json` and
 `scripts/language_coverage.py` for the exact inventory and counting rules.
 
-The required coverage floor is 1,686 entries at 100%, with zero execution
-deficit permitted (`tests/coverage/execution_deficit.json` records 1,686/1,686
+The required coverage floor is 1,702 entries at 100%, with zero execution
+deficit permitted (`tests/coverage/execution_deficit.json` records 1,702/1,702
 execution-backed constructs with 0 uncovered). Exported data bindings are
 verified via runtime binding-read observation; a function name appearing in
 source or IR earns no invocation credit.

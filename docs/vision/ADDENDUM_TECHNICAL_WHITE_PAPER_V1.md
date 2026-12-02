@@ -2,9 +2,9 @@
 
 **A Production Compiler with Integrated Automatic Differentiation**
 
-This document provides a detailed technical analysis of the Eshkol compiler as it stood in the v1.2.1-scale production release, building on the architectural baseline established in v1.0-foundation; the current release is v1.4.0-connection (release candidate, see the status note below). It describes the actual production compiler, not aspirational features. For the broader vision, see [TECHNICAL_WHITE_PAPER.md](TECHNICAL_WHITE_PAPER.md).
+This document provides a detailed technical analysis of the Eshkol compiler as it stood in the v1.2.1-scale production release, building on the architectural baseline established in v1.0-foundation; the current release is v1.4.0-connection (2026-12-04, see the status note below). It describes the actual production compiler, not aspirational features. For the broader vision, see [TECHNICAL_WHITE_PAPER.md](TECHNICAL_WHITE_PAPER.md).
 
-> **Status at v1.4.0-connection (2026-11-25, release candidate).** This deep dive was written against
+> **Status at v1.4.0-connection (2026-12-04).** This deep dive was written against
 > v1.2.1-scale. Its structures were re-read against `inc/eshkol/eshkol.h`,
 > `lib/core/arena_memory.h` and `lib/frontend/parser.cpp` at `60f345def`. Five
 > structural statements are brought up to date in place: the tagged value has no `padding` field (§2.2), the

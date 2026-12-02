@@ -2,7 +2,7 @@
 
 This document details Eshkol's **production automatic differentiation system** (established in v1.0-foundation and extended through v1.2.1-scale) — a compiler-integrated implementation supporting forward-mode dual numbers, reverse-mode computational graphs, and nested gradients.
 
-> **Status at v1.4.0-connection (2026-11-25, release candidate).** This page describes the AD system
+> **Status at v1.4.0-connection (2026-12-04).** This page describes the AD system
 > as of v1.2.1-scale. Since then v1.3.0-evolve added arbitrary-order AD
 > (`derivative-n`, `taylor`, `mixed-partial`, `gradient-n`, `taylor-model`,
 > `sparse-hessian`) with exact bignum/rational coefficients, v1.3.4 made

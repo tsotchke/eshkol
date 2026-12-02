@@ -16,8 +16,8 @@ sources:
 ---
 # Eshkol Web Platform
 
-**Status**: Stable — current as of v1.4.0-connection (Site WASM 476KB,
-VM WASM 1762KB; WebGPU browser VM dispatch per ADR-0029)
+**Status**: Stable — current as of v1.4.0-connection (Site WASM 457KB,
+VM WASM 1927KB; WebGPU browser VM dispatch per ADR-0029)
 **Module**: `web`
 **Source**: `lib/web/web.esk`
 **Compiler flag**: `--wasm` (`-w`)

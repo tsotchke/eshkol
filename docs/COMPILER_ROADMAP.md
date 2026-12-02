@@ -617,7 +617,7 @@ accessible via WebSocket, resource-bounded requests. Ecumene wire formats
 and socket primitives available (the Ecumene faculty layer itself is
 separate — the substrate is ready). The 10K-connection gate, the metrics
 endpoint, the WebSocket log stream and per-request resource limits are all
-met in the v1.4.0-connection candidate.
+met in v1.4.0-connection.
 
 **Big release** — tag this `v1.4.0`, not a point release.
 

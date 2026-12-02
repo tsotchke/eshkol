@@ -2,7 +2,7 @@
 
 This document details Eshkol's capabilities for scientific computing (the v1.0-foundation architectural baseline extended through v1.2.1-scale), focusing on the **arena memory management system**, **tensor operations**, and **numerical algorithms** actually implemented in the compiler and standard library.
 
-> **Status at v1.4.0-connection (2026-11-25, release candidate).** This page describes scientific
+> **Status at v1.4.0-connection (2026-12-04).** This page describes scientific
 > computing as of v1.2.1-scale. Since then the v1.3 line added certified
 > interval and Taylor-model enclosures, the exact tower with `core.exact_linalg`
 > (exact rational determinant, solve, inverse, rank and nullspace), automatic

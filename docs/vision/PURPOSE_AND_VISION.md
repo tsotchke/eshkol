@@ -1,8 +1,8 @@
 # Eshkol: Purpose and Vision
 
-> **Status at v1.4.0-connection (2026-11-25, release candidate).** This page
+> **Status at v1.4.0-connection (2026-12-04).** This page
 > describes the v1.0 baseline as extended through v1.2.1-scale. The current
-> release is v1.4.0-connection (release candidate; v1.3.6-evolve, shipped
+> release is v1.4.0-connection (2026-12-04; v1.3.6-evolve, shipped
 > 2026-10-19, is the latest published tag) — it adds the resource-sound systems
 > profile (linear TCP/UDP/TLS handles, O(1) event-loop HTTP/WebSocket/SSE,
 > write-ahead-logged agent memory, socket collectives), WebGPU browser VM
@@ -17,7 +17,7 @@
 
 ## Mission Statement
 
-Eshkol delivers a **production-ready programming language** for gradient-based optimisation, neural-network development, and scientific computing. Built on an LLVM-21 compiler with a Scheme front end, Eshkol combines homoiconic syntax with compiler-integrated automatic differentiation, deterministic arena memory, an exact numeric tower (bignum / rational / complex), GPU acceleration (Metal + CUDA + XLA), parallel work-stealing primitives, and a neuro-symbolic stack delivered as compiler builtins. The current release line is **v1.4.0-connection** (release candidate); this page's architectural baseline is **v1.2.1-scale**.
+Eshkol delivers a **production-ready programming language** for gradient-based optimisation, neural-network development, and scientific computing. Built on an LLVM-21 compiler with a Scheme front end, Eshkol combines homoiconic syntax with compiler-integrated automatic differentiation, deterministic arena memory, an exact numeric tower (bignum / rational / complex), GPU acceleration (Metal + CUDA + XLA), parallel work-stealing primitives, and a neuro-symbolic stack delivered as compiler builtins. The current release line is **v1.4.0-connection** (2026-12-04); this page's architectural baseline is **v1.2.1-scale**.
 
 ## What Eshkol Actually Is (v1.0 baseline, extended through v1.2.1)
 
@@ -331,7 +331,7 @@ struct eshkol_closure_env {
 
 ## The Path Forward
 
-Eshkol's v1.0-foundation established the architectural baseline that v1.1-accelerate and v1.2-scale built on; this page was last revised against **v1.2.1-scale**, and the current release is **v1.4.0-connection** (release candidate):
+Eshkol's v1.0-foundation established the architectural baseline that v1.1-accelerate and v1.2-scale built on; this page was last revised against **v1.2.1-scale**, and the current release is **v1.4.0-connection** (2026-12-04):
 
 **Current State (v1.0-foundation baseline):**
 - Production compiler with comprehensive test suite
@@ -355,8 +355,8 @@ Eshkol's v1.0-foundation established the architectural baseline that v1.1-accele
   accelerator device runtime is v1.4.5-accelerate, native-mesh gates through
   v2.0-starlight
 - Performance profiling tools — Planned (AD-aware debugger/profiler, v1.9.1)
-- Expanded standard library — SHIPPED and continuing (1,069 builtins on a
-  1,651-construct canonical surface)
+- Expanded standard library — SHIPPED and continuing (1,144 builtins on a
+  1,702-construct canonical surface)
 
 **Medium-Term Vision (v1.5+):**
 - Advanced type system features (dependent types, linear types) — linear

@@ -17,7 +17,7 @@ sources:
 # Eshkol System Architecture Reference
 
 **Version**: v1.4.0-connection
-**Release**: v1.4.0-connection (2026-11-25)
+**Release**: v1.4.0-connection (2026-12-04)
 **Date**: November 2026
 **Status**: Production-ready compiler with a networked systems profile, GPU acceleration, consciousness engine, exact arithmetic, and a machine-checked mathematics programme
 

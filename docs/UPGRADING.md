@@ -436,7 +436,7 @@ v1.3.6-evolve meets on v1.4.0-connection. The complete list is the
   theorems (ADR-0063) and 86 verified example programs; `core.transcript` is
   disabled by default and never alters program output.
 - **Canonical language surface and VM parity manifest growth.** The canonical
-  language surface is now **1,651** constructs (**1,069** builtins, 100%
+  language surface is now **1,702** constructs (**1,144** builtins, 100%
   execution-backed coverage, 0 deficit), and `tests/vm_parity/PARITY.tsv`
   tracks **997** rows (630 `vm-supported`, 45 `native-only-justified`, 322
   `gap`). Contributors adding new builtins must run

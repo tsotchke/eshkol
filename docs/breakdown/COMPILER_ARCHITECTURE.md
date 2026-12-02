@@ -38,7 +38,7 @@ sources:
 
 ## Overview
 
-Eshkol is a **production compiler** targeting **LLVM IR** for native code generation. The v1.1-accelerate release extended the v1.0 foundation with GPU acceleration, parallel primitives, a consciousness engine, exact arithmetic (full R7RS numeric tower), first-class continuations, signal processing, a 75+ builtin ML framework, and WebAssembly output; later lines through v1.4.0-connection added persistence, the stable C FFI, exactness hardening, and the connection-era systems surface (networking, WAL persistence, collectives) on the same pipeline, which now serves 1,651 total language constructs and 1,069 builtins.
+Eshkol is a **production compiler** targeting **LLVM IR** for native code generation. The v1.1-accelerate release extended the v1.0 foundation with GPU acceleration, parallel primitives, a consciousness engine, exact arithmetic (full R7RS numeric tower), first-class continuations, signal processing, a 75+ builtin ML framework, and WebAssembly output; later lines through v1.4.0-connection added persistence, the stable C FFI, exactness hardening, and the connection-era systems surface (networking, WAL persistence, collectives) on the same pipeline, which now serves 1,702 total language constructs and 1,144 builtins.
 
 The architecture combines:
 

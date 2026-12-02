@@ -91,7 +91,7 @@ Eshkol v1.0-foundation delivers a production-ready compiler that tightly integra
 | **v1.3.1 → v1.3.4-evolve** | **Jul–Aug 2026** | **SHIPPED** | **Flat memory for resident loops, thread-safe regions, opt-in differentiable quantum computing, ML-KEM, `core.dbsp`, exact gradients through every callable form, linear `Qubit`, high-precision numerics, the portable event loop** |
 | **v1.3.5-evolve** | **2026-09-22** | **SHIPPED** | **A parser with no recursion budget, dense tensor AD end to end, VM region reclamation, multi-shot continuations on all engines, certified enclosures, the exact tower and `core.exact_linalg`** |
 | **v1.3.6-evolve** | **2026-10-19** | **SHIPPED** | **The 46 mathematics examples documented with the scope of each result, certified mixed exact/inexact intervals, exact browser numerics, measurement-bound publication** |
-| **v1.4.0-connection** | **2026-11-25** | **RELEASE CANDIDATE** | **Linear networking (TCP/UDP/TLS/Unix-domain handles under `--strict-resources`), O(1) event-loop HTTP/WebSocket/SSE, write-ahead-logged agent persistence, socket collectives, subprocess sandboxing, WebGPU browser VM dispatch (ADR-0029), exact-rational tensors (ADR-0058), the Full Mathematics Programme with differentiable SBLC search proposals (`core.sblc.relax`, ADR-0017 item 5), 395 machine-checked Lean 4.12.0 theorems, 86 verified examples** |
+| **v1.4.0-connection** | **2026-12-04** | **SHIPPED** | **Linear networking (TCP/UDP/TLS/Unix-domain handles under `--strict-resources`), O(1) event-loop HTTP/WebSocket/SSE, write-ahead-logged agent persistence, socket collectives, subprocess sandboxing, WebGPU browser VM dispatch (ADR-0029), exact-rational tensors (ADR-0058), the Full Mathematics Programme with differentiable SBLC search proposals (`core.sblc.relax`, ADR-0017 item 5), 395 machine-checked Lean 4.12.0 theorems, 86 verified examples** |
 | **v1.4.1 / v1.4.5-accelerate** | **Joint rebaseline** | **Planned** | **The ABI release; then the accelerator device runtime, which publishes before v1.5.0** |
 | **v1.5.0-intelligence** | **After v1.4.5; joint rebaseline** | **Planned** | **Symbol embeddings, differentiable logic, LSTM/GRU, neuro-symbolic integration, VM-as-transformer Stage 3 (lift remaining delegated opcodes into weight matrices)** |
 | **v1.9.0-types** | **Q1–Q2 2028** | **Planned** | **Effect / refinement type system, dependent types, algebraic effects, session types** |
@@ -403,8 +403,8 @@ We welcome contributions from researchers, engineers, and enthusiasts who share 
 
 ## Near-Term Priorities
 
-**Immediate (v1.4.0-connection — release candidate, 2026-11-25):**
-1. Final exact-commit qualification and publication of the release candidate
+**Immediate (v1.4.0-connection — shipped 2026-12-04):**
+1. Follow-up `v1.4.1-ABI` (Embedding SDK & ABI stage)
 2. The resource-sound systems profile: linear TCP/UDP/TLS handles, O(1)
    event-loop HTTP/WebSocket/SSE, WAL agent persistence, socket collectives
 3. The Full Mathematics Programme, differentiable SBLC search proposals

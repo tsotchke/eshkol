@@ -5,7 +5,7 @@
 This white paper presents Eshkol, a novel programming language designed to address the computational demands of scientific computing and artificial intelligence applications. Eshkol synthesizes the expressiveness of high-level languages with the performance characteristics of systems programming languages, while incorporating domain-specific features for numerical and symbolic computation. The language employs a gradual typing system that permits both static and dynamic type checking, facilitating the transition between rapid prototyping and production-ready code. A distinguishing feature of Eshkol is its arena-based memory management system, which provides deterministic performance without the unpredictable pauses associated with garbage collection. The language compiles to LLVM IR, enabling seamless interoperability with existing codebases and leveraging mature optimization techniques. This paper details Eshkol's architecture, implementation strategies, and technical innovations, presenting preliminary performance evaluations that demonstrate its efficacy for computationally intensive tasks. We conclude by discussing future research directions and potential applications in fields requiring both symbolic and numerical computation capabilities.
 
 
-> **Status at v1.4.0-connection (2026-11-25, release candidate).** This paper sets out the design Eshkol is
+> **Status at v1.4.0-connection (2026-12-04).** This paper sets out the design Eshkol is
 > built toward, and much of it has since shipped — most recently the
 > v1.4.0-connection systems profile (linear TCP/UDP/TLS handles, O(1)
 > event-loop HTTP/WebSocket/SSE, write-ahead-logged agent memory, socket

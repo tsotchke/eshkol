@@ -16,7 +16,7 @@
 
 ## Core Philosophy and Design Principles
 
-Eshkol is a **compiled programming language** targeting scientific computing, machine learning, and cognitive architectures. It reconciles three traditionally incompatible goals: Lisp's homoiconicity and functional purity, systems programming's deterministic memory management, and numerical computing's automatic differentiation requirements. The shipped lines build on each other: v1.1-accelerate added GPU acceleration, parallel primitives, a consciousness engine, exact arithmetic, signal processing, first-class continuations, and the ML builtin framework; v1.2-scale added persistence, the stable C FFI, and per-thread arenas; the v1.3-evolve series hardened exactness and the release infrastructure; and the current release, v1.4.0-connection (release candidate, 2026-11-25), adds the systems profile — linear networking with TLS, HTTP/1.1, WebSocket and Server-Sent Events, write-ahead-log atomic persistence, collective parallel operations, subprocess sandboxing, exact-rational tensors, and WebGPU browser VM dispatch — for a surface of 1,651 total language constructs and 1,069 builtins.
+Eshkol is a **compiled programming language** targeting scientific computing, machine learning, and cognitive architectures. It reconciles three traditionally incompatible goals: Lisp's homoiconicity and functional purity, systems programming's deterministic memory management, and numerical computing's automatic differentiation requirements. The shipped lines build on each other: v1.1-accelerate added GPU acceleration, parallel primitives, a consciousness engine, exact arithmetic, signal processing, first-class continuations, and the ML builtin framework; v1.2-scale added persistence, the stable C FFI, and per-thread arenas; the v1.3-evolve series hardened exactness and the release infrastructure; and the current release, v1.4.0-connection (2026-12-04), adds the systems profile — linear networking with TLS, HTTP/1.1, WebSocket and Server-Sent Events, write-ahead-log atomic persistence, collective parallel operations, subprocess sandboxing, exact-rational tensors, and WebGPU browser VM dispatch — for a surface of 1,702 total language constructs and 1,144 builtins.
 
 ### Architectural Constraints
 
@@ -410,7 +410,7 @@ SQL injection, and unvalidated URLs. See
 
 ## v1.4.0-connection Feature Summary
 
-The current release (release candidate, 2026-11-25) is the *systems profile*:
+The current release (2026-12-04) is the *systems profile*:
 it connects Eshkol programs to the network, to persistent storage, and to each
 other. The v1.3-evolve series that preceded it closed the exactness programme
 (exact nested AD, region evacuation contracts, the Ozaki exact GPU tier) and
@@ -427,7 +427,7 @@ hardened the release infrastructure.
   layered on the work-stealing runtime
 - **Subprocess sandboxing** and **shared-library tail transfer**
 - **WebGPU browser VM dispatch** (ADR-0029): the bytecode VM dispatches tensor
-  work to WebGPU in the browser; Site WASM is 476KB, VM WASM is 1762KB
+  work to WebGPU in the browser; Site WASM is 457KB, VM WASM is 1927KB
 - **Exact-rational tensors** (ADR-0058): tensors of dtype `exact` carry exact
   rational elements through arithmetic and AD
 
@@ -459,9 +459,9 @@ hardened the release infrastructure.
 
 ### Surface Counts
 
-- **1,651 total language constructs** and **1,069 builtins**
-- **997-row VM parity manifest**: 630 vm-supported, 45 native-only-justified,
-  322 gap
+- **1,702 total language constructs** and **1,144 builtins**
+- **1,007-row VM parity manifest**: 1,007 vm-supported, 0 native-only-justified,
+  0 gap
 
 ---
 
@@ -564,7 +564,7 @@ Both pursue memory safety without garbage collection:
 
 ## Production Readiness
 
-Eshkol v1.4.0-connection represents a **mature, production-ready implementation** for scientific computing, machine learning, networked systems, and cognitive architecture deployment. The implementation-scale figures below were measured on the v1.2.1-scale tree and have since grown (`lib/backend/` alone is 248,072 lines and `inc/` is 54,887 lines at v1.4.0-connection); the current surface counts 1,651 total language constructs and 1,069 builtins.
+Eshkol v1.4.0-connection represents a **mature, production-ready implementation** for scientific computing, machine learning, networked systems, and cognitive architecture deployment. The implementation-scale figures below were measured on the v1.2.1-scale tree and have since grown (`lib/backend/` alone is 248,072 lines and `inc/` is 54,887 lines at v1.4.0-connection); the current surface counts 1,702 total language constructs and 1,144 builtins.
 
 ### Implementation Scale
 
@@ -588,7 +588,7 @@ Eshkol v1.4.0-connection represents a **mature, production-ready implementation*
 - **38 test directories** organized by feature: autodiff, bignum, closures, collections, complex, control_flow, error_handling, features, gpu, integration, io, json, lists, logic, macros, memory, migration, ml, modules, neural, numeric, parallel, parser, rational, repl, signal, stdlib, string, system, tco, types, typesystem, web, xla, benchmark, codegen
 - **528 self-reported tests** across 37 automated test suites via shell scripts (plus the 87-test v1.2 edge-case gate) at the v1.2.1 measurement; the suite has grown with each release since
 - **~113,400 lines** of test code at the v1.2.1 measurement
-- **v1.4.0-connection formal layer**: 395 top-level machine-checked Lean 4.12.0 theorems across 12 standalone proof files (0 `sorry`, 0 custom axioms), 86 verified examples, and a 997-row VM parity manifest (630 vm-supported, 45 native-only-justified, 322 gap)
+- **v1.4.0-connection formal layer**: 395 top-level machine-checked Lean 4.12.0 theorems across 12 standalone proof files (0 `sorry`, 0 custom axioms), 86 verified examples, and a 1,007-row VM parity manifest (1,007 vm-supported, 0 native-only-justified, 0 gap)
 
 ### Tooling
 
@@ -602,7 +602,7 @@ Eshkol v1.4.0-connection represents a **mature, production-ready implementation*
 
 ### Competitive Technical Advantages
 
-**For gradient-based optimization and machine learning:** Three-mode AD with 32-level nested gradient support. 1,069 builtins including compiler-level ML operations covering the complete training pipeline (init → forward → loss → backward → clip → optimize → schedule). SIMD → cBLAS → GPU automatic dispatch.
+**For gradient-based optimization and machine learning:** Three-mode AD with 32-level nested gradient support. 1,144 builtins including compiler-level ML operations covering the complete training pipeline (init → forward → loss → backward → clip → optimize → schedule). SIMD → cBLAS → GPU automatic dispatch.
 
 **For cognitive and agent-based systems:** 22 consciousness engine builtins implementing logic programming, active inference, and global workspace theory. No other compiled language provides these as first-class operations.
 

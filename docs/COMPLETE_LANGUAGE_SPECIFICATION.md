@@ -4652,7 +4652,7 @@ kinds of model at run time. See
 
 ### Total Language Elements:
 
-The canonical, machine-derived totals are 1,651 declared constructs, 1,069
+The canonical, machine-derived totals are 1,702 declared constructs, 1,144
 built-in functions, 122 special forms and 114 parser AST operations, read from
 `tests/coverage/language_surface.json` and `tests/coverage/coverage_policy.json`.
 The breakdown below counts the documented groups in this specification and
@@ -4677,7 +4677,7 @@ overlaps between them, so the group figures do not sum to the canonical total.
 - **Memory Management:** 6
 - **REPL Commands:** 14
 
-### **Canonical total: 1,651 declared constructs**
+### **Canonical total: 1,702 declared constructs**
 
 ---
 
@@ -4981,7 +4981,7 @@ This document provides a **complete** specification of the Eshkol programming la
 
 **Total Coverage:** (counts from `tests/coverage/language_surface.json` and `tests/coverage/coverage_policy.json`, the machine sources the coverage gate reads)
 - All 122 special forms and 114 parser AST operations
-- All 1,144 built-in functions, on a declared language surface of 1,686 constructs
+- All 1,144 built-in functions, on a declared language surface of 1,702 constructs
 - 1,065 registered VM builtin names and aliases (the manifest's `builtins_in_vm_table` count)
 - 73-opcode bytecode VM with ESKB binary format
 - Complete type system (15+ types with 18+ heap subtypes)

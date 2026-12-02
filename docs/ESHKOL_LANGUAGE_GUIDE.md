@@ -1315,7 +1315,7 @@ Map Eshkol names to C names:
 
 ### Features
 
-- **Tab completion** for all 1,069 builtins
+- **Tab completion** for all 1,144 builtins
 - **Syntax highlighting** with ANSI colors
 - **Command history** (persistent across sessions)
 - **Multi-line input** with balanced parenthesis detection

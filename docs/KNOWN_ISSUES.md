@@ -20,7 +20,7 @@ sources:
 ---
 # Known Issues
 
-These are current limitations of v1.4.0-connection (release candidate). Resolved
+These are current limitations of v1.4.0-connection. Resolved
 behavior is recorded in [CHANGELOG.md](../CHANGELOG.md); the manifest in
 [VM_PARITY.md](VM_PARITY.md) classifies each VM operation.
 

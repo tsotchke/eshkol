@@ -293,11 +293,10 @@ classified **962 rows — 622 `vm-supported`, 45 `native-only-justified`,
 recorded **405/405** VM-parity checks before v1.3.6-evolve shipped on
 2026-10-19.
 
-The **v1.4.0-connection** release-candidate snapshot (2026-11-25, `master` at
-`b4eac7abd`) classifies **997 rows — 630 `vm-supported`, 45
-`native-only-justified`, 322 `gap`** across the expanded 1,069-builtin surface.
-Final publication requires independent qualification of the tagged release
-commit (`<!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->`).
+The **v1.4.0-connection** release (2026-12-04) classifies **1,007 rows — 1,007
+`vm-supported`, 0 `native-only-justified`, 0 `gap`** across the expanded
+1,144-builtin surface, with <!-- release-record:vm-parity -->VM parity
+differential **512/512**<!-- /release-record --> passing with zero waivers.
 
 **A status is a claim about the running system, and is now checked as one.**
 This audit validates the ledger against SOURCE TEXT — names scraped from the

@@ -9,8 +9,8 @@
 
 This directory contains vision documents tracing Eshkol's architectural baseline (v1.0-foundation through v1.2.1-scale, the release they were last revised against), grounded in the actual compiler implementation.
 
-> **Status at v1.4.0-connection (2026-11-25, release candidate).** The current
-> release is v1.4.0-connection (release candidate; v1.3.6-evolve, shipped
+> **Status at v1.4.0-connection (2026-12-04).** The current
+> release is v1.4.0-connection (shipped 2026-12-04; v1.3.6-evolve, shipped
 > 2026-10-19, is the latest published tag). The v1.3 line added arbitrary-order
 > exact AD, full R7RS conformance and the R7RS library system, flat memory for
 > resident loops, a parser with no recursion budget, multi-shot continuations,
@@ -35,7 +35,7 @@ Eshkol is a **production-ready Scheme dialect** with a sophisticated LLVM-21 com
 - **Compiler-integrated automatic differentiation** (forward/reverse modes with nested gradient support)
 - **Arena-based memory management** (OALR - Ownership-Aware Lexical Regions)
 - **HoTT-inspired gradual type system** with bidirectional type checking
-- **R7RS Scheme compatibility** over a 1,651-construct canonical language surface (1,069 builtins; `tests/coverage/language_surface.json`)
+- **R7RS Scheme compatibility** over a 1,702-construct canonical language surface (1,144 builtins; `tests/coverage/language_surface.json`)
 - **Interactive REPL** with LLVM ORC JIT compilation
 - **Quantum-inspired RNG** for high-quality stochastic computing
 
@@ -220,4 +220,4 @@ All vision documents in this directory:
 
 ---
 
-*This directory documents the Eshkol compiler vision. The current release is **v1.4.0-connection** (release candidate; see the status note above). The pages were last revised against **v1.2.1-scale** (closed out 2026-05-20), shipping on top of the v1.1-accelerate baseline with the full exact-numeric tower (bignum / rational / complex), Metal + CUDA + XLA acceleration, the native agent FFI surface (HTTP / SQLite / subprocess / fs-watch), production-grade model serialisation, plus v1.2.1 hardening (stdlib `LinkOnceODR`, parser line tracking, closure capture in `dynamic-wind` / `call-cc` / `guard`, TCO context preservation). The aggregate gate at release is **37/37 test suites, 528/528 self-reported tests, 87/87 v1.2 edge-case checks**.*
+*This directory documents the Eshkol compiler vision. The current release is **v1.4.0-connection** (2026-12-04; see the status note above). The pages were last revised against **v1.2.1-scale** (closed out 2026-05-20), shipping on top of the v1.1-accelerate baseline with the full exact-numeric tower (bignum / rational / complex), Metal + CUDA + XLA acceleration, the native agent FFI surface (HTTP / SQLite / subprocess / fs-watch), production-grade model serialisation, plus v1.2.1 hardening (stdlib `LinkOnceODR`, parser line tracking, closure capture in `dynamic-wind` / `call-cc` / `guard`, TCO context preservation). The aggregate gate at release is **37/37 test suites, 528/528 self-reported tests, 87/87 v1.2 edge-case checks**.*

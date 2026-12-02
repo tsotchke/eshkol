@@ -6,7 +6,7 @@ Publication requires
 <!-- release-record:ctest -->CTest **1,667/1,667**<!-- /release-record --> and
 <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->
 at the final source commit, with independent exact-commit evidence, 100%
-execution-backed language coverage (1,651/1,651 constructs, 0 deficit), and an
+execution-backed language coverage (1,702/1,702 constructs, 0 deficit), and an
 ICC ready/100 verdict.
 
 Integration PR #956 merged into `master` at `b4eac7abd` after passing 36/36 CI

@@ -351,7 +351,7 @@ facts that many documents restate and no generated manifest carries:
 | `tag` | The release tag. |
 | `previous_tag` | The preceding release tag; the base of the changelog range. |
 | `release_date` | The release date, ISO format. |
-| `status` | The status label: `RELEASE CANDIDATE`, `PREPARED FOR PUBLICATION` or `SHIPPED`. The record currently carries `RELEASE CANDIDATE` for `v1.4.0-connection`, release date 2026-11-25. |
+| `status` | The status label: `RELEASE CANDIDATE`, `PREPARED FOR PUBLICATION` or `SHIPPED`. The record currently carries `SHIPPED` for `v1.4.0-connection`, release date 2026-12-04. |
 | `ctest_total` | The `N` of CTest's own "100% tests passed ... out of N" line from the full run at the release commit. `null` until recorded. |
 | `vm_parity_total` | The total of the `scripts/run_vm_parity.sh` summary line at the release commit. |
 

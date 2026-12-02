@@ -18,15 +18,15 @@
 
 ## Current Release
 
-**Current Release:** v1.4.0-connection (release candidate, 2026-11-25). See [`../../RELEASE_NOTES.md`](../../RELEASE_NOTES.md) for the release record.
+**Current Release:** v1.4.0-connection (2026-12-04). See [`../../RELEASE_NOTES.md`](../../RELEASE_NOTES.md) for the release record.
 
 v1.4.0-connection is the systems profile of the language: linear networking with
 TLS, HTTP/1.1, WebSocket and Server-Sent Events; a write-ahead log with atomic
 persistence; collective parallel operations; subprocess sandboxing;
 shared-library tail transfer; WebGPU browser VM dispatch (ADR-0029) with a
-476KB site WASM and 1762KB VM WASM; and exact-rational tensors. The surface
-counts 1,651 total language constructs and 1,069 builtins, with a 997-row VM
-parity manifest (630 vm-supported, 45 native-only-justified, 322 gap). The
+457KB site WASM and 1927KB VM WASM; and exact-rational tensors. The surface
+counts 1,702 total language constructs and 1,144 builtins, with a 1,007-row VM
+parity manifest (1,007 vm-supported, 0 native-only-justified, 0 gap). The
 release also carries the full mathematics programme and 395 top-level
 machine-checked Lean 4.12.0 theorems across 12 standalone proof files
 (0 `sorry`, 0 custom axioms), plus 86 verified examples.
@@ -168,7 +168,7 @@ The v1.3-evolve line shipped as a sequence of releases through v1.3.6-evolve
 - GPU exactness: the Ozaki-scheme SF64 exact tier and its certification gate
 - Release and documentation infrastructure hardening across all platform lanes
 
-### v1.4.0-connection (2026-11-25, RELEASE CANDIDATE)
+### v1.4.0-connection (2026-12-04, SHIPPED)
 
 The systems profile described under [Current Release](#current-release):
 linear networking (TLS, HTTP/1.1, WebSocket, SSE), write-ahead log and atomic

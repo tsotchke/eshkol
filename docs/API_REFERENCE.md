@@ -1,6 +1,6 @@
 # Eshkol API Reference
 
-**Version**: 1.4.0-connection (RELEASE CANDIDATE, 2026-11-25)
+**Version**: 1.4.0-connection (2026-12-04)
 **Last Updated**: 2026-11-26
 **Audience**: Scientific Computing & AI Systems Programming
 
@@ -6898,7 +6898,7 @@ A visual live coding environment with JIT compilation, tab completion, and fault
 
 **Features**:
 - JIT compilation via LLVM ORC (expressions compiled and executed immediately)
-- Tab completion for all builtins (1,069) and user-defined symbols
+- Tab completion for all builtins (1,144) and user-defined symbols
 - Readline integration with persistent history (`~/.eshkol_history`)
 - Fault recovery: a memory fault during JIT execution is caught and reported without terminating the session
 - Multi-line input with automatic bracket balancing

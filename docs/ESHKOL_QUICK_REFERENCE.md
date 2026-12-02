@@ -1,6 +1,6 @@
 # Eshkol Quick Reference Card
 
-**1,144 built-in functions** on a 1,702-construct declared surface — `v1.4.0-connection` (2026-11-25, RELEASE CANDIDATE)
+**1,144 built-in functions** on a 1,702-construct declared surface — `v1.4.0-connection` (2026-12-04)
 
 ## Basics
 
