@@ -403,6 +403,9 @@ theorem pCorrect : StreamCorrect (DelayedStream.mapCut cr) (compileEntry sourceP
 theorem qCorrect : StreamCorrect (DelayedStream.throughCut lf) (compileEntry sourceQ) :=
   normalizerCorrect (fun t _ => qResidual t)
 
+theorem record0Correct : StreamCorrect (DelayedStream.throughCut (· == 0)) (compileEntry sourceRecord0) :=
+  normalizerCorrect (fun t _ => compiledI t _ (fun _ => sourceRecord0I t))
+
 theorem linkedCorrect : StreamCorrect (DelayedStream.denote DelayedStream.firstLine) linked :=
   normalizerCorrect (fun t _ => linkedResidual t)
 
