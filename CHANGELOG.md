@@ -1121,7 +1121,7 @@ the source changes; the verification record for the tagged commit is the
   declared-vs-graded criteria counts per oracle. `scripts/gate_no_silent_wrong.py`
   gains `--self-test`. All three wired into the `eshkol-compiler-readiness`
   oracle, added as `ctest` entries, and run in a new `assurance-gates` CI
-  job. See [docs/TESTING.md](docs/TESTING.md#assurance-gates-v135-wave-1-454).
+  job. See [docs/TESTING.md](docs/TESTING.md#assurance-gates-v135-evolve).
 
 
 - **R7RS 7.1.1 vertical-line symbol syntax: read and write (#462).**

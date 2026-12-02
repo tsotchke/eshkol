@@ -105,8 +105,7 @@ See [Windows](#windows).
 > **Clang/LLVM 21**. Building the compiler itself with **GCC 15 is not
 > supported.
 > ([BUILD_NOTES.md](platform/BUILD_NOTES.md#supported-host-compilers);
-> [KNOWN_ISSUES.md](KNOWN_ISSUES.md#supported-host-compilers) carries the same
-> statement.)
+> see also [KNOWN_ISSUES.md](KNOWN_ISSUES.md).)
 
 ### The system default is GCC 15
 

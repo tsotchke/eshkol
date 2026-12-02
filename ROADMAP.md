@@ -1186,8 +1186,8 @@ SBLC slice to v1.4.0; `scripts/run_sblc_gate.sh` is its gate.
 
 Note: the arbitrary-order AD substrate this section used to stage here
 (P5/P7/P9/P10) shipped complete in v1.3.0-evolve, ahead of this plan — see
-[Arbitrary-order AD track](#arbitrary-order-ad-taylor-tower-track----shipped-ahead-of-schedule)
-below.
+[Completed Automatic Differentiation](#completed-automatic-differentiation)
+above.
 
 ---
 
