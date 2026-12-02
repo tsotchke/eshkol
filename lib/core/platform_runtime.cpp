@@ -1694,6 +1694,10 @@ std::vector<std::string> host_runtime_link_args() {
                     args.push_back("-Wl,-rpath,@loader_path/../lib/eshkol/providers");
                 } else if (!fallback.empty()) {
                     args.push_back(fallback);
+                    const auto fallback_dir = std::filesystem::path(fallback).parent_path();
+                    if (!fallback_dir.empty()) {
+                        args.push_back("-Wl,-rpath," + fallback_dir.string());
+                    }
                 } else {
                     args.push_back("/__eshkol_provider_missing__/" + filename);
                 }
