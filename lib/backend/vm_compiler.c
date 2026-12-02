@@ -4678,8 +4678,9 @@ static void vm_compile_scope_body(FuncChunk* c, Node* node, int body_start,
     for (int i = body_start; i < node->n_children; i++) {
         c->tail_cleanup = prior_cleanup + (c->n_locals - saved_locals);
         int is_last = (i == node->n_children - 1);
+        int locals_before = c->n_locals;
         compile_expr(c, node->children[i], is_last ? tail : 0);
-        if (vm_is_definition_form(node->children[i])) {
+        if (vm_is_definition_form(node->children[i]) && c->n_locals > locals_before) {
             if (is_last) chunk_emit(c, OP_VOID, 0);
         } else if (!is_last) {
             chunk_emit(c, OP_POP, 0);
