@@ -6511,7 +6511,12 @@ static int vm_ad_field_component_tangent(VM* vm, Value result, int i,
         return 1;
     }
 
-    if (result.type == VAL_TENSOR) return 0;  /* tangents lost at construction */
+    if (result.type == VAL_TENSOR && result.as.ptr >= 0) {
+        VmTensor* tt = (VmTensor*)vm->heap.objects[result.as.ptr]->opaque.ptr;
+        if (!tt || i >= tt->total) return 1;
+        *out_tangent = tt->dual_data ? tt->dual_data[i].tangent : 0.0;
+        return 1;
+    }
 
     /* Scalar-valued field: only component 0 exists; the rest are 0. */
     if (i == 0) *out_tangent = vm_dual_tangent_of(vm, result);
@@ -13022,10 +13027,16 @@ static void vm_dispatch_native(VM* vm, int fid) {
         VmTensor* output = vm_tensor_new(&vm->heap.regions, source->shape, source->n_dims);
         if (!output) { vm_raise_error_msg(vm, "tensor-apply: allocation failed"); break; }
         for (int64_t i = 0; i < source->total && !vm->error; ++i) {
-            Value element = source->dual_data
-                ? vm_make_taylor_val(vm, &source->dual_data[i])
-                : FLOAT_VAL(source->data[i]);
-            Value mapped = vm_call_closure_from_native(vm, callable, &element, 1);
+            Value element = vm_tensor_element_value(vm, source, i);
+            if (vm->error) break;
+            int elem_node = vm->active_tape
+                ? vm_tensor_operand_node(vm, input, source, i)
+                : -1;
+            int mapped_node = -1;
+            Value mapped = vm->active_tape
+                ? vm_call_closure_from_native_traced_args(
+                    vm, callable, &element, &elem_node, 1, &mapped_node)
+                : vm_call_closure_from_native(vm, callable, &element, 1);
             if (vm->error) break;
             if (mapped.type == VAL_DUAL && !output->dual_data) {
                 output->dual_data = (VmDual*)vm_alloc(&vm->heap.regions,
@@ -13040,6 +13051,9 @@ static void vm_dispatch_native(VM* vm, int fid) {
             }
             output->data[i] = as_number_vm(vm, mapped);
             if (output->dual_data) output->dual_data[i] = vm_dual_operand(vm, mapped);
+            if (vm->active_tape && mapped_node >= 0) {
+                if (!vm_tensor_write_node(vm, output, i, mapped_node)) break;
+            }
         }
         if (!vm->error) VM_PUSH_TENSOR(vm, output);
         break;
@@ -21756,7 +21770,6 @@ tensor_inverse_done:
      * misused handle observes identical output on both substrates.
      * See tests/vm_parity/PARITY.tsv. */
     case 2210: { /* _region-open(name-or-#f, size-or-#f) -> handle token */
-        vm_region_reclaim_notice();   /* Stage-2: the close will reclaim nothing */
         Value size_val = vm_pop(vm), name_val = vm_pop(vm);
         const char* name = NULL;
         uint64_t size_hint = 0;
@@ -21770,8 +21783,6 @@ tensor_inverse_done:
         }
         if (have_name) {
             if (!have_size && (name_val.type == VAL_INT || name_val.type == VAL_FLOAT)) {
-                /* Same rule as the native backend: a lone numeric argument is
-                 * the size hint, not the name. */
                 const double d = as_number(name_val);
                 size_hint = d > 0 ? (uint64_t)d : 0;
             } else {
@@ -21785,6 +21796,15 @@ tensor_inverse_done:
             vm_raise_error_msg(vm, eshkol_region_handle_status_message(status));
             break;
         }
+        /* Stage-2 handle-scoped VM reclamation: push a real VM region frame
+         * bound to this handle token so region-close evacuates kept roots and
+         * reclaims unkept allocations. */
+        if (vm->n_region_handle_marks < VM_ARENA_MAX_REGIONS &&
+            heap_region_push(&vm->heap, name, (size_t)size_hint)) {
+            vm->region_handle_marks[vm->n_region_handle_marks].token = token;
+            vm->region_handle_marks[vm->n_region_handle_marks].depth = vm->heap.regions.depth;
+            vm->n_region_handle_marks++;
+        }
         vm_push(vm, INT_VAL(token));
         break;
     }
@@ -21796,21 +21816,38 @@ tensor_inverse_done:
                 eshkol_region_handle_status_message(ESHKOL_RH_ERR_STALE));
             break;
         }
-        /* No promotion: a bookkeeping-only close reclaims nothing, so every
-         * kept value is already where it will stay. */
         const int status = eshkol_region_handle_close(handle.as.i, NULL, 0);
         if (status != ESHKOL_RH_OK) {
             vm_raise_error_msg(vm, eshkol_region_handle_status_message(status));
             break;
         }
         /* Return shape must match the native backend exactly: '() for no keeps,
-         * the single value for one, the list for several. */
+         * the single value for one, the list for several. Push it onto the
+         * operand stack BEFORE evacuation so it is preserved as a live root. */
+        Value result = NIL_VAL;
         if (keeps.type != VAL_PAIR) {
-            vm_push(vm, NIL_VAL);
+            result = NIL_VAL;
         } else if (vm->heap.objects[keeps.as.ptr]->cons.cdr.type != VAL_PAIR) {
-            vm_push(vm, vm->heap.objects[keeps.as.ptr]->cons.car);
+            result = vm->heap.objects[keeps.as.ptr]->cons.car;
         } else {
-            vm_push(vm, keeps);
+            result = keeps;
+        }
+        vm_push(vm, result);
+        /* Find handle's region depth and evacuate it (plus any nested regions
+         * closed by cascade) while preserving `result` on the stack. */
+        int found = -1;
+        for (int i = vm->n_region_handle_marks - 1; i >= 0; i--) {
+            if (vm->region_handle_marks[i].token == handle.as.i) {
+                found = i;
+                break;
+            }
+        }
+        if (found >= 0) {
+            int target_depth = vm->region_handle_marks[found].depth;
+            vm->n_region_handle_marks = found;
+            while (vm->heap.regions.depth >= target_depth) {
+                vm_region_evacuate_pop(vm);
+            }
         }
         break;
     }
@@ -23019,6 +23056,8 @@ tensor_inverse_done:
     }
 
     default:
+        /* Check provider typed externs (TensorCore 3000-3030, Moonlab Quantum 3040-3075, PQC ML-KEM 3080-3083) */
+        if (vm_provider_ext_dispatch_stack(vm, fid)) break;
         /* Check Wave 2A portable tensor linalg & manipulation ops (2500-2549) */
         if (vm_tensor_linalg_ext_dispatch_stack(vm, fid)) break;
         /* Check Wave 1B extended char, string, and hash-table ops (2400-2449) */

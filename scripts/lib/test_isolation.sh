@@ -109,8 +109,17 @@ def kill_tree(force=False, signum=signal.SIGTERM):
         return
     try:
         os.killpg(child.pid, signal.SIGKILL if force else signum)
-    except ProcessLookupError:
-        pass
+    except (ProcessLookupError, PermissionError):
+        return
+    if force:
+        import time
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(child.pid, 0)
+            except (ProcessLookupError, PermissionError):
+                break
+            time.sleep(0.02)
 
 def forward_signal(signum, _frame):
     # The caller may itself be cancelled by a disk guard or CI. Forward the

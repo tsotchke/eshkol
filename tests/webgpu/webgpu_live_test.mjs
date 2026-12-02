@@ -91,12 +91,14 @@ try {
             };
         }
 
+        const markerBeforeSmall = backend.executionMarker;
+        const countBeforeSmall = backend.dispatchCount;
         const small = await gemm(8, 8, 8, () => 1, () => 1);
         assert.equal(small.output.filter((value) => value !== 0).length, 64);
         assert(small.output.every((value) => Object.is(value, 8)),
                '8x8 all-ones GEMM was not exactly 8 in every output cell');
-        assert.equal(small.marker, 1);
-        assert.equal(small.dispatchCount, 1);
+        assert.equal(small.marker - markerBeforeSmall, 1);
+        assert.equal(small.dispatchCount - countBeforeSmall, 1);
         /* Non-integer operands: only a true f64 path is bit-identical. */
         const nonsquare = await gemm(3, 5, 7, (i) => ((i % 5) - 2) / 3,
                                      (i) => ((i % 7) - 3) / 7 + 1e-9);

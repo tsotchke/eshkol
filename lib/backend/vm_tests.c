@@ -820,7 +820,7 @@ static int run_source_tests(void) {
     source_test("map-square",    "(display (map (lambda (x) (* x x)) (list 1 2 3 4 5)))");
     source_test("filter-even",   "(display (filter even? (list 1 2 3 4 5 6 7 8)))");
     source_test_expect("fold-sum", "(display (fold-left + 0 (list 1 2 3 4 5)))", "15");
-    source_test("sort-ascending","(display (sort < (list 5 3 1 4 2)))");
+    source_test("sort-ascending","(display (sort (list 5 3 1 4 2) <))");
 
     /* Closures and captures */
     source_test_expect("closure-capture",
@@ -872,7 +872,7 @@ static int run_source_tests(void) {
     /* First-class operators */
     source_test_expect("first-class-lt",  "(display (< 1 2))", "#t");
     source_test("map-car",        "(display (map car (list (list 1 2) (list 3 4) (list 5 6))))");
-    source_test("sort-descending","(display (sort > (list 1 5 3 2 4)))");
+    source_test("sort-descending","(display (sort (list 1 5 3 2 4) >))");
 
     /* String operations */
     /* string-ref returns a character (R7RS); display renders its glyph, not

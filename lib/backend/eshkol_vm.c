@@ -246,6 +246,7 @@ static void vm_language_coverage_read(VM* vm, int binding_hash);
 
 /* Native function dispatch (550+ functions) */
 static int vm_tensor_linalg_ext_dispatch_stack(VM *, int);
+static int vm_provider_ext_dispatch_stack(VM *, int);
 static int vm_dispatch_coroutine(VM* vm, int fid);
 static int vm_coroutine_unhandled(VM* vm, Value exn);
 static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont);
@@ -253,6 +254,7 @@ static int vm_eval_env_ext_dispatch(VM* vm, int fid);
 #include "vm_native.c"
 #include "../core/kernels/kernels_tensor_linalg.c"
 #include "vm_tensor_linalg_ext.c"
+#include "vm_provider_ext.c"
 
 /* Stage-1 OALR region evacuator (SW-14). Included AFTER vm_native.c so every
  * heap payload type it deep-walks — VmVector, VmContinuation, VmParameter,

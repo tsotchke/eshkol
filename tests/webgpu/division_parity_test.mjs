@@ -15,7 +15,7 @@ const { chromium } = await loadWebGpuPlaywright();
 
 const server = http.createServer((req, res) => {
     const name = path.basename(req.url.split('?')[0]);
-    if (['eshkol-vm.js', 'eshkol-vm.wasm', 'eshkol-webgpu.js'].includes(name)) {
+    if (['eshkol-vm.js', 'eshkol-vm.wasm', 'eshkol-vm-modules.js', 'eshkol-webgpu.js'].includes(name)) {
         res.writeHead(200, { 'Content-Type': name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript' });
         res.end(fs.readFileSync(path.join(staticDir, name)));
     } else {

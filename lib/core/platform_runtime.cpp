@@ -2036,31 +2036,45 @@ extern "C" int eshkol_path_is_stdlib_module(const char* host_path) {
     if (!host_path || !*host_path) return 0;
 
     std::error_code ec;
-    const std::filesystem::path root = eshkol::platform::module_source_root().path;
-    if (root.empty()) return 0;
-
-    /* Only a root that actually carries the standard library confers the
-     * exemption. module_source_root() falls back to the first directory that
-     * merely exists so that a partial install still resolves user modules, and
-     * it honours a library directory named in the environment — both chosen by
-     * whoever launches the compiler. Neither is evidence that the files in it
-     * are Eshkol's own, and a project's own ./lib must not become exempt
-     * because it happened to be picked. */
-    if (!std::filesystem::exists(root / "stdlib.esk", ec) || ec) return 0;
-
-    std::filesystem::path canonical_root = std::filesystem::weakly_canonical(root, ec);
-    if (ec) { canonical_root = root; ec.clear(); }
     std::filesystem::path canonical_file =
         std::filesystem::weakly_canonical(std::filesystem::path(host_path), ec);
     if (ec) { canonical_file = std::filesystem::path(host_path); ec.clear(); }
 
-    auto root_it = canonical_root.begin();
-    auto file_it = canonical_file.begin();
-    for (; root_it != canonical_root.end(); ++root_it, ++file_it) {
-        if (file_it == canonical_file.end()) return 0;
-        if (*root_it != *file_it) return 0;
+    auto matches_stdlib_root = [&](const std::filesystem::path& root) -> bool {
+        if (root.empty()) return false;
+        std::error_code root_ec;
+        if (!std::filesystem::exists(root / "stdlib.esk", root_ec) || root_ec) return false;
+        std::filesystem::path canonical_root = std::filesystem::weakly_canonical(root, root_ec);
+        if (root_ec) { canonical_root = root; root_ec.clear(); }
+        auto root_it = canonical_root.begin();
+        auto file_it = canonical_file.begin();
+        for (; root_it != canonical_root.end(); ++root_it, ++file_it) {
+            if (file_it == canonical_file.end()) return false;
+            if (*root_it != *file_it) return false;
+        }
+        return true;
+    };
+
+    /* Only a root that actually carries the standard library confers the
+     * exemption. Check module_source_root() first, then the same trusted
+     * installed/build-tree stdlib roots that resolve_module_source_path()
+     * uses so out-of-tree invocations (e.g. from a build or temp directory)
+     * never misclassify the compiler's own stdlib modules. */
+    if (matches_stdlib_root(eshkol::platform::module_source_root().path)) return 1;
+#ifndef __EMSCRIPTEN__
+    const auto bin = eshkol::platform::executable_real_directory();
+    if (!bin.empty()) {
+        if (matches_stdlib_root(bin / "lib")) return 1;
+        if (matches_stdlib_root(bin / ".." / "share" / "eshkol" / "lib")) return 1;
+        if (matches_stdlib_root(bin / ".." / "lib")) return 1;
+        std::error_code eq_ec;
+        if (std::filesystem::equivalent(bin, ESHKOL_MODULE_BUILD_DIR, eq_ec) ||
+            std::filesystem::equivalent(bin.parent_path(), ESHKOL_MODULE_BUILD_DIR, eq_ec)) {
+            if (matches_stdlib_root(ESHKOL_MODULE_SOURCE_DIR)) return 1;
+        }
     }
-    return 1;
+#endif
+    return 0;
 }
 
 extern "C" int eshkol_visit_module_candidates(const char* name,

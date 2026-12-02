@@ -29,36 +29,32 @@ behavior is recorded in [CHANGELOG.md](../CHANGELOG.md); the manifest in
 - **Windows sockets & Schannel TLS:** `core.net` TCP/UDP resource leases and
   OpenSSL TLS handshakes ship on Linux and macOS in v1.4.0-connection; Windows
   sockets and Windows Schannel TLS are planned for v1.4.1.
-- **Exact tensors on the bytecode VM:** Exact-rational tensor elements
-  (`'exact` dtype, ADR-0058) ship on native LLVM JIT and AOT; the bytecode VM
-  explicitly refuses `'exact` tensors until v1.4.1.
 - **Embedding SDK (`libeshkol`):** The standalone packaged C/C++ embedding SDK
   (public headers, static archive, and cold consumer contract) ships in v1.4.1.
 
 ## VM memory reclamation
 
-`with-region` reclaims VM heap storage at its lexical boundary. The
-user-managed `region-open` and `region-close` handles share the native handle
-protocol and diagnostics, but a VM close does not reclaim heap storage. The VM
-reports this once on stderr; `ESHKOL_VM_REGION_QUIET=1` suppresses the note.
-The manifest marks those two names `native-only-justified` for reclamation.
+Both `with-region` and user-managed `region-open` / `region-close` handles
+reclaim VM heap storage at region exit via the Stage-1/Stage-2 region
+evacuator (`lib/backend/vm_region_evac.c`), evacuating escaping results before
+unwinding the arena mark.
 
-Outside `with-region`, the VM has no general garbage collector or automatic
+Outside explicit regions, the VM has no general garbage collector or automatic
 per-loop nursery. A resident program without regions can grow until it reaches
 the host limit. `ESHKOL_VM_HEAP_BUDGET_MB` defaults to 1024 and reports growth;
 `ESHKOL_VM_HEAP_BUDGET_FATAL=1` turns the budget into a nonzero exit.
 Escaping out-of-line payloads and continuations may retain a region even when
-its lexical body finishes. Use an explicit `with-region` around transient VM
-workloads and monitor the heap budget for long-running processes.
+its lexical body finishes. Use an explicit `with-region` or `region-open`/`region-close`
+around transient VM workloads and monitor the heap budget for long-running processes.
 
 ## VM parity and library calls
 
-The parity manifest has **997** rows (`python3 -c` count over
-`tests/vm_parity/PARITY.tsv` on `master` at `b4eac7abd`): 630 `vm-supported`,
-45 `native-only-justified`, and 322 `gap`. The differential test corpus in
-`scripts/run_vm_parity.sh` covers 444 differential cases, not every manifest
-row. Consult the row for a specific operation before moving a native workload
-to the VM.
+The parity manifest has **995** rows (`python3 scripts/vm_parity_audit.py --require-full-support`):
+**995 `vm-supported`, 0 `native-only-justified`, and 0 `gap`** (including exact-dtype
+`'exact` tensors, all 21 guest memory/pointer/volatile/atomic/fence/intrinsic ops,
+AD/quantum primitives, and all 71 TensorCore/Moonlab/PQC typed externs). The
+differential test corpus in `scripts/run_vm_parity.sh` covers **512** differential
+cases (`512 passed, 0 failed, 0 infra`).
 
 Some documented optional arguments still have no implementation on either
 engine. For example, the two-argument form of `string-pad-left` does not supply

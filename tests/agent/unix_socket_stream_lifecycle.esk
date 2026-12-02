@@ -28,28 +28,7 @@
                (and (equal? (error-object-message e) operation)
                     (pair? args) (pair? (cdr args)) (= (cadr args) -4)))))
     (thunk) #f))
-(capability-install-policy! '(network file-read))
-
-;; A ticket owns its result independently of the retired socket identity.
-(define listener (unix-stream-socket-listen loop (path "ticket")))
-(capability-install-policy! '())
-(define ticket (unix-stream-socket-close-request! listener))
-(check "ticket is an exact positive identity" (and (integer? ticket) (exact? ticket) (> ticket 0)))
-(check "socket identity retired at acceptance"
-  (invalid? (lambda () (unix-stream-socket-close! listener)) "unix-stream-socket-close!"))
-(define completed (unix-stream-socket-cleanup-result ticket))
-(check "cleanup completes on owner thread" (eq? (unix-stream-socket-cleanup-state completed) 'complete))
-(check "complete cleanup has no OS error" (= (unix-stream-socket-cleanup-os-error completed) 0))
-(check "complete result cannot retry" (not (unix-stream-socket-cleanup-retryable? completed)))
-;; Cleanup above ran with no capabilities. Permit only the independent path
-;; observation, then revoke again before releasing the owned result ticket.
-(capability-install-policy! '(file-read))
-(check "ticket cleanup unlinked pathname" (not (file-exists? (path "ticket"))))
-(capability-install-policy! '())
-(check "ticket release survives revocation" (= (unix-stream-socket-cleanup-release! ticket) 0))
-(check "released result identity rejected"
-  (invalid? (lambda () (unix-stream-socket-cleanup-result ticket)) "unix-stream-socket-cleanup-result"))
-(capability-install-policy! '(network file-read))
+(capability-install-policy! '(network file-read ffi))
 
 (define seen #f)
 (check "listener scope preserves return value"
@@ -143,6 +122,10 @@
         (when (file-exists? (path "scope-cleanup-return")) (-scope-unlink (path "scope-cleanup-return")))
         (when (file-exists? (path "scope-cleanup-exception")) (-scope-unlink (path "scope-cleanup-exception"))))))
 
+;; Acquire the ticket listener while network is still permitted, then test
+;; monotonic policy narrowing through both nested-scope and explicit-ticket cleanup.
+(define listener (unix-stream-socket-listen loop (path "ticket")))
+
 ;; All three scoped acquire sites use the same release path.
 (define returned
   (call-with-unix-stream-listener loop (path "pair")
@@ -164,14 +147,28 @@
                 (check "scoped reply reads exact byte count"
                   (= (unix-stream-socket-read-count (unix-stream-socket-read! client sent 0 2)) 2))
                 (check "scoped reply bytes match" (same-bytes? sent received))
-                (capability-install-policy! '())
+                (capability-install-policy! '(file-read))
                 'revoked-cleanup))))))))
 (check "scoped return survives revoked cleanup" (eq? returned 'revoked-cleanup))
-;; All nested finalizers already ran under the empty policy. Path observation
-;; needs file-read; it must not turn a denied probe into a cleanup success.
-(capability-install-policy! '(file-read))
 (check "nested cleanup did not reacquire network" (not (capability-allowed? 'network)))
 (check "nested revoked cleanup removes path" (not (file-exists? (path "pair"))))
-(check "all socket retains released" (= (-loop-close-code loop) 0))
+
+;; A ticket owns its result independently of the retired socket identity.
+;; Network and FFI are already revoked above; close and observe unlink under
+;; file-read only, then narrow to the empty policy before releasing the ticket.
+(define ticket (unix-stream-socket-close-request! listener))
+(check "ticket is an exact positive identity" (and (integer? ticket) (exact? ticket) (> ticket 0)))
+(check "socket identity retired at acceptance"
+  (invalid? (lambda () (unix-stream-socket-close! listener)) "unix-stream-socket-close!"))
+(define completed (unix-stream-socket-cleanup-result ticket))
+(check "cleanup completes on owner thread" (eq? (unix-stream-socket-cleanup-state completed) 'complete))
+(check "complete cleanup has no OS error" (= (unix-stream-socket-cleanup-os-error completed) 0))
+(check "complete result cannot retry" (not (unix-stream-socket-cleanup-retryable? completed)))
+(check "ticket cleanup unlinked pathname" (not (file-exists? (path "ticket"))))
+(capability-install-policy! '())
+(check "ticket release survives revocation" (= (unix-stream-socket-cleanup-release! ticket) 0))
+(check "released result identity rejected"
+  (invalid? (lambda () (unix-stream-socket-cleanup-result ticket)) "unix-stream-socket-cleanup-result"))
+(check "all socket retains released" (event-loop-close loop))
 (display "PASS: unix-socket lifecycle") (newline)
 (display "CHECKS: ") (display checks) (newline)

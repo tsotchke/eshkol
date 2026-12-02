@@ -93,8 +93,8 @@ class EmbeddedModuleGeneratorTest(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(result.returncode, 0, result.stdout)
-            self.assertIn("failed to generate embedded module sources", result.stderr)
-            self.assertFalse(emcc_marker.exists(), "emcc ran after embedded-source generation failed")
+            self.assertIn("failed to generate external module pack", result.stderr)
+            self.assertFalse(emcc_marker.exists(), "emcc ran after external module pack generation failed")
 
 
 if __name__ == "__main__":

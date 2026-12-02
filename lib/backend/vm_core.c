@@ -1213,6 +1213,8 @@ typedef struct VM {
     struct VmOpenUpvalue { int32_t obj; int32_t uv; int32_t slot; }* open_uvs;
     int n_open_uvs;
     int cap_open_uvs;
+    struct { int64_t token; int depth; } region_handle_marks[VM_ARENA_MAX_REGIONS];
+    int n_region_handle_marks;
     VmLowLevelMem llmem;
 } VM;
 
@@ -2117,7 +2119,8 @@ static HeapObject* vm_callable_closure(VM* vm, Value callable, int argc) {
 static int vm_enter_call(VM* vm, int argc, int32_t return_pc);
 
 static Value vm_call_closure_from_native_impl(VM* vm, Value closure, Value* args,
-                                              int argc, int* result_ad_node) {
+                                              const int* arg_ad_nodes, int argc,
+                                              int* result_ad_node) {
     if (result_ad_node) *result_ad_node = -1;
 
     /* Save VM state */
@@ -2129,8 +2132,14 @@ static Value vm_call_closure_from_native_impl(VM* vm, Value closure, Value* args
     int saved_error = vm->error;
 
     /* Push closure below args (calling convention: func at sp-argc-1) */
+    if (vm->active_tape && vm->sp >= 0 && vm->sp < STACK_SIZE)
+        vm->ad_node_map[vm->sp] = -1;
     vm_push(vm, closure);
-    for (int i = 0; i < argc; i++) vm_push(vm, args[i]);
+    for (int i = 0; i < argc; i++) {
+        if (vm->active_tape && vm->sp >= 0 && vm->sp < STACK_SIZE)
+            vm->ad_node_map[vm->sp] = arg_ad_nodes ? arg_ad_nodes[i] : -1;
+        vm_push(vm, args[i]);
+    }
 
     /* Enter through OP_CALL's dispatch, including parameters/continuations. */
     vm->halted = 0;
@@ -2163,7 +2172,7 @@ static Value vm_call_closure_from_native_impl(VM* vm, Value closure, Value* args
 }
 
 static Value vm_call_closure_from_native(VM* vm, Value closure, Value* args, int argc) {
-    return vm_call_closure_from_native_impl(vm, closure, args, argc, NULL);
+    return vm_call_closure_from_native_impl(vm, closure, args, NULL, argc, NULL);
 }
 
 /* Traced variant used by VM reverse-gradient. It captures the map attached to
@@ -2171,7 +2180,12 @@ static Value vm_call_closure_from_native(VM* vm, Value closure, Value* args, int
  * length is not a proxy for output identity. */
 static Value vm_call_closure_from_native_traced(VM* vm, Value closure,
         Value* args, int argc, int* result_ad_node) {
-    return vm_call_closure_from_native_impl(vm, closure, args, argc, result_ad_node);
+    return vm_call_closure_from_native_impl(vm, closure, args, NULL, argc, result_ad_node);
+}
+
+static Value vm_call_closure_from_native_traced_args(VM* vm, Value closure,
+        Value* args, const int* arg_ad_nodes, int argc, int* result_ad_node) {
+    return vm_call_closure_from_native_impl(vm, closure, args, arg_ad_nodes, argc, result_ad_node);
 }
 
 /*******************************************************************************

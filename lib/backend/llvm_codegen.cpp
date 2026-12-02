@@ -6219,11 +6219,6 @@ Value* EshkolLLVMCodeGen::codegenTaggedArenaConsCellCopying(Value* car_tagged, V
         return builder->CreatePtrToInt(cons_ptr, int64_type);
     }
 Value* EshkolLLVMCodeGen::codegenTaggedArenaConsCellFromTaggedValue(Value* car_tagged, Value* cdr_tagged) {
-        Value* arena_ptr = getArenaPtr();
-        if (!arena_ptr) {
-            eshkol_error("Arena not initialized for tagged cons cell allocation");
-            return nullptr;
-        }
         if (!car_tagged || !cdr_tagged ||
             car_tagged->getType() != tagged_value_type ||
             cdr_tagged->getType() != tagged_value_type) {
@@ -6278,8 +6273,14 @@ Value* EshkolLLVMCodeGen::codegenTaggedArenaConsCellFromTaggedValue(Value* car_t
             return builder->CreateCall(helper, {car_tagged, cdr_tagged});
         }
 
+        Value* arena_ptr = getArenaPtr();
+        if (!arena_ptr) {
+            eshkol_error("Arena not initialized for tagged cons cell allocation");
+            return nullptr;
+        }
+
         // Allocate tagged cons cell with object header (consolidated pointer format)
-        Value* cons_ptr = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {getArenaPtr()});
+        Value* cons_ptr = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {arena_ptr});
         ctx_->emitConstructorAllocationCheck(cons_ptr);
 
         // Both slots are stored whole (SW-183); see TaggedValueCodegen::storeConsSlot.
@@ -37323,9 +37324,12 @@ Value* EshkolLLVMCodeGen::codegenQuotedAST(const eshkol_ast_t* ast) {
 
         // Large quoted data trees are materialized from a compact read-only
         // bytecode descriptor instead of emitting inline per-cons-cell IR.
+        // WASM modules do not import eshkol_build_quoted_datum_sret from JS,
+        // so fall back to inline cons-cell materialization for WASM targets.
         constexpr size_t kCompactQuotedDatumThreshold = 64;
-        if (order.size() >= kCompactQuotedDatumThreshold ||
-            total_elems >= kCompactQuotedDatumThreshold) {
+        if (!wasm_codegen_ && !module->getTargetTriple().isWasm() &&
+            (order.size() >= kCompactQuotedDatumThreshold ||
+             total_elems >= kCompactQuotedDatumThreshold)) {
             std::vector<uint8_t> encoded;
             if (tryEncodeQuotedDatum(ast, encoded)) {
                 return codegenQuotedDatumFromBytes(encoded);
@@ -43587,24 +43591,37 @@ Function* EshkolLLVMCodeGen::createBuiltinCharFunction(const std::string& op_nam
         builder->SetInsertPoint(entry);
 
         Value* arg = &*builtin_func->arg_begin();
-        Value* ch = builder->CreateTrunc(unpackInt64FromTaggedValue(arg), int8_type);
-        Value* result;
-        if (op_name == "char-upcase") {
-            // 'a'..'z' -> subtract 32
-            Value* ge = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'a'));
-            Value* le = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'z'));
-            Value* in_range = builder->CreateAnd(ge, le);
-            Value* conv = builder->CreateSub(ch, ConstantInt::get(int8_type, 32));
-            result = builder->CreateSelect(in_range, conv, ch);
+        Value* raw_cp = unpackInt64FromTaggedValue(arg);
+        if (op_name == "char-foldcase") {
+            Function* fold_fn = module->getFunction("eshkol_unicode_simple_foldcase");
+            if (!fold_fn) {
+                FunctionType* ft = FunctionType::get(int32_type, {int32_type}, false);
+                fold_fn = Function::Create(ft, Function::ExternalLinkage,
+                                           "eshkol_unicode_simple_foldcase", module.get());
+            }
+            Value* cp32 = builder->CreateTrunc(raw_cp, int32_type);
+            Value* folded = builder->CreateCall(fold_fn, {cp32});
+            builder->CreateRet(packCharToTaggedValue(builder->CreateZExt(folded, int64_type)));
         } else {
-            // char-downcase / char-foldcase: 'A'..'Z' -> add 32 (ASCII identical)
-            Value* ge = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'A'));
-            Value* le = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'Z'));
-            Value* in_range = builder->CreateAnd(ge, le);
-            Value* conv = builder->CreateAdd(ch, ConstantInt::get(int8_type, 32));
-            result = builder->CreateSelect(in_range, conv, ch);
+            Value* ch = builder->CreateTrunc(raw_cp, int8_type);
+            Value* result;
+            if (op_name == "char-upcase") {
+                // 'a'..'z' -> subtract 32
+                Value* ge = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'a'));
+                Value* le = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'z'));
+                Value* in_range = builder->CreateAnd(ge, le);
+                Value* conv = builder->CreateSub(ch, ConstantInt::get(int8_type, 32));
+                result = builder->CreateSelect(in_range, conv, ch);
+            } else {
+                // char-downcase: 'A'..'Z' -> add 32
+                Value* ge = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'A'));
+                Value* le = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'Z'));
+                Value* in_range = builder->CreateAnd(ge, le);
+                Value* conv = builder->CreateAdd(ch, ConstantInt::get(int8_type, 32));
+                result = builder->CreateSelect(in_range, conv, ch);
+            }
+            builder->CreateRet(packCharToTaggedValue(builder->CreateZExt(result, int64_type)));
         }
-        builder->CreateRet(packCharToTaggedValue(builder->CreateZExt(result, int64_type)));
 
         if (old_point.isSet()) {
             builder->restoreIP(old_point);
@@ -43923,7 +43940,7 @@ const EshkolLLVMCodeGen::InlineBuiltinSpec* EshkolLLVMCodeGen::lookupInlineBuilt
             {"hash-has-key?", {2}}, {"hash-keys", {1}},
             {"hash-remove!", {2}}, {"hash-set!", {3}}, {"hash-table-clear!", {1}},
             {"hash-table-contains?", {2}}, {"hash-table-delete!", {2}}, {"hash-table-exists?", {2}},
-            {"hash-table-keys", {1}}, {"hash-table-ref", {2}}, {"hash-table-ref/default", {3}},
+            {"hash-table-keys", {1}}, {"hash-table-ref", {2, true, VariadicRest::ByCount, nullptr, 3}}, {"hash-table-ref/default", {3}},
             {"hash-table-set!", {3}}, {"hash-table-size", {1}}, {"hash-table-values", {1}},
             {"hash-table/count", {1}}, {"hash-table?", {1}}, {"hash-values", {1}},
             {"make-hash-table", {0}},

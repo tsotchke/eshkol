@@ -16,9 +16,32 @@
 
 static ReplSession* g_session = NULL;
 
+/* Lightweight standalone WASM linear-type hook: allows non-linear type
+ * annotations (`define-type`, `:`, `the`, `owned`/`move`/`borrow`/`shared`/`weak-ref`)
+ * to run in the browser VM while rejecting explicit unverified `linear`
+ * annotations unless a full checker is linked. */
+static int vm_wasm_linear_check(const char* source, const char* source_name) {
+    (void)source_name;
+    if (!source) return 0;
+    if (vm_source_carries_linear_annotation(source)) {
+        fprintf(stderr, "ERROR: linear (no-cloning) annotations require the hosted type checker\n");
+        return 1;
+    }
+    return 0;
+}
+
+static void vm_wasm_install_hooks(void) {
+    static int installed = 0;
+    if (!installed) {
+        eshkol_vm_install_linear_check(vm_wasm_linear_check);
+        installed = 1;
+    }
+}
+
 /** @brief WASM-exported: lazily create the persistent global REPL session. */
 EMSCRIPTEN_KEEPALIVE
 void repl_init(void) {
+    vm_wasm_install_hooks();
     if (!g_session) {
         g_session = repl_session_create();
     }
@@ -72,6 +95,7 @@ const char* repl_eval(const char* source) {
 EMSCRIPTEN_KEEPALIVE
 int run_program_at(const char* source, const char* path) {
     if (!source) return 1;
+    vm_wasm_install_hooks();
     const char* previous = g_source_file_path;
     g_source_file_path = path && *path ? path : "<browser>";
     int status = compile_and_run(source);
