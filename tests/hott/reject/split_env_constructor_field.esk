@@ -1,0 +1,8 @@
+;; expect-error: path does not end where its type says
+;; The two captured constructors agree in their first field only.
+(hott
+  (data Bool true false)
+  (data Flags (flags (left : Bool) (right : Bool)))
+  (define (hold (bits : Flags)) : (-> Bool Flags) (split (true bits) (false bits)))
+  (example (Path (-> Bool Flags) (hold (flags true false)) (hold (flags true true)))
+           (lambda (i) (hold (flags true false)))))
