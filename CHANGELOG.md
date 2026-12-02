@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 SHIPPED. Release date: Wednesday, December 2, 2026.
 
-### Added & Hardened (v1.4.0-connection integration)
+### Added & Hardened (v1.4.0-connection integration, #981)
 
 - **Zero-waiver VM parity & hardware layout support:** Closed all VM parity
   waivers (`1,007/1,007 vm-supported`, `0` waivers, `0` gaps), including all 71
