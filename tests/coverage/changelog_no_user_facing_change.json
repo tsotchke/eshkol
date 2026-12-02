@@ -37,6 +37,11 @@
       "pr": 773,
       "class": "test-only",
       "reason": "Makes the ABI language-selection test independent of an ignored scratch build, uses Scheme vectors in portable generated properties, and recognizes the implemented VM compiler lowering in surface checks; compiler/runtime behavior and divergence baselines are unchanged."
+    },
+    {
+      "pr": 984,
+      "class": "docs-only",
+      "reason": "Proposes native observation and execution evidence in ADR-0065 and links its execution evidence contract from ADR-0010. This change documents a design decision for review."
     }
   ]
 }

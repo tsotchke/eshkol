@@ -95,6 +95,15 @@ the ICC completion oracles consume it. Two hard rules:
 "Green because the oracle was absent" is the specific anti-pattern this commitment
 forbids. Absence of evidence is never evidence of readiness.
 
+#### Execution evidence for assurance
+
+The proposed native observation contract gives an assurance gate a way to ask which
+execution, artifact and writer produced an observation, which events the
+capture could retain, and whether the record is sufficient for its claim.
+The gate owns its verdict. For example, a failed dispatch check on deliberately
+faulty input can be a passing sensitivity test. A projection must preserve
+both results. [Proposed native observation and execution evidence architecture](0065-native-observation.md)
+
 ### 2.3 Oracles — three independent families that cannot share a blind spot
 
 Correctness is judged by three oracle families chosen so that a single shared defect
