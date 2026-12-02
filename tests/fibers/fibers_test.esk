@@ -219,6 +219,66 @@
            (run-fibers)
            (eq? r 'reported))))
 
+;; A fiber owns an output port across a suspension. Keep aliases so the
+;; observer can distinguish a closed port, a released coroutine handle and
+;; a terminal fiber that can still be joined for its result.
+(define (owner-lifecycle reason)
+  (let ((port #f) (handle #f) (wake #f) (events '())
+        (fault (list 'body-error))
+        (initial-live (cdr (assq 'live (coroutine-stats)))))
+    (define (record value) (set! events (cons value events)))
+    (let ((owner
+           (spawn
+            (lambda ()
+              (set! port (open-output-string))
+              (set! handle (current-coroutine))
+              (dynamic-wind
+               (lambda () (record 'opened))
+               (lambda ()
+                 (write-char #\a port)
+                 (fiber-wait-until (lambda () wake))
+                 (record 'resumed)
+                 (write-char #\b port)
+                 (if (eq? reason 'failed) (raise fault) 'returned))
+               (lambda ()
+                 (record (get-output-string port))
+                 (close-output-port port)
+                 (record 'closed)))))))
+      (define (join-outcome)
+        (guard (e ((eq? e fault) 'body-error)
+                  ((and (fiber-cancelled? e) (eq? (fiber-cancelled-fiber e) owner)) 'cancelled))
+          (fiber-join owner)))
+      (fiber-wait-until (lambda () (eq? (fiber-status owner) 'waiting)))
+      (record (list (coroutine-status handle) (output-port-open? port)
+                    (get-output-string port)
+                    (- (cdr (assq 'live (coroutine-stats))) initial-live)))
+      (if (eq? reason 'cancelled)
+          (begin (record (fiber-cancel! owner)) (record (fiber-cancel! owner)))
+          (set! wake #t))
+      (record (join-outcome))
+      (record (join-outcome))
+      (record (list (fiber-status owner) (output-port-open? port) (coroutine? handle)
+                    (- (cdr (assq 'live (coroutine-stats))) initial-live)))
+      (record (fiber-cancel! owner))
+      (record (guard (e ((error-object? e) 'refused)) (coroutine-resume handle)))
+      (record (guard (e ((error-object? e) 'refused)) (coroutine-resume handle)))
+      (reverse events))))
+
+(define (check-owner reason expected)
+  (let ((events (owner-lifecycle reason)))
+    (display "fiber owner ") (display reason) (display " ") (write events) (newline)
+    (check (string-append "fiber owner lifecycle: " (symbol->string reason))
+           (equal? events expected))))
+(check-owner 'done
+  '(opened (suspended #t "a" 1) resumed "ab" closed returned returned
+    (done #f #f 0) #f refused refused))
+(check-owner 'failed
+  '(opened (suspended #t "a" 1) resumed "ab" closed body-error body-error
+    (failed #f #f 0) #f refused refused))
+(check-owner 'cancelled
+  '(opened (suspended #t "a" 1) #t #t "a" closed cancelled cancelled
+    (cancelled #f #f 0) #f refused refused))
+
 (check "the scheduler is idle at the end"
        (equal? (map cdr (fiber-scheduler-stats)) '(0 0 0 0 0)))
 
