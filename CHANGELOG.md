@@ -97,6 +97,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The compiler-assurance verifier checks recorded dispatch results against the selected source checkout with --verify-source. (#986)
+
 - Speed up normal-order `blc-eval` with lexical environments while preserving
   the public contraction limit and the `core.blc` interface. (#942)
 
