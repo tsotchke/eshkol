@@ -10,6 +10,7 @@
 
 #include <stdio.h>
 
+#define ESHKOL_VM_LEGACY_STUB 1
 #include "eshkol/backend/vm.h"
 #include "eshkol/core/arity_contract.h"
 
