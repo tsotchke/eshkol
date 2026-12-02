@@ -15,9 +15,10 @@ SOURCES = HERE / "sources"
 LIB = HERE.parents[1] / "lib"
 IDENT = re.compile(r"[A-Za-z=+*/<>!?_-][A-Za-z0-9=+*/<>!?_.-]*\Z")
 MODULE = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\Z")
-# The three filter sources are fixed inputs. The library modules are read from
+# The example module sources are fixed inputs. The library modules are read from
 # this checkout; the kernel decides whether they still yield the packed files.
 SOURCE_SHA256 = {
+    "record0.esk": "5010c6cfc0eb2ef4f28218ae1bf18006828871099da5818585a080270bbab61e",
     "p.esk": "df03089315d9a20ac451ec9bc48c9c2b337c08d5da533a785843fd90487051f0",
     "q.esk": "6b6beca541297655ac42b4be9eb4a1567d6dade88a86d6308e2dbd460c0de6b9",
     "prefix.esk": "aa46fa226747f6f5344d4e4ad8e4504d98186f0754daa8bf8d13f656949f4324",
@@ -134,7 +135,7 @@ def read_unit(path):
 
 
 def world(sources, declaration):
-    """Load p and q and everything they require, in dependency order."""
+    """Load the filter modules and everything they require, in dependency order."""
     units, loaded, loading = [], {}, set()
 
     def visit(name):
@@ -156,6 +157,7 @@ def world(sources, declaration):
 
     visit("p")
     visit("q")
+    visit("record0")
     return f"def {declaration} : World := [\n" + ",\n".join(units) + "]\n", loaded
 
 
@@ -168,9 +170,13 @@ def statements(work):
     lines = ["import Resolution", "import Artifacts",
              "open ModuleResolution StreamCore Verificatum.Link",
              "set_option maxRecDepth 50000", "set_option maxHeartbeats 12000000", source]
-    for module, export, transform, law in (
-            ("p", "map-cr", "DelayedStream.mapCut StreamLink.cr", "pCorrect"),
-            ("q", "first-line", "DelayedStream.throughCut StreamLink.lf", "qCorrect")):
+    for module, export, transform, law, dependencies in (
+            ("p", "map-cr", "DelayedStream.mapCut StreamLink.cr", "pCorrect",
+             [("core.streams", "stream-map"), ("p", "normalize-cr")]),
+            ("q", "first-line", "DelayedStream.throughCut StreamLink.lf", "qCorrect",
+             [("prefix", "prefix-through"), ("q", "line-end?")]),
+            ("record0", "first-nul-record", "DelayedStream.throughCut (· == 0)", "record0Correct",
+             [("prefix", "prefix-through"), ("record0", "nul-byte?")])):
         call = f'entry modules "{module}" "{export}" 48'
         lines.extend([
             f"theorem {module}FromModules : ∃ g, {call} = some g ∧",
@@ -183,8 +189,7 @@ def statements(work):
             f"  · exact Residual.Normalizer.{law}"])
         edges = [("core.streams", name) for name in
                  ("stream-null?", "stream-null", "stream-cons", "stream-car", "stream-cdr")]
-        edges += ([("core.streams", "stream-map"), ("p", "normalize-cr")] if module == "p" else
-                  [("prefix", "prefix-through"), ("q", "line-end?")])
+        edges += dependencies
         expected = "[" + ", ".join(f"({string(m)}, {string(x)})" for m, x in edges) + "]"
         lines.extend([f"theorem {module}Dependencies : ∃ g, {call} = some g ∧",
                       f"    g.globals.eraseDups.Perm {expected} := by",

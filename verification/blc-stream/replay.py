@@ -24,6 +24,7 @@ MODEL_MODULES = ("Lazy", "Heap", "Publication", "Lookup", "Observation", "Dispat
 MODULES = ("Stream", "Core", "Interaction", "Residual", "Filters", "Cursor", "Normalizer")
 # The packed files are fixed inputs. Lean relates them to the resolved sources.
 FILES = {
+    "record0": ("2cfd588b12a7eb32434cabc47e3f499b335da4942a7abfc3af0af7073ae4868a", 1002),
     "p": ("ed8a5bfb86582b0ce06726a11534ef53697921df4c35c07cc02e6287c7fc164b", 1225),
     "q": ("3fa485559aa1d64851c2dbb691b99b3e42aaac58bfbfb6498c4449aa4d6550c1", 1000),
     "pq": ("f1cbc74c5c0a8e5c2e6ec420c6171bd47457fed7c804bfbce49c854f7fee7f42", 2233),
@@ -70,6 +71,8 @@ THEOREMS = {
     "ModuleResolution.uniqueGraph": CLASSICAL,
     "ModuleResolution.entrySound": CORE,
     "ModuleResolution.entryClosed": CORE,
+    "record0FromModules": CLASSICAL,
+    "record0Dependencies": CLASSICAL,
     "pFromModules": CLASSICAL,
     "pDependencies": CLASSICAL,
     "qFromModules": CLASSICAL,
@@ -114,9 +117,9 @@ def artifact_proofs(files):
              "set_option maxRecDepth 40000", "set_option maxHeartbeats 4000000"]
     for name, data in files.items():
         lines.append(f"def {name}File : List UInt8 := {list(data)}")
-        if name in ("p", "q"):
+        if name in ("p", "q", "record0"):
             lines.append(f"def {name} : Term := "
-                         f"StreamCore.compileEntry StreamCore.source{name.upper()}")
+                         f"StreamCore.compileEntry StreamCore.source{name.capitalize()}")
             lines.append(f"theorem {name}Closed : inScope 0 {name} = true := rfl")
             lines.append(f"example : (wire {name}).length = {FILES[name][1]} := rfl")
         body = {"pq": "(link p q)", "qp": "(link q p)"}.get(name, name)
@@ -222,7 +225,7 @@ def main():
         changed_bytes = bytes(json.loads(done.stdout))
         if hashlib.sha256(changed_bytes).hexdigest() != resolution.CHANGED_Q_SHA256:
             fail("Lean's bytes for the changed predicate differ from the recorded compiler build")
-        print(f"Lean accepted the resolver and both module-to-file statements; the changed "
+        print(f"Lean accepted the resolver and all three module-to-file statements; the changed "
               f"predicate gives the recorded {len(changed_bytes)}-byte file.", flush=True)
 
         report = axiom_report(lean, work)
@@ -246,6 +249,10 @@ def main():
         must_reject(lean, work, "a mapper one bit shorter", head +
                     f"example : (wire p).length = {FILES['p'][1] - 1} := rfl\n")
         modules = head.replace("import Artifacts", "import ModuleArtifacts")
+        must_reject(lean, work, "the line reader as the NUL-record lowering", modules +
+                    "open ModuleResolution StreamCore\n"
+                    'example : encodeBytes (compileEntry (expand ((entry modules "record0" '
+                    '"first-nul-record" 48).get (by decide)) [])) = qFile := by decide\n')
         must_reject(lean, work, "a stale import as resolved", modules +
                     "example : (qEntry stale).isSome = true := by decide\n")
         must_reject(lean, work, "a renamed export as the same graph", modules +

@@ -1,0 +1,4 @@
+(require prefix)
+(provide first-nul-record)
+(define (nul-byte? byte) (= byte 0))
+(define (first-nul-record input) (prefix-through nul-byte? input))

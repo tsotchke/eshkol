@@ -107,6 +107,8 @@ private def normalize := fn fun b => .branch (byteEq ⋅ b ⋅ byte 13) (byte 10
 private def lineEnd := fn fun b => byteEq ⋅ b ⋅ byte 10
 def sourceP := fn fun s => streamMap ⋅ normalize ⋅ s
 def sourceQ := fn fun s => through ⋅ lineEnd ⋅ s
+private def nulEnd := fn fun b => byteEq ⋅ b ⋅ byte 0
+def sourceRecord0 := fn fun s => through ⋅ nulEnd ⋅ s
 
 private def unpackWire := recFn fun self => fn fun s =>
   .branch (isNil ⋅ s) no (pair ⋅ (car ⋅ s) ⋅ (.delay (self ⋅ (cdr ⋅ s))))
@@ -146,6 +148,7 @@ def packWire := lower 0 StreamCore.packWire
 def byte (b : UInt8) := lower 0 (StreamCore.byte b)
 def normalize := lower 0 StreamCore.normalize
 def lineEnd := lower 0 StreamCore.lineEnd
+def nulEnd := lower 0 StreamCore.nulEnd
 end Code
 
 -- A finite observation can ask for an output byte at an index, or completion

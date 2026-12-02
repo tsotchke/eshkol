@@ -1,4 +1,4 @@
-# Do two packed BLC8 stream filters compute their source streams on every finite input?
+# Do the packed BLC8 stream filters compute their source streams on every finite input?
 
 P maps carriage return to line feed over a byte stream. Q emits its input through the first line feed, inclusive. Each is a closed BLC term packed into octets: P is 1,225 bits in 154 bytes and Q is 1,000 bits in 125 bytes. Lean 4.35.0 proves `StreamCore.StreamCorrect` for P, for Q and for Q after P. For every finite input cut, every output position and every proposed answer, the source stream gives that byte or completion exactly when the `blc-memo` closure normalizer returns its encoding at some finite fuel. A cut may end with the writer still open or at EOF. [Normalizer.lean](Normalizer.lean)
 
@@ -12,7 +12,7 @@ From the repository root, with Python 3 and Lean 4.35.0 on PATH (or pass `--lean
 python3 verification/blc-stream/replay.py
 ```
 
-The driver checks the four packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It reads the named module sources, builds `Resolution` and checks the module-to-file statements (45 pinned axiom reports and five false statements). It then checks the eager lowering described below: 11 more packed files, 38 more pinned axiom reports and five more false statements. It needs only Lean's `Init` library and no Eshkol executable.
+The driver checks the five packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It reads the named module sources, builds `Resolution` and checks the module-to-file statements (47 pinned axiom reports and six false statements). It then checks the eager lowering described below: 11 more packed files, 38 more pinned axiom reports and five more false statements. It needs only Lean's `Init` library and no Eshkol executable.
 
 The native gate described below is separate and needs a built `eshkol-run`.
 
@@ -125,11 +125,27 @@ The compact lowering above elides the unused `(stream-cdr s)` of [strict-let.esk
 
 Two lowerings of one source that differ in size and in reduction strategy are thus proved observationally equal where the source has no unused strict work, and proved different where it has.
 
-**Hints.** [lowering.py](lowering.py) parses the packed files into Lean terms and writes the weak-head derivations. It is not trusted: Lean checks every derivation, about 12,800 declarations. The five false statements the kernel must refuse are the compact probe's reply presented as a request, the eager probe emitting before its second cell, a changed bit in `eager-let.blc8`, the eager and compact line filters as one file, and the linked eager filters one bit shorter.
+**Hints.** [lowering.py](lowering.py) parses the packed files into Lean terms and writes the weak-head derivations. It is not trusted: Lean checks every derivation, about 12,800 declarations. The five additional false statements for eager lowering are the compact probe's reply presented as a request, the eager probe emitting before its second cell, a changed bit in `eager-let.blc8`, the eager and compact line filters as one file, and the linked eager filters one bit shorter.
 
 **Axioms.** The 19 first-reply derivations and `delay_creation` use `propext` alone. `eager_return`, `eager_demand`, `eager_divergence`, `erase_observation_iff` and `loop_forever` add `Quot.sound`. The remaining 13, including `strict_let_contract` and every all-prefix theorem, also use `Classical.choice`.
 
 **Not claimed.** The source machine and the probe models in `Strict.lean` are written in Lean and are not parsed from the `.esk` files. No theorem covers the external compiler, a general simulation for every source expression, sharing between repeated forces, or cost. Selecting which eager evaluations may be dropped is a separate matter and is not part of this directory.
+
+## NUL-delimited records
+
+`first-nul-record` emits the first record of a NUL-delimited byte stream,
+including its terminating NUL. For example, on `65 10 66 0 67` the output is
+`65 10 66 0`. After the NUL it completes even if the writer remains open.
+Before the delimiter an open tail requests input and EOF completes the record.
+
+The resolver reads [record0.esk](sources/record0.esk), the imported prefix helper and
+their library dependencies. `record0FromModules` identifies the compiled term with
+the decoded [1,002-bit file](record0.blc8) and proves `StreamCorrect` for every
+finite cut, output position and proposed answer. `record0Dependencies` checks the
+reachable declarations, including the module's private predicate. The replay
+also asks Lean to identify the resolved NUL reader with the LF artifact and
+requires rejection. The native gate tests both open and closed input, a caller
+that shadows the private predicate name, and all 256 octet values.
 
 ## Native evaluation of the sources
 
@@ -173,4 +189,4 @@ The replay fails when any report differs from its pinned list.
 
 **Fuel.** Logical fuel is existential at each observation. No cost bound is stated.
 
-**Hosts.** The theorems concern the model's observer. Delivery by an operating-system pipe, arbitrary schedules and I/O failure are outside the claim. The two link orders are both checked as artifacts. The stream theorem is stated for Q after P.
+**Hosts.** The theorems concern the model's observer. Delivery by an operating-system pipe, arbitrary schedules and I/O failure are outside the claim. The two link orders are both checked as artifacts. The composition theorem is stated for Q after P.

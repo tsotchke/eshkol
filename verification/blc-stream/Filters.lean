@@ -144,6 +144,18 @@ theorem sourceQI (t : Cut) : (stream true t ⟹ stream true (throughCut lf t))
   apply fnI; intro s hs
   exact appE (appE (filtered lf t Recursive.root) lineEndI) (varI rfl hs)
 
+private theorem lit0 : byteR 0 (.code (Code.byte 0) e) := by
+  repeat first | apply appE (appE (pairI _ _) _) | exact yesI | exact noI
+
+private theorem nulEndI : predicate (· == 0) (.code Code.nulEnd e) := by
+  intro b; apply fnI; intro x hx
+  exact appE (appE (equalBytes b 0) (varI rfl hx)) lit0
+
+theorem sourceRecord0I (t : Cut) : (stream true t ⟹ stream true (throughCut (· == 0) t))
+    (.code (lower 0 sourceRecord0) e) := by
+  apply fnI; intro s hs
+  exact appE (appE (filtered (· == 0) t Recursive.root) nulEndI) (varI rfl hs)
+
 theorem linkI {A B D : Spec}
     (pOk : ∀ env, (A ⟹ B) (.code p env)) (qOk : ∀ env, (B ⟹ D) (.code q env)) :
     (A ⟹ D) (.code (Verificatum.Link.link p q) e) := by
