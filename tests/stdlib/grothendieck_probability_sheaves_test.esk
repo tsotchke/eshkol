@@ -94,6 +94,121 @@
               (gpsh-field ip-res 'correlated-square-rejected))
   (gpsh-check "ip-all-pass" (gpsh-field ip-res 'all-pass)))
 
+;; Simpson, Probability Sheaves and the Giry Monad, Thm 4 (CALCO 2017).
+;; The verifier receives the apex and mediator as inputs. Expected masses below
+;; are independent fixtures. Coordinates 0,1 lie over A, 2 over B, 3 over N.
+(define (gpsh-test-base i)
+  (cond ((< i 2) 'A) ((= i 2) 'B) (else 'N)))
+
+(define (gpsh-test-entry atom n d) (cons atom (gpsh-rat n d)))
+
+(let* ((f gpsh-test-base)
+       (base (gpsh-make-space
+               (list (gpsh-test-entry 'A 2 3) (gpsh-test-entry 'B 1 3)
+                     (gpsh-test-entry 'N 0 1))))
+       (x (gpsh-make-space
+            (list (gpsh-test-entry 0 1 6) (gpsh-test-entry 1 1 2)
+                  (gpsh-test-entry 2 1 3) (gpsh-test-entry 3 0 1))))
+       (y (gpsh-make-space
+            (list (gpsh-test-entry 0 2 9) (gpsh-test-entry 1 4 9)
+                  (gpsh-test-entry 2 1 3) (gpsh-test-entry 3 0 1))))
+       (null-pair (cons 3 3))
+       (positive (list (gpsh-test-entry (cons 0 0) 1 18)
+                       (gpsh-test-entry (cons 0 1) 1 9)
+                       (gpsh-test-entry (cons 1 0) 1 6)
+                       (gpsh-test-entry (cons 1 1) 1 3)
+                       (gpsh-test-entry (cons 2 2) 1 3)))
+       (expected (append positive (list (gpsh-test-entry null-pair 0 1))))
+       (apex (gpsh-indep-pullback x y base f f))
+       ;; Replace the (0,0) atom by two differently labelled atoms of masses
+       ;; 1/54 and 1/27. The other five atoms retain their labels and weights.
+       (source (gpsh-make-space
+                 (append (list (gpsh-test-entry 'split-a 1 54)
+                               (gpsh-test-entry 'split-b 1 27))
+                         (cdr expected))))
+       (a (lambda (t) (if (pair? t) (car t) 0)))
+       (b (lambda (t) (if (pair? t) (cdr t) 0)))
+       (m (gpsh-pullback-pairing a b))
+       (on-null (lambda (t) (if (equal? t null-pair) (cons 0 0) (m t))))
+       (bad-leg (lambda (t) (if (equal? t null-pair) 2 (b t))))
+       (outside (lambda (i) (if (= i 3) 'outside (f i))))
+       (short (gpsh-make-space positive))
+       (extra (gpsh-make-space (cons (gpsh-test-entry (cons 0 2) 0 1) expected)))
+       ;; Mutant kernel w=p*q on compatible pairs omits conditioning on z.
+       (unconditioned
+         (gpsh-make-space
+           (map (lambda (e)
+                  (let ((uv (car e)))
+                    (cons uv (gpsh-rat* (gpsh-space-prob x (car uv))
+                                        (gpsh-space-prob y (cdr uv))))))
+                expected))))
+  (gpsh-check "pullback independent table" (gpsh-pullback-valid? apex x y base f f))
+  (gpsh-check "strict six-atom carrier" (= (length (gpsh-space-atoms apex)) 6))
+  (for-each (lambda (e)
+              (gpsh-check "tabulated fibre mass"
+                          (gpsh-rat=? (gpsh-space-prob apex (car e)) (cdr e))))
+            expected)
+  (gpsh-check "both marginals exact"
+              (and (gpsh-measure-preserving? apex x car)
+                   (gpsh-measure-preserving? apex y cdr)))
+  (gpsh-check "refinement aggregates different weights at (0,0)"
+              (and (equal? (m 'split-a) (cons 0 0)) (equal? (m 'split-b) (cons 0 0))
+                   (gpsh-pullback-factor? apex source x y base a b f f m)))
+  (gpsh-check "maps agree almost surely on the refinement"
+              (gpsh-rv-as-equal? source m on-null))
+  (gpsh-check "different null image fails strict factorization"
+              (not (gpsh-pullback-factor? apex source x y base a b f f on-null)))
+  (gpsh-check "a null-only failure of commutativity rejects the cone"
+              (not (gpsh-pullback-factor? apex source x y base a bad-leg f f
+                                          (gpsh-pullback-pairing a bad-leg))))
+  (gpsh-check "a null source still needs a declared target"
+              (not (gpsh-pullback-valid? apex x y base outside outside)))
+  (gpsh-check "removing a null pair changes the universal carrier"
+              (not (gpsh-pullback-valid? short x y base f f)))
+  (gpsh-check "incompatible zero cell changes the universal carrier"
+              (not (gpsh-pullback-valid? extra x y base f f)))
+  (gpsh-check "omitted conditioning changes a positive cell"
+              (gpsh-rat=? (gpsh-space-prob unconditioned (cons 0 0)) (gpsh-rat 1 27)))
+  (gpsh-check "reject unconditioned compatible products"
+              (not (gpsh-pullback-valid? unconditioned x y base f f))))
+
+;; Every pushforward and cross-product identity on this singleton still holds
+;; after doubling ALL masses. Only the normalization obligation detects it.
+(let* ((bad (gpsh-make-space (list (gpsh-test-entry 'u 2 1))))
+       (bad-apex (gpsh-make-space (list (gpsh-test-entry (cons 'u 'u) 2 1))))
+       (id (lambda (t) t)))
+  (gpsh-check "reject consistently unnormalized cospan"
+              (not (gpsh-pullback-valid? bad-apex bad bad bad id id))))
+
+(let* ((unit (gpsh-space-unit)) (bang (lambda (t) 'star))
+       (signed (gpsh-make-space (list (gpsh-test-entry 0 -1 3)
+                                     (gpsh-test-entry 1 4 3))))
+       (biased (gpsh-space-bernoulli (gpsh-rat 1 10000000019)))
+       (apex (gpsh-indep-pullback biased biased unit bang bang)))
+  (gpsh-check "reject signed masses even if normalized" (not (gpsh-space-valid? signed)))
+  (gpsh-check "rare pair stays rational beyond a machine word"
+              (and (gpsh-rat=? (gpsh-space-prob apex (cons 1 1))
+                               (gpsh-rat 1 100000000380000000361))
+                   (gpsh-pullback-valid? apex biased biased unit bang bang))))
+
+(let* ((coin (gpsh-space-fair-coin)) (unit (gpsh-space-unit))
+       (id (lambda (t) t)) (bang (lambda (t) 'star))
+       (fresh (gpsh-indep-pullback coin coin unit bang bang))
+       (shared (gpsh-pullback-pairing id id))
+       ;; All four carrier points present, but the reused bit is diagonal.
+       (diagonal (gpsh-make-space
+                   (list (gpsh-test-entry (cons 0 0) 1 2)
+                         (gpsh-test-entry (cons 0 1) 0 1)
+                         (gpsh-test-entry (cons 1 0) 0 1)
+                         (gpsh-test-entry (cons 1 1) 1 2)))))
+  (gpsh-check "marginal-only admission accepts the diagonal"
+              (and (gpsh-measure-preserving? diagonal coin car)
+                   (gpsh-measure-preserving? diagonal coin cdr)))
+  (gpsh-check "joint-cell verifier rejects marginal-only mutant"
+              (not (gpsh-pullback-valid? diagonal coin coin unit bang bang)))
+  (gpsh-check "shared bit has no measure-preserving factor to fresh pair"
+              (not (gpsh-pullback-factor? fresh coin coin coin unit id id bang bang shared))))
+
 ;; 3. Theorem 1: Strong Affine Commutative Extension Monad G & SBLC bridge
 (let ((m-res (gpsh-verify-monad-laws))
       (s-res (gpsh-verify-sblc-sheaf-bridge)))
