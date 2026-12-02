@@ -1709,7 +1709,7 @@ link errors.
 @software{eshkol2026,
   title    = {Eshkol: A Programming Language for Mathematical Computing},
   author   = {tsotchke},
-  version  = {1.3.6-evolve},
+  version  = {1.4.0-connection},
   year     = {2026},
   url      = {https://github.com/tsotchke/eshkol}
 }

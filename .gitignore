@@ -222,3 +222,6 @@ tests/formal/coq/*.glob
 tests/formal/coq/.*.aux
 tests/formal/coq/.lia.cache
 tests/formal/coq/__pycache__/
+
+# Root scratch helpers
+.scratch-*

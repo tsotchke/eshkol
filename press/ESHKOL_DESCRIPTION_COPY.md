@@ -2,7 +2,7 @@
 
 ## A compiled Scheme with a constructive proof that a transformer is an interpreter
 
-Eshkol v1.4.0-connection (release candidate, November 2026) adds a
+Eshkol v1.4.0-connection (December 2026) adds a
 resource-sound systems profile — managed-resource TCP/UDP/TLS leases (ADR-0055),
 O(1) event-loop HTTP/WebSocket and bounded SSE streaming, Unix domain sockets,
 deterministic socket collectives, compile-time linear handle tracking under
@@ -90,7 +90,7 @@ fit by gradient descent.
 ## Launch post
 
 ```
-Eshkol v1.4.0-connection is here (release candidate).
+Eshkol v1.4.0-connection is here.
 
 A resource-sound systems profile for compiled Scheme: linear socket/TLS/file
 handles checked at compile time (--strict-resources), O(1) event-loop HTTP/WS
@@ -813,8 +813,8 @@ builds produce byte-identical `build/stdlib.bc` and `build/eshkol-run`
 | | |
 |:---|:---|
 | Project | Eshkol |
-| Version | v1.3.6-evolve |
-| Release status | Prepared for publication; intended release date 4 December 2026 (builds on v1.3.5-evolve, 22 September 2026; v1.3.4-evolve, 19 August 2026; v1.3.3-evolve, 16 July 2026; v1.3.2-evolve, 9 July 2026; v1.3.1-evolve and v1.3.0-evolve, 7 July 2026) |
+| Version | v1.4.0-connection |
+| Release status | Shipped 4 December 2026 (builds on v1.3.6-evolve, 19 October 2026; v1.3.5-evolve, 22 September 2026; v1.3.4-evolve, 19 August 2026; v1.3.3-evolve, 16 July 2026; v1.3.2-evolve, 9 July 2026; v1.3.1-evolve and v1.3.0-evolve, 7 July 2026) |
 | Implementation | C17 runtime, C++20 compiler |
 | Backend | LLVM. The source compiles against LLVM 18 through 24; a build pins one major version (21 by default, `ESHKOL_REQUIRED_LLVM_MAJOR`) and aborts on a mismatch |
 | Platforms | macOS Intel and Apple Silicon, Linux x86-64 and ARM64, Windows x86-64 and ARM64 via Visual Studio 2022 + ClangCL |
