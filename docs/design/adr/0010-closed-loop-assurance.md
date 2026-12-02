@@ -95,42 +95,14 @@ the ICC completion oracles consume it. Two hard rules:
 "Green because the oracle was absent" is the specific anti-pattern this commitment
 forbids. Absence of evidence is never evidence of readiness.
 
-#### Proposed extension for bounded native observations
+#### Execution evidence for assurance
 
-**Status: proposed for review.** The compiler assurance runner already records a
-closed-enum execution ID, raw gate verdict and control outcome. The language
-coverage hooks record execution on a named axis, and `core.logging` associates
-messages with a trace ID. A runtime consumer asking which execution context
-resumed on a worker, or how many arena blocks were acquired, needs a different
-observation. We propose the following contract for such a consumer.
-
-| Property | Proposed behavior |
-|---|---|
-| Ownership and lifetime | A caller assigns an execution ID and a distinct stream ID to each writer. Each buffer has one writer. Readers inspect it after that writer stops and copy any rows they need before the next capture or before thread-local storage expires. A second begin on an active worker fails without disturbing the current stream. |
-| Identity and order | Rows carry the stream-local sequence, execution context, event kind and scalar fields with documented units. Stream identity comes from the owning buffer. A cross-worker child receives an explicit parent stream and span. Every stream orders its own rows. Relations between streams require an explicit handoff. |
-| Loss and sampling | Count admitted events by kind even when keeping only totals. Exact mode retains a bounded prefix. Sampling selects the first admitted event and every stride thereafter. Record selected rows lost to capacity separately from events skipped by the sampling rule. Any loss disqualifies a claim that the exact stream is complete. |
-| Effect on execution | With capture compiled out, hook operands are unevaluated. With capture enabled, a full buffer drops the selected row and continues execution. Hook arguments must therefore be observational reads. An exporter reads completed data outside the execution path. |
-
-A small acceptance fixture can issue 300 valid events against 256 rows. Exact
-capture should retain sequences 1 through 256 and report 44 losses. At stride
-three it should retain 100 rows, ending at sequence 298, with zero losses.
-Counts for the same input should agree in both modes. An independent caller
-should also exercise the compiled-out hook with a side-effecting test operand.
-
-**Decisions requested before an installed interface:**
-
-1. May clients allocate versioned storage using a size and alignment query with
-   a checked initializer, or should the first public version freeze the complete
-   C layout? Adding an event counter to a struct that places counts before rows
-   moves the first row for every caller compiled against the old header.
-2. Which event IDs and units should the first consumer be allowed to depend on?
-   Compiler entry needs a per-engine identity. Fiber switches and continuation
-   resumes need context ownership. Arena acquire and reuse need requested and
-   backing bytes. Each hook family needs its own execution-backed test.
-3. How should an installed client discover that capture is available? We propose
-   making the enabled header and runtime available together and diagnosing an
-   explicitly requested but unavailable Scheme module at import. The existing
-   assurance receipts and their offline consumers can ship independently.
+The proposed native observation contract gives an assurance gate a way to ask which
+execution, artifact and writer produced an observation, which events the
+capture could retain, and whether the record is sufficient for its claim.
+The gate owns its verdict. For example, a failed dispatch check on deliberately
+faulty input can be a passing sensitivity test. A projection must preserve
+both results. [Proposed native observation and execution evidence architecture](0065-native-observation.md)
 
 ### 2.3 Oracles — three independent families that cannot share a blind spot
 
