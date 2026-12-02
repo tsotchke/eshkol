@@ -1,5 +1,6 @@
 ;;; Bounded classical BLC byte observations: semantics, collection and refusal.
 (require core.blc_bytes)
+(require core.blc_link)
 (require core.list.query)
 (require core.list.transform)
 (require core.list.search)
@@ -62,5 +63,33 @@
        (r (run shared '(77) 256)))
   (check 'shared-output (success? r '(77 77)))
   (check 'shared-cached (> (list-ref r 5) 0)))
+
+;; With exactly one completed collection, the extra work over the large heap
+;; must be the number of live objects scanned. Use the actual packed NUL reader.
+(define record-port
+  (open-binary-input-file
+    (or (get-environment-variable "ESHKOL_BLC_RECORD0")
+        "verification/blc-stream/record0.blc8")))
+(define record-reader
+  (let read-frame ((octets '()))
+    (let ((octet (read-u8 record-port)))
+      (if (eof-object? octet)
+          (begin (close-input-port record-port) (blc8-artifact (reverse octets)))
+          (read-frame (cons octet octets))))))
+(define (record-receipt heap work)
+  (blc-run-bytes record-reader '(65 0 66) work heap 5))
+(let* ((roomy (record-receipt 4096 20000))
+       (compact (record-receipt 2048 20000))
+       (fuel (+ (list-ref roomy 2) (list-ref compact 7)))
+       (short (record-receipt 2048 (- fuel 1))))
+  (check 'record-output (and (success? roomy '(65 0)) (success? compact '(65 0))))
+  (check 'record-no-collection (and (= (list-ref roomy 6) 0) (= (list-ref roomy 7) 0)))
+  (check 'record-one-collection (and (= (list-ref compact 6) 1) (> (list-ref compact 7) 0)))
+  (check 'record-allocation-count (= (list-ref roomy 3) (list-ref compact 3)))
+  (check 'record-gc-charge (= fuel (list-ref compact 2)))
+  (check 'record-exact-budget (equal? compact (record-receipt 2048 fuel)))
+  (check 'record-one-short (and (eq? (car short) 'work-bound)
+                                (= (list-ref short 2) (- fuel 1)))))
+
 (display "BLC-BYTES checks: ") (display checks) (newline)
 (display "BLC-BYTES RESULT: PASS") (newline)
