@@ -10,6 +10,7 @@
 #include "eshkol/backend/gpu/ozaki_scheme.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -549,12 +550,56 @@ static int64_t pos_mod(int64_t x, int64_t m) {
     return (r < 0) ? (r + m) : r;
 }
 
+static int ozaki_mul_size_overflow(size_t a, size_t b, size_t* out) {
+    if (a != 0 && b > SIZE_MAX / a) return 1;
+    *out = a * b;
+    return 0;
+}
+
 int eshkol_ozaki_reference_matmul_f64(const EshkolOzakiScheme* scheme,
                                       const double* A, const double* B, double* C,
                                       uint64_t M, uint64_t K, uint64_t N) {
     if (!scheme || !A || !B || !C || M == 0 || K == 0 || N == 0) return -1;
     if (scheme->num_channels < 2 || scheme->num_channels > ESHKOL_OZAKI_MAX_CHANNELS)
         return -1;
+    if (M > (uint64_t)SIZE_MAX || K > (uint64_t)SIZE_MAX || N > (uint64_t)SIZE_MAX)
+        return -1;
+
+    size_t mk = 0, kn = 0, mn = 0, tmp = 0;
+    size_t n_mod = (size_t)scheme->num_channels;
+    if (ozaki_mul_size_overflow((size_t)M, (size_t)K, &mk) ||
+        ozaki_mul_size_overflow((size_t)K, (size_t)N, &kn) ||
+        ozaki_mul_size_overflow((size_t)M, (size_t)N, &mn) ||
+        ozaki_mul_size_overflow(n_mod, mk, &tmp) ||
+        ozaki_mul_size_overflow(n_mod, kn, &tmp) ||
+        ozaki_mul_size_overflow(mk, sizeof(int64_t), &tmp) ||
+        ozaki_mul_size_overflow(kn, sizeof(int64_t), &tmp) ||
+        ozaki_mul_size_overflow(mn, sizeof(double), &tmp)) {
+        return -1;
+    }
+
+    /* Preserve IEEE-754 NaN/Inf semantics instead of corrupting via llround(ldexp(...)). */
+    int has_nonfinite = 0;
+    for (size_t idx = 0; idx < mk; ++idx) {
+        if (!isfinite(A[idx])) { has_nonfinite = 1; break; }
+    }
+    if (!has_nonfinite) {
+        for (size_t idx = 0; idx < kn; ++idx) {
+            if (!isfinite(B[idx])) { has_nonfinite = 1; break; }
+        }
+    }
+    if (has_nonfinite) {
+        for (uint64_t i = 0; i < M; ++i) {
+            for (uint64_t j = 0; j < N; ++j) {
+                double sum = 0.0;
+                for (uint64_t k = 0; k < K; ++k) {
+                    sum += A[i * K + k] * B[k * N + j];
+                }
+                C[i * N + j] = sum;
+            }
+        }
+        return 0;
+    }
 
     int moduli[ESHKOL_OZAKI_MAX_CHANNELS];
     for (int l = 0; l < scheme->num_channels; ++l) {
@@ -567,8 +612,8 @@ int eshkol_ozaki_reference_matmul_f64(const EshkolOzakiScheme* scheme,
     /* Scale exponent per row of A and per col of B (Section II-A, Eq. 1). */
     int* row_exp = (int*)calloc((size_t)M, sizeof(int));
     int* col_exp = (int*)calloc((size_t)N, sizeof(int));
-    int64_t* Ai = (int64_t*)calloc((size_t)(M * K), sizeof(int64_t));
-    int64_t* Bi = (int64_t*)calloc((size_t)(K * N), sizeof(int64_t));
+    int64_t* Ai = (int64_t*)calloc(mk, sizeof(int64_t));
+    int64_t* Bi = (int64_t*)calloc(kn, sizeof(int64_t));
     if (!row_exp || !col_exp || !Ai || !Bi) {
         free(row_exp); free(col_exp); free(Ai); free(Bi);
         return -1;
@@ -603,9 +648,9 @@ int eshkol_ozaki_reference_matmul_f64(const EshkolOzakiScheme* scheme,
     }
 
     /* Accumulate fractional CRT in double-double per output element across channels. */
-    double* acc_hi = (double*)calloc((size_t)(M * N), sizeof(double));
-    double* acc_lo = (double*)calloc((size_t)(M * N), sizeof(double));
-    double* acc_frac = (double*)calloc((size_t)(M * N), sizeof(double));
+    double* acc_hi = (double*)calloc(mn, sizeof(double));
+    double* acc_lo = (double*)calloc(mn, sizeof(double));
+    double* acc_frac = (double*)calloc(mn, sizeof(double));
     if (!acc_hi || !acc_lo || !acc_frac) {
         free(row_exp); free(col_exp); free(Ai); free(Bi);
         free(acc_hi); free(acc_lo); free(acc_frac);

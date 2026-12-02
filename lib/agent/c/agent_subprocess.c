@@ -262,6 +262,12 @@ static void eshkol_resolve_subproc_sandbox(eshkol_subproc_sandbox_spec_t* spec) 
             spec->strict = 1;
             spec->deny_network = 1;
             spec->deny_file_write = 1;
+        } else {
+            /* Fail closed on unrecognized ESHKOL_SUBPROC_OS_SANDBOX values */
+            spec->active = 1;
+            spec->strict = 1;
+            spec->deny_network = 1;
+            spec->deny_file_write = 1;
         }
     } else if (eshkol_capability_runtime_is_active && eshkol_capability_runtime_is_active() &&
                eshkol_capability_runtime_allows) {
@@ -294,31 +300,28 @@ static char* eshkol_build_seatbelt_profile(const eshkol_subproc_sandbox_spec_t* 
     char* prof = (char*)malloc(cap);
     if (!prof) return NULL;
     size_t pos = 0;
-    pos += (size_t)snprintf(prof + pos, cap - pos, "(version 1)(allow default)");
+#define SB_APPEND(...) do { \
+        int _n = snprintf(prof + pos, cap - pos, __VA_ARGS__); \
+        if (_n < 0 || (size_t)_n >= cap - pos) { free(prof); return NULL; } \
+        pos += (size_t)_n; \
+    } while (0)
+    SB_APPEND("(version 1)(allow default)");
     if (spec->deny_network) {
-        pos += (size_t)snprintf(prof + pos, cap - pos, "(deny network*)");
+        SB_APPEND("(deny network*)");
     }
     if (spec->deny_file_write) {
-        pos += (size_t)snprintf(
-            prof + pos, cap - pos,
+        SB_APPEND(
             "(deny file-write*)"
             "(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\")"
             " (literal \"/dev/dtracehelper\") (literal \"/dev/tty\"))");
         if (spec->write_dir) {
-            pos += (size_t)snprintf(
-                prof + pos, cap - pos,
-                "(allow file-write* (subpath \"%s\"))", spec->write_dir);
+            SB_APPEND("(allow file-write* (subpath \"%s\"))", spec->write_dir);
         }
         if (real_wdir && (!spec->write_dir || strcmp(real_wdir, spec->write_dir) != 0)) {
-            pos += (size_t)snprintf(
-                prof + pos, cap - pos,
-                "(allow file-write* (subpath \"%s\"))", real_wdir);
+            SB_APPEND("(allow file-write* (subpath \"%s\"))", real_wdir);
         }
     }
-    if (pos >= cap) {
-        free(prof);
-        return NULL;
-    }
+#undef SB_APPEND
     return prof;
 }
 
@@ -353,10 +356,10 @@ static int eshkol_apply_linux_sandbox(const eshkol_subproc_sandbox_spec_t* spec)
         const uint32_t expected_arch = AUDIT_ARCH_AARCH64;
 #endif
         struct sock_filter filter[] = {
-            /* Load architecture */
+            /* Load architecture — deny non-native ABI (blocks int 0x80 / x32 bypass) */
             BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (offsetof(struct seccomp_data, arch))),
             BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, expected_arch, 1, 0),
-            BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+            BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA)),
             /* Load syscall nr */
             BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (offsetof(struct seccomp_data, nr))),
             BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 0, 6),
@@ -376,6 +379,8 @@ static int eshkol_apply_linux_sandbox(const eshkol_subproc_sandbox_spec_t* spec)
         if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) != 0) {
             if (spec->strict) return -1;
         }
+#else
+        if (spec->strict) return -1;
 #endif
     }
 #if defined(ESHKOL_HAS_LINUX_LANDLOCK) && defined(__NR_landlock_create_ruleset)
@@ -426,6 +431,8 @@ static int eshkol_apply_linux_sandbox(const eshkol_subproc_sandbox_spec_t* spec)
         close(ruleset_fd);
         if (rrc != 0 && spec->strict) return -1;
     }
+#else
+    if (spec->deny_file_write && spec->strict) return -1;
 #endif
     return 0;
 }
@@ -517,9 +524,10 @@ static int command_is_shell_safe(const char* cmd) {
  */
 static char** split_shell_safe_command(const char* cmd, int* out_argc) {
     if (!cmd) return NULL;
-    /* Work on a mutable copy. The returned argv[i] all point into it,
-     * so the caller frees argv[0] (which is the copy) plus argv itself.
-     */
+    /* Skip leading whitespace BEFORE strdup so argv[0] is guaranteed to equal
+     * the allocation base `buf` — caller frees `argv[0]` plus `argv`. */
+    while (*cmd == ' ' || *cmd == '\t') cmd++;
+    if (!*cmd) return NULL;
     char* buf = strdup(cmd);
     if (!buf) return NULL;
 
@@ -604,10 +612,13 @@ static void eshkol_apply_subproc_rlimits(void) {
         if (v > 0) mem_mb = (rlim_t)v;
     }
     if (mem_mb > 0 && getrlimit(RLIMIT_AS, &r) == 0) {
-        rlim_t desired = mem_mb * 1024UL * 1024UL;
-        if (r.rlim_max == RLIM_INFINITY || desired < r.rlim_max) {
-            r.rlim_cur = desired;
-            (void)setrlimit(RLIMIT_AS, &r);
+        if (mem_mb <= ((rlim_t)-1) / (1024UL * 1024UL)) {
+            rlim_t desired = mem_mb * 1024UL * 1024UL;
+            if (r.rlim_max == RLIM_INFINITY || desired < r.rlim_max) {
+                r.rlim_cur = desired;
+                r.rlim_max = desired;
+                (void)setrlimit(RLIMIT_AS, &r);
+            }
         }
     }
     /* RLIMIT_CPU — CPU seconds */
@@ -619,6 +630,7 @@ static void eshkol_apply_subproc_rlimits(void) {
     if (cpu_sec > 0 && getrlimit(RLIMIT_CPU, &r) == 0) {
         if (r.rlim_max == RLIM_INFINITY || cpu_sec < r.rlim_max) {
             r.rlim_cur = cpu_sec;
+            r.rlim_max = cpu_sec;
             (void)setrlimit(RLIMIT_CPU, &r);
         }
     }
@@ -631,6 +643,7 @@ static void eshkol_apply_subproc_rlimits(void) {
     if (nofile > 0 && getrlimit(RLIMIT_NOFILE, &r) == 0) {
         if (r.rlim_max == RLIM_INFINITY || nofile < r.rlim_max) {
             r.rlim_cur = nofile;
+            r.rlim_max = nofile;
             (void)setrlimit(RLIMIT_NOFILE, &r);
         }
     }
@@ -643,6 +656,7 @@ static void eshkol_apply_subproc_rlimits(void) {
     if (nproc > 0 && getrlimit(RLIMIT_NPROC, &r) == 0) {
         if (r.rlim_max == RLIM_INFINITY || nproc < r.rlim_max) {
             r.rlim_cur = nproc;
+            r.rlim_max = nproc;
             (void)setrlimit(RLIMIT_NPROC, &r);
         }
     }
@@ -720,13 +734,9 @@ static void eshkol_unset_env_injection_vars(void) {
  *
  * @return Newly allocated, NUL-terminated envp array (caller frees), or NULL.
  */
-static char** eshkol_scrub_environ(void) {
-#ifdef _WIN32
-    return NULL;  /* Windows uses a different env API */
-#else
-    extern char** environ;
-    if (!environ) return NULL;
-
+#ifndef _WIN32
+static int eshkol_env_entry_is_blocked(const char* entry) {
+    if (!entry) return 0;
     static const char* const kBlockedPrefixes[] = {
         "LD_PRELOAD=", "LD_AUDIT=", "LD_LIBRARY_PATH=",
         "LD_BIND_NOW=", "LD_BIND_NOT=", "LD_DEBUG=",
@@ -738,7 +748,21 @@ static char** eshkol_scrub_environ(void) {
         "DYLD_PRINT_ENV=", "DYLD_PRINT_BINDINGS=",
         "DYLD_BIND_AT_LAUNCH=", "DYLD_IMAGE_SUFFIX=",
     };
-    const size_t n_blocked = sizeof(kBlockedPrefixes)/sizeof(kBlockedPrefixes[0]);
+    const size_t n_blocked = sizeof(kBlockedPrefixes) / sizeof(kBlockedPrefixes[0]);
+    for (size_t i = 0; i < n_blocked; i++) {
+        size_t plen = strlen(kBlockedPrefixes[i]);
+        if (strncmp(entry, kBlockedPrefixes[i], plen) == 0) return 1;
+    }
+    return 0;
+}
+#endif
+
+static char** eshkol_scrub_environ(void) {
+#ifdef _WIN32
+    return NULL;  /* Windows uses a different env API */
+#else
+    extern char** environ;
+    if (!environ) return NULL;
 
     size_t count = 0;
     for (char** p = environ; *p; p++) count++;
@@ -748,16 +772,7 @@ static char** eshkol_scrub_environ(void) {
 
     size_t j = 0;
     for (char** p = environ; *p; p++) {
-        const char* entry = *p;
-        int blocked = 0;
-        for (size_t i = 0; i < n_blocked; i++) {
-            size_t plen = strlen(kBlockedPrefixes[i]);
-            if (strncmp(entry, kBlockedPrefixes[i], plen) == 0) {
-                blocked = 1;
-                break;
-            }
-        }
-        if (!blocked) filtered[j++] = *p;
+        if (!eshkol_env_entry_is_blocked(*p)) filtered[j++] = *p;
     }
     filtered[j] = NULL;
     return filtered;
@@ -822,6 +837,8 @@ static char** build_env_overlay(const char* packed_env) {
     }
     free(base);
     for (size_t i = 0; i < parsed; ++i) {
+        /* Reject dynamic-linker injection variables even in explicit overrides */
+        if (eshkol_env_entry_is_blocked(overrides[i])) continue;
         result[written] = strdup(overrides[i]);
         if (!result[written]) {
             for (size_t j = 0; j < written; ++j) free(result[j]);
@@ -1412,13 +1429,26 @@ static eshkol_subprocess_t* qllm_process_spawn_command_impl(const char* command,
             return NULL;
         }
     } else {
+        char** fork_argv = NULL;
+        int fork_argc = 0;
+        if (!force_shell && command_is_shell_safe(command)) {
+            fork_argv = split_shell_safe_command(command, &fork_argc);
+        }
+#if defined(__APPLE__)
+        char** fork_sb_argv = NULL;
+        if (seatbelt_profile && fork_argv) {
+            fork_sb_argv = eshkol_wrap_argv_with_seatbelt(fork_argv, seatbelt_profile);
+        }
+#endif
         pid = fork();
         if (pid < 0) {
             if (!stdin_null) { close(stdin_pipe[0]); close(stdin_pipe[1]); }
             else close(devnull_fd);
             close(stdout_pipe[0]); close(stdout_pipe[1]);
             close(stderr_pipe[0]); close(stderr_pipe[1]);
+            if (fork_argv) { free(fork_argv[0]); free(fork_argv); }
 #if defined(__APPLE__)
+            free(fork_sb_argv);
             free(seatbelt_profile);
 #endif
             process_abort_spawn(proc);
@@ -1453,15 +1483,25 @@ static eshkol_subprocess_t* qllm_process_spawn_command_impl(const char* command,
 #endif
 #if defined(__APPLE__)
             if (seatbelt_profile) {
+                if (fork_sb_argv) {
+                    execv("/usr/bin/sandbox-exec", fork_sb_argv);
+                    _exit(127);
+                }
                 execl("/usr/bin/sandbox-exec", "/usr/bin/sandbox-exec",
                       "-p", seatbelt_profile, "/bin/sh", "-c", command, (char*)NULL);
                 _exit(127);
             }
 #endif
+            if (fork_argv) {
+                execvp(fork_argv[0], fork_argv);
+                _exit(127);
+            }
             execlp("/bin/sh", "sh", "-c", command, (char*)NULL);
             _exit(127);
         }
+        if (fork_argv) { free(fork_argv[0]); free(fork_argv); }
 #if defined(__APPLE__)
+        free(fork_sb_argv);
         free(seatbelt_profile);
         seatbelt_profile = NULL;
 #endif

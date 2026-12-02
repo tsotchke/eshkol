@@ -23108,6 +23108,10 @@ tensor_inverse_done:
     }
     case 2931: { /* layout field load: (field_ptr, packed_desc) -> int64 or float */
         Value desc = vm_pop(vm), p = vm_pop(vm);
+        if (desc.type != VAL_INT || p.type != VAL_INT) {
+            vm_raise_error_msg(vm, "layout field load: expected integer pointer and descriptor");
+            break;
+        }
         uint64_t d = (uint64_t)desc.as.i;
         VmLowLevelType ty = (VmLowLevelType)(d & 0xFFu);
         uint32_t bit_offset = (uint32_t)((d >> 8) & 0xFFu);
@@ -23126,6 +23130,10 @@ tensor_inverse_done:
     }
     case 2932: { /* layout field store: (field_ptr, val, packed_desc) -> null */
         Value desc = vm_pop(vm), val = vm_pop(vm), p = vm_pop(vm);
+        if (desc.type != VAL_INT || p.type != VAL_INT) {
+            vm_raise_error_msg(vm, "layout field store: expected integer pointer and descriptor");
+            break;
+        }
         uint64_t d = (uint64_t)desc.as.i;
         VmLowLevelType ty = (VmLowLevelType)(d & 0xFFu);
         uint32_t bit_offset = (uint32_t)((d >> 8) & 0xFFu);
@@ -23150,13 +23158,24 @@ tensor_inverse_done:
         }
         VmLowLevelType arg_types[16];
         int64_t arg_vals[16];
+        bool bad_arg_type = false;
         for (int i = argc - 1; i >= 0; i--) {
             Value av = vm_pop(vm);
             Value at = vm_pop(vm);
-            arg_types[i] = (VmLowLevelType)at.as.i;
-            arg_vals[i] = (av.type == VAL_INT) ? av.as.i : (int64_t)as_number_vm(vm, av);
+            if (at.type != VAL_INT) {
+                bad_arg_type = true;
+                arg_types[i] = VM_LLTYPE_INVALID;
+                arg_vals[i] = 0;
+            } else {
+                arg_types[i] = (VmLowLevelType)at.as.i;
+                arg_vals[i] = (av.type == VAL_INT) ? av.as.i : (int64_t)as_number_vm(vm, av);
+            }
         }
         Value cons_v = vm_pop(vm), tmpl_v = vm_pop(vm), ret_v = vm_pop(vm);
+        if (bad_arg_type || ret_v.type != VAL_INT) {
+            vm_raise_error_msg(vm, "unsafe-asm: expected integer type tag");
+            break;
+        }
         VmString* ts = vm_value_as_string(vm, tmpl_v);
         VmString* cs = vm_value_as_string(vm, cons_v);
         VmLowLevelType rty = (VmLowLevelType)ret_v.as.i;
@@ -23166,6 +23185,41 @@ tensor_inverse_done:
             (size_t)argc, arg_types, arg_vals, &out);
         if (err != VM_LLMEM_OK) { vm_raise_error_msg(vm, vm_llmem_err_str(err)); break; }
         vm_push(vm, rty == VM_LLTYPE_NULL ? NIL_VAL : INT_VAL(out));
+        break;
+    }
+    case 2934: { /* layout array field ptr: (base_ptr, index, elem_size, byte_offset, array_count) -> field_ptr */
+        Value count_v = vm_pop(vm);
+        Value boff_v = vm_pop(vm);
+        Value esz_v = vm_pop(vm);
+        Value idx_v = vm_pop(vm);
+        Value base_v = vm_pop(vm);
+        if (base_v.type != VAL_INT || idx_v.type != VAL_INT ||
+            esz_v.type != VAL_INT || boff_v.type != VAL_INT ||
+            count_v.type != VAL_INT) {
+            vm_raise_error_msg(vm, "layout array field access: expected integer arguments");
+            break;
+        }
+        int64_t idx = idx_v.as.i;
+        int64_t count = count_v.as.i;
+        int64_t esz = esz_v.as.i;
+        int64_t boff = boff_v.as.i;
+        if (idx < 0 || count <= 0 || idx >= count || esz < 0 || boff < 0) {
+            vm_raise_error_msg(vm, vm_llmem_err_str(VM_LLMEM_ERR_OUT_OF_BOUNDS));
+            break;
+        }
+        uint64_t u_idx = (uint64_t)idx;
+        uint64_t u_esz = (uint64_t)esz;
+        uint64_t u_boff = (uint64_t)boff;
+        if ((u_esz != 0 && u_idx > (uint64_t)INT64_MAX / u_esz) ||
+            u_idx * u_esz > (uint64_t)INT64_MAX - u_boff) {
+            vm_raise_error_msg(vm, vm_llmem_err_str(VM_LLMEM_ERR_OUT_OF_BOUNDS));
+            break;
+        }
+        int64_t total_off = (int64_t)(u_boff + u_idx * u_esz);
+        uint64_t out = 0;
+        VmLowLevelErr err = vm_llmem_ptr_add((uint64_t)base_v.as.i, total_off, &out);
+        if (err != VM_LLMEM_OK) { vm_raise_error_msg(vm, vm_llmem_err_str(err)); break; }
+        vm_push(vm, INT_VAL((int64_t)out));
         break;
     }
 

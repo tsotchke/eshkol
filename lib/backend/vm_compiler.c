@@ -1057,9 +1057,17 @@ typedef struct VmLayoutDef {
 static VmLayoutDef g_vm_layouts[VM_MAX_HARDWARE_LAYOUTS];
 static int g_vm_n_layouts = 0;
 
-static uint64_t vm_layout_align_up(uint64_t v, uint64_t a) {
-    if (a <= 1) return v;
-    return (v + a - 1) & ~(a - 1);
+static int vm_layout_align_up(uint64_t v, uint64_t a, uint64_t* out) {
+    if (a <= 1) {
+        *out = v;
+        return 1;
+    }
+    uint64_t mask = a - 1;
+    if (v > UINT64_MAX - mask) {
+        return 0;
+    }
+    *out = (v + mask) & ~mask;
+    return 1;
 }
 
 static VmLayoutDef* vm_find_layout(const char* name) {
@@ -1104,6 +1112,10 @@ static int vm_resolve_layout_type_metrics(const Node* type_node,
         }
         uint64_t elem_size = 0, elem_align = 1;
         if (!vm_resolve_layout_type_metrics(type_node->children[1], &elem_size, &elem_align, who)) {
+            return 0;
+        }
+        if (elem_size != 0 && (uint64_t)count > UINT64_MAX / elem_size) {
+            vm_compile_error("array size overflow in layout type", who);
             return 0;
         }
         *out_size = elem_size * (uint64_t)count;
@@ -1215,8 +1227,8 @@ static int vm_eval_const_layout_expr(const Node* expr, int64_t* out_val, const c
         if (strcmp(fn, "+") == 0) { *out_val = a + b; return 1; }
         if (strcmp(fn, "-") == 0) { *out_val = a - b; return 1; }
         if (strcmp(fn, "*") == 0) { *out_val = a * b; return 1; }
-        if (strcmp(fn, "quotient") == 0 && b != 0) { *out_val = a / b; return 1; }
-        if (strcmp(fn, "remainder") == 0 && b != 0) { *out_val = a % b; return 1; }
+        if (strcmp(fn, "quotient") == 0 && b != 0 && !(a == INT64_MIN && b == -1)) { *out_val = a / b; return 1; }
+        if (strcmp(fn, "remainder") == 0 && b != 0 && !(a == INT64_MIN && b == -1)) { *out_val = a % b; return 1; }
         if (strcmp(fn, "=") == 0) { *out_val = (a == b) ? 1 : 0; return 1; }
         if (strcmp(fn, "<") == 0) { *out_val = (a < b) ? 1 : 0; return 1; }
         if (strcmp(fn, "<=") == 0) { *out_val = (a <= b) ? 1 : 0; return 1; }
@@ -1381,7 +1393,12 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
                 bf_next_bit += f->bit_width;
             } else {
                 uint64_t eff_align = def.is_packed ? 1 : unit_align;
-                bf_unit_offset = vm_layout_align_up(cur_offset, eff_align);
+                if (!vm_layout_align_up(cur_offset, eff_align, &bf_unit_offset) ||
+                    unit_size > UINT64_MAX - bf_unit_offset) {
+                    free(fields);
+                    vm_compile_error("define-layout: layout size overflow", layout_name);
+                    return 0;
+                }
                 cur_offset = bf_unit_offset + unit_size;
                 if (eff_align > max_align) max_align = eff_align;
                 bf_unit_size = unit_size;
@@ -1439,12 +1456,27 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
             }
 
             uint64_t eff_align = def.is_packed ? 1 : elem_align;
-            cur_offset = vm_layout_align_up(cur_offset, eff_align);
+            if (!vm_layout_align_up(cur_offset, eff_align, &cur_offset)) {
+                free(fields);
+                vm_compile_error("define-layout: layout alignment offset overflow", layout_name);
+                return 0;
+            }
+            if (elem_size != 0 && f->array_count > UINT64_MAX / elem_size) {
+                free(fields);
+                vm_compile_error("define-layout: array field size overflow", fname);
+                return 0;
+            }
+            uint64_t total_size = elem_size * f->array_count;
+            if (total_size > UINT64_MAX - cur_offset) {
+                free(fields);
+                vm_compile_error("define-layout: layout size overflow", layout_name);
+                return 0;
+            }
             f->byte_offset = cur_offset;
             f->elem_size = elem_size;
-            f->total_size = elem_size * f->array_count;
+            f->total_size = total_size;
             f->alignment = eff_align;
-            cur_offset += f->total_size;
+            cur_offset += total_size;
             if (eff_align > max_align) max_align = eff_align;
         }
 
@@ -1455,7 +1487,11 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
     if (def.explicit_align > def.alignment) {
         def.alignment = def.explicit_align;
     }
-    def.size = vm_layout_align_up(cur_offset, def.alignment);
+    if (!vm_layout_align_up(cur_offset, def.alignment, &def.size)) {
+        free(fields);
+        vm_compile_error("define-layout: final layout size overflow", layout_name);
+        return 0;
+    }
     def.n_fields = n_out;
     def.fields = fields;
 
@@ -1537,22 +1573,20 @@ static void vm_compile_layout_field_access(FuncChunk* c, Node* node,
     add_operand_local(c);
 
     if (field->is_array && !allow_array_base_addr) {
-        int off_saved = c->n_locals;
         compile_expr(c, node->children[4], 0); /* index */
         add_operand_local(c);
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->elem_size)));
-        c->n_locals = off_saved;
-        chunk_emit(c, OP_MUL, 0);
         add_operand_local(c);
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->byte_offset)));
-        c->n_locals = off_saved;
-        chunk_emit(c, OP_ADD, 0);
+        add_operand_local(c);
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->array_count)));
+        c->n_locals = saved_locals;
+        chunk_emit(c, OP_NATIVE_CALL, 2934); /* bounds-checked layout array field ptr */
     } else {
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->byte_offset)));
+        c->n_locals = saved_locals;
+        chunk_emit(c, OP_NATIVE_CALL, 2914); /* vm_llmem_ptr_add(base_ptr, byte_off) -> field_ptr */
     }
-
-    c->n_locals = saved_locals;
-    chunk_emit(c, OP_NATIVE_CALL, 2914); /* vm_llmem_ptr_add(base_ptr, byte_off) -> field_ptr */
 
     if (is_addr) {
         return;

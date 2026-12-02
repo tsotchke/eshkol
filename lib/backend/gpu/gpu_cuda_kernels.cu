@@ -931,7 +931,9 @@ __global__ void ozaki2_reconstruct_crt_f64_kernel(
             lo += e + p2;
         }
         double k_est = rint((hi + lo) * Pinv);
-        double rem = (hi - k_est * P1) + (lo - k_est * P2);
+        double kp1 = k_est * P1;
+        double kp1_err = fma(k_est, P1, -kp1);
+        double rem = (hi - kp1) + (lo - kp1_err - k_est * P2);
         if (rem > 0.5 * P1) rem -= P1 + P2;
         else if (rem < -0.5 * P1) rem += P1 + P2;
         C[(row_off + i) * ldc + (col_off + j)] =

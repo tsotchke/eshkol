@@ -574,7 +574,7 @@ static VmLowLevelErr vm_llmem_alloc_slot(VmLowLevelMem* mem, size_t byte_size,
     if (!mem || !out_ptr) return VM_LLMEM_ERR_OOM;
     *out_ptr = VM_LLPTR_NULL;
 
-    if (byte_size > (size_t)VM_LLMEM_MAX_OFFSET) {
+    if (byte_size > SIZE_MAX - 8 || (uint64_t)byte_size > VM_LLMEM_MAX_OFFSET - 8) {
         return VM_LLMEM_ERR_OOM;
     }
 
@@ -644,6 +644,9 @@ static VmLowLevelErr vm_llmem_alloc_bytes(VmLowLevelMem* mem,
                                           const uint8_t* data, size_t len,
                                           bool nul_terminate,
                                           uint64_t* out_ptr) {
+    if (len >= SIZE_MAX) {
+        return VM_LLMEM_ERR_OOM;
+    }
     size_t total = len + (nul_terminate ? 1u : 0u);
     VmLowLevelErr err = vm_llmem_alloc_slot(mem, total, VM_LLSLOT_BYTES, 0, out_ptr);
     if (err != VM_LLMEM_OK) return err;
@@ -758,17 +761,26 @@ static VmLowLevelErr vm_llmem_ptr_add(uint64_t base_ptr, int64_t byte_offset,
 
     uint16_t gen = vm_llptr_gen(base_ptr);
     uint16_t slot = vm_llptr_slot(base_ptr);
-    int64_t off = (int64_t)vm_llptr_offset(base_ptr);
+    uint64_t off = (uint64_t)vm_llptr_offset(base_ptr);
 
     if (gen == 0) return VM_LLMEM_ERR_INVALID_PTR;
 
-    if ((byte_offset > 0 && off > (int64_t)VM_LLMEM_MAX_OFFSET - byte_offset) ||
-        (byte_offset < 0 && off < -byte_offset)) {
-        return VM_LLMEM_ERR_OUT_OF_BOUNDS;
+    uint64_t new_off = 0;
+    if (byte_offset >= 0) {
+        uint64_t delta = (uint64_t)byte_offset;
+        if (delta > VM_LLMEM_MAX_OFFSET - off) {
+            return VM_LLMEM_ERR_OUT_OF_BOUNDS;
+        }
+        new_off = off + delta;
+    } else {
+        uint64_t mag = (uint64_t)(-(byte_offset + 1)) + 1u;
+        if (mag > off) {
+            return VM_LLMEM_ERR_OUT_OF_BOUNDS;
+        }
+        new_off = off - mag;
     }
 
-    uint32_t new_off = (uint32_t)(off + byte_offset);
-    *out_ptr = vm_llptr_pack(gen, slot, new_off);
+    *out_ptr = vm_llptr_pack(gen, slot, (uint32_t)new_off);
     return VM_LLMEM_OK;
 }
 
@@ -844,12 +856,18 @@ static VmLowLevelErr vm_llmem_ptr_to_string_n(const VmLowLevelMem* mem,
         return VM_LLMEM_OK;
     }
 
+    if ((uint64_t)length >= (uint64_t)SIZE_MAX) {
+        return VM_LLMEM_ERR_OUT_OF_BOUNDS;
+    }
     size_t n = (size_t)length;
     VmLowLevelSlot* slot = NULL;
     uint32_t off = 0;
     VmLowLevelErr err = vm_llmem_resolve(mem, ptr, n, &slot, &off);
     if (err != VM_LLMEM_OK) return err;
 
+    if (n >= SIZE_MAX) {
+        return VM_LLMEM_ERR_OOM;
+    }
     char* buf = (char*)malloc(n + 1);
     if (!buf) return VM_LLMEM_ERR_OOM;
     for (size_t i = 0; i < n; i++) {
@@ -1686,7 +1704,8 @@ static VmLowLevelErr vm_llmem_layout_field_load(const VmLowLevelMem* mem,
     if (err != VM_LLMEM_OK) return err;
 
     if (is_bitfield) {
-        if (bit_offset >= 64 || bit_width == 0 || bit_width > 64) {
+        if (bit_offset >= 64 || bit_width == 0 || bit_width > 64 ||
+            (uint64_t)bit_offset + (uint64_t)bit_width > (uint64_t)sz * 8u) {
             return VM_LLMEM_ERR_INVALID_TYPE;
         }
         uint64_t shifted = raw >> bit_offset;
@@ -1733,7 +1752,8 @@ static VmLowLevelErr vm_llmem_layout_field_store(VmLowLevelMem* mem,
     size_t sz = vm_llmem_type_size(type);
 
     if (is_bitfield) {
-        if (bit_offset >= 64 || bit_width == 0 || bit_width > 64) {
+        if (bit_offset >= 64 || bit_width == 0 || bit_width > 64 ||
+            (uint64_t)bit_offset + (uint64_t)bit_width > (uint64_t)sz * 8u) {
             return VM_LLMEM_ERR_INVALID_TYPE;
         }
         uint64_t cur = 0;

@@ -29,6 +29,8 @@
 #include <cstring>
 #include <cstdio>
 #include <cmath>
+#include <climits>
+#include <cstdint>
 #include <atomic>
 #include <mutex>
 #include <chrono>
@@ -404,9 +406,17 @@ static void cuda_ozaki_check_env(void) {
  *         precomputes exact 256-bit CRT constants, tiles output into bounded slabs
  *         (Section V-B), executes N INT8->INT32 cuBLAS GEMMs per slab, and
  *         reconstructs FP64 in double-double precision. */
+static inline bool cuda_mul_size_overflow(size_t a, size_t b, size_t* out) {
+    if (a != 0 && b > SIZE_MAX / a) return true;
+    *out = a * b;
+    return false;
+}
+
 static int cuda_matmul_ozaki2_f64(const double* dA, const double* dB, double* dC,
                                   uint64_t M, uint64_t K, uint64_t N) {
+    if (!dA || !dB || !dC) return -1;
     if (M == 0 || K == 0 || N == 0 || K > (1ULL << 18)) return -1;
+    if (M > (uint64_t)INT_MAX || K > (uint64_t)INT_MAX || N > (uint64_t)INT_MAX) return -1;
     if ((M & 3ULL) != 0 || (K & 3ULL) != 0 || (N & 3ULL) != 0) return -1;
     const auto* cublas = cuda_prepare_cublas_locked();
     if (!cublas || !cublas->gemm_ex) return -1;
@@ -430,6 +440,21 @@ static int cuda_matmul_ozaki2_f64(const double* dA, const double* dB, double* dC
     if (slab_n > N) slab_n = N;
 
     int n_mod = scheme.num_channels;
+    size_t row_exp_bytes = 0, col_exp_bytes = 0;
+    size_t mk = 0, kn = 0, ap_bytes = 0, bp_bytes = 0;
+    size_t slab_mn = 0, slab_bytes = 0, res_bytes = 0;
+    if (cuda_mul_size_overflow((size_t)M, sizeof(int), &row_exp_bytes) ||
+        cuda_mul_size_overflow((size_t)N, sizeof(int), &col_exp_bytes) ||
+        cuda_mul_size_overflow((size_t)M, (size_t)K, &mk) ||
+        cuda_mul_size_overflow((size_t)K, (size_t)N, &kn) ||
+        cuda_mul_size_overflow((size_t)n_mod, mk, &ap_bytes) ||
+        cuda_mul_size_overflow((size_t)n_mod, kn, &bp_bytes) ||
+        cuda_mul_size_overflow((size_t)slab_m, (size_t)slab_n, &slab_mn) ||
+        cuda_mul_size_overflow(slab_mn, sizeof(int32_t), &slab_bytes) ||
+        cuda_mul_size_overflow((size_t)n_mod, slab_bytes, &res_bytes)) {
+        return -1;
+    }
+
     int *d_row_exp = nullptr, *d_col_exp = nullptr, *d_mod = nullptr;
     double *d_sl1 = nullptr, *d_sl2 = nullptr;
     int8_t *d_Ap = nullptr, *d_Bp = nullptr;
@@ -437,14 +462,14 @@ static int cuda_matmul_ozaki2_f64(const double* dA, const double* dB, double* dC
     int rc = -1;
 
     do {
-        if (cudaMalloc(&d_row_exp, M * sizeof(int)) != cudaSuccess) break;
-        if (cudaMalloc(&d_col_exp, N * sizeof(int)) != cudaSuccess) break;
+        if (cudaMalloc(&d_row_exp, row_exp_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&d_col_exp, col_exp_bytes) != cudaSuccess) break;
         if (cudaMalloc(&d_mod, (size_t)n_mod * sizeof(int)) != cudaSuccess) break;
         if (cudaMalloc(&d_sl1, (size_t)n_mod * sizeof(double)) != cudaSuccess) break;
         if (cudaMalloc(&d_sl2, (size_t)n_mod * sizeof(double)) != cudaSuccess) break;
-        if (cudaMalloc(&d_Ap, (size_t)n_mod * M * K * sizeof(int8_t)) != cudaSuccess) break;
-        if (cudaMalloc(&d_Bp, (size_t)n_mod * K * N * sizeof(int8_t)) != cudaSuccess) break;
-        if (cudaMalloc(&d_Res, (size_t)n_mod * slab_m * slab_n * sizeof(int32_t)) != cudaSuccess) break;
+        if (cudaMalloc(&d_Ap, ap_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&d_Bp, bp_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&d_Res, res_bytes) != cudaSuccess) break;
 
         if (cudaMemcpyAsync(d_mod, h_mod, (size_t)n_mod * sizeof(int), cudaMemcpyHostToDevice, g_cuda_stream) != cudaSuccess) break;
         if (cudaMemcpyAsync(d_sl1, crt.sl1, (size_t)n_mod * sizeof(double), cudaMemcpyHostToDevice, g_cuda_stream) != cudaSuccess) break;
@@ -553,7 +578,20 @@ static int cuda_matmul_ozaki_int8_f64(const double* dA, const double* dB, double
     } catch (...) { return -1; }
     const int nbuf = (int)bufs.size();
 
-    const size_t totA = (size_t)M * K, totB = (size_t)K * N, totC = (size_t)M * N;
+    size_t totA = 0, totB = 0, totC = 0;
+    size_t as_bytes = 0, bs_bytes = 0, gall_elems = 0, gall_bytes = 0;
+    size_t dr_bytes = 0, dc_bytes = 0;
+    if (cuda_mul_size_overflow((size_t)M, (size_t)K, &totA) ||
+        cuda_mul_size_overflow((size_t)K, (size_t)N, &totB) ||
+        cuda_mul_size_overflow((size_t)M, (size_t)N, &totC) ||
+        cuda_mul_size_overflow((size_t)s, totA, &as_bytes) ||
+        cuda_mul_size_overflow((size_t)s, totB, &bs_bytes) ||
+        cuda_mul_size_overflow((size_t)nbuf, totC, &gall_elems) ||
+        cuda_mul_size_overflow(gall_elems, sizeof(int32_t), &gall_bytes) ||
+        cuda_mul_size_overflow((size_t)M, sizeof(double), &dr_bytes) ||
+        cuda_mul_size_overflow((size_t)N, sizeof(double), &dc_bytes)) {
+        return -1;
+    }
 
     int8_t*  dAs   = nullptr;
     int8_t*  dBs   = nullptr;
@@ -562,11 +600,11 @@ static int cuda_matmul_ozaki_int8_f64(const double* dA, const double* dB, double
     double*  dc    = nullptr;
     int rc = -1;
     do {
-        if (cudaMalloc(&dAs,   (size_t)s * totA * sizeof(int8_t))  != cudaSuccess) break;
-        if (cudaMalloc(&dBs,   (size_t)s * totB * sizeof(int8_t))  != cudaSuccess) break;
-        if (cudaMalloc(&dGall, (size_t)nbuf * totC * sizeof(int32_t)) != cudaSuccess) break;
-        if (cudaMalloc(&dr,    (size_t)M * sizeof(double))         != cudaSuccess) break;
-        if (cudaMalloc(&dc,    (size_t)N * sizeof(double))         != cudaSuccess) break;
+        if (cudaMalloc(&dAs,   as_bytes)   != cudaSuccess) break;
+        if (cudaMalloc(&dBs,   bs_bytes)   != cudaSuccess) break;
+        if (cudaMalloc(&dGall, gall_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&dr,    dr_bytes)   != cudaSuccess) break;
+        if (cudaMalloc(&dc,    dc_bytes)   != cudaSuccess) break;
 
         if (cuda_ozaki_split_a_f64(dA, M, K, s, dr, dAs, g_cuda_stream) != 0) break;
         if (cuda_ozaki_split_b_f64(dB, K, N, s, dc, dBs, g_cuda_stream) != 0) break;
@@ -756,7 +794,10 @@ static int cuda_matmul_f64(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBuff
         eshkol_ozaki_select_backend_plan(
             cuda_detect_ozaki_arch(), M, K, N, budget,
             (size_t)256ULL * 1024ULL * 1024ULL, &plan);
-        bool skew_ok = (!A->host_ptr || !B->host_ptr) ||
+        /* Require host-readable operands so we never silently skip NaN/Inf and
+         * dynamic-range skew checking on device-only buffers; device-only
+         * buffers fall back to native cuBLAS FP64 (which handles NaN/Inf). */
+        bool skew_ok = (A->host_ptr && B->host_ptr) &&
             eshkol_ozaki_check_operand_skew(
                 static_cast<const double*>(A->host_ptr),
                 static_cast<const double*>(B->host_ptr), M, K, N, 44);

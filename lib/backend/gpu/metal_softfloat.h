@@ -3990,8 +3990,8 @@ kernel void matmul_ozaki_gemm(
     for (uint kBlock = 0; kBlock < K; kBlock += F32S_BK) {
         const bool full_tile_k = (kBlock + F32S_BK <= K);
 
-        // === Load A tile (identical to f32_simd_pure) ===
-        if (full_tile_m && full_tile_k) {
+        // === Load A tile (vectorized only when row stride K is 4-aligned) ===
+        if (full_tile_m && full_tile_k && (K % 4 == 0)) {
             for (uint i = 0; i < VEC_A; i++) {
                 const uint vec_idx = i * F32S_THREADS + tid;
                 const uint elem = vec_idx * 4;
@@ -4015,8 +4015,8 @@ kernel void matmul_ozaki_gemm(
             }
         }
 
-        // === Load B tile (identical to f32_simd_pure) ===
-        if (full_tile_n && full_tile_k) {
+        // === Load B tile (vectorized only when row stride N is 4-aligned) ===
+        if (full_tile_n && full_tile_k && (N % 4 == 0)) {
             for (uint i = 0; i < VEC_B; i++) {
                 const uint vec_idx = i * F32S_THREADS + tid;
                 const uint elem = vec_idx * 4;
@@ -4181,6 +4181,12 @@ kernel void ozaki_fast_split(
     uint sign = hi >> 31;
     int exp = (int)((hi >> 20) & 0x7ffu);
     if (exp == 0) { out[gid] = 0.0f; return; }         // zero / subnormal -> 0
+    if (exp == 0x7ff) {                                // NaN / Inf: never form integer mantissa
+        bool is_nan = ((hi & 0xfffffu) != 0u) || (lo != 0u);
+        out[gid] = is_nan ? as_type<float>(0x7fc00000u)
+                          : as_type<float>(sign ? 0xff800000u : 0x7f800000u);
+        return;
+    }
     uint Mhi = (hi & 0xfffffu) | 0x100000u;            // implicit leading 1 (normal)
     uint Mlo = lo;
     int es = perRow ? escale[gid / (uint)stride] : escale[gid % (uint)stride];
