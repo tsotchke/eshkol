@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3139/7676 public symbols documented (40.9%), 4537 undocumented.
+**Coverage:** 3301/8258 public symbols documented (40.0%), 4957 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -16,7 +16,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### (root headers)
 
-484/1039 symbols documented.
+486/1076 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -31,14 +31,15 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`eshkol_ffi.h`](eshkol_ffi.md) | 45 | 33 |
 | [`exhaustive_dispatch.h`](exhaustive_dispatch.md) | 2 | 0 |
 | [`http_request_utils.h`](http_request_utils.md) | 42 | 16 |
-| [`llvm_backend.h`](llvm_backend.md) | 85 | 5 |
+| [`llvm_backend.h`](llvm_backend.md) | 89 | 6 |
 | [`logger.h`](logger.md) | 42 | 26 |
 | [`memory_abi_v2.h`](memory_abi_v2.md) | 20 | 15 |
 | [`model_io.h`](model_io.md) | 8 | 5 |
-| [`module_resolver.h`](module_resolver.md) | 7 | 0 |
+| [`module_resolver.h`](module_resolver.md) | 8 | 0 |
 | [`module_visibility.h`](module_visibility.md) | 1 | 0 |
 | [`platform_runtime.h`](platform_runtime.md) | 56 | 42 |
-| [`runtime_exports.h`](runtime_exports.md) | 55 | 35 |
+| [`runtime_exports.h`](runtime_exports.md) | 57 | 36 |
+| [`runtime_kernels.h`](runtime_kernels.md) | 30 | 0 |
 | [`stdlib_identity.h`](stdlib_identity.md) | 5 | 4 |
 | [`strict_resource_contracts.h`](strict_resource_contracts.md) | 51 | 1 |
 | [`strict_source_identity.h`](strict_source_identity.md) | 2 | 0 |
@@ -48,12 +49,12 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1369/3311 symbols documented.
+1368/3404 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
 | [`backend/arithmetic_codegen.h`](backend/arithmetic_codegen.md) | 62 | 53 |
-| [`backend/autodiff_codegen.h`](backend/autodiff_codegen.md) | 211 | 129 |
+| [`backend/autodiff_codegen.h`](backend/autodiff_codegen.md) | 212 | 129 |
 | [`backend/binding_codegen.h`](backend/binding_codegen.md) | 76 | 24 |
 | [`backend/blas_backend.h`](backend/blas_backend.md) | 23 | 23 |
 | [`backend/builtin_declarations.h`](backend/builtin_declarations.md) | 16 | 6 |
@@ -75,7 +76,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/ir_builder.h`](backend/ir_builder.md) | 10 | 0 |
 | [`backend/libm_codegen.h`](backend/libm_codegen.md) | 5 | 5 |
 | [`backend/link_probe.h`](backend/link_probe.md) | 1 | 1 |
-| [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 935 | 24 |
+| [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 984 | 24 |
 | [`backend/llvm_compat.h`](backend/llvm_compat.md) | 4 | 0 |
 | [`backend/logic_workspace_codegen.h`](backend/logic_workspace_codegen.md) | 43 | 25 |
 | [`backend/map_codegen.h`](backend/map_codegen.md) | 54 | 23 |
@@ -86,8 +87,8 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/qllm_backward.h`](backend/qllm_backward.md) | 10 | 0 |
 | [`backend/riemannian_core.h`](backend/riemannian_core.md) | 115 | 50 |
 | [`backend/static_callee_binding.h`](backend/static_callee_binding.md) | 13 | 7 |
-| [`backend/string_io_codegen.h`](backend/string_io_codegen.md) | 75 | 57 |
-| [`backend/system_codegen.h`](backend/system_codegen.md) | 290 | 276 |
+| [`backend/string_io_codegen.h`](backend/string_io_codegen.md) | 76 | 57 |
+| [`backend/system_codegen.h`](backend/system_codegen.md) | 290 | 275 |
 | [`backend/tagged_value_codegen.h`](backend/tagged_value_codegen.md) | 57 | 49 |
 | [`backend/tail_call_codegen.h`](backend/tail_call_codegen.md) | 30 | 16 |
 | [`backend/tensor_backward.h`](backend/tensor_backward.md) | 22 | 22 |
@@ -96,18 +97,20 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/tensorcore_codegen.h`](backend/tensorcore_codegen.md) | 7 | 0 |
 | [`backend/thread_pool.h`](backend/thread_pool.md) | 61 | 48 |
 | [`backend/type_system.h`](backend/type_system.md) | 77 | 21 |
-| [`backend/vm.h`](backend/vm.md) | 55 | 1 |
+| [`backend/vm.h`](backend/vm.md) | 72 | 1 |
+| [`backend/vm_host_ops.h`](backend/vm_host_ops.md) | 25 | 0 |
 | [`backend/vm_limits.h`](backend/vm_limits.md) | 25 | 0 |
 | [`backend/work_stealing_deque.h`](backend/work_stealing_deque.md) | 76 | 37 |
 
 ### `backend/gpu/`
 
-52/62 symbols documented.
+59/79 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
 | [`backend/gpu/gpu_memory.h`](backend/gpu/gpu_memory.md) | 61 | 51 |
 | [`backend/gpu/matmul_range_guard.h`](backend/gpu/matmul_range_guard.md) | 1 | 1 |
+| [`backend/gpu/ozaki_scheme.h`](backend/gpu/ozaki_scheme.md) | 17 | 7 |
 
 ### `backend/xla/`
 
@@ -134,7 +137,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `core/`
 
-460/1368 symbols documented.
+614/1559 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -178,6 +181,13 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/net.h`](core/net.md) | 20 | 16 |
 | [`core/number_syntax.h`](core/number_syntax.md) | 22 | 2 |
 | [`core/object_limits.h`](core/object_limits.md) | 4 | 0 |
+| [`core/onnx_export.h`](core/onnx_export.md) | 1 | 0 |
+| [`core/os_drivers_vfs.h`](core/os_drivers_vfs.md) | 66 | 66 |
+| [`core/os_k5_k6_services.h`](core/os_k5_k6_services.md) | 44 | 44 |
+| [`core/os_page_hooks.h`](core/os_page_hooks.md) | 13 | 0 |
+| [`core/os_self_host.h`](core/os_self_host.md) | 12 | 12 |
+| [`core/os_syscall_abi.h`](core/os_syscall_abi.md) | 25 | 9 |
+| [`core/os_vm_shell.h`](core/os_vm_shell.md) | 18 | 18 |
 | [`core/prng_state.h`](core/prng_state.md) | 3 | 0 |
 | [`core/program_capsule.h`](core/program_capsule.md) | 17 | 0 |
 | [`core/protobuf_wire.h`](core/protobuf_wire.md) | 22 | 9 |
@@ -191,6 +201,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/resource_limits.h`](core/resource_limits.md) | 67 | 40 |
 | [`core/runtime.h`](core/runtime.md) | 73 | 56 |
 | [`core/saturating_vjp.h`](core/saturating_vjp.md) | 2 | 1 |
+| [`core/scalar_adjoint.h`](core/scalar_adjoint.md) | 2 | 0 |
 | [`core/seed_entropy.h`](core/seed_entropy.md) | 2 | 0 |
 | [`core/sexp_to_ast.h`](core/sexp_to_ast.md) | 8 | 8 |
 | [`core/sheaf_workspace.h`](core/sheaf_workspace.md) | 14 | 0 |
@@ -199,6 +210,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/stack_guard.h`](core/stack_guard.md) | 4 | 1 |
 | [`core/staged_value_grad.h`](core/staged_value_grad.md) | 21 | 0 |
 | [`core/starlight_unified_diff_zx.h`](core/starlight_unified_diff_zx.md) | 12 | 0 |
+| [`core/stdlib_partition.h`](core/stdlib_partition.md) | 5 | 0 |
 | [`core/stl_control_loop.h`](core/stl_control_loop.md) | 10 | 0 |
 | [`core/string_escape.h`](core/string_escape.md) | 3 | 0 |
 | [`core/subprocess_stream.h`](core/subprocess_stream.md) | 11 | 0 |
@@ -206,7 +218,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/table_hash.h`](core/table_hash.md) | 2 | 0 |
 | [`core/tensor_inverse_checked.h`](core/tensor_inverse_checked.md) | 3 | 0 |
 | [`core/tls.h`](core/tls.md) | 20 | 17 |
-| [`core/unicode.h`](core/unicode.md) | 7 | 2 |
+| [`core/unicode.h`](core/unicode.md) | 12 | 7 |
 | [`core/unix_socket_stream.h`](core/unix_socket_stream.md) | 16 | 0 |
 | [`core/vsa_hdc.h`](core/vsa_hdc.md) | 20 | 0 |
 | [`core/websocket_handshake.h`](core/websocket_handshake.md) | 29 | 18 |
@@ -214,7 +226,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `frontend/`
 
-97/418 symbols documented.
+97/422 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -223,6 +235,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`frontend/diagnostic.h`](frontend/diagnostic.md) | 8 | 0 |
 | [`frontend/differentiation_graph.h`](frontend/differentiation_graph.md) | 37 | 0 |
 | [`frontend/effect_syntax_core.h`](frontend/effect_syntax_core.md) | 35 | 8 |
+| [`frontend/feature_identifiers.h`](frontend/feature_identifiers.md) | 1 | 0 |
 | [`frontend/incrementalize.h`](frontend/incrementalize.md) | 12 | 0 |
 | [`frontend/macro_expander.h`](frontend/macro_expander.md) | 48 | 21 |
 | [`frontend/node_identity.h`](frontend/node_identity.md) | 14 | 14 |
@@ -234,8 +247,19 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`frontend/syntax_color.h`](frontend/syntax_color.md) | 19 | 17 |
 | [`frontend/syntax_datum.h`](frontend/syntax_datum.md) | 43 | 18 |
 | [`frontend/syntax_rules.h`](frontend/syntax_rules.md) | 2 | 2 |
-| [`frontend/syntax_rules_core.h`](frontend/syntax_rules_core.md) | 34 | 4 |
+| [`frontend/syntax_rules_core.h`](frontend/syntax_rules_core.md) | 37 | 4 |
 | [`frontend/workspace.h`](frontend/workspace.md) | 21 | 0 |
+
+### `kernel/`
+
+0/240 symbols documented.
+
+| Header | Symbols | Documented |
+|---|---:|---:|
+| [`kernel/k1_boot_traps.h`](kernel/k1_boot_traps.md) | 79 | 0 |
+| [`kernel/k2_mmu_frames.h`](kernel/k2_mmu_frames.md) | 80 | 0 |
+| [`kernel/k3_smp_cap_ipc.h`](kernel/k3_smp_cap_ipc.md) | 54 | 0 |
+| [`kernel/k_kernel_policy.h`](kernel/k_kernel_policy.md) | 27 | 0 |
 
 ### `pkg/`
 

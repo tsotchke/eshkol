@@ -8,7 +8,7 @@
 This matrix lists every implemented and planned feature in the Eshkol ecosystem. Feature implementation status is recorded here; release verification is recorded separately, in the "Final verification" section of [RELEASE_NOTES.md](../RELEASE_NOTES.md), and is bound to the tagged commit.
 
 **Language surface count (canonical):** the declared language surface is
-**1,686** constructs. The generated manifest records 1,126 builtins,
+**1,702** constructs. The generated manifest records 1,126 builtins,
 122 special forms, 114 internal AST operations and 716 prelude records;
 the categories overlap, and the public count deduplicates names and excludes
 internal-only entries. See `tests/coverage/language_surface.json` and
@@ -594,7 +594,7 @@ every claim about the distribution is decided rather than estimated.
 | Debugger | Planned | Interactive debugging | Planned |
 | Profiler | Planned | Performance analysis | Planned |
 | **Documentation** |
-| API Reference | Yes | Complete | 1,144 builtins across a 1,686-construct declared surface (canonical count, see below) |
+| API Reference | Yes | Complete | 1,144 builtins across a 1,702-construct declared surface (canonical count, see below) |
 | Quickstart Guide | Yes | Tutorial | 15-minute intro |
 | Architecture Guide | Yes | Internals | System design |
 | Type System Guide | Yes | HoTT types | Dependent types |
@@ -995,7 +995,7 @@ are not yet scheduled to a specific release.
 
 ### Production-Ready (v1.4.0-connection)
 
-- Core language (122 special forms, 1,144 builtins — 1,686-construct canonical surface, see "Language surface count" below)
+- Core language (122 special forms, 1,144 builtins — 1,702-construct canonical surface, see "Language surface count" below)
 - Automatic differentiation (3 modes)
 - Tensor operations (30+ functions)
 - List processing (50+ operations)

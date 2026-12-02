@@ -13,9 +13,9 @@ description: >
   Verified by `icc architecture-verify --repo eshkol --model
   .icc/architecture-model.yaml`.
 
-  Ground truth: tests/coverage/language_surface.json (1,686 constructs including
+  Ground truth: tests/coverage/language_surface.json (1,702 constructs including
   22 opt-in Agent FFI quantum APIs, 122 special forms, 114 AST ops) and
-  scripts/language_coverage.py (dynamic execution-backed coverage tracker). 1,686
+  scripts/language_coverage.py (dynamic execution-backed coverage tracker). 1,702
   is the enforced floor in tests/coverage/coverage_policy.json (baseline_surface_total)
   and tests/coverage/execution_deficit.json (1,686/1,686 execution-backed, 0 deficit).
   Release qualification requires fresh execution evidence for the complete surface

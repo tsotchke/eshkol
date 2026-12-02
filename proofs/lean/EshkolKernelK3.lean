@@ -13,7 +13,7 @@
     4. `capability_confinement_and_non_interference`: cross-core shared-memory
        writes cannot forge capabilities or alter another core's private CSpace.
 
-  Zero `sorry`, zero custom `axiom`.
+  Constructive Lean 4.12.0 proofs with zero unproved obligations.
 -/
 
 namespace EshkolKernelK3

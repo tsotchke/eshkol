@@ -2935,6 +2935,11 @@ typedef struct eshkol_operation {
  uint8_t export_symbol;
  char *export_name;
  uint8_t is_no_return;
+ uint8_t is_naked;
+ uint8_t is_interrupt;
+ uint8_t is_arch_hal;
+ uint8_t is_no_alloc;
+ uint8_t is_fpu_safe;
  } define_op;
  struct {
  struct eshkol_ast *expressions;
@@ -2948,6 +2953,7 @@ typedef struct eshkol_operation {
  uint64_t num_params;
  uint8_t is_weak;
  uint8_t is_no_return;
+ uint8_t is_no_alloc;
  } extern_op;
  struct {
  char *name;
@@ -3192,7 +3198,7 @@ Tagged union of operands for every special form/operator kind. `op` (eshkol_op_t
 
 ### `eshkol_ast_birth_location_t`
 
-*Struct* — line 3361
+*Struct* — line 3367
 
 ```c
 struct eshkol_ast_birth_location_t
@@ -3202,7 +3208,7 @@ Birth location for AST nodes built in C++. Every eshkol_ast_t constructed in C++
 
 ### `EshkolAstBirthLocationScope`
 
-*class* — line 3372
+*class* — line 3378
 
 ```c
 class EshkolAstBirthLocationScope
@@ -3212,7 +3218,7 @@ RAII: nodes born while this scope is innermost inherit (line, column). A scope w
 
 ### `eshkol_ast_t`
 
-*Struct* — line 3411
+*Struct* — line 3417
 
 ```c
 typedef struct eshkol_ast {
@@ -3315,7 +3321,7 @@ Frontend abstract-syntax-tree node. The single node type used throughout parsing
 
 ### `eshkol_ast_construct_array`
 
-*Function* — line 3512
+*Function* — line 3518
 
 ```c
 inline eshkol_ast_t* eshkol_ast_construct_array(void* storage, size_t count) { ... }
@@ -3325,7 +3331,7 @@ Construct `count` value-initialised nodes in raw storage (for example an arena b
 
 ### `eshkol_ast_make_int64`
 
-*Function* — line 3537
+*Function* — line 3543
 
 ```c
 static inline void eshkol_ast_make_int64(eshkol_ast_t* node, int64_t val) { ... }
@@ -3335,7 +3341,7 @@ In-place literal-node builders for eshkol_ast_t. Each `eshkol_ast_make_*` functi
 
 ### `eshkol_ast_clean`
 
-*Function* — line 3585
+*Function* — line 3591
 
 ```c
 void eshkol_ast_clean(eshkol_ast_t *ast);
@@ -3349,7 +3355,7 @@ Recursively release resources owned by an AST node (not the node itself).
 
 ### `eshkol_ast_pretty_print`
 
-*Function* — line 3591
+*Function* — line 3597
 
 ```c
 void eshkol_ast_pretty_print(const eshkol_ast_t *ast, int indent);
@@ -3364,7 +3370,7 @@ Print a human-readable, indented dump of an AST subtree (debugging aid).
 
 ### `eshkol_alloc_symbolic_ast`
 
-*Function* — line 3598
+*Function* — line 3604
 
 ```c
 eshkol_ast_t* eshkol_alloc_symbolic_ast(void);
@@ -3378,7 +3384,7 @@ Newly allocated AST node.
 
 ### `eshkol_make_var_ast`
 
-*Function* — line 3604
+*Function* — line 3610
 
 ```c
 eshkol_ast_t* eshkol_make_var_ast(const char* name);
@@ -3396,7 +3402,7 @@ Newly allocated AST node referencing `name.`
 
 ### `eshkol_make_int_ast`
 
-*Function* — line 3610
+*Function* — line 3616
 
 ```c
 eshkol_ast_t* eshkol_make_int_ast(int64_t value);
@@ -3414,7 +3420,7 @@ Newly allocated AST node.
 
 ### `eshkol_make_double_ast`
 
-*Function* — line 3616
+*Function* — line 3622
 
 ```c
 eshkol_ast_t* eshkol_make_double_ast(double value);
@@ -3432,7 +3438,7 @@ Newly allocated AST node.
 
 ### `eshkol_make_binary_op_ast`
 
-*Function* — line 3624
+*Function* — line 3630
 
 ```c
 eshkol_ast_t* eshkol_make_binary_op_ast(const char* op, eshkol_ast_t* left, eshkol_ast_t* right);
@@ -3452,7 +3458,7 @@ Newly allocated AST node representing `(op left right)`.
 
 ### `eshkol_make_unary_call_ast`
 
-*Function* — line 3631
+*Function* — line 3637
 
 ```c
 eshkol_ast_t* eshkol_make_unary_call_ast(const char* func, eshkol_ast_t* arg);
@@ -3471,7 +3477,7 @@ Newly allocated AST node representing `(func arg)`.
 
 ### `eshkol_copy_ast`
 
-*Function* — line 3637
+*Function* — line 3643
 
 ```c
 eshkol_ast_t* eshkol_copy_ast(const eshkol_ast_t* ast);
@@ -3489,7 +3495,7 @@ Newly allocated, independent copy of `ast.`
 
 ### `eshkol_wrap_with_display`
 
-*Function* — line 3645
+*Function* — line 3651
 
 ```c
 eshkol_ast_t* eshkol_wrap_with_display(eshkol_ast_t* expr);
@@ -3507,7 +3513,7 @@ A new AST node that evaluates `expr` and displays its result.
 
 ### `hott_make_integer_type`
 
-*Function* — line 3657
+*Function* — line 3663
 
 ```c
 hott_type_expr_t* hott_make_integer_type(void);
@@ -3521,7 +3527,7 @@ Newly allocated type expression.
 
 ### `hott_make_primitive_type`
 
-*Function* — line 3678
+*Function* — line 3684
 
 ```c
 hott_type_expr_t* hott_make_primitive_type(hott_type_kind_t kind);
@@ -3539,7 +3545,7 @@ Newly allocated type expression.
 
 ### `hott_make_type_var`
 
-*Function* — line 3686
+*Function* — line 3692
 
 ```c
 hott_type_expr_t* hott_make_type_var(const char* name);
@@ -3557,7 +3563,7 @@ Newly allocated type expression.
 
 ### `hott_make_arrow_type`
 
-*Function* — line 3696
+*Function* — line 3702
 
 ```c
 hott_type_expr_t* hott_make_arrow_type(hott_type_expr_t** param_types, uint64_t num_params, hott_type_expr_t* return_type);
@@ -3577,7 +3583,7 @@ Newly allocated type expression.
 
 ### `hott_make_list_type`
 
-*Function* — line 3702
+*Function* — line 3708
 
 ```c
 hott_type_expr_t* hott_make_list_type(hott_type_expr_t* element_type);
@@ -3595,7 +3601,7 @@ Newly allocated type expression.
 
 ### `hott_make_vector_type`
 
-*Function* — line 3708
+*Function* — line 3714
 
 ```c
 hott_type_expr_t* hott_make_vector_type(hott_type_expr_t* element_type);
@@ -3613,7 +3619,7 @@ Newly allocated type expression.
 
 ### `hott_make_tensor_type`
 
-*Function* — line 3714
+*Function* — line 3720
 
 ```c
 hott_type_expr_t* hott_make_tensor_type(hott_type_expr_t* element_type);
@@ -3631,7 +3637,7 @@ Newly allocated type expression.
 
 ### `hott_make_pointer_type`
 
-*Function* — line 3720
+*Function* — line 3726
 
 ```c
 hott_type_expr_t* hott_make_pointer_type(hott_type_expr_t* element_type);
@@ -3649,7 +3655,7 @@ Newly allocated type expression.
 
 ### `hott_make_pair_type`
 
-*Function* — line 3727
+*Function* — line 3733
 
 ```c
 hott_type_expr_t* hott_make_pair_type(hott_type_expr_t* left, hott_type_expr_t* right);
@@ -3668,7 +3674,7 @@ Newly allocated type expression.
 
 ### `hott_make_product_type`
 
-*Function* — line 3734
+*Function* — line 3740
 
 ```c
 hott_type_expr_t* hott_make_product_type(hott_type_expr_t* left, hott_type_expr_t* right);
@@ -3687,7 +3693,7 @@ Newly allocated type expression.
 
 ### `hott_make_sum_type`
 
-*Function* — line 3741
+*Function* — line 3747
 
 ```c
 hott_type_expr_t* hott_make_sum_type(hott_type_expr_t* left, hott_type_expr_t* right);
@@ -3706,7 +3712,7 @@ Newly allocated type expression.
 
 ### `hott_make_forall_type`
 
-*Function* — line 3749
+*Function* — line 3755
 
 ```c
 hott_type_expr_t* hott_make_forall_type(char** type_vars, uint64_t num_vars, hott_type_expr_t* body);
@@ -3726,7 +3732,7 @@ Newly allocated type expression.
 
 ### `hott_make_dependent_type`
 
-*Function* — line 3760
+*Function* — line 3766
 
 ```c
 hott_type_expr_t* hott_make_dependent_type(hott_type_kind_t kind, char** names,
@@ -3750,7 +3756,7 @@ Newly allocated type expression.
 
 ### `hott_make_app_type`
 
-*Function* — line 3771
+*Function* — line 3777
 
 ```c
 hott_type_expr_t* hott_make_app_type(hott_type_kind_t kind, const char* head,
@@ -3772,7 +3778,7 @@ Newly allocated type expression.
 
 ### `hott_make_index_literal`
 
-*Function* — line 3778
+*Function* — line 3784
 
 ```c
 hott_type_expr_t* hott_make_index_literal(int64_t value);
@@ -3790,7 +3796,7 @@ Newly allocated type expression.
 
 ### `hott_make_universe_type`
 
-*Function* — line 3784
+*Function* — line 3790
 
 ```c
 hott_type_expr_t* hott_make_universe_type(uint32_t level);
@@ -3808,7 +3814,7 @@ Newly allocated type expression.
 
 ### `hott_copy_type_expr`
 
-*Function* — line 3792
+*Function* — line 3798
 
 ```c
 hott_type_expr_t* hott_copy_type_expr(const hott_type_expr_t* type);
@@ -3826,7 +3832,7 @@ Newly allocated, independent copy.
 
 ### `hott_make_refine_type`
 
-*Function* — line 3800
+*Function* — line 3806
 
 ```c
 hott_type_expr_t* hott_make_refine_type(hott_type_expr_t* base, const char* binder,
@@ -3837,7 +3843,7 @@ Construct a HOTT_TYPE_REFINE type expression `(Refine base [binder] predicate)`.
 
 ### `hott_free_type_expr`
 
-*Function* — line 3806
+*Function* — line 3812
 
 ```c
 void hott_free_type_expr(hott_type_expr_t* type);
@@ -3851,7 +3857,7 @@ Recursively free a type expression and its owned children.
 
 ### `hott_type_to_string`
 
-*Function* — line 3814
+*Function* — line 3820
 
 ```c
 char* hott_type_to_string(const hott_type_expr_t* type);
@@ -3869,7 +3875,7 @@ Newly allocated, NUL-terminated string; caller owns and must free it.
 
 ### `hott_pack_type_id`
 
-*Function* — line 3827
+*Function* — line 3833
 
 ```c
 static inline uint32_t hott_pack_type_id(uint16_t id, uint8_t universe, uint8_t flags) { ... }
@@ -3889,7 +3895,7 @@ The packed uint32_t value.
 
 ### `hott_unpack_type_id`
 
-*Function* — line 3836
+*Function* — line 3842
 
 ```c
 static inline uint16_t hott_unpack_type_id(uint32_t packed) { ... }
@@ -3907,7 +3913,7 @@ The id component (bits 0-15).
 
 ### `hott_unpack_universe`
 
-*Function* — line 3845
+*Function* — line 3851
 
 ```c
 static inline uint8_t hott_unpack_universe(uint32_t packed) { ... }
@@ -3925,7 +3931,7 @@ The universe component (bits 16-23).
 
 ### `hott_unpack_flags`
 
-*Function* — line 3854
+*Function* — line 3860
 
 ```c
 static inline uint8_t hott_unpack_flags(uint32_t packed) { ... }
@@ -3943,7 +3949,7 @@ The flags component (bits 24-31).
 
 ### `hott_type_is_set`
 
-*Function* — line 3863
+*Function* — line 3869
 
 ```c
 static inline int hott_type_is_set(uint32_t packed) { ... }
@@ -3961,7 +3967,7 @@ Nonzero if `packed` is non-zero (a type has been assigned), zero if unset.
 
 ### `eshkol_parse_next_ast`
 
-*Function* — line 3876
+*Function* — line 3882
 
 ```c
 eshkol_ast_t eshkol_parse_next_ast(std::ifstream &in_file);
@@ -3979,7 +3985,7 @@ The parsed AST node (type ESHKOL_INVALID or similar sentinel at end of input, pe
 
 ### `eshkol_parse_next_ast_from_stream`
 
-*Function* — line 3887
+*Function* — line 3893
 
 ```c
 eshkol_ast_t eshkol_parse_next_ast_from_stream(std::istream &in_stream);
@@ -3997,7 +4003,7 @@ The parsed AST node.
 
 ### `eshkol_reset_parse_line_counter`
 
-*Function* — line 3898
+*Function* — line 3904
 
 ```c
 extern "C" void eshkol_reset_parse_line_counter(void);
@@ -4007,7 +4013,7 @@ Reset the parser's cumulative line/column counter to line 1, column 1. Call befo
 
 ### `eshkol_set_parse_source_context`
 
-*Function* — line 3900
+*Function* — line 3906
 
 ```c
 extern "C" void eshkol_set_parse_source_context(const char* source_name);
@@ -4017,7 +4023,7 @@ Set/query the diagnostic and coverage source name for the current parser thread.
 
 ### `eshkol_intern_source_file`
 
-*Function* — line 3916
+*Function* — line 3922
 
 ```c
 extern "C" uint32_t eshkol_intern_source_file(const char* path);
@@ -4035,7 +4041,7 @@ A nonzero id, or 0 when `path` is NULL/empty.
 
 ### `eshkol_source_file_name`
 
-*Function* — line 3928
+*Function* — line 3934
 
 ```c
 extern "C" const char* eshkol_source_file_name(uint32_t id);
@@ -4053,7 +4059,7 @@ The display path, or NULL when `id` is 0 or not a live id (which is how an unset
 
 ### `eshkol_source_file_host_path`
 
-*Function* — line 3938
+*Function* — line 3944
 
 ```c
 extern "C" const char* eshkol_source_file_host_path(uint32_t id);
@@ -4071,7 +4077,7 @@ The host path, or NULL when `id` is 0 or not a live id.
 
 ### `eshkol_reset_parse_errors`
 
-*Function* — line 3940
+*Function* — line 3946
 
 ```c
 extern "C" void eshkol_reset_parse_errors(void);
@@ -4219,30 +4225,30 @@ Reset/query the current thread's cumulative parser error state.
 | `eshkol_macro_template` | Struct | 2834 |
 | `eshkol_ast` | Struct | 3030 |
 | `eshkol_operation` | Struct | 3031 |
-| `eshkol_ast_birth_location_t::line` | Variable | 3362 |
-| `eshkol_ast_birth_location_t::column` | Variable | 3363 |
-| `eshkol_ast_birth_location` | Variable | 3366 |
-| `EshkolAstBirthLocationScope::EshkolAstBirthLocationScope` | Function | 3373 |
-| `EshkolAstBirthLocationScope::~EshkolAstBirthLocationScope` | Function | 3378 |
+| `eshkol_ast_birth_location_t::line` | Variable | 3368 |
+| `eshkol_ast_birth_location_t::column` | Variable | 3369 |
+| `eshkol_ast_birth_location` | Variable | 3372 |
 | `EshkolAstBirthLocationScope::EshkolAstBirthLocationScope` | Function | 3379 |
-| `EshkolAstBirthLocationScope::operator=` | Function | 3380 |
-| `EshkolAstBirthLocationScope::saved_` | Variable | 3382 |
-| `ESHKOL_AST_BORN_AT` | Macro | 3386 |
-| `ESHKOL_AST_BORN_ZERO` | Macro | 3387 |
-| `ESHKOL_AST_BORN_AT` | Macro | 3391 |
-| `eshkol_ast_make_double` | Function | 3543 |
-| `eshkol_ast_make_bool` | Function | 3549 |
-| `eshkol_ast_make_char` | Function | 3555 |
-| `eshkol_ast_make_null` | Function | 3561 |
-| `eshkol_ast_make_string` | Function | 3567 |
-| `eshkol_ast_make_symbol` | Function | 3574 |
-| `hott_make_real_type` | Function | 3658 |
-| `hott_make_boolean_type` | Function | 3659 |
-| `hott_make_string_type` | Function | 3660 |
-| `hott_make_char_type` | Function | 3661 |
-| `hott_make_symbol_type` | Function | 3662 |
-| `hott_make_null_type` | Function | 3663 |
-| `hott_make_any_type` | Function | 3664 |
-| `hott_make_nothing_type` | Function | 3665 |
-| `eshkol_get_parse_source_context` | Function | 3901 |
-| `eshkol_parse_had_error` | Function | 3941 |
+| `EshkolAstBirthLocationScope::~EshkolAstBirthLocationScope` | Function | 3384 |
+| `EshkolAstBirthLocationScope::EshkolAstBirthLocationScope` | Function | 3385 |
+| `EshkolAstBirthLocationScope::operator=` | Function | 3386 |
+| `EshkolAstBirthLocationScope::saved_` | Variable | 3388 |
+| `ESHKOL_AST_BORN_AT` | Macro | 3392 |
+| `ESHKOL_AST_BORN_ZERO` | Macro | 3393 |
+| `ESHKOL_AST_BORN_AT` | Macro | 3397 |
+| `eshkol_ast_make_double` | Function | 3549 |
+| `eshkol_ast_make_bool` | Function | 3555 |
+| `eshkol_ast_make_char` | Function | 3561 |
+| `eshkol_ast_make_null` | Function | 3567 |
+| `eshkol_ast_make_string` | Function | 3573 |
+| `eshkol_ast_make_symbol` | Function | 3580 |
+| `hott_make_real_type` | Function | 3664 |
+| `hott_make_boolean_type` | Function | 3665 |
+| `hott_make_string_type` | Function | 3666 |
+| `hott_make_char_type` | Function | 3667 |
+| `hott_make_symbol_type` | Function | 3668 |
+| `hott_make_null_type` | Function | 3669 |
+| `hott_make_any_type` | Function | 3670 |
+| `hott_make_nothing_type` | Function | 3671 |
+| `eshkol_get_parse_source_context` | Function | 3907 |
+| `eshkol_parse_had_error` | Function | 3947 |
