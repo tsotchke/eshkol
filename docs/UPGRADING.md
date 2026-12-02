@@ -411,11 +411,9 @@ v1.3.6-evolve meets on v1.4.0-connection. The complete list is the
   cleanup, and durable write-ahead-logged (WAL) agent memory are available in
   the standard agent runtime without changing the v1.3.6 synchronous FFI
   signatures.
-- **Exact-rational tensors (`'exact` dtype, ADR-0058) on native JIT and AOT.**
-  Native engines now support exact-rational tensor elements and exact linear
-  algebra over them. The bytecode VM explicitly refuses `'exact` tensors until
-  v1.4.1; portable programs targeting both engines should keep tensor dtypes on
-  floating-point or integer representations until then.
+- **Exact-rational tensors (`'exact` dtype, ADR-0058) on native JIT, AOT, and VM.**
+  Both native engines and the bytecode VM now support exact-rational tensor
+  elements and exact linear algebra over them.
 - **Recursive Taylor-level and ring differentiation carriers (ADR-0027).**
   Nested higher-order differentiation carries enclosing derivative levels
   through recursive Taylor towers and polynomial/matrix ring carriers without
@@ -433,12 +431,12 @@ v1.3.6-evolve meets on v1.4.0-connection. The complete list is the
   stereographic geometry (`core.geom`, ADR-0018), Stochastic Binary Lambda
   Calculus (`core.sblc`, ADR-0017), and `core.transcript` are available via
   `(require ...)` and remain opt-in, alongside 395 machine-checked Lean 4.12.0
-  theorems (ADR-0063) and 86 verified example programs; `core.transcript` is
+  theorems (ADR-0063) and 90 tracked example programs (50 mathematics); `core.transcript` is
   disabled by default and never alters program output.
 - **Canonical language surface and VM parity manifest growth.** The canonical
   language surface is now **1,702** constructs (**1,144** builtins, 100%
   execution-backed coverage, 0 deficit), and `tests/vm_parity/PARITY.tsv`
-  tracks **997** rows (630 `vm-supported`, 45 `native-only-justified`, 322
+  tracks **1,007** rows (1,007 `vm-supported`, 0 `native-only-justified`, 0
   `gap`). Contributors adding new builtins must run
   `scripts/gen_language_surface.py` and `scripts/check_surface_counts.py`.
 - **Standalone Embedding SDK remains v1.4.1.** Projects embedding Eshkol from

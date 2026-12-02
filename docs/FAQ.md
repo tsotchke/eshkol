@@ -182,16 +182,15 @@ A reader's guide is in [guide/MATHEMATICS.md](guide/MATHEMATICS.md).
 
 Yes. 395 top-level theorems across 12 standalone proof files are
 machine-checked in Lean 4.12.0 in CI, with 0 `sorry` and 0 custom axioms, and
-replayed independently (ADR-0061, ADR-0063). 86 example programs are verified
-alongside them.
+replayed independently (ADR-0061, ADR-0063). 90 tracked example programs (50
+mathematics) ship alongside them.
 
 ### What is NOT in v1.4.0-connection?
 
 Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) are later
 work, and multi-host distributed computing beyond single-host socket
-collectives is still ahead. Backend parity is a documented subset, not complete
-parity: the VM parity manifest carries 997 rows, 322 of them `gap`, and each
-construct's engine coverage is listed in
+collectives is still ahead. The standalone Embedding SDK ships in v1.4.1-ABI.
+Each construct's engine coverage is listed in
 [FEATURE_MATRIX.md](FEATURE_MATRIX.md).
 
 ---
@@ -208,7 +207,7 @@ No. Eshkol uses Ownership-Aware Lexical Regions (OALR) — arena-based allocatio
 
 That "no" is about Eshkol's own semantics: Eshkol values are never traced and no Eshkol program pauses for a collection. It is not a claim that no collector may run anywhere in the process. A garbage-collected guest language can be **hosted** on regions — the guest heap is a region with its own collector inside it, on a declared byte budget, with Eshkol tracing nothing. Planned; see [ADR-0011](design/adr/0011-guest-collector-adapter.md).
 
-The *automatic* nursery above is a **native-engine** capability (`eshkol-run`, JIT and AOT). The **bytecode VM** has no nursery, but `with-region` reclaims there too as of the Stage-1 region evacuator — measured flat at 26 MB across 1 000/4 000/16 000 iterations of the same fixture, against 793 MB with the evacuator disabled and 704 MB for an unwrapped control (commit `487c2a62`, #461). So a resident VM loop needs an explicit `with-region` where a native one does not, and outside a region the VM heap still grows monotonically (it says so when the growth crosses a heap budget). The one region surface the VM does not reclaim is the handle API (`region-open` / `region-close`), which announces that at the point of use — see [memory model](reference/runtime/memory-model.md#which-engine-reclaims).
+The *automatic* nursery above is a **native-engine** capability (`eshkol-run`, JIT and AOT). The **bytecode VM** has no nursery, but `with-region` reclaims there too as of the Stage-1 region evacuator — measured flat at 26 MB across 1 000/4 000/16 000 iterations of the same fixture, against 793 MB with the evacuator disabled and 704 MB for an unwrapped control (commit `487c2a62`, #461). So a resident VM loop needs an explicit `with-region` where a native one does not, and outside a region the VM heap still grows monotonically (it says so when the growth crosses a heap budget). Handle-scoped VM reclamation (`region-open` / `region-close`, Stage-2) is also implemented in v1.4.0-connection — see [memory model](reference/runtime/memory-model.md#which-engine-reclaims).
 
 ### How does GPU dispatch work?
 

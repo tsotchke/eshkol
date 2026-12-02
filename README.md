@@ -63,7 +63,7 @@ Eshkol brings **mathematical computing to Lisp** and delivers what other languag
 - **Exact mathematics & verified execution** - Exact-rational tensor elements (ADR-0058), exact linear algebra and PSD certificates, unified signed-curvature stereographic geometry (`core.curvature`, ADR-0018), finite decidable mathematics (`core.sheaf`, `core.topos`, `core.ring`, `core.category`, `core.simplicial`, `core.homological`, `core.monoidal`, `core.theory`, `core.effective`), and Verificatum independent proof replay (ADR-0061).
 - **Explicit reclamation points** - Region teardown runs synchronously, including escape traversal and promotion. Eshkol does not run an independently scheduled heap collector; region-exit cost still depends on the objects and graph being processed.
 - **Native compilation & zero-dependency codecs** - LLVM backend generates native code across macOS, Linux, and Windows with built-in PNG/JPEG/BMP/WebP codecs (no system libpng/libjpeg/libwebp dependency).
-- **Web platform** - Compiles to WebAssembly with a 97-binding `web-*` browser API (`lib/web/web.esk`) and WebGPU tensor dispatch with explicit CPU fallback. The project website is itself written in Eshkol. AD works in the browser via dual number propagation through the 72-opcode core bytecode VM.
+- **Web platform** - Compiles to WebAssembly with a 97-binding `web-*` browser API (`lib/web/web.esk`) and WebGPU tensor dispatch with explicit CPU fallback. The project website is itself written in Eshkol. AD works in the browser via dual number propagation through the 73-opcode core bytecode VM.
 - **Consciousness engine** - 22 compiled primitives: logic programming (unification, knowledge bases), active inference (factor graphs, belief propagation, free energy), and global workspace theory (softmax competition, content broadcasting).
 - **Mathematical rigor** - HoTT type foundations: a cubical type theory in the compiler checks proofs about identity types, univalence and higher inductive types at compile time and computes with them (ADR-0043, [HoTT guide](docs/guide/HOTT.md)); dependent, refinement, row-polymorphic, higher-rank, and session types build toward the v2.0 target.
 
@@ -73,7 +73,7 @@ Eshkol brings **mathematical computing to Lisp** and delivers what other languag
 
 **No installation required.** Visit **[eshkol.ai](https://eshkol.ai)** to try Eshkol in your browser:
 
-- **Playground** — Full REPL running the 72-opcode core bytecode VM in WebAssembly
+- **Playground** — Full REPL running the 73-opcode core bytecode VM in WebAssembly
 - **Learn** — interactive textbook with runnable code examples, plus 27 in-depth tutorials
 - **Examples** — 10 complete programs you can run instantly (AD, neural networks, ODE solving, logic programming)
 
@@ -186,7 +186,7 @@ Arena-based allocation with Ownership-Aware Lexical Regions (OALR) eliminates ga
 
 **What "flat" covers.** Exactly zero bytes per tick, indefinitely, for a loop whose per-tick allocation is transient and whose stores into persistent state publish immediates or already-persistent objects — all four barriered mutation channels (`vector-set!`, `hash-table-set!`, `set-cdr!`, `set!`) measure byte-identical arena totals at 200 000 and 1 600 000 ticks. A tick that allocates a **fresh** heap object and publishes it into a persistent slot retains that object's bytes — 48 per cons cell — because the value it supersedes is dead but unprovably so without a tracing collector. That is the no-GC design boundary, it is the one shape that is not flat, and how to write around it (plus the open build item to remove it) is set out in [docs/reference/runtime/memory-model.md](docs/reference/runtime/memory-model.md#what-is-flat-and-what-is-not).
 
-**Which engine reclaims.** The *automatic* per-iteration nursery above is a **native-engine** capability (`eshkol-run`, JIT and AOT). The **bytecode VM** (`eshkol-vm-standalone-test`) has no nursery, but `with-region` reclaims there too as of the Stage-1 region evacuator: measured on the v1.3.5-evolve release cut at 33 MB, 34 MB and 34 MB across 1 000/4 000/16 000 iterations of the same fixture, against 304 MB with the evacuator disabled and 125 MB for the unwrapped control. A resident VM loop therefore needs an explicit `with-region` where a native one does not. The one region surface the VM still does not reclaim is the handle API (`region-open` / `region-close`), which says so at the point of use. See [docs/reference/runtime/memory-model.md](docs/reference/runtime/memory-model.md#which-engine-reclaims).
+**Which engine reclaims.** The *automatic* per-iteration nursery above is a **native-engine** capability (`eshkol-run`, JIT and AOT). The **bytecode VM** (`eshkol-vm-standalone-test`) has no nursery, but `with-region` reclaims there too as of the Stage-1 region evacuator: measured on the v1.3.5-evolve release cut at 33 MB, 34 MB and 34 MB across 1 000/4 000/16 000 iterations of the same fixture, against 304 MB with the evacuator disabled and 125 MB for the unwrapped control. A resident VM loop therefore needs an explicit `with-region` where a native one does not. Handle-scoped VM reclamation (`region-open` / `region-close`, Stage-2) is also implemented in v1.4.0-connection. See [docs/reference/runtime/memory-model.md](docs/reference/runtime/memory-model.md#which-engine-reclaims).
 
 ```scheme
 ;; Automatic scope-based memory management (native engine)
@@ -296,7 +296,7 @@ Performs **compile-time AST transformation** for symbolic differentiation with a
 
 Eshkol implements **R7RS-compatible Scheme** with modern extensions:
 
-- **116 special forms**: `define`, `lambda`, `let`/`let*`/`letrec`, `if`/`cond`/`case`/`match`, `quote`/`quasiquote`, `guard`/`raise`, `call/cc`, `dynamic-wind`, and more — corrected 2026-08-25 from "39", conformity audit item f10
+- **122 special forms**: `define`, `lambda`, `let`/`let*`/`letrec`, `if`/`cond`/`case`/`match`, `quote`/`quasiquote`, `guard`/`raise`, `call/cc`, `dynamic-wind`, and more
 - **1,144 built-in functions** (1,702-construct canonical language surface with special forms/AST ops/prelude, see [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md)): Complete numeric tower (int64/bignum/rational/double/complex), list operations, string manipulation, I/O, ML builtins — reconciled against the generated language-surface manifest
 - **Hygienic macros**: Full `syntax-rules` implementation with pattern matching
 - **Lexical closures**: First-class functions with captured environment support
@@ -701,7 +701,7 @@ Execute: `eshkol-run gradient.esk -o gradient && ./gradient` (or `eshkol-run -r 
 - **Hardening**: subprocess shell-injection hardening, Python FFI AST-injection hardening, integer-overflow guards (arena/KB/image), path-traversal defence, ReDoS protection, sanitizer-clean ASan/UBSan CI lane
 - **87-test edge/security suite**: durable coverage for symbol consistency, AD tape state, parser line tracking, stdlib symbol resolution, HTTP/server smoke behavior, and every hardening change in this release
 
-### v1.4.0-connection Release (Release Candidate — November 2026)
+### v1.4.0-connection Release (December 2026)
 
 **Connect Eshkol to the outside world under the same linear resource discipline
 that made `Qubit` safe — while extending the mathematics, autodiff, and browser
@@ -715,9 +715,9 @@ runtime foundations.**
   Streaming SSE client/server, structured subprocess execution with ownership
   cleanup, and durable write-ahead-logged (WAL) agent memory.
 - **Exact-rational tensors & recursive AD**:
-  Exact-rational tensor dtype (`'exact`, ADR-0058) on native JIT/AOT and
-  arbitrary-depth nested differentiation over recursive Taylor-level carriers
-  (ADR-0027) and ring/polynomial/matrix carriers.
+  Exact-rational tensor dtype (`'exact`, ADR-0058) on native JIT/AOT and the
+  bytecode VM, plus arbitrary-depth nested differentiation over recursive
+  Taylor-level carriers (ADR-0027, ADR-0057) and ring/polynomial/matrix carriers.
 - **Browser WebGPU dispatch**:
   Browser VM tensor operations dispatch through the shared GPU seam via WebGPU
   (ADR-0029), alongside exact browser numerics.
@@ -737,13 +737,13 @@ runtime foundations.**
   content-addressed certified transcripts (`core.transcript`), independent
   Lean proof replay (ADR-0061, ADR-0063) with 395 machine-checked Lean 4.12.0
   theorems across 12 standalone proof files (287 for the mathematics programme
-  and 108 in `EshkolSBLCRelaxation.lean`), and 86 runnable verified examples.
+  and 108 in `EshkolSBLCRelaxation.lean`), and 90 tracked examples (50 mathematics).
 - **Accelerator & distributed foundations (W6)**:
   PJRT CPU plugin execution path and socket-backed collective communication
   primitives laying the foundation for v1.4.5-accelerate.
 - **Language surface**:
   **1,702** canonical constructs (**1,144** builtins, 122 special forms, 114
-  internal AST ops, 716 prelude records) at 100% execution-backed coverage
+  internal AST ops, 739 prelude records) at 100% execution-backed coverage
   (0 deficit), and a **1,007-row** VM parity manifest (1,007 `vm-supported`,
   0 `native-only-justified`, 0 `gap`).
 
@@ -1067,7 +1067,7 @@ The **REPL** provides full compilation and execution via LLVM JIT:
 ```
 $ eshkol-repl
   (banner)
-  Version 1.3.6-evolve | Type :help for commands | Type :examples for demos
+  Version 1.4.0-connection | Type :help for commands | Type :examples for demos
   Press Ctrl+D or type (exit) to quit
 
 eshkol> (define (f v) (let ((x (vref v 0))) (* x x x)))
@@ -1174,7 +1174,7 @@ Eshkol occupies a unique position combining the **mathematical rigor of Julia**,
 - **[Automatic Differentiation Guide](docs/guide/AUTOMATIC_DIFFERENTIATION.md)**: The full v1.3 AD surface — arbitrary order, exact, validated, tensor, sparse, checkpointed — example-driven
 
 ### For Researchers
-- **[Mathematics Examples](docs/MATHEMATICS_EXAMPLES.md)**: The 46 mathematics programs — what each computes, its arithmetic, its checks, and the scope of its verdict (exact, certified or numerical)
+- **[Mathematics Examples](docs/MATHEMATICS_EXAMPLES.md)**: The 50 mathematics programs — what each computes, its arithmetic, its checks, and the scope of its verdict (exact, certified or numerical)
 - **[AI-Driven Mathematics](docs/AI_MATHEMATICS_EXAMPLES.md)**: The Jacobian-conjecture counterexample, AlphaTensor factorizations and the FunSearch cap set, verified in exact arithmetic
 - **[Navier–Stokes Examples](docs/NAVIER_STOKES_EXAMPLES.md)**: Residuals, scaling laws and similarity profiles of a reference construction, computed by AD and exact linear algebra
 - **[Automatic Differentiation](docs/breakdown/AUTODIFF.md)**: Mathematical foundations and implementation
@@ -1210,7 +1210,7 @@ its headline view.
 - v1.3.6 (shipped 2026-10-19): the documented mathematics examples, exact
   browser numerics, and measurement-bound publication
 
-### v1.4.0-connection (December 2026) — SHIPPED (2026-12-02)
+### v1.4.0-connection (December 2026) — SHIPPED (2026-12-04)
 - TCP/UDP sockets, OpenSSL TLS (Linux & macOS), Unix domain sockets, and
   HTTP/WebSocket on the shipped event loop, with linear resource types for
   every handle; agent runtime SSE, subprocess, and WAL persistence
@@ -1262,7 +1262,7 @@ See **[CONTRIBUTING.md](CONTRIBUTING.md)** for development setup and coding stan
 | **[Automatic Differentiation Guide](docs/guide/AUTOMATIC_DIFFERENTIATION.md)** | Arbitrary-order Taylor-tower AD walkthrough |
 | **[Complete Language Specification](docs/COMPLETE_LANGUAGE_SPECIFICATION.md)** | Full technical specification |
 | **[Examples](docs/EXAMPLES.md)** | All tracked example programs, generated from `docs/examples/catalogue.json` |
-| **[Mathematics Examples](docs/MATHEMATICS_EXAMPLES.md)** | The 46 mathematics programs and the scope of each result |
+| **[Mathematics Examples](docs/MATHEMATICS_EXAMPLES.md)** | The 50 mathematics programs and the scope of each result |
 | **[Standard Library API](docs/STDLIB_V1_2_API.md)** | Stdlib module surfaces, including infrastructure modules (Appendix B) |
 | **[Architecture deep-dives](docs/breakdown/README.md)** | Per-subsystem technical breakdowns (36 subsystem docs plus the index) |
 | **[FAQ](docs/FAQ.md)** | Installation, troubleshooting, common questions |

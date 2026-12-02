@@ -323,8 +323,8 @@ For v1.4.0-connection, release qualification requires
 <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->.
 The release workflow rechecks parity at the final SHA. The v1.3.5-evolve
 differential passed 388 checks and the v1.3.6-evolve preparation snapshot
-recorded 411/411. The current manifest has **997 rows — 630
-`vm-supported`, 45 `native-only-justified`, 322 `gap`**; verified behavioral divergences are
+recorded 411/411. The current manifest has **1,007 rows — 1,007
+`vm-supported`, 0 `native-only-justified`, 0 `gap`** (zero-waiver parity); verified behavioral divergences are
 explicit `gap` rows with reproducible programs under `tests/vm_parity/found/`.
 Superseded figures that older documents quote: 338/338 (the 2026-09-11
 documentation cut) and 188/188 (commit `afbaaf5b`); 184/184 is superseded by

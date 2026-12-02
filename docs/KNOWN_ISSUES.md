@@ -49,8 +49,8 @@ around transient VM workloads and monitor the heap budget for long-running proce
 
 ## VM parity and library calls
 
-The parity manifest has **995** rows (`python3 scripts/vm_parity_audit.py --require-full-support`):
-**995 `vm-supported`, 0 `native-only-justified`, and 0 `gap`** (including exact-dtype
+The parity manifest has **1,007** rows (`python3 scripts/vm_parity_audit.py --require-full-support`):
+**1,007 `vm-supported`, 0 `native-only-justified`, and 0 `gap`** (including exact-dtype
 `'exact` tensors, all 21 guest memory/pointer/volatile/atomic/fence/intrinsic ops,
 AD/quantum primitives, and all 71 TensorCore/Moonlab/PQC typed externs). The
 differential test corpus in `scripts/run_vm_parity.sh` covers **512** differential
@@ -62,8 +62,7 @@ the documented default character. Use the fully specified form until the
 lowering implements that default. The optional-arity generator
 (`scripts/gen_builtin_min_arity.py`) identifies the affected signatures.
 
-The `bytevector` constructor is a VM `gap` row; use `make-bytevector` or a
-native engine for that constructor. The optional-argument comparison also
+The optional-argument comparison also
 records value differences for `write-string` and `make-tensor` between engines.
 Keep code that depends on those return or shape details on one engine until
 its parity row and differential test establish the desired behavior.

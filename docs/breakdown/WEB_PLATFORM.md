@@ -1085,7 +1085,7 @@ but still consume memory in the host dispatch table.
 ## 10. Host Glue Layer
 
 For the web platform to function, the host (browser JavaScript or a WASM
-runtime) must provide all 73 C import functions under the namespace expected
+runtime) must provide all 97 C import functions under the namespace expected
 by the WASM module. The canonical host implementation maps each C symbol
 (e.g., `web_create_element`) to the corresponding browser DOM API:
 
@@ -1291,7 +1291,7 @@ wiring, see [`AGENT_FFI.md`](AGENT_FFI.md).
 
 ## 12. See Also
 
-- `lib/web/web.esk` — Full source for all 73 extern declarations
+- `lib/web/web.esk` — Full source for all 97 extern declarations
 - `exe/eshkol-run.cpp` — `--wasm` flag handling and WASM file emission
 - `lib/backend/llvm_codegen.cpp` (`eshkol_compile_llvm_ir_to_wasm`) — LLVM
   WebAssembly backend integration

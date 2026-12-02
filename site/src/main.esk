@@ -96,7 +96,7 @@
 (define release-vm-banner-html
   (string-append
     "<span style='color:#7c3aed;font-weight:bold'>Eshkol Bytecode VM</span> <span style='color:#71717a'>" release-tag "</span>\n"
-    "<span style='color:#71717a'>72-opcode ISA | Arena memory (OALR) | R7RS Scheme</span>\n"
+    "<span style='color:#71717a'>73-opcode ISA | Arena memory (OALR) | R7RS Scheme</span>\n"
     "<span style='color:#71717a'>Type an expression and press Enter.</span>\n\n"))
 ;; END RELEASE FACTS
 
@@ -1117,7 +1117,7 @@
 
 (define (render-examples-page content)
   (let ((page (create-section content)))
-    (create-page-header page "Examples" "Curated code examples showing what Eshkol can do. Click Run to execute in the browser VM. The repository ships 86 runnable examples in examples/ covering general-purpose computing (gradient descent, Newton's method, parallel Monte Carlo, neural-network XOR, Bayesian diagnosis, differentiable physics) and the complete exact Mathematics Programme (Navier-Stokes residuals, Grothendieck three-era libraries, Beyond Frontiers, probability sheaves, and verified AI-discovered witnesses). The 10 cards below are the interactive browser-VM subset.")
+    (create-page-header page "Examples" "Curated code examples showing what Eshkol can do. Click Run to execute in the browser VM. The repository ships 90 tracked examples in examples/ covering general-purpose computing (gradient descent, Newton's method, parallel Monte Carlo, neural-network XOR, Bayesian diagnosis, differentiable physics) and the complete exact Mathematics Programme (Navier-Stokes residuals, Grothendieck three-era libraries, Beyond Frontiers, probability sheaves, and verified AI-discovered witnesses). The 10 cards below are the interactive browser-VM subset.")
 
     (let ((grid (create-grid-2 page)))
 
@@ -1191,14 +1191,14 @@
         ""
         "<pre style='margin:0;font-family:JetBrains Mono,monospace;font-size:0.82rem;line-height:1.6;color:#e8e8f0'><span style='color:#606078'>;; The actual code powering this page</span>\n<span style='color:#c084fc'>(define</span> <span style='color:#a78bfa'>(render-hero parent)</span>\n  <span style='color:#c084fc'>(let</span> ((<span style='color:#a78bfa'>hero</span> <span style='color:#c084fc'>(create-section</span> parent<span style='color:#c084fc'>)))</span>\n    <span style='color:#c084fc'>(style!</span> hero <span style='color:#00ff88'>\"paddingTop\"</span> <span style='color:#00ff88'>\"120px\"</span><span style='color:#c084fc'>)</span>\n    <span style='color:#606078'>;; ... 1500+ lines of pure Eshkol</span>\n    hero<span style='color:#c084fc'>))</span></pre>"))
 
-    ;; ── Advanced mathematics: the 46 examples/mathematics_*.esk programs ──
+    ;; ── Advanced mathematics: the 50 examples/mathematics_*.esk programs ──
     ;; Too large to run in the browser VM (deep recursion, exact-rational
     ;; bignum arithmetic, minutes of native compute); linked to GitHub
     ;; instead, grouped by topic. Every description is grounded in the
     ;; file's own header comment and its actual PASS/FAIL output.
     (let ((math-section (create-section page)))
       (section-heading math-section "Advanced mathematics")
-      (body-text math-section "46 longer-running programs, not embedded in the browser VM. Each computes an exact or numerically-verified mathematical result — cohomology rings, residuals of the Navier-Stokes equations, published combinatorial witnesses, matrix-multiplication tensor ranks — checked with negative controls and, where the underlying quantities are rational, exact rational arithmetic rather than floating point. All 46 currently pass every check on both the native compiler and the bytecode VM. Source and README: [examples/](https://github.com/tsotchke/eshkol/tree/master/examples).")
+      (body-text math-section "50 longer-running programs, not embedded in the browser VM. Each computes an exact or numerically-verified mathematical result — cohomology rings, residuals of the Navier-Stokes equations, published combinatorial witnesses, matrix-multiplication tensor ranks — checked with negative controls and, where the underlying quantities are rational, exact rational arithmetic rather than floating point. Source and README: [examples/](https://github.com/tsotchke/eshkol/tree/master/examples).")
 
       (section-subheading math-section "Navier-Stokes residual and scaling computations")
       (body-html math-section "Twelve programs that compute residuals, similarity-coordinate scaling laws, and stress/energy identities for the three-dimensional Navier-Stokes equations against an external reference construction, described in full in <a href='https://github.com/tsotchke/eshkol/blob/master/docs/NAVIER_STOKES_EXAMPLES.md' target='_blank' rel='noopener noreferrer' style='color:#a78bfa'>docs/NAVIER_STOKES_EXAMPLES.md</a>. Every derivative is taken by Eshkol's automatic differentiation, never hand-computed and quoted, and exact rational arithmetic is used wherever the underlying quantities are rational.")
@@ -1495,7 +1495,7 @@
         (style! h "fontSize" "1.5rem")
         (style! h "marginBottom" "12px"))
 
-      (body-text banner "This website runs TWO Eshkol WASM modules simultaneously: the site renderer (compiled via LLVM to WebAssembly) and the bytecode VM interpreter (compiled via Emscripten). The REPL above executes real Eshkol code through the full 72-opcode bytecode interpreter.")
+      (body-text banner "This website runs TWO Eshkol WASM modules simultaneously: the site renderer (compiled via LLVM to WebAssembly) and the bytecode VM interpreter (compiled via Emscripten). The REPL above executes real Eshkol code through the full 73-opcode bytecode interpreter.")
 
       (body-text banner "Try: (+ 1 2), (map (lambda (x) (* x x)) '(1 2 3 4 5)), (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) then (fib 20)"))
 
@@ -1519,12 +1519,12 @@
 
       (let ((s3 (create-card stats)))
         (web-add-class s3 "text-center")
-        (let ((v (create-text "div" "72" s3))) (web-add-class v "stat-value") (style! v "fontSize" "1.8rem"))
+        (let ((v (create-text "div" "73" s3))) (web-add-class v "stat-value") (style! v "fontSize" "1.8rem"))
         (let ((l (create-text "div" "VM Opcodes" s3))) (web-add-class l "stat-label")))
 
       (let ((s4 (create-card stats)))
         (web-add-class s4 "text-center")
-        (let ((v (create-text "div" "59" s4))) (web-add-class v "stat-value") (style! v "fontSize" "1.8rem"))
+        (let ((v (create-text "div" "97" s4))) (web-add-class v "stat-value") (style! v "fontSize" "1.8rem"))
         (let ((l (create-text "div" "DOM Bindings" s4))) (web-add-class l "stat-label"))))
 
     ;; Example snippets to try

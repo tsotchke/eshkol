@@ -103,7 +103,7 @@ See [Windows](#windows).
 
 > Eshkol v1.4.0-connection is built and verified with **GCC 13** and with
 > **Clang/LLVM 21**. Building the compiler itself with **GCC 15 is not
-> supported.
+> supported.**
 > ([BUILD_NOTES.md](platform/BUILD_NOTES.md#supported-host-compilers);
 > see also [KNOWN_ISSUES.md](KNOWN_ISSUES.md).)
 

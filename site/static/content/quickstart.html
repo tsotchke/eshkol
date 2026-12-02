@@ -8,7 +8,7 @@
 <h2 id="try-without-installing">Try Without Installing</h2>
 <p>Visit <strong><a href="https://eshkol.ai">eshkol.ai</a></strong> to try Eshkol in your browser:</p>
 <ul>
-<li><strong>Playground</strong> — Full REPL with a 73-opcode core VM and 800 VM-table builtins running in WebAssembly</li>
+<li><strong>Playground</strong> — Full REPL with a 73-opcode core VM and 1,095 VM-table builtins running in WebAssembly</li>
 <li><strong>Learn</strong> — interactive textbook with runnable code examples, plus 27 in-depth tutorials</li>
 <li><strong>Examples</strong> — 10 complete programs you can run instantly</li>
 </ul>
@@ -91,7 +91,7 @@ eshkol-repl
 echo &#39;(display &quot;Hello, Eshkol!&quot;)&#39; &gt; hello.esk
 eshkol-run hello.esk -o hello
 ./hello</code></pre>
-<p><strong>Requirements</strong>: LLVM 21 by default — the compiler builds against LLVM <strong>18 through 24</strong>, selected with <code>-DESHKOL_REQUIRED_LLVM_MAJOR=&lt;n&gt;</code>; a C++20 compiler; CMake 3.14+; Ninja. Image I/O needs no codec package: its PNG, JPEG, BMP and WebP codecs are built into the runtime <strong>Platforms</strong>: Linux, macOS (x86-64, ARM64), Windows (native x86-64)</p>
+<p><strong>Requirements</strong>: LLVM 21 by default — the compiler builds against LLVM <strong>18 through 24</strong>, selected with <code>-DESHKOL_REQUIRED_LLVM_MAJOR=&lt;n&gt;</code>; a C++20 compiler; CMake 3.14+; Ninja. Image I/O needs no codec package: its PNG, JPEG, BMP and WebP codecs are built into the runtime <strong>Platforms</strong>: Linux (x86-64, ARM64), macOS (x86-64, ARM64), Windows (native x86-64, ARM64)</p>
 <p><strong>Web REPL</strong>: Visit <a href="https://eshkol.ai">eshkol.ai</a> for an interactive Eshkol environment without installation — includes a full REPL, tutorials, and runnable examples.</p>
 <p><strong>Bytecode</strong>: Emit portable ESKB bytecode alongside native compilation: <code>eshkol-run hello.esk -B hello.eskb</code></p>
 <hr />
@@ -992,7 +992,7 @@ eshkol-run --wasm app.esk -o app.wasm</code></pre>
 <li><strong>GitHub</strong>: https://github.com/tsotchke/eshkol</li>
 <li><strong>Documentation</strong>: <a href="https://github.com/tsotchke/eshkol/tree/master/docs" target="_blank" rel="noopener noreferrer"><code>docs/</code></a></li>
 <li><strong>Examples</strong>: <a href="https://github.com/tsotchke/eshkol/tree/master/examples" target="_blank" rel="noopener noreferrer"><code>examples/</code></a></li>
-<li><strong>Tests</strong>: <a href="https://github.com/tsotchke/eshkol/tree/master/tests" target="_blank" rel="noopener noreferrer"><code>tests/</code></a> (528 self-reported tests across 37 suites)</li>
+<li><strong>Tests</strong>: <a href="https://github.com/tsotchke/eshkol/tree/master/tests" target="_blank" rel="noopener noreferrer"><code>tests/</code></a> (46 test suites, 1,667 CTests)</li>
 </ul>
 <hr />
 <h2 id="community--support">Community &amp; Support</h2>
@@ -1000,7 +1000,7 @@ eshkol-run --wasm app.esk -o app.wasm</code></pre>
 <hr />
 <h2 id="next-steps-1">Next Steps</h2>
 <ul>
-<li><strong><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a></strong> — Complete function documentation (555+ builtins)</li>
+<li><strong><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a></strong> — Complete function documentation (1,144 builtins)</li>
 <li><strong><a href="https://github.com/tsotchke/eshkol/tree/master/examples" target="_blank" rel="noopener noreferrer">Examples</a></strong> — Runnable programs demonstrating AD, tensors, parallelism, consciousness engine</li>
 <li><strong><a href="/docs#page=breakdown_consciousness_engine" data-url="/content/breakdown_consciousness_engine.html">Consciousness Engine</a></strong> — Logic programming, factor graphs, global workspace</li>
 <li><strong><a href="/docs#page=breakdown_autodiff" data-url="/content/breakdown_autodiff.html">Automatic Differentiation</a></strong> — Forward/reverse mode, vector calculus operators</li>

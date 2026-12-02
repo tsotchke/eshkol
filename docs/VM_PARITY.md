@@ -8,16 +8,16 @@ Eshkol ships two executable back ends:
   `eshkol_vm.c`, `eshkol-vm-standalone`, the ESKB format and the `hosted-vm`
   profile), used for the browser/WASM playground and embedded hosting.
 
-The VM implements a *subset* of the language. Before v1.3.0-evolve that subset
-was undeclared: nothing forced a decision when a feature landed in the codegen
-but not the VM, and nothing recorded which shared behaviors silently diverged.
-The **VM parity ratchet** makes the subset explicit and makes drift impossible
+Historically the VM implemented a *subset* of the language; before v1.3.0-evolve that subset
+was undeclared. In **v1.4.0-connection**, zero-waiver parity closed every remaining
+gap (`1,007/1,007 vm-supported`, `0 native-only-justified`, `0 gap`).
+The **VM parity ratchet** enforces this contract and makes drift impossible
 to miss.
 
 > Status: the ratchet, manifest, and gate shipped with the v1.3.0-evolve
 > release (PR #118 — `scripts/run_vm_parity.sh`,
-> `scripts/vm_parity_audit.py`, `tests/vm_parity/`). The counts below are from
-> the v1.3.5-evolve audit.
+> `scripts/vm_parity_audit.py`, `tests/vm_parity/`). Historical v1.3.x audit
+> notes below are preserved alongside the current v1.4.0-connection counts.
 
 ### v1.3.5-evolve parity backlog controls
 
@@ -98,10 +98,9 @@ to miss.
 - **Canonical gap evidence (PR-05).** Every `gap` row in `PARITY.tsv` has a
   matching row in `tests/vm_parity/GAP_DISPOSITIONS.tsv`. The sidecar records
   an explicit disposition, a live `found/` reproducer when one exists, or the
-  deterministic generated probe route used for an unimplemented surface. The
-  sidecar currently contains **330** rows; `op:LET_VALUES` was promoted to
-  `vm-supported` after `corpus/28_multiple_values_complete.esk` verified both
-  VM routes.
+  deterministic generated probe route used for an unimplemented surface. In
+  v1.4.0-connection zero-waiver parity, the sidecar contains **0** data rows
+  (down from 330 in v1.3.5-evolve).
 - **Differential floor (PR-10).** `scripts/run_engine_parity_coverage.py`
   reports both overall and high-risk differential evidence. The readiness
   event is `PASS` only when the monotonic overall floor and the high-risk
@@ -252,11 +251,9 @@ to miss.
   ([ADR-0025](design/adr/0025-complex-values-carry-derivatives.md)); corpus
   programs `89_complex_value_derivative` and `90_tensor_forward_tangent` hold
   the engines to the same answers.
-- **`(the <type> expr)` is `native-only-justified`.** The checked type
-  ascription is a compile-time construct on the native type checker with no VM
-  surface; it is a runtime no-op, so a VM program that omits it computes the
-  identical result. The contradiction diagnostic added in v1.3.4 is likewise
-  compile-time and emits no code, so runtime parity is unchanged.
+- **`(the <type> expr)` is `vm-supported` in v1.4.0-connection** (`op:TYPE_ANNOTATION`
+  in `tests/vm_parity/PARITY.tsv`, verified in `corpus/98_zero_waivers_closure.esk`;
+  historically `native-only-justified` in v1.3.x).
 
 ## The manifest
 
@@ -318,9 +315,8 @@ explicit disposition and a live generated probe in
 2026-08-25, conformity audit item g6, cross-referenced from FEATURE_MATRIX.md
 d9 and KNOWN_ISSUES.md e6). The historical 323-name baseline was fully
 retested in PR-02: no native-resolved name remained absent from the desktop VM,
-and the file now contains zero entries. The current 962-row `PARITY.tsv`
-accounting therefore no longer has an untracked surface backlog, although its
-295 declared `gap` rows remain a separate contract.
+and the file now contains zero entries. The current 1,007-row `PARITY.tsv`
+accounting has zero untracked surface backlog and zero `gap` rows.
 
 ## The ratchet workflow
 

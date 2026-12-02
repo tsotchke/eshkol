@@ -44,8 +44,8 @@ strict-projected Gumbel-Softmax/Concrete grammar proposals, every relaxed
 candidate re-verified exactly before acceptance. Verificatum independent Lean
 proof replay (ADR-0061, ADR-0063) carries 395 machine-checked Lean 4.12.0
 theorems across 12 standalone proof files (287 for the mathematics programme
-and 108 in `EshkolSBLCRelaxation.lean`), joined by an expanded suite of 86
-verified examples. Built-in PNG/JPEG/BMP/WebP codecs remove all external image library
+and 108 in `EshkolSBLCRelaxation.lean`), joined by an expanded suite of 90
+tracked examples (50 mathematics). Built-in PNG/JPEG/BMP/WebP codecs remove all external image library
 dependencies across platforms.
 
 The final publication contract is <!-- release-record:ctest -->CTest **1,667/1,667**<!-- /release-record --> and <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->,

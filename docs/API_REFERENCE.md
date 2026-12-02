@@ -1,7 +1,7 @@
 # Eshkol API Reference
 
 **Version**: 1.4.0-connection (2026-12-04)
-**Last Updated**: 2026-11-26
+**Last Updated**: 2026-12-04
 **Audience**: Scientific Computing & AI Systems Programming
 
 This reference documents Eshkol's language surface and implementation contracts.
@@ -21,8 +21,8 @@ implemented operations, engine-specific restrictions, and measured parity.
 
 ## Table of Contents
 
-1. [Special Forms](#special-forms) (70+)
-2. [Automatic Differentiation](#automatic-differentiation) (9 operations, 3 modes)
+1. [Special Forms](#special-forms) (122)
+2. [Automatic Differentiation](#automatic-differentiation) (12+ operations, 3 modes + Taylor towers)
 3. [Tensor Operations](#tensor-operations) (30+ operations)
 4. [List Processing](#list-processing) (50+ operations)
 5. [Arithmetic & Comparison](#arithmetic--comparison)
@@ -32,7 +32,7 @@ implemented operations, engine-specific restrictions, and measured parity.
 9. [System Operations](#system-operations)
 10. [Hash Tables](#hash-tables)
 11. [Type System](#type-system)
-12. [Standard Library](#standard-library-reference) (25+ modules)
+12. [Standard Library](#standard-library-reference) (340 `.esk` modules)
 13. [Exact Arithmetic](#exact-arithmetic) (v1.1)
 14. [Complex Numbers](#complex-numbers) (v1.1)
 15. [Continuations & Control Flow](#continuations--control-flow) (v1.1)
@@ -1540,7 +1540,7 @@ Applies procedure to corresponding elements of lists.
 
 ## Standard Library Reference
 
-Eshkol's standard library provides 25 modules with 180+ functions. Access via:
+Eshkol's standard library provides 340 `.esk` modules across `lib/core/` (288), `lib/agent/` (18), `lib/math/`, `lib/ml/`, `lib/hott/`, `lib/signal/`, `lib/platform/`, and `lib/web/`. Access via:
 
 ```scheme
 (import core.list.higher_order)
@@ -1549,7 +1549,7 @@ Eshkol's standard library provides 25 modules with 180+ functions. Access via:
 
 ### Module Organization
 
-**Core Modules** (25):
+**Representative Core Modules** (see `docs/reference/stdlib/INDEX.md` for the full 340-module tree):
 - `core.io` - File I/O, ports, display
 - `core.strings` - String manipulation
 - `core.json` - JSON parsing/generation: `json-parse`, `json-try-parse`, `json-stringify`, `json-get`, and nested path access with `(json-get-in obj keys)` (returns `#f` when a step is missing) or `(json-get-in obj keys default)` (returns `default` instead); see [stdlib/json.md](reference/stdlib/json.md)

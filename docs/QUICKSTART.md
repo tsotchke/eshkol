@@ -18,7 +18,7 @@ This hands-on tutorial introduces Eshkol's core features through practical examp
 
 Visit **[eshkol.ai](https://eshkol.ai)** to try Eshkol in your browser:
 
-- **Playground** — Full REPL with a 73-opcode core VM and 800 VM-table builtins running in WebAssembly
+- **Playground** — Full REPL with a 73-opcode core VM and 1,095 VM-table builtins running in WebAssembly
 - **Learn** — interactive textbook with runnable code examples, plus 27 in-depth tutorials
 - **Examples** — 10 complete programs you can run instantly
 
@@ -104,7 +104,7 @@ eshkol-run hello.esk -o hello
 ```
 
 **Requirements**: LLVM 21 by default — the compiler builds against LLVM **18 through 24**, selected with `-DESHKOL_REQUIRED_LLVM_MAJOR=<n>`; a C++20 compiler; CMake 3.14+; Ninja. Image I/O needs no codec package: its PNG, JPEG, BMP and WebP codecs are built into the runtime
-**Platforms**: Linux, macOS (x86-64, ARM64), Windows (native x86-64)
+**Platforms**: Linux (x86-64, ARM64), macOS (x86-64, ARM64), Windows (native x86-64, ARM64)
 
 **Web REPL**: Visit [eshkol.ai](https://eshkol.ai) for an interactive Eshkol environment without installation — includes a full REPL, tutorials, and runnable examples.
 
@@ -1299,7 +1299,7 @@ eshkol-run --wasm app.esk -o app.wasm
 - **GitHub**: https://github.com/tsotchke/eshkol
 - **Documentation**: [`docs/`](.)
 - **Examples**: [`examples/`](../examples)
-- **Tests**: [`tests/`](../tests) (528 self-reported tests across 37 suites)
+- **Tests**: [`tests/`](../tests) (46 test suites, 1,667 CTests)
 
 ---
 
@@ -1313,7 +1313,7 @@ eshkol-run --wasm app.esk -o app.wasm
 
 ## Next Steps
 
-- **[API Reference](API_REFERENCE.md)** — Complete function documentation (555+ builtins)
+- **[API Reference](API_REFERENCE.md)** — Complete function documentation (1,144 builtins)
 - **[Examples](../examples/)** — Runnable programs demonstrating AD, tensors, parallelism, consciousness engine
 - **[Consciousness Engine](breakdown/CONSCIOUSNESS_ENGINE.md)** — Logic programming, factor graphs, global workspace
 - **[Automatic Differentiation](breakdown/AUTODIFF.md)** — Forward/reverse mode, vector calculus operators

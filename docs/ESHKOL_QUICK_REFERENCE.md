@@ -818,6 +818,9 @@ eshkol-run [options] file.esk
                     freestanding-kernel-native, freestanding-mcu-native,
                     freestanding-vm, embedded-vm
 -B, --emit-eskb P   Emit a bytecode-VM ESKB module to P
+--strict-types      Treat all type diagnostics as fatal compile errors (`--types=strict`)
+--strict-resources  Enforce compile-time linear resource tracking (ADR-0056)
+--unsafe            Skip static type and ownership checks for legacy programs
 --version           Version string
 --features          This build's compile-time capabilities, as KEY=VALUE lines
 --abi-fingerprint   The object-ABI fingerprint (ADR-0012) this build uses

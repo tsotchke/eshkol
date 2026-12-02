@@ -1,6 +1,6 @@
 # Eshkol Development Roadmap
 
-> **Release update, 2026-12-02:** `v1.4.0-connection` is **SHIPPED** on `master`
+> **Release update, 2026-12-04:** `v1.4.0-connection` is **SHIPPED** on `master`
 > (1,667 CTests, 512/512 VM parity with zero waivers, multi-platform Darwin/Linux/WASM
 > security and precision hardening). See [RELEASE_NOTES.md](RELEASE_NOTES.md)
 > and [docs/RELEASE_LADDER.md](docs/RELEASE_LADDER.md).
@@ -292,10 +292,8 @@ named operators, only two (`taylor`, `derivative-n`) are compiler builtins;
 the other eight (`mixed-partial`, `gradient-n`, `taylor-model`, `tm-range`,
 `tm-eval`, `taylor-ode-solve`, `taylor-root`, `sparse-hessian`) are Eshkol
 library code in `lib/core/ad/*.esk` bottoming out in `derivative-n` — real,
-but not compiler-level. The bytecode VM has none of the Taylor-tower
-surface (`grep -i taylor lib/backend/vm_*.c` is empty; `op:DERIVATIVE_N` is
-a `gap` row). **BUILD ITEM:** VM Taylor-tower builtins, target v1.4.1
-(ADR-0000 Stage 3/4).
+but not compiler-level. *(Closed in v1.4.0-connection: both `op:DERIVATIVE_N`
+and `op:TAYLOR` are now `vm-supported` in `tests/vm_parity/PARITY.tsv`.)*
 
 ---
 
@@ -813,18 +811,6 @@ under the same discipline that made `Qubit` linear.
       The finite-categories, sheafification and homotopy-colimit examples run
       on it, and the S6.2 suite reproduces the numbers of the sheaf and
       descent examples categorically
-- [x] Simplicial and homological algebra as libraries (ADR-0037):
-      `core.simplicial` gives simplicial sets in Eilenberg-Zilber normal
-      form with products, joins, cones and suspensions, nerves of finite
-      categories, posets, groups (BG) and crossed modules, McCord finite
-      models, the Kan and quasi-category conditions over every compatible
-      horn, Kan's homotopy groups and mapping spaces `Map(X, Y)`;
-      `core.homological` gives complexes over `core.ring` carriers (Z with
-      torsion through `core.integer_linalg`, Q, F_p), cones and long exact
-      sequences, Ext and Tor over Z, spectral sequences of filtered and double
-      complexes checked page by page and in the limit, cup and cup-i products,
-      Steenrod squares and group cohomology with twisted coefficients. Eight
-      algebraic-topology examples run on them
 - [x] Monoidal categories, string diagrams and the ZX-calculus as a library
       (ADR-0041): `core.monoidal` gives monoidal, braided, symmetric, compact
       closed and dagger structure and monoidal functors as data, with the
@@ -970,8 +956,9 @@ under the same discipline that made `Qubit` linear.
       seed exact constants, and `core.exact_linalg` (v1.3.5) accepts exact
       tensors and cross-checks the native kernels. The Navier-Stokes steps of
       [docs/design/NAVIER_STOKES_RESIDUAL_MECHANIZATION.md](docs/design/NAVIER_STOKES_RESIDUAL_MECHANIZATION.md)
-      that solve exact systems run on exact tensors. Exact tensors on the
-      bytecode VM are planned for v1.4.1 (the VM refuses the dtype explicitly)
+      that solve exact systems run on exact tensors. Exact tensors are also
+      implemented on the bytecode VM (`lib/backend/vm_tensor.c`,
+      `lib/backend/vm_tensor_ops.c`).
 - [x] Ring carriers, the functor-of-points evaluation model (ADR-0034):
       `core.ring` and `core.multimodular` shipped in v1.4.0-connection (#845) alongside
       `examples/mathematics_functor_of_points.esk` (29 checks, CTest
@@ -1462,7 +1449,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 | **v1.3.1 → v1.3.4-evolve** | Jul-Aug 2026 | Evolve | **SHIPPED 2026-08-19** (tag `v1.3.4-evolve`, commit `694c3179`). v1.3.1: flat memory for resident/daemon loops, iterative reader. v1.3.2: thread-safe regions, deeper evacuation. v1.3.3: opt-in differentiable quantum computing (Moonlab VQE/CHSH), ML-KEM post-quantum crypto, `core.dbsp` incremental dataflow, 100% executable language coverage. v1.3.4: automatic per-iteration reclamation matching explicit regions (ESH-0214e), race-free `parallel-map`, exact gradients through every callable form on the LLVM backend (the bytecode VM's `divergence`/`curl` were still central-difference FD at the v1.3.4 cut; converted to exact forward duals in v1.3.5-evolve by #487), shortest-round-trip float printing, checked `(the <type> expr)` ascription + predicate narrowing, linear `Qubit`, high-precision numerics (Ozaki-II exact/fast GEMM, mixed-precision `linear-solve`, `i128`), Moonlab v1.2.0 (QGT/QNG), full hosted-VM tensor-matmul parity. Plus the consumer-hardening correctness wave: fatal compile diagnostics, tag-decided exactness on both engines, exact-point differentiation, same-unit `define-library` on all three back ends, a real `--shared-lib` (#377), the portable event loop, the fixed-point/`i128` accumulation engine, region handles, **the qLLM bridge implementation (#386/#392 — the completion the v1.1 line above claimed early)**, and embedding/Fréchet-mean backward passes. **Release gates** (RELEASE_NOTES.md, measured on the release cut): aggregate suite 45/45 suites / 770 tests; CTest 190/190 (remeasured 2026-08-25 against `4bf871a0`, `evidence/audit/07_ctest.log`; corrects the stale 183/183 figure); executable language coverage 1,106/1,106 (100.0%, canonical count — corrects the stale 1,091/1,091 figure, conformity audit item d3); SICP full-book gate 88/88; reference-Scheme differential 34/34 AGREE vs. chibi-scheme 0.12.0; VM parity differential 188/188 (remeasured 2026-08-25, `evidence/audit/06_vm_parity.log`; corrects "184/184", the corpus-differential count, not the full manifest) over a 956-row manifest (581/331/44) plus 328 further names in `tests/vm_parity/SURFACE_BASELINE.tsv` outside that ledger; qLLM oracle gate 10/10; ICC readiness 100, verdict `ready` |
 | **v1.3.5-evolve** | 2026-09-22 | Consolidation | **SHIPPED 2026-09-22** (tag `v1.3.5-evolve`). A parser with no recursion budget (16,000 levels on an 8 MiB stack, explicit continuation stack through parse, type check and codegen); dense tensor autodiff executing end to end (SW-48); `tensor-apply` calling the callable rather than a builtin name; the bytecode VM reclaiming memory under `with-region` (VM OALR Stage-1 evacuator, #461); multi-shot continuations on all three engines (#491); certified enclosures; one constant-curvature geometry implementation (#498, #499); validated ESKM v1 model I/O with atomic publication; compiler assurance measured against deliberate mutations; the exact tower and `core.exact_linalg`; every callable builtin first-class on both engines; EREPL v1; LLVM 18-24. CTest, parity and coverage are measured at the tagged commit and recorded in the release notes. |
 | **v1.3.6-evolve** | 2026-10-19 | Evolve | **SHIPPED 2026-10-19** (tag `v1.3.6-evolve`). The 46 mathematics examples documented with the scope of each result (#742); certified mixed exact/inexact intervals (#727); AOT loop RSS for the confirmed shapes (#729); the package contract documented (embedding SDK stays v1.4.1); checked allocation failures (#721); ESKM v2 as a gated experiment (#722); exact browser numerics (#744); UTF-8-complete hashing and reusable output-string ports (#748); on-demand cuBLAS (#740); measurement-bound publication. See [the reconciled release ladder](docs/RELEASE_LADDER.md). |
-| **v1.4.0-connection** | 2026-12-02 | Systems profile | **SHIPPED 2026-12-04.** O(1) event-loop scaling, TCP/UDP/TLS resource leases, Unix sockets, HTTP/WebSocket, bounded native HTTP SSE streaming, linear resource types (`--strict-resources`), Darwin Seatbelt and Linux seccomp/Landlock subprocess sandboxing, deterministic socket collectives, arbitrary-depth nested differentiation (ADR-0057), unified curvature chart (ADR-0018), finite decidable mathematics (`core.sheaf`/`topos`/`ring`/`category`), Verificatum ADR-0061 proof replay, Metal FP64 crossover dispatch, zero-waiver VM parity (`1,007/1,007 vm-supported`), lazy-bitcode JIT optimization, adversarial security hardening, and shared-library tail-transfer export ordering (#845, #956). |
+| **v1.4.0-connection** | 2026-12-04 | Systems profile | **SHIPPED 2026-12-04.** O(1) event-loop scaling, TCP/UDP/TLS resource leases, Unix sockets, HTTP/WebSocket, bounded native HTTP SSE streaming, linear resource types (`--strict-resources`), Darwin Seatbelt and Linux seccomp/Landlock subprocess sandboxing, deterministic socket collectives, arbitrary-depth nested differentiation (ADR-0057), unified curvature chart (ADR-0018), finite decidable mathematics (`core.sheaf`/`topos`/`ring`/`category`), Verificatum ADR-0061 proof replay, Metal FP64 crossover dispatch, zero-waiver VM parity (`1,007/1,007 vm-supported`), lazy-bitcode JIT optimization, adversarial security hardening, and shared-library tail-transfer export ordering (#845, #956). |
 | **v1.4.1** | 2026-11-06 (prior target; review at joint rebaseline) | ABI | OALR ABI v2 Phase B, ADR-0012 object-ABI stages 3-6, PGO training workload, `vm_run.c` and `bignum.cpp` decomposition |
 | **v1.4.5-accelerate** | Joint rebaseline required (old target Q1 2027) | Device runtime | Nine XLA stages through accelerator training/inference; publish before v1.5.0; not shipped |
 | **v1.5.0-intelligence** | Conditional; joint rebaseline required (old target 2026-12-05) | Intelligence | `core.dbsp` GA, native PGO, Noesis M2 surface, symbol embeddings, differentiable logic, LSTM/GRU; W6 Tier-1 data-parallel + Tier-2 native-mesh bit-identity gate *(high-order AD P5/P7/P9/P10 already delivered in v1.3.0-evolve, ahead of schedule)* |
@@ -1536,7 +1523,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 - [x] Package Manager (eshkol-pkg, TOML manifest) - Complete
 - [x] LSP Server (diagnostics, completion, hover) - Complete
 - [x] VSCode Extension (syntax highlighting, LSP client) - Complete
-- [x] Test Suite (45 suites, 770 tests) - Complete
+- [x] Test Suite (46 suites, 1,667 CTests) - Complete
 
 ### v1.1-accelerate (Complete)
 - [x] XLA Backend (StableHLO/MLIR + LLVM-direct) - Complete
@@ -1565,10 +1552,10 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 - [x] Model Serialization + Python Bindings — v1.2 (shipped)
 - [x] R7RS Library System + String Interpolation + arbitrary-order AD — v1.3.0-evolve (shipped)
 - [x] VM region evacuator (with-region reclaims on the bytecode VM) — v1.3.5 (shipped, #461)
-- [ ] Networking + Linear Resource Types — v1.4.0-connection
+- [x] Networking + Linear Resource Types — v1.4.0-connection (shipped)
 - [ ] Distributed computing, two-tier (W6: PJRT/XLA scale + native-mesh exact
-      allreduce) — spike at v1.4.0, gates at v2.0 (no longer gated behind
-      "demonstrated demand"; see the "Development workstreams" section above)
+      allreduce) — PJRT CPU spike and socket collectives shipped in v1.4.0,
+      multi-node gates at v2.0 (see the "Development workstreams" section above)
 - [ ] Neuro-Symbolic Bridge — v1.5.0-intelligence
 - [ ] Backward Chaining + Knowledge Graphs — v1.6.0-reasoning
 - [ ] Program Synthesis + Neural Search — v1.7.0-synthesis
@@ -1583,7 +1570,8 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 **Active Research:**
 - Polyhedral optimization for nested tensor loops
 - Linear type systems for hardware resources — shipped for `Qubit` in
-  v1.3.4-evolve; generalizing to sockets/handles in v1.4.0-connection
+  v1.3.4-evolve and generalized to sockets/TLS/file handles (`--strict-resources`)
+  in v1.4.0-connection
 - Neuro-symbolic bridging — differentiable symbolic operations (v1.5.0)
 - Effect systems for purity tracking and algebraic effects (v1.9.0/v2.0)
 - Exact, bitwise-reproducible distributed computing (W6 Tier 2: i128/
@@ -1691,4 +1679,4 @@ quantum/formal-verification (v2.0) arc, and its successor, the unified
 `differentiate` primitive (W1), is the v2.0 endpoint. See
 [`docs/AD_CAMPAIGN.md`](docs/AD_CAMPAIGN.md).*
 
-*Eshkol v1.1-accelerate is complete with 47/47 roadmap items delivered plus the v1.1.12 and v1.1.13 additions (production VM, web platform, browser AD, Windows ARM64, mobile site). The v1.3 line shipped through v1.3.5-evolve (2026-09-22) and v1.3.6-evolve (2026-10-19), each with its verification record bound to the tagged commit. v1.4.0-connection is in release-candidate qualification with its measurements bound to the exact release commit. The roadmap progresses through data & deployment (v1.2-scale), language maturity (v1.3-evolve), consolidation (v1.3.5), networking & resources (v1.4.0-connection), the ABI & embedding SDK release (v1.4.1), accelerator device runtime (v1.4.5-accelerate), neuro-symbolic intelligence (v1.5.0-intelligence), symbolic reasoning (v1.6.0-reasoning), program synthesis (v1.7.0-synthesis), platform & hardware (v1.8.0-platform), advanced type theory (v1.9.0-types), and quantum computing with formal verification (v2.0-starlight). v1.4.5 must publish before v1.5.0; W6's development work proceeds in parallel, and publication order is fixed.*
+*Eshkol v1.1-accelerate is complete with 47/47 roadmap items delivered plus the v1.1.12 and v1.1.13 additions (production VM, web platform, browser AD, Windows ARM64, mobile site). The v1.3 line shipped through v1.3.5-evolve (2026-09-22) and v1.3.6-evolve (2026-10-19), and v1.4.0-connection shipped on 2026-12-04, each with its verification record bound to the tagged commit. The roadmap progresses through data & deployment (v1.2-scale), language maturity (v1.3-evolve), consolidation (v1.3.5), networking & resources (v1.4.0-connection), the ABI & embedding SDK release (v1.4.1), accelerator device runtime (v1.4.5-accelerate), neuro-symbolic intelligence (v1.5.0-intelligence), symbolic reasoning (v1.6.0-reasoning), program synthesis (v1.7.0-synthesis), platform & hardware (v1.8.0-platform), advanced type theory (v1.9.0-types), and quantum computing with formal verification (v2.0-starlight). v1.4.5 must publish before v1.5.0; W6's development work proceeds in parallel, and publication order is fixed.*

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 72-opcode instruction set: 64 base opcodes (0–63) plus eight (64–71) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise and the popped tail call. The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artifact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:
+Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 73-opcode instruction set (`OP_COUNT = 73` in `lib/backend/vm_core.c`): 64 base opcodes (0–63) plus nine extended opcodes (64–72) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise, the popped tail call, and coverage binding reads (`OP_LANGUAGE_COVERAGE_READ = 72`). The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artifact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:
 
 1. **WebAssembly execution** — the browser REPL at eshkol.ai
 2. **Weight matrix compilation** — programs compile to transformer neural network weights (see [Computable Transformer](COMPUTABLE_TRANSFORMER.md))
@@ -15,7 +15,7 @@ The VM is a unity-build C system: `eshkol_vm.c` includes all modules via `#inclu
 ```
 eshkol_vm.c (hub)
  ├─ vm_core.c       — VM struct, stack, heap, value types
- ├─ vm_run.c        — 72-opcode dispatch loop (computed-goto + switch fallback)
+ ├─ vm_run.c        — 73-opcode dispatch loop (computed-goto + switch fallback)
  ├─ vm_ops.c        — comparison, pair, vector and operand-stack opcode bodies
  ├─ vm_frame.c      — upvalue access, closure construction, the return sequence
  ├─ vm_control.c    — continuation capture/resume, dynamic wind, handler stack
@@ -170,11 +170,10 @@ Stdlib-only fixtures remain in the supported corpus and must match desktop.
 ## VM Parity Manifest
 
 Native-vs-VM coverage is tracked construct by construct in the VM parity
-manifest. As of v1.4.0-connection the manifest has 997 rows: 630 constructs
-are vm-supported, 45 are native-only-justified (each with an explicit
-justification), and 322 are recorded gaps. The manifest is the honest
-boundary: the VM does not claim complete backend parity, and a construct
-outside the supported set fails loudly rather than silently diverging.
+manifest. As of v1.4.0-connection the manifest has 1,007 rows: **1,007
+`vm-supported`, 0 `native-only-justified`, and 0 `gap`** (zero-waiver parity,
+with 512/512 differential checks passing). The manifest enforces that any
+construct outside the supported set fails loudly rather than silently diverging.
 
 ## ESKB Binary Format
 

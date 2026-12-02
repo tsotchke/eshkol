@@ -2,7 +2,7 @@
 <p><strong>Current release:</strong> <code>v1.4.0-connection</code> (2026-12-04) — SHIPPED. See <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a> and <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a>.</p>
 <p><strong>Status Key</strong> (table cells): <code>Yes</code> = Production | <code>WIP</code> = In Progress | <code>Planned</code> = Planned | <code>No</code> = Not Planned | <code>Partial</code> = Partially supported</p>
 <p>This matrix lists every implemented and planned feature in the Eshkol ecosystem. Feature implementation status is recorded here; release verification is recorded separately, in the “Final verification” section of <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a>, and is bound to the tagged commit.</p>
-<p><strong>Language surface count (canonical):</strong> the declared language surface is <strong>1,702</strong> constructs. The generated manifest records 1,144 builtins, 122 special forms, 114 internal AST operations and 716 prelude records; the categories overlap, and the public count deduplicates names and excludes internal-only entries. See <code>tests/coverage/language_surface.json</code> and <code>scripts/language_coverage.py</code> for the exact inventory and counting rules.</p>
+<p><strong>Language surface count (canonical):</strong> the declared language surface is <strong>1,702</strong> constructs. The generated manifest records 1,144 builtins, 122 special forms, 114 internal AST operations and 739 prelude records; the categories overlap, and the public count deduplicates names and excludes internal-only entries. See <code>tests/coverage/language_surface.json</code> and <code>scripts/language_coverage.py</code> for the exact inventory and counting rules.</p>
 <p>The required coverage floor is 1,702 entries at 100%, with zero execution deficit permitted (<code>tests/coverage/execution_deficit.json</code> records 1,702/1,702 execution-backed constructs with 0 uncovered). Exported data bindings are verified via runtime binding-read observation; a function name appearing in source or IR earns no invocation credit.</p>
 <p><code>scripts/check_surface_counts.py</code> checks the declared counts in these docs against the machine sources. Release verification remains bound to its tagged commit and is recorded separately in <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a>.</p>
 <hr />
@@ -601,7 +601,7 @@
 <td>Nested gradients</td>
 <td>Yes</td>
 <td>Reverse + forward-over-reverse</td>
-<td>Exact for nested scalar <code>derivative</code>, for the direct vector-point gradient-of-gradient (the ESH-0096 shape), and for the <em>curried</em> <code>(define g (gradient f))</code> route: <code>(jacobian g point)</code> answers the Hessian entry-for-entry identically to <code>(hessian f point)</code> (SW-05 closed). A point <em>computed</em> from the enclosing pass’s variables still raises — loud, never a silent zero</td>
+<td>Exact for nested scalar <code>derivative</code>, vector-point gradient-of-gradient, curried <code>(define g (gradient f))</code>, and computed outer-pass points across every mode via recursive Taylor level carriers (ADR-0027, ADR-0057)</td>
 </tr>
 <tr>
 <td>Double backward</td>
@@ -624,8 +624,8 @@
 <tr>
 <td>Tape stack (nesting)</td>
 <td>Yes</td>
-<td>Reverse</td>
-<td>32-level depth</td>
+<td>Reverse + Taylor level carrier</td>
+<td>Raw tape stack depth 32; arbitrary-depth nesting in all modes via recursive Taylor level carrier (ADR-0027, ADR-0057)</td>
 </tr>
 <tr>
 <td>AD-aware tensor ops</td>
@@ -972,10 +972,16 @@
 <td>Planned</td>
 </tr>
 <tr>
-<td>Sparse tensors</td>
-<td>Planned</td>
+<td>Exact rational elements</td>
+<td>Yes</td>
 <td>N-D</td>
-<td>Planned</td>
+<td><code>'exact</code> dtype (ADR-0058) on native JIT/AOT and bytecode VM</td>
+</tr>
+<tr>
+<td>Sparse tensors</td>
+<td>Yes</td>
+<td>2-D CSR</td>
+<td><code>lib/core/ml/sparse.esk</code> &amp; <code>sparse_solve.esk</code> with AD-carrier support</td>
 </tr>
 </tbody>
 </table>
@@ -1225,7 +1231,7 @@
 <td>Region handles</td>
 <td>Yes</td>
 <td>Manual</td>
-<td>v1.3.4-evolve (#341): <code>region-open</code> / <code>region-close</code> / <code>region-open?</code>, a non-lexical surface over the same machinery. Generation-counted handles, so every stale token is detectably stale; out-of-order close is a defined cascade. <code>region-open?</code> is <code>vm-supported</code>; HANDLE reclamation is native-only (Stage-2), while <code>with-region</code> reclaims on both engines</td>
+<td>v1.3.4-evolve (#341): <code>region-open</code> / <code>region-close</code> / <code>region-open?</code>, a non-lexical surface over the same machinery. Generation-counted handles, so every stale token is detectably stale; out-of-order close is a defined cascade. All three are <code>vm-supported</code> in <code>tests/vm_parity/PARITY.tsv</code> with Stage-2 handle-scoped VM reclamation implemented in v1.4.0-connection</td>
 </tr>
 <tr>
 <td>Automatic per-iteration nursery</td>
@@ -1359,7 +1365,7 @@
 <td>LLVM IR generation</td>
 <td>Yes</td>
 <td>LLVM 18-24 (one major pinned per build, 21 by default)</td>
-<td>39 codegen modules; <code>lib/backend/llvm_codegen.cpp</code> is 46,537 lines</td>
+<td>38 codegen modules; <code>lib/backend/llvm_codegen.cpp</code> is 48,067 lines</td>
 </tr>
 <tr>
 <td>Native code emission</td>
@@ -1400,8 +1406,8 @@
 <tr>
 <td>Tail call optimization</td>
 <td>Yes</td>
-<td>Custom</td>
-<td>Self-recursion</td>
+<td>Custom + LLVM <code>musttail</code></td>
+<td>Self-recursion, mutual recursion, and cross-arity/cross-shared-lib tail-transfer dispatcher</td>
 </tr>
 <tr>
 <td>Type-directed optimization</td>
@@ -3001,7 +3007,7 @@
 <td>Unit tests</td>
 <td>Yes</td>
 <td>Component tests</td>
-<td>426 files</td>
+<td>2,941 <code>.esk</code> test files (1,667 CTests)</td>
 </tr>
 <tr>
 <td>Integration tests</td>
@@ -3108,10 +3114,10 @@
 <td>conv1d/2d/3d, max-pool2d, avg-pool2d, batch/layer norm</td>
 </tr>
 <tr>
-<td>RNN</td>
-<td>WIP</td>
-<td>Prototype</td>
-<td>Sequential processing</td>
+<td>RNN / LSTM / GRU</td>
+<td>Yes</td>
+<td>Production</td>
+<td><code>lib/core/ml/recurrent.esk</code> with full AD/BPTT</td>
 </tr>
 <tr>
 <td>Transformer</td>
@@ -4342,7 +4348,7 @@
 <ul>
 <li>Distributed computing beyond the v1.4.0-connection socket collectives: multi-host tiers remain W6 work staged at v1.5.0 and later; see ROADMAP.md</li>
 <li>Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) — post-v1.4.0 work, not shipped in v1.4.0-connection</li>
-<li>Complete backend parity: VM coverage is a documented subset (997 manifest rows, 322 of them <code>gap</code>), never complete parity</li>
+<li>Standalone packaged Embedding SDK (<code>v1.4.1-ABI</code>)</li>
 <li>StableHLO export path specifically (requires MLIR; see “Beta Quality” above — separate from raw ONNX tensor export, which is production, see below)</li>
 <li>Vulkan Compute</li>
 </ul>
@@ -4374,9 +4380,9 @@
 <td>Register+stack architecture, computed-goto dispatch; <code>OP_COUNT = 73</code> in <code>lib/backend/vm_core.c</code>, the enum <code>vm_run.c</code>’s dispatch table indexes. Remeasured on the v1.4.0-connection cut: the long-closure, secondary-raise, popped-tail-call and coverage opcodes occupy 67-72, with <code>OP_LANGUAGE_COVERAGE_READ = 72</code> the highest. <code>lib/backend/eshkol_benchmark.c</code> declares its own narrower <code>OpCode</code> for benchmarking only, tracked as a separate cleanup item</td>
 </tr>
 <tr>
-<td>800 VM-reachable builtins</td>
+<td>1,095 VM-reachable builtins</td>
 <td>Yes</td>
-<td>Math, string, IO, complex, rational, bignum, dual, AD, tensor, logic, inference, workspace, hash, bytevector, parameter; <code>tests/coverage/language_surface.json</code> <code>counts.builtins_in_vm_table</code> — 800 on the v1.4.0-connection cut, dispatched through the native-call ID table in <code>lib/backend/vm_native.c</code>; remeasured on every cut from the generated manifest rather than restated by hand</td>
+<td>Math, string, IO, complex, rational, bignum, dual, AD, tensor, logic, inference, workspace, hash, bytevector, parameter; <code>tests/coverage/language_surface.json</code> <code>counts.builtins_in_vm_table</code> — 1,095 on the v1.4.0-connection cut, dispatched through the native-call ID table in <code>lib/backend/vm_native.c</code>; remeasured on every cut from the generated manifest rather than restated by hand</td>
 </tr>
 <tr>
 <td>ESKB binary format</td>
@@ -4446,17 +4452,17 @@
 <tr>
 <td><code>with-region</code></td>
 <td>Yes, including reclamation</td>
-<td><code>op:WITH_REGION</code> stays <code>native-only-justified</code> for ONE undocumented spelling (<code>(with-region (quote name))</code> with no other body), not for reclamation: the Stage-1 VM region evacuator (<code>lib/backend/vm_region_evac.c</code>, SW-14) brackets the body with native 2213/2214 and reclaims measurably — flat peak RSS at 26 MB across 1 000/4 000/16 000 iterations against 796 MB with the evacuator disabled. Every documented spelling is value-identical on both substrates</td>
+<td><code>op:WITH_REGION</code> is <code>vm-supported</code> in <code>tests/vm_parity/PARITY.tsv</code>: the Stage-1 VM region evacuator (<code>lib/backend/vm_region_evac.c</code>, SW-14) brackets the body with native 2213/2214 and reclaims measurably — flat peak RSS at 26 MB across 1 000/4 000/16 000 iterations against 796 MB with the evacuator disabled</td>
 </tr>
 <tr>
 <td>Region handles (<code>region-open</code> / <code>region-close</code>)</td>
-<td>Surface yes, reclamation Stage-2</td>
-<td><code>region-open?</code> is <code>vm-supported</code>; <code>region-open</code> and <code>region-close</code> are <code>native-only-justified</code>. The name resolves on both substrates and the handle protocol, its validation and every error message are byte-identical (one shared C implementation), so output parity holds — what is native-only is the reclamation. A handle can be closed out of order, from another dynamic extent, or never, whereas <code>with-region</code>’s lexical extent tells the teardown where the region ends; that is why the lexical form landed first. The VM announces the boundary at the point of use</td>
+<td>Yes, including Stage-2 reclamation</td>
+<td><code>region-open</code>, <code>region-close</code>, and <code>region-open?</code> are all <code>vm-supported</code> in <code>tests/vm_parity/PARITY.tsv</code>, with Stage-2 handle-scoped VM reclamation implemented in <code>lib/backend/vm_native.c</code></td>
 </tr>
 <tr>
 <td>Checked ascription <code>(the &lt;type&gt; expr)</code></td>
-<td>No</td>
-<td>native-only-justified: compile-time type-checker construct, runtime no-op — a VM program that omits it computes the identical result. The contradiction diagnostic added in v1.3.4 is likewise compile-time, so runtime parity is unchanged</td>
+<td>Yes</td>
+<td><code>op:TYPE_ANNOTATION</code> is <code>vm-supported</code> in <code>tests/vm_parity/PARITY.tsv</code></td>
 </tr>
 <tr>
 <td><strong>Weight Matrix Transformer</strong></td>
@@ -4496,7 +4502,7 @@
 <tr>
 <td>Web Platform</td>
 <td>Complete</td>
-<td>WebAssembly compilation, 59 DOM bindings, browser REPL, eshkol.ai</td>
+<td>WebAssembly compilation, 97 DOM bindings, browser REPL, eshkol.ai</td>
 </tr>
 <tr>
 <td>VM Dual Number AD</td>
@@ -4505,8 +4511,8 @@
 </tr>
 <tr>
 <td>VM Production</td>
-<td>Partial (documented subset)</td>
-<td>Zero stubs, zero stdout contamination on the surface it implements, gated by the VM source suite, the 81/81 C-API suite, and the release differential (<code>scripts/run_vm_parity.sh</code>): <!-- release-record:vm-parity -->VM parity differential <strong>512/512</strong><!-- /release-record -->. <code>tests/vm_parity/PARITY.tsv</code> carries 997 manifest rows on the v1.4.0-connection cut — 630 <code>vm-supported</code>, 45 <code>native-only-justified</code> (conscious, permanent waivers) and 322 <code>gap</code>; the separate <code>tests/vm_parity/SURFACE_BASELINE.tsv</code> ratchet has no remaining entries (see <a href="/docs#page=vm_parity" data-url="/content/vm_parity.html">VM_PARITY.md</a>). Backend parity is a documented subset, never complete parity</td>
+<td>Complete (zero-waiver parity)</td>
+<td>Zero stubs, zero stdout contamination, gated by the VM source suite, the C-API suite, and the release differential (<code>scripts/run_vm_parity.sh</code>): <!-- release-record:vm-parity -->VM parity differential <strong>512/512</strong><!-- /release-record -->. <code>tests/vm_parity/PARITY.tsv</code> carries 1,007 manifest rows on the v1.4.0-connection cut — <strong>1,007 <code>vm-supported</code>, 0 <code>native-only-justified</code>, 0 <code>gap</code></strong>; <code>tests/vm_parity/SURFACE_BASELINE.tsv</code> and <code>tests/vm_parity/GAP_DISPOSITIONS.tsv</code> have zero remaining entries (see <a href="/docs#page=vm_parity" data-url="/content/vm_parity.html">VM_PARITY.md</a>)</td>
 </tr>
 <tr>
 <td>KB Pattern Matching</td>
@@ -4653,5 +4659,5 @@
 <strong>LLVM</strong>: Apache 2.0 with LLVM Exception</p>
 <p><strong>Acknowledgments</strong>: - LLVM Project (compiler infrastructure) - Scheme community (language design inspiration) - JAX/PyTorch (AD implementation insights) - Julia (technical computing design patterns)</p>
 <hr />
-<p><strong>Last Updated</strong>: 2026-09-22 <strong>Document Version</strong>: 1.3.5-evolve</p>
+<p><strong>Last Updated</strong>: 2026-12-04 <strong>Document Version</strong>: 1.4.0-connection</p>
 <p>For detailed API documentation, see <a href="/docs#page=api_reference" data-url="/content/api_reference.html">API_REFERENCE.md</a></p>

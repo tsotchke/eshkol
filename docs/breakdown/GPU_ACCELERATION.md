@@ -1234,8 +1234,9 @@ CPU implementation in the same file (`gpu_memory_cuda.cpp`).
 
 ### What Is Not Implemented
 
-- **SF64/DF64/FP24/FP53/Ozaki-II precision tiers**: These are Metal-only.
-  CUDA has native f64, so software emulation is unnecessary.
+- **SF64/DF64/FP24/FP53 software emulation tiers**: These are Metal-only
+  (CUDA has native f64, plus the opt-in INT8 Tensor-Core Ozaki-II f64 GEMM
+  path `ESHKOL_CUDA_F64_KERNEL=ozaki-int8` documented in Sections 5–6).
 - **Buffer pool**: CUDA uses `cudaMalloc`/`cudaFree` directly. No recycling
   pool is implemented (CUDA's allocator is already efficient for this pattern).
 - **Multi-stream dispatch**: A single CUDA stream is used for all operations.
@@ -1273,8 +1274,9 @@ Metal and CUDA coexist via compile-time guards and runtime detection:
   successfully initializes sets `g_active_backend`; subsequent API calls
   dispatch to it. Only one backend is active at a time.
 
-- **Backend query**: `eshkol_gpu_get_backend()` returns the active enum
-  (`ESHKOL_GPU_METAL`, `ESHKOL_GPU_CUDA`, or `ESHKOL_GPU_NONE`).
+- **Backend query**: `eshkol_gpu_get_backend()` returns the active `EshkolGPUBackend`
+  enum (`ESHKOL_GPU_NONE`, `ESHKOL_GPU_METAL`, `ESHKOL_GPU_CUDA`,
+  `ESHKOL_GPU_VULKAN`, or `ESHKOL_GPU_WEBGPU`).
   `eshkol_gpu_supports_f64()` returns true for CUDA (native) and false
   for "no GPU" (`gpu_memory_cuda.cpp`). The Metal backend reports
   f64 support via SF64 emulation.
@@ -1342,13 +1344,9 @@ honest.
   not also read as FAIL. This is what stops the `gpu-execution` oracle target
   from reading a SKIP as ready.
 
-Of the 19 files in `tests/gpu/`, 18 are real tests and one is the canary.
-
-Note for anyone reading the workflow: `.github/workflows/gpu-execution-gate.yml`
-still pins `GPU_GATE_TOL: '1e-4'`, which overrides the script default in the
-only lane that runs the gate. Flipping that lane to the script's own 1e-9 is
-tracked as a follow-up; until it lands, the tightened default is what a manual
-run enforces, not what CI enforces.
+`tests/gpu/` contains 23 `.esk` test files (including the canary), and
+`.github/workflows/gpu-execution-gate.yml` leaves `GPU_GATE_TOL` unset so CI
+enforces the script's tightened `1e-9` default directly.
 
 ### The payload contract
 

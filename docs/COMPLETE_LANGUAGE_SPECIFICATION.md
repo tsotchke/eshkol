@@ -4816,13 +4816,13 @@ tests/                   # Test suites
 
 Eshkol provides a dual backend architecture: the primary LLVM compilation path and a complementary bytecode VM for the qLLM/transformer weight pipeline and portable execution.
 
-### 28.1 Bytecode Emission
+### 27.1 Bytecode Emission
 
 **Syntax:** `eshkol-run input.esk -B output.eskb`
 
 The `-B` flag compiles source to ESKB (Eshkol Serialized Key Bytecode) binary format alongside normal LLVM compilation. The ESKB file can be executed by the standalone VM or loaded by the weight matrix transformer.
 
-### 28.2 ESKB Binary Format
+### 27.2 ESKB Binary Format
 
 Section-based container with:
 - **Header**: Magic (`ESKB`), version, flags, CRC32 checksum
@@ -4830,16 +4830,16 @@ Section-based container with:
 - **CODE section**: Instruction stream (opcode + signed LEB128 operand per instruction)
 - **META section**: Optional debug metadata (source file path)
 
-### 28.3 VM Architecture
+### 27.3 VM Architecture
 
-Versioned opcode register+stack interpreter (`eshkol_vm.c`):
+73-opcode register+stack interpreter (`eshkol_vm.c`, `OP_COUNT = 73`):
 - **Value representation**: Tagged values {type, union{int64, double, bool, heap_ptr}}
-- **Memory**: Arena-based (OALR regions), heap object table
+- **Memory**: Arena-based (OALR regions, Stage-1 `with-region` + Stage-2 handle reclamation), heap object table
 - **Closures**: Heap-allocated with upvalue capture and mutation
 - **Continuations**: call/cc with stack snapshot, dynamic-wind support
-- **Native calls**: 250+ runtime functions covering math, strings, I/O, complex, rational, bignum, dual numbers, AD tape, tensors, logic, inference, workspace, hash tables, bytevectors, parameters, errors
+- **Native calls**: 1,095 VM-table builtins covering math, strings, I/O, complex, rational, bignum, dual numbers, AD tape, tensors, logic, inference, workspace, hash tables, bytevectors, parameters, errors
 
-### 28.4 Weight Matrix Transformer
+### 27.4 Weight Matrix Transformer
 
 Programs encoded as neural network weights (`weight_matrices.c`):
 - Architecture: d_model=256, 6 layers, FFN_DIM=2304, 12.22M parameters
@@ -4848,7 +4848,7 @@ Programs encoded as neural network weights (`weight_matrices.c`):
 - Exports QLMW binary format for qLLM loading
 
 
-### 28.6 `parameterize` (R7RS)
+### 27.5 `parameterize` (R7RS)
 
 **Syntax:**
 <!-- doc-example: skip pseudo-code: a grammar shape; param/value/body are metavariables -->
@@ -4982,12 +4982,12 @@ This document provides a **complete** specification of the Eshkol programming la
 **Total Coverage:** (counts from `tests/coverage/language_surface.json` and `tests/coverage/coverage_policy.json`, the machine sources the coverage gate reads)
 - All 122 special forms and 114 parser AST operations
 - All 1,144 built-in functions, on a declared language surface of 1,702 constructs
-- 1,065 registered VM builtin names and aliases (the manifest's `builtins_in_vm_table` count)
+- 1,095 registered VM builtin names and aliases (the manifest's `builtins_in_vm_table` count)
 - 73-opcode bytecode VM with ESKB binary format
-- Complete type system (15+ types with 18+ heap subtypes)
+- Complete type system (15+ types with 26 heap subtypes, `HEAP_SUBTYPE_*` 0–25)
 - Full memory management system (OALR arenas)
-- Entire standard library (40 modules)
-- Complete autodiff system (forward, reverse, symbolic, 83 AD node types declared in `inc/eshkol/ad_node_registry.def`)
+- Entire standard library (340 `.esk` modules across `lib/core/`, `lib/agent/`, `lib/math/`, `lib/ml/`, etc.)
+- Complete autodiff system (forward, reverse, symbolic, 96 AD node types declared in `inc/eshkol/ad_node_registry.def`)
 - Dual backend architecture (LLVM + bytecode VM)
 - Weight matrix transformer (3-way verified)
 - Module system with `require`, `provide`, `load`

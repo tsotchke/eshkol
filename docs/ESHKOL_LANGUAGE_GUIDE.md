@@ -176,10 +176,10 @@ Eshkol uses **S-expression syntax** familiar to Lisp/Scheme programmers:
 | Logic Variable | `?x` | Unification variable |
 | Substitution | `(make-substitution)` | Logic binding map |
 | Knowledge Base | `(make-kb)` | Fact store |
-| Factor Graph | `(make-factor-graph n)` | Probabilistic graphical model |
+| Factor Graph | `(make-factor-graph n dims)` | Probabilistic graphical model |
 | Workspace | `(make-workspace dim max-modules)` | Global workspace (consciousness) |
 
-### 1,126 Built-in Functions
+### 1,144 Built-in Functions
 
 Eshkol provides 1,144 built-in functions. They span arithmetic, math, strings, lists, vectors, tensors, automatic differentiation, vector calculus, exact arithmetic, complex numbers, continuations, parallel primitives, GPU operations, signal processing, logic programming, active inference, and web platform APIs.
 
@@ -1519,6 +1519,8 @@ Goodbye!
 ## Technical Architecture
 
 ### Codebase Statistics
+
+*(Historical v1.1-era component breakdown below; at v1.4.0-connection, `lib/backend/llvm_codegen.cpp` alone is 48,067 lines and the full C/C++/header implementation across `lib/`, `inc/`, and `exe/` totals ~517,000 lines alongside 340 `.esk` library modules.)*
 
 | Component | Lines of Code | Purpose |
 |-----------|--------------|---------|

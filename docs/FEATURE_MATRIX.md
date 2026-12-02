@@ -9,7 +9,7 @@ This matrix lists every implemented and planned feature in the Eshkol ecosystem.
 
 **Language surface count (canonical):** the declared language surface is
 **1,702** constructs. The generated manifest records 1,144 builtins,
-122 special forms, 114 internal AST operations and 716 prelude records;
+122 special forms, 114 internal AST operations and 739 prelude records;
 the categories overlap, and the public count deduplicates names and excludes
 internal-only entries. See `tests/coverage/language_surface.json` and
 `scripts/language_coverage.py` for the exact inventory and counting rules.
@@ -133,11 +133,11 @@ commit and is recorded separately in [RELEASE_NOTES.md](../RELEASE_NOTES.md).
 | Computational graphs | Yes | Reverse | Tape-based |
 | Gradient computation | Yes | Reverse | `gradient` |
 | Backpropagation | Yes | Reverse | Full backward pass |
-| Nested gradients | Yes | Reverse + forward-over-reverse | Exact for nested scalar `derivative`, for the direct vector-point gradient-of-gradient (the ESH-0096 shape), and for the *curried* `(define g (gradient f))` route: `(jacobian g point)` answers the Hessian entry-for-entry identically to `(hessian f point)` (SW-05 closed). A point *computed* from the enclosing pass's variables still raises — loud, never a silent zero |
+| Nested gradients | Yes | Reverse + forward-over-reverse | Exact for nested scalar `derivative`, vector-point gradient-of-gradient, curried `(define g (gradient f))`, and computed outer-pass points across every mode via recursive Taylor level carriers (ADR-0027, ADR-0057) |
 | Double backward | Yes | Reverse | Second derivatives via `hessian` (tensor-literal, vector, and variable-bound points, #343) or nested scalar `derivative` |
 | Jacobian matrices | Yes | Reverse | `jacobian` |
 | Hessian matrices | Yes | Reverse | `hessian` |
-| Tape stack (nesting) | Yes | Reverse | 32-level depth |
+| Tape stack (nesting) | Yes | Reverse + Taylor level carrier | Raw tape stack depth 32; arbitrary-depth nesting in all modes via recursive Taylor level carrier (ADR-0027, ADR-0057) |
 | AD-aware tensor ops | Yes | Reverse | vref, matmul work with AD nodes |
 | `gradient` operator | Yes | Reverse | 40+ tests |
 | `jacobian` operator | Yes | Reverse | 15+ tests |
@@ -199,7 +199,8 @@ commit and is recorded separately in [RELEASE_NOTES.md](../RELEASE_NOTES.md).
 | Float64 elements | Yes | N-D | IEEE 754 double |
 | Int64 elements | Planned | N-D | Planned integer tensors |
 | Complex elements | Planned | N-D | Planned |
-| Sparse tensors | Planned | N-D | Planned |
+| Exact rational elements | Yes | N-D | `'exact` dtype (ADR-0058) on native JIT/AOT and bytecode VM |
+| Sparse tensors | Yes | 2-D CSR | `lib/core/ml/sparse.esk` & `sparse_solve.esk` with AD-carrier support |
 
 ---
 
@@ -249,7 +250,7 @@ commit and is recorded separately in [RELEASE_NOTES.md](../RELEASE_NOTES.md).
 | **OALR System** |
 | Arena allocation | Yes | Manual | Bump-pointer, O(1) alloc |
 | Lexical regions | Yes | Manual | `with-region`; unwinds correctly through `raise`/`call/cc` as of v1.3.4-evolve |
-| Region handles | Yes | Manual | v1.3.4-evolve (#341): `region-open` / `region-close` / `region-open?`, a non-lexical surface over the same machinery. Generation-counted handles, so every stale token is detectably stale; out-of-order close is a defined cascade. `region-open?` is `vm-supported`; HANDLE reclamation is native-only (Stage-2), while `with-region` reclaims on both engines |
+| Region handles | Yes | Manual | v1.3.4-evolve (#341): `region-open` / `region-close` / `region-open?`, a non-lexical surface over the same machinery. Generation-counted handles, so every stale token is detectably stale; out-of-order close is a defined cascade. All three are `vm-supported` in `tests/vm_parity/PARITY.tsv` with Stage-2 handle-scoped VM reclamation implemented in v1.4.0-connection |
 | Automatic per-iteration nursery | Yes | Automatic | ESH-0214e: a resident loop that mutates persistent state reclaims per iteration, matching `with-region`. Loop bodies containing a `gradient` op, a `set!` or a `tensor-set!` are excluded by design — scope those with a region handle or `with-region` |
 | Global arena | Yes | Manual | Shared across functions |
 | Region nesting | Yes | Manual | Stack-based |
@@ -275,14 +276,14 @@ commit and is recorded separately in [RELEASE_NOTES.md](../RELEASE_NOTES.md).
 | Macro system | Yes | Hygienic macros | `define-syntax` |
 | HoTT type checker | Yes | Bidirectional | Gradual typing |
 | HoTT identity types, univalence, HITs | Yes | Cubical kernel (ADR-0043): path types, transp/hcomp, Glue, circle, suspension, truncations | `(hott ...)`, `(hott-eval ...)`; JIT, AOT, VM |
-| LLVM IR generation | Yes | LLVM 18-24 (one major pinned per build, 21 by default) | 39 codegen modules; `lib/backend/llvm_codegen.cpp` is 46,537 lines |
+| LLVM IR generation | Yes | LLVM 18-24 (one major pinned per build, 21 by default) | 38 codegen modules; `lib/backend/llvm_codegen.cpp` is 48,067 lines |
 | Native code emission | Yes | x86-64, ARM64 | Object files |
 | Executable linking | Yes | System linker | Standalone binaries |
 | **Optimizations** |
 | Constant folding | Yes | LLVM | Automatic |
 | Dead code elimination | Yes | LLVM | Automatic |
 | Inlining | Yes | LLVM | Automatic |
-| Tail call optimization | Yes | Custom | Self-recursion |
+| Tail call optimization | Yes | Custom + LLVM `musttail` | Self-recursion, mutual recursion, and cross-arity/cross-shared-lib tail-transfer dispatcher |
 | Type-directed optimization | Yes | HoTT | When types known |
 | SIMD vectorization | Yes | LLVM | Loop metadata + micro-kernels |
 | **REPL** |
@@ -600,7 +601,7 @@ every claim about the distribution is decided rather than estimated.
 | Type System Guide | Yes | HoTT types | Dependent types |
 | Examples | Yes | Demo programs | Neural networks, physics, ML |
 | **Testing** |
-| Unit tests | Yes | Component tests | 426 files |
+| Unit tests | Yes | Component tests | 2,941 `.esk` test files (1,667 CTests) |
 | Integration tests | Yes | End-to-end | Full programs |
 | AD verification | Yes | Numerical validation | Gradient checking |
 | Benchmark suite | Yes | Performance tracking | GPU + CPU benchmarks |
@@ -622,7 +623,7 @@ every claim about the distribution is decided rather than estimated.
 | **Supported Architectures** |
 | Feedforward | Yes | Production | Fully connected |
 | CNN | Yes | Production | conv1d/2d/3d, max-pool2d, avg-pool2d, batch/layer norm |
-| RNN | WIP | Prototype | Sequential processing |
+| RNN / LSTM / GRU | Yes | Production | `lib/core/ml/recurrent.esk` with full AD/BPTT |
 | Transformer | Yes | Production | scaled-dot-attention, multi-head, RoPE, positional-encoding |
 | **Training Features** |
 | Batch training | Yes | Production | Via user code |
@@ -1037,8 +1038,7 @@ are not yet scheduled to a specific release.
   multi-host tiers remain W6 work staged at v1.5.0 and later; see ROADMAP.md
 - Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) —
   post-v1.4.0 work, not shipped in v1.4.0-connection
-- Complete backend parity: VM coverage is a documented subset (997 manifest
-  rows, 322 of them `gap`), never complete parity
+- Standalone packaged Embedding SDK (`v1.4.1-ABI`)
 - StableHLO export path specifically (requires MLIR; see "Beta Quality"
   above — separate from raw ONNX tensor export, which is production, see
   below)
@@ -1069,7 +1069,7 @@ not-yet-production, and is listed above accordingly.)
 |---------|--------|-------|
 | **Bytecode VM** |
 | 73-opcode core ISA | Yes | Register+stack architecture, computed-goto dispatch; `OP_COUNT = 73` in `lib/backend/vm_core.c`, the enum `vm_run.c`'s dispatch table indexes. Remeasured on the v1.4.0-connection cut: the long-closure, secondary-raise, popped-tail-call and coverage opcodes occupy 67-72, with `OP_LANGUAGE_COVERAGE_READ = 72` the highest. `lib/backend/eshkol_benchmark.c` declares its own narrower `OpCode` for benchmarking only, tracked as a separate cleanup item |
-| 800 VM-reachable builtins | Yes | Math, string, IO, complex, rational, bignum, dual, AD, tensor, logic, inference, workspace, hash, bytevector, parameter; `tests/coverage/language_surface.json` `counts.builtins_in_vm_table` — 800 on the v1.4.0-connection cut, dispatched through the native-call ID table in `lib/backend/vm_native.c`; remeasured on every cut from the generated manifest rather than restated by hand |
+| 1,095 VM-reachable builtins | Yes | Math, string, IO, complex, rational, bignum, dual, AD, tensor, logic, inference, workspace, hash, bytevector, parameter; `tests/coverage/language_surface.json` `counts.builtins_in_vm_table` — 1,095 on the v1.4.0-connection cut, dispatched through the native-call ID table in `lib/backend/vm_native.c`; remeasured on every cut from the generated manifest rather than restated by hand |
 | ESKB binary format | Yes | Section-based layout, LEB128 encoding, CRC32 checksums |
 | `-B` flag (bytecode emission) | Yes | `eshkol-run input.esk -B output.eskb` |
 | VM compiler integration | Yes | eshkol_vm.c linked into compiler build |
@@ -1083,9 +1083,9 @@ not-yet-production, and is listed above accordingly.)
 | Forward-mode `derivative` (`op:DERIVATIVE`) | Yes | Direct `(derivative f x)` and curried `((derivative f) x)` agree exactly with native. Nested and higher-order differentiation (`derivative`, `derivative-n`, `taylor`, `gradient`, `hessian` in any combination, at any depth and order, at real or complex points) runs on the recursive level carrier of ADR-0027 and matches native |
 | R7RS module forms (`op:IMPORT` / `op:PROVIDE` / `op:REQUIRE`) | Yes | v1.3.4-evolve (#402): the VM lane previously knew none of `define-library` / `import` / `export`. All three move to `vm-supported` with no new waivers, and three latent VM behaviours were corrected with them: `provide` now emits its slot, the module-loader stack stays in step, and a fail-open forward reference is refused |
 | Portable event loop | Yes | v1.3.4-evolve (ESH-0011): `make-event-loop`, `event-loop-poll`, `event-loop-add-fd!`, `event-loop-remove-fd!`, `event-loop-close`, `event-loop-backend` all `vm-supported` |
-| `with-region` | Yes, including reclamation | `op:WITH_REGION` stays `native-only-justified` for ONE undocumented spelling (`(with-region (quote name))` with no other body), not for reclamation: the Stage-1 VM region evacuator (`lib/backend/vm_region_evac.c`, SW-14) brackets the body with native 2213/2214 and reclaims measurably — flat peak RSS at 26 MB across 1 000/4 000/16 000 iterations against 796 MB with the evacuator disabled. Every documented spelling is value-identical on both substrates |
-| Region handles (`region-open` / `region-close`) | Surface yes, reclamation Stage-2 | `region-open?` is `vm-supported`; `region-open` and `region-close` are `native-only-justified`. The name resolves on both substrates and the handle protocol, its validation and every error message are byte-identical (one shared C implementation), so output parity holds — what is native-only is the reclamation. A handle can be closed out of order, from another dynamic extent, or never, whereas `with-region`'s lexical extent tells the teardown where the region ends; that is why the lexical form landed first. The VM announces the boundary at the point of use |
-| Checked ascription `(the <type> expr)` | No | native-only-justified: compile-time type-checker construct, runtime no-op — a VM program that omits it computes the identical result. The contradiction diagnostic added in v1.3.4 is likewise compile-time, so runtime parity is unchanged |
+| `with-region` | Yes, including reclamation | `op:WITH_REGION` is `vm-supported` in `tests/vm_parity/PARITY.tsv`: the Stage-1 VM region evacuator (`lib/backend/vm_region_evac.c`, SW-14) brackets the body with native 2213/2214 and reclaims measurably — flat peak RSS at 26 MB across 1 000/4 000/16 000 iterations against 796 MB with the evacuator disabled |
+| Region handles (`region-open` / `region-close`) | Yes, including Stage-2 reclamation | `region-open`, `region-close`, and `region-open?` are all `vm-supported` in `tests/vm_parity/PARITY.tsv`, with Stage-2 handle-scoped VM reclamation implemented in `lib/backend/vm_native.c` |
+| Checked ascription `(the <type> expr)` | Yes | `op:TYPE_ANNOTATION` is `vm-supported` in `tests/vm_parity/PARITY.tsv` |
 | **Weight Matrix Transformer** |
 | Transformer interpreter | Yes | d_model=256, 6 layers, FFN_DIM=2304, 12.22M params |
 | 3-way verification | Yes | Reference = simulated = matrix-based (127/127 inline, 124/124 traced — corrected 2026-08-25 from "126/126, 123/123" by direct execution: `build/tools/weight_matrices` → `=== Results: 127 passed, 0 failed ===`; matches `docs/SDNC.md`, conformity audit item d8) |
@@ -1093,9 +1093,9 @@ not-yet-production, and is listed above accordingly.)
 | 82 canonical opcodes in weights | Yes | `OP_NATIVE_CALL` remains the external dispatch boundary |
 | **qLLM Bridge** |
 | Eshkol↔qLLM tensors | Yes | Type conversion (double↔float32) with AD integration |
-| Web Platform | Complete | WebAssembly compilation, 59 DOM bindings, browser REPL, eshkol.ai |
+| Web Platform | Complete | WebAssembly compilation, 97 DOM bindings, browser REPL, eshkol.ai |
 | VM Dual Number AD | Complete | Forward-mode AD via dual numbers in bytecode VM |
-| VM Production | Partial (documented subset) | Zero stubs, zero stdout contamination on the surface it implements, gated by the VM source suite, the 81/81 C-API suite, and the release differential (`scripts/run_vm_parity.sh`): <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->. `tests/vm_parity/PARITY.tsv` carries 997 manifest rows on the v1.4.0-connection cut — 630 `vm-supported`, 45 `native-only-justified` (conscious, permanent waivers) and 322 `gap`; the separate `tests/vm_parity/SURFACE_BASELINE.tsv` ratchet has no remaining entries (see [VM_PARITY.md](VM_PARITY.md)). Backend parity is a documented subset, never complete parity |
+| VM Production | Complete (zero-waiver parity) | Zero stubs, zero stdout contamination, gated by the VM source suite, the C-API suite, and the release differential (`scripts/run_vm_parity.sh`): <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->. `tests/vm_parity/PARITY.tsv` carries 1,007 manifest rows on the v1.4.0-connection cut — **1,007 `vm-supported`, 0 `native-only-justified`, 0 `gap`**; `tests/vm_parity/SURFACE_BASELINE.tsv` and `tests/vm_parity/GAP_DISPOSITIONS.tsv` have zero remaining entries (see [VM_PARITY.md](VM_PARITY.md)) |
 | KB Pattern Matching | Complete | Knowledge base queries with ?-wildcard pattern matching |
 
 ## Tensor Linear Algebra (v1.1)
@@ -1210,7 +1210,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for development guidelines.
 
 ---
 
-**Last Updated**: 2026-09-22
-**Document Version**: 1.3.5-evolve
+**Last Updated**: 2026-12-04
+**Document Version**: 1.4.0-connection
 
 For detailed API documentation, see [API_REFERENCE.md](API_REFERENCE.md)

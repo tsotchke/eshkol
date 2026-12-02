@@ -1,5 +1,5 @@
 <h1 id="gradual-typing-in-eshkol">Gradual Typing in Eshkol</h1>
-<p><em>A user guide to the type checker as it stands in v1.3.5-evolve.</em></p>
+<p><em>A user guide to the type checker as it stands in v1.4.0-connection (covering gradual/strict typing, <code>--strict-resources</code> linear resource tracking per ADR-0056, and HoTT/refinement/effect/structural extensions).</em></p>
 <p>Eshkol is a Scheme: every program runs without a single type annotation, and every value carries its type at run time. On top of that sits an optional static checker. You annotate what you want checked, the checker reports what it can prove is wrong, and everything it cannot see stays dynamic. This guide is about using that checker: where to put annotations, what is checked and where, how the checker decides that two types fit, and how to read what it prints.</p>
 <p>The theory, the type representation and the runtime tags are in <a href="/docs#page=breakdown_type_system" data-url="/content/breakdown_type_system.html">the type system breakdown</a>. The design record for the rules on this page is <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0013-gradual-type-relation.md" target="_blank" rel="noopener noreferrer">ADR 0013 — One gradual type relation</a>.</p>
 <p>Every example on this page is executed by the documentation example gate on the JIT and as a compiled binary, and the output shown is what the build prints.</p>
@@ -69,8 +69,12 @@
 <td>The default, as above.</td>
 </tr>
 <tr>
+<td><code>--strict-resources</code></td>
+<td>Enforce compile-time linear resource tracking for <code>core.net</code> sockets, TLS sessions, and handles (ADR-0056).</td>
+</tr>
+<tr>
 <td><code>--unsafe</code></td>
-<td>Skip all type checks.</td>
+<td>Skip all type and ownership checks.</td>
 </tr>
 </tbody>
 </table>

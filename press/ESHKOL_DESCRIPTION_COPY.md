@@ -21,8 +21,8 @@ coins and variance-reduction confidence diagnostics, and strict-projected
 Gumbel-Softmax/Concrete grammar proposals, each relaxed candidate re-verified
 exactly), Verificatum independent Lean proof replay (ADR-0061, ADR-0063) with
 395 machine-checked Lean 4.12.0 theorems across 12 standalone proof files (287
-for the mathematics programme, 108 in `EshkolSBLCRelaxation.lean`), 86 verified
-example programs, and built-in zero-dependency PNG/JPEG/BMP/WebP codecs.
+for the mathematics programme, 108 in `EshkolSBLCRelaxation.lean`), 90 tracked
+example programs (50 mathematics), and built-in zero-dependency PNG/JPEG/BMP/WebP codecs.
 <!-- source: CHANGELOG.md §1.4.0-connection (#845, #956, #958); RELEASE_NOTES.md -->
 
 Eshkol v1.3.6-evolve checks mathematics that machines discovered. That is not a
@@ -49,10 +49,10 @@ three engines, eighteen byte-exact transcripts.
 <!-- source: tests/continuations/ (6 fixtures), scripts/run_continuation_tests.sh (runs each on -r, AOT, VM against tests/continuations/expected) -->
 
 Eshkol is a compiled programming language for mathematical and cognitive
-computing. The repository ships v1.3.6-evolve (October 2026) of the compiler,
-which documents every example program it carries — 67 of them, 46 mathematics —
+computing. The repository ships v1.4.0-connection (December 2026) of the compiler,
+which documents every example program it carries — 90 of them, 50 mathematics —
 with each program's algorithm, arithmetic, executable checks and limits.
-<!-- source: docs/examples/catalogue.json (67 entries, 46 kind=mathematics); CHANGELOG.md §1.3.6-evolve (#742) -->
+<!-- source: docs/examples/catalogue.json (90 entries, 50 kind=mathematics); CHANGELOG.md §1.4.0-connection -->
 Since v1.3.5-evolve, alongside re-entrant continuations, the bytecode VM has its
 own region evacuator, so `with-region` reclaims memory there the way it already
 does on native codegen: the same fixture holds flat at 33, 34 and 34 MB across 1,000,
@@ -123,13 +123,13 @@ every engine. The consciousness engine exposes twenty-two builtins covering
 unification, factor-graph belief propagation, free-energy minimisation, and
 global-workspace softmax competition. As of v1.3.6-evolve the same language
 reproduces published results of AI-driven mathematical discovery with exact
-arithmetic, and its example catalogue documents 46 mathematics programs with the
+arithmetic, and its example catalogue documents 50 mathematics programs with the
 limits of what each establishes.
 
 The flagship demonstration is the SDNC paper artefact: a single shell invocation
 regenerates the 12.22M-parameter weight tensor and verifies that a reference C
 interpreter, a simulated transformer, and a matrix-based forward pass agree on
-123 of 123 traced programs at every step on every dimension of the
+127 of 127 inline programs at every step on every dimension of the
 256-dimensional state vector. The artefact lives in the same repository as the
 compiler that hosts it.
 

@@ -18,12 +18,11 @@ before a coordinated disclosure window has been agreed.
 
 ## Supported Versions
 
-| Version          | Security fixes                |
-| ---------------- | ----------------------------- |
-| v1.3.6 (current) | yes                           |
-| v1.3.0 - v1.3.5  | yes                           |
-| v1.2.x           | yes (until v1.4 GA)           |
-| < v1.2           | no                            |
+| Version            | Security fixes                |
+| ------------------ | ----------------------------- |
+| v1.4.0 (current)   | yes                           |
+| v1.3.x             | yes                           |
+| < v1.3             | no                            |
 
 ## Trust Boundaries
 

@@ -10,7 +10,7 @@ sources:
 ---
 # Gradual Typing in Eshkol
 
-*A user guide to the type checker as it stands in v1.3.5-evolve.*
+*A user guide to the type checker as it stands in v1.4.0-connection (covering gradual/strict typing, `--strict-resources` linear resource tracking per ADR-0056, and HoTT/refinement/effect/structural extensions).*
 
 Eshkol is a Scheme: every program runs without a single type annotation, and
 every value carries its type at run time. On top of that sits an optional
@@ -111,7 +111,8 @@ Two flags change the policy:
 |---|---|
 | `--types=strict` (or `--strict-types`) | Every type diagnostic is an error. No code is generated and the exit status is nonzero. |
 | `--types=gradual` | The default, as above. |
-| `--unsafe` | Skip all type checks. |
+| `--strict-resources` | Enforce compile-time linear resource tracking for `core.net` sockets, TLS sessions, and handles (ADR-0056). |
+| `--unsafe` | Skip all type and ownership checks. |
 
 Under `--strict-types` the same program stops at compile time:
 
