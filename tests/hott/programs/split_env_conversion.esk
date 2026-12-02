@@ -25,6 +25,11 @@
   (define (f (l : Level)) : (-> Bool (U (lsuc l))) (split (true (U l)) (false (U l))))
   (example (Path (-> Bool (U 1)) (f 0) (f 0)) (lambda (i) (f 0)))
   (define (h (l : Level)) : (Path (-> Bool (U (lsuc l))) (f l) (f l)) (lambda (i) (f l)))
+  ;; A split captures a constructor with two independently evaluated fields.
+  (data Flags (flags (left : Bool) (right : Bool)))
+  (define (hold (bits : Flags)) : (-> Bool Flags) (split (true bits) (false bits)))
+  (example (Path (-> Bool Flags) (hold (flags true false)) (hold (flags true false)))
+           (lambda (i) (hold (flags true false))))
   (define r : (-> Bool Bool) (k neg)))
 
 (display (hott-eval (r true))) (newline)
