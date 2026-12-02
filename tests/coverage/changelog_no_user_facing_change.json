@@ -37,6 +37,11 @@
       "pr": 773,
       "class": "test-only",
       "reason": "Makes the ABI language-selection test independent of an ignored scratch build, uses Scheme vectors in portable generated properties, and recognizes the implemented VM compiler lowering in surface checks; compiler/runtime behavior and divergence baselines are unchanged."
+    },
+    {
+      "pr": 984,
+      "class": "docs-only",
+      "reason": "Proposes semantics for a future observation interface in ADR-0010. The distributed runtime and its exported symbols are unchanged."
     }
   ]
 }
