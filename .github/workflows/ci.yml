@@ -711,7 +711,8 @@ jobs:
         if: always()
         run: |
           python3 scripts/run_compiler_assurance.py
-          python3 scripts/run_compiler_assurance.py --verify
+          python3 scripts/run_compiler_assurance.py --verify --verify-source .
+          python3 tests/toolchain/compiler_assurance_receipt_replay_test.py --source-tree .
 
       - name: Preserve compiler treatment corpus
         if: always()
