@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import statistics
@@ -44,40 +45,160 @@ def execute(argv, cwd, env=None):
                 'stderr':str(exc.stderr or ''), 'started_at':start, 'elapsed_s':time.time()-start}
 
 
-def validate(rows):
+TARGET_PATH = 'lib/backend/tensor_backward.cpp'
+TARGET_FUNCTION = 'eshkol_tensor_backward_dispatch'
+TARGET_SITE = f'{TARGET_PATH}:{TARGET_FUNCTION}'
+SCHEMA = 'eshkol.compiler_assurance.observation.v1'
+
+
+def parse_report(stdout):
+    report = json.loads(stdout)
+    if not isinstance(report['results'], list):
+        raise ValueError('invalid dispatch site list')
+    for item in report['results']:
+        item['site'] = item['site'].replace('\\', '/')
+    return report
+
+
+def grade_observation(row):
+    """Independently grade the raw gate report against this experiment's treatment."""
+    dose = row['dose']
+    if (row['schema'] != SCHEMA or row['mutation'] != 'remove-closed-enum-case'
+            or type(dose) is not int or dose not in (0, 1, 2)):
+        raise ValueError('unknown closed-enum observation')
+    raw = row['execution']
+    report = parse_report(raw['stdout'])
+    if (row.get('parse_error') or report['error'] is not None
+            or report['status'] != ('FAIL' if dose else 'PASS')
+            or type(raw['exit_code']) is not int or raw['exit_code'] != int(dose > 0)):
+        raise ValueError('raw verdict or exit disagrees with the control')
+    members = None
+    sites = set()
+    for result in report['results']:
+        site = result['site']
+        findings = result['findings']
+        if not site or site in sites or not isinstance(findings, list):
+            raise ValueError('duplicate or malformed dispatch site')
+        sites.add(site)
+        if site == TARGET_SITE:
+            if result['enum'] != 'ad_node_type_t':
+                raise ValueError('wrong target enum')
+            members = set()
+            for finding in findings:
+                match = re.fullmatch(r'does not name enum member: (AD_NODE_\w+)', finding)
+                if not match or match[1] in members:
+                    raise ValueError('unexpected or duplicate finding on the target switch')
+                members.add(match[1])
+        elif findings:
+            raise ValueError(f'finding outside the target switch: {site}')
+    if (members is None or len(members) != dose or type(row['score']) is not int
+            or row['score'] != len(members)):
+        raise ValueError('target findings disagree with dose or score')
+    return members, sites, report
+
+
+def validate(rows, reference=None):
     errors = []
-    by_dose = {dose:[r for r in rows if r['dose']==dose] for dose in (0,1,2)}
-    if len(rows)!=12 or len({r['execution_id'] for r in rows})!=len(rows):
-        errors.append('expected twelve distinct process executions across exactly three doses')
-    for dose, cohort in by_dose.items():
-        if len(cohort)<4:
-            errors.append(f'dose {dose}: fewer than four actual executions')
-        if len({r['execution_id'] for r in cohort}) != len(cohort):
-            errors.append(f'dose {dose}: duplicate execution identity')
-        if any(not r.get('execution') or r.get('parse_error') for r in cohort):
-            errors.append(f'dose {dose}: missing or invalid raw gate execution')
-    for row in rows:
+    scores = {dose: [] for dose in (0, 1, 2)}
+    ids, frames = set(), set()
+    treatments = {}
+    common = None
+    if len(rows) != 12:
+        errors.append('expected twelve distinct process executions')
+    for index, row in enumerate(rows):
         try:
-            parsed=json.loads(row['execution']['stdout'])
-            observed=sum(len(item['findings']) for item in parsed['results'])
-            if parsed.get('error') or observed != row['score']:
-                errors.append('stored score contradicts raw gate output')
-        except (KeyError,TypeError,ValueError):
-            errors.append('raw gate output cannot be independently graded')
-    if errors: return {'status':'FAIL','errors':errors}
-    scores = {d:[r['score'] for r in cohort] for d,cohort in by_dose.items()}
+            members, sites, report = grade_observation(row)
+            dose, seed = row['dose'], row['frame']['python_hash_seed']
+            eid = row['execution_id']
+            if not isinstance(eid, str) or not eid or eid in ids:
+                raise ValueError('missing or duplicate execution identity')
+            if type(seed) is not int or seed not in range(4) or (seed, dose) in frames:
+                raise ValueError('missing or duplicate seed/dose combination')
+            if (not re.fullmatch('[0-9a-f]{40}(?:[0-9a-f]{24})?', row['git_sha'])
+                    or not re.fullmatch('[0-9a-f]{64}', row['gate_sha256'])
+                    or not re.fullmatch('[0-9a-f]{64}', row['source_sha256'])):
+                raise ValueError('invalid revision or source digest')
+            cohort = (row['git_sha'], row['gate_sha256'], sites)
+            if common is not None and common != cohort:
+                raise ValueError('revision, gate or observed site set changed across repeats')
+            identity = (row['source_sha256'], members)
+            if dose in treatments and treatments[dose] != identity:
+                raise ValueError('source or removed members changed within dose')
+            if reference is not None:
+                gate_digest, expected = reference
+                digests, expected_members, replayed = expected[dose]
+                if (row['gate_sha256'] != gate_digest or row['source_sha256'] not in digests
+                        or members != expected_members
+                        or json.dumps(report, sort_keys=True) != json.dumps(replayed, sort_keys=True)):
+                    raise ValueError('recorded evidence disagrees with the supplied source')
+            common = cohort
+            ids.add(eid)
+            frames.add((seed, dose))
+            treatments[dose] = identity
+            scores[dose].append(row['score'])
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            errors.append(f'observation {index}: {exc}')
+    if not errors:
+        if len({item[0] for item in treatments.values()}) != 3:
+            errors.append('different doses share a source digest')
+        if not treatments[1][1] < treatments[2][1]:
+            errors.append('two-case treatment does not extend the one-case treatment')
+    if errors:
+        return {'status': 'FAIL', 'errors': errors}
     noise = max(max(v)-min(v) for v in scores.values())
     margin = min(min(scores[1]),min(scores[2])) - max(scores[0])
-    if any(r['execution']['exit_code'] != (0 if r['dose']==0 else 1) for r in rows):
-        errors.append('baseline failed or injected fault survived')
-    if max(scores[0]) != 0: errors.append('baseline has findings')
-    if not (statistics.mean(scores[0]) < statistics.mean(scores[1]) < statistics.mean(scores[2])):
-        errors.append('finding score did not respond monotonically to dose')
-    if margin <= noise: errors.append('treatment response does not exceed measured noise')
-    return {'status':'FAIL' if errors else 'PASS','errors':errors,
+    return {'status':'PASS','errors':[],
             'scores':scores,'measured_noise_range':noise,'treatment_margin':margin,
             'instrument_resolution':1,'decision_threshold':0.5,
             'noise_method':'maximum within-dose range of four fresh process observations; findings are integer counts'}
+
+
+def source_reference(root, revision):
+    """Replay the explicitly selected checkout. Receipt argv and paths are never used."""
+    import gate_exhaustive_dispatch as gate
+
+    if not (root / '.git').exists():
+        raise ValueError('--verify-source requires a Git checkout at the recorded revision')
+    head = subprocess.run(['git', 'rev-parse', '--verify', 'HEAD'], cwd=root,
+                          capture_output=True, text=True)
+    if head.returncode or head.stdout.strip() != revision:
+        raise ValueError('recorded revision disagrees with the supplied checkout')
+    source_path = root / TARGET_PATH
+    source = source_path.read_text(encoding='utf-8')
+    try:
+        body = gate.function_body(source, TARGET_FUNCTION)
+    except gate.GateError as exc:
+        raise ValueError(str(exc)) from exc
+    labels = list(re.finditer(r'case\s+(AD_NODE_\w+)\s*:', body))[:2]
+    if len({label[1] for label in labels}) != 2:
+        raise ValueError('cannot identify two distinct treatment labels')
+
+    script = Path('scripts/gate_exhaustive_dispatch.py')
+    reference = {}
+    with tempfile.TemporaryDirectory(prefix='eshkol-assurance-replay-') as tmp:
+        tree = Path(tmp)
+        # Historical gates registered different translation units. Give the
+        # selected gate its own source layout, including its registry inputs.
+        for directory in ('inc', 'lib'):
+            shutil.copytree(root / directory, tree / directory)
+        shutil.copyfile(root / 'CMakeLists.txt', tree / 'CMakeLists.txt')
+        (tree / script.parent).mkdir()
+        shutil.copyfile(root / script, tree / script)
+        for dose in (0, 1, 2):
+            altered = body
+            for label in reversed(labels[:dose]):
+                altered = altered[:label.start()] + altered[label.end():]
+            treatment = source.replace(body, altered, 1)
+            (tree / TARGET_PATH).write_text(treatment, encoding='utf-8')
+            raw = execute([sys.executable, '-IBS', str(script), '--format', 'json', '--no-trace'], tree)
+            if raw['exit_code'] != int(dose > 0):
+                raise ValueError(f'source replay at dose {dose} exited {raw["exit_code"]}')
+            report = parse_report(raw['stdout'])
+            # The producer writes text using its host newline convention.
+            digests = {hashlib.sha256(treatment.replace('\n', nl).encode('utf-8')).hexdigest()
+                       for nl in ('\n', '\r\n')}
+            reference[dose] = digests, {label[1] for label in labels[:dose]}, report
+    return digest(root / script), reference
 
 
 def corpus(root, out):
@@ -92,11 +213,10 @@ def corpus(root, out):
             target=projection/rel
             target.parent.mkdir(parents=True,exist_ok=True)
             shutil.copy2(root/rel,target)
-        target=projection/'lib/backend/tensor_backward.cpp'
+        target=projection/TARGET_PATH
         original=target.read_text()
         # Mutate actual cases in the actual first registered dispatcher.
-        body=gate.function_body(original,'eshkol_tensor_backward_dispatch')
-        import re
+        body=gate.function_body(original,TARGET_FUNCTION)
         cases=re.findall(r'case\s+(AD_NODE_\w+)\s*:',body)
         if len(cases)<2: raise RuntimeError('cannot find two mutation anchors')
         for repeat in range(4):
@@ -107,7 +227,7 @@ def corpus(root, out):
                 target.write_text(original.replace(body,altered,1))
                 raw=execute([sys.executable,str(projection/'scripts/gate_exhaustive_dispatch.py'),
                              '--format','json','--no-trace'],projection,dict(os.environ,PYTHONHASHSEED=str(repeat)))
-                row={'schema':'eshkol.compiler_assurance.observation.v1','execution_id':str(uuid.uuid4()),
+                row={'schema':SCHEMA,'execution_id':str(uuid.uuid4()),
                      'git_sha':head,'gate_sha256':digest(root/'scripts/gate_exhaustive_dispatch.py'),
                      'source_sha256':digest(target),'dose':dose,'execution':raw,
                      'mutation':'remove-closed-enum-case','score':None,
@@ -172,21 +292,17 @@ def runtime(root, binary, out):
 
 def execution_event(row):
     """Grade a control against its expected exit while retaining the raw result."""
-    dose=row['dose']
-    expected_exit=0 if dose==0 else 1 if dose in (1,2) else None
-    raw=row.get('execution',{})
-    valid=False
+    dose = row.get('dose')
+    expected_exit = int(dose > 0) if type(dose) is int and dose in (0, 1, 2) else None
+    raw = row.get('execution')
+    raw = raw if isinstance(raw, dict) else {}
     try:
-        parsed=json.loads(raw['stdout'])
-        observed=sum(len(item['findings']) for item in parsed['results'])
-        valid=(not parsed.get('error') and not row.get('parse_error')
-               and observed==row['score']
-               and (observed==0 if dose==0 else observed>0))
-    except (KeyError,TypeError,ValueError):
-        pass
-    passed=valid and expected_exit is not None and raw.get('exit_code')==expected_exit
+        grade_observation(row)
+        passed = True
+    except (AttributeError, KeyError, TypeError, ValueError):
+        passed = False
     return {'kind':'compiler_assurance_execution','name':'closed_enum_dispatch',
-            'value':'PASS' if passed else 'FAIL','execution_id':row['execution_id'],
+            'value':'PASS' if passed else 'FAIL','execution_id':row.get('execution_id'),
             'dose':dose,'expected_exit_code':expected_exit,
             'actual_exit_code':raw.get('exit_code'),
             'raw_gate_verdict':'PASS' if raw.get('exit_code')==0 else 'FAIL',
@@ -194,9 +310,17 @@ def execution_event(row):
 
 
 def self_test():
-    rows=[{'dose':d,'score':d,'execution_id':str(uuid.uuid4()),'execution':{'exit_code':0 if d==0 else 1,
-                 'stdout':json.dumps({'results':[{'findings':['missing']*d}]})}}
-          for d in (0,1,2) for _ in range(4)]
+    rows = []
+    for dose in (0, 1, 2):
+        findings = ['does not name enum member: AD_NODE_' + name for name in ('A', 'B')[:dose]]
+        report = {'status': 'FAIL' if dose else 'PASS', 'error': None, 'results': [
+            {'site': TARGET_SITE, 'enum': 'ad_node_type_t', 'findings': findings}]}
+        for seed in range(4):
+            rows.append({'schema': SCHEMA, 'mutation': 'remove-closed-enum-case',
+                         'dose': dose, 'score': dose, 'execution_id': str(uuid.uuid4()),
+                         'gate_sha256': 'a'*64, 'source_sha256': str(dose)*64, 'git_sha': 'b'*40,
+                         'frame': {'python_hash_seed': seed},
+                         'execution': {'exit_code': int(dose > 0), 'stdout': json.dumps(report)}})
     if validate(rows)['status']!='PASS': raise AssertionError('valid controls rejected')
     if any(execution_event(row)['value']!='PASS' for row in rows):
         raise AssertionError('expected control outcomes rejected')
@@ -241,12 +365,30 @@ def main():
     p.add_argument('--runtime-only',action='store_true')
     p.add_argument('--self-test',action='store_true')
     p.add_argument('--verify',action='store_true',help='fail closed on missing, incomplete, or vacuous stored executions')
+    p.add_argument('--verify-source', type=Path, metavar='TREE',
+                   help='with --verify, replay the gate from trusted checkout TREE and compare each complete raw report')
     a=p.parse_args()
+    if a.verify_source and not a.verify:
+        p.error('--verify-source requires --verify')
     if a.self_test:
         print(json.dumps(self_test())); return 0
     if a.verify:
-        rows=[json.loads(path.read_text()) for path in sorted((a.output/'raw').glob('*.json'))]
-        report=validate(rows)
+        try:
+            rows = []
+            for path in sorted((a.output/'raw').glob('*.json')):
+                row = json.loads(path.read_text())
+                if path.name != f"{row['frame']['python_hash_seed']}-{row['dose']}.json":
+                    raise ValueError(f'{path.name}: filename disagrees with frame or dose')
+                rows.append(row)
+            report = validate(rows)
+            if report['status'] == 'PASS' and a.verify_source:
+                if rows[0]['gate_sha256'] != digest(a.verify_source / 'scripts/gate_exhaustive_dispatch.py'):
+                    raise ValueError('gate digest disagrees with the supplied source')
+                report = validate(rows, source_reference(a.verify_source, rows[0]['git_sha']))
+                if report['status'] == 'PASS':
+                    report['source_replay'] = {'revision': rows[0]['git_sha'], 'doses': 3, 'receipts': len(rows)}
+        except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            report = {'status': 'FAIL', 'errors': [str(exc)]}
         print(json.dumps(report,indent=2))
         return report['status']!='PASS'
     # Replace only this runner's own evidence tree; never union stale passes.
