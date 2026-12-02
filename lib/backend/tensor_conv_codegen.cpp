@@ -1978,10 +1978,8 @@ llvm::Value* TensorCodegen::layerNorm(const eshkol_operations_t* op) {
  *
  * A tagged value this function does not recognize as numeric (a non-
  * numeric heap object, or a base type other than INT64/DOUBLE/HEAP_PTR)
- * falls back to 0.0 rather than reinterpreting its payload -- matching
- * ArithmeticCodegen::extractAsDouble's own non-numeric fallback, since a
- * tensor element genuinely has no double to report for e.g. a boolean or a
- * string and this call site has no raise/exception plumbing of its own.
+ * raises a runtime type error via ctx_.emitRaise() rather than silently
+ * coercing to 0.0 or reinterpreting its payload.
  */
 llvm::Value* TensorCodegen::extractAsDouble(llvm::Value* tagged_val) {
     if (!tagged_val) return nullptr;
@@ -2077,17 +2075,14 @@ llvm::Value* TensorCodegen::extractAsDouble(llvm::Value* tagged_val) {
     int_bb = builder.GetInsertBlock();
 
     builder.SetInsertPoint(fallback_bb);
-    llvm::Value* zero_fallback = llvm::ConstantFP::get(ctx_.doubleType(), 0.0);
-    builder.CreateBr(merge_bb);
-    fallback_bb = builder.GetInsertBlock();
+    ctx_.emitRaise("Type error in tensor operation: expected numeric value");
 
     builder.SetInsertPoint(merge_bb);
-    llvm::PHINode* result = builder.CreatePHI(ctx_.doubleType(), 5, "ead_t_result");
+    llvm::PHINode* result = builder.CreatePHI(ctx_.doubleType(), 4, "ead_t_result");
     result->addIncoming(dbl_val, dbl_bb);
     result->addIncoming(rat_dbl, rational_bb);
     result->addIncoming(bn_dbl, bignum_bb);
     result->addIncoming(int_as_dbl, int_bb);
-    result->addIncoming(zero_fallback, fallback_bb);
     return result;
 }
 

@@ -2539,7 +2539,8 @@ static llvm::Error validate_stdlib_bitcode_file(const std::string& path)
             path.c_str());
     }
     llvm::LLVMContext context;
-    auto module = llvm::parseBitcodeFile((*buffer)->getMemBufferRef(), context);
+    auto module = llvm::getLazyBitcodeModule(
+        (*buffer)->getMemBufferRef(), context, /*ShouldLazyLoadMetadata=*/true);
     if (!module) {
         return llvm::createStringError(
             llvm::errc::invalid_argument,
@@ -5048,6 +5049,9 @@ static int eshkol_run_main(int argc, char **argv)
         }
         eshkol_init_limits_from_env();
 
+        // Plumb -O<n> into JIT codegen (defaults to -O0 for fast interactive eval)
+        eshkol_set_optimization_level(opt_level);
+
         // Create JIT context
         eshkol::ReplJITContext jit_ctx;
 
@@ -5166,6 +5170,9 @@ static int eshkol_run_main(int argc, char **argv)
             return 1;
         }
         eshkol_init_limits_from_env();
+
+        // Plumb -O<n> into JIT codegen (defaults to -O0 for fast turnaround)
+        eshkol_set_optimization_level(opt_level);
 
         // Create JIT context
         eshkol::ReplJITContext jit_ctx;

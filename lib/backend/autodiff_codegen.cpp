@@ -8300,7 +8300,11 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
 
     ctx_.builder().CreateCondBr(should_return_ad_node, return_ad_node, return_tensor);
 
-    // DOUBLE BACKWARD PATH: Return AD node connected to outer graph
+    // DOUBLE BACKWARD PATH: Never use a monomial degree heuristic that silently
+    // drops derivatives (returns 0.0) for transcendentals or general expressions.
+    // Under ADR-0057, if an outermost reverse pass armed its forward-column retry,
+    // defer to forward columns so the enclosing pass recomputes the exact higher
+    // derivative via nested forward levels; otherwise refuse explicitly.
     ctx_.builder().SetInsertPoint(return_ad_node);
 
     // Get the scalar gradient value from result tensor
@@ -8310,171 +8314,39 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     Value* scalar_grad_val = ctx_.builder().CreateBitCast(scalar_grad_int, ctx_.doubleType());
 
     // Get current tape (which IS the outer tape after popTapeContext)
-    // After inner gradient's push/pop, ctx_.currentAdTape() is restored to outer tape
     Value* outer_tape_for_result = ctx_.builder().CreateLoad(PointerType::getUnqual(ctx_.context()), ctx_.currentAdTape());
 
-    // Create an AD expression on outer tape that connects gradient to input
-    // For f(x) = x^n, f'(x) = n*x^(n-1)
-    // The gradient depends on x, so we need to express this dependency
-    //
-    // Key insight: For many functions, f'(x) is approximately proportional to some power of x.
-    // We use the chain rule: if result = g(outer) where g is the gradient function,
-    // then d(result)/d(outer) is the Hessian.
-    //
-    // For scalar polynomial-like functions, we can approximate:
-    // result = (grad_value / outer_value) * outer
-    // This gives d(result)/d(outer) = grad_value / outer_value
-    //
-    // For f(x) = x^n: f'(x) = n*x^(n-1), so at x=a, f'(a) = n*a^(n-1)
-    // f''(x) = n*(n-1)*x^(n-2)
-    // f''(a)/f'(a) = (n-1)/a
-    // So f''(a) = f'(a) * (n-1) / a
-    //
-    // We don't know n, but we can compute: f'(a) * derivative_factor
-    // where derivative_factor is an approximation based on function structure.
-    //
-    // For now, use a simple linear connection: result = k * outer
-    // where k = grad_value / outer_value
-    // This gives d(result)/d(outer) = k = grad_value / outer_value
-
-    // Get the stored outer AD node
-    Value* outer_node_for_expr = stored_outer;
-
-    // Get outer node's value
-    Value* outer_val_ptr = ctx_.builder().CreateStructGEP(ctx_.adNodeType(), outer_node_for_expr, 1);
-    Value* outer_val = ctx_.builder().CreateLoad(ctx_.doubleType(), outer_val_ptr);
-
-    // DEGREE-BASED DOUBLE BACKWARD EXPRESSION
-    // The ctx_.gradientXDegree() counter tracks the polynomial degree of f'(x) in x.
-    // For f'(x) = k * x^m:
-    //   - m = 0 (constant): f'(x) = k, f''(x) = 0
-    //   - m = 1 (linear): f'(x) = k*x, f''(x) = k
-    //   - m = 2 (quadratic): f'(x) = k*x², f''(x) = 2*k*x
-    //
-    // We create an AD expression: result = k * x^m where k = grad/x^m
-    // This ensures d(result)/dx = k * m * x^(m-1) = correct f''(x)
-
-    // Load the detected degree
-    // Note: The counter tracks multiplications by x value during backward.
-    // For x²: count=2 (both inputs are x), actual degree = 1
-    // For x³: count=3, actual degree = 2
-    // So actual_degree = max(0, count - 1)
-    Value* raw_count = ctx_.builder().CreateLoad(ctx_.int64Type(), ctx_.gradientXDegree());
-    Value* detected_degree = ctx_.builder().CreateSelect(
-        ctx_.builder().CreateICmpEQ(raw_count, ConstantInt::get(ctx_.int64Type(), 0)),
-        ConstantInt::get(ctx_.int64Type(), 0),
-        ctx_.builder().CreateSub(raw_count, ConstantInt::get(ctx_.int64Type(), 1)));
-
-    // N-DIMENSIONAL DERIVATIVES: Support arbitrary polynomial degree
-    // For f'(x) = k * x^n:
-    //   - Compute outer_val^n to get scale factor k = grad / (outer_val^n)
-    //   - Build AD expression: k * x^n using repeated multiplication
-    //   - This ensures d(result)/dx = k * n * x^(n-1) = correct higher derivative
-
-    // Create blocks for degree handling
-    BasicBlock* degree_0_bb = BasicBlock::Create(ctx_.context(), "degree_0", current_func);
-    BasicBlock* degree_n_bb = BasicBlock::Create(ctx_.context(), "degree_n", current_func);
-    BasicBlock* degree_merge_bb = BasicBlock::Create(ctx_.context(), "degree_merge", current_func);
-
-    // Check if degree is 0 (constant - no x dependency)
-    Value* is_degree_0 = ctx_.builder().CreateICmpEQ(detected_degree, ConstantInt::get(ctx_.int64Type(), 0));
-    ctx_.builder().CreateCondBr(is_degree_0, degree_0_bb, degree_n_bb);
-
-    // DEGREE 0: Constant gradient, f''(x) = 0
-    // Result is just a constant AD node (no x dependency)
-    ctx_.builder().SetInsertPoint(degree_0_bb);
-    Value* const_result_node = createADConstantOnTape(outer_tape_for_result, scalar_grad_val);
-    ctx_.builder().CreateBr(degree_merge_bb);
-    BasicBlock* degree_0_exit = ctx_.builder().GetInsertBlock();
-
-    // DEGREE N: Polynomial gradient f'(x) = k*x^n
-    // Result = k * x^n where k = grad/x^n
-    // We compute x^n both as a double (for k) and as AD expression (for result)
-    ctx_.builder().SetInsertPoint(degree_n_bb);
-
-    // Compute outer_val^n using a loop
-    Value* pow_val_ptr = ctx_.builder().CreateAlloca(ctx_.doubleType(), nullptr, "pow_val");
-    ctx_.builder().CreateStore(ConstantFP::get(ctx_.doubleType(), 1.0), pow_val_ptr);
-    Value* pow_idx_ptr = ctx_.builder().CreateAlloca(ctx_.int64Type(), nullptr, "pow_idx");
-    ctx_.builder().CreateStore(ConstantInt::get(ctx_.int64Type(), 0), pow_idx_ptr);
-
-    BasicBlock* pow_loop_cond = BasicBlock::Create(ctx_.context(), "pow_loop_cond", current_func);
-    BasicBlock* pow_loop_body = BasicBlock::Create(ctx_.context(), "pow_loop_body", current_func);
-    BasicBlock* pow_loop_exit = BasicBlock::Create(ctx_.context(), "pow_loop_exit", current_func);
-
-    ctx_.builder().CreateBr(pow_loop_cond);
-
-    ctx_.builder().SetInsertPoint(pow_loop_cond);
-    Value* pow_i = ctx_.builder().CreateLoad(ctx_.int64Type(), pow_idx_ptr);
-    Value* pow_continue = ctx_.builder().CreateICmpULT(pow_i, detected_degree);
-    ctx_.builder().CreateCondBr(pow_continue, pow_loop_body, pow_loop_exit);
-
-    ctx_.builder().SetInsertPoint(pow_loop_body);
-    Value* current_pow = ctx_.builder().CreateLoad(ctx_.doubleType(), pow_val_ptr);
-    Value* next_pow = ctx_.builder().CreateFMul(current_pow, outer_val);
-    ctx_.builder().CreateStore(next_pow, pow_val_ptr);
-    Value* next_pow_i = ctx_.builder().CreateAdd(pow_i, ConstantInt::get(ctx_.int64Type(), 1));
-    ctx_.builder().CreateStore(next_pow_i, pow_idx_ptr);
-    ctx_.builder().CreateBr(pow_loop_cond);
-
-    ctx_.builder().SetInsertPoint(pow_loop_exit);
-    Value* outer_val_pow_n = ctx_.builder().CreateLoad(ctx_.doubleType(), pow_val_ptr);
-
-    // Compute scale factor k = grad / x^n
-    Value* scale_factor_n = ctx_.builder().CreateFDiv(scalar_grad_val, outer_val_pow_n);
-    Value* scale_const_n = createADConstantOnTape(outer_tape_for_result, scale_factor_n);
-
-    // Build AD expression x^n using repeated multiplication
-    // Start with x, then multiply by x (n-1) more times
-    Value* ad_pow_ptr = ctx_.builder().CreateAlloca(PointerType::getUnqual(ctx_.context()), nullptr, "ad_pow");
-    ctx_.builder().CreateStore(outer_node_for_expr, ad_pow_ptr);
-    Value* ad_pow_idx_ptr = ctx_.builder().CreateAlloca(ctx_.int64Type(), nullptr, "ad_pow_idx");
-    ctx_.builder().CreateStore(ConstantInt::get(ctx_.int64Type(), 1), ad_pow_idx_ptr);
-
-    BasicBlock* ad_pow_loop_cond = BasicBlock::Create(ctx_.context(), "ad_pow_loop_cond", current_func);
-    BasicBlock* ad_pow_loop_body = BasicBlock::Create(ctx_.context(), "ad_pow_loop_body", current_func);
-    BasicBlock* ad_pow_loop_exit = BasicBlock::Create(ctx_.context(), "ad_pow_loop_exit", current_func);
-
-    ctx_.builder().CreateBr(ad_pow_loop_cond);
-
-    ctx_.builder().SetInsertPoint(ad_pow_loop_cond);
-    Value* ad_pow_i = ctx_.builder().CreateLoad(ctx_.int64Type(), ad_pow_idx_ptr);
-    Value* ad_pow_continue = ctx_.builder().CreateICmpULT(ad_pow_i, detected_degree);
-    ctx_.builder().CreateCondBr(ad_pow_continue, ad_pow_loop_body, ad_pow_loop_exit);
-
-    ctx_.builder().SetInsertPoint(ad_pow_loop_body);
-    Value* current_ad_pow = ctx_.builder().CreateLoad(PointerType::getUnqual(ctx_.context()), ad_pow_ptr);
-    // Multiply current AD expression by x: current * x
-    Value* next_ad_pow = recordADNodeBinaryOnTape(outer_tape_for_result, 4, current_ad_pow, outer_node_for_expr);
-    ctx_.builder().CreateStore(next_ad_pow, ad_pow_ptr);
-    Value* next_ad_pow_i = ctx_.builder().CreateAdd(ad_pow_i, ConstantInt::get(ctx_.int64Type(), 1));
-    ctx_.builder().CreateStore(next_ad_pow_i, ad_pow_idx_ptr);
-    ctx_.builder().CreateBr(ad_pow_loop_cond);
-
-    ctx_.builder().SetInsertPoint(ad_pow_loop_exit);
-    Value* outer_pow_n_ad = ctx_.builder().CreateLoad(PointerType::getUnqual(ctx_.context()), ad_pow_ptr);
-
-    // Final result: k * x^n
-    Value* poly_result = recordADNodeBinaryOnTape(outer_tape_for_result, 4, scale_const_n, outer_pow_n_ad);
-    ctx_.builder().CreateBr(degree_merge_bb);
-    BasicBlock* degree_n_exit = ctx_.builder().GetInsertBlock();
-
-    // Merge results
-    ctx_.builder().SetInsertPoint(degree_merge_bb);
-    PHINode* result_ad_node = ctx_.builder().CreatePHI(PointerType::getUnqual(ctx_.context()), 2, "degree_result");
-    result_ad_node->addIncoming(const_result_node, degree_0_exit);
-    result_ad_node->addIncoming(poly_result, degree_n_exit);
-
-    // Pack AD node as result
-    Value* ad_result_int = ctx_.builder().CreatePtrToInt(result_ad_node, ctx_.int64Type());
-    Value* ad_result_tagged = tagged_.packPtr(ad_result_int, ESHKOL_VALUE_CALLABLE);
-
-    // Clear the outer AD node storage
+    // Clear the outer AD node storage before deferring or refusing
     ctx_.builder().CreateStore(ConstantPointerNull::get(PointerType::getUnqual(ctx_.context())),
         ctx_.outerAdNodeStorage());
 
+    BasicBlock* ad_defer_bb = BasicBlock::Create(ctx_.context(), "grad_ad_defer_to_fwd_cols", current_func);
+    BasicBlock* ad_refuse_bb = BasicBlock::Create(ctx_.context(), "grad_ad_refuse_nested_rev", current_func);
+    Value* ad_retry_armed = ctx_.builder().CreateICmpNE(
+        ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction("eshkol_ad_retry_armed",
+            FunctionType::get(ctx_.int32Type(), {}, false)), {}),
+        ConstantInt::get(ctx_.int32Type(), 0));
+    ctx_.builder().CreateCondBr(ad_retry_armed, ad_defer_bb, ad_refuse_bb);
+
+    // Armed outer reverse pass: signal forward-column retry and return a
+    // placeholder constant AD node (discarded when the outer pass retries).
+    ctx_.builder().SetInsertPoint(ad_defer_bb);
+    ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
+        "eshkol_ad_defer_to_forward_columns", FunctionType::get(ctx_.voidType(), {}, false)), {});
+    Value* placeholder_ad_node = createADConstantOnTape(outer_tape_for_result, scalar_grad_val);
+    Value* ad_result_int = ctx_.builder().CreatePtrToInt(placeholder_ad_node, ctx_.int64Type());
+    Value* ad_result_tagged = tagged_.packPtr(ad_result_int, ESHKOL_VALUE_CALLABLE);
     ctx_.builder().CreateBr(grad_merge_result);
     BasicBlock* ad_result_exit = ctx_.builder().GetInsertBlock();
+
+    // Unarmed nested reverse pass: refuse instead of silently returning 0.0.
+    ctx_.builder().SetInsertPoint(ad_refuse_bb);
+    FunctionCallee refuse_nested_rev = ctx_.module().getOrInsertFunction(
+        "eshkol_ad_refuse_perturbed_operand",
+        FunctionType::get(ctx_.voidType(), {ctx_.ptrType()}, false));
+    ctx_.builder().CreateCall(refuse_nested_rev,
+        {ctx_.builder().CreateGlobalString("nested reverse gradient")});
+    ctx_.builder().CreateUnreachable();
 
     // NORMAL PATH: Return tensor as before
     ctx_.builder().SetInsertPoint(return_tensor);

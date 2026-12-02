@@ -69,6 +69,9 @@
 #include <llvm/Target/TargetMachine.h>           // For TargetMachine
 #include <llvm/TargetParser/Host.h>              // For sys::getHostCPUName/Features
 #include <llvm/IR/LegacyPassManager.h>           // For emitting stdlib.bc -> object
+#include <llvm/Passes/PassBuilder.h>             // For JIT -O1/-O2/-O3 optimization pipeline
+#include <llvm/Passes/StandardInstrumentations.h>
+#include <llvm/Analysis/LoopAnalysisManager.h>
 #include <llvm/Support/xxhash.h>                 // For content-hashing stdlib.bc
 #include <llvm/Support/FileSystem.h>             // For atomic cache writes
 #include <llvm/ADT/StringExtras.h>               // For utohexstr
@@ -179,7 +182,8 @@ static llvm::Module* module_from_ref(LLVMModuleRef module_ref) {
  * unchanged.
  */
 static void configure_jit_target_machine_builder(
-    llvm::orc::JITTargetMachineBuilder& builder
+    llvm::orc::JITTargetMachineBuilder& builder,
+    int opt_level = 0
 ) {
     builder.setRelocationModel(llvm::Reloc::PIC_);
 
@@ -202,9 +206,17 @@ static void configure_jit_target_machine_builder(
     }
 
 #if LLVM_VERSION_MAJOR >= 18
-    builder.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
+    llvm::CodeGenOptLevel cg_opt = llvm::CodeGenOptLevel::None;
+    if (opt_level == 1) cg_opt = llvm::CodeGenOptLevel::Less;
+    else if (opt_level == 2) cg_opt = llvm::CodeGenOptLevel::Default;
+    else if (opt_level >= 3) cg_opt = llvm::CodeGenOptLevel::Aggressive;
+    builder.setCodeGenOptLevel(cg_opt);
 #else
-    builder.setCodeGenOptLevel(llvm::CodeGenOpt::None);
+    llvm::CodeGenOpt::Level cg_opt = llvm::CodeGenOpt::None;
+    if (opt_level == 1) cg_opt = llvm::CodeGenOpt::Less;
+    else if (opt_level == 2) cg_opt = llvm::CodeGenOpt::Default;
+    else if (opt_level >= 3) cg_opt = llvm::CodeGenOpt::Aggressive;
+    builder.setCodeGenOptLevel(cg_opt);
 #endif
 }
 
@@ -1144,7 +1156,7 @@ void ReplJITContext::initializeJIT() {
     // Keep LLJIT and the persistent stdlib object cache on the exact same
     // relocation/code-model/section/optimization contract. In particular,
     // Windows ARM64 must never use LLVM's invalid AArch64-COFF Large model.
-    configure_jit_target_machine_builder(*jtmb);
+    configure_jit_target_machine_builder(*jtmb, eshkol_get_optimization_level());
 
     // Create LLJIT instance with explicit host-matched TM.
     //
@@ -2697,6 +2709,40 @@ void ReplJITContext::addModule(std::unique_ptr<Module> module, std::unique_ptr<L
         throw std::runtime_error("Invalid LLVM module");
     }
 
+    // Apply LLVM IR optimization passes when -O1/-O2/-O3 is requested.
+    // Default is -O0 so interactive REPL / -e stays fast.
+    const int jit_opt_level = eshkol_get_optimization_level();
+    if (jit_opt_level > 0) {
+        if (module->getDataLayout().isDefault()) {
+            module->setDataLayout(jit_->getDataLayout());
+        }
+        llvm::OptimizationLevel opt_level = llvm::OptimizationLevel::O2;
+        if (jit_opt_level == 1) {
+            opt_level = llvm::OptimizationLevel::O1;
+        } else if (jit_opt_level >= 3) {
+            opt_level = llvm::OptimizationLevel::O3;
+        }
+
+        llvm::LoopAnalysisManager LAM;
+        llvm::FunctionAnalysisManager FAM;
+        llvm::CGSCCAnalysisManager CGAM;
+        llvm::ModuleAnalysisManager MAM;
+
+        llvm::PassInstrumentationCallbacks PIC;
+        llvm::StandardInstrumentations SI(module->getContext(), /*DebugLogging=*/false);
+        SI.registerCallbacks(PIC, &MAM);
+
+        llvm::PassBuilder PB(nullptr, llvm::PipelineTuningOptions(), std::nullopt, &PIC);
+        PB.registerModuleAnalyses(MAM);
+        PB.registerCGSCCAnalyses(CGAM);
+        PB.registerFunctionAnalyses(FAM);
+        PB.registerLoopAnalyses(LAM);
+        PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+
+        llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(opt_level);
+        MPM.run(*module, MAM);
+    }
+
     // DEBUG: Dump module IR or DataLayout info
     if (getenv("ESHKOL_DUMP_REPL_IR")) {
         module->print(errs(), nullptr);
@@ -3035,21 +3081,169 @@ static std::string findStdlibBitcode() {
  * warning if stdlib.bc is unavailable, in which case stdlib symbol discovery
  * is disabled.
  */
+namespace {
+
+struct StdlibSymbolManifest {
+    std::vector<std::pair<std::string, size_t>> functions;
+    std::vector<std::pair<std::string, size_t>> variadics;
+    std::vector<std::string> globals;
+};
+
+static std::filesystem::path stdlibJitCacheBasePath(
+    const std::string& bc_path, uint64_t content_hash) {
+    std::string triple = llvm::sys::getProcessTriple();
+    for (char& c : triple) {
+        if (c == '/' || c == '\\' || c == ':') c = '_';
+    }
+    std::filesystem::path bc_fs(bc_path);
+    return bc_fs.parent_path() /
+           ("stdlib-jit-v5-" + llvm::utohexstr(content_hash) + "-" +
+            triple + "-" + ESHKOL_OBJECT_ABI_CACHE_TAG);
+}
+
+static bool readStdlibSymbolManifest(const std::filesystem::path& cache_path,
+                                     StdlibSymbolManifest& out) {
+    std::ifstream in(cache_path);
+    if (!in.is_open()) return false;
+
+    std::string header;
+    if (!std::getline(in, header)) return false;
+    const std::string expected_header =
+        std::string("ESHKOL_STDLIB_SYMS_V1 ") + ESHKOL_STDLIB_IDENTITY_SYMBOL;
+    if (header != expected_header) return false;
+
+    out.functions.clear();
+    out.variadics.clear();
+    out.globals.clear();
+
+    bool saw_end = false;
+    size_t expected_funcs = 0, expected_globals = 0, expected_variadics = 0;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        if (line.size() > 2 && line[0] == 'F' && line[1] == ' ') {
+            size_t sp = line.find(' ', 2);
+            if (sp == std::string::npos || sp + 1 >= line.size()) return false;
+            try {
+                size_t arity = std::stoull(line.substr(2, sp - 2));
+                out.functions.emplace_back(line.substr(sp + 1), arity);
+            } catch (...) {
+                return false;
+            }
+        } else if (line.size() > 2 && line[0] == 'V' && line[1] == ' ') {
+            size_t sp = line.find(' ', 2);
+            if (sp == std::string::npos || sp + 1 >= line.size()) return false;
+            try {
+                size_t fixed_params = std::stoull(line.substr(2, sp - 2));
+                out.variadics.emplace_back(line.substr(sp + 1), fixed_params);
+            } catch (...) {
+                return false;
+            }
+        } else if (line.size() > 2 && line[0] == 'G' && line[1] == ' ') {
+            out.globals.push_back(line.substr(2));
+        } else if (line.rfind("END ", 0) == 0) {
+            std::istringstream iss(line.substr(4));
+            if (!(iss >> expected_funcs >> expected_globals >> expected_variadics)) {
+                return false;
+            }
+            saw_end = true;
+            break;
+        } else {
+            return false;
+        }
+    }
+
+    return saw_end &&
+           out.functions.size() == expected_funcs &&
+           out.globals.size() == expected_globals &&
+           out.variadics.size() == expected_variadics;
+}
+
+static void writeStdlibSymbolManifest(const std::filesystem::path& cache_path,
+                                      const StdlibSymbolManifest& manifest) {
+    SmallString<256> tmp_path;
+    int tmp_fd = -1;
+    if (sys::fs::createUniqueFile(cache_path.string() + ".%%%%%%.tmp", tmp_fd, tmp_path)) {
+        return;
+    }
+    {
+        raw_fd_ostream os(tmp_fd, true);
+        os << "ESHKOL_STDLIB_SYMS_V1 " << ESHKOL_STDLIB_IDENTITY_SYMBOL << "\n";
+        for (const auto& [name, arity] : manifest.functions) {
+            os << "F " << arity << " " << name << "\n";
+        }
+        for (const auto& [name, fixed_params] : manifest.variadics) {
+            os << "V " << fixed_params << " " << name << "\n";
+        }
+        for (const auto& name : manifest.globals) {
+            os << "G " << name << "\n";
+        }
+        os << "END " << manifest.functions.size() << " "
+           << manifest.globals.size() << " " << manifest.variadics.size() << "\n";
+        os.flush();
+        if (!os.has_error()) {
+            os.close();
+            std::error_code ec;
+            std::filesystem::rename(tmp_path.c_str(), cache_path, ec);
+        } else {
+            os.clear_error();
+            os.close();
+        }
+    }
+    sys::fs::remove(tmp_path);
+}
+
+} // namespace
+
 void ReplJITContext::registerStdlibSymbols() {
-    // Dynamic discovery: parse .bc to find all exported functions and globals.
-    // Bitcode preserves original IR types (struct params, not scalarized),
-    // so F.arg_size() gives the real arity.
+    auto apply_manifest = [this](const StdlibSymbolManifest& manifest) {
+        for (const auto& [name, arity] : manifest.functions) {
+            eshkol_repl_register_function(name.c_str(), 0, arity);
+            defined_lambdas_[name] = {name, arity};
+            registered_lambdas_.insert(name);
+        }
+        for (const auto& [name, fixed_params] : manifest.variadics) {
+            eshkol_repl_register_variadic_function(name.c_str(), fixed_params, true);
+        }
+        for (const auto& name : manifest.globals) {
+            eshkol_repl_register_symbol(name.c_str(), 0);
+            defined_globals_.insert(name);
+        }
+    };
+
+    // Dynamic discovery: use sidecar symbol-manifest cache keyed by stdlib.bc
+    // content hash + target triple + ABI tag so cached JIT startups skip
+    // parsing stdlib.bc completely. On cache miss, lazily parse stdlib.bc
+    // (headers/declarations/globals only — no function body materialization)
+    // and populate the sidecar manifest atomically.
     std::string bc_path = findStdlibBitcode();
     if (!bc_path.empty()) {
         auto buf_or_err = MemoryBuffer::getFile(bc_path);
         if (buf_or_err) {
+            const uint64_t content_hash = llvm::xxh3_64bits((*buf_or_err)->getBuffer());
+            std::filesystem::path syms_cache =
+                stdlibJitCacheBasePath(bc_path, content_hash).string() + "-syms.cache";
+
+            StdlibSymbolManifest manifest;
+            std::error_code ec;
+            if (std::filesystem::exists(syms_cache, ec) &&
+                readStdlibSymbolManifest(syms_cache, manifest)) {
+                apply_manifest(manifest);
+                std::cerr << "[REPL] Discovered " << manifest.functions.size()
+                          << " functions, " << manifest.globals.size()
+                          << " globals, " << manifest.variadics.size()
+                          << " variadic entries from stdlib symbol cache"
+                          << std::endl;
+                return;
+            }
+
             auto ctx = std::make_unique<LLVMContext>();
-            auto mod_or_err = parseBitcodeFile(buf_or_err->get()->getMemBufferRef(), *ctx);
+            auto mod_or_err = getLazyBitcodeModule(
+                buf_or_err->get()->getMemBufferRef(), *ctx,
+                /*ShouldLazyLoadMetadata=*/true);
             if (mod_or_err) {
                 Module& mod = **mod_or_err;
-                size_t func_count = 0, global_count = 0;
 
-                size_t variadic_count = 0;
                 for (auto& F : mod) {
                     if (F.isDeclaration()) continue;
                     if (F.hasInternalLinkage()) continue;
@@ -3060,10 +3254,7 @@ void ReplJITContext::registerStdlibSymbols() {
                     if (name == "main") continue;
 
                     size_t arity = F.arg_size();
-                    eshkol_repl_register_function(name.c_str(), 0, arity);
-                    defined_lambdas_[name] = {name, arity};
-                    registered_lambdas_.insert(name);
-                    func_count++;
+                    manifest.functions.emplace_back(name, arity);
 
                     // Scheme-level variadic signature is erased from the IR
                     // (make-list, partial, log-info, etc. all lower to a single
@@ -3084,9 +3275,7 @@ void ReplJITContext::registerStdlibSymbols() {
                         } catch (...) {
                             fixed_params = 0;
                         }
-                        eshkol_repl_register_variadic_function(
-                            name.c_str(), fixed_params, true);
-                        variadic_count++;
+                        manifest.variadics.emplace_back(name, fixed_params);
                     }
                 }
 
@@ -3097,9 +3286,7 @@ void ReplJITContext::registerStdlibSymbols() {
                     // _sexpr globals: int64 alias to S-expression metadata.
                     // Registered so codegen doesn't redefine them.
                     if (name.size() > 6 && name.compare(name.size() - 6, 6, "_sexpr") == 0) {
-                        eshkol_repl_register_symbol(name.c_str(), 0);
-                        defined_globals_.insert(name);
-                        global_count++;
+                        manifest.globals.push_back(name);
                         continue;
                     }
 
@@ -3126,16 +3313,17 @@ void ReplJITContext::registerStdlibSymbols() {
                     if (gt && gt->isStructTy()) {
                         auto* st = llvm::cast<llvm::StructType>(gt);
                         if (st->hasName() && st->getName() == "eshkol_tagged_value") {
-                            eshkol_repl_register_symbol(name.c_str(), 0);
-                            defined_globals_.insert(name);
-                            global_count++;
+                            manifest.globals.push_back(name);
                         }
                     }
                 }
 
-                std::cerr << "[REPL] Discovered " << func_count << " functions, "
-                          << global_count << " globals, "
-                          << variadic_count << " variadic entries "
+                apply_manifest(manifest);
+                writeStdlibSymbolManifest(syms_cache, manifest);
+
+                std::cerr << "[REPL] Discovered " << manifest.functions.size() << " functions, "
+                          << manifest.globals.size() << " globals, "
+                          << manifest.variadics.size() << " variadic entries "
                           << "from stdlib.bc" << std::endl;
                 return;
             } else {
@@ -3242,10 +3430,12 @@ llvm::Error ReplJITContext::loadStdlib() {
             if (auto bc_buf = MemoryBuffer::getFile(bc_path)) {
                 // A cache entry is derived from this bitcode, so reject foreign
                 // bitcode before either creating or reusing its object cache.
-                // The later IR path performs the same check for uncached loads.
+                // Use lazy bitcode loading: the identity global lives at module
+                // level, so no function bodies need to be materialized.
                 auto identity_ctx = std::make_unique<LLVMContext>();
-                auto identity_mod = parseBitcodeFile(
-                    (*bc_buf)->getMemBufferRef(), *identity_ctx);
+                auto identity_mod = getLazyBitcodeModule(
+                    (*bc_buf)->getMemBufferRef(), *identity_ctx,
+                    /*ShouldLazyLoadMetadata=*/true);
                 std::string bc_identity;
                 const bool bc_identity_ok = identity_mod &&
                     eshkol::stdlib_identity::matches_module(
@@ -3372,24 +3562,14 @@ llvm::Error ReplJITContext::loadStdlib() {
                                     cache_o.string().c_str(), cached_identity.c_str(),
                                     static_cast<const char*>(ESHKOL_STDLIB_IDENTITY_SYMBOL));
                             }
-                            if (have_obj && !objectMatchesRunningAbi(
-                                                (*obj_buf)->getMemBufferRef(),
-                                                foreign)) {
+                            if (!objectMatchesRunningAbi(
+                                    (*obj_buf)->getMemBufferRef(), foreign)) {
                                 return llvm::createStringError(
                                     llvm::errc::invalid_argument,
                                     "rejecting cached stdlib object %s built for a different object ABI (%s, this build is %s)",
                                     cache_o.string().c_str(), foreign.c_str(),
                                     static_cast<const char*>(ESHKOL_ABI_FINGERPRINT_NAME));
                             }
-                        }
-                    }
-                    if (have_obj) {
-                        auto obj_buf = MemoryBuffer::getFile(cache_o.string());
-                        if (!obj_buf) {
-                            return llvm::createStringError(
-                                obj_buf.getError(),
-                                "rejecting cached stdlib object %s: could not read object",
-                                cache_o.string().c_str());
                         }
                         {
                             auto& dylib = jit_->getMainJITDylib();

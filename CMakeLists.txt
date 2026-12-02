@@ -18841,4 +18841,23 @@ if(ESHKOL_BUILD_TESTS)
             endforeach()
         endif()
     endforeach()
+    if(Python3_EXECUTABLE
+       AND TARGET eshkol-run
+       AND TARGET eshkol-vm-standalone-test
+       AND TARGET eshkol-lsp
+       AND TARGET eshkol-pkg
+       AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/security/v140_redteam_regression_test.py")
+        add_test(NAME v140_redteam_regression_test
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/security/v140_redteam_regression_test.py"
+                    --eshkol-run $<TARGET_FILE:eshkol-run>
+                    --eshkol-vm $<TARGET_FILE:eshkol-vm-standalone-test>
+                    --eshkol-lsp $<TARGET_FILE:eshkol-lsp>
+                    --eshkol-pkg $<TARGET_FILE:eshkol-pkg>
+                    --lib-dir "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(v140_redteam_regression_test PROPERTIES
+            TIMEOUT 180
+            LABELS "security;regression;numerics"
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
 endif()

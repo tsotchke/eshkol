@@ -3529,16 +3529,50 @@ llvm::Value* StringIOCodegen::peekChar(const eshkol_operations_t* op) {
 }
 
 /**
- * @brief Codegen for R7RS `(char-ready? [port])`. Simplified stub that
- *        always returns #t; a proper non-blocking check would use
- *        select()/poll().
+ * @brief Codegen for R7RS `(char-ready? [port])`.
+ *
+ * Evaluates the optional port argument (defaulting to stdin), verifies that it
+ * carries the input-port flag (`0x10`), and queries `eshkol_runtime_port_is_open`
+ * so open file/string/stdin input ports report `#t` (matching R7RS §6.13.2
+ * non-blocking / EOF-ready semantics) while closed or non-input values report `#f`.
  */
 llvm::Value* StringIOCodegen::charReady(const eshkol_operations_t* op) {
     // (char-ready?) or (char-ready? port)
-    // For simplicity, always return #t (character I/O is always ready on file ports)
-    // A proper implementation would use select()/poll() for non-blocking check
-    (void)op;
-    return tagged_.packBool(llvm::ConstantInt::getTrue(ctx_.context()));
+    if (op->call_op.num_vars > 1) {
+        eshkol_arity_error_current("char-ready? requires 0 or 1 arguments");
+        return nullptr;
+    }
+
+    llvm::Value* file_ptr = nullptr;
+    if (op->call_op.num_vars == 1) {
+        if (!codegen_typed_ast_callback_ || !typed_to_tagged_callback_) {
+            eshkol_warn("StringIOCodegen::charReady - callbacks not set");
+            return tagged_.packBool(llvm::ConstantInt::getFalse(ctx_.context()));
+        }
+        void* tv_ptr = codegen_typed_ast_callback_(&op->call_op.variables[0], callback_context_);
+        if (!tv_ptr) return nullptr;
+        llvm::Value* tagged = typed_to_tagged_callback_(tv_ptr, callback_context_);
+        if (!tagged) return nullptr;
+        llvm::Value* type_tag = tagged_.getType(tagged);
+        llvm::Value* is_input_port = ctx_.builder().CreateICmpNE(
+            ctx_.builder().CreateAnd(type_tag, llvm::ConstantInt::get(ctx_.int8Type(), 0x10)),
+            llvm::ConstantInt::get(ctx_.int8Type(), 0));
+        file_ptr = ctx_.builder().CreateSelect(
+            is_input_port,
+            ctx_.builder().CreateIntToPtr(tagged_.unpackInt64(tagged), ctx_.ptrType()),
+            llvm::ConstantPointerNull::get(ctx_.ptrType()));
+    } else {
+        file_ptr = getStdin(ctx_);
+    }
+
+    llvm::FunctionCallee is_open_fn = ctx_.module().getOrInsertFunction(
+        "eshkol_runtime_port_is_open",
+        llvm::FunctionType::get(ctx_.int32Type(), {ctx_.ptrType(), ctx_.int8Type()}, false));
+    llvm::Value* open_res = ctx_.builder().CreateCall(
+        is_open_fn, {file_ptr, llvm::ConstantInt::get(ctx_.int8Type(), 0x10)});
+    llvm::Value* is_ready = ctx_.builder().CreateICmpNE(
+        open_res, llvm::ConstantInt::get(ctx_.int32Type(), 0));
+    return tagged_.packBool(is_ready);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

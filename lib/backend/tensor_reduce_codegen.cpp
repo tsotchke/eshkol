@@ -1946,8 +1946,9 @@ llvm::Value* TensorCodegen::tensorReduceWithDim(const eshkol_operations_t* op) {
     else if (func_name == "min") op_code = 3;
     else if (func_name == "*") op_code = 4;
     else {
-        eshkol_warn("Unknown reduction function: %s, defaulting to sum", func_name.c_str());
-        op_code = 0;
+        eshkol_error("tensor-reduce: unknown reduction function '%s' (supported: +, *, mean, max, min)",
+                     func_name.c_str());
+        return nullptr;
     }
 
     // Extract tensor pointer (type-checked: ESH-0069)
