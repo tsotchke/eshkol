@@ -41,7 +41,7 @@
     {
       "pr": 984,
       "class": "docs-only",
-      "reason": "Proposes semantics for a future observation interface in ADR-0010. The distributed runtime and its exported symbols are unchanged."
+      "reason": "Proposes native observation and execution evidence in ADR-0065 and links its execution evidence contract from ADR-0010. This change documents a design decision for review."
     }
   ]
 }
