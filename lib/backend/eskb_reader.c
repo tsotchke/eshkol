@@ -350,11 +350,14 @@ int eskb_load_file(const char* path, EskbModule* mod) {
     FILE* f = fopen(path, "rb");
     if (!f) { fprintf(stderr, "ERROR: cannot open %s\n", path); return -1; }
 
-    /* Read entire file */
-    fseek(f, 0, SEEK_END);
+    /* Read entire file (capped at 64 MiB to prevent unbounded allocation) */
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
     long file_len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (file_len < (long)sizeof(EskbHeader)) { fclose(f); return -1; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return -1; }
+    if (file_len < (long)sizeof(EskbHeader) || file_len > (long)(64UL * 1024UL * 1024UL)) {
+        fclose(f);
+        return -1;
+    }
 
     uint8_t* file_data = (uint8_t*)malloc((size_t)file_len);
     if (!file_data) { fclose(f); return -1; }

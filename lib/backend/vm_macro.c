@@ -201,6 +201,11 @@ static int      g_macro_value_context_serial = 0;
 static unsigned g_vm_binding_serial = 0;
 /* Colors of expansions (eshkol/frontend/syntax_color.h). */
 static unsigned g_macro_color_counter = 0;
+/* Global expansion budget per compilation unit (stops billion-laughs DoS). */
+static size_t   g_macro_total_expansions = 0;
+static size_t   g_macro_total_syn_nodes = 0;
+static const size_t kVmMacroMaxExpansions = 100000;
+static const size_t kVmMacroMaxSynNodes = 200000;
 
 static void vm_macro_stamp_definition_scope(MacroNode* node, int limit) {
     if (!node) return;
@@ -260,6 +265,7 @@ static char* vm_macro_atom_key(const MacroNode* n) {
 
 static eshkol_syn* vm_macro_to_syn(const MacroNode* n) {
     if (!n) return NULL;
+    if (++g_macro_total_syn_nodes > kVmMacroMaxSynNodes) return NULL;
     if (n->type == N_SYMBOL) return eshkol_syn_new(ESHKOL_SYN_SYMBOL, n->symbol, n);
     if (n->type != N_LIST) {
         char* key = vm_macro_atom_key(n);
@@ -454,6 +460,10 @@ static VmMacro* vm_macro_lookup_node(const MacroNode* identifier) {
 static void vm_macro_restore(int saved) {
     for (int i = saved; i < g_n_macros; i++) vm_macro_release(&g_macros[i]);
     g_n_macros = saved;
+    if (saved == 0) {
+        g_macro_total_expansions = 0;
+        g_macro_total_syn_nodes = 0;
+    }
 }
 
 /*******************************************************************************
@@ -464,6 +474,10 @@ static void vm_macro_restore(int saved) {
  *         a malformed template, reports and returns NULL.
  * @return The expansion (caller frees), or NULL. */
 static MacroNode* vm_macro_expand_use(VmMacro* macro, const MacroNode* node) {
+    if (++g_macro_total_expansions > kVmMacroMaxExpansions) {
+        fprintf(stderr, "ERROR: macro '%s': expansion budget exceeded\n", macro->name);
+        return NULL;
+    }
     eshkol_syn* use = vm_macro_to_syn(node);
     if (!use) return NULL;
     eshkol_syn* result = NULL;

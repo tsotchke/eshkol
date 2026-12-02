@@ -22,6 +22,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <limits>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -29,12 +30,14 @@ namespace {
 
 constexpr int kMaxImageDimension = 65535;
 constexpr int kMaxChannels = 16;
+constexpr size_t kMaxImageFileBytes = 256ULL * 1024ULL * 1024ULL;
 
 /** Reject non-positive or absurdly large image dimensions/channel counts
  *  (guards against overflow and pathological allocations downstream). */
 bool valid_dimensions(int w, int h, int channels) {
     return w > 0 && h > 0 && channels > 0 && channels <= kMaxChannels &&
-           w <= kMaxImageDimension && h <= kMaxImageDimension;
+           w <= kMaxImageDimension && h <= kMaxImageDimension &&
+           static_cast<uint64_t>(w) * static_cast<uint64_t>(h) <= eshkol::image::kMaxPixels;
 }
 
 /** Compute w*h*channels into @p out_total with overflow checks at each
@@ -136,7 +139,7 @@ bool read_file_bytes(const char* path, std::vector<uint8_t>* out) {
         return false;
     }
     const long size = ftell(fp);
-    if (size < 0) {
+    if (size < 0 || static_cast<uint64_t>(size) > kMaxImageFileBytes) {
         fclose(fp);
         return false;
     }
@@ -242,7 +245,11 @@ double* eshkol_image_read(const char* path, int* out_w, int* out_h, int* out_c) 
         eshkol_capability_runtime_deny("file-read");
         return nullptr;
     }
-    return read_image_native(path, out_w, out_h, out_c);
+    try {
+        return read_image_native(path, out_w, out_h, out_c);
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
 }
 
 /**
@@ -264,7 +271,11 @@ int eshkol_image_write(const char* path, const double* data,
         eshkol_capability_runtime_deny("file-write");
         return -1;
     }
-    return write_image_native(path, data, w, h, channels, format);
+    try {
+        return write_image_native(path, data, w, h, channels, format);
+    } catch (const std::bad_alloc&) {
+        return -1;
+    }
 }
 
 /**

@@ -516,6 +516,8 @@ bool decode_image_stream(LBitReader& br, uint32_t xsize, uint32_t ysize, bool le
         uint32_t max_group = 0;
         for (uint32_t v : group_image) max_group = std::max(max_group, (v >> 8) & 0xffffu);
         num_groups = static_cast<size_t>(max_group) + 1;
+        constexpr size_t kMaxWebpCodeGroups = 4096;
+        if (num_groups > kMaxWebpCodeGroups) return false;
     }
     if (br.eos()) return false;
     std::vector<CodeGroup> groups(num_groups);
@@ -539,6 +541,7 @@ bool vp8l_decode(const uint8_t* data, size_t size, uint32_t* w, uint32_t* h, boo
     LBitReader br(data + 1, size - 1);
     *w = br.read(14) + 1;
     *h = br.read(14) + 1;
+    if (static_cast<uint64_t>(*w) * static_cast<uint64_t>(*h) > kMaxPixels) return false;
     *alpha_used = br.read(1) != 0;
     if (br.read(3) != 0) return false;
     return decode_image_stream(br, *w, *h, true, argb) && !br.eos();
@@ -1017,6 +1020,7 @@ bool Vp8Decoder::decode(const uint8_t* data, size_t size, uint32_t* out_w, uint3
     const uint32_t width = (data[6] | (data[7] << 8)) & 0x3fff;
     const uint32_t height = (data[8] | (data[9] << 8)) & 0x3fff;
     if (width == 0 || height == 0) return false;
+    if (static_cast<uint64_t>(width) * static_cast<uint64_t>(height) > kMaxPixels) return false;
     if (partition_length >= size) return false;
     const uint8_t* buf = data + 10;
     size_t buf_size = size - 10;
@@ -1594,6 +1598,11 @@ bool webp_decode(const uint8_t* data, size_t size, Raster* out) {
             flag_alpha = (flags & 0x10) != 0;
             canvas_w = le24(data + body + 4) + 1;
             canvas_h = le24(data + body + 7) + 1;
+            if (canvas_w > static_cast<uint32_t>(kMaxDimension) ||
+                canvas_h > static_cast<uint32_t>(kMaxDimension) ||
+                static_cast<uint64_t>(canvas_w) * static_cast<uint64_t>(canvas_h) > kMaxPixels) {
+                return false;
+            }
             vp8x = true;
         } else if (std::memcmp(tag, "ALPH", 4) == 0) {
             if (!alph) {

@@ -3144,6 +3144,10 @@ static int eshkol_vm_validate_module_profile(const EskbModule* mod) {
             int n_upvalues = (operand >> 16) & 0xFF;
             if (const_idx < 0 || const_idx >= mod->n_constants) return -1;
             if (mod->const_types && mod->const_types[const_idx] != ESKB_CONST_INT64) return -1;
+            if (mod->const_ints) {
+                int32_t func_pc = (int32_t)mod->const_ints[const_idx];
+                if (func_pc < 0 || func_pc >= mod->code_len) return -1;
+            }
             if (n_upvalues < 0 ||
                 n_upvalues > ESHKOL_VM_MAX_CLOSURE_UPVALUES) return -1;
             break;
@@ -3151,9 +3155,14 @@ static int eshkol_vm_validate_module_profile(const EskbModule* mod) {
         case OP_CLOSURE_LONG:
             if (operand < 0 || operand >= mod->n_constants) return -1;
             if (mod->const_types && mod->const_types[operand] != ESKB_CONST_INT64) return -1;
+            if (mod->const_ints) {
+                int32_t func_pc = (int32_t)mod->const_ints[operand];
+                if (func_pc < 0 || func_pc >= mod->code_len) return -1;
+            }
             if (pc + 1 >= mod->code_len ||
                 mod->opcodes[pc + 1] != OP_CLOSURE_COUNT ||
-                mod->operands[pc + 1] < 0) return -1;
+                mod->operands[pc + 1] < 0 ||
+                mod->operands[pc + 1] > ESHKOL_VM_MAX_CLOSURE_UPVALUES) return -1;
             pc++;
             break;
         case OP_CLOSURE_COUNT:
@@ -3172,6 +3181,14 @@ static int eshkol_vm_validate_module_profile(const EskbModule* mod) {
         case OP_POPN:
         case OP_PACK_REST:
             if (!eshkol_vm_validate_stack_operand(operand)) return -1;
+            break;
+        case OP_TAIL_CALL_POPN: {
+            int argc = operand & 0xFFFF;
+            if (!eshkol_vm_validate_stack_operand(argc)) return -1;
+            break;
+        }
+        case OP_GLOBAL_MARK:
+            if (operand < 0 || operand > ESHKOL_VM_STACK_SIZE) return -1;
             break;
         case OP_VEC_CREATE:
             if (!eshkol_vm_validate_vec_create_operand(operand)) return -1;

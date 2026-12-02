@@ -24,13 +24,13 @@ extern void eshkol_runtime_fatal(eshkol_exception_type_t type, const char* fmt, 
 
 /* Create a new bytevector of given length, filled with fill_byte. */
 void* eshkol_make_bytevector(void* arena, int64_t len, int64_t fill_byte) {
-    if (!arena || len < 0) {
+    if (!arena || len < 0 || len > (int64_t)(UINT32_MAX - 8u)) {
         eshkol_runtime_fatal(ESHKOL_EXCEPTION_ERROR,
                              "Error in make-bytevector: invalid arguments (len=%lld)",
                              (long long)len);
     }
 
-    const uint64_t data_size = (uint64_t)(8 + len);
+    const uint64_t data_size = 8u + (uint64_t)len;
     void* ptr = arena_allocate_with_header(arena, data_size, HEAP_SUBTYPE_BYTEVECTOR, 0);
     if (!ptr) {
         eshkol_runtime_fatal(ESHKOL_EXCEPTION_ERROR,

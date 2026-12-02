@@ -27,6 +27,7 @@ typedef struct {
 
 /** @brief Allocate a bytevector of @p len bytes (data uninitialized). */
 static VmBytevector* vm_bv_alloc(VmRegionStack* rs, int len) {
+    if (len < 0) return NULL;
     VmBytevector* bv = (VmBytevector*)vm_alloc_object(rs, VM_SUBTYPE_BYTEVEC,
                                                        sizeof(VmBytevector));
     if (!bv) return NULL;
@@ -40,9 +41,10 @@ static VmBytevector* vm_bv_alloc(VmRegionStack* rs, int len) {
 
 /** @brief Native call 680: `(make-bytevector n [fill])`. */
 VmBytevector* vm_bv_make(VmRegionStack* rs, int n, int fill) {
+    if (n < 0) return NULL;
     VmBytevector* bv = vm_bv_alloc(rs, n);
     if (!bv) return NULL;
-    memset(bv->data, (uint8_t)(fill & 0xFF), (size_t)n);
+    if (n > 0) memset(bv->data, (uint8_t)(fill & 0xFF), (size_t)n);
     return bv;
 }
 
@@ -107,7 +109,7 @@ void vm_bv_copy_to(VmBytevector* to, int at, const VmBytevector* from, int start
     int n = end - start;
     /* Range violations are raised as a catchable condition by the dispatch in
      * vm_native.c case 685; stay quiet here (see vm_bv_u8_ref). */
-    if (at < 0 || at + n > to->len) return;
+    if (at < 0 || at > to->len || n < 0 || n > to->len - at) return;
     /* memmove handles overlapping regions (same bytevector copy) */
     memmove(to->data + at, from->data + start, (size_t)n);
 }
@@ -116,6 +118,7 @@ void vm_bv_copy_to(VmBytevector* to, int at, const VmBytevector* from, int start
 VmBytevector* vm_bv_append(VmRegionStack* rs, const VmBytevector* a, const VmBytevector* b) {
     int alen = a ? a->len : 0;
     int blen = b ? b->len : 0;
+    if (alen < 0 || blen < 0 || alen > INT_MAX - blen) return NULL;
     VmBytevector* out = vm_bv_alloc(rs, alen + blen);
     if (!out) return NULL;
     if (alen > 0) memcpy(out->data, a->data, (size_t)alen);

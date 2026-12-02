@@ -145,6 +145,7 @@ static int vm_capture_continuation_dynamic_state(VM* vm,
         cont->saved_wind_befores[i] = vm->wind_stack[i].before;
         cont->saved_wind_afters[i] = after;
         if (after.type == VAL_PARAMETER_OBJ) {
+            if (binding >= cont->n_parameter_bindings) return 0;
             VmParameter* parameter = vm_parameter_from_value(vm, after);
             int offset = vm_wind_parameter_offset(vm, i);
             uint64_t id = vm_param_binding_id(parameter, offset);
@@ -235,6 +236,7 @@ static int vm_reroot_winds(VM* vm, const VmContinuation* cont) {
         Value before = cont->saved_wind_befores[i];
         Value after = cont->saved_wind_afters[i];
         if (after.type == VAL_PARAMETER_OBJ) {
+            if (binding >= cont->n_parameter_bindings) return 0;
             VmParameter* parameter = vm_parameter_from_value(vm, after);
             if (!vm_param_reenter(&vm->heap.regions, parameter,
                                   &cont->saved_parameter_values[binding++],

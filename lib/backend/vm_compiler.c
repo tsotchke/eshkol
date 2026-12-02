@@ -6318,6 +6318,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * same switch the native engine's instrumentation honours; normal
      * compilation emits no extra instruction. It precedes the macro check so a
      * macro use is recorded under its own name as well as its expansion. */
+    if (g_macro_total_expansions > kVmMacroMaxExpansions ||
+        g_macro_total_syn_nodes > kVmMacroMaxSynNodes) {
+        return;
+    }
+
     if (node->type == N_LIST && node->n_children > 0 &&
         node->children[0]->type == N_SYMBOL && node->children[0]->symbol &&
         vm_language_coverage_compilation_enabled()) {
@@ -6330,6 +6335,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * A keyword is a macro here unless a newer lexical binding of its exact
      * spelling is in scope (a caller's local, or a binder of the same
      * expansion for a colored head). */
+    if (g_macro_total_expansions > kVmMacroMaxExpansions ||
+        g_macro_total_syn_nodes > kVmMacroMaxSynNodes) {
+        return;
+    }
+
     if (node->type == N_LIST && node->n_children > 0 &&
         node->children[0]->type == N_SYMBOL) {
         Node* head = node->children[0];
@@ -6381,6 +6391,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
     if (node->type == N_BOOL) {
         chunk_emit(c, node->numval ? OP_TRUE : OP_FALSE, 0);
+        return;
+    }
+
+    if (g_macro_total_expansions > kVmMacroMaxExpansions ||
+        g_macro_total_syn_nodes > kVmMacroMaxSynNodes) {
         return;
     }
 

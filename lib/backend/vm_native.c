@@ -10036,8 +10036,8 @@ static int64_t vm_arith_shift_i64(int64_t val, int64_t count) {
         if (count > 63) count = 63;
         return (int64_t)((uint64_t)val << count);
     }
+    if (count <= -63) return val >> 63;
     int64_t amt = -count;
-    if (amt > 63) amt = 63;
     return val >> amt;   /* arithmetic (sign-propagating) right shift */
 }
 
@@ -10060,6 +10060,7 @@ static int64_t vm_arith_shift_i64(int64_t val, int64_t count) {
  * on the fast path.
  */
 static void vm_push_shift_exact(VM* vm, Value a, int64_t count) {
+    static const int64_t VM_MAX_EXACT_SHIFT_BITS = 1048576;
     if (a.type != VAL_BIGNUM) {
         int64_t val = (int64_t)as_number(a);
         if (count < 0) {                       /* right shift: always exact */
@@ -10077,11 +10078,28 @@ static void vm_push_shift_exact(VM* vm, Value a, int64_t count) {
         /* Left shift overflows int64 — fall through to the exact path. */
     }
 
+    if (count > VM_MAX_EXACT_SHIFT_BITS) {
+        vm_raise_error_msg(vm, "arithmetic-shift: shift count exceeds maximum bit limit");
+        return;
+    }
+
     VmBignum* ab = vm_coerce_bignum(vm, a);
     if (!ab) { vm->error = 1; return; }
-    VmBignum* r = (count >= 0)
-        ? bignum_shift_left(&vm->heap.regions, ab, (int)count)
-        : bignum_shift_right(&vm->heap.regions, ab, (int)(-count));
+    if (count < 0) {
+        if (count <= -VM_MAX_EXACT_SHIFT_BITS) {
+            uint64_t ab_bits = (uint64_t)(ab->n_limbs > 0 ? ab->n_limbs : 0) * 32ULL;
+            uint64_t rshift = (count == INT64_MIN)
+                ? ((uint64_t)INT64_MAX + 1ULL) : (uint64_t)(-count);
+            if (rshift >= ab_bits) {
+                vm_push(vm, INT_VAL(ab->sign < 0 ? -1 : 0));
+                return;
+            }
+        }
+        VmBignum* r = bignum_shift_right(&vm->heap.regions, ab, (int)(-count));
+        vm_push_bignum_norm(vm, r);
+        return;
+    }
+    VmBignum* r = bignum_shift_left(&vm->heap.regions, ab, (int)count);
     vm_push_bignum_norm(vm, r);
 }
 
@@ -11133,7 +11151,6 @@ static void vm_dispatch_sqlite_extern(VM* vm, int fid) {
 
 static void vm_dispatch_native(VM* vm, int fid) {
     if (vm_embed_native_gate(vm, fid)) return;
-    if (vm_dispatch_coroutine(vm, fid) || vm_eval_env_ext_dispatch(vm, fid)) return;
     vm_timers_poll_due(vm);
     if (vm->native_policy == ESHKOL_VM_NATIVE_POLICY_HOST_ONLY &&
         ESHKOL_VM_IS_PACKED_LITERAL_FID(fid)) {
@@ -11189,6 +11206,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         vm->error = 1;
         return;
     }
+    if (vm_dispatch_coroutine(vm, fid) || vm_eval_env_ext_dispatch(vm, fid)) return;
     if (vm_host_dispatch(vm, fid)) return;
     switch (fid) {
     /* ══════════════════════════════════════════════════════════════════════
@@ -14791,9 +14809,14 @@ tensor_inverse_done:
     }
     case 556: { /* make-string(n, char) */
         Value ch = vm_pop(vm), n = vm_pop(vm);
-        VmString* result = vm_string_make(&vm->heap.regions, (int)as_number(n), (int)as_number(ch));
+        double n_d = as_number(n);
+        if (!isfinite(n_d) || n_d < 0.0 || n_d > (double)(64 * 1024 * 1024)) {
+            vm_raise_error_msg(vm, "make-string: size out of range");
+            break;
+        }
+        VmString* result = vm_string_make(&vm->heap.regions, (int)n_d, (int)as_number(ch));
         if (result) { VM_PUSH_HEAP_OPAQUE(vm, HEAP_STRING, VAL_STRING, result); }
-        else vm_push(vm, NIL_VAL);
+        else { vm_raise_error_msg(vm, "make-string: allocation failed or size out of range"); }
         break;
     }
     case 557: { /* string-upcase */
@@ -18077,7 +18100,12 @@ tensor_inverse_done:
      * ══════════════════════════════════════════════════════════════════════ */
     case 680: { /* make-bytevector(n, fill) */
         Value fill = vm_pop(vm), n = vm_pop(vm);
-        VmBytevector* bv = vm_bv_make(&vm->heap.regions, (int)as_number(n), (int)as_number(fill));
+        double n_d = as_number(n);
+        if (!isfinite(n_d) || n_d < 0.0 || n_d > (double)(64 * 1024 * 1024)) {
+            vm_raise_error_msg(vm, "make-bytevector: size out of range");
+            break;
+        }
+        VmBytevector* bv = vm_bv_make(&vm->heap.regions, (int)n_d, (int)as_number(fill));
         if (!bv) { vm_push(vm, NIL_VAL); break; }
         VM_PUSH_HEAP_OPAQUE(vm, HEAP_BYTEVECTOR, VAL_BYTEVECTOR, bv);
         break;
@@ -18229,12 +18257,13 @@ tensor_inverse_done:
                 /* R7RS 6.9 + parity contract: the source must fit in the
                  * destination at `at`.  Previously the copy length was
                  * silently clamped, truncating the caller's data. */
-                if (at < 0 || at + from_bv->len > to_bv->len) {
+                if (at < 0 || at > to_bv->len || from_bv->len < 0 ||
+                    from_bv->len > to_bv->len - at) {
                     vm_raise_error_msg(vm, "bytevector-copy!: index out of bounds");
                     break;
                 }
                 if (from_bv->len > 0)
-                    memcpy(to_bv->data + at, from_bv->data, (size_t)from_bv->len);
+                    memmove(to_bv->data + at, from_bv->data, (size_t)from_bv->len);
             }
         }
         vm_push(vm, NIL_VAL);
@@ -18285,8 +18314,9 @@ tensor_inverse_done:
         int at = (int)as_number(at_val);
         int start = (int)as_number(start_val);
         int end = has_end ? (int)as_number(end_val) : from_bv->len;
+        int n = end - start;
         if (start < 0 || end < start || end > from_bv->len ||
-            at < 0 || at + (end - start) > to_bv->len) {
+            at < 0 || at > to_bv->len || n < 0 || n > to_bv->len - at) {
             vm_raise_error_msg(vm, "bytevector-copy!: index out of bounds");
             break;
         }
@@ -19328,8 +19358,10 @@ tensor_inverse_done:
         int32_t p = heap_alloc(&vm->heap); if (p < 0) { vm->error = 1; break; }
         vm->heap.objects[p]->type = HEAP_VECTOR;
         VmVector* v = (VmVector*)vm_alloc(&vm->heap.regions, sizeof(VmVector));
+        if (!v) { vm->error = 1; break; }
         v->len = sz; v->cap = sz;
-        v->items = (Value*)vm_alloc(&vm->heap.regions, sz * sizeof(Value));
+        v->items = (Value*)vm_alloc(&vm->heap.regions, (size_t)sz * sizeof(Value));
+        if (sz > 0 && !v->items) { vm->error = 1; break; }
         for (int i = 0; i < sz; i++) {
             v->items[i] = fill;
             if (fill_node >= 0 && !heap_ad_indexed_node_set(&vm->heap, p, vm->ad_tape_generation,
@@ -19396,7 +19428,7 @@ tensor_inverse_done:
         char enc[4];
         int width = vm_utf8_encode(cp, enc);
         if (width <= 0) { width = 1; enc[0] = ' '; }
-        if ((uint64_t)n.as.i > (UINT32_MAX - 1u) / (uint64_t)width) {
+        if ((uint64_t)n.as.i > (64u * 1024u * 1024u) / (uint64_t)width) {
             vm_raise_error_msg(vm, "make-string: length is too large for a string");
             break;
         }
@@ -21538,7 +21570,9 @@ tensor_inverse_done:
                   * Format: [magic:4][version:4][n_facts:4][per fact: predicate_hash:8, arity:4, datum_ptr:4] */
         Value kb_val = vm_pop(vm), path_val = vm_pop(vm);
 #ifndef ESHKOL_VM_WASM
-        if (path_val.type == VAL_STRING && kb_val.as.ptr >= 0 &&
+        if (path_val.type == VAL_STRING && is_valid_heap_ptr(vm, path_val.as.ptr) &&
+            vm->heap.objects[path_val.as.ptr]->type == HEAP_STRING &&
+            kb_val.type == VAL_KB && is_valid_heap_ptr(vm, kb_val.as.ptr) &&
             vm->heap.objects[kb_val.as.ptr]->type == HEAP_KB) {
             VmString* ps = (VmString*)vm->heap.objects[path_val.as.ptr]->opaque.ptr;
             VmKnowledgeBase* kb = (VmKnowledgeBase*)vm->heap.objects[kb_val.as.ptr]->opaque.ptr;
@@ -21582,8 +21616,10 @@ tensor_inverse_done:
 
     case 1850: { /* image-read(path) → tensor (H,W,C) or #f */
         Value path_val = vm_pop(vm);
+        if (vm_capability_denied(vm, "file-read", "image-read")) break;
 #ifndef ESHKOL_VM_WASM
-        if (path_val.type == VAL_STRING) {
+        if (path_val.type == VAL_STRING && is_valid_heap_ptr(vm, path_val.as.ptr) &&
+            vm->heap.objects[path_val.as.ptr]->type == HEAP_STRING) {
             VmString* ps = (VmString*)vm->heap.objects[path_val.as.ptr]->opaque.ptr;
             if (ps) {
                 int w, h, c;
@@ -21609,8 +21645,12 @@ tensor_inverse_done:
 
     case 1851: { /* image-write(path, tensor, format) → #t or #f */
         Value fmt_val = vm_pop(vm), tensor_val = vm_pop(vm), path_val = vm_pop(vm);
+        if (vm_capability_denied(vm, "file-write", "image-write")) break;
 #ifndef ESHKOL_VM_WASM
-        if (path_val.type == VAL_STRING && tensor_val.type == VAL_TENSOR) {
+        if (path_val.type == VAL_STRING && is_valid_heap_ptr(vm, path_val.as.ptr) &&
+            vm->heap.objects[path_val.as.ptr]->type == HEAP_STRING &&
+            tensor_val.type == VAL_TENSOR && is_valid_heap_ptr(vm, tensor_val.as.ptr) &&
+            vm->heap.objects[tensor_val.as.ptr]->type == HEAP_TENSOR) {
             VmString* ps = (VmString*)vm->heap.objects[path_val.as.ptr]->opaque.ptr;
             VmTensor* t = (VmTensor*)vm->heap.objects[tensor_val.as.ptr]->opaque.ptr;
             const char* fmt = "png";
@@ -22856,8 +22896,9 @@ tensor_inverse_done:
             vm_raise_error_msg(vm, "system: expected command string");
             break;
         }
+        if (vm_capability_denied(vm, "subprocess", "system")) break;
         if (vm->host_ops && vm->host_ops->authorize) {
-            VmHostResult auth = vm->host_ops->authorize(vm->host_ops->policy, VM_HOST_OS);
+            VmHostResult auth = vm->host_ops->authorize(&vm->host_policy, VM_HOST_OS);
             if (auth.code != VM_HOST_OK) {
                 vm_raise_error_msg(vm, auth.message ? auth.message : "capability denied: os");
                 break;
@@ -22875,7 +22916,7 @@ tensor_inverse_done:
     case 2906: { /* poll-fd(fd, events, timeout-ms) -> revents bitmask (capability-checked) */
         Value timeout_val = vm_pop(vm), events_val = vm_pop(vm), fd_val = vm_pop(vm);
         if (vm->host_ops && vm->host_ops->authorize) {
-            VmHostResult auth = vm->host_ops->authorize(vm->host_ops->policy, VM_HOST_OS);
+            VmHostResult auth = vm->host_ops->authorize(&vm->host_policy, VM_HOST_OS);
             if (auth.code != VM_HOST_OK) {
                 vm_raise_error_msg(vm, auth.message ? auth.message : "capability denied: os");
                 break;

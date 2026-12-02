@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 
 /*******************************************************************************
  * Handle Table
@@ -22,6 +25,16 @@
 
 static pcre2_code* g_regex_handles[MAX_REGEX_HANDLES] = {0};
 static int g_next_handle = 1;
+
+#ifndef _WIN32
+static pthread_mutex_t g_regex_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t g_match_ctx_once = PTHREAD_ONCE_INIT;
+#define REGEX_LOCK() pthread_mutex_lock(&g_regex_mutex)
+#define REGEX_UNLOCK() pthread_mutex_unlock(&g_regex_mutex)
+#else
+#define REGEX_LOCK() ((void)0)
+#define REGEX_UNLOCK() ((void)0)
+#endif
 
 /**
  * @brief Allocates a slot in the global regex handle table for a compiled @p code.
@@ -34,10 +47,12 @@ static int g_next_handle = 1;
  * @return The new handle (>= 1), or -1 if the table is full.
  */
 static int alloc_handle(pcre2_code* code) {
+    REGEX_LOCK();
     for (int i = g_next_handle; i < MAX_REGEX_HANDLES; i++) {
         if (!g_regex_handles[i]) {
             g_regex_handles[i] = code;
             g_next_handle = i + 1;
+            REGEX_UNLOCK();
             return i;
         }
     }
@@ -46,9 +61,11 @@ static int alloc_handle(pcre2_code* code) {
         if (!g_regex_handles[i]) {
             g_regex_handles[i] = code;
             g_next_handle = i + 1;
+            REGEX_UNLOCK();
             return i;
         }
     }
+    REGEX_UNLOCK();
     return -1;  /* Table full */
 }
 
@@ -60,7 +77,10 @@ static int alloc_handle(pcre2_code* code) {
  */
 static pcre2_code* get_handle(int64_t h) {
     if (h < 1 || h >= MAX_REGEX_HANDLES) return NULL;
-    return g_regex_handles[h];
+    REGEX_LOCK();
+    pcre2_code* code = g_regex_handles[h];
+    REGEX_UNLOCK();
+    return code;
 }
 
 /*******************************************************************************
@@ -122,19 +142,26 @@ int64_t eshkol_regex_compile(const char* pattern, int flags) {
  * lifetime anyway, and reusing a single context is cheap and
  * thread-safe per PCRE2 docs (the context is read-only during
  * matching). */
-static pcre2_match_context* get_match_context(void) {
-    static pcre2_match_context* s_ctx = NULL;
-    if (!s_ctx) {
-        s_ctx = pcre2_match_context_create(NULL);
-        if (s_ctx) {
-            /* Backtrack ("match") and heap limits — empirically
-             * picked. 10M steps ≈ a few tens of ms on modern CPUs;
-             * heap limit guards pathological alternations. */
-            pcre2_set_match_limit(s_ctx, 10000000);
-            pcre2_set_depth_limit(s_ctx, 100000);
-        }
+static pcre2_match_context* g_match_ctx = NULL;
+
+static void init_match_context_once(void) {
+    g_match_ctx = pcre2_match_context_create(NULL);
+    if (g_match_ctx) {
+        /* Backtrack ("match") and heap limits — empirically
+         * picked. 10M steps ≈ a few tens of ms on modern CPUs;
+         * heap limit guards pathological alternations. */
+        pcre2_set_match_limit(g_match_ctx, 10000000);
+        pcre2_set_depth_limit(g_match_ctx, 100000);
     }
-    return s_ctx;
+}
+
+static pcre2_match_context* get_match_context(void) {
+#ifndef _WIN32
+    pthread_once(&g_match_ctx_once, init_match_context_once);
+#else
+    if (!g_match_ctx) init_match_context_once();
+#endif
+    return g_match_ctx;
 }
 
 /**
@@ -166,11 +193,11 @@ int eshkol_regex_match(int64_t handle, const char* subject,
     }
 
     PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(md);
-    size_t match_len = ovector[1] - ovector[0];
+    size_t match_len = (ovector[1] >= ovector[0]) ? (size_t)(ovector[1] - ovector[0]) : 0;
 
     if (match_buf && buf_size > 0) {
         size_t copy_len = match_len < buf_size - 1 ? match_len : buf_size - 1;
-        memcpy(match_buf, subject + ovector[0], copy_len);
+        if (copy_len > 0) memcpy(match_buf, subject + ovector[0], copy_len);
         match_buf[copy_len] = '\0';
     }
 
@@ -213,11 +240,12 @@ int eshkol_regex_match_all(int64_t handle, const char* subject,
         if (rc < 1) break;
 
         PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(md);
-        size_t match_len = ovector[1] - ovector[0];
+        if (ovector[1] < ovector[0]) break;
+        size_t match_len = (size_t)(ovector[1] - ovector[0]);
 
         /* Copy match to buffer, null-separated */
-        if (buf_pos + match_len + 1 >= buf_size) break;
-        memcpy(matches_buf + buf_pos, subject + ovector[0], match_len);
+        if (match_len >= buf_size - buf_pos) break;
+        if (match_len > 0) memcpy(matches_buf + buf_pos, subject + ovector[0], match_len);
         buf_pos += match_len;
         matches_buf[buf_pos++] = '\0';
 
@@ -256,7 +284,7 @@ int eshkol_regex_replace(int64_t handle, const char* subject,
     int rc = pcre2_substitute(
         code, (PCRE2_SPTR)subject, PCRE2_ZERO_TERMINATED,
         0, PCRE2_SUBSTITUTE_GLOBAL,
-        NULL, NULL,
+        NULL, get_match_context(),
         (PCRE2_SPTR)replacement, PCRE2_ZERO_TERMINATED,
         (PCRE2_UCHAR*)output, &out_len);
 
@@ -279,10 +307,13 @@ int eshkol_regex_replace(int64_t handle, const char* subject,
  *        the handle is invalid or already freed.
  */
 void eshkol_regex_free(int64_t handle) {
-    pcre2_code* code = get_handle(handle);
+    if (handle < 1 || handle >= MAX_REGEX_HANDLES) return;
+    REGEX_LOCK();
+    pcre2_code* code = g_regex_handles[handle];
+    g_regex_handles[handle] = NULL;
+    REGEX_UNLOCK();
     if (code) {
         pcre2_code_free(code);
-        g_regex_handles[handle] = NULL;
     }
 }
 

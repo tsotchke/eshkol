@@ -52,6 +52,11 @@ static int vm_call_stack_args_valid(VM* vm, int argc) {
 }
 
 static int vm_push_wind(VM* vm, Value before, Value after) {
+    if (before.type == VAL_PARAMETER_OBJ || after.type == VAL_PARAMETER_OBJ) {
+        fprintf(stderr, "ERROR: OP_WIND_PUSH cannot push parameter bindings directly\n");
+        vm->error = 1;
+        return 0;
+    }
     if (vm->n_winds < 0 || vm->n_winds >= 32) {
         fprintf(stderr, "WIND STACK OVERFLOW\n");
         vm->error = 1;
@@ -111,6 +116,11 @@ static int vm_enter_call(VM* vm, int argc, int32_t return_pc) {
 
     /* Continuation invocation carries the complete value frame. */
     if (func.type == VAL_CONTINUATION) {
+        if (!is_valid_heap_ptr(vm, func.as.ptr) ||
+            vm->heap.objects[func.as.ptr]->type != HEAP_CONTINUATION) {
+            fprintf(stderr, "ERROR: invalid continuation heap reference\n");
+            vm->error = 1; return -1;
+        }
         Value val;
         if (!vm_continuation_result(vm, &vm->stack[vm->sp - argc], argc, &val)) {
             fprintf(stderr, "ERROR: cannot allocate continuation value frame\n");
@@ -125,6 +135,11 @@ static int vm_enter_call(VM* vm, int argc, int32_t return_pc) {
 
     HeapObject* cl = vm_callable_closure(vm, func, argc);
     if (!cl) return -1;
+    if (cl->closure.func_pc < 0 || cl->closure.func_pc >= vm->code_len) {
+        fprintf(stderr, "ERROR: invalid closure func_pc %d (code_len=%d)\n",
+                cl->closure.func_pc, vm->code_len);
+        vm->error = 1; return -1;
+    }
 
     if (!vm_ensure_frame_capacity(vm, vm->frame_count + 1)) return -1;
     vm->frames[vm->frame_count].return_pc = return_pc;
@@ -254,7 +269,7 @@ void vm_run(VM* vm) {
     };
 
     #define DISPATCH() do { \
-        if (vm->halted || vm->error || vm->pc >= vm->code_len) goto vm_exit; \
+        if (vm->halted || vm->error || vm->pc < 0 || vm->pc >= vm->code_len) goto vm_exit; \
         if (!vm_embed_step(vm)) goto vm_exit; \
         if (--vm_check_budget == 0) { \
             vm_check_budget = VM_CHECK_INTERVAL; \
@@ -469,6 +484,11 @@ void vm_run(VM* vm) {
         }
         /* Continuation invocation in tail position carries all values. */
         if (func.type == VAL_CONTINUATION) {
+            if (!is_valid_heap_ptr(vm, func.as.ptr) ||
+                vm->heap.objects[func.as.ptr]->type != HEAP_CONTINUATION) {
+                fprintf(stderr, "ERROR: invalid continuation heap reference\n");
+                vm->error = 1; goto vm_exit;
+            }
             Value val;
             if (!vm_continuation_result(vm, &vm->stack[vm->sp - argc], argc, &val)) {
                 fprintf(stderr, "ERROR: cannot allocate continuation value frame\n");
@@ -485,16 +505,43 @@ void vm_run(VM* vm) {
             if (vm->error) goto vm_exit;
             DISPATCH();
         }
+        if (!is_valid_heap_ptr(vm, func.as.ptr) ||
+            vm->heap.objects[func.as.ptr]->type != HEAP_CLOSURE) {
+            fprintf(stderr, "ERROR: invalid closure heap reference in TAIL_CALL\n");
+            vm->error = 1; goto vm_exit;
+        }
         HeapObject* cl = vm->heap.objects[func.as.ptr];
+        if (cl->closure.func_pc < 0 || cl->closure.func_pc >= vm->code_len) {
+            fprintf(stderr, "ERROR: invalid closure func_pc %d in TAIL_CALL (code_len=%d)\n",
+                    cl->closure.func_pc, vm->code_len);
+            vm->error = 1; goto vm_exit;
+        }
         if (!vm_check_closure_arity(vm, cl, argc)) {
             if (vm->error) goto vm_exit;
             DISPATCH();   /* a handler took the arity condition */
         }
 
         if (vm_tail_call_from_exception_handler(vm, argc, &func)) {
+            if (!is_valid_heap_ptr(vm, func.as.ptr) ||
+                vm->heap.objects[func.as.ptr]->type != HEAP_CLOSURE) {
+                vm->error = 1; goto vm_exit;
+            }
             cl = vm->heap.objects[func.as.ptr];
+            if (cl->closure.func_pc < 0 || cl->closure.func_pc >= vm->code_len) {
+                vm->error = 1; goto vm_exit;
+            }
             vm->pc = cl->closure.func_pc;
             DISPATCH();
+        }
+
+        if (vm->fp == 0) {
+            if (vm_enter_call(vm, argc, vm->pc) < 0 && vm->error) goto vm_exit;
+            DISPATCH();
+        }
+        if (vm->fp < 0 || vm->fp > STACK_SIZE - argc) {
+            fprintf(stderr, "ERROR: TAIL_CALL frame reuse out of bounds (fp=%d argc=%d stack=%d)\n",
+                    vm->fp, argc, STACK_SIZE);
+            vm->error = 1; goto vm_exit;
         }
 
         for (int i = 0; i < argc; i++) {
@@ -621,7 +668,17 @@ void vm_run(VM* vm) {
     lbl_CALLCC: {
         Value proc = vm_pop(vm);
         if (proc.type != VAL_CLOSURE) { vm_push(vm, NIL_VAL); DISPATCH(); }
+        if (!is_valid_heap_ptr(vm, proc.as.ptr) ||
+            vm->heap.objects[proc.as.ptr]->type != HEAP_CLOSURE) {
+            fprintf(stderr, "ERROR: invalid closure heap reference in CALLCC\n");
+            vm->error = 1; goto vm_exit;
+        }
         HeapObject* proc_closure = vm->heap.objects[proc.as.ptr];
+        if (proc_closure->closure.func_pc < 0 || proc_closure->closure.func_pc >= vm->code_len) {
+            fprintf(stderr, "ERROR: invalid closure func_pc %d in CALLCC (code_len=%d)\n",
+                    proc_closure->closure.func_pc, vm->code_len);
+            vm->error = 1; goto vm_exit;
+        }
         if (!vm_check_closure_arity(vm, proc_closure, 1)) {
             if (vm->error) goto vm_exit;
             DISPATCH();
@@ -739,6 +796,12 @@ void vm_run(VM* vm) {
         /* Raise the STORE/CONTROL boundary. Monotonic: a top-level binding,
          * once established, stays established even if a continuation
          * re-entry rewinds the instruction pointer past its define. */
+        if (instr.operand < 0 || instr.operand > STACK_SIZE || instr.operand > vm->sp) {
+            fprintf(stderr, "ERROR: OP_GLOBAL_MARK %d out of bounds (sp=%d)\n",
+                    instr.operand, vm->sp);
+            vm->error = 1;
+            goto vm_exit;
+        }
         if (instr.operand > vm->global_top) vm->global_top = instr.operand;
         DISPATCH();
     }
@@ -760,7 +823,7 @@ vm_exit:
      * reset to 0 on every re-entry and the runaway guard never tripped. */
     const uint64_t vm_max_insn = g_eshkol_vm_max_insn;
     unsigned vm_check_budget = VM_CHECK_INTERVAL;
-    while (!vm->halted && !vm->error && vm->pc < vm->code_len) {
+    while (!vm->halted && !vm->error && vm->pc >= 0 && vm->pc < vm->code_len) {
         if (!vm_embed_step(vm)) break;
         if (--vm_check_budget == 0) {
             vm_check_budget = VM_CHECK_INTERVAL;
@@ -925,6 +988,11 @@ vm_exit:
                 break;
             }
             if (func.type == VAL_CONTINUATION) {
+                if (!is_valid_heap_ptr(vm, func.as.ptr) ||
+                    vm->heap.objects[func.as.ptr]->type != HEAP_CONTINUATION) {
+                    fprintf(stderr, "ERROR: invalid continuation heap reference\n");
+                    vm->error = 1; break;
+                }
                 Value val;
                 if (!vm_continuation_result(vm, &vm->stack[vm->sp - argc], argc, &val)) {
                     fprintf(stderr, "ERROR: cannot allocate continuation value frame\n");
@@ -941,13 +1009,40 @@ vm_exit:
                 vm_raise_error_msg(vm, "Type error in apply: expected procedure");
                 break;
             }
+            if (!is_valid_heap_ptr(vm, func.as.ptr) ||
+                vm->heap.objects[func.as.ptr]->type != HEAP_CLOSURE) {
+                fprintf(stderr, "ERROR: invalid closure heap reference in TAIL_CALL\n");
+                vm->error = 1; break;
+            }
             HeapObject* cl = vm->heap.objects[func.as.ptr];
+            if (cl->closure.func_pc < 0 || cl->closure.func_pc >= vm->code_len) {
+                fprintf(stderr, "ERROR: invalid closure func_pc %d in TAIL_CALL (code_len=%d)\n",
+                        cl->closure.func_pc, vm->code_len);
+                vm->error = 1; break;
+            }
             if (!vm_check_closure_arity(vm, cl, argc)) break;
 
             if (vm_tail_call_from_exception_handler(vm, argc, &func)) {
+                if (!is_valid_heap_ptr(vm, func.as.ptr) ||
+                    vm->heap.objects[func.as.ptr]->type != HEAP_CLOSURE) {
+                    vm->error = 1; break;
+                }
                 cl = vm->heap.objects[func.as.ptr];
+                if (cl->closure.func_pc < 0 || cl->closure.func_pc >= vm->code_len) {
+                    vm->error = 1; break;
+                }
                 vm->pc = cl->closure.func_pc;
                 break;
+            }
+
+            if (vm->fp == 0) {
+                vm_enter_call(vm, argc, vm->pc);
+                break;
+            }
+            if (vm->fp < 0 || vm->fp > STACK_SIZE - argc) {
+                fprintf(stderr, "ERROR: TAIL_CALL frame reuse out of bounds (fp=%d argc=%d stack=%d)\n",
+                        vm->fp, argc, STACK_SIZE);
+                vm->error = 1; break;
             }
 
             /* Move args to current frame position (reuse frame) */
@@ -1064,7 +1159,17 @@ vm_exit:
             /* Switch fallback: same logic as computed-goto lbl_CALLCC */
             Value proc = vm_pop(vm);
             if (proc.type != VAL_CLOSURE) { vm_push(vm, NIL_VAL); break; }
+            if (!is_valid_heap_ptr(vm, proc.as.ptr) ||
+                vm->heap.objects[proc.as.ptr]->type != HEAP_CLOSURE) {
+                fprintf(stderr, "ERROR: invalid closure heap reference in CALLCC\n");
+                vm->error = 1; break;
+            }
             HeapObject* proc_closure = vm->heap.objects[proc.as.ptr];
+            if (proc_closure->closure.func_pc < 0 || proc_closure->closure.func_pc >= vm->code_len) {
+                fprintf(stderr, "ERROR: invalid closure func_pc %d in CALLCC (code_len=%d)\n",
+                        proc_closure->closure.func_pc, vm->code_len);
+                vm->error = 1; break;
+            }
             if (!vm_check_closure_arity(vm, proc_closure, 1)) break;
             if (!vm_callcc_state_valid(vm)) break;
             int32_t cont_ptr = heap_alloc(&vm->heap);
@@ -1150,6 +1255,12 @@ vm_exit:
             break;
         }
         case OP_GLOBAL_MARK: {
+            if (instr.operand < 0 || instr.operand > STACK_SIZE || instr.operand > vm->sp) {
+                fprintf(stderr, "ERROR: OP_GLOBAL_MARK %d out of bounds (sp=%d)\n",
+                        instr.operand, vm->sp);
+                vm->error = 1;
+                break;
+            }
             if (instr.operand > vm->global_top) vm->global_top = instr.operand;
             break;
         }

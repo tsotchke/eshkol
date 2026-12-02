@@ -350,40 +350,6 @@ int32_t eshkol_utf8_contains(const char* s, const char* sub) {
     return eshkol_utf8_index_of(s, sub) >= 0 ? 1 : 0;
 }
 
-/**
- * @brief Decode one UTF-8 codepoint starting at `*s`, advancing `*s` past it.
- *
- * Handles 1-4 byte sequences per the standard UTF-8 lead-byte patterns
- * (0xxxxxxx, 110xxxxx, 1110xxxx, 11110xxx). Malformed lead bytes decode to the
- * replacement codepoint U+FFFD and advance by one byte so callers make
- * forward progress on invalid input.
- *
- * @param s  In/out cursor into a UTF-8 byte sequence; advanced past the decoded codepoint.
- * @return   The decoded Unicode codepoint.
- */
-static int64_t decode_utf8_codepoint(const char** s) {
-    const unsigned char* p = (const unsigned char*)*s;
-    int64_t cp;
-    if (*p < 0x80) {
-        cp = *p;
-        *s += 1;
-    } else if ((*p & 0xE0) == 0xC0) {
-        cp = (*p & 0x1F) << 6 | (p[1] & 0x3F);
-        *s += 2;
-    } else if ((*p & 0xF0) == 0xE0) {
-        cp = (*p & 0x0F) << 12 | (p[1] & 0x3F) << 6 | (p[2] & 0x3F);
-        *s += 3;
-    } else if ((*p & 0xF8) == 0xF0) {
-        cp = (*p & 0x07) << 18 | (p[1] & 0x3F) << 12 |
-             (p[2] & 0x3F) << 6 | (p[3] & 0x3F);
-        *s += 4;
-    } else {
-        cp = 0xFFFD;
-        *s += 1;
-    }
-    return cp;
-}
-
 /** Linear, header-length-aware string->list. Fresh cells share the caller's
  * arena, so linking them cannot publish a pointer into a shorter-lived region.
  * The caller checks the string type before entering this runtime helper. */
@@ -464,17 +430,13 @@ int64_t eshkol_utf8_ref(const char* s, int64_t k) {
     int64_t cp_idx = 0;
     int64_t i = 0;
     while (i < byte_len && cp_idx < k) {
-        // Advance one complete codepoint.  Skipping only the lead byte leaves
-        // `i` on a continuation byte for every multibyte character before k,
-        // causing the next ref to decode U+FFFD instead of the requested char.
-        const char* next = s + i;
-        (void)decode_utf8_codepoint(&next);
-        i = (int64_t)(next - s);
+        // Advance one complete codepoint using the bounded span decoder so
+        // truncated UTF-8 lead bytes never read past byte_len.
+        (void)eshkol_utf8_decode_span(s, byte_len, &i);
         cp_idx++;
     }
     if (i >= byte_len) return -1;
-    const char* p = s + i;
-    return decode_utf8_codepoint(&p);
+    return static_cast<int64_t>(eshkol_utf8_decode_span(s, byte_len, &i));
 }
 
 /**

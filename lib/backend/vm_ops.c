@@ -465,11 +465,11 @@ static void vm_exec_vec_ref(VM* vm) {
     }
     if (!vm_require_container(vm, vec_val, VM_CONTAINER_VECTOR | VM_CONTAINER_TENSOR, "vector-ref", "a vector or tensor")) return;
     VmVector* vec = (VmVector*)vm->heap.objects[vec_val.as.ptr]->opaque.ptr;
-    int i = (int)as_number(idx);
-    if (!vec || i < 0 || i >= vec->len) {
+    if (!vec || idx.type != VAL_INT || idx.as.i < 0 || idx.as.i >= (int64_t)vec->len) {
         vm_raise_error_msg(vm, "vector-ref: index out of bounds");
         return;
     }
+    int i = (int)idx.as.i;
     if (vm->active_tape && vm->sp < STACK_SIZE) {
         vm->ad_node_map[vm->sp] = heap_ad_indexed_node(&vm->heap, vec_val.as.ptr,
                                                         vm->ad_tape_generation, i);
@@ -483,11 +483,11 @@ static void vm_exec_vec_set(VM* vm) {
     if (!vm_require_container(vm, vec_val, VM_CONTAINER_VECTOR | VM_CONTAINER_TENSOR, "vector-set!", "a vector or tensor")) return;
     if (vec_val.type == VAL_VECTOR) {
         VmVector* vec = (VmVector*)vm->heap.objects[vec_val.as.ptr]->opaque.ptr;
-        int i = (int)as_number(idx);
-        if (!vec || i < 0 || i >= vec->len) {
+        if (!vec || idx.type != VAL_INT || idx.as.i < 0 || idx.as.i >= (int64_t)vec->len) {
             vm_raise_error_msg(vm, "vector-set!: index out of bounds");
             return;
         }
+        int i = (int)idx.as.i;
         if (vm->heap.objects[vec_val.as.ptr]->opaque.subtype ==
                 VM_SUBTYPE_TENSOR_LITERAL && val.type == VAL_INT)
             val = FLOAT_VAL((double)val.as.i);
@@ -550,12 +550,12 @@ static void vm_exec_str_ref(VM* vm) {
     Value idx = vm_pop(vm), str_val = vm_pop(vm);
     if (!vm_require_container(vm, str_val, VM_CONTAINER_STRING, "string-ref", "a string")) return;
     VmString* s = (VmString*)vm->heap.objects[str_val.as.ptr]->opaque.ptr;
-    int i = (int)as_number(idx);
     /* R7RS 6.7 + parity contract: out of range is a catchable error. */
-    if (!s || i < 0 || i >= s->char_len) {
+    if (!s || idx.type != VAL_INT || idx.as.i < 0 || idx.as.i >= (int64_t)s->char_len) {
         vm_raise_error_msg(vm, "string-ref: index out of bounds");
         return;
     }
+    int i = (int)idx.as.i;
     /* R7RS string-ref returns a character, not its integer code. */
     vm_push(vm, (Value){.type = VAL_CHAR, .as.i = vm_string_ref(s, i)});
 }

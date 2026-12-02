@@ -74,6 +74,7 @@ static thread_local uint32_t g_parse_filename_id = 0;
 static thread_local const char* g_parse_source = NULL;
 static thread_local std::set<std::string>* g_parser_macro_names = nullptr;
 static thread_local std::set<std::string>* g_parser_library_names = nullptr;
+static thread_local std::vector<std::string> g_active_include_stack;
 
 namespace {
 int parser_macro_names_slot() {
@@ -1245,6 +1246,12 @@ private:
                         digits++;
                     }
                     if (digits > 0 && scan < length && input[scan] == ';') {
+                        if (cp == 0) {
+                            Token at{TOKEN_SYMBOL, "", pos, line_, column_};
+                            PARSE_ERROR_AT(at,
+                                "hex escape \\x0; (NUL) is not allowed in |...| symbol");
+                            return {TOKEN_EOF, "", pos, line_, column_};
+                        }
                         char utf8[4];
                         int n = eshkol_symbol_utf8_encode(cp, utf8);
                         if (n == 0) {
@@ -8425,12 +8432,56 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     }
                 }
 
+                constexpr size_t kMaxIncludeDepth = 64;
+                std::error_code canon_ec;
+                std::filesystem::path canon_path =
+                    std::filesystem::weakly_canonical(resolved_filename, canon_ec);
+                const std::string canonical_key =
+                    canon_ec ? resolved_filename : canon_path.string();
+
+                if (g_active_include_stack.size() >= kMaxIncludeDepth) {
+                    PARSE_ERROR_AT(token,
+                        "include: maximum include depth (%zu) exceeded for '%s'",
+                        kMaxIncludeDepth, filename.c_str());
+                    ast.type = ESHKOL_INVALID;
+                    co_return ast;
+                }
+
+                bool is_cycle = std::find(g_active_include_stack.begin(),
+                                          g_active_include_stack.end(),
+                                          canonical_key) != g_active_include_stack.end();
+                if (!is_cycle && g_active_include_stack.empty() &&
+                    !g_parse_filename.empty() && g_parse_filename[0] != '<') {
+                    std::error_code top_ec;
+                    std::filesystem::path top_canon =
+                        std::filesystem::weakly_canonical(g_parse_filename, top_ec);
+                    if (!top_ec && top_canon.string() == canonical_key) {
+                        is_cycle = true;
+                    }
+                }
+                if (is_cycle) {
+                    PARSE_ERROR_AT(token, "include: cyclic include detected for '%s'",
+                                   filename.c_str());
+                    ast.type = ESHKOL_INVALID;
+                    co_return ast;
+                }
+
                 std::ifstream inc_file(resolved_filename, std::ios::binary);
                 if (!inc_file.is_open()) {
                     PARSE_ERROR_AT(token, "include: cannot open file '%s'", filename.c_str());
                     ast.type = ESHKOL_INVALID;
                     co_return ast;
                 }
+
+                struct IncludeStackGuard {
+                    std::vector<std::string>& stack;
+                    IncludeStackGuard(std::vector<std::string>& s, std::string key) : stack(s) {
+                        stack.push_back(std::move(key));
+                    }
+                    ~IncludeStackGuard() {
+                        if (!stack.empty()) stack.pop_back();
+                    }
+                } include_guard(g_active_include_stack, canonical_key);
 
                 const std::string including_source = g_parse_filename;
                 const uint32_t including_file_id = g_parse_filename_id;

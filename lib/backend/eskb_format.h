@@ -85,12 +85,13 @@ static inline int eskb_write_leb128(uint8_t* buf, uint64_t val) {
 
 static inline int eskb_read_leb128(const uint8_t* buf, size_t buf_len, uint64_t* out) {
     *out = 0;
-    int shift = 0, n = 0;
-    while (n < (int)buf_len && n < 10) {
+    int shift = 0;
+    size_t n = 0;
+    while (n < buf_len && n < 10) {
         uint8_t byte = buf[n];
         *out |= (uint64_t)(byte & 0x7F) << shift;
         n++;
-        if (!(byte & 0x80)) return n;
+        if (!(byte & 0x80)) return (int)n;
         shift += 7;
     }
     return -1; /* truncated or overflow */
@@ -204,8 +205,8 @@ static inline int eskb_read_u8(EskbReader* r, uint8_t* out) {
 }
 
 static inline int eskb_read_bytes(EskbReader* r, void* out, size_t n) {
-    if (r->pos + n > r->len) return -1;
-    memcpy(out, r->data + r->pos, n);
+    if (r->pos > r->len || n > r->len - r->pos) return -1;
+    if (n > 0) memcpy(out, r->data + r->pos, n);
     r->pos += n;
     return 0;
 }
@@ -228,6 +229,7 @@ static inline int eskb_read_i64(EskbReader* r, int64_t* out) {
 
 static inline int eskb_read_string(EskbReader* r, char* out, size_t max_len, size_t* actual_len) {
     uint64_t slen;
+    if (!out || max_len == 0) return -1;
     if (eskb_read_leb(r, &slen) < 0) return -1;
     if (slen > max_len - 1) return -1;
     if (eskb_read_bytes(r, out, (size_t)slen) < 0) return -1;

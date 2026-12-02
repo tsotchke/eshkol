@@ -109,6 +109,7 @@ bool bmp_decode(const uint8_t* data, size_t size, Raster* out) {
     const bool top_down = height < 0;
     if (top_down) height = -height;
     if (width <= 0 || height <= 0 || width > kMaxDimension || height > kMaxDimension) return false;
+    if (static_cast<uint64_t>(width) * static_cast<uint64_t>(height) > kMaxPixels) return false;
     if (!(bpp == 1 || bpp == 4 || bpp == 8 || bpp == 16 || bpp == 24 || bpp == 32)) return false;
     if (!(compression == 0 || compression == 1 || compression == 2 || compression == 3 || compression == 6)) {
         return false;
@@ -152,6 +153,11 @@ bool bmp_decode(const uint8_t* data, size_t size, Raster* out) {
     const int out_c = has_alpha ? 4 : 3;
     const size_t W = static_cast<size_t>(width);
     const size_t H = static_cast<size_t>(height);
+    if (pixel_offset >= size) return false;
+    const uint8_t* pix = data + pixel_offset;
+    const size_t pix_size = size - pixel_offset;
+    const size_t stride = ((W * static_cast<size_t>(bpp) + 31) / 32) * 4;
+    if (compression != 1 && compression != 2 && stride * H > pix_size) return false;
     out->width = static_cast<int>(W);
     out->height = static_cast<int>(H);
     out->channels = out_c;
@@ -159,9 +165,6 @@ bool bmp_decode(const uint8_t* data, size_t size, Raster* out) {
     if (has_alpha) {
         for (size_t i = 0; i < W * H; ++i) out->pixels[i * 4 + 3] = 255;
     }
-    if (pixel_offset >= size) return false;
-    const uint8_t* pix = data + pixel_offset;
-    const size_t pix_size = size - pixel_offset;
     auto dst_row = [&](size_t file_row) -> uint8_t* {
         const size_t y = top_down ? file_row : H - 1 - file_row;
         return out->pixels.data() + y * W * static_cast<size_t>(out_c);
@@ -218,8 +221,6 @@ bool bmp_decode(const uint8_t* data, size_t size, Raster* out) {
         return true;
     }
 
-    const size_t stride = ((W * static_cast<size_t>(bpp) + 31) / 32) * 4;
-    if (stride * H > pix_size) return false;
     const MaskChannel r(masks[0]), g(masks[1]), b(masks[2]), a(masks[3]);
     for (size_t fy = 0; fy < H; ++fy) {
         const uint8_t* src = pix + fy * stride;

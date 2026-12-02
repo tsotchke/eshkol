@@ -496,10 +496,13 @@ static VmString* vm_string_from_list(VmRegionStack* rs, const int* cps, int coun
 /** @brief Native call 568: `(make-string n [cp])` — string of @p n copies
  *         of codepoint @p cp. */
 static VmString* vm_string_make(VmRegionStack* rs, int n, int cp) {
-    if (n <= 0) return vm_string_new(rs, "", 0);
+    if (n < 0) return NULL;
+    if (n == 0) return vm_string_new(rs, "", 0);
 
     char enc[4];
     int enc_len = vm_utf8_encode(cp, enc);
+    if (enc_len <= 0 || n > (INT_MAX - 1) / enc_len ||
+        n > (64 * 1024 * 1024) / enc_len) return NULL;
 
     int total_bytes = n * enc_len;
     VmString* result = (VmString*)vm_alloc(rs, sizeof(VmString));

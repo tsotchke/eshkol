@@ -32,9 +32,14 @@ extern "C" {
 
 /* ===== Internal helpers ===== */
 
+/* Hard upper bound on bignum limb count (64M bits, 8 MiB of limbs).
+ * Well under ESHKOL_OBJECT_MAX_PAYLOAD_BYTES and prevents uint32_t overflow. */
+static constexpr uint32_t kMaxBignumLimbs = 1048576u;
+
 /* Allocate a bignum with n limbs on the arena */
 static eshkol_bignum_t* bignum_alloc(arena_t* arena, uint32_t num_limbs) {
-    size_t data_size = sizeof(eshkol_bignum_t) + num_limbs * sizeof(uint64_t);
+    if (num_limbs > kMaxBignumLimbs) return nullptr;
+    size_t data_size = sizeof(eshkol_bignum_t) + (size_t)num_limbs * sizeof(uint64_t);
     void* ptr = arena_allocate_with_header(arena, data_size, HEAP_SUBTYPE_BIGNUM, 0);
     if (!ptr) return nullptr;
     eshkol_bignum_t* bn = (eshkol_bignum_t*)ptr;
@@ -76,7 +81,9 @@ static eshkol_bignum_t* bignum_add_abs(arena_t* arena,
                                         const eshkol_bignum_t* a,
                                         const eshkol_bignum_t* b) {
     uint32_t max_limbs = (a->num_limbs > b->num_limbs) ? a->num_limbs : b->num_limbs;
-    eshkol_bignum_t* result = bignum_alloc(arena, max_limbs + 1);
+    uint64_t need_limbs = (uint64_t)max_limbs + 1u;
+    if (need_limbs > kMaxBignumLimbs) return nullptr;
+    eshkol_bignum_t* result = bignum_alloc(arena, (uint32_t)need_limbs);
     if (!result) return nullptr;
 
     const uint64_t* la = BIGNUM_LIMBS(a);
@@ -260,6 +267,11 @@ static void bignum_divmod_abs(arena_t* arena,
 
     /* Allocate quotient */
     eshkol_bignum_t* q = bignum_alloc(arena, m + 1);
+    if (!q) {
+        if (quotient) *quotient = nullptr;
+        if (remainder) *remainder = nullptr;
+        return;
+    }
     uint64_t* ql = BIGNUM_LIMBS(q);
 
     /* Main loop: for each quotient limb from most significant to least */
@@ -540,7 +552,9 @@ eshkol_bignum_t* eshkol_bignum_mul(arena_t* arena,
                                     const eshkol_bignum_t* b) {
     if (!a || !b) return nullptr;
 
-    uint32_t result_limbs = a->num_limbs + b->num_limbs;
+    uint64_t result_limbs64 = (uint64_t)a->num_limbs + (uint64_t)b->num_limbs;
+    if (result_limbs64 > kMaxBignumLimbs) return nullptr;
+    uint32_t result_limbs = (uint32_t)result_limbs64;
     eshkol_bignum_t* result = bignum_alloc(arena, result_limbs);
     if (!result) return nullptr;
 
@@ -912,7 +926,8 @@ char* eshkol_bignum_to_string(arena_t* arena, const eshkol_bignum_t* a) {
  * @return Bignum pointer, or NULL if @p val is neither a bignum nor an int64.
  */
 static eshkol_bignum_t* tagged_to_bignum(arena_t* arena, const eshkol_tagged_value_t* val) {
-    if (val->type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val != 0)
+    if (!val) return nullptr;
+    if (ESHKOL_IS_BIGNUM(*val))
         return (eshkol_bignum_t*)(void*)val->data.ptr_val;
     if (val->type == ESHKOL_VALUE_INT64)
         return eshkol_bignum_from_int64(arena, val->data.int_val);
@@ -978,13 +993,13 @@ void eshkol_bignum_binary_tagged(arena_t* arena,
     /* R7RS: exact + inexact → inexact. If either operand is double, compute as double. */
     if (left->type == ESHKOL_VALUE_DOUBLE || right->type == ESHKOL_VALUE_DOUBLE) {
         double ld = (left->type == ESHKOL_VALUE_DOUBLE) ? left->data.double_val
-                   : (left->type == ESHKOL_VALUE_HEAP_PTR && left->data.ptr_val != 0)
+                   : ESHKOL_IS_BIGNUM(*left)
                      ? eshkol_bignum_to_double((eshkol_bignum_t*)(void*)left->data.ptr_val)
-                   : (double)left->data.int_val;
+                   : (left->type == ESHKOL_VALUE_INT64) ? (double)left->data.int_val : 0.0;
         double rd = (right->type == ESHKOL_VALUE_DOUBLE) ? right->data.double_val
-                   : (right->type == ESHKOL_VALUE_HEAP_PTR && right->data.ptr_val != 0)
+                   : ESHKOL_IS_BIGNUM(*right)
                      ? eshkol_bignum_to_double((eshkol_bignum_t*)(void*)right->data.ptr_val)
-                   : (double)right->data.int_val;
+                   : (right->type == ESHKOL_VALUE_INT64) ? (double)right->data.int_val : 0.0;
         double r;
         switch (op) {
             case 0: r = ld + rd; break;
@@ -1175,17 +1190,17 @@ void eshkol_bignum_compare_tagged(
         return;
     }
 
-    bool left_is_heap = (left->type == ESHKOL_VALUE_HEAP_PTR);
-    bool right_is_heap = (right->type == ESHKOL_VALUE_HEAP_PTR);
+    bool left_is_bignum = ESHKOL_IS_BIGNUM(*left);
+    bool right_is_bignum = ESHKOL_IS_BIGNUM(*right);
 
     /* If either operand is double, fall back to double comparison */
     if (left->type == ESHKOL_VALUE_DOUBLE || right->type == ESHKOL_VALUE_DOUBLE) {
         double ld = (left->type == ESHKOL_VALUE_DOUBLE) ? left->data.double_val
-                   : left_is_heap ? eshkol_bignum_to_double((eshkol_bignum_t*)(void*)left->data.ptr_val)
-                   : (double)left->data.int_val;
+                   : left_is_bignum ? eshkol_bignum_to_double((eshkol_bignum_t*)(void*)left->data.ptr_val)
+                   : (left->type == ESHKOL_VALUE_INT64) ? (double)left->data.int_val : 0.0;
         double rd = (right->type == ESHKOL_VALUE_DOUBLE) ? right->data.double_val
-                   : right_is_heap ? eshkol_bignum_to_double((eshkol_bignum_t*)(void*)right->data.ptr_val)
-                   : (double)right->data.int_val;
+                   : right_is_bignum ? eshkol_bignum_to_double((eshkol_bignum_t*)(void*)right->data.ptr_val)
+                   : (right->type == ESHKOL_VALUE_INT64) ? (double)right->data.int_val : 0.0;
         bool b = false;
         switch (op) {
             case 0: b = ld < rd; break;
@@ -1199,17 +1214,24 @@ void eshkol_bignum_compare_tagged(
         return;
     }
 
-    int cmp;
-    if (left_is_heap && right_is_heap) {
+    int cmp = 0;
+    if (left_is_bignum && right_is_bignum) {
         cmp = eshkol_bignum_compare(
             (eshkol_bignum_t*)(void*)left->data.ptr_val,
             (eshkol_bignum_t*)(void*)right->data.ptr_val);
-    } else if (left_is_heap) {
+    } else if (left_is_bignum && right->type == ESHKOL_VALUE_INT64) {
         cmp = eshkol_bignum_compare_int64(
             (eshkol_bignum_t*)(void*)left->data.ptr_val, right->data.int_val);
-    } else {
+    } else if (right_is_bignum && left->type == ESHKOL_VALUE_INT64) {
         cmp = -eshkol_bignum_compare_int64(
             (eshkol_bignum_t*)(void*)right->data.ptr_val, left->data.int_val);
+    } else if (left->type == ESHKOL_VALUE_INT64 && right->type == ESHKOL_VALUE_INT64) {
+        cmp = (left->data.int_val < right->data.int_val) ? -1
+            : (left->data.int_val > right->data.int_val) ? 1 : 0;
+    } else {
+        *result = eshkol_make_int64(0, true);
+        result->type = ESHKOL_VALUE_BOOL;
+        return;
     }
 
     bool b = false;
@@ -1870,9 +1892,14 @@ eshkol_bignum_t* eshkol_bignum_shift(arena_t* arena, const eshkol_bignum_t* a, i
 
     if (count > 0) {
         /* Left shift by count bits */
-        uint32_t word_shift = (uint32_t)(count / 64);
-        uint32_t bit_shift = (uint32_t)(count % 64);
-        uint32_t new_limbs = a->num_limbs + word_shift + 1;
+        uint64_t ucount = (uint64_t)count;
+        uint64_t word_shift = ucount / 64u;
+        uint32_t bit_shift = (uint32_t)(ucount % 64u);
+        if (word_shift > kMaxBignumLimbs) return nullptr;
+        uint64_t new_limbs64 = (uint64_t)a->num_limbs + word_shift + 1u;
+        if (new_limbs64 > kMaxBignumLimbs) return nullptr;
+        uint32_t new_limbs = (uint32_t)new_limbs64;
+        uint32_t wshift32 = (uint32_t)word_shift;
 
         eshkol_bignum_t* result = bignum_alloc(arena, new_limbs);
         if (!result) return nullptr;
@@ -1880,9 +1907,9 @@ eshkol_bignum_t* eshkol_bignum_shift(arena_t* arena, const eshkol_bignum_t* a, i
         uint64_t* rl = BIGNUM_LIMBS(result);
         uint64_t* al = BIGNUM_LIMBS((eshkol_bignum_t*)a);
         for (uint32_t i = 0; i < a->num_limbs; i++) {
-            rl[i + word_shift] |= (bit_shift == 0) ? al[i] : (al[i] << bit_shift);
-            if (bit_shift > 0 && i + word_shift + 1 < new_limbs) {
-                rl[i + word_shift + 1] |= al[i] >> (64 - bit_shift);
+            rl[i + wshift32] |= (bit_shift == 0) ? al[i] : (al[i] << bit_shift);
+            if (bit_shift > 0 && i + wshift32 + 1 < new_limbs) {
+                rl[i + wshift32 + 1] |= al[i] >> (64 - bit_shift);
             }
         }
         /* Trim */
@@ -1890,23 +1917,24 @@ eshkol_bignum_t* eshkol_bignum_shift(arena_t* arena, const eshkol_bignum_t* a, i
         return result;
     } else {
         /* Right shift (arithmetic): shift towards zero */
-        int64_t rcount = -count;
-        uint32_t word_shift = (uint32_t)(rcount / 64);
-        uint32_t bit_shift = (uint32_t)(rcount % 64);
+        uint64_t rcount = (uint64_t)0 - (uint64_t)count;
+        uint64_t word_shift = rcount / 64u;
+        uint32_t bit_shift = (uint32_t)(rcount % 64u);
 
-        if (word_shift >= a->num_limbs) {
+        if (word_shift >= (uint64_t)a->num_limbs) {
             /* Shifted all bits away */
             return a->sign ? eshkol_bignum_from_int64(arena, -1) : eshkol_bignum_from_int64(arena, 0);
         }
 
-        uint32_t new_limbs = a->num_limbs - word_shift;
+        uint32_t wshift32 = (uint32_t)word_shift;
+        uint32_t new_limbs = a->num_limbs - wshift32;
         eshkol_bignum_t* result = bignum_alloc(arena, new_limbs);
         if (!result) return nullptr;
         result->sign = a->sign;
         uint64_t* rl = BIGNUM_LIMBS(result);
         uint64_t* al = BIGNUM_LIMBS((eshkol_bignum_t*)a);
         for (uint32_t i = 0; i < new_limbs; i++) {
-            uint32_t src = i + word_shift;
+            uint32_t src = i + wshift32;
             rl[i] = (bit_shift == 0) ? al[src] : (al[src] >> bit_shift);
             if (bit_shift > 0 && src + 1 < a->num_limbs) {
                 rl[i] |= al[src + 1] << (64 - bit_shift);

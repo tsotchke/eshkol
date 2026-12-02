@@ -33,6 +33,8 @@ namespace eshkol::image {
 
 /** Largest width or height any codec accepts (matches image_io.c). */
 constexpr int kMaxDimension = 65535;
+/** Largest total pixel count (width * height) any codec accepts (64 megapixels). */
+static constexpr uint64_t kMaxPixels = 64ULL * 1024ULL * 1024ULL;
 
 /** A decoded raster: row-major, interleaved, 8 bits per sample. */
 struct Raster {

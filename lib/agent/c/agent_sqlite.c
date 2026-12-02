@@ -13,6 +13,9 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits.h>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 
 /* Eshkol strings carry their exact byte length in the object header. Using it
  * at this boundary is required for TEXT values containing embedded NULs;
@@ -31,6 +34,15 @@ static sqlite3_stmt* g_stmt_handles[MAX_STMT_HANDLES]  = {0};
 static int g_next_db   = 1;
 static int g_next_stmt = 1;
 
+#ifndef _WIN32
+static pthread_mutex_t g_sqlite_mutex = PTHREAD_MUTEX_INITIALIZER;
+#define SQLITE_LOCK() pthread_mutex_lock(&g_sqlite_mutex)
+#define SQLITE_UNLOCK() pthread_mutex_unlock(&g_sqlite_mutex)
+#else
+#define SQLITE_LOCK() ((void)0)
+#define SQLITE_UNLOCK() ((void)0)
+#endif
+
 /**
  * @brief Allocates a slot in the global DB handle table for an open @p db.
  *
@@ -41,12 +53,14 @@ static int g_next_stmt = 1;
  * @return The new handle (>= 1), or -1 if the table is full.
  */
 static int alloc_db(sqlite3* db) {
+    SQLITE_LOCK();
     for (int i = g_next_db; i < MAX_DB_HANDLES; i++) {
-        if (!g_db_handles[i]) { g_db_handles[i] = db; g_next_db = i+1; return i; }
+        if (!g_db_handles[i]) { g_db_handles[i] = db; g_next_db = i+1; SQLITE_UNLOCK(); return i; }
     }
     for (int i = 1; i < g_next_db; i++) {
-        if (!g_db_handles[i]) { g_db_handles[i] = db; g_next_db = i+1; return i; }
+        if (!g_db_handles[i]) { g_db_handles[i] = db; g_next_db = i+1; SQLITE_UNLOCK(); return i; }
     }
+    SQLITE_UNLOCK();
     return -1;
 }
 
@@ -60,12 +74,14 @@ static int alloc_db(sqlite3* db) {
  * @return The new handle (>= 1), or -1 if the table is full.
  */
 static int alloc_stmt(sqlite3_stmt* stmt) {
+    SQLITE_LOCK();
     for (int i = g_next_stmt; i < MAX_STMT_HANDLES; i++) {
-        if (!g_stmt_handles[i]) { g_stmt_handles[i] = stmt; g_next_stmt = i+1; return i; }
+        if (!g_stmt_handles[i]) { g_stmt_handles[i] = stmt; g_next_stmt = i+1; SQLITE_UNLOCK(); return i; }
     }
     for (int i = 1; i < g_next_stmt; i++) {
-        if (!g_stmt_handles[i]) { g_stmt_handles[i] = stmt; g_next_stmt = i+1; return i; }
+        if (!g_stmt_handles[i]) { g_stmt_handles[i] = stmt; g_next_stmt = i+1; SQLITE_UNLOCK(); return i; }
     }
+    SQLITE_UNLOCK();
     return -1;
 }
 
@@ -77,7 +93,10 @@ static int alloc_stmt(sqlite3_stmt* stmt) {
  */
 static sqlite3* get_db(int64_t h) {
     if (h < 1 || h >= MAX_DB_HANDLES) return NULL;
-    return g_db_handles[h];
+    SQLITE_LOCK();
+    sqlite3* db = g_db_handles[h];
+    SQLITE_UNLOCK();
+    return db;
 }
 
 /**
@@ -88,7 +107,10 @@ static sqlite3* get_db(int64_t h) {
  */
 static sqlite3_stmt* get_stmt(int64_t h) {
     if (h < 1 || h >= MAX_STMT_HANDLES) return NULL;
-    return g_stmt_handles[h];
+    SQLITE_LOCK();
+    sqlite3_stmt* stmt = g_stmt_handles[h];
+    SQLITE_UNLOCK();
+    return stmt;
 }
 
 /* Return a negative required-size sentinel without overflowing signed int. */
@@ -143,10 +165,13 @@ int64_t eshkol_sqlite_open(const char* path) {
  *        the handle is invalid or already closed.
  */
 void eshkol_sqlite_close(int64_t handle) {
-    sqlite3* db = get_db(handle);
+    if (handle < 1 || handle >= MAX_DB_HANDLES) return;
+    SQLITE_LOCK();
+    sqlite3* db = g_db_handles[handle];
+    g_db_handles[handle] = NULL;
+    SQLITE_UNLOCK();
     if (db) {
-        sqlite3_close(db);
-        g_db_handles[handle] = NULL;
+        sqlite3_close_v2(db);
     }
 }
 
@@ -231,10 +256,13 @@ int eshkol_sqlite_reset(int64_t stmt_handle) {
  *        the handle is invalid or already finalized.
  */
 void eshkol_sqlite_finalize(int64_t stmt_handle) {
-    sqlite3_stmt* stmt = get_stmt(stmt_handle);
+    if (stmt_handle < 1 || stmt_handle >= MAX_STMT_HANDLES) return;
+    SQLITE_LOCK();
+    sqlite3_stmt* stmt = g_stmt_handles[stmt_handle];
+    g_stmt_handles[stmt_handle] = NULL;
+    SQLITE_UNLOCK();
     if (stmt) {
         sqlite3_finalize(stmt);
-        g_stmt_handles[stmt_handle] = NULL;
     }
 }
 

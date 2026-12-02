@@ -582,16 +582,25 @@ void eshkol_http_server_respond(int64_t handle, int32_t status,
     else if (status == 404) reason = "Not Found";
     else if (status == 500) reason = "Internal Server Error";
 
-    int body_len = body ? (int)strlen(body) : 0;
+    const char* safe_ct = content_type ? content_type : "text/html";
+    for (const unsigned char* p = (const unsigned char*)safe_ct; *p; ++p) {
+        if (*p < 0x20 || *p == 0x7f) {
+            eshkol_socket_close(srv->client_fd);
+            srv->client_fd = ESHKOL_INVALID_SOCKET;
+            return;
+        }
+    }
+
+    size_t body_len = body ? strlen(body) : 0;
     char header[512];
     int hlen = snprintf(header, sizeof(header),
         "HTTP/1.1 %d %s\r\n"
         "Content-Type: %s\r\n"
-        "Content-Length: %d\r\n"
+        "Content-Length: %zu\r\n"
         "Connection: close\r\n"
         "\r\n",
         status, reason,
-        content_type ? content_type : "text/html",
+        safe_ct,
         body_len);
 
     if (hlen <= 0 || (size_t)hlen >= sizeof(header) ||
@@ -642,13 +651,17 @@ void eshkol_http_server_close(int64_t handle) {
 int64_t eshkol_unix_socket_connect(const char* path) {
     eshkol_capability_enforce("network", "unix-socket-connect");
     if (!path || !ensure_sockets()) return -1;
+
+    struct sockaddr_un addr;
+    size_t path_len = strlen(path);
+    if (path_len >= sizeof(addr.sun_path)) return -1;
+
     eshkol_socket_t fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd == ESHKOL_INVALID_SOCKET) return -1;
 
-    struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
+    memcpy(addr.sun_path, path, path_len + 1);
 
     if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
         eshkol_socket_close(fd);

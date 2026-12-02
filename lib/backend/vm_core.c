@@ -1600,10 +1600,54 @@ static int vm_tensor_slot_value(VM* vm, Value v, double* out) {
     }
 }
 
-/** @brief Validate that @p v's heap pointer is in range AND its object
- *         header matches @p type. */
+/** @brief Return non-zero iff @p t is a heap-backed ValType tag whose payload
+ *         lives in Value.as.ptr (rejecting immediate tags such as VAL_INT,
+ *         VAL_FLOAT, VAL_BOOL, VAL_NIL, VAL_VOID, VAL_CHAR, VAL_EOF). */
+static inline int is_heap_value_tag(ValType t) {
+    switch ((int)t) {
+    case VAL_PAIR:
+    case VAL_CLOSURE:
+    case VAL_STRING:
+    case VAL_VECTOR:
+    case VAL_TENSOR:
+    case VAL_KB:
+    case VAL_COMPLEX:
+    case VAL_RATIONAL:
+    case VAL_BIGNUM:
+    case VAL_DUAL:
+    case VAL_FACTOR_GRAPH:
+    case VAL_CONTINUATION:
+    case VAL_WORKSPACE:
+    case VAL_SUBST:
+    case VAL_HASH:
+    case VAL_BYTEVECTOR:
+    case VAL_PARAMETER_OBJ:
+    case VAL_AD_TAPE:
+    case VAL_ERROR_OBJ:
+    case VAL_MANIFOLD:
+    case VAL_PORT:
+    case VAL_HYPER_DUAL:
+    case VAL_RIEMANNIAN_ADAM_STATE:
+    case VAL_FUTURE:
+    case VAL_MULTI_VALUE:
+    case VAL_SYMBOL:
+    case VAL_I128:
+    case VAL_PRNG:
+    case 35: /* VAL_DNC */
+    case 36: /* VAL_SDNC */
+    case 37: /* VAL_COROUTINE */
+    case VAL_ENV:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/** @brief Validate that @p v carries a heap-backed tag, its heap pointer is
+ *         in range, AND its object header matches @p type. */
 static inline int is_heap_type(VM* vm, Value v, HeapType type) {
-    return is_valid_heap_ptr(vm, v.as.ptr) &&
+    return is_heap_value_tag(v.type) &&
+           is_valid_heap_ptr(vm, v.as.ptr) &&
            vm->heap.objects[v.as.ptr]->type == type;
 }
 
