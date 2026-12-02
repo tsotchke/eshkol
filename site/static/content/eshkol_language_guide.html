@@ -168,6 +168,14 @@ cmake .. &amp;&amp; make -j8
 
 # Start interactive REPL
 ./eshkol-repl</code></pre>
+<h3 id="optimization-levels-aot-and-jit">Optimization Levels (AOT and JIT)</h3>
+<p>Optimization flags <code>-O0</code>, <code>-O1</code>, <code>-O2</code>, and <code>-O3</code> apply to both ahead-of-time compilation (<code>-o</code>) and in-memory JIT execution (<code>-r</code> / <code>-e</code>), running LLVM’s <code>PassBuilder</code> optimization pipeline directly in <code>ReplJITContext</code>:</p>
+<pre class="bash"><code># Ahead-of-time build at -O3
+./eshkol-run -O3 program.esk -o program
+
+# In-memory JIT execution at -O2 (with cached stdlib object &amp; symbol manifest)
+./eshkol-run -O2 -r program.esk
+./eshkol-run -O2 -e &#39;(+ 1 2)&#39;</code></pre>
 <h3 id="hello-world">Hello World</h3>
 <pre class="scheme"><code>;; hello.esk
 (display &quot;Hello, Eshkol!&quot;)
@@ -737,6 +745,13 @@ cmake .. &amp;&amp; make -j8
 </ul>
 <h3 id="cuda-backend-linux">CUDA Backend (Linux)</h3>
 <p>Native float64 support on NVIDIA GPUs with automatic kernel generation for element-wise, reduction, and matrix operations.</p>
+<h3 id="generalized-ozaki-scheme-ii-mathozaki">Generalized Ozaki Scheme II (<code>math.ozaki</code>)</h3>
+<p>For high-precision float64 matrix multiplication on low-precision hardware (CPU, Apple Metal, and NVIDIA CUDA including Blackwell SM120), Eshkol implements Generalized Ozaki Scheme II (<code>arXiv:2609.37693</code>): portable 256-bit fractional Chinese Remainder Theorem (CRT) reconstruction across pairwise-coprime moduli with <span class="math inline"><em>K</em></span>-adaptive mixed 1-limb and Toom-2 (<span class="math inline"><em>R</em> ⊳ <em>C</em></span>) tables for <code>INT8</code>, <code>FP8 E4M3</code>, <code>FP6 E2M3</code>, <code>FP4 E2M1</code>, and <code>INT4</code>. Apple Metal supports <code>df64</code> and <code>N &gt; 16</code> scaling (<code>#969</code>), and GPU dispatch handles odd strides and NaN propagation safely.</p>
+<p>The <code>math.ozaki</code> library exposes the combinatorial verifier and channel selector directly in Eshkol:</p>
+<pre class="scheme"><code>(require math.ozaki)
+
+(define scheme (ozaki-select-scheme &#39;int8 1024))
+(display (ozaki-scheme-gemm-count scheme)) (newline)  ;; -&gt; 15</code></pre>
 <hr />
 <h2 id="consciousness-engine">Consciousness Engine</h2>
 <p>Eshkol includes a built-in <strong>active inference consciousness engine</strong> (since v1.1) implementing the Global Workspace Theory with probabilistic factor graphs and free energy minimization. This provides logic programming, probabilistic reasoning, and cognitive modeling as native language features.</p>
@@ -1050,6 +1065,22 @@ eshkol-run program.esk --wasm -o program.wasm
 <pre class="scheme"><code>(list 1 2.5 &quot;hello&quot; (lambda (x) x) 1/3 ?x)  ;; Mixed-type list supported!</code></pre>
 <h3 id="stack-configuration">Stack Configuration</h3>
 <p>Deep recursion is supported via configurable stack sizes: - Default: 512MB stack via linker flags - Maximum recursion depth: 100,000 frames - Override via <code>ESHKOL_STACK_SIZE</code> environment variable</p>
+<h3 id="low-level-memory--hardware-layouts">Low-Level Memory &amp; Hardware Layouts</h3>
+<p>For systems and kernel code (<code>#960</code>), Eshkol provides declarative C-ABI struct and bitfield layouts (<code>define-layout</code> with <code>:repr-c</code>, <code>:packed</code>, <code>:align N</code>), compile-time layout queries (<code>sizeof</code>, <code>alignof</code>, <code>offsetof</code>, <code>bit-offset</code>), typed field access (<code>field-ref</code>, <code>field-set!</code>, <code>field-addr</code>, <code>volatile-field-ref</code>, <code>volatile-field-set!</code>), raw pointer arithmetic (<code>addr-of</code>, <code>ptr-add</code>, <code>null-ptr</code>, <code>usize-&gt;ptr</code>, <code>ptr-&gt;usize</code>), volatile and atomic memory operations (<code>volatile-load</code>, <code>volatile-store!</code>, <code>atomic-load</code>, <code>atomic-store!</code>, <code>atomic-fetch-add!</code>, <code>atomic-compare-exchange!</code>, <code>compiler-fence</code>, <code>memory-fence</code>), and inline assembly (<code>unsafe-asm</code>). All 33 low-level operations have full parity across native LLVM, the bytecode VM, and browser WASM.</p>
+<pre class="scheme"><code>(define-layout packet-hdr
+  :repr-c
+  (magic u32)
+  (flags u16)
+  (len   u16))
+
+(define buf (make-bytevector (sizeof packet-hdr) 0))
+(define base (addr-of buf))
+(field-set! packet-hdr base magic 305419896)
+(field-set! packet-hdr base len 64)
+(display (list (sizeof packet-hdr)
+               (offsetof packet-hdr len)
+               (field-ref packet-hdr base len)))
+(newline)  ;; -&gt; (8 6 64)</code></pre>
 <hr />
 <h2 id="c-interoperability">C Interoperability</h2>
 <h3 id="foreign-function-interface">Foreign Function Interface</h3>
@@ -1456,7 +1487,15 @@ Goodbye!</code></pre>
 <li><code>core.theory</code> — functional analysis, motives and Grothendieck–Riemann–Roch, stacks and derivators, six operations, Hodge theory, Lie and algebraic groups, integrable systems, measure theory and Markov disintegration, operator algebras, stochastic calculus</li>
 <li><code>core.exact_linalg</code> and friends — exact-rational affine solution families and Gröbner bases, so a linear answer is a family, not a rounded point</li>
 <li><code>core.sblc</code> — Stochastic Binary Lambda Calculus: an exact prior over programs, with every term’s weight exactly <code>1/2^length</code></li>
+<li><code>core.blc_link</code> — Verified Binary Lambda Calculus module linking and packed byte framing (<code>blc-closed?</code>, <code>blc-link</code>, <code>blc8-pack</code>, <code>blc8-read-frame</code>, <code>blc8-artifact</code>, <code>blc8-link</code>), matching the Lean 4 specification in <code>verification/blc-link</code>:</li>
 </ul>
+<pre class="scheme"><code>(require core.blc)
+(require core.blc_link)
+
+(define id (blc-lam (blc-var 1)))
+(define packed (blc8-pack id))
+(define linked (blc8-link packed packed))
+(display (blc-closed? (blc8-artifact linked))) (newline)  ;; -&gt; #t</code></pre>
 <p>395 top-level theorems across 12 standalone proof files are machine-checked in Lean 4.12.0 in CI, with 0 <code>sorry</code> and 0 custom axioms, and replayed independently (ADR-0061, ADR-0063). A reader’s guide is in <a href="https://github.com/tsotchke/eshkol/blob/master/docs/guide/MATHEMATICS.md" target="_blank" rel="noopener noreferrer">guide/MATHEMATICS.md</a>.</p>
 <hr />
 <h2 id="why-eshkol">Why Eshkol?</h2>

@@ -80,6 +80,19 @@ cmake .. && make -j8
 ./eshkol-repl
 ```
 
+### Optimization Levels (AOT and JIT)
+
+Optimization flags `-O0`, `-O1`, `-O2`, and `-O3` apply to both ahead-of-time compilation (`-o`) and in-memory JIT execution (`-r` / `-e`), running LLVM's `PassBuilder` optimization pipeline directly in `ReplJITContext`:
+
+```bash
+# Ahead-of-time build at -O3
+./eshkol-run -O3 program.esk -o program
+
+# In-memory JIT execution at -O2 (with cached stdlib object & symbol manifest)
+./eshkol-run -O2 -r program.esk
+./eshkol-run -O2 -e '(+ 1 2)'
+```
+
 ### Hello World
 
 ```scheme
@@ -804,6 +817,19 @@ The Metal backend uses simulated float64 via double-single arithmetic with corre
 
 Native float64 support on NVIDIA GPUs with automatic kernel generation for element-wise, reduction, and matrix operations.
 
+### Generalized Ozaki Scheme II (`math.ozaki`)
+
+For high-precision float64 matrix multiplication on low-precision hardware (CPU, Apple Metal, and NVIDIA CUDA including Blackwell SM120), Eshkol implements Generalized Ozaki Scheme II (`arXiv:2609.37693`): portable 256-bit fractional Chinese Remainder Theorem (CRT) reconstruction across pairwise-coprime moduli with $K$-adaptive mixed 1-limb and Toom-2 ($R \triangleright C$) tables for `INT8`, `FP8 E4M3`, `FP6 E2M3`, `FP4 E2M1`, and `INT4`. Apple Metal supports `df64` and `N > 16` scaling (`#969`), and GPU dispatch handles odd strides and NaN propagation safely.
+
+The `math.ozaki` library exposes the combinatorial verifier and channel selector directly in Eshkol:
+
+```scheme
+(require math.ozaki)
+
+(define scheme (ozaki-select-scheme 'int8 1024))
+(display (ozaki-scheme-gemm-count scheme)) (newline)  ;; -> 15
+```
+
 ---
 
 ## Consciousness Engine
@@ -1230,6 +1256,27 @@ Deep recursion is supported via configurable stack sizes:
 - Default: 512MB stack via linker flags
 - Maximum recursion depth: 100,000 frames
 - Override via `ESHKOL_STACK_SIZE` environment variable
+
+### Low-Level Memory & Hardware Layouts
+
+For systems and kernel code (`#960`), Eshkol provides declarative C-ABI struct and bitfield layouts (`define-layout` with `:repr-c`, `:packed`, `:align N`), compile-time layout queries (`sizeof`, `alignof`, `offsetof`, `bit-offset`), typed field access (`field-ref`, `field-set!`, `field-addr`, `volatile-field-ref`, `volatile-field-set!`), raw pointer arithmetic (`addr-of`, `ptr-add`, `null-ptr`, `usize->ptr`, `ptr->usize`), volatile and atomic memory operations (`volatile-load`, `volatile-store!`, `atomic-load`, `atomic-store!`, `atomic-fetch-add!`, `atomic-compare-exchange!`, `compiler-fence`, `memory-fence`), and inline assembly (`unsafe-asm`). All 33 low-level operations have full parity across native LLVM, the bytecode VM, and browser WASM.
+
+```scheme
+(define-layout packet-hdr
+  :repr-c
+  (magic u32)
+  (flags u16)
+  (len   u16))
+
+(define buf (make-bytevector (sizeof packet-hdr) 0))
+(define base (addr-of buf))
+(field-set! packet-hdr base magic 305419896)
+(field-set! packet-hdr base len 64)
+(display (list (sizeof packet-hdr)
+               (offsetof packet-hdr len)
+               (field-ref packet-hdr base len)))
+(newline)  ;; -> (8 6 64)
+```
 
 ---
 
@@ -1727,6 +1774,20 @@ enumeration and exact linear algebra, never by sampling.
   and Gröbner bases, so a linear answer is a family, not a rounded point
 - `core.sblc` — Stochastic Binary Lambda Calculus: an exact prior over
   programs, with every term's weight exactly `1/2^length`
+- `core.blc_link` — Verified Binary Lambda Calculus module linking and packed
+  byte framing (`blc-closed?`, `blc-link`, `blc8-pack`, `blc8-read-frame`,
+  `blc8-artifact`, `blc8-link`), matching the Lean 4 specification in
+  `verification/blc-link`:
+
+```scheme
+(require core.blc)
+(require core.blc_link)
+
+(define id (blc-lam (blc-var 1)))
+(define packed (blc8-pack id))
+(define linked (blc8-link packed packed))
+(display (blc-closed? (blc8-artifact linked))) (newline)  ;; -> #t
+```
 
 395 top-level theorems across 12 standalone proof files are machine-checked in
 Lean 4.12.0 in CI, with 0 `sorry` and 0 custom axioms, and replayed

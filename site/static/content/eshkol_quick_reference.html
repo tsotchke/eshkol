@@ -353,7 +353,13 @@
 ;; They fall back to CPU when the selected backend is unavailable or too small.
 
 ;; Backends: SIMD | Apple Accelerate AMX (~1.1 TFLOPS)
-;;           | Metal (macOS, sf64) | CUDA (Linux, native f64)</code></pre>
+;;           | Metal (macOS, df64 + Ozaki-II) | CUDA (Linux, native f64 + Blackwell SM120 Ozaki-II)
+
+;; Generalized Ozaki Scheme II — (require math.ozaki)
+;; High-precision f64 GEMM via 256-bit CRT on CPU, Apple Metal, and NVIDIA CUDA
+(ozaki-select-scheme &#39;int8 1024)        ;; K-adaptive channel table (&#39;int8|&#39;fp8-e4m3|&#39;fp6-e2m3|&#39;fp4-e2m1|&#39;int4)
+(ozaki-scheme-gemm-count scheme)        ;; low-precision GEMM count Q
+(ozaki-exact-for-k? moduli k)           ;; verify coprimality and dynamic range for inner dim K</code></pre>
 <h2 id="consciousness-engine">Consciousness Engine</h2>
 <!-- doc-example: skip fragment: `?y` and related bindings are assumed -->
 <pre class="scheme"><code>;; Logic variables and unification
@@ -568,6 +574,42 @@ fl-next-up fl-next-down</code></pre>
 
 ;; With aliasing
 (extern void log :real printf char* ...)</code></pre>
+<h2 id="low-level-memory--hardware-layouts-v140-connection">Low-Level Memory &amp; Hardware Layouts (v1.4.0-connection)</h2>
+<pre class="scheme"><code>(define-layout packet-hdr
+  :repr-c
+  (magic u32)
+  (flags u16)
+  (len   u16))
+
+(define buf (make-bytevector (sizeof packet-hdr) 0))
+(define base (addr-of buf))
+(field-set! packet-hdr base magic 305419896)
+(field-set! packet-hdr base len 64)
+(field-ref packet-hdr base len)             ;; -&gt; 64
+(offsetof packet-hdr len)                   ;; -&gt; 6</code></pre>
+<!-- doc-example: skip fragment: cheat-sheet entries using assumed layout/pointer bindings -->
+<pre class="scheme"><code>;; Layout queries &amp; typed field access (native LLVM, VM, and WASM parity)
+(sizeof Layout)  (alignof Layout)  (offsetof Layout field)  (bit-offset Layout field)
+(field-addr Layout ptr field)
+(field-ref Layout ptr field)           (field-set! Layout ptr field val)
+(volatile-field-ref Layout ptr field)  (volatile-field-set! Layout ptr field val)
+
+;; Raw pointers, volatile/atomic memory, fences &amp; inline assembly
+(null-ptr)  (addr-of obj)  (ptr-add ptr offset)  (ptr-&gt;usize p)  (usize-&gt;ptr n)
+(volatile-load &#39;i64 ptr)               (volatile-store! &#39;i64 ptr val)
+(atomic-load &#39;i64 ptr &#39;seq-cst)        (atomic-store! &#39;i64 ptr val &#39;seq-cst)
+(atomic-fetch-add! &#39;i64 ptr 1 &#39;seq-cst)
+(atomic-compare-exchange! &#39;i64 ptr expected desired &#39;seq-cst &#39;acquire)
+(compiler-fence &#39;seq-cst)              (memory-fence &#39;seq-cst)
+(unsafe-asm &quot;nop&quot; &quot;&quot; &#39;())              ;; inline assembly (native/kernel)</code></pre>
+<h2 id="verified-blc-linking-coreblc_link">Verified BLC Linking (<code>core.blc_link</code>)</h2>
+<pre class="scheme"><code>(require core.blc)
+(require core.blc_link)
+
+(define id (blc-lam (blc-var 1)))
+(define packed (blc8-pack id))             ;; packed octets (MSB-first, zero-padded)
+(define linked (blc8-link packed packed))  ;; compose two closed packed terms
+(blc-closed? (blc8-artifact linked))       ;; -&gt; #t (decode single closed frame, or #f)</code></pre>
 <h2 id="standard-library-require-stdlib">Standard Library (require stdlib)</h2>
 <!-- doc-example: skip fragment: `f`/`g`/`x`/`pred` are assumed bindings -->
 <pre class="scheme"><code>;; Combinators
@@ -635,6 +677,7 @@ fl-next-up fl-next-down</code></pre>
 -i, --dump-ir       Dump LLVM IR
 -o, --output FILE   Output binary name
 -c, --compile-only  Object file only
+-O0, -O1, -O2, -O3  Optimization level (applies to both AOT -o and JIT -r/-e)
 -l LIB              Link library
 -L PATH             Library path
 -n, --no-stdlib     Skip stdlib

@@ -39,6 +39,36 @@ all 36 CI checks passed ([run](https://github.com/tsotchke/eshkol/actions/runs/4
   dispatch, NumPy exact tensor binding, CUDA precision policy, shared-library
   tail-transfer export ordering, and Verificatum ADR-0061 independent proof
   replay. (#845, #869, #871, #956)
+- **Generalized Ozaki Scheme II (`arXiv:2609.37693`, `math.ozaki`).** Portable
+  256-bit fractional CRT reconstruction, 5 precision formats (`INT8`,
+  `FP8 E4M3`, `FP6 E2M3`, `FP4 E2M1`, `INT4`), Toom-2 (`R |> C`) channel
+  tables, Apple Metal `N > 16` lift and Metal `df64` restoration (`#969`),
+  NVIDIA CUDA Blackwell SM120 Ozaki-II with TwoProd `fma`, and odd-stride /
+  NaN-safe GPU dispatch.
+- **Eshkol OS hardware-layout & low-level memory stack (`#960`).** Declarative
+  C-ABI layouts (`define-layout`, `sizeof`, `alignof`, `offsetof`,
+  `bit-offset`), typed field and pointer operations (`field-ref`, `field-set!`,
+  `field-addr`, `volatile-field-ref`, `volatile-field-set!`, `addr-of`,
+  `ptr-add`, `volatile-load`, `volatile-store!`, atomics, fences,
+  `unsafe-asm`), and zero-waiver `1,007/1,007` VM + WASM parity (`0` waivers,
+  `0` gaps).
+- **6–12.4× faster JIT startup & JIT `-O1`/`-O2`/`-O3` optimization.** Lazy
+  `stdlib.bc` identity checks, atomic sidecar symbol-manifest cache
+  (`stdlib-jit-v5-*-syms.cache`), single-read cached object loading, and LLVM
+  `PassBuilder` optimization in `ReplJITContext`.
+- **Verified BLC linking, CE-12 Starlight & exact special functions.**
+  `core.blc_link` and Lean-verified stream filters (`#974`–`#980`), finite
+  rational independent squares (`#972`–`#973`), CE-12 Starlight (`#959`), exact
+  nested reverse-mode `gradient` via ADR-0057 forward-column retry, and
+  0–1 ULP f64 `lib/math/special.esk` (`erfinv`, `erf`, `erfc`,
+  `gammainc-lower`/`gammainc-upper`, `zeta`).
+- **Pre-release security hardening (`v140_redteam_regression_test`).** VM
+  `is_heap_type` handle-forgery closure, bytecode/stack/heap bounds and
+  capability enforcement, bignum shift/type hardening, 64 MP / 256 MiB built-in
+  image codec caps, PCRE2 `\K`/ReDoS/SQLite/HTTP FFI hardening, Linux seccomp
+  non-native arch and macOS Seatbelt hardening, macro billion-laughs and
+  self-include cycle protection, and `eshkol-lsp` / `eshkol-pkg` input and path
+  containment.
 - **Documentation & runtime alignment.** Qualified setup, exact-arithmetic,
   ownership, memory, and VM AD documentation. (#870, #883, #899)
 

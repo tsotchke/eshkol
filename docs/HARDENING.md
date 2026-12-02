@@ -252,6 +252,26 @@ v1.3).
 
 ---
 
+## v1.4.0-connection security hardening
+
+Pre-release red-team hardening verified by
+`tests/security/v140_redteam_regression_test.py` (`v140_redteam_regression_test`
+in CTest) across native LLVM (JIT `-r` and AOT `-O2`), the bytecode VM,
+`eshkol-lsp`, and `eshkol-pkg`:
+
+| Surface | Status | Notes |
+| --- | --- | --- |
+| VM `is_heap_type` handle forgery & null guards | HARDENED | Rejects forged integer handles masquerading as heap pointers and guards null-pointer dereferences in `as_number_vm` (`vm_core.c`, `#839`). |
+| VM bytecode, stack, heap & capability bounds | HARDENED | Enforces allocation size caps, non-integer indexing refusals, truncated UTF-8 safety, and unified capability policy enforcement across JIT, AOT, and VM (`#923`). |
+| Bignum shift & type validation | HARDENED | Refuses excessive shift counts and invalid operand types without overflow or crash. |
+| Built-in image codec caps (BMP/PNG/etc.) | HARDENED | Caps decoded images at 64 MP and 256 MiB; rejects crafted 54-byte `65535×65535` BMP bombs without OOM. |
+| FFI hardening (PCRE2, SQLite, HTTP) | HARDENED | Hardens PCRE2 `\K` / ReDoS limits, SQLite safety boundaries, and HTTP request-target / WebSocket / header validation (`#927`). |
+| Subprocess sandboxing (Linux & macOS) | HARDENED | Blocks non-native architecture syscalls in Linux seccomp + Landlock filters and tightens macOS Seatbelt confinement (`#956`). |
+| Frontend macro & include DoS | HARDENED | Refuses macro billion-laughs exponential expansion and self-include cycles rapidly with deterministic diagnostics. |
+| `eshkol-lsp` & `eshkol-pkg` containment | HARDENED | Fuzz-resilient JSON-RPC framing/depth/escape/URI handling in `eshkol-lsp` and manifest path-traversal rejection in `eshkol-pkg`. |
+
+---
+
 ## Standing sanitizer gate
 
 Any change that touches code listed in this file MUST pass

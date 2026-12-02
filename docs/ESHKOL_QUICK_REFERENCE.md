@@ -412,7 +412,13 @@ Everything above answers identically on the native engine and the bytecode VM.
 ;; They fall back to CPU when the selected backend is unavailable or too small.
 
 ;; Backends: SIMD | Apple Accelerate AMX (~1.1 TFLOPS)
-;;           | Metal (macOS, sf64) | CUDA (Linux, native f64)
+;;           | Metal (macOS, df64 + Ozaki-II) | CUDA (Linux, native f64 + Blackwell SM120 Ozaki-II)
+
+;; Generalized Ozaki Scheme II — (require math.ozaki)
+;; High-precision f64 GEMM via 256-bit CRT on CPU, Apple Metal, and NVIDIA CUDA
+(ozaki-select-scheme 'int8 1024)        ;; K-adaptive channel table ('int8|'fp8-e4m3|'fp6-e2m3|'fp4-e2m1|'int4)
+(ozaki-scheme-gemm-count scheme)        ;; low-precision GEMM count Q
+(ozaki-exact-for-k? moduli k)           ;; verify coprimality and dynamic range for inner dim K
 ```
 
 ## Consciousness Engine
@@ -672,6 +678,53 @@ socket, TLS session, file and region to be used exactly once.
 (extern void log :real printf char* ...)
 ```
 
+## Low-Level Memory & Hardware Layouts (v1.4.0-connection)
+
+```scheme
+(define-layout packet-hdr
+  :repr-c
+  (magic u32)
+  (flags u16)
+  (len   u16))
+
+(define buf (make-bytevector (sizeof packet-hdr) 0))
+(define base (addr-of buf))
+(field-set! packet-hdr base magic 305419896)
+(field-set! packet-hdr base len 64)
+(field-ref packet-hdr base len)             ;; -> 64
+(offsetof packet-hdr len)                   ;; -> 6
+```
+
+<!-- doc-example: skip fragment: cheat-sheet entries using assumed layout/pointer bindings -->
+```scheme
+;; Layout queries & typed field access (native LLVM, VM, and WASM parity)
+(sizeof Layout)  (alignof Layout)  (offsetof Layout field)  (bit-offset Layout field)
+(field-addr Layout ptr field)
+(field-ref Layout ptr field)           (field-set! Layout ptr field val)
+(volatile-field-ref Layout ptr field)  (volatile-field-set! Layout ptr field val)
+
+;; Raw pointers, volatile/atomic memory, fences & inline assembly
+(null-ptr)  (addr-of obj)  (ptr-add ptr offset)  (ptr->usize p)  (usize->ptr n)
+(volatile-load 'i64 ptr)               (volatile-store! 'i64 ptr val)
+(atomic-load 'i64 ptr 'seq-cst)        (atomic-store! 'i64 ptr val 'seq-cst)
+(atomic-fetch-add! 'i64 ptr 1 'seq-cst)
+(atomic-compare-exchange! 'i64 ptr expected desired 'seq-cst 'acquire)
+(compiler-fence 'seq-cst)              (memory-fence 'seq-cst)
+(unsafe-asm "nop" "" '())              ;; inline assembly (native/kernel)
+```
+
+## Verified BLC Linking (`core.blc_link`)
+
+```scheme
+(require core.blc)
+(require core.blc_link)
+
+(define id (blc-lam (blc-var 1)))
+(define packed (blc8-pack id))             ;; packed octets (MSB-first, zero-padded)
+(define linked (blc8-link packed packed))  ;; compose two closed packed terms
+(blc-closed? (blc8-artifact linked))       ;; -> #t (decode single closed frame, or #f)
+```
+
 ## Standard Library (require stdlib)
 
 <!-- doc-example: skip fragment: `f`/`g`/`x`/`pred` are assumed bindings -->
@@ -753,6 +806,7 @@ eshkol-run [options] file.esk
 -i, --dump-ir       Dump LLVM IR
 -o, --output FILE   Output binary name
 -c, --compile-only  Object file only
+-O0, -O1, -O2, -O3  Optimization level (applies to both AOT -o and JIT -r/-e)
 -l LIB              Link library
 -L PATH             Library path
 -n, --no-stdlib     Skip stdlib
