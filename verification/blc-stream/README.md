@@ -12,7 +12,7 @@ From the repository root, with Python 3 and Lean 4.35.0 on PATH (or pass `--lean
 python3 verification/blc-stream/replay.py
 ```
 
-The driver checks the four packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It reads the named module sources, builds `Resolution` and checks the module-to-file statements. It compares 45 axiom reports with a pinned list and requires Lean to refuse five false statements. It needs only Lean's `Init` library and no Eshkol executable.
+The driver checks the four packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It reads the named module sources, builds `Resolution` and checks the module-to-file statements (45 pinned axiom reports and five false statements). It then checks the eager lowering described below: 11 more packed files, 38 more pinned axiom reports and five more false statements. It needs only Lean's `Init` library and no Eshkol executable.
 
 ## From source to the packed files
 
@@ -79,6 +79,55 @@ Two results bound the claim.
 | Packed strict-let artifact | `9fb4b7082119e16723d16dc1ff095b101ba44cc063afabbc7dc8d174a696bdca` |
 
 A general source theorem needs a premise justifying each elided strict evaluation, or a lowering that preserves the required demand.
+
+## An eager lowering that preserves the demand
+
+The compact lowering above elides the unused `(stream-cdr s)` of [strict-let.esk](strict-let.esk). A second lowering passes every source function a return continuation, evaluates operands and `let` initializers before the body, and returns a thunk for `delay` without entering it. The external compiler produced both lowerings of each source. This directory holds the packed files, and the replay starts from their bytes.
+
+| Source and entry | Compact | Eager |
+|---|---:|---:|
+| P, map CR to LF | 1,225 bits, `p.blc8` | 1,748 bits, `eager-p.blc8` |
+| Q, inclusive first line | 1,000 bits, `q.blc8` | 1,536 bits, `eager-q.blc8` |
+| Q after P, linked | 2,233 bits, `pq.blc8` | 3,292 bits, `eager-pq.blc8` |
+| `strict-let.esk`, `probe` | 467 bits, `compact-let.blc8` | 778 bits, `eager-let.blc8` |
+| [strict-diverge.esk](strict-diverge.esk), `probe` | 369 bits, `compact-loop.blc8` | 395 bits, `eager-loop.blc8` |
+| `strict-diverge.esk`, `deferred` | 369 bits, `compact-deferred.blc8` | 404 bits, `eager-deferred.blc8` |
+| `strict-diverge.esk`, `scoped` | 861 bits, `compact-scoped.blc8` | 956 bits, `eager-scoped.blc8` |
+
+**The distinction, now checked.** [Strict.lean](Strict.lean) defines a strict source machine with application, binding, branching, recursion, promises and the stream primitives. Its transitions separate internal work, receipt of a byte or EOF, a blocked request and return. `CorrespondsAt source target i` says that the source has a finite run giving reply `r` at output position `i` exactly when the target has a derivation of `r` there.
+
+| Input available to the strict-let probe | Source and `eager-let.blc8` | `compact-let.blc8` |
+|---|---|---|
+| Empty, writer open | Request input | |
+| Empty, EOF | Complete | |
+| `41`, writer open | Request input | Emit `41` |
+| `41`, EOF | Emit `41`, then complete | Emit `41` |
+| `41 42`, writer open | Emit `41`, then complete | |
+
+`strict_let_contract` proves the middle column for every finite prefix, either writer state and every output position. Heads and residual tails are symbolic in that proof; only the eight-bit wire arithmetic is enumerated. `compact_let_open` derives the right-hand reply for `41` with the writer open, and `compact_disagrees` concludes that the compact file does not correspond to the source there. The observation recorded in the previous section is thereby a kernel-checked statement about the packed bytes.
+
+**An unused diverging initializer.** `probe` in `strict-diverge.esk` binds a non-terminating call to an unused local. The source machine never replies (`Source.loop_never_returns`). The term decoded from `eager-loop.blc8`, applied to the empty input, reaches a repeated residual after 14 head contractions and repeats every six thereafter, so it has a successor at every fuel (`loop_forever`, `loop_correspondence`). The compact file completes (`compact_loop_open`, `compact_loop_closed`).
+
+**Explicit delay and lexical scope.** `deferred` wraps the same call in `delay`. Both lowerings return the input (`eager_deferred_open`, `compact_deferred_open`), and `delay_creation` shows that creating a promise takes two transitions and does not enter its body. `scoped` shadows a variable inside an unused initializer; both lowerings emit the outer value.
+
+**Continuations in general.** For any target initializer, `eager_return`, `eager_demand` and `eager_divergence` show that installing a continuation preserves the preceding silent path to a return, to a request, or to arbitrarily many internal steps. `erase_observation_iff` gives the condition under which an initializer may be dropped: if it returns a value on a finite path with no observer dispatch, discarding it exposes exactly the same next port or terminal state.
+
+**All prefixes for the eager filters.** [Eager.lean](Eager.lean) proves for the terms decoded from `eager-p.blc8`, `eager-q.blc8` and `eager-pq.blc8` the same three properties that hold for the compact files: `StreamCorrect`, a derivation of the specified reply at every prefix, writer state and output position, and equality of the observation function with the specification. `pCorrect`, `qCorrect`, `pqCorrect`
+
+| Property | Theorem |
+|---|---|
+| Each eager file decodes to the term the theorems are about | `eager_p_decode`, `eager_q_decode`, `eager_pq_decode` |
+| Linking the two eager files gives the third | `EagerFiles.linked` |
+| The two lowerings of P, of Q and of the linked pair have equal observations | `compactAgreement` |
+| A single client, and two clients joined by a pipe, cannot distinguish the eager files from the specification | `clients`, `separatedClients` |
+
+Two lowerings of one source that differ in size and in reduction strategy are thus proved observationally equal where the source has no unused strict work, and proved different where it has.
+
+**Hints.** [lowering.py](lowering.py) parses the packed files into Lean terms and writes the weak-head derivations. It is not trusted: Lean checks every derivation, about 12,800 declarations. The five false statements the kernel must refuse are the compact probe's reply presented as a request, the eager probe emitting before its second cell, a changed bit in `eager-let.blc8`, the eager and compact line filters as one file, and the linked eager filters one bit shorter.
+
+**Axioms.** The 19 first-reply derivations and `delay_creation` use `propext` alone. `eager_return`, `eager_demand`, `eager_divergence`, `erase_observation_iff` and `loop_forever` add `Quot.sound`. The remaining 13, including `strict_let_contract` and every all-prefix theorem, also use `Classical.choice`.
+
+**Not claimed.** The source machine and the probe models in `Strict.lean` are written in Lean and are not parsed from the `.esk` files. No theorem covers the external compiler, a general simulation for every source expression, sharing between repeated forces, or cost. Selecting which eager evaluations may be dropped is a separate matter and is not part of this directory.
 
 ## Controls
 

@@ -1,0 +1,13 @@
+(require core.streams)
+(provide probe)
+(define (forever value) (forever value))
+(define (probe input)
+  (let ((unused (forever input))) stream-null))
+
+(provide deferred scoped)
+(define (deferred input)
+  (let ((unused (delay (forever input)))) input))
+(define (scoped input)
+  (let ((x 65))
+    (let ((unused (let ((x 66)) x)))
+      (stream-cons x (delay stream-null)))))

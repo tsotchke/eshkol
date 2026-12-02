@@ -3,6 +3,8 @@ import argparse
 import hashlib
 import json
 import os
+
+import lowering
 from pathlib import Path
 import re
 import shutil
@@ -247,6 +249,8 @@ def main():
                     "example : (qEntry stale).isSome = true := by decide\n")
         must_reject(lean, work, "a renamed export as the same graph", modules +
                     "example : qEntry modules = qEntry renamed := by decide\n")
+
+        lowering.check(lean, work, build, run, must_reject, fail)
     print("BLC-STREAM REPLAY: PASS")
 
 
