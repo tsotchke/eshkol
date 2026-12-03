@@ -1016,7 +1016,23 @@ static VSys evalClauses(const EnvP& env, const std::vector<TSysClause>& sys) {
     return out;
 }
 
+namespace {
+struct EvalDepthGuard {
+    static constexpr int kMaxDepth = 4096;
+    static thread_local int depth;
+    EvalDepthGuard() {
+        if (++depth > kMaxDepth) {
+            --depth;
+            throw KernelError("evaluation depth limit exceeded");
+        }
+    }
+    ~EvalDepthGuard() { --depth; }
+};
+thread_local int EvalDepthGuard::depth = 0;
+}  // namespace
+
 V eval(const EnvP& env, const TermP& t) {
+    EvalDepthGuard dg;
     switch (t->k) {
         case Term::K::Var: {
             const Env* e = lookup(env, t->name, Env::Kind::Value);

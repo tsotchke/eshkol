@@ -97,6 +97,25 @@ IExprP formulaTerm(const Formula& f) {
 
 static IExprP faceTerm(const Face& f) { return formulaTerm(faceFormula(f)); }
 
+IExprP Elab::faceTermInCtx(const Face& f) const {
+    IExprP out;
+    for (auto& [d, val] : f) {
+        std::string nm = dimInternal(d);
+        for (size_t i = ctx.size(); i-- > 0;) {
+            if (ctx[i].kind == Entry::Kind::Dim &&
+                ctx[i].f.dnf.size() == 1 && ctx[i].f.dnf[0].size() == 1 &&
+                ctx[i].f.dnf[0][0].pos && ctx[i].f.dnf[0][0].d == d) {
+                nm = ctx[i].internal;
+                break;
+            }
+        }
+        IExprP a = ivar(nm);
+        if (!val) a = ineg(a);
+        out = out ? imin(out, a) : a;
+    }
+    return out ? out : io();
+}
+
 TermP readback(const V& v);
 
 static TermP readbackLine(const V& line, std::string& binder) {
@@ -367,7 +386,20 @@ V Elab::evalT(const TermP& t) { return eval(env(), t); }
 // ---- levels and the interval ----
 
 LExprP Elab::level(const Sx& sx) {
-    if (sx.isNumber()) return lconst((uint32_t)std::stoul(sx.text));
+    if (sx.isNumber()) {
+        static constexpr unsigned long kMaxUniverseLevel = 1UL << 20;
+        if (sx.text.empty() || sx.text[0] == '-') fail(sx, "universe level must be a non-negative integer: " + sx.text);
+        unsigned long val = 0;
+        try {
+            size_t pos = 0;
+            val = std::stoul(sx.text, &pos);
+            if (pos != sx.text.size()) fail(sx, "malformed universe level: " + sx.text);
+        } catch (const std::exception&) {
+            fail(sx, "universe level out of range: " + sx.text);
+        }
+        if (val > kMaxUniverseLevel) fail(sx, "universe level out of range: " + sx.text);
+        return lconst(static_cast<uint32_t>(val));
+    }
     if (sx.isSymbol()) {
         const Entry* e = find(sx.text);
         if (!e || e->kind != Entry::Kind::Level) fail(sx, "`" + sx.text + "` is not a level");
@@ -838,12 +870,22 @@ std::pair<TermP, V> Elab::inferCon(const Sx& sx, const DataDecl* d, int c) {
 
 // ---- checking ----
 
+namespace {
+struct SpineGuard {
+    bool& flag;
+    bool saved;
+    explicit SpineGuard(bool& f) : flag(f), saved(f) { flag = false; }
+    ~SpineGuard() { flag = saved; }
+};
+}  // namespace
+
 TermP Elab::check(const Sx& sx, const V& T) {
     if (sx.isList() && !sx.items.empty() && sx.items[0].isSymbol()) {
         const std::string& n = sx.items[0].text;
         if ((n == "lambda" || n == "λ") && !find(n)) return checkLambda(sx, T);
         if (n == "split" && !find(n)) return checkSplit(sx, T);
         if (n == "pair" && !find(n)) {
+            SpineGuard sg(topSpine);
             if (sx.items.size() != 3) fail(sx, "(pair a b)");
             if (T->k != Val::K::Sigma) fail(sx, "a pair checked against " + show(T));
             TermP a = check(sx.items[1], T->a);
@@ -852,10 +894,17 @@ TermP Elab::check(const Sx& sx, const V& T) {
             t->a = a; t->b = b;
             return t;
         }
-        if (n == "glue" && !find(n)) return checkGlue(sx, T);
-        if (n == "let" && !find(n)) return inferLet(sx, &T).first;
+        if (n == "glue" && !find(n)) {
+            SpineGuard sg(topSpine);
+            return checkGlue(sx, T);
+        }
+        if (n == "let" && !find(n)) {
+            SpineGuard sg(topSpine);
+            return inferLet(sx, &T).first;
+        }
     }
     // Constructors: against their data type, or as paths (eta).
+    SpineGuard sg(topSpine);
     std::string head;
     if (sx.isSymbol()) head = sx.text;
     else if (sx.isList() && !sx.items.empty() && sx.items[0].isSymbol()) head = sx.items[0].text;
@@ -900,6 +949,7 @@ TermP Elab::checkLambda(const Sx& sx, const V& T) {
     else fail(p, "lambda parameter must be x or (x : A)");
     if (T->k == Val::K::Pi) {
         if (p.isList()) {
+            SpineGuard sg(topSpine);
             auto [A, l] = inferType(p.items[2]);
             (void)l;
             if (!convType(evalT(A), T->a))
@@ -1030,11 +1080,10 @@ std::vector<TSysClause> Elab::lineSystem(const Sx& clauses, const std::string& b
         if (!c.isList() || c.items.size() != 2) fail(c, "a system clause is (face term)");
         IExprP fe = face(c.items[0]);
         Formula phi = evalI(env(), fe);
-        TermP clauseTerm;
         auto fs = facesOf(phi);
         if (fs.empty()) continue;  // a face that never holds contributes nothing
-        bool first = true;
         for (auto& f : fs) {
+            IExprP clauseFace = fs.size() == 1 ? fe : faceTermInCtx(f);
             underFace(f, [&] {
                 Entry e;
                 e.kind = Entry::Kind::Dim;
@@ -1046,17 +1095,16 @@ std::vector<TSysClause> Elab::lineSystem(const Sx& clauses, const std::string& b
                 try {
                     V Ti = restrict(lineType(Formula::atom(k)), f);
                     TermP t = check(c.items[1], Ti);
-                    if (first) { clauseTerm = t; first = false; }
                     // at i = 0 the clause meets the base
                     V tv = act(evalT(t), k, Formula::zero());
                     expect(c, restrict(baseType, f), tv, restrict(u0, f),
                            "a composition side does not meet the base at i = 0");
+                    out.push_back({clauseFace, t, nullptr});
                     done.push_back({f, t});
                 } catch (...) { pop(); throw; }
                 pop();
             });
         }
-        out.push_back({fe, clauseTerm, nullptr});
     }
     // Sides agree where faces overlap.
     for (size_t a = 0; a < done.size(); ++a)
@@ -1139,18 +1187,16 @@ std::pair<TermP, V> Elab::inferGlue(const Sx& sx) {
         IExprP fe = face(c.items[0]);
         auto fs = facesOf(evalI(env(), fe));
         if (fs.empty()) continue;  // a face that never holds contributes nothing
-        TermP Tt, et;
-        bool first = true;
         for (auto& f : fs) {
+            IExprP clauseFace = fs.size() == 1 ? fe : faceTermInCtx(f);
             underFace(f, [&] {
                 TermP T1 = checkTypeAt(c.items[1], l);
                 V Tv = evalT(T1);
                 TermP e1 = check(c.items[2], equivType(Tv, restrict(Av, f), l));
-                if (first) { Tt = T1; et = e1; first = false; }
+                t->sys.push_back({clauseFace, T1, e1});
                 done.push_back({f, T1, e1});
             });
         }
-        t->sys.push_back({fe, Tt, et});
     }
     for (size_t a = 0; a < done.size(); ++a)
         for (size_t b = a + 1; b < done.size(); ++b) {
@@ -1174,18 +1220,19 @@ TermP Elab::checkGlue(const Sx& sx, const V& T) {
     auto t = mk(Term::K::GlueElem, &sx);
     t->a = a;
     std::vector<Face> given;
+    struct Done { Face f; TermP t; V Tf; };
+    std::vector<Done> done;
     for (auto& c : it[1].items) {
         if (!c.isList() || c.items.size() != 2) fail(c, "a glue clause is (face t)");
         IExprP fe = face(c.items[0]);
         auto fs = facesOf(evalI(env(), fe));
-        TermP tt;
-        bool first = true;
+        if (fs.empty()) continue;  // a face that never holds contributes nothing
         for (auto& f : fs) {
             given.push_back(f);
+            IExprP clauseFace = fs.size() == 1 ? fe : faceTermInCtx(f);
             underFace(f, [&] {
                 V Tf = restrict(T, f);  // the Glue type collapses to its T on f
                 TermP t1 = check(c.items[1], Tf);
-                if (first) { tt = t1; first = false; }
                 // e t = a on f
                 VSys sysF = T->sys;
                 for (auto& [d, b] : f) sysF = actSys(sysF, d, Formula::endpoint(b));
@@ -1193,10 +1240,20 @@ TermP Elab::checkGlue(const Sx& sx, const V& T) {
                 if (!tc) fail(c, "glue clause face is not a face of the Glue type");
                 expect(c, restrict(T->a, f), app(vfst(tc->v2), evalT(t1)), restrict(av, f),
                        "glue: the equivalence does not send the clause to the base element");
+                t->sys.push_back({clauseFace, t1, nullptr});
+                done.push_back({f, t1, Tf});
             });
         }
-        t->sys.push_back({fe, tt, nullptr});
     }
+    for (size_t a_i = 0; a_i < done.size(); ++a_i)
+        for (size_t b_i = a_i + 1; b_i < done.size(); ++b_i) {
+            auto m = faceMeet(done[a_i].f, done[b_i].f);
+            if (!m) continue;
+            V va = restrict(evalT(done[a_i].t), *m);
+            V vb = restrict(evalT(done[b_i].t), *m);
+            expect(sx, restrict(done[a_i].Tf, *m), va, vb,
+                   "glue: clauses disagree where their faces overlap");
+        }
     if (!sameFaces(given, sysFaces(T->sys)))
         fail(sx, "glue: the clause faces must be exactly the faces of the Glue type");
     return t;

@@ -114,6 +114,7 @@ private:
     void declDefine(const Sx& sx, bool example);
     void declBuiltin(const Sx& sx);
     void checkNameFree(const Sx& at, const std::string& name);
+    IExprP faceTermInCtx(const Face& f) const;
 };
 
 }  // namespace eshkol::hott::cubical
