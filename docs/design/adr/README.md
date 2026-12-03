@@ -87,6 +87,7 @@ documentation hub lists the same records in
 | [0063](0063-hodge-theory-algebraic-groups-integrable-systems.md) | Computable Hodge theory, diffeomorphic algebraic groups, and exact integrable systems | Accepted — implemented in `core.hodge`, `core.alg_group`, `core.integrable` | 2026-11-25 | `lib/core/hodge.esk`, `lib/core/alg_group.esk`, `lib/core/integrable.esk`; suites `hodge_cycles_periods_test.esk`, `alg_group_diffeo_git_test.esk`, `integrable_lax_hitchin_qybe_test.esk`, `hodge_hitchin_lean4_test.esk` |
 | [0064](0064-architectural-vm-parity-unification.md) | Architectural VM Parity Unification (Zero-Gap Single-Source Runtime) | Accepted | 2026-11-26 | `scripts/check_wasm_size_budget.py`, 4-wave VM parity unification (`PARITY.tsv` 322 → 0 gaps) |
 | [0065](0065-native-observation.md) | Native observation and execution evidence | Proposed | 2026-12-02 | — |
+| [0066](0066-sequent-proof-theory-and-join-points.md) | Sequent proof theory, join points, and focused proof search (v1.5 foundation) | Proposed (v1.5 groundwork) | 2026-12-02 | `lib/core/sequent.esk`, `tests/stdlib/sequent_test.esk`, `inc/eshkol/backend/join_point_analysis.h` |
 
 ## Numbering
 

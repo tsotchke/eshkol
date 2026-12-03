@@ -1,0 +1,520 @@
+;;; core.sequent -- Focused Sequent Calculus (LJF & MALL) and Cut-Free Proof Checker.
+;;;
+;;; Groundwork for ADR-0066 (Eshkol v1.5 proof-theoretic substrate and Noesis
+;;; Aletheia focused proof search).
+;;;
+;;; Implements:
+;;;   1. Polarized formulas (positive: pos-atom, tensor, plus, one, zero, shift-down;
+;;;      negative: neg-atom, with, imp, top, shift-up).
+;;;   2. Deterministic asynchronous inversion phase (zero search branching).
+;;;   3. Synchronous focusing / Decide phase with a pluggable Decide oracle
+;;;      (allowing neural salience / RLVR policies in Noesis Aletheia to rank
+;;;      Decide candidates while inversion runs deterministically).
+;;;   4. Both 'intuitionistic (LJF: unrestricted contraction/weakening) and
+;;;      'linear (MALL: exact single-use hypothesis consumption) modes.
+;;;   5. First-class replayable proof trees and an independent cut-free proof
+;;;      checker (`seq-check-proof`).
+
+(provide
+  ;; Polarized formula constructors & predicates
+  seq-atom seq-neg-atom seq-tensor seq-with seq-plus seq-imp
+  seq-one seq-top seq-zero seq-shift-up seq-shift-down
+  seq-positive? seq-negative? seq-formula=?
+  ;; Focused prover & default Decide oracle
+  seq-default-decide seq-prove-focused seq-prove
+  ;; Proof result accessors
+  seq-proved? seq-result-proof seq-result-stats
+  ;; Independent cut-free proof verifier
+  seq-check-proof)
+
+;;; ── 1. Polarized Formula Representation ───────────────────────────────────
+
+(define (seq-atom name)       (list 'pos-atom name))
+(define (seq-neg-atom name)   (list 'neg-atom name))
+(define (seq-tensor a b)      (list 'tensor a b))
+(define (seq-with a b)        (list 'with a b))
+(define (seq-plus a b)        (list 'plus a b))
+(define (seq-imp a b)         (list 'imp a b))
+(define (seq-one)             (list 'one))
+(define (seq-top)             (list 'top))
+(define (seq-zero)            (list 'zero))
+(define (seq-shift-up a)      (list 'shift-up a))
+(define (seq-shift-down a)    (list 'shift-down a))
+
+(define (seq-tag f) (if (pair? f) (car f) 'invalid))
+
+(define (seq-positive? f)
+  (let ((t (seq-tag f)))
+    (or (eq? t 'pos-atom)
+        (eq? t 'tensor)
+        (eq? t 'plus)
+        (eq? t 'one)
+        (eq? t 'zero)
+        (eq? t 'shift-down))))
+
+(define (seq-negative? f)
+  (let ((t (seq-tag f)))
+    (or (eq? t 'neg-atom)
+        (eq? t 'with)
+        (eq? t 'imp)
+        (eq? t 'top)
+        (eq? t 'shift-up))))
+
+(define (seq-formula=? a b) (equal? a b))
+
+;;; ── 2. Context Helpers (Multiset Operations for Linear & Intuitionistic) ──
+
+(define (seq-remove-first x xs)
+  (cond
+    ((null? xs) #f)
+    ((seq-formula=? x (car xs)) (cdr xs))
+    (else
+      (let ((rest (seq-remove-first x (cdr xs))))
+        (if rest (cons (car xs) rest) #f)))))
+
+(define (seq-contains? x xs)
+  (cond
+    ((null? xs) #f)
+    ((seq-formula=? x (car xs)) #t)
+    (else (seq-contains? x (cdr xs)))))
+
+(define (seq-dedup xs)
+  (let loop ((rem xs) (acc '()))
+    (cond
+      ((null? rem) (reverse acc))
+      ((seq-contains? (car rem) acc) (loop (cdr rem) acc))
+      (else (loop (cdr rem) (cons (car rem) acc))))))
+
+;; All 2-way multiset splits of `xs` into `(left . right)` for linear tensor-R / imp-L.
+(define (seq-splits xs)
+  (if (null? xs)
+      (list (cons '() '()))
+      (let ((x (car xs))
+            (sub (seq-splits (cdr xs))))
+        (let loop ((s sub) (acc '()))
+          (if (null? s)
+              acc
+              (let ((l (caar s)) (r (cdar s)))
+                (loop (cdr s)
+                      (cons (cons (cons x l) r)
+                            (cons (cons l (cons x r)) acc)))))))))
+
+;;; ── 3. Search Statistics & Result Packaging ───────────────────────────────
+
+(define (seq-make-stats) (vector 0 0 0)) ; #(invert-steps decide-steps backtracks)
+(define (seq-stat-invert! st)   (vector-set! st 0 (+ (vector-ref st 0) 1)))
+(define (seq-stat-decide! st)   (vector-set! st 1 (+ (vector-ref st 1) 1)))
+(define (seq-stat-backtrack! st)(vector-set! st 2 (+ (vector-ref st 2) 1)))
+
+(define (seq-proved? res) (and (pair? res) (eq? (car res) 'proved)))
+(define (seq-result-proof res) (if (seq-proved? res) (cadr res) #f))
+(define (seq-result-stats res) (if (pair? res) (caddr res) #f))
+
+;; Default deterministic Decide oracle: returns candidates in canonical order.
+;; A neural / salience policy in Noesis Aletheia has the exact same signature:
+;;   (decide-fn goal hyps candidates) -> reordered list of candidates
+;; where each candidate is either `(focus-R . goal)` or `(focus-L . hyp)`.
+(define (seq-default-decide goal hyps candidates)
+  candidates)
+
+;;; ── 4. Focused Sequent Prover (LJF & MALL) ────────────────────────────────
+;;;
+;;; Phase 1 (Asynchronous Inversion):
+;;;   - Right-invert negative goals: top, with, imp, shift-up
+;;;   - Left-invert positive hypotheses: zero, one, tensor, plus, shift-down
+;;;   Zero branching: every invertible step is applied deterministically.
+;;;
+;;; Phase 2 (Synchronous Decide / Focus):
+;;;   - Reached only when goal is positive (or neg-atom) and all hypotheses are
+;;;     negative (or pos-atom).
+;;;   - Calls `decide-fn` to order candidate focus actions:
+;;;       * `(focus-R . goal)` when goal is positive
+;;;       * `(focus-L . h)` for each negative hypothesis h in `hyps`
+
+(define (seq-find-invertible-left hyps)
+  (let loop ((rem hyps) (prefix '()))
+    (cond
+      ((null? rem) #f)
+      ((let ((t (seq-tag (car rem))))
+         (or (eq? t 'zero) (eq? t 'one) (eq? t 'tensor)
+             (eq? t 'plus) (eq? t 'shift-down)))
+       (list (car rem) (append (reverse prefix) (cdr rem))))
+      (else (loop (cdr rem) (cons (car rem) prefix))))))
+
+(define (seq-invert mode hyps goal depth decide-fn stats)
+  (if (<= depth 0)
+      #f
+      (let ((gt (seq-tag goal)))
+        (cond
+          ;; Right asynchronous rules (negative goal)
+          ((eq? gt 'top)
+           (seq-stat-invert! stats)
+           (list 'top-R))
+          ((eq? gt 'with)
+           (seq-stat-invert! stats)
+           (let ((p1 (seq-invert mode hyps (cadr goal) (- depth 1) decide-fn stats)))
+             (if p1
+                 (let ((p2 (seq-invert mode hyps (caddr goal) (- depth 1) decide-fn stats)))
+                   (if p2 (list 'with-R p1 p2) #f))
+                 #f)))
+          ((eq? gt 'imp)
+           (seq-stat-invert! stats)
+           (let ((a (cadr goal)) (b (caddr goal)))
+             (let ((p (seq-invert mode (cons a hyps) b (- depth 1) decide-fn stats)))
+               (if p (list 'imp-R a p) #f))))
+          ((eq? gt 'shift-up)
+           (seq-stat-invert! stats)
+           (let ((p (seq-invert mode hyps (cadr goal) (- depth 1) decide-fn stats)))
+             (if p (list 'shift-up-R p) #f)))
+          (else
+            ;; Left asynchronous rules (positive non-atom hypothesis)
+            (let ((inv (seq-find-invertible-left hyps)))
+              (if inv
+                  (let* ((f (car inv))
+                         (rest (cadr inv))
+                         (ft (seq-tag f)))
+                    (seq-stat-invert! stats)
+                    (cond
+                      ((eq? ft 'zero)
+                       (list 'zero-L f))
+                      ((eq? ft 'one)
+                       (let ((p (seq-invert mode rest goal (- depth 1) decide-fn stats)))
+                         (if p (list 'one-L f p) #f)))
+                      ((eq? ft 'tensor)
+                       (let ((p (seq-invert mode (cons (cadr f) (cons (caddr f) rest))
+                                            goal (- depth 1) decide-fn stats)))
+                         (if p (list 'tensor-L f p) #f)))
+                      ((eq? ft 'plus)
+                       (let ((p1 (seq-invert mode (cons (cadr f) rest)
+                                             goal (- depth 1) decide-fn stats)))
+                         (if p1
+                             (let ((p2 (seq-invert mode (cons (caddr f) rest)
+                                                   goal (- depth 1) decide-fn stats)))
+                               (if p2 (list 'plus-L f p1 p2) #f))
+                             #f)))
+                      ((eq? ft 'shift-down)
+                       (let ((p (seq-invert mode (cons (cadr f) rest)
+                                            goal (- depth 1) decide-fn stats)))
+                         (if p (list 'shift-down-L f p) #f)))
+                      (else #f)))
+                  ;; No more asynchronous rules: enter synchronous Decide phase
+                  (seq-decide mode hyps goal depth decide-fn stats))))))))
+
+(define (seq-decide mode hyps goal depth decide-fn stats)
+  (if (<= depth 0)
+      #f
+      (let* ((raw-cands
+               (let ((left-cands
+                       (let loop ((hs (if (eq? mode 'intuitionistic) (seq-dedup hyps) hyps))
+                                  (acc '()))
+                         (cond
+                           ((null? hs) (reverse acc))
+                           ((seq-negative? (car hs))
+                            (loop (cdr hs) (cons (cons 'focus-L (car hs)) acc)))
+                           (else (loop (cdr hs) acc))))))
+                 (if (seq-positive? goal)
+                     (cons (cons 'focus-R goal) left-cands)
+                     left-cands)))
+             (ordered (decide-fn goal hyps raw-cands)))
+        (let loop ((cs ordered))
+          (if (null? cs)
+              #f
+              (let* ((cand (car cs))
+                     (kind (car cand))
+                     (form (cdr cand)))
+                (seq-stat-decide! stats)
+                (let ((res
+                        (if (eq? kind 'focus-R)
+                            (let ((p (seq-focus-R mode hyps form (- depth 1) decide-fn stats)))
+                              (if p (list 'decide-R form p) #f))
+                            (let ((rem (if (eq? mode 'linear)
+                                           (seq-remove-first form hyps)
+                                           hyps)))
+                              (if rem
+                                  (let ((p (seq-focus-L mode rem form goal (- depth 1) decide-fn stats)))
+                                    (if p (list 'decide-L form p) #f))
+                                  #f)))))
+                  (if res
+                      res
+                      (begin
+                        (seq-stat-backtrack! stats)
+                        (loop (cdr cs)))))))))))
+
+(define (seq-focus-R mode hyps goal depth decide-fn stats)
+  (if (<= depth 0)
+      #f
+      (let ((gt (seq-tag goal)))
+        (cond
+          ((eq? gt 'pos-atom)
+           (if (eq? mode 'linear)
+               (if (and (= (length hyps) 1) (seq-formula=? (car hyps) goal))
+                   (list 'init-R goal)
+                   #f)
+               (if (seq-contains? goal hyps)
+                   (list 'init-R goal)
+                   #f)))
+          ((eq? gt 'one)
+           (if (or (eq? mode 'intuitionistic) (null? hyps))
+               (list 'one-R)
+               #f))
+          ((eq? gt 'zero) #f)
+          ((eq? gt 'tensor)
+           (let ((a (cadr goal)) (b (caddr goal)))
+             (if (eq? mode 'intuitionistic)
+                 (let ((p1 (seq-focus-R mode hyps a (- depth 1) decide-fn stats)))
+                   (if p1
+                       (let ((p2 (seq-focus-R mode hyps b (- depth 1) decide-fn stats)))
+                         (if p2 (list 'tensor-R p1 p2) #f))
+                       #f))
+                 ;; Linear mode: split context between left and right subgoals
+                 (let loop ((sp (seq-splits hyps)))
+                   (if (null? sp)
+                       #f
+                       (let* ((h1 (caar sp)) (h2 (cdar sp))
+                              (p1 (seq-focus-R mode h1 a (- depth 1) decide-fn stats)))
+                         (if p1
+                             (let ((p2 (seq-focus-R mode h2 b (- depth 1) decide-fn stats)))
+                               (if p2
+                                   (list 'tensor-R-lin h1 h2 p1 p2)
+                                   (loop (cdr sp))))
+                             (loop (cdr sp)))))))))
+          ((eq? gt 'plus)
+           (let ((p1 (seq-focus-R mode hyps (cadr goal) (- depth 1) decide-fn stats)))
+             (if p1
+                 (list 'plus-R1 p1)
+                 (let ((p2 (seq-focus-R mode hyps (caddr goal) (- depth 1) decide-fn stats)))
+                   (if p2 (list 'plus-R2 p2) #f)))))
+          ((eq? gt 'shift-down)
+           ;; Release focus back to asynchronous inversion
+           (let ((p (seq-invert mode hyps (cadr goal) (- depth 1) decide-fn stats)))
+             (if p (list 'blur-R p) #f)))
+          (else
+            ;; Negative formula under right focus: blur to inversion
+            (let ((p (seq-invert mode hyps goal (- depth 1) decide-fn stats)))
+              (if p (list 'blur-R p) #f)))))))
+
+(define (seq-focus-L mode hyps focused goal depth decide-fn stats)
+  (if (<= depth 0)
+      #f
+      (let ((ft (seq-tag focused)))
+        (cond
+          ((eq? ft 'neg-atom)
+           (if (and (seq-formula=? focused goal)
+                    (or (eq? mode 'intuitionistic) (null? hyps)))
+               (list 'init-L focused)
+               #f))
+          ((eq? ft 'top) #f)
+          ((eq? ft 'with)
+           (let ((p1 (seq-focus-L mode hyps (cadr focused) goal (- depth 1) decide-fn stats)))
+             (if p1
+                 (list 'with-L1 p1)
+                 (let ((p2 (seq-focus-L mode hyps (caddr focused) goal (- depth 1) decide-fn stats)))
+                   (if p2 (list 'with-L2 p2) #f)))))
+          ((eq? ft 'imp)
+           (let ((a (cadr focused)) (b (caddr focused)))
+             (if (eq? mode 'intuitionistic)
+                 (let ((pa (seq-focus-R mode hyps a (- depth 1) decide-fn stats)))
+                   (if pa
+                       (let ((pb (seq-focus-L mode hyps b goal (- depth 1) decide-fn stats)))
+                         (if pb (list 'imp-L pa pb) #f))
+                       #f))
+                 ;; Linear mode: split remaining context between antecedent and continuation
+                 (let loop ((sp (seq-splits hyps)))
+                   (if (null? sp)
+                       #f
+                       (let* ((h1 (caar sp)) (h2 (cdar sp))
+                              (pa (seq-focus-R mode h1 a (- depth 1) decide-fn stats)))
+                         (if pa
+                             (let ((pb (seq-focus-L mode h2 b goal (- depth 1) decide-fn stats)))
+                               (if pb
+                                   (list 'imp-L-lin h1 h2 pa pb)
+                                   (loop (cdr sp))))
+                             (loop (cdr sp)))))))))
+          ((eq? ft 'shift-up)
+           ;; Release left focus back to asynchronous inversion
+           (let ((p (seq-invert mode (cons (cadr focused) hyps) goal (- depth 1) decide-fn stats)))
+             (if p (list 'blur-L p) #f)))
+          (else
+            ;; Positive formula under left focus: blur to inversion
+            (let ((p (seq-invert mode (cons focused hyps) goal (- depth 1) decide-fn stats)))
+              (if p (list 'blur-L p) #f)))))))
+
+(define (seq-prove-focused mode hyps goal max-depth decide-fn)
+  (let* ((stats (seq-make-stats))
+         (proof (seq-invert mode hyps goal max-depth decide-fn stats)))
+    (if proof
+        (list 'proved proof stats)
+        (list 'unproved #f stats))))
+
+(define (seq-prove hyps goal . opts)
+  (let* ((mode (if (pair? opts) (car opts) 'intuitionistic))
+         (depth (if (and (pair? opts) (pair? (cdr opts))) (cadr opts) 32))
+         (oracle (if (and (pair? opts) (pair? (cdr opts)) (pair? (cddr opts)))
+                     (caddr opts)
+                     seq-default-decide)))
+    (seq-prove-focused mode hyps goal depth oracle)))
+
+;;; ── 5. Independent Cut-Free Proof Checker ─────────────────────────────────
+;;;
+;;; Verifies every inference rule independently of the prover, including exact
+;;; multiset splitting in 'linear mode. Returns #t iff `proof` is a valid
+;;; cut-free focused derivation of `hyps |- goal`.
+
+(define (seq-multiset=? a b)
+  (if (null? a)
+      (null? b)
+      (let ((rem (seq-remove-first (car a) b)))
+        (if rem (seq-multiset=? (cdr a) rem) #f))))
+
+(define (seq-check-inv mode hyps goal proof)
+  (if (not (pair? proof))
+      #f
+      (let ((rule (car proof)))
+        (cond
+          ((eq? rule 'top-R)
+           (eq? (seq-tag goal) 'top))
+          ((eq? rule 'with-R)
+           (and (eq? (seq-tag goal) 'with)
+                (= (length proof) 3)
+                (seq-check-inv mode hyps (cadr goal) (cadr proof))
+                (seq-check-inv mode hyps (caddr goal) (caddr proof))))
+          ((eq? rule 'imp-R)
+           (and (eq? (seq-tag goal) 'imp)
+                (= (length proof) 3)
+                (seq-formula=? (cadr proof) (cadr goal))
+                (seq-check-inv mode (cons (cadr goal) hyps) (caddr goal) (caddr proof))))
+          ((eq? rule 'shift-up-R)
+           (and (eq? (seq-tag goal) 'shift-up)
+                (= (length proof) 2)
+                (seq-check-inv mode hyps (cadr goal) (cadr proof))))
+          ((eq? rule 'zero-L)
+           (and (= (length proof) 2)
+                (eq? (seq-tag (cadr proof)) 'zero)
+                (seq-contains? (cadr proof) hyps)))
+          ((eq? rule 'one-L)
+           (and (= (length proof) 3)
+                (eq? (seq-tag (cadr proof)) 'one)
+                (let ((rem (seq-remove-first (cadr proof) hyps)))
+                  (and rem (seq-check-inv mode rem goal (caddr proof))))))
+          ((eq? rule 'tensor-L)
+           (and (= (length proof) 3)
+                (let ((f (cadr proof)))
+                  (and (eq? (seq-tag f) 'tensor)
+                       (let ((rem (seq-remove-first f hyps)))
+                         (and rem (seq-check-inv mode (cons (cadr f) (cons (caddr f) rem))
+                                                 goal (caddr proof))))))))
+          ((eq? rule 'plus-L)
+           (and (= (length proof) 4)
+                (let ((f (cadr proof)))
+                  (and (eq? (seq-tag f) 'plus)
+                       (let ((rem (seq-remove-first f hyps)))
+                         (and rem
+                              (seq-check-inv mode (cons (cadr f) rem) goal (caddr proof))
+                              (seq-check-inv mode (cons (caddr f) rem) goal (cadddr proof))))))))
+          ((eq? rule 'shift-down-L)
+           (and (= (length proof) 3)
+                (let ((f (cadr proof)))
+                  (and (eq? (seq-tag f) 'shift-down)
+                       (let ((rem (seq-remove-first f hyps)))
+                         (and rem (seq-check-inv mode (cons (cadr f) rem) goal (caddr proof))))))))
+          ((eq? rule 'decide-R)
+           (and (= (length proof) 3)
+                (seq-positive? goal)
+                (seq-formula=? (cadr proof) goal)
+                (seq-check-focR mode hyps goal (caddr proof))))
+          ((eq? rule 'decide-L)
+           (and (= (length proof) 3)
+                (let ((f (cadr proof)))
+                  (and (seq-negative? f)
+                       (let ((rem (if (eq? mode 'linear)
+                                      (seq-remove-first f hyps)
+                                      (if (seq-contains? f hyps) hyps #f))))
+                         (and rem (seq-check-focL mode rem f goal (caddr proof))))))))
+          (else #f)))))
+
+(define (seq-check-focR mode hyps goal proof)
+  (if (not (pair? proof))
+      #f
+      (let ((rule (car proof)))
+        (cond
+          ((eq? rule 'init-R)
+           (and (= (length proof) 2)
+                (eq? (seq-tag goal) 'pos-atom)
+                (seq-formula=? (cadr proof) goal)
+                (if (eq? mode 'linear)
+                    (and (= (length hyps) 1) (seq-formula=? (car hyps) goal))
+                    (seq-contains? goal hyps))))
+          ((eq? rule 'one-R)
+           (and (eq? (seq-tag goal) 'one)
+                (or (eq? mode 'intuitionistic) (null? hyps))))
+          ((eq? rule 'tensor-R)
+           (and (eq? mode 'intuitionistic)
+                (eq? (seq-tag goal) 'tensor)
+                (= (length proof) 3)
+                (seq-check-focR mode hyps (cadr goal) (cadr proof))
+                (seq-check-focR mode hyps (caddr goal) (caddr proof))))
+          ((eq? rule 'tensor-R-lin)
+           (and (eq? mode 'linear)
+                (eq? (seq-tag goal) 'tensor)
+                (= (length proof) 5)
+                (let ((h1 (cadr proof)) (h2 (caddr proof))
+                      (p1 (cadddr proof)) (p2 (car (cddddr proof))))
+                  (and (seq-multiset=? hyps (append h1 h2))
+                       (seq-check-focR mode h1 (cadr goal) p1)
+                       (seq-check-focR mode h2 (caddr goal) p2)))))
+          ((eq? rule 'plus-R1)
+           (and (eq? (seq-tag goal) 'plus)
+                (= (length proof) 2)
+                (seq-check-focR mode hyps (cadr goal) (cadr proof))))
+          ((eq? rule 'plus-R2)
+           (and (eq? (seq-tag goal) 'plus)
+                (= (length proof) 2)
+                (seq-check-focR mode hyps (caddr goal) (cadr proof))))
+          ((eq? rule 'blur-R)
+           (and (= (length proof) 2)
+                (let ((inner (if (eq? (seq-tag goal) 'shift-down) (cadr goal) goal)))
+                  (seq-check-inv mode hyps inner (cadr proof)))))
+          (else #f)))))
+
+(define (seq-check-focL mode hyps focused goal proof)
+  (if (not (pair? proof))
+      #f
+      (let ((rule (car proof)))
+        (cond
+          ((eq? rule 'init-L)
+           (and (= (length proof) 2)
+                (eq? (seq-tag focused) 'neg-atom)
+                (seq-formula=? (cadr proof) focused)
+                (seq-formula=? focused goal)
+                (or (eq? mode 'intuitionistic) (null? hyps))))
+          ((eq? rule 'with-L1)
+           (and (eq? (seq-tag focused) 'with)
+                (= (length proof) 2)
+                (seq-check-focL mode hyps (cadr focused) goal (cadr proof))))
+          ((eq? rule 'with-L2)
+           (and (eq? (seq-tag focused) 'with)
+                (= (length proof) 2)
+                (seq-check-focL mode hyps (caddr focused) goal (cadr proof))))
+          ((eq? rule 'imp-L)
+           (and (eq? mode 'intuitionistic)
+                (eq? (seq-tag focused) 'imp)
+                (= (length proof) 3)
+                (seq-check-focR mode hyps (cadr focused) (cadr proof))
+                (seq-check-focL mode hyps (caddr focused) goal (caddr proof))))
+          ((eq? rule 'imp-L-lin)
+           (and (eq? mode 'linear)
+                (eq? (seq-tag focused) 'imp)
+                (= (length proof) 5)
+                (let ((h1 (cadr proof)) (h2 (caddr proof))
+                      (pa (cadddr proof)) (pb (car (cddddr proof))))
+                  (and (seq-multiset=? hyps (append h1 h2))
+                       (seq-check-focR mode h1 (cadr focused) pa)
+                       (seq-check-focL mode h2 (caddr focused) goal pb)))))
+          ((eq? rule 'blur-L)
+           (and (= (length proof) 2)
+                (let ((inner (if (eq? (seq-tag focused) 'shift-up) (cadr focused) focused)))
+                  (seq-check-inv mode (cons inner hyps) goal (cadr proof)))))
+          (else #f)))))
+
+(define (seq-check-proof mode hyps goal proof)
+  (seq-check-inv mode hyps goal proof))

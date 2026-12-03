@@ -1,0 +1,116 @@
+;;; Tests for core.sequent (ADR-0066: Focused Sequent Calculus LJF / MALL + Proof Checker)
+
+(require core.sequent)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (set! passed (+ passed 1))
+             (display "PASS: ") (display name) (newline))
+      (begin (set! failed (+ failed 1))
+             (display "FAIL: ") (display name) (newline))))
+
+(define (check-proves name mode hyps goal)
+  (let ((res (seq-prove hyps goal mode 32)))
+    (check (string-append name " (proved)") (seq-proved? res))
+    (check (string-append name " (checked)")
+           (and (seq-proved? res)
+                (seq-check-proof mode hyps goal (seq-result-proof res))))))
+
+(define (check-unprovable name mode hyps goal)
+  (let ((res (seq-prove hyps goal mode 24)))
+    (check (string-append name " (unprovable)") (not (seq-proved? res)))))
+
+(define A (seq-atom 'A))
+(define B (seq-atom 'B))
+(define C (seq-atom 'C))
+(define N (seq-neg-atom 'N))
+
+;; 1. Polarity predicates
+(check "polarity: positive formulas"
+       (and (seq-positive? A)
+            (seq-positive? (seq-tensor A B))
+            (seq-positive? (seq-plus A B))
+            (seq-positive? (seq-one))
+            (seq-positive? (seq-zero))
+            (seq-positive? (seq-shift-down (seq-imp A B)))))
+(check "polarity: negative formulas"
+       (and (seq-negative? N)
+            (seq-negative? (seq-with A B))
+            (seq-negative? (seq-imp A B))
+            (seq-negative? (seq-top))
+            (seq-negative? (seq-shift-up A))))
+
+;; 2. Intuitionistic LJF theorems
+(check-proves "LJF identity A |- A" 'intuitionistic (list A) A)
+(check-proves "LJF implication A -> A" 'intuitionistic '() (seq-imp A A))
+(check-proves "LJF modus ponens A, A -> B |- B" 'intuitionistic (list A (seq-imp A B)) B)
+(check-proves "LJF syllogism A -> B, B -> C |- A -> C"
+              'intuitionistic (list (seq-imp A B) (seq-imp B C)) (seq-imp A C))
+(check-proves "LJF contraction A |- A * A" 'intuitionistic (list A) (seq-tensor A A))
+(check-proves "LJF weakening A, B |- A" 'intuitionistic (list A B) A)
+(check-proves "LJF currying (A * B) -> C |- A -> (B -> C)"
+              'intuitionistic (list (seq-imp (seq-tensor A B) C)) (seq-imp A (seq-imp B C)))
+(check-proves "LJF uncurrying A -> (B -> C) |- (A * B) -> C"
+              'intuitionistic (list (seq-imp A (seq-imp B C))) (seq-imp (seq-tensor A B) C))
+(check-proves "LJF distributivity A * (B + C) |- (A * B) + (A * C)"
+              'intuitionistic (list (seq-tensor A (seq-plus B C)))
+              (seq-plus (seq-tensor A B) (seq-tensor A C)))
+(check-proves "LJF ex falso 0 |- A" 'intuitionistic (list (seq-zero)) A)
+(check-proves "LJF top |- top" 'intuitionistic (list A) (seq-top))
+(check-proves "LJF additive projection A & B |- B" 'intuitionistic (list (seq-with A B)) B)
+
+;; 3. Linear MALL theorems (exact single-use resource consumption)
+(check-proves "MALL identity A |- A" 'linear (list A) A)
+(check-proves "MALL linear modus ponens A, A -o B |- B" 'linear (list A (seq-imp A B)) B)
+(check-proves "MALL tensor commutativity A * B |- B * A"
+              'linear (list (seq-tensor A B)) (seq-tensor B A))
+(check-proves "MALL linear currying (A * B) -o C |- A -o (B -o C)"
+              'linear (list (seq-imp (seq-tensor A B) C)) (seq-imp A (seq-imp B C)))
+(check-proves "MALL linear uncurrying A -o (B -o C) |- (A * B) -o C"
+              'linear (list (seq-imp A (seq-imp B C))) (seq-imp (seq-tensor A B) C))
+(check-proves "MALL linear unit 1 * A |- A" 'linear (list (seq-tensor (seq-one) A)) A)
+(check-proves "MALL linear additive A & B |- A" 'linear (list (seq-with A B)) A)
+(check-proves "MALL linear distributivity A * (B + C) |- (A * B) + (A * C)"
+              'linear (list (seq-tensor A (seq-plus B C)))
+              (seq-plus (seq-tensor A B) (seq-tensor A C)))
+
+;; 4. Linear resource discipline: contraction & weakening MUST be rejected in 'linear mode
+(check-unprovable "MALL rejects contraction A |- A * A" 'linear (list A) (seq-tensor A A))
+(check-unprovable "MALL rejects weakening A, B |- A" 'linear (list A B) A)
+(check-unprovable "MALL rejects unused resource A |- 1" 'linear (list A) (seq-one))
+
+;; 5. Pluggable Decide Oracle (Noesis Aletheia neural salience policy hook)
+(define oracle-calls 0)
+(define (reverse-decide-oracle goal hyps candidates)
+  (set! oracle-calls (+ oracle-calls 1))
+  (reverse candidates))
+(define res-oracle
+  (seq-prove (list (seq-imp A B) (seq-imp B C))
+             (seq-imp A C)
+             'linear 32 reverse-decide-oracle))
+(check "custom Decide oracle invoked and proves linear syllogism"
+       (and (> oracle-calls 0)
+            (seq-proved? res-oracle)
+            (seq-check-proof 'linear
+                             (list (seq-imp A B) (seq-imp B C))
+                             (seq-imp A C)
+                             (seq-result-proof res-oracle))))
+(check "stats record inversion and decide steps"
+       (let ((st (seq-result-stats res-oracle)))
+         (and (> (vector-ref st 0) 0) (> (vector-ref st 1) 0))))
+
+;; 6. Independent Proof Checker rejects forged/tampered proofs
+(check "checker rejects forged init-R for unprovable goal"
+       (not (seq-check-proof 'linear (list A) B (list 'decide-R B (list 'init-R B)))))
+(check "checker rejects linear contraction forgery"
+       (not (seq-check-proof 'linear (list A) (seq-tensor A A)
+                             (list 'decide-R (seq-tensor A A)
+                                   (list 'tensor-R-lin (list A) (list A)
+                                         (list 'init-R A) (list 'init-R A))))))
+
+(display "Passed: ") (display passed) (newline)
+(display "Failed: ") (display failed) (newline)
+(if (> failed 0) (exit 1))

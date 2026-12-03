@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3301/8281 public symbols documented (39.9%), 4980 undocumented.
+**Coverage:** 3301/8291 public symbols documented (39.8%), 4990 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -49,7 +49,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1368/3427 symbols documented.
+1368/3437 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -75,6 +75,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/hash_codegen.h`](backend/hash_codegen.md) | 39 | 9 |
 | [`backend/homoiconic_codegen.h`](backend/homoiconic_codegen.md) | 16 | 11 |
 | [`backend/ir_builder.h`](backend/ir_builder.md) | 10 | 0 |
+| [`backend/join_point_analysis.h`](backend/join_point_analysis.md) | 10 | 0 |
 | [`backend/libm_codegen.h`](backend/libm_codegen.md) | 5 | 5 |
 | [`backend/link_probe.h`](backend/link_probe.md) | 1 | 1 |
 | [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 984 | 24 |
