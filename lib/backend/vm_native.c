@@ -11506,7 +11506,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         if (a.type == VAL_FLOAT || b.type == VAL_FLOAT) {
             double x = vm_division_number_to_double(vm, a);
             double y = vm_division_number_to_double(vm, b);
-            if (y == 0.0) { fprintf(stderr, "MODULO BY ZERO\n"); vm->error=1; break; }
+            if (y == 0.0) { vm_raise_error_msg(vm, "MODULO BY ZERO"); break; }
             double r = fmod(x, y);
             if (r != 0.0 && signbit(r) != signbit(y)) r += y;
             vm_push(vm, FLOAT_VAL(r)); break;
@@ -11519,7 +11519,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         int64_t ib = b.type == VAL_INT ? b.as.i : (int64_t)as_number(b);
         /* `modulo` by zero is fatal for exact AND inexact operands — native
          * raises "division by zero" for both (modulo 1 0) and (modulo 1 0.0). */
-        if (ib==0){ fprintf(stderr, "MODULO BY ZERO\n"); vm->error=1; break; }
+        if (ib==0){ vm_raise_error_msg(vm, "MODULO BY ZERO"); break; }
         if (ia == INT64_MIN && ib == -1) { vm_push(vm, INT_VAL(0)); break; }
         int64_t r=vm_i64_remainder_nonzero(ia, ib); if(r!=0&&((r^ib)<0)) r+=ib;
         vm_push(vm, INT_VAL(r)); break; }
@@ -11530,7 +11530,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         if (a.type == VAL_FLOAT || b.type == VAL_FLOAT) {
             double x = vm_division_number_to_double(vm, a);
             double y = vm_division_number_to_double(vm, b);
-            if (y == 0.0) { fprintf(stderr, "REMAINDER BY ZERO\n"); vm->error=1; break; }
+            if (y == 0.0) { vm_raise_error_msg(vm, "REMAINDER BY ZERO"); break; }
             vm_push(vm, FLOAT_VAL(fmod(x, y))); break;
         }
         if (a.type == VAL_I128 || b.type == VAL_I128) {
@@ -11539,7 +11539,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         if (vm_either_bignum(a,b)) { vm_bignum_arith(vm,a,b,'r'); break; }
         int64_t ia = a.type == VAL_INT ? a.as.i : (int64_t)as_number(a);
         int64_t ib = b.type == VAL_INT ? b.as.i : (int64_t)as_number(b);
-        if (ib==0){ fprintf(stderr, "REMAINDER BY ZERO\n"); vm->error=1; break; }
+        if (ib==0){ vm_raise_error_msg(vm, "REMAINDER BY ZERO"); break; }
         if (ia == INT64_MIN && ib == -1) { vm_push(vm, INT_VAL(0)); break; }
         vm_push(vm, INT_VAL(vm_i64_remainder_nonzero(ia, ib))); break; }
     case 38: { if (vm_ad_reject_untraced_input(vm, vm->sp - 2, "quotient") ||
@@ -11551,7 +11551,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         if (a.type == VAL_FLOAT || b.type == VAL_FLOAT) {
             double x = vm_division_number_to_double(vm, a);
             double y = vm_division_number_to_double(vm, b);
-            if (y == 0.0) { fprintf(stderr, "DIVIDE BY ZERO\n"); vm->error=1; break; }
+            if (y == 0.0) { vm_raise_error_msg(vm, "DIVIDE BY ZERO"); break; }
             vm_push(vm, FLOAT_VAL(trunc(x / y))); break;
         }
         if (a.type == VAL_I128 || b.type == VAL_I128) {
@@ -11565,7 +11565,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
          * return -4611686018427387904 for
          * (quotient 9223372036854775806 2). */
         if (a.type == VAL_INT && b.type == VAL_INT) {
-            if (b.as.i == 0) { fprintf(stderr, "DIVIDE BY ZERO\n"); vm->error=1; break; }
+            if (b.as.i == 0) { vm_raise_error_msg(vm, "DIVIDE BY ZERO"); break; }
             if (a.as.i == INT64_MIN && b.as.i == -1) {
                 /* The exact quotient does not fit a fixnum; promote it to
                  * the VM's arbitrary-precision integer representation. */
@@ -11577,7 +11577,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
         }
         int64_t ia = a.type == VAL_INT ? a.as.i : (int64_t)as_number(a);
         int64_t ib = b.type == VAL_INT ? b.as.i : (int64_t)as_number(b);
-        if (ib==0){ fprintf(stderr, "DIVIDE BY ZERO\n"); vm->error=1; break; }
+        if (ib==0){ vm_raise_error_msg(vm, "DIVIDE BY ZERO"); break; }
         vm_push(vm, INT_VAL(ia/ib)); break; }
     case 39: { Value b = vm_pop(vm); Value a = vm_pop(vm);
         if (a.type == VAL_FLOAT || b.type == VAL_FLOAT) {

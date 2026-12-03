@@ -197,7 +197,7 @@ static void vm_op_arith(VM* vm, char op) {
              * this is IEEE-754 division and yields +nan.0 / +-inf.0 like native
              * (tests/vm_parity/corpus/37_float_div_zero.esk). */
             if (bv == 0 && vm_is_exact_number(a) && vm_is_exact_number(b)) {
-                fprintf(stderr, "DIVIDE BY ZERO\n"); vm->error = 1; return;
+                vm_raise_error_msg(vm, "DIVIDE BY ZERO"); return;
             }
             r = av / bv;
         } else {

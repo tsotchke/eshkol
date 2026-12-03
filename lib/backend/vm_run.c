@@ -367,12 +367,12 @@ void vm_run(VM* vm) {
         }
         if (vm_either_bignum(a, b)) { vm->ad_node_map[vm->sp] = -1; vm_bignum_arith(vm, a, b, 'm'); DISPATCH(); }
         if (a.type == VAL_INT && b.type == VAL_INT) {
-            if (b.as.i == 0) { fprintf(stderr, "MODULO BY ZERO\n"); vm->error = 1; goto vm_exit; }
+            if (b.as.i == 0) { vm_raise_error_msg(vm, "MODULO BY ZERO"); DISPATCH(); }
             int64_t r = vm_i64_remainder_nonzero(a.as.i, b.as.i); if (r != 0 && ((r ^ b.as.i) < 0)) r += b.as.i;
             vm_push(vm, INT_VAL(r)); DISPATCH();
         }
         double bd = as_number_vm(vm, b);
-        if (bd == 0) { fprintf(stderr, "MODULO BY ZERO\n"); vm->error = 1; goto vm_exit; }
+        if (bd == 0) { vm_raise_error_msg(vm, "MODULO BY ZERO"); DISPATCH(); }
         double r = fmod(as_number_vm(vm, a), bd);
         if (r != 0 && ((r > 0) != (bd > 0))) r += bd;
         vm_push(vm, number_val_contagious(a, b, r));
@@ -872,12 +872,12 @@ vm_exit:
             }
             if (vm_either_bignum(a, b)) { vm_bignum_arith(vm, a, b, 'm'); break; }
             if (a.type == VAL_INT && b.type == VAL_INT) {
-                if (b.as.i == 0) { fprintf(stderr, "MODULO BY ZERO\n"); vm->error = 1; break; }
+                if (b.as.i == 0) { vm_raise_error_msg(vm, "MODULO BY ZERO"); break; }
                 int64_t r = vm_i64_remainder_nonzero(a.as.i, b.as.i); if (r != 0 && ((r ^ b.as.i) < 0)) r += b.as.i;
                 vm_push(vm, INT_VAL(r)); break;
             }
             double bd = as_number_vm(vm, b);
-            if (bd == 0) { fprintf(stderr, "MODULO BY ZERO\n"); vm->error = 1; break; }
+            if (bd == 0) { vm_raise_error_msg(vm, "MODULO BY ZERO"); break; }
             double r = fmod(as_number_vm(vm, a), bd);
             if (r != 0 && ((r > 0) != (bd > 0))) r += bd;
             vm_push(vm, number_val_contagious(a, b, r));
