@@ -156,6 +156,23 @@
             (near? (vector-ref nested-mm-grad 2) 1.0)
             (near? (vector-ref nested-mm-grad 3) 0.0)))
 
+;; 3-level nested AD over Scheme-vector tensor ops (Taylor-tower elements)
+(define nested-3lvl-mul
+  (derivative (lambda (a)
+                (vector-ref
+                  (gradient (lambda (w)
+                              (vector-ref
+                                (gradient (lambda (x)
+                                            (* a (tensor-sum (tensor-mul (tensor-mul w w)
+                                                                         (tensor-mul x x)))))
+                                          (vector 2.0 3.0))
+                                0))
+                            (vector 5.0 7.0))
+                  0))
+              3.0))
+(check "3-level deriv-over-grad-over-grad through tensor-mul matches exact 40.0"
+       (near? nested-3lvl-mul 40.0))
+
 (newline)
 (display "Passed: ") (display tests-passed) (newline)
 (display "Failed: ") (display tests-failed) (newline)

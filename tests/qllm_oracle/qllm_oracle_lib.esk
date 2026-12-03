@@ -290,7 +290,7 @@
 ;; runner falls back to the version this file was last stamped with.
 (define ESHKOL-VERSION
   (let ((e (get-environment-variable "ESHKOL_ORACLE_VERSION")))
-    (if (string? e) e "1.3.6-evolve")))
+    (if (string? e) e "1.4.0-connection")))
 (define SCHEMA-VERSION 1)
 
 (define (json-header primitive generator reference formula)

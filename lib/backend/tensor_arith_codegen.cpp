@@ -88,6 +88,50 @@ llvm::Value* TensorCodegen::dualAwareScalarBinOp(llvm::Value* a_tagged, llvm::Va
         return tagged_.packDouble(numericResult(extractAsDouble(a_tagged), extractAsDouble(b_tagged)));
     }
 
+    llvm::Function* fn = ctx_.builder().GetInsertBlock()->getParent();
+
+    // Higher-order ADR-0057 forward-mode carriers (HEAP_SUBTYPE_TAYLOR) can
+    // arrive in Scheme-vector elements at nesting depth >= 2; route them
+    // through eshkol_taylor_binary_tagged before checking ESHKOL_VALUE_DUAL_NUMBER
+    // so they never fall into extractAsDouble().
+    const int taylor_opcode = eshkol_taylor_binary_opcode(jetArithmeticSpelling(operation));
+    llvm::BasicBlock* taylor_bb = nullptr;
+    llvm::BasicBlock* taylor_exit = nullptr;
+    llvm::Value* taylor_tagged = nullptr;
+    llvm::BasicBlock* dual_check_bb = nullptr;
+    if (taylor_opcode >= 0) {
+        llvm::IRBuilder<> eb(&fn->getEntryBlock(), fn->getEntryBlock().begin());
+        llvm::AllocaInst* ta = eb.CreateAlloca(ctx_.taggedValueType(), nullptr, "vbin_twr_a");
+        llvm::AllocaInst* tb = eb.CreateAlloca(ctx_.taggedValueType(), nullptr, "vbin_twr_b");
+        llvm::AllocaInst* tr = eb.CreateAlloca(ctx_.taggedValueType(), nullptr, "vbin_twr_r");
+        ctx_.builder().CreateStore(a_tagged, ta);
+        ctx_.builder().CreateStore(b_tagged, tb);
+        llvm::FunctionCallee is_twr_fn = ctx_.module().getOrInsertFunction(
+            "eshkol_is_taylor_tagged",
+            llvm::FunctionType::get(ctx_.int32Type(), {ctx_.ptrType()}, false));
+        llvm::Value* a_is_twr = ctx_.builder().CreateCall(is_twr_fn, {ta}, "vbin_a_twr");
+        llvm::Value* b_is_twr = ctx_.builder().CreateCall(is_twr_fn, {tb}, "vbin_b_twr");
+        llvm::Value* any_twr = ctx_.builder().CreateICmpNE(
+            ctx_.builder().CreateOr(a_is_twr, b_is_twr),
+            llvm::ConstantInt::get(ctx_.int32Type(), 0));
+        taylor_bb = llvm::BasicBlock::Create(ctx_.context(), "vbin_taylor", fn);
+        dual_check_bb = llvm::BasicBlock::Create(ctx_.context(), "vbin_dual_check", fn);
+        ctx_.builder().CreateCondBr(any_twr, taylor_bb, dual_check_bb);
+
+        ctx_.builder().SetInsertPoint(taylor_bb);
+        llvm::FunctionCallee twr_bin_fn = ctx_.module().getOrInsertFunction(
+            "eshkol_taylor_binary_tagged",
+            llvm::FunctionType::get(ctx_.voidType(),
+                {ctx_.ptrType(), ctx_.ptrType(), ctx_.ptrType(), ctx_.int32Type(), ctx_.ptrType()}, false));
+        ctx_.builder().CreateCall(twr_bin_fn, {
+            ctx_.currentArena(), ta, tb,
+            llvm::ConstantInt::get(ctx_.int32Type(), taylor_opcode), tr});
+        taylor_tagged = ctx_.builder().CreateLoad(ctx_.taggedValueType(), tr, "vbin_twr_val");
+        taylor_exit = ctx_.builder().GetInsertBlock();
+
+        ctx_.builder().SetInsertPoint(dual_check_bb);
+    }
+
     llvm::Value* a_is_dual = ctx_.builder().CreateICmpEQ(
         tagged_.getBaseType(tagged_.getType(a_tagged)),
         llvm::ConstantInt::get(ctx_.int8Type(), ESHKOL_VALUE_DUAL_NUMBER));
@@ -96,10 +140,14 @@ llvm::Value* TensorCodegen::dualAwareScalarBinOp(llvm::Value* a_tagged, llvm::Va
         llvm::ConstantInt::get(ctx_.int8Type(), ESHKOL_VALUE_DUAL_NUMBER));
     llvm::Value* any_dual = ctx_.builder().CreateOr(a_is_dual, b_is_dual);
 
-    llvm::Function* fn = ctx_.builder().GetInsertBlock()->getParent();
     llvm::BasicBlock* dual_bb = llvm::BasicBlock::Create(ctx_.context(), "vbin_dual", fn);
     llvm::BasicBlock* num_bb = llvm::BasicBlock::Create(ctx_.context(), "vbin_num", fn);
     llvm::BasicBlock* merge_bb = llvm::BasicBlock::Create(ctx_.context(), "vbin_merge", fn);
+    if (taylor_exit) {
+        ctx_.builder().SetInsertPoint(taylor_exit);
+        ctx_.builder().CreateBr(merge_bb);
+        ctx_.builder().SetInsertPoint(dual_check_bb);
+    }
     ctx_.builder().CreateCondBr(any_dual, dual_bb, num_bb);
 
     // Dual path: lift both operands and apply the exact dual rule.
@@ -126,7 +174,8 @@ llvm::Value* TensorCodegen::dualAwareScalarBinOp(llvm::Value* a_tagged, llvm::Va
     ctx_.builder().CreateBr(merge_bb);
 
     ctx_.builder().SetInsertPoint(merge_bb);
-    llvm::PHINode* phi = ctx_.builder().CreatePHI(ctx_.taggedValueType(), 2, "vbin_result");
+    llvm::PHINode* phi = ctx_.builder().CreatePHI(ctx_.taggedValueType(), taylor_exit ? 3 : 2, "vbin_result");
+    if (taylor_exit) phi->addIncoming(taylor_tagged, taylor_exit);
     phi->addIncoming(dual_tagged, dual_exit);
     phi->addIncoming(num_tagged, num_exit);
     return phi;
