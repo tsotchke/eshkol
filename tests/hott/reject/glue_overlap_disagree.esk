@@ -1,0 +1,21 @@
+;; expect-error: glue: clauses disagree where their faces overlap
+(hott
+  (import foundations)
+  (data Unit tt)
+  (define unitEta : (Pi ((u : Unit)) (Path Unit u tt))
+    (split (tt (lambda (i) tt))))
+  (define constUnitEquiv : (Equiv 0 0 Unit Unit)
+    (iso-to-equiv 0 Unit Unit
+      (lambda (u) tt)
+      (lambda (u) tt)
+      (lambda (u) (sym 0 Unit u tt (unitEta u)))
+      (lambda (u) (sym 0 Unit u tt (unitEta u)))))
+  (define (bad (x : Unit))
+      : (PathP (lambda (i) (PathP (lambda (j) Unit) tt tt))
+               (lambda (j) tt)
+               (lambda (j) tt))
+    (lambda (i j)
+      (let ((g : (Glue Unit (((= i 0) Unit constUnitEquiv)
+                             ((= j 0) Unit constUnitEquiv)))
+               (glue (((= i 0) x) ((= j 0) tt)) tt)))
+        tt))))

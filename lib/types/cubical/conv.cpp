@@ -359,7 +359,23 @@ static V convNe(const V& a, const V& b) {
     }
 }
 
+namespace {
+struct ConvDepthGuard {
+    static constexpr int kMaxDepth = 4096;
+    static thread_local int depth;
+    ConvDepthGuard() {
+        if (++depth > kMaxDepth) {
+            --depth;
+            throw KernelError("conversion depth limit exceeded");
+        }
+    }
+    ~ConvDepthGuard() { --depth; }
+};
+thread_local int ConvDepthGuard::depth = 0;
+}  // namespace
+
 bool conv(const V& T, const V& a, const V& b) {
+    ConvDepthGuard dg;
     if (a == b) return true;
     switch (T->k) {
         case Val::K::Pi: {
@@ -406,6 +422,7 @@ bool conv(const V& T, const V& a, const V& b) {
 }
 
 bool convType(const V& A, const V& B) {
+    ConvDepthGuard dg;
     if (A == B) return true;
     if (A->k != B->k) return false;
     switch (A->k) {

@@ -1,0 +1,11 @@
+;; expect-error: recursion must be structural
+(hott
+  (data Empty)
+  (data Unit tt)
+  (data Nat zero (suc (n : Nat)))
+  (define P : (-> Nat U) (split (zero Unit) ((suc n) Empty)))
+  (define bad : (-> Nat Empty)
+    (let ((f : (Pi ((n : Nat)) (P n))
+             (split (zero tt)
+                    ((suc m) (bad m)))))
+      (lambda (n) (f (suc n))))))
