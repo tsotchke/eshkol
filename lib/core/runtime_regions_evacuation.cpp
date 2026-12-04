@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <new>
 #include <unordered_map>
+#include <algorithm>
 #include <vector>
 #include <utility>
 #include <atomic>
@@ -1881,22 +1882,39 @@ extern "C" int region_flush_remembered(eshkol_region_t* region) {
         return 0;
     }
     if (!region->pinned) {
-        const int top = (int)__region_stack_depth - 1;
+        // Distinct slots that still point into this region. Sorting by address
+        // keeps the flush O(n log n) in the number of records.
         std::vector<eshkol_tagged_value_t*> slots;
         std::vector<eshkol_tagged_value_t> values;
         try {
+            // The region is innermost, so "owned by it" is "inside its arena".
+            // One sorted table of its block ranges replaces a block walk per
+            // record.
+            std::vector<std::pair<const uint8_t*, const uint8_t*>> blocks;
+            for (const arena_block_t* b = region->arena ? region->arena->current_block : nullptr;
+                 b; b = b->next) {
+                blocks.emplace_back(b->memory, b->memory + b->used);
+            }
+            std::sort(blocks.begin(), blocks.end());
+            auto in_region = [&blocks](const void* p) {
+                const auto* q = static_cast<const uint8_t*>(p);
+                auto it = std::upper_bound(blocks.begin(), blocks.end(),
+                                           std::make_pair(q, (const uint8_t*)UINTPTR_MAX));
+                if (it == blocks.begin()) return false;
+                --it;
+                return q >= it->first && q < it->second;
+            };
             slots.reserve(list->size());
-            values.reserve(list->size());
             for (const RememberedSlot& rec : *list) {
                 const eshkol_tagged_value_t cur = *rec.slot;
                 if (!region_value_carries_pointer(cur.type) || cur.data.ptr_val == 0) continue;
-                if (region_index_owning((const void*)(uintptr_t)cur.data.ptr_val) != top) continue;
-                bool seen = false;
-                for (size_t i = slots.size(); i-- > 0 && !seen;) seen = slots[i] == rec.slot;
-                if (seen) continue;
+                if (!in_region((const void*)(uintptr_t)cur.data.ptr_val)) continue;
                 slots.push_back(rec.slot);
-                values.push_back(cur);
             }
+            std::sort(slots.begin(), slots.end());
+            slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
+            values.reserve(slots.size());
+            for (eshkol_tagged_value_t* slot : slots) values.push_back(*slot);
         } catch (const std::bad_alloc&) {
             return 0;
         }
@@ -1920,7 +1938,11 @@ extern "C" void region_free_remembered(eshkol_region_t* region) {
 extern "C" int eshkol_region_remembered_in_span(const arena_t* arena,
                                                 const arena_scope_t* scope) {
     if (t_remembered_live == 0 || !arena || !scope) return 0;
+    // A record in region r's list keeps a value in r's arena alive; a slot
+    // pointing into another region's arena is recorded there or was never
+    // deferred. So only the lists of regions allocating from @p arena matter.
     for (uint64_t i = 0; i < __region_stack_depth; ++i) {
+        if (!__region_stack[i] || __region_stack[i]->arena != arena) continue;
         RememberedList* list = remembered_list(__region_stack[i], false);
         if (!list) continue;
         for (const RememberedSlot& rec : *list) {
