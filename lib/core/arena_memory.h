@@ -662,6 +662,13 @@ struct eshkol_region {
     // So: an escape-only capture skips the pin when every open region is
     // lexical, and pins exactly as before when any handle-owned region is open.
     uint8_t handle_owned;
+    // Deferred store promotion: slots in older arenas that hold pointers into
+    // this region, recorded by eshkol_region_write_barrier_slot_into instead of
+    // copying at the store. region_flush_remembered promotes their targets when
+    // this region's memory is about to be released (region_pop, nursery
+    // recycle), so a stored object keeps its identity while the region is
+    // live. Opaque; owned by runtime_regions_evacuation.cpp.
+    void* remembered;
 };
 
 // SW-74: non-zero when any region currently open on the calling thread's stack
@@ -927,6 +934,26 @@ void eshkol_region_write_barrier_into(eshkol_tagged_value_t* out,
 void eshkol_region_write_barrier_range(const void* dst,
                                        eshkol_tagged_value_t* slots,
                                        uint64_t n);
+
+// Deferred-promotion form of the write barrier for a store whose exact
+// destination slot is known (vector-set!, set-car!, set-cdr!). See
+// runtime_regions_evacuation.cpp for the contract.
+void eshkol_region_write_barrier_slot_into(eshkol_tagged_value_t* out,
+                                           const void* dst,
+                                           eshkol_tagged_value_t* slot,
+                                           const eshkol_tagged_value_t* value);
+// Number of slot stores on this thread that fell back to the eager copy
+// because their record could not be allocated.
+uint64_t eshkol_region_remembered_fallbacks(void);
+// Promote the targets of the remembered slots of @p region, which must be the
+// innermost active region. Returns 0 when the promotion could not be completed;
+// the region is then pinned (retained) and the records move to its parent.
+int region_flush_remembered(eshkol_region_t* region);
+// Release @p region's remembered list without promoting (region teardown).
+void region_free_remembered(eshkol_region_t* region);
+// Non-zero when a remembered slot on this thread points into the span that
+// arena_pop_scope(arena) would rewind.
+int eshkol_region_remembered_in_span(const arena_t* arena, const arena_scope_t* scope);
 
 // Raise the runtime's catchable allocation-failure condition for @p operation,
 // which could not allocate @p bytes (0 when the size is not known). The
