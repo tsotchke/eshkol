@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Native procedure specialization propagates eligible procedure arguments through local helpers. (#988)
+
+
+### Added
+
+- Native executable builds can opt into guarded specialization of known procedures with --specialize-known-procs. (#987)
+
+
 ## [1.4.0-connection] - 2026-12-04
 
 SHIPPED. Release date: Friday, December 4, 2026.
