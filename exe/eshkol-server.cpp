@@ -358,7 +358,9 @@ namespace {
 namespace fs = std::filesystem;
 std::string server_executable;
 constexpr unsigned worker_seconds = 30;
-constexpr unsigned worker_memory_mb = 1024;
+// 8 GiB virtual-address-space cap: Linux RLIMIT_AS counts OpenBLAS pthread
+// arenas and LLVM 21 shared-library mappings on many-core hosts.
+constexpr unsigned worker_memory_mb = 8192;
 constexpr size_t worker_response_limit = 32u << 20;
 
 bool read_bounded(const fs::path& path, size_t limit, std::string& result) {

@@ -24,6 +24,10 @@ except Exception:
 CHECKOUT_ROOT=$(cd "$ROOT" && pwd -P)
 
 if [ -z "$REGISTERED_ROOT" ]; then
+    if [ -z "${MISMATCH_ICC_REPO_NAME:-}" ]; then
+        echo "SKIP: ICC repo $ICC_REPO_NAME is not registered in this environment"
+        exit 0
+    fi
     echo "FAIL: ICC repo $ICC_REPO_NAME could not be resolved"
     exit 1
 fi
