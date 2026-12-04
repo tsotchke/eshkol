@@ -1,0 +1,398 @@
+;;; Wave 2C differential corpus — differentiable external memory (core.dnc)
+;;; and the SDNC weight-program (core.sdnc), ADR-0064.
+;;;
+;;; Exercises every operation of both surfaces:
+;;;
+;;;   make-dnc-memory  dnc-memory?  dnc-content-address  dnc-loc-address
+;;;   dnc-alloc-weights  dnc-read  dnc-write!  dnc-read-grad
+;;;   sdnc-program  sdnc?  sdnc-run  sdnc-params  sdnc-set-params!
+;;;   sdnc-weight-grad  sdnc-improve!
+;;;
+;;; Every line of output is a name plus `ok` / `FAIL`, an exact integer, or a
+;;; boolean. Nothing inexact is ever printed: the properties being compared
+;;; are exactness of a round trip, lengths, normalization, agreement of the
+;;; analytic gradient with central finite differences, and the SIGN of a
+;;; descent — all of which are the same claim on every engine, whereas the
+;;; last digits of a float are a claim about a formatter. A mismatch between
+;;; engines therefore shows up as a differing `ok`/`FAIL` or a differing
+;;; count, which is exactly what the differential is for.
+
+(define pass-count 0)
+(define fail-count 0)
+
+(define (check name ok)
+  (if ok
+      (begin (set! pass-count (+ pass-count 1))
+             (display "  ok   ") (display name) (newline))
+      (begin (set! fail-count (+ fail-count 1))
+             (display "  FAIL ") (display name) (newline))))
+
+;; ── vector helpers (work on both the #(...) carrier and make-vector) ──
+
+(define (vcopy src)
+  (let* ((n (vector-length src)) (out (make-vector n 0.0)))
+    (let loop ((i 0))
+      (if (< i n)
+          (begin (vector-set! out i (vector-ref src i)) (loop (+ i 1)))
+          out))))
+
+(define (vsum v)
+  (let ((n (vector-length v)))
+    (let loop ((i 0) (acc 0.0))
+      (if (< i n) (loop (+ i 1) (+ acc (vector-ref v i))) acc))))
+
+(define (vmin v)
+  (let ((n (vector-length v)))
+    (let loop ((i 1) (m (vector-ref v 0)))
+      (if (< i n)
+          (loop (+ i 1) (if (< (vector-ref v i) m) (vector-ref v i) m))
+          m))))
+
+(define (vmax v)
+  (let ((n (vector-length v)))
+    (let loop ((i 1) (m (vector-ref v 0)))
+      (if (< i n)
+          (loop (+ i 1) (if (> (vector-ref v i) m) (vector-ref v i) m))
+          m))))
+
+(define (max-abs-diff a b)
+  (let ((n (vector-length a)))
+    (let loop ((i 0) (m 0.0))
+      (if (< i n)
+          (let ((d (abs (- (vector-ref a i) (vector-ref b i)))))
+            (loop (+ i 1) (if (> d m) d m)))
+          m))))
+
+(define (vsub a b)
+  (let* ((n (vector-length a)) (out (make-vector n 0.0)))
+    (let loop ((i 0))
+      (if (< i n)
+          (begin (vector-set! out i (- (vector-ref a i) (vector-ref b i)))
+                 (loop (+ i 1)))
+          out))))
+
+(define (half-sqnorm v)
+  (let ((n (vector-length v)))
+    (let loop ((i 0) (acc 0.0))
+      (if (< i n)
+          (loop (+ i 1) (+ acc (* (vector-ref v i) (vector-ref v i))))
+          (* 0.5 acc)))))
+
+(display "=== Wave 2C: differentiable external memory ===") (newline)
+
+;; ── handles and the predicate ────────────────────────────────────────────
+
+(define rows 16)
+(define cols 4)
+(define bank (make-dnc-memory rows cols))
+
+(check "dnc-memory? on a bank" (dnc-memory? bank))
+(check "dnc-memory? on an integer" (not (dnc-memory? 42)))
+(check "dnc-memory? on a float" (not (dnc-memory? 1.5)))
+(check "dnc-memory? on a vector" (not (dnc-memory? (vector 1.0 2.0))))
+(check "dnc-memory? on a string" (not (dnc-memory? "bank")))
+(check "dnc-memory? on a boolean" (not (dnc-memory? #f)))
+(check "dnc-memory? on the empty list" (not (dnc-memory? '())))
+
+;; ── location addressing ─────────────────────────────────────────────────
+
+(define beta-hi 10000.0)
+(define loc5 (dnc-loc-address 5.0 beta-hi rows))
+
+(check "dnc-loc-address length is the row count" (= (vector-length loc5) rows))
+(check "dnc-loc-address is normalized" (< (abs (- (vsum loc5) 1.0)) 1e-9))
+(check "dnc-loc-address is one-hot at a high temperature"
+       (and (< (abs (- (vector-ref loc5 5) 1.0)) 1e-9)
+            (< (vector-ref loc5 4) 1e-9)
+            (< (vector-ref loc5 6) 1e-9)))
+
+(define loc-smooth (dnc-loc-address 5.0 0.5 rows))
+(check "dnc-loc-address is smooth at a low temperature"
+       (and (> (vmin loc-smooth) 0.0)
+            (< (vmax loc-smooth) 1.0)
+            (< (abs (- (vsum loc-smooth) 1.0)) 1e-9)))
+
+;; ── content addressing on a fresh bank: every row is identical ──────────
+
+(define probe-key (vector 0.5 -0.25 0.75 1.0))
+(define uniform (dnc-content-address bank probe-key 2.0))
+
+(check "dnc-content-address length is the row count"
+       (= (vector-length uniform) rows))
+(check "dnc-content-address is normalized"
+       (< (abs (- (vsum uniform) 1.0)) 1e-9))
+(check "dnc-content-address is uniform over an empty bank"
+       (< (- (vmax uniform) (vmin uniform)) 1e-12))
+
+;; ── allocation weighting on a fresh bank ────────────────────────────────
+
+(define alloc0 (dnc-alloc-weights bank 4.0))
+(check "dnc-alloc-weights length is the row count"
+       (= (vector-length alloc0) rows))
+(check "dnc-alloc-weights is normalized"
+       (< (abs (- (vsum alloc0) 1.0)) 1e-9))
+(check "dnc-alloc-weights is uniform when nothing is used"
+       (< (- (vmax alloc0) (vmin alloc0)) 1e-12))
+
+;; ── write and read back: exact at a high temperature ────────────────────
+
+(define full-erase (make-vector cols 1.0))
+(define written-rows 10)
+
+(define (row-content a)
+  (let ((v (make-vector cols 0.0)))
+    (let loop ((j 0))
+      (if (< j cols)
+          (begin (vector-set! v j (- (* (+ (* a cols) j) 0.5) 7.0))
+                 (loop (+ j 1)))
+          v))))
+
+(let wloop ((a 0))
+  (if (< a written-rows)
+      (begin (dnc-write! bank (dnc-loc-address a beta-hi rows) full-erase
+                         (row-content a))
+             (wloop (+ a 1)))))
+
+(define round-trip-exact
+  (let rloop ((a 0) (worst 0.0))
+    (if (< a written-rows)
+        (let* ((rd (dnc-read bank (dnc-loc-address a beta-hi rows)))
+               (e (max-abs-diff rd (row-content a))))
+          (rloop (+ a 1) (if (> e worst) e worst)))
+        worst)))
+
+(check "dnc-read length is the memory width"
+       (= (vector-length (dnc-read bank (dnc-loc-address 0 beta-hi rows))) cols))
+(check "dnc-write! then dnc-read is exact at a high temperature"
+       (< round-trip-exact 1e-9))
+(check "dnc-write! returns a bank for chaining"
+       (dnc-memory? (dnc-write! bank (dnc-loc-address 0 beta-hi rows)
+                                (make-vector cols 0.0) (make-vector cols 0.0))))
+
+;; ── content addressing now concentrates on the matching row ─────────────
+
+(define target-row 7)
+(define concentrated
+  (dnc-content-address bank (row-content target-row) 50.0))
+
+;; Cosine similarity is scale-free, and the written rows are all multiples of
+;; one ramp, so the rows NEAR the queried one are legitimately almost as
+;; similar to it as the row itself. What content addressing must do is prefer
+;; the queried row to a row pointing the other way (row 0 is negative
+;; throughout) and to a row that was never written (its zero content has no
+;; direction at all). Demanding a single dominant weight here would be
+;; demanding something of the geometry that is not true of it.
+(check "dnc-content-address prefers the matching row to an opposed row"
+       (> (vector-ref concentrated target-row) (vector-ref concentrated 0)))
+(check "dnc-content-address prefers the matching row to an unwritten row"
+       (> (vector-ref concentrated target-row) (vector-ref concentrated 12)))
+(check "dnc-content-address ranks an opposed row below an unwritten one"
+       (< (vector-ref concentrated 0) (vector-ref concentrated 12)))
+
+;; ── allocation weighting prefers the rows never written ─────────────────
+
+(define alloc1 (dnc-alloc-weights bank 4.0))
+(define alloc-prefers-unused
+  (let loop ((i 0) (used-max 0.0) (unused-min 1.0))
+    (if (< i rows)
+        (if (< i written-rows)
+            (loop (+ i 1)
+                  (if (> (vector-ref alloc1 i) used-max) (vector-ref alloc1 i) used-max)
+                  unused-min)
+            (loop (+ i 1) used-max
+                  (if (< (vector-ref alloc1 i) unused-min) (vector-ref alloc1 i) unused-min)))
+        (> unused-min used-max))))
+(check "dnc-alloc-weights prefers the rows never written" alloc-prefers-unused)
+
+;; ── the read gradient ───────────────────────────────────────────────────
+
+(define beta 2.0)
+(define grad-key (vector 0.3 -0.5 0.2 0.8))
+(define grad-target (vector 1.0 -1.0 0.5 0.0))
+
+(define (read-loss k)
+  (half-sqnorm (vsub (dnc-read bank (dnc-content-address bank k beta))
+                     grad-target)))
+
+(define grad-pair (dnc-read-grad bank grad-key grad-target beta))
+(define dkey (car grad-pair))
+(define dmem (cdr grad-pair))
+
+(check "dnc-read-grad returns a pair" (pair? grad-pair))
+(check "dnc-read-grad key gradient length is the memory width"
+       (= (vector-length dkey) cols))
+(check "dnc-read-grad memory gradient length is rows times columns"
+       (= (vector-length dmem) (* rows cols)))
+
+(define step 1e-4)
+(define fd-key-agreement
+  (let ((k (vcopy grad-key)))
+    (let loop ((t 0) (worst 0.0))
+      (if (< t cols)
+          (let ((saved (vector-ref k t)))
+            (vector-set! k t (+ saved step))
+            (let ((lp (read-loss k)))
+              (vector-set! k t (- saved step))
+              (let ((lm (read-loss k)))
+                (vector-set! k t saved)
+                (let* ((fd (/ (- lp lm) (* 2.0 step)))
+                       (an (vector-ref dkey t))
+                       (den (max 1e-8 (max (abs fd) (abs an))))
+                       (rel (/ (abs (- fd an)) den)))
+                  (loop (+ t 1) (if (> rel worst) rel worst))))))
+          worst))))
+
+(check "dnc-read-grad agrees with central finite differences"
+       (< fd-key-agreement 1e-3))
+
+(define descent-start
+  (let ((k (make-vector cols 0.1))) (read-loss k)))
+(define descent-end
+  (let ((k (make-vector cols 0.1)))
+    (let sgd ((s 0))
+      (if (< s 60)
+          (let ((g (car (dnc-read-grad bank k grad-target beta))))
+            (let jl ((j 0))
+              (if (< j cols)
+                  (begin (vector-set! k j (- (vector-ref k j)
+                                             (* 0.5 (vector-ref g j))))
+                         (jl (+ j 1)))))
+            (sgd (+ s 1)))))
+    (read-loss k)))
+
+(check "descent on the key decreases the read loss"
+       (< descent-end descent-start))
+
+(display "  written rows: ") (display written-rows) (newline)
+(display "  bank shape:   ") (display rows) (display " x ") (display cols) (newline)
+
+;; ── a second, independently shaped bank: the handles do not interact ────
+
+(define other (make-dnc-memory 5 3))
+(check "a second bank has its own row count"
+       (= (vector-length (dnc-alloc-weights other 1.0)) 5))
+(check "a second bank has its own width"
+       (= (vector-length (dnc-read other (dnc-loc-address 0 beta-hi 5))) 3))
+(check "the first bank is unchanged by the second"
+       (< (max-abs-diff (dnc-read bank (dnc-loc-address 3 beta-hi rows))
+                        (row-content 3))
+          1e-9))
+
+(newline)
+(display "=== Wave 2C: SDNC weight-program ===") (newline)
+
+;; ── handles and the predicate ───────────────────────────────────────────
+
+(define theta (sdnc-program "parity"))
+
+(check "sdnc? on a weight-program" (sdnc? theta))
+(check "sdnc? on an integer" (not (sdnc? 42)))
+(check "sdnc? on a vector" (not (sdnc? (vector 1.0))))
+(check "sdnc? on a string" (not (sdnc? "parity")))
+(check "sdnc? on a bank" (not (sdnc? bank)))
+(check "dnc-memory? on a weight-program" (not (dnc-memory? theta)))
+
+;; ── the forward pass ────────────────────────────────────────────────────
+
+(define width 256)
+(define input (make-vector width 0.0))
+(vector-set! input 0 1.0)
+(vector-set! input 1 0.5)
+
+(define out-a (sdnc-run theta input))
+(define out-b (sdnc-run theta input))
+
+(check "sdnc-run output length is the state width"
+       (= (vector-length out-a) width))
+(check "sdnc-run is deterministic"
+       (= (max-abs-diff out-a out-b) 0.0))
+
+;; A short input is padded rather than refused, which is the declared
+;; contract of the state operand.
+(check "sdnc-run accepts a short input"
+       (= (vector-length (sdnc-run theta (vector 1.0 0.5))) width))
+
+;; ── the parameter vector and its inverse ────────────────────────────────
+
+(define params (sdnc-params theta))
+(define param-count (vector-length params))
+
+(check "sdnc-params is long" (> param-count 1000))
+(check "sdnc-params is reproducible"
+       (= (max-abs-diff params (sdnc-params theta)) 0.0))
+
+(sdnc-set-params! theta params)
+(define params-again (sdnc-params theta))
+(check "sdnc-set-params! then sdnc-params is the identity"
+       (and (= (vector-length params-again) param-count)
+            (= (max-abs-diff params params-again) 0.0)))
+(check "sdnc-set-params! returns a weight-program"
+       (sdnc? (sdnc-set-params! theta params)))
+(check "sdnc-run is unchanged after the parameter round trip"
+       (= (max-abs-diff out-a (sdnc-run theta input)) 0.0))
+
+;; ── the weight gradient ─────────────────────────────────────────────────
+
+(define goal (vcopy (sdnc-run theta input)))
+(vector-set! goal 0 (+ (vector-ref goal 0) 0.5))
+(vector-set! goal 5 (+ (vector-ref goal 5) 0.5))
+
+(define wgrad (sdnc-weight-grad theta input goal))
+(check "sdnc-weight-grad length equals sdnc-params length"
+       (= (vector-length wgrad) param-count))
+(check "sdnc-weight-grad is reproducible"
+       (= (max-abs-diff wgrad (sdnc-weight-grad theta input goal)) 0.0))
+(check "sdnc-weight-grad is not identically zero"
+       (> (vmax wgrad) 0.0))
+
+(define wgrad-smoothed (sdnc-weight-grad theta input goal 0.0333333333333))
+(check "smoothed sdnc-weight-grad has the same length"
+       (= (vector-length wgrad-smoothed) param-count))
+(check "smoothing changes the gradient"
+       (> (max-abs-diff wgrad wgrad-smoothed) 0.0))
+
+(define wgrad-pair-smoothed
+  (sdnc-weight-grad theta input goal (cons 0.0333333333333 0.0333333333333)))
+(check "a smoothing pair agrees with the single smoothing value"
+       (= (max-abs-diff wgrad-smoothed wgrad-pair-smoothed) 0.0))
+
+;; ── the self-improvement loop ───────────────────────────────────────────
+
+(define (improve-loss) (half-sqnorm (vsub (sdnc-run theta input) goal)))
+
+(define loss-before (improve-loss))
+(sdnc-improve! theta (cons input goal) 10 0.01)
+(define loss-mid (improve-loss))
+(sdnc-improve! theta (cons input goal) 10 0.01)
+(define loss-after (improve-loss))
+
+(check "the loss before improvement is positive" (> loss-before 0.0))
+(check "sdnc-improve! decreases the loss" (< loss-mid loss-before))
+(check "sdnc-improve! keeps decreasing the loss" (< loss-after loss-mid))
+(check "sdnc-improve! returns a weight-program"
+       (sdnc? (sdnc-improve! theta (cons input goal) 0 0.01)))
+(check "zero steps leaves the loss alone"
+       (= (improve-loss) loss-after))
+
+;; A distinctly named program is a distinct program: the name reaches the
+;; arithmetic, so two names do not share a forward output.
+(define other-theta (sdnc-program "ackermann"))
+(check "a differently named program computes a different output"
+       (> (max-abs-diff (sdnc-run other-theta input)
+                        (sdnc-run (sdnc-program "parity") input))
+          0.0))
+(check "an identically named program computes the same output"
+       (= (max-abs-diff (sdnc-run (sdnc-program "parity") input)
+                        (sdnc-run (sdnc-program "parity") input))
+          0.0))
+(check "a named program is unaffected by another program's training"
+       (= (max-abs-diff (sdnc-run other-theta input)
+                        (sdnc-run (sdnc-program "ackermann") input))
+          0.0))
+
+(display "  state width:     ") (display width) (newline)
+(display "  parameter count: ") (display param-count) (newline)
+
+(newline)
+(display "Passed: ") (display pass-count)
+(display " / Failed: ") (display fail-count) (newline)

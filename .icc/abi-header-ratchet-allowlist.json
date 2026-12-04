@@ -161,6 +161,13 @@
       "from": 45,
       "to": 44,
       "reason": "Generated browser REPL glue inherits the consolidated exact runtime fragment from commit 63b4d1a05."
+    },
+    {
+      "class": "E_alloc_with_header",
+      "path": "lib/core/onnx_export.c",
+      "from": 1,
+      "to": 0,
+      "reason": "The ONNX serializer allocates a transient byte buffer with checked size and frees it after its atomic file write. The byte buffer has no language-object header. Native and browser exports agree byte for byte."
     }
   ]
 }

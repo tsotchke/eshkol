@@ -1,0 +1,83 @@
+(define (check name answer)
+  (if answer #t (error name)))
+
+(define input (open-input-string "ABC"))
+(check "textual input port" (textual-port? input))
+(check "textual input is not binary" (not (binary-port? input)))
+(check "input port open" (input-port-open? input))
+(check "output predicate checks direction" (not (output-port-open? input)))
+(check "peek-char returns a character" (char=? (peek-char input) #\A))
+(check "peek-char keeps its byte" (char=? (read-char input) #\A))
+(check "peek-u8 returns a byte" (= (peek-u8 input) 66))
+(check "peek-u8 keeps its byte" (= (peek-u8 input) 66))
+(check "read-string accepts a short read" (string=? (read-string 9 input) "BC"))
+(check "read-string reaches EOF" (eof-object? (read-string 1 input)))
+(check "peek-char reaches EOF" (eof-object? (peek-char input)))
+(check "peek-u8 reaches EOF" (eof-object? (peek-u8 input)))
+(check "canonical EOF object" (eof-object? (eof-object)))
+(close-input-port input)
+(check "input port closed" (not (input-port-open? input)))
+
+(define output (open-output-string))
+(check "textual output port" (textual-port? output))
+(check "output port open" (output-port-open? output))
+(write-simple '(1 2) output)
+(write-shared '(3 4) output)
+(write-line "line" output)
+(flush-output-port output)
+(check "writers preserve datum syntax and line ending"
+       (string=? (get-output-string output) "(1 2)(3 4)line\n"))
+(close-output-port output)
+(check "output port closed" (not (output-port-open? output)))
+(check "current input port" (input-port-open? (current-input-port)))
+(check "current output port" (output-port-open? (current-output-port)))
+(check "report environment lists symbols"
+       (eq? (car (scheme-report-environment 7)) '+))
+
+(define start (current-jiffy))
+(check "integer nanosecond jiffies"
+       (and (exact? start) (= (jiffies-per-second) 1000000000)))
+(check "nondecreasing jiffies" (>= (current-jiffy) start))
+(check "wall clock uses seconds"
+       (and (> (current-time) 1600000000)
+            (> (current-second) 1600000000)
+            (> (current-seconds) 1600000000)))
+
+(define (same-samples a b)
+  (and (= (tensor-ref a 0 0) (tensor-ref b 0 0))
+       (= (tensor-ref a 0 1) (tensor-ref b 0 1))
+       (= (tensor-ref a 0 2) (tensor-ref b 0 2))
+       (= (tensor-ref a 1 0) (tensor-ref b 1 0))
+       (= (tensor-ref a 1 1) (tensor-ref b 1 1))
+       (= (tensor-ref a 1 2) (tensor-ref b 1 2))))
+
+(srand48 42)
+(define ints (randint -4 7 2 3))
+(srand48 42)
+(define repeated-ints (randint -4 7 2 3))
+(check "integer draws repeat after re-seeding"
+       (same-samples ints repeated-ints))
+(srand48 17)
+(define normals (randn 2 3))
+(srand48 17)
+(define repeated-normals (randn 2 3))
+(check "normal draws repeat after re-seeding"
+       (same-samples normals repeated-normals))
+
+(define kb (make-kb))
+(kb-assert! kb (make-fact "edge" "a" "b"))
+(kb-assert! kb (make-fact "edge" "a" "c" "d"))
+(kb-assert! kb (make-fact "edge" "e" "f"))
+(kb-assert! kb (make-fact "other" "a" "d"))
+(check "exact query only includes equal arities"
+       (= (length (kb-query kb (make-fact "edge" "a" ?x))) 1))
+(define matches (kb-query-prefix kb (make-fact "edge" "a" ?x)))
+(check "prefix query includes longer facts" (= (length matches) 2))
+(check "prefix query filters missing arguments"
+       (null? (kb-query-prefix kb (make-fact "edge" "missing" ?x))))
+(check "prefix solutions preserve insertion order"
+       (and (string=? (walk ?x (car matches)) "b")
+            (string=? (walk ?x (car (cdr matches))) "c")))
+
+(display "Wave 3 deterministic operations passed")
+(newline)

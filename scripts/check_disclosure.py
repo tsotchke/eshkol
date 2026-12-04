@@ -280,6 +280,8 @@ def _run_git(args: list[str], repo_root: str = REPO_ROOT) -> str:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         )
     except (OSError, subprocess.CalledProcessError) as exc:

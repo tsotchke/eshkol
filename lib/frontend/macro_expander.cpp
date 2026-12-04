@@ -26,6 +26,21 @@ namespace {
 // expandNodeTask).
 thread_local unsigned macro_nesting_depth = 0;
 constexpr unsigned kMaxMacroNestingDepth = 1000;
+
+// Compilation-unit macro expansion budgets to bound exponential blowup
+// (e.g. billion-laughs macros) where nesting depth stays shallow while
+// total expansion steps or visited AST nodes explode.
+thread_local uint64_t total_macro_expansions = 0;
+thread_local uint64_t total_expanded_nodes = 0;
+thread_local bool macro_budget_exceeded = false;
+constexpr uint64_t kMaxTotalExpansions = 4000;
+constexpr uint64_t kMaxTotalNodes = 200000;
+
+void resetMacroBudgets() {
+    total_macro_expansions = 0;
+    total_expanded_nodes = 0;
+    macro_budget_exceeded = false;
+}
 }  // namespace
 
 void MacroExpander::RenameEnv::bind(const std::string& name, const std::string& renamed) {
@@ -202,11 +217,13 @@ std::vector<eshkol_ast_t> MacroExpander::expandAll(const std::vector<eshkol_ast_
     }
 
     // Second pass: expand macros (skip define-syntax forms)
+    resetMacroBudgets();
     for (const auto& ast : asts) {
         if (ast.type == ESHKOL_OP && ast.operation.op == ESHKOL_DEFINE_SYNTAX_OP) {
             // Macro definitions don't produce runtime code
             continue;
         }
+        if (macro_budget_exceeded) break;
         result.push_back(expandToplevelForm(ast));
     }
 
@@ -224,6 +241,7 @@ eshkol_ast_t MacroExpander::expandToplevelForm(const eshkol_ast_t& ast) {
  * Thin forwarding wrapper around expandNode().
  */
 eshkol_ast_t MacroExpander::expand(const eshkol_ast_t& ast) {
+    resetMacroBudgets();
     return expandNode(ast);
 }
 
@@ -233,20 +251,28 @@ eshkol_ast_t MacroExpander::expand(const eshkol_ast_t& ast) {
  * stack stays flat however deeply the source nests.
  */
 eshkol_ast_t MacroExpander::expandNode(const eshkol_ast_t& ast) {
-    return expandNodeTask(ast).run();
+    eshkol_ast_t result = expandNodeTask(ast).run();
+    if (macro_budget_exceeded) return ast;
+    return result;
 }
 
 /** Expands the form @p child points to (if any) in place. */
 ContinuationTask<bool> MacroExpander::expandChildTask(eshkol_ast_t*& child) {
-    if (child) child = new eshkol_ast_t(co_await expandNodeTask(*child));
+    if (child && !macro_budget_exceeded) child = new eshkol_ast_t(co_await expandNodeTask(*child));
     co_return true;
 }
 
 /** Expands each of the @p count forms of @p items (if any) into a new array. */
 ContinuationTask<bool> MacroExpander::expandArrayTask(eshkol_ast_t*& items, uint64_t count) {
-    if (!items) co_return true;
+    if (!items || macro_budget_exceeded) co_return true;
     auto* fresh = new eshkol_ast_t[count];
-    for (uint64_t i = 0; i < count; ++i) fresh[i] = co_await expandNodeTask(items[i]);
+    for (uint64_t i = 0; i < count; ++i) {
+        if (macro_budget_exceeded) {
+            delete[] fresh;
+            co_return true;
+        }
+        fresh[i] = co_await expandNodeTask(items[i]);
+    }
     items = fresh;
     co_return true;
 }
@@ -289,6 +315,13 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
     // Whether this node is a top-level form; nothing nested inherits it.
     const bool toplevel = toplevel_form_;
     toplevel_form_ = false;
+    if (macro_budget_exceeded) co_return ast;
+    if (++total_expanded_nodes > kMaxTotalNodes) {
+        macro_budget_exceeded = true;
+        eshkol_error("macro expansion node budget exceeded (>%llu nodes)",
+                     static_cast<unsigned long long>(kMaxTotalNodes));
+        co_return ast;
+    }
     if (ast.type == ESHKOL_OP && ast.operation.op == ESHKOL_QUASIQUOTE_OP)
         co_return co_await expandQuasiquotedTask(ast, 0);
     // Use iterative re-expansion for macro calls to prevent unbounded recursion.
@@ -390,6 +423,12 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                     if (++expansion_steps > kMaxExpansionSteps) {
                         eshkol_error("macro expansion of '%s' did not terminate after %u steps",
                                      func_name.c_str(), kMaxExpansionSteps);
+                        co_return current;
+                    }
+                    if (++total_macro_expansions > kMaxTotalExpansions) {
+                        macro_budget_exceeded = true;
+                        eshkol_error("macro expansion budget exceeded (>%llu total expansions)",
+                                     static_cast<unsigned long long>(kMaxTotalExpansions));
                         co_return current;
                     }
                     eshkol_ast_t expanded;
@@ -1273,6 +1312,7 @@ eshkol_ast_t MacroExpander::reparseAsCall(const eshkol_ast_t& call) {
 }
 
 ContinuationTask<eshkol_ast_t> MacroExpander::expandQuasiquotedTask(eshkol_ast_t ast, unsigned depth) {
+    if (macro_budget_exceeded) co_return ast;
     eshkol_ast_t result = copyAst(ast);
     if (ast.type == ESHKOL_CONS) {
         if (ast.cons_cell.car) result.cons_cell.car = new eshkol_ast_t(co_await expandQuasiquotedTask(*ast.cons_cell.car, depth));

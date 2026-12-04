@@ -12,6 +12,7 @@
  * - Sequencing (begin)
  */
 
+#include "clause_body.h"
 #include <eshkol/backend/control_flow_codegen.h>
 #include <eshkol/backend/llvm_compat.h>
 
@@ -414,10 +415,7 @@ llvm::Value* ControlFlowCodegen::codegenCond(const eshkol_operations_t* op) {
             // procedure) is applied to the test's value and the cond returns
             // that result. The parser lowers this to a clause whose body is
             // [`=>`, receiver], so detect a leading `=>` identifier.
-            bool is_arrow = (clause->operation.call_op.num_vars == 2 &&
-                clause->operation.call_op.variables[0].type == ESHKOL_VAR &&
-                clause->operation.call_op.variables[0].variable.id &&
-                strcmp(clause->operation.call_op.variables[0].variable.id, "=>") == 0);
+            const auto* arrow_receiver = eshkol::arrowClauseReceiver(clause);
 
             // Regular clause — evaluate test using direct AST callback
             llvm::Value* test = codegen_ast_callback_(clause->operation.call_op.func, callback_context_);
@@ -432,11 +430,11 @@ llvm::Value* ControlFlowCodegen::codegenCond(const eshkol_operations_t* op) {
             // Then block — evaluate body expressions using direct AST callback
             ctx_.builder().SetInsertPoint(then_block);
             llvm::Value* result = nullptr;
-            if (is_arrow) {
+            if (arrow_receiver) {
                 // Evaluate the receiver to a procedure value, then apply it to
                 // the (tagged) test value via the closure-call dispatcher.
                 llvm::Value* receiver = codegen_ast_callback_(
-                    &clause->operation.call_op.variables[1], callback_context_);
+                    arrow_receiver, callback_context_);
                 llvm::Value* test_val = test;
                 if (test_val->getType() != ctx_.taggedValueType() && detect_and_pack_callback_) {
                     test_val = detect_and_pack_callback_(test_val, callback_context_);
@@ -891,6 +889,33 @@ llvm::Value* ControlFlowCodegen::codegenCase(const eshkol_operations_t* op) {
 
     std::vector<std::pair<llvm::Value*, llvm::BasicBlock*>> phi_inputs;
 
+    auto compile_clause_body = [&](const eshkol_ast_t* body_ast) -> llvm::Value* {
+        llvm::Value* result = nullptr;
+        // R7RS §5.5 `=>` receiver form in case: (datums => receiver).
+        const auto* arrow_receiver = eshkol::arrowClauseReceiver(body_ast);
+        if (arrow_receiver && codegen_ast_callback_ && closure_call_callback_) {
+            llvm::Value* receiver = codegen_ast_callback_(
+                arrow_receiver, callback_context_);
+            if (receiver && receiver->getType() != ctx_.taggedValueType() && detect_and_pack_callback_) {
+                receiver = detect_and_pack_callback_(receiver, callback_context_);
+            }
+            if (receiver) {
+                std::vector<llvm::Value*> args{key};
+                result = closure_call_callback_(receiver, args, callback_context_);
+            }
+        } else if (body_ast && body_ast->type == ESHKOL_OP &&
+            body_ast->operation.op == ESHKOL_CALL_OP) {
+            for (uint64_t j = 0; j < body_ast->operation.call_op.num_vars; j++) {
+                // TCO / noreturn SAFETY (ESH-0211): see matching comment
+                // in the else-clause branch above.
+                if (eshkol::llvm_compat::terminatorOrNull(ctx_.builder().GetInsertBlock())) break;
+                void* tv_ptr = codegen_typed_ast_callback_(&body_ast->operation.call_op.variables[j], callback_context_);
+                if (tv_ptr) result = typed_to_tagged_callback_(tv_ptr, callback_context_);
+            }
+        }
+        return result;
+    };
+
     for (uint64_t i = 0; i < op->call_op.num_vars; i++) {
         const eshkol_ast_t* clause = &op->call_op.variables[i];
 
@@ -911,23 +936,7 @@ llvm::Value* ControlFlowCodegen::codegenCase(const eshkol_operations_t* op) {
 
         if (is_else) {
             // else clause - evaluate body expressions
-            llvm::Value* result = nullptr;
-            if (body_ast && body_ast->type == ESHKOL_OP &&
-                body_ast->operation.op == ESHKOL_CALL_OP) {
-                for (uint64_t j = 0; j < body_ast->operation.call_op.num_vars; j++) {
-                    // TCO / noreturn SAFETY (ESH-0211): a body expression in
-                    // tail position (e.g. a named-let self-call) may compile
-                    // to an unconditional branch back to a loop header,
-                    // terminating this block mid-clause. Stop emitting
-                    // further sibling expressions once that happens — they
-                    // would land after the terminator and trip "Terminator
-                    // found in the middle of a basic block!" (mirrors the
-                    // same guard in codegenBegin).
-                    if (eshkol::llvm_compat::terminatorOrNull(ctx_.builder().GetInsertBlock())) break;
-                    void* tv_ptr = codegen_typed_ast_callback_(&body_ast->operation.call_op.variables[j], callback_context_);
-                    if (tv_ptr) result = typed_to_tagged_callback_(tv_ptr, callback_context_);
-                }
-            }
+            llvm::Value* result = compile_clause_body(body_ast);
             // If the clause body already terminated the block (TCO tail
             // jump / noreturn), there is no fallthrough edge into
             // done_block — do not add a phi input or branch for it.
@@ -961,34 +970,7 @@ llvm::Value* ControlFlowCodegen::codegenCase(const eshkol_operations_t* op) {
 
             // Then block - evaluate body expressions
             ctx_.builder().SetInsertPoint(then_block);
-            llvm::Value* result = nullptr;
-            // R7RS §5.5 `=>` receiver form in case: (datums => receiver).
-            bool is_arrow = (body_ast && body_ast->type == ESHKOL_OP &&
-                body_ast->operation.op == ESHKOL_CALL_OP &&
-                body_ast->operation.call_op.num_vars == 2 &&
-                body_ast->operation.call_op.variables[0].type == ESHKOL_VAR &&
-                body_ast->operation.call_op.variables[0].variable.id &&
-                strcmp(body_ast->operation.call_op.variables[0].variable.id, "=>") == 0);
-            if (is_arrow && codegen_ast_callback_ && closure_call_callback_) {
-                llvm::Value* receiver = codegen_ast_callback_(
-                    &body_ast->operation.call_op.variables[1], callback_context_);
-                if (receiver && receiver->getType() != ctx_.taggedValueType() && detect_and_pack_callback_) {
-                    receiver = detect_and_pack_callback_(receiver, callback_context_);
-                }
-                if (receiver) {
-                    std::vector<llvm::Value*> args{key};
-                    result = closure_call_callback_(receiver, args, callback_context_);
-                }
-            } else if (body_ast && body_ast->type == ESHKOL_OP &&
-                body_ast->operation.op == ESHKOL_CALL_OP) {
-                for (uint64_t j = 0; j < body_ast->operation.call_op.num_vars; j++) {
-                    // TCO / noreturn SAFETY (ESH-0211): see matching comment
-                    // in the else-clause branch above.
-                    if (eshkol::llvm_compat::terminatorOrNull(ctx_.builder().GetInsertBlock())) break;
-                    void* tv_ptr = codegen_typed_ast_callback_(&body_ast->operation.call_op.variables[j], callback_context_);
-                    if (tv_ptr) result = typed_to_tagged_callback_(tv_ptr, callback_context_);
-                }
-            }
+            llvm::Value* result = compile_clause_body(body_ast);
             // See matching comment in the else-clause branch above: skip the
             // phi input and branch entirely if the clause body already
             // terminated the block.

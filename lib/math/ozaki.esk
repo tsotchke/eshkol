@@ -1,0 +1,152 @@
+;;;
+;;; lib/math/ozaki.esk — Generalized Ozaki Scheme II Combinatorial Verifier
+;;;
+;;; Implements the scheme verification and selection rules of:
+;;;   "FP64 Is All You Want, INT8 Is All You Need, FP4/6/8 Is All You Have"
+;;;   (Mazumder, Calotoiu, Hoefler — ETH Zurich, arXiv:2609.37693)
+;;;
+
+(provide ozaki-coprime-moduli
+         ozaki-moduli-coprime?
+         ozaki-product-bits
+         ozaki-k-max
+         ozaki-exact-for-k?
+         ozaki-scheme-gemm-count
+         ozaki-select-scheme
+         ozaki-toom-verify-modulus)
+
+(define ozaki-coprime-moduli
+  '(256 255 253 251 247 241 239 233 229 227
+    223 217 211 199 197 193 191 181 179 173
+    167 163 157 151 149 139 137 131 127 113
+    109 107 103 101  97  89  83  79  73  71
+     67  61  59  53  47  43  41  37  29))
+
+(define (-ozaki-gcd a b)
+  (let loop ((x (abs a)) (y (abs b)))
+    (if (= y 0) x (loop y (remainder x y)))))
+
+(define (-ozaki-pos-mod x m)
+  (let ((r (remainder x m)))
+    (if (< r 0) (+ r m) r)))
+
+(define (-ozaki-centered-mod x m)
+  (let ((r (-ozaki-pos-mod x m)))
+    (if (> r (quotient m 2)) (- r m) r)))
+
+(define (-ozaki-log2 x)
+  (/ (log x) (log 2.0)))
+
+(define (ozaki-moduli-coprime? moduli)
+  "Return #t iff every pair of distinct moduli in MODULI is coprime and >= 2."
+  (let outer ((xs moduli))
+    (if (null? xs)
+        #t
+        (let ((a (car xs)))
+          (if (< a 2)
+              #f
+              (let inner ((ys (cdr xs)))
+                (if (null? ys)
+                    (outer (cdr xs))
+                    (if (= (-ozaki-gcd a (car ys)) 1)
+                        (inner (cdr ys))
+                        #f))))))))
+
+(define (ozaki-product-bits moduli)
+  "Return log2(prod(MODULI)), the total CRT dynamic range in bits."
+  (let loop ((xs moduli) (acc 0.0))
+    (if (null? xs) acc (loop (cdr xs) (+ acc (-ozaki-log2 (car xs)))))))
+
+(define (ozaki-k-max moduli)
+  "Return the largest inner dimension K guaranteed exact for FP64 (P > K * 2^107)."
+  (let ((bits (- (ozaki-product-bits moduli) 107.5)))
+    (if (<= bits 0.0) 0 (inexact->exact (floor (expt 2.0 bits))))))
+
+(define (ozaki-exact-for-k? moduli k)
+  "Return #t iff MODULI are pairwise coprime and cover FP64 exactness for inner dim K."
+  (and (ozaki-moduli-coprime? moduli)
+       (> (ozaki-product-bits moduli) (+ 107.0 (-ozaki-log2 k) 0.5))))
+
+(define (ozaki-scheme-gemm-count scheme)
+  "Sum the rank (low-precision GEMM count Q) across all channels in SCHEME.
+   Each channel is a list (modulus form base rank)."
+  (let loop ((chs scheme) (q 0))
+    (if (null? chs) q (loop (cdr chs) (+ q (cadddr (car chs)))))))
+
+(define (-ozaki-take-until pool required form base rank acc bits)
+  (if (or (null? pool) (>= bits required))
+      (cons acc bits)
+      (let* ((m (car pool))
+             (ch (list m form base rank)))
+        (-ozaki-take-until (cdr pool) required form base rank
+                           (cons ch acc) (+ bits (-ozaki-log2 m))))))
+
+(define (ozaki-select-scheme format k)
+  "Select a K-adaptive Ozaki-II channel list ((modulus form base rank) ...)
+   for FORMAT in '(int8 fp8-e4m3 fp6-e2m3 fp4-e2m1 int4) and inner dim K."
+  (let ((req (+ 107.0 (-ozaki-log2 k) 0.5)))
+    (cond
+      ((eq? format 'int8)
+       (let ((res (-ozaki-take-until ozaki-coprime-moduli req 'one-limb 1 1 '() 0.0)))
+         (reverse (car res))))
+      ((or (eq? format 'fp8-e4m3) (eq? format 'fp6-e2m3))
+       (let* ((one-pool '(32 31 29 27 25 23 19 17 13 11 7))
+              (toom-pool '(251 241 239 233 229 227 223 211 199 197
+                           193 191 181 179 173 167 163 157 151 149))
+              (base (if (<= k 65536) 16 13))
+              (elig-one
+                (let flt ((xs one-pool) (out '()))
+                  (if (null? xs)
+                      (reverse out)
+                      (let* ((m (car xs))
+                             (half (quotient m 2)))
+                        (if (< (* k (* half half)) 16777216)
+                            (flt (cdr xs) (cons m out))
+                            (flt (cdr xs) out))))))
+              (s1 (-ozaki-take-until elig-one req 'one-limb 1 1 '() 0.0))
+              (s2 (-ozaki-take-until toom-pool req 'toom2 base 3 (car s1) (cdr s1))))
+         (reverse (car s2))))
+      ((eq? format 'fp4-e2m1)
+       (let* ((one-pool '(9 8 7 5))
+              (toom-pool '(139 137 131 127 113 109 107 103 101 97
+                            89  83  79  73  71  67  61  59  53 47
+                            43  41  37  31  29  23  19  17))
+              (s1 (-ozaki-take-until one-pool req 'one-limb 1 1 '() 0.0))
+              (s2 (-ozaki-take-until toom-pool req 'toom2 11 3 (car s1) (cdr s1))))
+         (reverse (car s2))))
+      ((eq? format 'int4)
+       (let* ((one-pool '(16 15 13 11 7))
+              (toom-pool '(211 199 197 193 191 181 179 173 167 163
+                           157 151 149 139 137 131 127 113 109 107))
+              (s1 (-ozaki-take-until one-pool req 'one-limb 1 1 '() 0.0))
+              (s2 (-ozaki-take-until toom-pool req 'toom2 15 3 (car s1) (cdr s1))))
+         (reverse (car s2))))
+      (else (error "ozaki-select-scheme: unsupported format" format)))))
+
+(define (ozaki-toom-verify-modulus m b)
+  "Exhaustively verify the R |> C Toom-2 identity over Z/m x Z/m:
+   for all t, u in [0, m), reducing W0=a0*b0, W1=a1*b1, W2=(a0+a1)*(b0+b1)
+   mod m before combining reproduces t*u mod m."
+  (let ((bm (-ozaki-pos-mod b m))
+        (b2m (-ozaki-pos-mod (* b b) m)))
+    (let loop-t ((t 0))
+      (if (= t m)
+          #t
+          (let* ((tc (-ozaki-centered-mod t m))
+                 (a1 (inexact->exact (round (/ tc (* 1.0 b)))))
+                 (a0 (- tc (* b a1))))
+            (let loop-u ((u 0))
+              (if (= u m)
+                  (loop-t (+ t 1))
+                  (let* ((uc (-ozaki-centered-mod u m))
+                         (b1 (inexact->exact (round (/ uc (* 1.0 b)))))
+                         (b0 (- uc (* b b1)))
+                         (r0 (-ozaki-pos-mod (* a0 b0) m))
+                         (r1 (-ozaki-pos-mod (* a1 b1) m))
+                         (r2 (-ozaki-pos-mod (* (+ a0 a1) (+ b0 b1)) m))
+                         (cross (-ozaki-pos-mod (- (- r2 r0) r1) m))
+                         (got (-ozaki-pos-mod (+ r0 (* bm cross) (* b2m r1)) m))
+                         (want (-ozaki-pos-mod (* t u) m)))
+                    (if (= got want)
+                        (loop-u (+ u 1))
+                        #f)))))))))

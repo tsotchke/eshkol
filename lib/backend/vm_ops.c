@@ -140,6 +140,13 @@ static void vm_op_arith(VM* vm, char op) {
     if (!vm_require_arithmetic_numbers(vm, a, b, name)) return;
     int a_node = vm->active_tape ? vm->ad_node_map[a_sp] : -1;
     int b_node = vm->active_tape ? vm->ad_node_map[b_sp] : -1;
+    if (vm->active_tape && ((AdTape*)vm->active_tape)->allow_complex_intermediates &&
+        (a.type == VAL_COMPLEX || b.type == VAL_COMPLEX)) {
+        vm_push(vm, a);
+        vm_push(vm, b);
+        vm_trace_complex_primitive(vm, complex_id, 2);
+        return;
+    }
     if (vm->active_tape && (!vm_ad_real_scalar(a) || !vm_ad_real_scalar(b))) {
         if (a_sp >= 0 && a_sp < STACK_SIZE) vm->ad_node_map[a_sp] = -1;
         if (b_sp >= 0 && b_sp < STACK_SIZE) vm->ad_node_map[b_sp] = -1;
@@ -190,7 +197,7 @@ static void vm_op_arith(VM* vm, char op) {
              * this is IEEE-754 division and yields +nan.0 / +-inf.0 like native
              * (tests/vm_parity/corpus/37_float_div_zero.esk). */
             if (bv == 0 && vm_is_exact_number(a) && vm_is_exact_number(b)) {
-                fprintf(stderr, "DIVIDE BY ZERO\n"); vm->error = 1; return;
+                vm_raise_error_msg(vm, "DIVIDE BY ZERO"); return;
             }
             r = av / bv;
         } else {
@@ -377,6 +384,17 @@ static void vm_exec_set_cdr(VM* vm) {
 
 static void vm_exec_popn(VM* vm, int32_t operand) {
     int n = operand;
+    if (vm->frame_count > 0 && n > vm->sp - vm->fp - 1) {
+        /* Older case-lambda images counted consumed arity operands as
+         * locals in the cleanup immediately before RETURN. The result on
+         * top is valid; only this frame's live slots can be retired. */
+        if (vm->sp > vm->fp && vm->pc < vm->code_len && vm->code[vm->pc].op == OP_RETURN)
+            n = vm->sp - vm->fp - 1;
+        else {
+            vm_raise_error_msg(vm, "scope cleanup exceeds the current call frame");
+            return;
+        }
+    }
     if (n > 0 && vm->sp > n) {
         /* The n slots beneath the result are this scope's locals; a closure
          * still reading one of them keeps its last value (SW-190). */
@@ -420,7 +438,16 @@ static void vm_exec_vec_create(VM* vm, int32_t operand) {
     vec->cap = count;
     vec->items = (Value*)vm_alloc(&vm->heap.regions, count * sizeof(Value));
     if (!vec->items && count > 0) { vm->error = 1; return; }
-    for (int i = count - 1; i >= 0; i--) vec->items[i] = vm_pop(vm);
+    for (int i = count - 1; i >= 0; i--) {
+        int node = vm->active_tape && vm->sp > 0 ? vm->ad_node_map[vm->sp-1] : -1;
+        vec->items[i] = vm_pop(vm);
+        if (node >= 0 && !heap_ad_indexed_node_set(&vm->heap, ptr, vm->ad_tape_generation,
+                                                   i, count, node)) {
+            vm_raise_error_msg(vm, "vector: tape metadata allocation failed");
+            return;
+        }
+    }
+    if (vm->active_tape && vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = -1;
     vm->heap.objects[ptr]->opaque.ptr = vec;
     if (tensor_literal) {
         vm_reader_tensor_float_integer_cells(vec);
@@ -438,27 +465,40 @@ static void vm_exec_vec_ref(VM* vm) {
     }
     if (!vm_require_container(vm, vec_val, VM_CONTAINER_VECTOR | VM_CONTAINER_TENSOR, "vector-ref", "a vector or tensor")) return;
     VmVector* vec = (VmVector*)vm->heap.objects[vec_val.as.ptr]->opaque.ptr;
-    int i = (int)as_number(idx);
-    if (!vec || i < 0 || i >= vec->len) {
+    if (!vec || idx.type != VAL_INT || idx.as.i < 0 || idx.as.i >= (int64_t)vec->len) {
         vm_raise_error_msg(vm, "vector-ref: index out of bounds");
         return;
+    }
+    int i = (int)idx.as.i;
+    if (vm->active_tape && vm->sp < STACK_SIZE) {
+        vm->ad_node_map[vm->sp] = heap_ad_indexed_node(&vm->heap, vec_val.as.ptr,
+                                                        vm->ad_tape_generation, i);
     }
     vm_push(vm, vec->items[i]);
 }
 
 static void vm_exec_vec_set(VM* vm) {
+    int node = vm->active_tape && vm->sp > 0 ? vm->ad_node_map[vm->sp-1] : -1;
     Value val = vm_pop(vm), idx = vm_pop(vm), vec_val = vm_pop(vm);
     if (!vm_require_container(vm, vec_val, VM_CONTAINER_VECTOR | VM_CONTAINER_TENSOR, "vector-set!", "a vector or tensor")) return;
     if (vec_val.type == VAL_VECTOR) {
         VmVector* vec = (VmVector*)vm->heap.objects[vec_val.as.ptr]->opaque.ptr;
-        int i = (int)as_number(idx);
-        if (!vec || i < 0 || i >= vec->len) {
+        if (!vec || idx.type != VAL_INT || idx.as.i < 0 || idx.as.i >= (int64_t)vec->len) {
             vm_raise_error_msg(vm, "vector-set!: index out of bounds");
             return;
         }
+        int i = (int)idx.as.i;
         if (vm->heap.objects[vec_val.as.ptr]->opaque.subtype ==
                 VM_SUBTYPE_TENSOR_LITERAL && val.type == VAL_INT)
             val = FLOAT_VAL((double)val.as.i);
+        if (vm->active_tape) {
+            if (!heap_ad_indexed_node_set(&vm->heap, vec_val.as.ptr, vm->ad_tape_generation,
+                                          i, vec->len, node)) {
+                vm_raise_error_msg(vm, "vector-set!: tape metadata allocation failed");
+                return;
+            }
+            if (vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = -1;
+        }
         vec->items[i] = val;
         /* Reader-origin numeric literals retain tensor? while every stored
          * value remains numeric. Once a successful general-vector store puts
@@ -472,7 +512,7 @@ static void vm_exec_vec_set(VM* vm) {
             vm->heap.objects[vec_val.as.ptr]->opaque.subtype = 0;
     } else if (vec_val.type == VAL_TENSOR) {
         /* SW-26 sibling gap. */
-        if (!vm_vecset_tensor_path(vm, vec_val, idx, val)) return;
+        if (!vm_vecset_tensor_path(vm, vec_val, idx, val, node)) return;
     }
     vm_push(vm, (Value){.type = VAL_VOID});  /* ADR-0024: unspecified */
 }
@@ -510,12 +550,12 @@ static void vm_exec_str_ref(VM* vm) {
     Value idx = vm_pop(vm), str_val = vm_pop(vm);
     if (!vm_require_container(vm, str_val, VM_CONTAINER_STRING, "string-ref", "a string")) return;
     VmString* s = (VmString*)vm->heap.objects[str_val.as.ptr]->opaque.ptr;
-    int i = (int)as_number(idx);
     /* R7RS 6.7 + parity contract: out of range is a catchable error. */
-    if (!s || i < 0 || i >= s->char_len) {
+    if (!s || idx.type != VAL_INT || idx.as.i < 0 || idx.as.i >= (int64_t)s->char_len) {
         vm_raise_error_msg(vm, "string-ref: index out of bounds");
         return;
     }
+    int i = (int)idx.as.i;
     /* R7RS string-ref returns a character, not its integer code. */
     vm_push(vm, (Value){.type = VAL_CHAR, .as.i = vm_string_ref(s, i)});
 }

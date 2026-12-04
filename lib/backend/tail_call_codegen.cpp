@@ -15,6 +15,7 @@
  * without breaking changes, allowing gradual adoption of TCO.
  */
 
+#include "clause_body.h"
 #include <eshkol/core/ast_routing.h>
 #include <eshkol/backend/tail_call_codegen.h>
 
@@ -496,7 +497,8 @@ static bool allSelfCallsInTailPosition(const eshkol_ast_t* expr,
                         return false;
                     // Last body expression IS in tail position
                     for (uint64_t j = 0; j < clause->operation.call_op.num_vars; j++) {
-                        bool is_last_body = (j == clause->operation.call_op.num_vars - 1);
+                        bool is_last_body = (j == clause->operation.call_op.num_vars - 1) &&
+                                            !eshkol::arrowClauseReceiver(clause);
                         if (!allSelfCallsInTailPosition(
                                 &clause->operation.call_op.variables[j], func_name,
                                 is_last_body ? in_tail_pos : false))
@@ -567,7 +569,8 @@ static bool allSelfCallsInTailPosition(const eshkol_ast_t* expr,
                         return false;
                     }
                 }
-                if (!allSelfCallsInTailPosition(&body_op->call_op.variables[last], func_name, in_tail_pos)) {
+                if (!allSelfCallsInTailPosition(&body_op->call_op.variables[last], func_name,
+                                               in_tail_pos && !eshkol::arrowClauseReceiver(body))) {
                     return false;
                 }
             }

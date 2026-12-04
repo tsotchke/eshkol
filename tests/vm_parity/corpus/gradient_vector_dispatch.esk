@@ -1,0 +1,9 @@
+;; Collection operations inside the closure must retain vector semantics.
+(define gv (gradient (lambda (v)
+                       (if (vector? v)
+                           (* (vector-length v) (vector-ref v 1))
+                           (error "expected vector")))
+                     (vector 0.5 2.0)))
+(if (and (= 2 (vector-length gv)) (= 0 (vector-ref gv 0)) (= 2 (vector-ref gv 1)))
+    (begin (display "PASS: vector gradient dispatch preserves the argument") (newline))
+    (error "FAIL: differentiated vector operations"))

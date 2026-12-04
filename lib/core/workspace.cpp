@@ -287,14 +287,7 @@ void eshkol_ws_step_finalize(eshkol_workspace_t* ws,
         const eshkol_tagged_value_t* r = &results[i];
 
         /* Verify the object header actually tags a cons cell before reading car/cdr. */
-        if (r->type != ESHKOL_VALUE_HEAP_PTR || !r->data.ptr_val) {
-            salience[i] = -1e30;
-            proposals[i] = NULL;
-            continue;
-        }
-        const eshkol_object_header_t* pair_hdr =
-            (const eshkol_object_header_t*)((const uint8_t*)r->data.ptr_val - sizeof(eshkol_object_header_t));
-        if (pair_hdr->subtype != HEAP_SUBTYPE_CONS) {
+        if (r->type != ESHKOL_VALUE_HEAP_PTR || !ESHKOL_IS_CONS_COMPAT(*r)) {
             salience[i] = -1e30;
             proposals[i] = NULL;
             continue;
@@ -316,12 +309,8 @@ void eshkol_ws_step_finalize(eshkol_workspace_t* ws,
 
         /* Cdr = proposal tensor (verify HEAP_SUBTYPE_TENSOR header before dereferencing). */
         proposals[i] = NULL;
-        if (cdr->type == ESHKOL_VALUE_HEAP_PTR && cdr->data.ptr_val) {
-            const eshkol_object_header_t* cdr_hdr =
-                (const eshkol_object_header_t*)((const uint8_t*)cdr->data.ptr_val - sizeof(eshkol_object_header_t));
-            if (cdr_hdr->subtype == HEAP_SUBTYPE_TENSOR) {
-                proposals[i] = (const ws_tensor_layout_t*)cdr->data.ptr_val;
-            }
+        if (cdr->type == ESHKOL_VALUE_HEAP_PTR && ESHKOL_IS_TENSOR_COMPAT(*cdr)) {
+            proposals[i] = (const ws_tensor_layout_t*)cdr->data.ptr_val;
         }
 
         valid++;

@@ -32,6 +32,11 @@ static inline int eshkol_module_name_allowed(const char* name) {
 const char* eshkol_stdlib_module_path(const char* name);
 int eshkol_module_is_precompiled(const char* name);
 
+/* Visit portable source spellings in resolver order. The callback returns
+ * nonzero to accept its current candidate. No host files are opened here. */
+int eshkol_visit_module_candidates(const char* name, int (*visit)(const char*, void*),
+                                   void* context);
+
 /* Canonicalize a driver-supplied entry file for cycle detection. */
 int eshkol_canonical_source_file_c(const char* path, char* output, size_t output_size);
 

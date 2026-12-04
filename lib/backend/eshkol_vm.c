@@ -96,8 +96,19 @@
 #include "eshkol/backend/vm_limits.h"
 #include "eshkol/core/resource_limits.h"
 #include "eshkol/core/unicode.h"
+#define ESHKOL_VM_WAVE4B_CORE 1
 #include "eshkol/backend/vm.h"
-#include "eshkol/core/unicode.h"
+#define VAL_ENV 38
+#define HEAP_ENV 36
+#ifndef ESHKOL_VM_WASM
+#define ESHKOL_VM_EMBED_PRELUDE 1
+#include "vm_embed_api.c"
+#undef ESHKOL_VM_EMBED_PRELUDE
+#else
+static inline int vm_embed_step(VM* vm) { (void)vm; return 1; }
+static inline int vm_embed_charge_sdnc(VM* vm, size_t units) { (void)vm; (void)units; return 1; }
+static inline int vm_embed_native_gate(VM* vm, int fid) { (void)vm; (void)fid; return 0; }
+#endif
 #ifndef ESHKOL_VM_WASM
 #include "eshkol/core/runtime.h"
 #endif
@@ -138,6 +149,9 @@ typedef void regex_t;
 /* Single canonical Scheme-level prelude shared by compile_and_run(),
  * repl_session_create(), and the bytecode-cache generator. */
 #include "vm_prelude_source.h"
+#define ESHKOL_PRELUDE_CODEC_ONLY 1
+#include "vm_prelude_cache.c"
+#undef ESHKOL_PRELUDE_CODEC_ONLY
 #ifdef ESHKOL_VM_NO_DISASM
 /* Filesystem-free WASM loads the complete compiled bootstrap image. */
 #include "vm_prelude_cache.h"
@@ -145,6 +159,14 @@ typedef void regex_t;
 
 /* Unified numeric tower types */
 #include "vm_numeric.h"
+
+/* ADR-0064 Wave 3: Host capability adapter (hosted POSIX/Windows vs fail-closed WASM) */
+#include "eshkol/backend/vm_host_ops.h"
+#if defined(ESHKOL_VM_WASM) || defined(__EMSCRIPTEN__)
+#include "vm_host_ops_wasm.c"
+#else
+#include "vm_host_ops_hosted.c"
+#endif
 
 /* Shortest round-trip double->text formatter, shared byte-for-byte with the
  * native runtime (eshkol_format_double) so VM display / number->string agree
@@ -178,6 +200,7 @@ typedef void regex_t;
 #include "vm_multivalue.c"
 #include "vm_error.c"
 #include "vm_parameter.c"
+#include "vm_lowlevel_mem.c"
 
 /* VM core: types, heap, stack operations */
 #include "vm_core.c"
@@ -213,13 +236,25 @@ static void vm_language_coverage_read(VM* vm, int binding_hash);
 /* Geometric manifold operations (Riemannian, geodesic, Lie groups) */
 #include "vm_geometric.c"
 
+/* ADR-0018 signed-curvature chart externs and Wave 1 reflection builtins */
+#include "vm_curvature_ext.c"
+
 /* Thread pool and parallel primitives (before vm_native so parallel-map can use g_pool) */
 #ifndef ESHKOL_VM_WASM
 #include "vm_parallel.c"
 #endif
 
 /* Native function dispatch (550+ functions) */
+static int vm_tensor_linalg_ext_dispatch_stack(VM *, int);
+static int vm_provider_ext_dispatch_stack(VM *, int);
+static int vm_dispatch_coroutine(VM* vm, int fid);
+static int vm_coroutine_unhandled(VM* vm, Value exn);
+static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont);
+static int vm_eval_env_ext_dispatch(VM* vm, int fid);
 #include "vm_native.c"
+#include "../core/kernels/kernels_tensor_linalg.c"
+#include "vm_tensor_linalg_ext.c"
+#include "vm_provider_ext.c"
 
 /* Stage-1 OALR region evacuator (SW-14). Included AFTER vm_native.c so every
  * heap payload type it deep-walks — VmVector, VmContinuation, VmParameter,
@@ -233,6 +268,7 @@ static void vm_language_coverage_read(VM* vm, int binding_hash);
 #include "vm_limits.c"      /* runaway-instruction guard, timeout checkpoint */
 #include "vm_ops.c"         /* comparison, pair, vector, operand-stack opcodes */
 #include "vm_control.c"     /* continuations, dynamic wind, handler stack */
+#include "vm_coroutine_ext.c"
 #include "vm_frame.c"       /* upvalues, closure construction, return */
 
 /* VM interpreter: 63-opcode dispatch loop */
@@ -264,7 +300,11 @@ static int vm_builtin_arity_at_index(int local_index, const char* name);
 static int vm_builtin_operands_at_index(int local_index, const char* name);
 
 /* Bytecode compiler */
+static int vm_eval_ad_lower(FuncChunk* c, Node* node);
+static int vm_eval_allow_head(FuncChunk* c, Node* head);
+static int vm_eval_unbound(const char* name);
 #include "vm_compiler.c"
+#include "vm_eval_env_ext.c"
 #include "vm_match.c"
 
 /* Peephole optimizer */
@@ -332,6 +372,7 @@ static int run_compiled_chunk(FuncChunk* chunk) {
     }
     vm->n_constants = chunk->n_constants;
 
+    vm->eval_chunk = chunk;
     vm_run(vm);
     vm_run_exit_handlers(vm);
     int failed = vm_report_fatal(vm);
@@ -342,23 +383,63 @@ static int run_compiled_chunk(FuncChunk* chunk) {
 /* Load the compiled bootstrap image used by the filesystem-free WASM VM. */
 static int vm_load_prelude_cache(FuncChunk* chunk) {
 #ifdef ESHKOL_VM_NO_DISASM
-    if (!chunk || prelude_code_len <= 0) return 0;
-    if (!chunk_ensure_code_cap(chunk, prelude_code_len)) return 0;
-    for (int i = 0; i < prelude_code_len; i++)
-        chunk->code[i] = (Instr){prelude_ops[i], prelude_operands[i]};
-    chunk->code_len = prelude_code_len;
-
-    for (int i = 0; i < prelude_n_constants; i++) {
-        Value v;
-        v.type = prelude_const_types[i];
-        if (v.type == VAL_FLOAT) v.as.f = prelude_const_floats[i];
-        else v.as.i = prelude_const_ints[i];
-        chunk_add_const(chunk, v);
+    if (!chunk || prelude_code_len <= 0 || chunk->code_len ||
+        chunk->n_constants || chunk->n_locals) return 0;
+#ifdef ESHKOL_VM_PRELUDE_COMPACT
+#if ESHKOL_VM_PRELUDE_COMPACT != 2
+#error "unsupported prelude cache format"
+#endif
+    const uint8_t *operands = prelude_operand_bytes;
+    const uint8_t *operand_end = operands + sizeof(prelude_operand_bytes);
+    const uint8_t *constants = prelude_constant_bytes;
+    const uint8_t *constant_end = constants + sizeof(prelude_constant_bytes);
+    /* Validate the entire immutable stream before changing the chunk. */
+    for (int i = 0; i < prelude_code_len; ++i) {
+        int64_t operand;
+        if (!prelude_get_integer(&operands, operand_end, &operand) ||
+            operand < INT32_MIN || operand > INT32_MAX) return 0;
     }
-    for (int i = 0; i < prelude_n_locals; i++) {
+    if (operands != operand_end) return 0;
+    for (int i = 0; i < prelude_n_constants; ++i) {
+        int64_t integer; double floating;
+        if (prelude_const_types[i] == VAL_FLOAT) {
+            if (!prelude_get_float(&constants, constant_end, &floating)) return 0;
+        } else if (prelude_const_types[i] == VAL_INT || prelude_const_types[i] == VAL_BOOL) {
+            if (!prelude_get_integer(&constants, constant_end, &integer)) return 0;
+        } else return 0;
+    }
+    if (constants != constant_end) return 0;
+    operands = prelude_operand_bytes;
+    constants = prelude_constant_bytes;
+#endif
+    if (!chunk_ensure_code_cap(chunk, prelude_code_len)) return 0;
+    for (int i = 0; i < prelude_code_len; ++i) {
+#ifdef ESHKOL_VM_PRELUDE_COMPACT
+        int64_t operand = 0;
+        (void)prelude_get_integer(&operands, operand_end, &operand);
+        chunk->code[i] = (Instr){prelude_ops[i], (int32_t)operand};
+#else
+        chunk->code[i] = (Instr){prelude_ops[i], prelude_operands[i]};
+#endif
+    }
+    chunk->code_len = prelude_code_len;
+    for (int i = 0; i < prelude_n_constants; ++i) {
+        Value value = NIL_VAL;
+        value.type = prelude_const_types[i];
+#ifdef ESHKOL_VM_PRELUDE_COMPACT
+        if (value.type == VAL_FLOAT) (void)prelude_get_float(&constants, constant_end, &value.as.f);
+        else (void)prelude_get_integer(&constants, constant_end, &value.as.i);
+#else
+        if (value.type == VAL_FLOAT) value.as.f = prelude_const_floats[i];
+        else value.as.i = prelude_const_ints[i];
+#endif
+        if (chunk_add_const(chunk, value) < 0) return 0;
+    }
+    for (int i = 0; i < prelude_n_locals; ++i) {
         int slot = add_local(chunk, prelude_local_names[i]);
+        if (slot < 0) return 0;
 #ifdef ESHKOL_VM_PRELUDE_BINDING_IDS
-        if (slot >= 0) chunk->locals[slot].coverage_binding_id = prelude_binding_ids[i];
+        chunk->locals[slot].coverage_binding_id = prelude_binding_ids[i];
 #endif
     }
     return 1;
@@ -450,7 +531,7 @@ static const BuiltinDef BUILTINS[] = {
     /* Math (2 arg) — IDs 32-38 */
     {"expt", 32, 2}, {"pow", 32, 2},
     {"_min2", 33, 2}, {"_max2", 34, 2},  /* internal 2-arg; prelude defines variadic min/max */
-    {"modulo", 36, 2}, {"remainder", 37, 2}, {"quotient", 38, 2},
+    {"modulo", 36, 2}, {"%", 36, 2}, {"remainder", 37, 2}, {"quotient", 38, 2},
     /* Predicates — IDs 40-44 */
     {"positive?", 40, 1}, {"negative?", 41, 1},
     {"odd?", 42, 1}, {"even?", 43, 1}, {"zero?", 44, 1},
@@ -490,8 +571,8 @@ static const BuiltinDef BUILTINS[] = {
     {"dual+", 373, 2}, {"dual*", 375, 2}, {"dual-", 374, 2}, {"dual/", 376, 2},
     {"dual-sin", 377, 1}, {"dual-cos", 378, 1},
     {"dual-exp", 379, 1}, {"dual-log", 380, 1}, {"dual-sqrt", 381, 1},
-    /* Equality — IDs 133-134 */
-    {"eq?", 133, 2}, {"eqv?", 133, 2}, {"equal?", 134, 2},
+    /* Identity, numeric equivalence, and structural equality. */
+    {"eq?", VM_NATIVE_OBJECT_IDENTITY, 2}, {"eqv?", 133, 2}, {"equal?", 134, 2},
     /* List operations — IDs 135-141 */
     {"append", 135, 2, -2}, {"reverse", 136, 1},
     {"member", 137, 2}, {"assoc", 138, 2}, {"memq", 139, 2},
@@ -541,6 +622,16 @@ static const BuiltinDef BUILTINS[] = {
     {"string=?", 560, 2}, {"string<?", 561, 2}, {"string-ci=?", 562, 2},
     {"string-fill!", 556, 2}, {"string-copy", 566, 1},
     {"string-byte-length", 571, 1},
+    /* Extended string operations — IDs 2410-2422 (ADR-0064 Wave 1B) */
+    {"string<=?", 2410, 2}, {"string>=?", 2411, 2}, {"string>?", 2412, 2},
+    {"string-ci<?", 2413, 2}, {"string-ci<=?", 2414, 2},
+    {"string-ci>?", 2415, 2}, {"string-ci>=?", 2416, 2},
+    {"string-foldcase", 2417, 1},
+    {"string-contains?", 2418, 2},
+    {"string-index", 2419, 2},
+    {"string-set!", 2420, 3},
+    {"string-copy!", 2421, 5, 3},
+    {"string-port?", 2422, 1},
     /* Misc — IDs 236-238 */
     {"boolean=?", 236, 2}, {"error", 237, 1, 0, 1}, {"void", 238, 0},
     {"symbol->string", 184, 1}, {"string->symbol", 185, 1},
@@ -741,7 +832,7 @@ static const BuiltinDef BUILTINS[] = {
     {"fg-add-factor!", 522, 3}, {"fg-infer!", 523, 3},
     {"fg-update-cpt!", 524, 3},
     {"free-energy", 525, 2}, {"expected-free-energy", 526, 3},
-    {"fg-observe!", 527, 3},
+    {"fg-observe!", 527, 3}, {"free-energy-bethe", 528, 2},
     {"make-workspace", 540, 2}, {"workspace?", 541, 1},
     {"ws-register!", 542, 3}, {"ws-step!", 543, 1},
     {"ws-get-content", 544, 1}, {"ws-set-content!", 545, 2},
@@ -867,7 +958,8 @@ static const BuiltinDef BUILTINS[] = {
     /* Parallel primitives — IDs 620-628 */
     {"parallel-map", 620, 2}, {"parallel-filter", 621, 2},
     {"parallel-fold", 622, 3}, {"parallel-for-each", 623, 2},
-    {"future", 625, 1}, {"force", 626, 1}, {"force-future", 626, 1},
+    {"future", 625, 1}, {"force", 132, 1}, {"force-future", 626, 1},
+    {"procedure-arity", 2380, 1}, {"features", 2381, 0},
     {"future-ready?", 627, 1},
     {"thread-pool-info", 628, 0}, {"thread-pool-size", 628, 0},
     /* Bytevectors — IDs 680-689 */
@@ -887,6 +979,7 @@ static const BuiltinDef BUILTINS[] = {
      * return on a miss, and `(hash-ref table key)` legitimately omits
      * it. The documented arity is 2. */
     {"hash-ref", 661, 3, 2}, {"hash-table-ref/default", 661, 3},
+    {"hash-table-ref", 2448, 3, 2},
     {"hash-set!", 662, 3}, {"hash-table-set!", 662, 3},
     {"hash-delete!", 663, 2}, {"hash-remove!", 663, 2},
     {"hash-table-delete!", 663, 2},
@@ -906,6 +999,11 @@ static const BuiltinDef BUILTINS[] = {
     {"char-lower-case?", 1684, 1}, {"char-upcase", 1685, 1},
     {"char-downcase", 1686, 1},
     {"char=?", 1687, 2}, {"char<?", 1688, 2}, {"char>?", 1689, 2},
+    /* Extended character operations — IDs 2400-2407 (ADR-0064 Wave 1B) */
+    {"char-ci=?", 2400, 2}, {"char-ci<?", 2401, 2}, {"char-ci>?", 2402, 2},
+    {"char-ci<=?", 2403, 2}, {"char-ci>=?", 2404, 2},
+    {"char-foldcase", 2405, 1}, {"digit-value", 2406, 1},
+    {"char-ready?", 2407, 1, -2},
     /* ═══════════════════════════════════════════════════════════════
      * Bitwise operations — IDs 1692-1696, 2200-2202
      * ═══════════════════════════════════════════════════════════════ */
@@ -1060,7 +1158,240 @@ static const BuiltinDef BUILTINS[] = {
     {"_region-open", 2210, 2},
     {"_region-close-list", 2211, 2},
     {"region-open?", 2212, 1},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 2A: Tensor linalg & manipulation (IDs 2500-2534)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"det", 2500, 0, 0, 1},
+    {"tensor-det", 2501, 0, 0, 1},
+    {"norm", 2502, 0, 0, 1},
+    {"tensor-norm", 2503, 0, 0, 1},
+    {"outer", 2504, 0, 0, 1},
+    {"einsum", 2505, 0, 0, 1},
+    {"pad", 2506, 0, 0, 1},
+    {"slice", 2507, 0, 0, 1},
+    {"split", 2508, 0, 0, 1},
+    {"squeeze", 2509, 0, 0, 1},
+    {"unsqueeze", 2510, 0, 0, 1},
+    {"stack", 2511, 0, 0, 1},
+    {"tile", 2512, 0, 0, 1},
+    {"tensor->vector", 2513, 0, 0, 1},
+    {"vector->tensor", 2514, 0, 0, 1},
+    {"tensor-length", 2515, 0, 0, 1},
+    {"tensor-set", 2516, 0, 0, 1},
+    {"tensor-argmax", 2517, 0, 0, 1},
+    {"tensor-argmin", 2518, 0, 0, 1},
+    {"tensor-reduce", 2519, 0, 0, 1},
+    {"tensor-reduce-all", 2520, 0, 0, 1},
+    {"tensor-std", 2521, 0, 0, 1},
+    {"tensor-var", 2522, 0, 0, 1},
+    {"tensor-cov", 2523, 0, 0, 1},
+    {"tensor-corrcoef", 2524, 0, 0, 1},
+    {"tensor-cholesky", 2525, 0, 0, 1},
+    {"tensor-lu", 2526, 0, 0, 1},
+    {"tensor-qr", 2527, 0, 0, 1},
+    {"tensor-solve", 2528, 0, 0, 1},
+    {"tensor-svd", 2529, 0, 0, 1},
+    {"tensor-disk-fill!", 2530, 0, 0, 1},
+    {"tensor-rect-fill!", 2531, 0, 0, 1},
+    {"tensor-token-estimate", 2532, 0, 0, 1},
+    {"matrix-to-string", 2533, 0, 0, 1},
+    {"vector-to-string", 2534, 0, 0, 1},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 2B: Portable ML/NN/loss/opt/dataloader (IDs 2550-2613)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"celu", 2550, 2, 1},
+    {"elu", 2551, 2, 1},
+    {"gelu", 2552, 1},
+    {"hard-sigmoid", 2553, 1},
+    {"hard-swish", 2554, 1},
+    {"leaky-relu", 2555, 2, 1},
+    {"mish", 2556, 1},
+    {"selu", 2557, 1},
+    {"silu", 2558, 1},
+    {"softplus", 2559, 2, 1},
+    {"_wave2b-swish", 2560, 2}, /* mirrors: swish */
+    {"bce-loss", 2561, 2},
+    {"binary-cross-entropy-loss", 2562, 2},
+    {"contrastive-loss", 2563, 4, 3},
+    {"cosine-embedding-loss", 2564, 4, 3},
+    {"focal-loss", 2565, 3, 2},
+    {"hinge-loss", 2566, 2},
+    {"huber-loss", 2567, 3, 2},
+    {"kl-div-loss", 2568, 2},
+    {"label-smoothing-loss", 2569, 4, 3},
+    {"mae-loss", 2570, 2},
+    {"mse-loss", 2571, 2},
+    {"smooth-l1-loss", 2572, 3, 2},
+    {"triplet-loss", 2573, 4, 3},
+    {"avg-pool2d", 2574, 3},
+    {"max-pool2d", 2575, 3},
+    {"batch-norm", 2576, 5, 4},
+    {"conv1d", 2577, 3},
+    {"conv2d", 2578, 4, 3},
+    {"conv3d", 2579, 4, 2},
+    {"dropout", 2580, 2},
+    {"embedding", 2581, 2},
+    {"feed-forward", 2582, 5},
+    {"multi-head-attention", 2583, 9, 8},
+    {"causal-mask", 2584, 1},
+    {"padding-mask", 2585, 2},
+    {"positional-encoding", 2586, 2},
+    {"rotary-embedding", 2587, 3},
+    {"dequant-q4_0", 2588, 2},
+    {"dequant-q8_0", 2589, 2},
+    {"kaiming-normal!", 2590, 2},
+    {"kaiming-uniform!", 2591, 2},
+    {"xavier-normal!", 2592, 3},
+    {"xavier-uniform!", 2593, 3},
+    {"lecun-normal!", 2594, 2},
+    {"check-grad-health", 2595, 1},
+    {"clip-grad-norm!", 2596, 2},
+    {"zero-grad!", 2597, 1},
+    {"sgd-step", 2598, 5, 3},
+    {"adam-step", 2599, 9, 6},
+    {"adamw-step", 2600, 10, 6},
+    {"adagrad-step", 2601, 5, 4},
+    {"rmsprop-step", 2602, 6, 4},
+    {"cosine-annealing-lr", 2603, 4},
+    {"exponential-decay-lr", 2604, 3},
+    {"linear-warmup-lr", 2605, 3},
+    {"step-decay-lr", 2606, 4},
+    {"make-dataloader", 2607, 3, 2},
+    {"dataloader-has-next?", 2608, 1},
+    {"dataloader-length", 2609, 1},
+    {"dataloader-next", 2610, 1},
+    {"dataloader-reset", 2611, 1},
+    {"dataloader-reset!", 2612, 1},
+    {"train-test-split", 2613, 3, 2},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 2C: Differentiable external memory & SDNC (2630-2656)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"make-dnc-memory", 2630, 2}, {"dnc-memory?", 2631, 1},
+    {"dnc-content-address", 2632, 3}, {"dnc-loc-address", 2633, 3},
+    {"dnc-alloc-weights", 2634, 2}, {"dnc-read", 2635, 2},
+    {"dnc-write!", 2636, 4}, {"dnc-read-grad", 2637, 4},
+    {"sdnc-program", 2650, 1}, {"sdnc?", 2651, 1},
+    {"sdnc-run", 2652, 2}, {"sdnc-params", 2653, 1},
+    {"sdnc-set-params!", 2654, 2},
+    {"sdnc-weight-grad", 2655, 4, 3},
+    {"sdnc-improve!", 2656, 4},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 3: Host I/O, Time, PRNG, KB & ONNX (2700-2745)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"binary-port?", 2700, 1},
+    {"textual-port?", 2701, 1},
+    {"input-port-open?", 2702, 1},
+    {"output-port-open?", 2703, 1},
+    {"_wave3-input-parameter", 2704, 0}, /* mirrors: current-input-port */
+    {"_wave3-output-parameter", 2705, 0}, /* mirrors: current-output-port */
+    {"close-input-port", 2706, 1},
+    {"close-output-port", 2707, 1},
+    {"_wave3-flush-output-port", 2708, 1}, /* mirrors: flush-output-port */
+    {"eof-object", 2709, 0},
+    {"_wave3-u8-ready", 2710, 1}, /* mirrors: u8-ready? */
+    {"_wave3-peek-char", 2711, 1}, /* mirrors: peek-char */
+    {"_wave3-peek-u8", 2712, 1}, /* mirrors: peek-u8 */
+    {"_wave3-read-string", 2713, 1}, /* mirrors: read-string */
+    {"_wave3-read-bytevector", 2714, 1}, /* mirrors: read-bytevector! */
+    {"read-file", 2715, 1},
+    {"write-file", 2716, 2},
+    {"append-file", 2717, 2},
+    {"open-output-file-append", 2718, 1},
+    {"file-delete", 2719, 1},
+    {"file-readable?", 2720, 1},
+    {"file-writable?", 2721, 1},
+    {"directory-exists?", 2722, 1},
+    {"make-directory", 2723, 1},
+    {"delete-directory", 2724, 1},
+    {"directory-list", 2725, 1},
+    {"_wave3-call-input", 2726, 1}, /* mirrors: call-with-input-file */
+    {"_wave3-call-output", 2727, 1}, /* mirrors: call-with-output-file */
+    {"_wave3-check-port", 2728, 1}, /* mirrors: call-with-port */
+    {"_wave3-with-input", 2729, 1}, /* mirrors: with-input-from-file */
+    {"_wave3-with-output", 2730, 1}, /* mirrors: with-output-to-file */
+    {"_wave3-write-line", 2731, 1}, /* mirrors: write-line */
+    {"_wave3-write-simple", 2732, 1}, /* mirrors: write-simple */
+    {"_wave3-write-shared", 2733, 1}, /* mirrors: write-shared */
+    {"onnx-export-tensor", 2734, 2},
+    {"_wave3-report-environment", 2735, 1}, /* mirrors: scheme-report-environment */
+    {"current-jiffy", 2736, 0},
+    {"jiffies-per-second", 2737, 0},
+    {"current-second", 2738, 0},
+    {"current-seconds", 2739, 0},
+    {"current-time", 2740, 0},
+    {"_wave3-time-result", 2741, 2}, /* mirrors: time */
+    {"_wave3-randint", 2742, 3}, /* mirrors: randint */
+    {"_wave3-randn", 2743, 1}, /* mirrors: randn */
+    {"kb-load", 2744, 1},
+    {"kb-query-prefix", 2745, 2},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 4A: Pure-C11 stackful coroutines (2800-2808)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"make-coroutine", 2800, 1},
+    {"coroutine?", 2801, 1},
+    {"coroutine-resume", 2802, 2, 1},
+    {"coroutine-yield", 2803, 1, -2},
+    {"coroutine-status", 2804, 1},
+    {"coroutine-raise", 2805, 2},
+    {"coroutine-release!", 2806, 1},
+    {"coroutine-stats", 2807, 0},
+    {"current-coroutine", 2808, 0},
+    /* ═══════════════════════════════════════════════════════════════
+     * ADR-0064 Wave 4B: eval, environments, AD AST, & embeddable VM (2820-2839)
+     * ═══════════════════════════════════════════════════════════════ */
+    {"eval", 2820, 2, 1},
+    {"interaction-environment", 2821, 0},
+    {"environment", 2822, 0},
+    {"null-environment", 2823, 1},
+    {"_eval-packed", 2824, 1},
+    {"_interaction-environment-packed", 2825, 1},
+    {"_environment-packed", 2826, 1},
+    {"_null-environment-packed", 2827, 1},
+    {"_directional-derivative-eval", 2828, 3},
+    {"_laplacian-eval", 2829, 2},
+    {"_diff-quoted", 2830, 1},
+    {"make-dual-number", 2831, 2},
+    {"dual-number?", 2832, 1},
+    {"autodiff-forward", 2833, 2},
+    {"autodiff-reverse", 2834, 2},
+    {"_wave4b-reserved-2835", 2835, 0},
+    {"_wave4b-reserved-2836", 2836, 0},
+    {"_wave4b-reserved-2837", 2837, 0},
+    {"_wave4b-reserved-2838", 2838, 0},
+    {"_wave4b-reserved-2839", 2839, 0},
     /* Sentinel */
+    {"__eshkol-emergency-exit", VM_NATIVE_EMERGENCY_EXIT, 1},
+    {"sleep", 1718, 1},
+    /* Zero-waiver parity closure (v1.4.0) */
+    {"arena_tape_release", 2900, 1},
+    {"ad-squared-distance", 2901, 2},
+    {"vqe-energy-primitive", 2902, 2},
+    {"__arena-used", 2903, 0},
+    {"thread-pool-stats", 2904, 0},
+    {"system", 2905, 1},
+    {"poll-fd", 2906, 3, 2},
+    /* Low-level guest memory, pointers, volatile, atomics, fences, target-intrinsic */
+    {"null-ptr", 2910, 0},
+    {"addr-of", 2911, 1},
+    {"ptr->usize", 2912, 1},
+    {"usize->ptr", 2913, 1},
+    {"ptr-add", 2914, 2},
+    {"ptr->string", 2915, 1},
+    {"ptr->string-n", 2916, 2},
+    {"volatile-load", 2917, 2},
+    {"volatile-store!", 2918, 3},
+    {"atomic-load", 2919, 3},
+    {"atomic-store!", 2920, 4},
+    {"atomic-exchange!", 2921, 4},
+    {"atomic-compare-exchange!", 2922, 6},
+    {"atomic-fetch-add!", 2923, 4},
+    {"atomic-fetch-sub!", 2924, 4},
+    {"atomic-fetch-and!", 2925, 4},
+    {"atomic-fetch-or!", 2926, 4},
+    {"atomic-fetch-xor!", 2927, 4},
+    {"compiler-fence", 2928, 1},
+    {"memory-fence", 2929, 1},
+    {"target-intrinsic", 2930, 3},
     {NULL, 0, 0}
 };
 
@@ -1328,7 +1659,9 @@ static void emit_builtin_preamble(FuncChunk* c) {
         /* Function body: load args from local slots, call native, return */
         /* Preserve variadic error/apply tails in their new private ABIs.
          * Legacy 237 and 70 retain their original operand layouts for ESKB. */
-        if (def->variadic && (def->native_id == 237 || def->native_id == 70)) {
+        if (def->native_id >= 2500 && def->native_id < 2550) {
+            chunk_emit(c, OP_PACK_REST, 0);
+        } else if (def->variadic && (def->native_id == 237 || def->native_id == 70)) {
             chunk_emit(c, OP_PACK_REST, def->arity);
         } else {
             for (int a = 0; a < def->arity; a++)
@@ -2310,9 +2643,28 @@ static int emit_eskb_from_chunk(const FuncChunk* main_chunk,
         functions[i + 1].code_base = entry->code_offset;
     }
 
-    int result = eskb_write_file_with_functions(output_path, consts,
-                                                main_chunk->n_constants,
-                                                functions, n_functions, NULL);
+    const char** env_names = NULL;
+    uint8_t* env_flags = NULL;
+    if (main_chunk->n_locals > 0) {
+        env_names = (const char**)calloc((size_t)main_chunk->n_locals, sizeof(*env_names));
+        env_flags = (uint8_t*)calloc((size_t)main_chunk->n_locals, sizeof(*env_flags));
+        if (!env_names || !env_flags) {
+            free(env_names); free(env_flags);
+            free(functions); free(instrs); free(consts);
+            return -1;
+        }
+        for (int i = 0; i < main_chunk->n_locals; i++) {
+            env_names[i] = main_chunk->locals[i].name;
+            env_flags[i] = (main_chunk->locals[i].boxed ? ESKB_ENV_BOXED : 0) |
+                           (main_chunk->locals[i].compiler_temporary ? ESKB_ENV_TEMPORARY : 0);
+        }
+    }
+
+    int result = eskb_write_file_with_functions_and_env(
+        output_path, consts, main_chunk->n_constants, functions, n_functions,
+        NULL, env_names, env_flags, main_chunk->n_locals);
+    free(env_names);
+    free(env_flags);
     free(functions);
     free(instrs);
     free(consts);
@@ -2391,6 +2743,7 @@ typedef struct {
     VM* vm;
     FuncChunk chunk;
     int initialized;
+    int user_locals_base;
 } ReplSession;
 
 /* Create a REPL session: compile prelude, create VM, run prelude */
@@ -2425,13 +2778,15 @@ static ReplSession* repl_session_create(void) {
 #endif
     }
 
-    /* Add HALT so we can run the prelude */
+    /* Keep committed top-level slots visible across REPL inputs. */
+    chunk_emit(&rs->chunk, OP_GLOBAL_MARK, rs->chunk.n_locals);
     int halt_pos = rs->chunk.code_len;
     chunk_emit(&rs->chunk, OP_HALT, 0);
 
     /* Create VM and transfer prelude code */
     rs->vm = vm_create();
     if (!rs->vm) { free(rs); return NULL; }
+    rs->vm->eval_chunk = &rs->chunk;
 
     free(rs->vm->code);
     rs->vm->code = (Instr*)calloc(rs->chunk.code_len, sizeof(Instr));
@@ -2450,6 +2805,8 @@ static ReplSession* repl_session_create(void) {
 
     /* Remove the HALT — chunk is now the living base for incremental compilation */
     rs->chunk.code_len = halt_pos;
+    rs->user_locals_base = rs->chunk.n_locals;
+    vm_set_user_locals_base(rs->user_locals_base);
 
     rs->initialized = 1;
     return rs;
@@ -2481,11 +2838,13 @@ static void repl_session_echo(VM* vm) {
     if (vm->n_outputs < 256) vm->outputs[vm->n_outputs++] = v;
 }
 
-static void repl_session_eval(ReplSession* rs, const char* source, int auto_print) {
-    if (!vm_reader_source_within_cap(source)) { vm_clear_compile_failure(); return; }
-    if (!rs || !rs->initialized) return;
+static int repl_session_eval(ReplSession* rs, const char* source, int auto_print) {
+    if (!vm_reader_source_within_cap(source)) { vm_clear_compile_failure(); return -1; }
+    if (!rs || !rs->initialized) return -1;
+    rs->vm->eval_chunk = &rs->chunk;
 
     vm_clear_compile_failure();
+    vm_set_user_locals_base(rs->user_locals_base);
 
     /* Reset error flags at start of each eval */
     rs->vm->error = 0;
@@ -2498,6 +2857,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
     int saved_sp = rs->vm->sp;
     int saved_fp = rs->vm->fp;
     int saved_frame_count = rs->vm->frame_count;
+    int saved_global_top = rs->vm->global_top;
     VmModuleStateSnapshot module_state_before;
     vm_module_state_snapshot(&module_state_before);
 
@@ -2513,12 +2873,13 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
+        rs->vm->global_top = saved_global_top;
         vm_module_state_restore(&module_state_before);
         rs->vm->halted = 0;
         rs->vm->error = 0;
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
-        return;
+        return -1;
     }
 
     /* Parse and compile user expression INTO the existing chunk */
@@ -2535,7 +2896,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         vm_module_state_restore(&module_state_before);
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
-        return;
+        return -1;
     }
     vm_preregister_unit_syntax(&rs->chunk, top_exprs, n_top);
 
@@ -2570,6 +2931,8 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
                 echo_pending = 1;  /* value stays on the stack for the echo */
             else
                 chunk_emit(&rs->chunk, OP_POP, 0);
+        } else {
+            chunk_emit(&rs->chunk, OP_GLOBAL_MARK, rs->chunk.n_locals);
         }
         free_node(top_exprs[i]);
     }
@@ -2587,11 +2950,12 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
+        rs->vm->global_top = saved_global_top;
         vm_module_state_restore(&module_state_before);
         vm_clear_compile_failure();
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
-        return;
+        return -1;
     }
     chunk_emit(&rs->chunk, OP_HALT, 0);
 
@@ -2603,7 +2967,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         rs->vm->code[i] = rs->chunk.code[i];
 
     /* Update VM constants */
-    if (!vm_ensure_const_cap(rs->vm, rs->chunk.n_constants)) return;
+    if (!vm_ensure_const_cap(rs->vm, rs->chunk.n_constants)) { g_repl_jmp_active = 0; return -1; }
     for (int i = const_start; i < rs->chunk.n_constants; i++)
         rs->vm->constants[i] = rs->chunk.constants[i];
     rs->vm->n_constants = rs->chunk.n_constants;
@@ -2614,10 +2978,11 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
     rs->vm->error = 0;
     vm_run(rs->vm);
 
-    if (!rs->vm->error && echo_pending && rs->vm->sp > saved_sp)
+    int had_error = rs->vm->error;
+    if (!had_error && echo_pending && rs->vm->sp > saved_sp)
         repl_session_echo(rs->vm);
 
-    if (rs->vm->error) {
+    if (had_error) {
         /* Error occurred — roll back to pre-eval state.
          * Definitions from this eval are discarded. */
         rs->chunk.code_len = code_start;
@@ -2630,6 +2995,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
+        rs->vm->global_top = saved_global_top;
         vm_module_state_restore(&module_state_before);
     } else {
         /* Success — remove just the HALT, keep new definitions */
@@ -2639,6 +3005,7 @@ static void repl_session_eval(ReplSession* rs, const char* source, int auto_prin
     rs->vm->halted = 0;
     rs->vm->error = 0;
     g_repl_jmp_active = 0;
+    return had_error ? -1 : 0;
 }
 
 static void repl_session_destroy(ReplSession* rs) {
@@ -2662,6 +3029,7 @@ static void repl_session_destroy(ReplSession* rs) {
 typedef struct EshkolVmHandle {
     VM*        vm;
     EskbModule mod;
+    FuncChunk* eval_chunk;
     int        mod_owned;  /* 1 if mod is heap-decoded and must be freed */
 } EshkolVmHandle;
 
@@ -2759,6 +3127,7 @@ static int eshkol_vm_validate_module_profile(const EskbModule* mod) {
             if (other->name && strcmp(fn->name, other->name) == 0) return -1;
         }
     }
+    if (mod->n_env < 0 || mod->n_env > mod->functions[0].n_locals) return -1;
 
     for (int pc = 0; pc < mod->code_len; pc++) {
         const uint8_t op = mod->opcodes[pc];
@@ -2775,6 +3144,10 @@ static int eshkol_vm_validate_module_profile(const EskbModule* mod) {
             int n_upvalues = (operand >> 16) & 0xFF;
             if (const_idx < 0 || const_idx >= mod->n_constants) return -1;
             if (mod->const_types && mod->const_types[const_idx] != ESKB_CONST_INT64) return -1;
+            if (mod->const_ints) {
+                int32_t func_pc = (int32_t)mod->const_ints[const_idx];
+                if (func_pc < 0 || func_pc >= mod->code_len) return -1;
+            }
             if (n_upvalues < 0 ||
                 n_upvalues > ESHKOL_VM_MAX_CLOSURE_UPVALUES) return -1;
             break;
@@ -2782,9 +3155,14 @@ static int eshkol_vm_validate_module_profile(const EskbModule* mod) {
         case OP_CLOSURE_LONG:
             if (operand < 0 || operand >= mod->n_constants) return -1;
             if (mod->const_types && mod->const_types[operand] != ESKB_CONST_INT64) return -1;
+            if (mod->const_ints) {
+                int32_t func_pc = (int32_t)mod->const_ints[operand];
+                if (func_pc < 0 || func_pc >= mod->code_len) return -1;
+            }
             if (pc + 1 >= mod->code_len ||
                 mod->opcodes[pc + 1] != OP_CLOSURE_COUNT ||
-                mod->operands[pc + 1] < 0) return -1;
+                mod->operands[pc + 1] < 0 ||
+                mod->operands[pc + 1] > ESHKOL_VM_MAX_CLOSURE_UPVALUES) return -1;
             pc++;
             break;
         case OP_CLOSURE_COUNT:
@@ -2803,6 +3181,14 @@ static int eshkol_vm_validate_module_profile(const EskbModule* mod) {
         case OP_POPN:
         case OP_PACK_REST:
             if (!eshkol_vm_validate_stack_operand(operand)) return -1;
+            break;
+        case OP_TAIL_CALL_POPN: {
+            int argc = operand & 0xFFFF;
+            if (!eshkol_vm_validate_stack_operand(argc)) return -1;
+            break;
+        }
+        case OP_GLOBAL_MARK:
+            if (operand < 0 || operand > ESHKOL_VM_STACK_SIZE) return -1;
             break;
         case OP_VEC_CREATE:
             if (!eshkol_vm_validate_vec_create_operand(operand)) return -1;
@@ -2890,6 +3276,58 @@ static int eshkol_vm_materialize_eskb_constants(VM* vm, const EskbModule* mod,
     }
     vm->n_constants = mod->n_constants;
     return 0;
+}
+
+/* Rebuild the compiler-side binding view needed by runtime eval. Legacy
+ * images have no ENV section and therefore expose an empty source environment
+ * (literal/builtin eval still works; unresolved source names fail closed). */
+static FuncChunk* eshkol_vm_make_eval_chunk(VM* vm, const EskbModule* mod) {
+    if (!vm || !mod || mod->code_len <= 0) return NULL;
+    FuncChunk* c = (FuncChunk*)calloc(1, sizeof(*c));
+    if (!c || chunk_init_arrays(c) != 0) { free(c); return NULL; }
+    if (mod->code_len > c->code_cap) {
+        Instr* code = (Instr*)realloc(c->code, (size_t)mod->code_len * sizeof(*code));
+        if (!code) { chunk_free_arrays(c); free(c); return NULL; }
+        c->code = code; c->code_cap = mod->code_len;
+    }
+    for (int i = 0; i < mod->code_len; i++)
+        c->code[i] = (Instr){mod->opcodes[i], mod->operands[i]};
+    c->code_len = mod->code_len;
+    if (mod->n_constants > c->const_cap) {
+        Value* constants = (Value*)realloc(c->constants,
+                                           (size_t)mod->n_constants * sizeof(*constants));
+        if (!constants) { chunk_free_arrays(c); free(c); return NULL; }
+        c->constants = constants; c->const_cap = mod->n_constants;
+    }
+    for (int i = 0; i < mod->n_constants; i++) c->constants[i] = vm->constants[i];
+    c->n_constants = mod->n_constants;
+    if (mod->n_env > c->local_cap) {
+        Local* locals = (Local*)realloc(c->locals, (size_t)mod->n_env * sizeof(*locals));
+        if (!locals) { chunk_free_arrays(c); free(c); return NULL; }
+        c->locals = locals; c->local_cap = mod->n_env;
+    }
+    for (int i = 0; i < mod->n_env; i++) {
+        Local* local = &c->locals[i];
+        memset(local, 0, sizeof(*local));
+        local->name = strdup(mod->env_names[i]);
+        if (!local->name) { chunk_free_arrays(c); free(c); return NULL; }
+        local->slot = i;
+        local->boxed = (mod->env_flags[i] & ESKB_ENV_BOXED) != 0;
+        local->compiler_temporary = (mod->env_flags[i] & ESKB_ENV_TEMPORARY) != 0;
+        local->serial = ++g_vm_binding_serial;
+        ++c->n_locals;
+    }
+    c->stack_depth = c->n_locals;
+    vm->eval_chunk = c;
+    return c;
+}
+
+static void eshkol_vm_free_eval_chunk(VM* vm) {
+    if (!vm || !vm->eval_chunk) return;
+    FuncChunk* c = (FuncChunk*)vm->eval_chunk;
+    chunk_free_arrays(c);
+    free(c);
+    vm->eval_chunk = NULL;
 }
 
 static const EskbFunction* eshkol_vm_find_module_function(const EskbModule* mod,
@@ -3001,6 +3439,13 @@ EshkolVmHandle* eshkol_vm_load_chunk_with_options(const void* buffer, size_t siz
         free(h);
         return NULL;
     }
+    h->eval_chunk = eshkol_vm_make_eval_chunk(h->vm, &h->mod);
+    if (!h->eval_chunk) {
+        vm_free(h->vm);
+        eskb_module_free(&h->mod);
+        free(h);
+        return NULL;
+    }
     return h;
 }
 
@@ -3083,15 +3528,21 @@ int eshkol_vm_function_info(EshkolVmHandle* h, int index,
     return 0;
 }
 
-void eshkol_vm_destroy(EshkolVmHandle* h) {
+void eshkol_vm_release_chunk(EshkolVmHandle* h) {
     if (!h) return;
     if (h->vm) {
         vm_run_exit_handlers(h->vm);
+        eshkol_vm_free_eval_chunk(h->vm);
         vm_free(h->vm);
     }
     if (h->mod_owned) eskb_module_free(&h->mod);
     free(h);
 }
+#ifdef ESHKOL_VM_WASM
+void eshkol_vm_destroy(EshkolVmInstance* inst) {
+    eshkol_vm_release_chunk((EshkolVmHandle*)(void*)inst);
+}
+#endif
 
 /* Top-of-stack inspector — exposes the last-pushed value as int64 for tests
  * that want to do a return-value smoke check without exposing Value internals.
@@ -3105,6 +3556,10 @@ int eshkol_vm_top_int64(EshkolVmHandle* h, int64_t* out) {
     if (v.type == VAL_BOOL) { *out = v.as.b ? 1 : 0; return 0; }
     return -1;
 }
+
+#ifndef ESHKOL_VM_WASM
+#include "vm_embed_api.c"
+#endif
 
 #if !defined(ESHKOL_VM_LIBRARY_MODE) && !defined(GENERATE_PRELUDE_CACHE)
 #include <eshkol/core/config.h>
@@ -3153,7 +3608,7 @@ int main(int argc, char** argv) {
             } else if (!positional_only && strcmp(argv[i], "--trace") == 0) {
                 trace = 1; g_trace_on = 1;
             } else if (!positional_only && strcmp(argv[i], "--emit-eskb") == 0 && i + 1 < argc) {
-                eskb_output = argv[++i]; g_eskb_output_path = eskb_output;
+                eskb_output = argv[++i];
             } else if (!positional_only &&
                        strncmp(argv[i], "--max-source-bytes=", 19) == 0) {
                 size_t bytes = 0;
@@ -3223,11 +3678,18 @@ int main(int argc, char** argv) {
                         eskb_module_free(&mod);
                         return 1;
                     }
+                    if (!eshkol_vm_make_eval_chunk(vm, &mod)) {
+                        fprintf(stderr, "ERROR: cannot reconstruct ESKB evaluation environment in %s\n", input);
+                        vm_free(vm);
+                        eskb_module_free(&mod);
+                        return 1;
+                    }
                     fprintf(stderr, "=== Eshkol VM — running %s ===\n", input);
                     vm_run(vm);
                     vm_run_exit_handlers(vm);
                     fprintf(stderr, "=== Execution complete ===\n");
                     run_failed = vm_report_fatal(vm);
+                    eshkol_vm_free_eval_chunk(vm);
                     vm_free(vm);
                     eskb_module_free(&mod);
                 } else {
@@ -3250,7 +3712,10 @@ int main(int argc, char** argv) {
                 fread(source, 1, (size_t)flen, f); source[flen] = 0; fclose(f);
                 fprintf(stderr, "=== Eshkol VM+Compiler — compiling %s ===\n", input);
                 g_source_file_path = input;
-                run_failed = compile_and_run(source);
+                if (eskb_output && eshkol_emit_eskb_with_source_path(source, eskb_output, input) != 0)
+                    run_failed = 1;
+                else
+                    run_failed = compile_and_run(source);
                 free(source);
                 /* A program the compiler REFUSED never executed, so saying it
                  * completed would contradict the nonzero exit right above it
@@ -3276,6 +3741,7 @@ int main(int argc, char** argv) {
         test_map();
         test_closures();
         printf("\n=== Tests complete ===\n");
+        if (!test_parameter_save_refusal()) return 1;
         int source_failures = run_source_tests();
         if (source_failures != 0) return 1;
     }

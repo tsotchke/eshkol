@@ -142,14 +142,29 @@ SyntaxRulesOutcome syntax_rules_apply(const MacroSyntax& transformer,
     std::vector<SynPtr> owned;
     std::vector<eshkol_syn*> patterns, templates;
     for (const auto& rule : transformer.rules) {
-        owned.emplace_back(to_syn(rule.first));
-        patterns.push_back(owned.back().get());
-        owned.emplace_back(to_syn(rule.second));
-        templates.push_back(owned.back().get());
+        SynPtr pat(to_syn(rule.first));
+        if (!pat) {
+            error = "failed to convert macro pattern syntax";
+            return SyntaxRulesOutcome::Error;
+        }
+        patterns.push_back(pat.get());
+        owned.push_back(std::move(pat));
+
+        SynPtr tmpl(to_syn(rule.second));
+        if (!tmpl) {
+            error = "failed to convert macro template syntax";
+            return SyntaxRulesOutcome::Error;
+        }
+        templates.push_back(tmpl.get());
+        owned.push_back(std::move(tmpl));
     }
     std::vector<const char*> literals;
     for (const auto& literal : transformer.literals) literals.push_back(literal.c_str());
     SynPtr use_syn(to_syn(use));
+    if (!use_syn) {
+        error = "failed to convert macro use syntax";
+        return SyntaxRulesOutcome::Error;
+    }
 
     KeywordContext context{&keyword, {}};
     eshkol_syn* result = nullptr;

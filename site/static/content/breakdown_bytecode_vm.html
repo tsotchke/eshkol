@@ -1,6 +1,6 @@
 <h1 id="bytecode-vm-architecture">Bytecode VM Architecture</h1>
 <h2 id="overview">Overview</h2>
-<p>Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 72-opcode instruction set: 64 base opcodes (0–63) plus eight (64–71) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise and the popped tail call. The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artifact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:</p>
+<p>Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 73-opcode instruction set (<code>OP_COUNT = 73</code> in <code>lib/backend/vm_core.c</code>): 64 base opcodes (0–63) plus nine extended opcodes (64–72) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise, the popped tail call, and coverage binding reads (<code>OP_LANGUAGE_COVERAGE_READ = 72</code>). The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artifact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:</p>
 <ol type="1">
 <li><strong>WebAssembly execution</strong> — the browser REPL at eshkol.ai</li>
 <li><strong>Weight matrix compilation</strong> — programs compile to transformer neural network weights (see <a href="/docs#page=breakdown_computable_transformer" data-url="/content/breakdown_computable_transformer.html">Computable Transformer</a>)</li>
@@ -10,7 +10,7 @@
 <p>The VM is a unity-build C system: <code>eshkol_vm.c</code> includes all modules via <code>#include</code>:</p>
 <pre><code>eshkol_vm.c (hub)
  ├─ vm_core.c       — VM struct, stack, heap, value types
- ├─ vm_run.c        — 72-opcode dispatch loop (computed-goto + switch fallback)
+ ├─ vm_run.c        — 73-opcode dispatch loop (computed-goto + switch fallback)
  ├─ vm_ops.c        — comparison, pair, vector and operand-stack opcode bodies
  ├─ vm_frame.c      — upvalue access, closure construction, the return sequence
  ├─ vm_control.c    — continuation capture/resume, dynamic wind, handler stack
@@ -263,15 +263,9 @@ ESHKOL_VM_NO_DISASM=1 ./build/eshkol-vm-standalone-test
 # Run an Eshkol program
 ./build/eshkol-vm-standalone-test program.esk
 
-# Build for WebAssembly (browser REPL)
-emcc -O2 -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME=&#39;EshkolVM&#39; \
-  -s EXPORTED_RUNTIME_METHODS=&#39;[&quot;ccall&quot;,&quot;cwrap&quot;]&#39; \
-  -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
-  -DESHKOL_VM_WASM -DESHKOL_VM_NO_DISASM \
-  -I inc -I lib/backend lib/backend/vm_wasm_repl.c lib/core/unicode.cpp \
-  lib/core/model_io_atomic.c \
-  -o site/static/eshkol-vm.js -lm</code></pre>
-<p><code>-I inc</code> is required (the VM includes <code>eshkol/backend/vm_limits.h</code>). The <code>model_io_atomic.c</code> source supplies the VM’s checkpoint-save dependency; omitting it leaves <code>tensor-save</code> and <code>model-save</code> as unresolved aborting stubs. Only the three native leaf runtime dependencies listed below are intentionally unresolved. Accordingly, <code>ERROR_ON_UNDEFINED_SYMBOLS=0</code> leaves the three native leaf runtime deps that are not linked into the VM WASM (<code>eshkol_qrng_uint64</code>, <code>eshkol_qrng_double</code>, <code>eshkol_linear_solve</code>) as aborting stubs, so a program that calls them fails cleanly instead of silently mis-executing. <code>scripts/run_wasm_differential.sh</code> builds the same translation unit with the same two settings.</p>
+# Build the browser VM, its portable timer variant and the standard module set
+BUILD_DIR=build scripts/build-wasm-repl.sh</code></pre>
+<p>The product and differential builds link the same portable runtime sources and reject unresolved functions. The browser links the classical RNG implementation used by native builds without Moonlab. Its entropy source label is <code>classical-fallback</code>. The standard module pack is verified when the browser VM starts.</p>
 <h3 id="filesystem-free-stdlib-bootstrap">Filesystem-free stdlib bootstrap</h3>
 <p>The browser VM has no host filesystem. Its checked-in <code>lib/backend/vm_prelude_cache.h</code> is therefore a compiled bootstrap image, not just a convenience cache: it contains the VM builtin preamble, the VM Scheme prelude, and the complete dependency closure of the canonical <code>lib/stdlib.esk</code>. The cache generator is built from the current source tree and is the only path that reads those <code>.esk</code> files while producing the image. The cache staleness gate compares the generated header byte-for-byte, so a stdlib edit cannot leave the WASM VM running an older surface.</p>
 <p>The browser product VM also embeds these pure source modules, generated from their exact UTF-8 bytes by <code>scripts/build-wasm-repl.sh</code>:</p>
@@ -284,12 +278,14 @@ emcc -O2 -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME=&#39;EshkolVM&#39; \
 </ul>
 <p>They use the normal VM module compiler, including import aliases, exports, privacy, and per-compilation cache tracking. Product WASM has no filesystem or general source loader. A module outside this five-module set fails compilation before the program runs; it is not treated as a successful no-op. The generated header records source hashes and can be checked with <code>python3 scripts/generate_wasm_embedded_modules.py --output build/generated/vm_embedded_modules.h --check</code>.</p>
 <p>The WASM execute-and-diff lane admits fixtures from <code>tests/vm_parity/corpus/</code> by default. A fixture that requires a host file, descriptor, or another unavailable host capability must have an explicit <code>EXCLUDED</code> row in <code>tests/wasm_diff/EXCLUSIONS.tsv</code> with its individual reason. The row emits an <code>EXCLUDED</code> trace event; it is not a blanket corpus skip. Stdlib-only fixtures remain in the supported corpus and must match desktop.</p>
+<h2 id="vm-parity-manifest">VM Parity Manifest</h2>
+<p>Native-vs-VM coverage is tracked construct by construct in the VM parity manifest. As of v1.4.0-connection the manifest has 1,007 rows: <strong>1,007 <code>vm-supported</code>, 0 <code>native-only-justified</code>, and 0 <code>gap</code></strong> (zero-waiver parity, with 512/512 differential checks passing). The manifest enforces that any construct outside the supported set fails loudly rather than silently diverging.</p>
 <h2 id="eskb-binary-format">ESKB Binary Format</h2>
 <p>Programs compile to ESKB (Eshkol Bytecode) binary format:</p>
 <pre class="bash"><code>eshkol-run program.esk -B program.eskb</code></pre>
 <p>ESKB files contain: - Magic number: <code>ESKB</code> - Instruction count + constant count - Opcode/operand pairs - Constant pool (integers, floats, strings) - CRC32 checksums</p>
 <h2 id="web-compilation-server">Web Compilation Server</h2>
-<p><code>exe/eshkol-server.cpp</code> (841 lines) provides an HTTP API for on-demand compilation:</p>
+<p><code>exe/eshkol-server.cpp</code> (999 lines) provides an HTTP API for on-demand compilation:</p>
 <pre><code>POST /compile  — compile Eshkol code to WASM
   Request:  { &quot;code&quot;: &quot;(display 42)&quot;, &quot;session_id&quot;: &quot;...&quot; }
   Response: { &quot;wasm&quot;: &quot;...&quot;, &quot;session_id&quot;: &quot;...&quot; }

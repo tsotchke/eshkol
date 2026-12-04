@@ -1042,6 +1042,7 @@ private:
 
     // Helper: Get arena pointer from global
     llvm::Value* getArenaPtr();
+    llvm::Value* createADVariableInArena(llvm::Value* value, llvm::Value* owner_arena);
 
     // Helper: Get or declare math function
     llvm::Function* getMathFunc(const std::string& name);

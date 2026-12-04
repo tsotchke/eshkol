@@ -2,6 +2,8 @@
 
 (require stdlib)
 (require core.logging)
+(require core.fibers)
+(require core.json)
 
 (define passed 0)
 (define failed 0)
@@ -117,6 +119,60 @@
                     (log-info "after-error")))))
   (check "restores trace id after raised scope"
          (= (string-count restored "\"trace_id\"") 0)))
+
+;; FIFO yields put both nested trace scopes on suspended fiber stacks.
+;; A unwinds its inner scope, then cancels B while B's inner scope is live.
+(define cancel-target #f)
+(define (trace-fiber-a)
+  (log-with-trace! "A"
+    (lambda ()
+      (guard (e ((eq? e 'expected) (log-info "A caught")))
+        (log-with-trace! "A.inner"
+          (lambda ()
+            (fiber-yield)
+            (log-info "A resumed")
+            (raise 'expected))))
+      (fiber-cancel! cancel-target)
+      (fiber-yield)
+      (log-info "A after cancel")))
+  (log-info "A outside"))
+
+(define (trace-fiber-b)
+  (log-with-trace! "B"
+    (lambda ()
+      (guard (e ((fiber-cancelled? e)
+                 (log-info "B unwinding")
+                 (raise e)))
+        (log-with-trace! "B.inner"
+          (lambda ()
+            (log-info "B entered")
+            (fiber-yield)
+            (log-info "unexpected resume")))))))
+
+(let* ((logs (capture-log
+               (lambda ()
+                 (let ((a (spawn trace-fiber-a)))
+                   (set! cancel-target (spawn trace-fiber-b))
+                   (run-fibers)
+                   (fiber-join a)
+                   (let ((condition (guard (e (#t e)) (fiber-join cancel-target) #f)))
+                     (check "join raises B's cancellation"
+                            (and (fiber-cancelled? condition)
+                                 (eq? (fiber-cancelled-fiber condition) cancel-target)))))
+                 (log-info "scheduler outside"))))
+       (input (open-input-string logs)))
+  (for-each
+    (lambda (expected)
+      (let* ((line (read-line input))
+             (record (and (string? line) (json-parse line))))
+        (check (car expected)
+               (and record
+                    (equal? (json-get record "msg") (car expected))
+                    (equal? (json-get record "trace_id" 'absent) (cadr expected))))))
+    '(("B entered" "B.inner") ("A resumed" "A.inner") ("A caught" "A")
+      ("B unwinding" "B") ("A after cancel" "A") ("A outside" absent)
+      ("scheduler outside" absent)))
+  (check "no extra log records" (eof-object? (read-line input))))
 
 (let ((path "/tmp/eshkol_logging_test.jsonl"))
   (log-set-output! path)

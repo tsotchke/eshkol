@@ -37,12 +37,30 @@ with tempfile.TemporaryDirectory() as directory:
     check(refuses(lambda:corpus.canonical_bits({'bits_path':'bad.bits'})))
     check(refuses(lambda:corpus.corpus_bytes('good',2)))
 corpus.BASE=old
-normal=corpus.command([sys.executable,'-c','import sys;sys.stdout.write("ok")'],b'',2,256)
-check(normal['stdout']==b'ok' and normal['exit_code']==0 and not normal['output_limited'])
-flood=corpus.command([sys.executable,'-c','import os\nwhile True: os.write(1,b"x"*65536)'],b'',2,256)
-check(flood['output_limited'] and len(flood['stdout'])<=8*1024**2+65536)
-blocked=corpus.command([sys.executable,'-c','import time;time.sleep(2)'],b'x'*65536,.1,256)
-check(blocked['timed_out'] and blocked['wall_seconds']<1)
+if corpus.address_space_limit_available(256 * 1024**2):
+    normal=corpus.command([sys.executable,'-c','import sys;sys.stdout.write("ok")'],b'',2,256)
+    check(normal['stdout']==b'ok' and normal['exit_code']==0 and not normal['output_limited'])
+    flood=corpus.command([sys.executable,'-c','import os\nwhile True: os.write(1,b"x"*65536)'],b'',2,256)
+    check(flood['output_limited'] and len(flood['stdout'])<=8*1024**2+65536)
+    blocked=corpus.command([sys.executable,'-c','import time;time.sleep(2)'],b'x'*65536,.1,256)
+    check(blocked['timed_out'] and blocked['wall_seconds']<1)
+    actual = corpus.command([sys.executable, '-c',
+        'import resource; print(resource.getrlimit(resource.RLIMIT_AS))'], b'', 2, 256)
+    check(actual['stdout'].strip() == b'(268435456, 268435456)' and actual['exit_code'] == 0)
+    print('BINARY REVIEW RESOURCE CONTROLS: enforced 256 MiB in the child')
+else:
+    # The requested target must never start if its hard memory budget cannot
+    # be installed. Positive bounded execution is exercised by the Linux lane.
+    with tempfile.TemporaryDirectory() as directory:
+        marker = Path(directory) / 'child-ran'
+        try:
+            corpus.command([sys.executable, '-c',
+                'import pathlib,sys;pathlib.Path(sys.argv[1]).touch()', str(marker)], b'', 2, 256)
+        except corpus.AddressSpaceLimitUnavailable:
+            check(not marker.exists())
+        else:
+            raise AssertionError('a corpus backend ran without its required hard memory budget')
+    print('BINARY REVIEW RESOURCE CONTROLS: host refused 256 MiB before target execution')
 # Resealing a modified payload must not bypass structural/identity checks.
 with tempfile.TemporaryDirectory() as directory:
     copy=Path(directory)/'corpus';shutil.copytree(old,copy)

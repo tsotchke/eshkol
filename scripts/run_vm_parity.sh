@@ -159,7 +159,7 @@ else
         "vm_gap_canonicalization" "gap evidence sidecar is stale or incomplete"
 fi
 
-audit_out=$(python3 "$REPO_ROOT/scripts/vm_parity_audit.py" 2>&1); audit_rc=$?
+audit_out=$(python3 "$REPO_ROOT/scripts/vm_parity_audit.py" --require-full-support 2>&1); audit_rc=$?
 echo "$audit_out"
 if [ $audit_rc -eq 0 ]; then
     report PASS "tests/vm_parity/PARITY.tsv::surface-audit" "vm_parity_audit" \
@@ -287,7 +287,7 @@ for f in "${corpus_files[@]}"; do
 
     native_args=(-r "$f")
     case "$base" in
-        17_guard_raise|18_call_cc)
+        17_guard_raise|18_call_cc|73_guard_return_cleanup)
             # These primitives are compiler/runtime builtins and do not depend
             # on the Scheme stdlib.  Loading the full stdlib makes LLVM spend
             # roughly three minutes optimizing either tiny probe on macOS
@@ -310,21 +310,26 @@ for f in "${corpus_files[@]}"; do
     nrc=$?
     normalize "$d/native.raw" "$d/native.out"
 
+    nodeid="tests/vm_parity/corpus/$base.esk"
+    if [ "$nrc" -ne 0 ]; then
+        # Both comparisons need this same native reference. A partial or
+        # empty output from a failed run cannot establish agreement or drift.
+        nclass=$(eshkol_outcome_classify_exit "$nrc")
+        detail="native -r exited $nrc; no native comparison value"
+        report "$nclass" "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" "$detail"
+        if [ "$DO_ESKB" -eq 1 ]; then
+            report "$nclass" "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" "$detail"
+        fi
+        continue
+    fi
+
     ESHKOL_VM_NO_DISASM=1 eshkol_outcome_retry_guarded "$TIMEOUT_RUN" "$d/vmsrc.raw" "$d/vmsrc.err" \
         "$VM_BIN" "$f"
     vrc=$?
     normalize "$d/vmsrc.raw" "$d/vmsrc.out"
 
-    nodeid="tests/vm_parity/corpus/$base.esk"
-    nclass=$(eshkol_outcome_classify_exit "$nrc")
     vclass=$(eshkol_outcome_classify_exit "$vrc")
-    if [ "$nclass" = INFRA ]; then
-        report INFRA "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
-            "native -r timed out/infra after retry (rc=$nrc) — no parity verdict obtained"
-    elif [ $nrc -ne 0 ]; then
-        report FAIL "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
-            "native -r exited $nrc (corpus programs must be green natively)"
-    elif [ "$vclass" = INFRA ]; then
+    if [ "$vclass" = INFRA ]; then
         report INFRA "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
             "vm-src timed out/infra after retry (rc=$vrc) — no parity verdict obtained"
     elif [ $vrc -ne 0 ] || ! vm_stderr_clean "$d/vmsrc.err"; then
@@ -514,7 +519,7 @@ for f in "${fatal_files[@]}"; do
     elif ! grep -qE "ERROR|OVERFLOW|BY ZERO" "$d/vm.err"; then
         report FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
             "VM exited $vrc but printed no diagnostic on stderr"
-    elif grep -q "MUST-NOT-PRINT" "$d/vm.raw"; then
+    elif grep -qE "MUST-NOT-PRINT|UNREACHABLE" "$d/vm.raw"; then
         report FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
             "VM continued past the fatal form"
     else
@@ -561,6 +566,16 @@ else
         "vm_dispatch_native exercised by $gate_summary"
     emit_test_result "vm_parity_gate" "PASS" "$gate_summary"
     rc=0
+fi
+
+# Only the full native/VM/ESKB run can attest this v1.4 release criterion.
+if [ "$DO_ESKB" -eq 1 ]; then
+    case "$rc" in
+        0) strict_verdict=PASS ;;
+        1) strict_verdict=FAIL ;;
+        *) strict_verdict=INFRA ;;
+    esac
+    emit_event "vm_parity_strict_full" "$strict_verdict" "$gate_summary"
 fi
 
 # Mirror only after every event (including the final gate verdict) has been

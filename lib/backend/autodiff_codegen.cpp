@@ -705,19 +705,23 @@ llvm::Value* AutodiffCodegen::seedForwardAndPushCorePlain(llvm::Value* point_tag
     // nilpotent perturbation carried by the 8-jet, so THREE simultaneous
     // forward differentiations nest exactly (gradient-over-derivative-of-
     // derivative). We preserve the components the point already carries (so the
-    // outer perturbations survive). level >= 3 aliases onto ep (approximate —
-    // beyond the 3 perturbations the 8-jet can represent).
+    // outer perturbations survive). level >= 3 exceeds the 3 independent
+    // perturbation slots of the 8-jet and fails closed with a runtime error
+    // instead of silently aliasing onto ep.
     llvm::Value* base = safeUnpackDualFromTagged(point_tagged); // 8-jet
     llvm::Value* is_l0 = b.CreateICmpEQ(level, llvm::ConstantInt::get(ctx_.int64Type(), 0));
     llvm::Value* is_l1 = b.CreateICmpEQ(level, llvm::ConstantInt::get(ctx_.int64Type(), 1));
+    llvm::Value* is_l2 = b.CreateICmpEQ(level, llvm::ConstantInt::get(ctx_.int64Type(), 2));
     llvm::Value* one = llvm::ConstantFP::get(ctx_.doubleType(), 1.0);
 
     llvm::Function* fn = b.GetInsertBlock()->getParent();
-    llvm::BasicBlock* l0bb  = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_e1", fn);
-    llvm::BasicBlock* l1bb  = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_e2", fn);
-    llvm::BasicBlock* lelse = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_ep_chk", fn);
-    llvm::BasicBlock* l2bb  = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_ep", fn);
-    llvm::BasicBlock* mbb   = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_merge", fn);
+    llvm::BasicBlock* l0bb   = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_e1", fn);
+    llvm::BasicBlock* l1bb   = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_e2", fn);
+    llvm::BasicBlock* lelse  = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_ep_chk", fn);
+    llvm::BasicBlock* l2chk  = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_l2_chk", fn);
+    llvm::BasicBlock* l2bb   = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_ep", fn);
+    llvm::BasicBlock* lerrbb = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_overflow", fn);
+    llvm::BasicBlock* mbb    = llvm::BasicBlock::Create(ctx_.context(), "fwd_seed_merge", fn);
     b.CreateCondBr(is_l0, l0bb, lelse);
 
     b.SetInsertPoint(l0bb);
@@ -726,17 +730,54 @@ llvm::Value* AutodiffCodegen::seedForwardAndPushCorePlain(llvm::Value* point_tag
     llvm::BasicBlock* l0e = b.GetInsertBlock();
 
     b.SetInsertPoint(lelse);
-    b.CreateCondBr(is_l1, l1bb, l2bb);
+    b.CreateCondBr(is_l1, l1bb, l2chk);
 
     b.SetInsertPoint(l1bb);
     llvm::Value* s1 = b.CreateInsertValue(base, one, {kJetE2});
     b.CreateBr(mbb);
     llvm::BasicBlock* l1e = b.GetInsertBlock();
 
+    b.SetInsertPoint(l2chk);
+    b.CreateCondBr(is_l2, l2bb, lerrbb);
+
     b.SetInsertPoint(l2bb);
     llvm::Value* s2 = b.CreateInsertValue(base, one, {kJetEp});  // reverse-seed companion slot
     b.CreateBr(mbb);
     llvm::BasicBlock* l2e = b.GetInsertBlock();
+
+    b.SetInsertPoint(lerrbb);
+    {
+        llvm::FunctionType* fprintf_type = llvm::FunctionType::get(
+            ctx_.int32Type(), {ctx_.ptrType(), ctx_.ptrType()}, true);
+        llvm::FunctionCallee fprintf_fn = ctx_.module().getOrInsertFunction("fprintf", fprintf_type);
+#ifdef _WIN32
+        llvm::FunctionType* stream_type = llvm::FunctionType::get(ctx_.ptrType(), {}, false);
+        llvm::FunctionCallee stderr_fn = ctx_.module().getOrInsertFunction(
+            runtime::stderr_stream_symbol, stream_type);
+        llvm::Value* stderr_val = b.CreateCall(stderr_fn, {});
+#else
+#ifdef __APPLE__
+        const char* stderr_name = "__stderrp";
+#else
+        const char* stderr_name = "stderr";
+#endif
+        llvm::GlobalVariable* stderr_var = ctx_.module().getGlobalVariable(stderr_name);
+        if (!stderr_var) {
+            stderr_var = new llvm::GlobalVariable(ctx_.module(), ctx_.ptrType(), false,
+                llvm::GlobalValue::ExternalLinkage, nullptr, stderr_name);
+        }
+        llvm::Value* stderr_val = b.CreateLoad(ctx_.ptrType(), stderr_var);
+#endif
+        llvm::Value* fmt_str = eshkol::llvm_compat::createGlobalString(
+            b,
+            "Error: forward-mode 8-jet perturbation level %lld exceeds maximum supported depth (3); "
+            "use derivative-n or taylor for higher-order differentiation\n");
+        b.CreateCall(fprintf_fn, {stderr_val, fmt_str, level});
+        llvm::FunctionCallee abort_fn = ctx_.module().getOrInsertFunction(
+            "abort", llvm::FunctionType::get(ctx_.voidType(), false));
+        b.CreateCall(abort_fn);
+        b.CreateUnreachable();
+    }
 
     b.SetInsertPoint(mbb);
     llvm::PHINode* seeded = b.CreatePHI(ctx_.dualNumberType(), 3, "fwd_seeded");
@@ -3343,6 +3384,11 @@ void AutodiffCodegen::accumulateTensorGradient(
  * @return pointer to the newly allocated AD node, or nullptr on failure.
  */
 llvm::Value* AutodiffCodegen::createADVariable(llvm::Value* value, size_t var_index) {
+    (void)var_index;
+    return createADVariableInArena(value, getArenaPtr());
+}
+
+llvm::Value* AutodiffCodegen::createADVariableInArena(llvm::Value* value, llvm::Value* owner_arena) {
     if (!value) return nullptr;
 
     // Convert value to double if needed
@@ -3350,16 +3396,18 @@ llvm::Value* AutodiffCodegen::createADVariable(llvm::Value* value, size_t var_in
         value = ctx_.builder().CreateSIToFP(value, ctx_.doubleType());
     }
 
-    // Allocate AD node
-    llvm::Value* arena_ptr = getArenaPtr();
-    if (!arena_ptr) return nullptr;
-
-    llvm::Function* alloc_func = mem_.getArenaAllocateAdNodeWithHeader();
-    if (!alloc_func) return nullptr;
-
-    llvm::Value* node_ptr = ctx_.builder().CreateCall(alloc_func, {arena_ptr});
-
+    // A seed can be created before its tape becomes the active recording
+    // context. Allocate it in the explicitly selected arena so a region
+    // entered by the differentiated function can still recognize its slots.
     llvm::StructType* ad_type = ctx_.adNodeType();
+    llvm::Function* allocate = mem_.getArenaAllocateWithHeader();
+    if (!allocate || !owner_arena) return nullptr;
+    auto* size_type = allocate->getFunctionType()->getParamType(1);
+    auto size = ctx_.module().getDataLayout().getTypeAllocSize(ad_type).getFixedValue();
+    llvm::Value* node_ptr = ctx_.builder().CreateCall(allocate, {
+        owner_arena, llvm::ConstantInt::get(size_type, size),
+        ctx_.builder().getInt8(CALLABLE_SUBTYPE_AD_NODE), ctx_.builder().getInt8(0)});
+    ctx_.builder().CreateStore(llvm::Constant::getNullValue(ad_type), node_ptr);
 
     // Set type = AD_NODE_VARIABLE (1)
     llvm::Value* type_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 0);
@@ -3368,17 +3416,6 @@ llvm::Value* AutodiffCodegen::createADVariable(llvm::Value* value, size_t var_in
     // Set value
     llvm::Value* value_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 1);
     ctx_.builder().CreateStore(value, value_ptr);
-
-    // Initialize gradient = 0.0 (will be set during backward pass)
-    llvm::Value* grad_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 2);
-    ctx_.builder().CreateStore(llvm::ConstantFP::get(ctx_.doubleType(), 0.0), grad_ptr);
-
-    // Set input pointers to null (variables have no inputs)
-    llvm::Value* input1_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 3);
-    ctx_.builder().CreateStore(llvm::ConstantPointerNull::get(ctx_.ptrType()), input1_ptr);
-
-    llvm::Value* input2_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 4);
-    ctx_.builder().CreateStore(llvm::ConstantPointerNull::get(ctx_.ptrType()), input2_ptr);
 
     // Set node ID
     llvm::Value* id_ptr = ctx_.builder().CreateStructGEP(ad_type, node_ptr, 5);
@@ -5205,7 +5242,7 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
                     // this block (to rvt_fov), so no tape
                     // pointer can reach the cast and become a subnormal ~1e-310.
                     Value* rvt_edbl = b.CreateBitCast(rvt_ebits, ctx_.doubleType());
-                    Value* rvt_node = createADVariable(rvt_edbl, 0);
+                    Value* rvt_node = createADVariableInArena(rvt_edbl, rvt_tape_arena);
                     b.CreateStore(rvt_node, b.CreateGEP(ctx_.ptrType(), rvt_nodes_t, rvt_jv));
                     b.CreateStore(b.CreatePtrToInt(rvt_node, ctx_.int64Type()),
                         b.CreateGEP(ctx_.int64Type(), rvt_ad_elems, rvt_jv));
@@ -6682,6 +6719,18 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     bool grad_vec_point_reverse =
         (grad_arity_early <= 1) &&
         (grad_fn_uses_tensors || grad_fn_arith_whole_point || grad_fn_routes_cons);
+    // Top-level ordinary numeric Scheme vectors can use the existing
+    // vector-to-tensor reverse bridge. Nested forward levels retain dual
+    // vectors so their mixed coefficient remains available.
+    Value* grad_top_level_vector = ctx_.builder().CreateAnd(
+        ctx_.builder().CreateICmpEQ(adPertLevelLoad(),
+            ConstantInt::get(ctx_.int64Type(), 0)),
+        ctx_.builder().CreateICmpEQ(
+            ctx_.builder().CreateLoad(ctx_.ptrType(), ctx_.currentAdTape()),
+            ConstantPointerNull::get(ctx_.ptrType())));
+    Value* grad_vec_reverse_runtime = ctx_.builder().CreateOr(
+        grad_top_level_vector,
+        ConstantInt::get(ctx_.int1Type(), grad_vec_point_reverse ? 1 : 0));
 
     // Extract type from input (may be DOUBLE, INT64, TENSOR_PTR, or AD_NODE_PTR for nested gradients)
     Value* input_type = tagged_.getType(vector_val);
@@ -6809,9 +6858,10 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // the reverse-mode tape (via svec→tensor), identical to a #(…)/(tensor …)
     // point; otherwise the forward-mode dual path drops the tangent through the
     // tensor op and returns a silent all-zero gradient.
-    BasicBlock* grad_vec_subtype_target =
-        grad_vec_point_reverse ? grad_vec_to_tensor : scheme_vector_input;
-    ctx_.builder().CreateCondBr(is_vec_subtype_grad, grad_vec_subtype_target, grad_check_cons);
+    BasicBlock* grad_vec_dispatch = BasicBlock::Create(ctx_.context(), "grad_vec_dispatch", current_func);
+    ctx_.builder().CreateCondBr(is_vec_subtype_grad, grad_vec_dispatch, grad_check_cons);
+    ctx_.builder().SetInsertPoint(grad_vec_dispatch);
+    ctx_.builder().CreateCondBr(grad_vec_reverse_runtime, grad_vec_to_tensor, scheme_vector_input);
 
     // A (list …) input is a cons cell (HEAP_SUBTYPE_CONS): convert it to a
     // Scheme vector so it goes through the same path as a (vector …) input.
@@ -6847,7 +6897,7 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
         // reverse-mode tape too (grad_vec_to_tensor reads the converted svec via
         // svec_input_ptr), so its gradient agrees with the equivalent (vector …)
         // point instead of silently zeroing on the forward-mode dual path.
-        ctx_.builder().CreateBr(grad_vec_subtype_target);
+        ctx_.builder().CreateBr(grad_vec_dispatch);
     }
 
     // Check for TENSOR subtype — convert to Scheme vector ONLY for multi-param functions.
@@ -7319,6 +7369,58 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // variable). Reads the Scheme vector layout [len(8)][tagged elems] and
     // writes a plain-double tensor [dims|ndim=1|elems|total].
     ctx_.builder().SetInsertPoint(grad_vec_to_tensor);
+    // ADR-0057: a Scheme-vector/list point routed onto the reverse-mode tensor
+    // tape (grad_vec_point_reverse) cannot nest under a live outer reverse
+    // tape — its inner f64 adjoints would silently erase the outer dependency,
+    // identical to a HEAP_SUBTYPE_TENSOR point. When the enclosing outermost
+    // reverse pass armed its forward-column retry, defer and return a zero
+    // placeholder so the outer pass retries via forward columns.
+    {
+        Value* v2t_outer_tape = ctx_.builder().CreateLoad(ctx_.ptrType(), ctx_.currentAdTape());
+        Value* v2t_has_outer = ctx_.builder().CreateICmpNE(
+            v2t_outer_tape, ConstantPointerNull::get(ctx_.ptrType()));
+        BasicBlock* v2t_nested_check = BasicBlock::Create(ctx_.context(), "v2t_nested_check", current_func);
+        BasicBlock* v2t_defer = BasicBlock::Create(ctx_.context(), "v2t_defer_to_fwd_cols", current_func);
+        BasicBlock* v2t_refuse = BasicBlock::Create(ctx_.context(), "v2t_refuse_nested_rev", current_func);
+        BasicBlock* v2t_proceed = BasicBlock::Create(ctx_.context(), "v2t_proceed", current_func);
+        ctx_.builder().CreateCondBr(v2t_has_outer, v2t_nested_check, v2t_proceed);
+
+        ctx_.builder().SetInsertPoint(v2t_nested_check);
+        Value* v2t_armed = ctx_.builder().CreateICmpNE(
+            ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction("eshkol_ad_retry_armed",
+                FunctionType::get(ctx_.int32Type(), {}, false)), {}),
+            ConstantInt::get(ctx_.int32Type(), 0));
+        ctx_.builder().CreateCondBr(v2t_armed, v2t_defer, v2t_refuse);
+
+        ctx_.builder().SetInsertPoint(v2t_defer);
+        {
+            ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
+                "eshkol_ad_defer_to_forward_columns", FunctionType::get(ctx_.voidType(), {}, false)), {});
+            AllocaInst* defer_pt;
+            AllocaInst* defer_out;
+            {
+                IRBuilder<> eb(&current_func->getEntryBlock(), current_func->getEntryBlock().begin());
+                defer_pt = eb.CreateAlloca(ctx_.taggedValueType(), nullptr, "v2t_defer_point");
+                defer_out = eb.CreateAlloca(ctx_.taggedValueType(), nullptr, "v2t_defer_result");
+            }
+            ctx_.builder().CreateStore(vector_val, defer_pt);
+            ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction("eshkol_ad_zero_gradient",
+                FunctionType::get(ctx_.voidType(), {ctx_.ptrType(), ctx_.ptrType(), ctx_.ptrType()}, false)),
+                {getArenaPtr(), defer_pt, defer_out});
+            ctx_.builder().CreateStore(ctx_.builder().CreateLoad(ctx_.taggedValueType(), defer_out),
+                                       grad_result_slot);
+            ctx_.builder().CreateBr(grad_unified_exit);
+        }
+
+        ctx_.builder().SetInsertPoint(v2t_refuse);
+        ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
+            "eshkol_ad_refuse_perturbed_operand",
+            FunctionType::get(ctx_.voidType(), {ctx_.ptrType()}, false)),
+            {ctx_.builder().CreateGlobalString("reverse arithmetic")});
+        ctx_.builder().CreateUnreachable();
+
+        ctx_.builder().SetInsertPoint(v2t_proceed);
+    }
     // Read the EFFECTIVE Scheme vector (a (vector …) point stored unchanged, or
     // a (list …) point converted by grad_list_to_svec) so both reach the same
     // reverse-mode seeding.
@@ -7613,14 +7715,14 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // Extract the VALUE from outer AD node and create NEW variable for inner gradient
     Value* detected_outer_val_ptr = ctx_.builder().CreateStructGEP(ctx_.adNodeType(), detected_outer_node, 1);
     Value* detected_outer_val = ctx_.builder().CreateLoad(ctx_.doubleType(), detected_outer_val_ptr);
-    Value* new_inner_var = createADVariable(detected_outer_val, 0);
+    Value* new_inner_var = createADVariableInArena(detected_outer_val, partial_tape_arena);
     ctx_.builder().CreateBr(merge_elem);
     BasicBlock* use_ad_exit = ctx_.builder().GetInsertBlock();
 
     // NOT AN AD NODE: Treat as double
     ctx_.builder().SetInsertPoint(not_ad_node);
     Value* elem_as_double2 = ctx_.builder().CreateBitCast(elem_val_int64, ctx_.doubleType());
-    Value* new_var_node2 = createADVariable(elem_as_double2, 0);
+    Value* new_var_node2 = createADVariableInArena(elem_as_double2, partial_tape_arena);
     ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
         "eshkol_ad_node_set_exact_value",
         FunctionType::get(ctx_.voidType(),
@@ -7632,7 +7734,7 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // REGULAR DOUBLE: Normal case - just treat as double
     ctx_.builder().SetInsertPoint(is_regular_double);
     Value* elem_val = ctx_.builder().CreateBitCast(elem_val_int64, ctx_.doubleType());
-    Value* new_var_node = createADVariable(elem_val, 0);
+    Value* new_var_node = createADVariableInArena(elem_val, partial_tape_arena);
     ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
         "eshkol_ad_node_set_exact_value",
         FunctionType::get(ctx_.voidType(),
@@ -8250,7 +8352,11 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
 
     ctx_.builder().CreateCondBr(should_return_ad_node, return_ad_node, return_tensor);
 
-    // DOUBLE BACKWARD PATH: Return AD node connected to outer graph
+    // DOUBLE BACKWARD PATH: Never use a monomial degree heuristic that silently
+    // drops derivatives (returns 0.0) for transcendentals or general expressions.
+    // Under ADR-0057, if an outermost reverse pass armed its forward-column retry,
+    // defer to forward columns so the enclosing pass recomputes the exact higher
+    // derivative via nested forward levels; otherwise refuse explicitly.
     ctx_.builder().SetInsertPoint(return_ad_node);
 
     // Get the scalar gradient value from result tensor
@@ -8260,171 +8366,39 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     Value* scalar_grad_val = ctx_.builder().CreateBitCast(scalar_grad_int, ctx_.doubleType());
 
     // Get current tape (which IS the outer tape after popTapeContext)
-    // After inner gradient's push/pop, ctx_.currentAdTape() is restored to outer tape
     Value* outer_tape_for_result = ctx_.builder().CreateLoad(PointerType::getUnqual(ctx_.context()), ctx_.currentAdTape());
 
-    // Create an AD expression on outer tape that connects gradient to input
-    // For f(x) = x^n, f'(x) = n*x^(n-1)
-    // The gradient depends on x, so we need to express this dependency
-    //
-    // Key insight: For many functions, f'(x) is approximately proportional to some power of x.
-    // We use the chain rule: if result = g(outer) where g is the gradient function,
-    // then d(result)/d(outer) is the Hessian.
-    //
-    // For scalar polynomial-like functions, we can approximate:
-    // result = (grad_value / outer_value) * outer
-    // This gives d(result)/d(outer) = grad_value / outer_value
-    //
-    // For f(x) = x^n: f'(x) = n*x^(n-1), so at x=a, f'(a) = n*a^(n-1)
-    // f''(x) = n*(n-1)*x^(n-2)
-    // f''(a)/f'(a) = (n-1)/a
-    // So f''(a) = f'(a) * (n-1) / a
-    //
-    // We don't know n, but we can compute: f'(a) * derivative_factor
-    // where derivative_factor is an approximation based on function structure.
-    //
-    // For now, use a simple linear connection: result = k * outer
-    // where k = grad_value / outer_value
-    // This gives d(result)/d(outer) = k = grad_value / outer_value
-
-    // Get the stored outer AD node
-    Value* outer_node_for_expr = stored_outer;
-
-    // Get outer node's value
-    Value* outer_val_ptr = ctx_.builder().CreateStructGEP(ctx_.adNodeType(), outer_node_for_expr, 1);
-    Value* outer_val = ctx_.builder().CreateLoad(ctx_.doubleType(), outer_val_ptr);
-
-    // DEGREE-BASED DOUBLE BACKWARD EXPRESSION
-    // The ctx_.gradientXDegree() counter tracks the polynomial degree of f'(x) in x.
-    // For f'(x) = k * x^m:
-    //   - m = 0 (constant): f'(x) = k, f''(x) = 0
-    //   - m = 1 (linear): f'(x) = k*x, f''(x) = k
-    //   - m = 2 (quadratic): f'(x) = k*x², f''(x) = 2*k*x
-    //
-    // We create an AD expression: result = k * x^m where k = grad/x^m
-    // This ensures d(result)/dx = k * m * x^(m-1) = correct f''(x)
-
-    // Load the detected degree
-    // Note: The counter tracks multiplications by x value during backward.
-    // For x²: count=2 (both inputs are x), actual degree = 1
-    // For x³: count=3, actual degree = 2
-    // So actual_degree = max(0, count - 1)
-    Value* raw_count = ctx_.builder().CreateLoad(ctx_.int64Type(), ctx_.gradientXDegree());
-    Value* detected_degree = ctx_.builder().CreateSelect(
-        ctx_.builder().CreateICmpEQ(raw_count, ConstantInt::get(ctx_.int64Type(), 0)),
-        ConstantInt::get(ctx_.int64Type(), 0),
-        ctx_.builder().CreateSub(raw_count, ConstantInt::get(ctx_.int64Type(), 1)));
-
-    // N-DIMENSIONAL DERIVATIVES: Support arbitrary polynomial degree
-    // For f'(x) = k * x^n:
-    //   - Compute outer_val^n to get scale factor k = grad / (outer_val^n)
-    //   - Build AD expression: k * x^n using repeated multiplication
-    //   - This ensures d(result)/dx = k * n * x^(n-1) = correct higher derivative
-
-    // Create blocks for degree handling
-    BasicBlock* degree_0_bb = BasicBlock::Create(ctx_.context(), "degree_0", current_func);
-    BasicBlock* degree_n_bb = BasicBlock::Create(ctx_.context(), "degree_n", current_func);
-    BasicBlock* degree_merge_bb = BasicBlock::Create(ctx_.context(), "degree_merge", current_func);
-
-    // Check if degree is 0 (constant - no x dependency)
-    Value* is_degree_0 = ctx_.builder().CreateICmpEQ(detected_degree, ConstantInt::get(ctx_.int64Type(), 0));
-    ctx_.builder().CreateCondBr(is_degree_0, degree_0_bb, degree_n_bb);
-
-    // DEGREE 0: Constant gradient, f''(x) = 0
-    // Result is just a constant AD node (no x dependency)
-    ctx_.builder().SetInsertPoint(degree_0_bb);
-    Value* const_result_node = createADConstantOnTape(outer_tape_for_result, scalar_grad_val);
-    ctx_.builder().CreateBr(degree_merge_bb);
-    BasicBlock* degree_0_exit = ctx_.builder().GetInsertBlock();
-
-    // DEGREE N: Polynomial gradient f'(x) = k*x^n
-    // Result = k * x^n where k = grad/x^n
-    // We compute x^n both as a double (for k) and as AD expression (for result)
-    ctx_.builder().SetInsertPoint(degree_n_bb);
-
-    // Compute outer_val^n using a loop
-    Value* pow_val_ptr = ctx_.builder().CreateAlloca(ctx_.doubleType(), nullptr, "pow_val");
-    ctx_.builder().CreateStore(ConstantFP::get(ctx_.doubleType(), 1.0), pow_val_ptr);
-    Value* pow_idx_ptr = ctx_.builder().CreateAlloca(ctx_.int64Type(), nullptr, "pow_idx");
-    ctx_.builder().CreateStore(ConstantInt::get(ctx_.int64Type(), 0), pow_idx_ptr);
-
-    BasicBlock* pow_loop_cond = BasicBlock::Create(ctx_.context(), "pow_loop_cond", current_func);
-    BasicBlock* pow_loop_body = BasicBlock::Create(ctx_.context(), "pow_loop_body", current_func);
-    BasicBlock* pow_loop_exit = BasicBlock::Create(ctx_.context(), "pow_loop_exit", current_func);
-
-    ctx_.builder().CreateBr(pow_loop_cond);
-
-    ctx_.builder().SetInsertPoint(pow_loop_cond);
-    Value* pow_i = ctx_.builder().CreateLoad(ctx_.int64Type(), pow_idx_ptr);
-    Value* pow_continue = ctx_.builder().CreateICmpULT(pow_i, detected_degree);
-    ctx_.builder().CreateCondBr(pow_continue, pow_loop_body, pow_loop_exit);
-
-    ctx_.builder().SetInsertPoint(pow_loop_body);
-    Value* current_pow = ctx_.builder().CreateLoad(ctx_.doubleType(), pow_val_ptr);
-    Value* next_pow = ctx_.builder().CreateFMul(current_pow, outer_val);
-    ctx_.builder().CreateStore(next_pow, pow_val_ptr);
-    Value* next_pow_i = ctx_.builder().CreateAdd(pow_i, ConstantInt::get(ctx_.int64Type(), 1));
-    ctx_.builder().CreateStore(next_pow_i, pow_idx_ptr);
-    ctx_.builder().CreateBr(pow_loop_cond);
-
-    ctx_.builder().SetInsertPoint(pow_loop_exit);
-    Value* outer_val_pow_n = ctx_.builder().CreateLoad(ctx_.doubleType(), pow_val_ptr);
-
-    // Compute scale factor k = grad / x^n
-    Value* scale_factor_n = ctx_.builder().CreateFDiv(scalar_grad_val, outer_val_pow_n);
-    Value* scale_const_n = createADConstantOnTape(outer_tape_for_result, scale_factor_n);
-
-    // Build AD expression x^n using repeated multiplication
-    // Start with x, then multiply by x (n-1) more times
-    Value* ad_pow_ptr = ctx_.builder().CreateAlloca(PointerType::getUnqual(ctx_.context()), nullptr, "ad_pow");
-    ctx_.builder().CreateStore(outer_node_for_expr, ad_pow_ptr);
-    Value* ad_pow_idx_ptr = ctx_.builder().CreateAlloca(ctx_.int64Type(), nullptr, "ad_pow_idx");
-    ctx_.builder().CreateStore(ConstantInt::get(ctx_.int64Type(), 1), ad_pow_idx_ptr);
-
-    BasicBlock* ad_pow_loop_cond = BasicBlock::Create(ctx_.context(), "ad_pow_loop_cond", current_func);
-    BasicBlock* ad_pow_loop_body = BasicBlock::Create(ctx_.context(), "ad_pow_loop_body", current_func);
-    BasicBlock* ad_pow_loop_exit = BasicBlock::Create(ctx_.context(), "ad_pow_loop_exit", current_func);
-
-    ctx_.builder().CreateBr(ad_pow_loop_cond);
-
-    ctx_.builder().SetInsertPoint(ad_pow_loop_cond);
-    Value* ad_pow_i = ctx_.builder().CreateLoad(ctx_.int64Type(), ad_pow_idx_ptr);
-    Value* ad_pow_continue = ctx_.builder().CreateICmpULT(ad_pow_i, detected_degree);
-    ctx_.builder().CreateCondBr(ad_pow_continue, ad_pow_loop_body, ad_pow_loop_exit);
-
-    ctx_.builder().SetInsertPoint(ad_pow_loop_body);
-    Value* current_ad_pow = ctx_.builder().CreateLoad(PointerType::getUnqual(ctx_.context()), ad_pow_ptr);
-    // Multiply current AD expression by x: current * x
-    Value* next_ad_pow = recordADNodeBinaryOnTape(outer_tape_for_result, 4, current_ad_pow, outer_node_for_expr);
-    ctx_.builder().CreateStore(next_ad_pow, ad_pow_ptr);
-    Value* next_ad_pow_i = ctx_.builder().CreateAdd(ad_pow_i, ConstantInt::get(ctx_.int64Type(), 1));
-    ctx_.builder().CreateStore(next_ad_pow_i, ad_pow_idx_ptr);
-    ctx_.builder().CreateBr(ad_pow_loop_cond);
-
-    ctx_.builder().SetInsertPoint(ad_pow_loop_exit);
-    Value* outer_pow_n_ad = ctx_.builder().CreateLoad(PointerType::getUnqual(ctx_.context()), ad_pow_ptr);
-
-    // Final result: k * x^n
-    Value* poly_result = recordADNodeBinaryOnTape(outer_tape_for_result, 4, scale_const_n, outer_pow_n_ad);
-    ctx_.builder().CreateBr(degree_merge_bb);
-    BasicBlock* degree_n_exit = ctx_.builder().GetInsertBlock();
-
-    // Merge results
-    ctx_.builder().SetInsertPoint(degree_merge_bb);
-    PHINode* result_ad_node = ctx_.builder().CreatePHI(PointerType::getUnqual(ctx_.context()), 2, "degree_result");
-    result_ad_node->addIncoming(const_result_node, degree_0_exit);
-    result_ad_node->addIncoming(poly_result, degree_n_exit);
-
-    // Pack AD node as result
-    Value* ad_result_int = ctx_.builder().CreatePtrToInt(result_ad_node, ctx_.int64Type());
-    Value* ad_result_tagged = tagged_.packPtr(ad_result_int, ESHKOL_VALUE_CALLABLE);
-
-    // Clear the outer AD node storage
+    // Clear the outer AD node storage before deferring or refusing
     ctx_.builder().CreateStore(ConstantPointerNull::get(PointerType::getUnqual(ctx_.context())),
         ctx_.outerAdNodeStorage());
 
+    BasicBlock* ad_defer_bb = BasicBlock::Create(ctx_.context(), "grad_ad_defer_to_fwd_cols", current_func);
+    BasicBlock* ad_refuse_bb = BasicBlock::Create(ctx_.context(), "grad_ad_refuse_nested_rev", current_func);
+    Value* ad_retry_armed = ctx_.builder().CreateICmpNE(
+        ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction("eshkol_ad_retry_armed",
+            FunctionType::get(ctx_.int32Type(), {}, false)), {}),
+        ConstantInt::get(ctx_.int32Type(), 0));
+    ctx_.builder().CreateCondBr(ad_retry_armed, ad_defer_bb, ad_refuse_bb);
+
+    // Armed outer reverse pass: signal forward-column retry and return a
+    // placeholder constant AD node (discarded when the outer pass retries).
+    ctx_.builder().SetInsertPoint(ad_defer_bb);
+    ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
+        "eshkol_ad_defer_to_forward_columns", FunctionType::get(ctx_.voidType(), {}, false)), {});
+    Value* placeholder_ad_node = createADConstantOnTape(outer_tape_for_result, scalar_grad_val);
+    Value* ad_result_int = ctx_.builder().CreatePtrToInt(placeholder_ad_node, ctx_.int64Type());
+    Value* ad_result_tagged = tagged_.packPtr(ad_result_int, ESHKOL_VALUE_CALLABLE);
     ctx_.builder().CreateBr(grad_merge_result);
     BasicBlock* ad_result_exit = ctx_.builder().GetInsertBlock();
+
+    // Unarmed nested reverse pass: refuse instead of silently returning 0.0.
+    ctx_.builder().SetInsertPoint(ad_refuse_bb);
+    FunctionCallee refuse_nested_rev = ctx_.module().getOrInsertFunction(
+        "eshkol_ad_refuse_perturbed_operand",
+        FunctionType::get(ctx_.voidType(), {ctx_.ptrType()}, false));
+    ctx_.builder().CreateCall(refuse_nested_rev,
+        {ctx_.builder().CreateGlobalString("nested reverse gradient")});
+    ctx_.builder().CreateUnreachable();
 
     // NORMAL PATH: Return tensor as before
     ctx_.builder().SetInsertPoint(return_tensor);
@@ -9269,7 +9243,7 @@ llvm::Value* AutodiffCodegen::jacobian(const eshkol_operations_t* op) {
 
     // FIX 1b: BitCast preserves IEEE754 bits, SIToFP corrupts them
     Value* jac_elem_val = ctx_.builder().CreateBitCast(jac_elem_int64, ctx_.doubleType());
-    Value* jac_var_node = createADVariable(jac_elem_val, 0);
+    Value* jac_var_node = createADVariableInArena(jac_elem_val, jac_tape_arena);
     
     Value* jac_node_slot = ctx_.builder().CreateGEP(PointerType::getUnqual(ctx_.context()),
         typed_jac_var_nodes, jac_init_i);
@@ -13885,9 +13859,11 @@ void AutodiffCodegen::propagateGradient(llvm::Value* node_ptr) {
 
         llvm::Value* grad_input1 = ctx_.builder().CreateFDiv(node_grad, input2_val);
 
-        llvm::Value* y_squared = ctx_.builder().CreateFMul(input2_val, input2_val);
-        llvm::Value* neg_x_over_y2 = ctx_.builder().CreateFDiv(ctx_.builder().CreateFNeg(input1_val), y_squared);
-        llvm::Value* grad_input2 = ctx_.builder().CreateFMul(node_grad, neg_x_over_y2);
+        llvm::Type* scalar = node_grad->getType();
+        llvm::FunctionCallee divisor_pullback = ctx_.module().getOrInsertFunction(
+            "eshkol_ad_divisor_pullback", llvm::FunctionType::get(scalar, {scalar, scalar, scalar}, false));
+        llvm::Value* grad_input2 = ctx_.builder().CreateCall(
+            divisor_pullback, {node_grad, input1_val, input2_val});
 
         accumulateGradient(input1, grad_input1);
         accumulateGradient(input2, grad_input2);
@@ -14798,8 +14774,8 @@ void AutodiffCodegen::propagateGradient(llvm::Value* node_ptr) {
     ctx_.builder().SetInsertPoint(check_atan2);
     llvm::Value* is_atan2 = ctx_.builder().CreateICmpEQ(
         node_type, llvm::ConstantInt::get(ctx_.int32Type(), AD_NODE_ATAN2));
-    llvm::BasicBlock* check_conv2d = llvm::BasicBlock::Create(ctx_.context(), "check_conv2d", current_func);
-    ctx_.builder().CreateCondBr(is_atan2, atan2_block, check_conv2d);
+    llvm::BasicBlock* check_custom = llvm::BasicBlock::Create(ctx_.context(), "check_custom", current_func);
+    ctx_.builder().CreateCondBr(is_atan2, atan2_block, check_custom);
 
     ctx_.builder().SetInsertPoint(atan2_block);
     if (input1 && input2) {
@@ -14818,374 +14794,12 @@ void AutodiffCodegen::propagateGradient(llvm::Value* node_ptr) {
     }
     ctx_.builder().CreateBr(done_block);
 
-    // ===== TENSOR OPERATION SCALAR FALLBACKS =====
-    // These scalar approximations handle tensor op types (19-32) when
-    // tensor_gradient is NULL (scalar mode). When tensor_gradient is set,
-    // the tensor fast path above dispatches to eshkol_tensor_backward_dispatch()
-    // which calls the proper runtime backward functions with full tensor data.
-
-    // Create blocks for all new operation types
-    llvm::BasicBlock* conv2d_block = llvm::BasicBlock::Create(ctx_.context(), "grad_conv2d", current_func);
-    llvm::BasicBlock* maxpool_block = llvm::BasicBlock::Create(ctx_.context(), "grad_maxpool", current_func);
-    llvm::BasicBlock* avgpool_block = llvm::BasicBlock::Create(ctx_.context(), "grad_avgpool", current_func);
-    llvm::BasicBlock* batchnorm_block = llvm::BasicBlock::Create(ctx_.context(), "grad_batchnorm", current_func);
-    llvm::BasicBlock* layernorm_block = llvm::BasicBlock::Create(ctx_.context(), "grad_layernorm", current_func);
-    llvm::BasicBlock* transpose_block = llvm::BasicBlock::Create(ctx_.context(), "grad_transpose", current_func);
-    llvm::BasicBlock* reshape_block = llvm::BasicBlock::Create(ctx_.context(), "grad_reshape", current_func);
-    llvm::BasicBlock* attention_block = llvm::BasicBlock::Create(ctx_.context(), "grad_attention", current_func);
-    llvm::BasicBlock* mha_block = llvm::BasicBlock::Create(ctx_.context(), "grad_mha", current_func);
-    llvm::BasicBlock* posenc_block = llvm::BasicBlock::Create(ctx_.context(), "grad_posenc", current_func);
-    llvm::BasicBlock* embedding_block = llvm::BasicBlock::Create(ctx_.context(), "grad_embedding", current_func);
-    llvm::BasicBlock* hyp_dist_block = llvm::BasicBlock::Create(ctx_.context(), "grad_hyp_dist", current_func);
-    llvm::BasicBlock* poincare_exp_block = llvm::BasicBlock::Create(ctx_.context(), "grad_poincare_exp", current_func);
-    llvm::BasicBlock* poincare_log_block = llvm::BasicBlock::Create(ctx_.context(), "grad_poincare_log", current_func);
-    llvm::BasicBlock* tangent_proj_block = llvm::BasicBlock::Create(ctx_.context(), "grad_tangent_proj", current_func);
-    llvm::BasicBlock* geodesic_attn_block = llvm::BasicBlock::Create(ctx_.context(), "grad_geodesic_attn", current_func);
-    llvm::BasicBlock* mobius_add_block = llvm::BasicBlock::Create(ctx_.context(), "grad_mobius_add", current_func);
-    llvm::BasicBlock* mobius_matmul_block = llvm::BasicBlock::Create(ctx_.context(), "grad_mobius_matmul", current_func);
-    llvm::BasicBlock* gyrovector_block = llvm::BasicBlock::Create(ctx_.context(), "grad_gyrovector", current_func);
+    // Tensor-only NN and geometric AD_NODE types (19-40, 67-80) are handled by
+    // eshkol_tensor_backward_dispatch() when tensor_gradient != NULL, or fail
+    // closed when UNREGISTERED. If any such node ever reaches the scalar reverse
+    // sweep (tensor_gradient == NULL), it must fall through to unknown_type_block
+    // and abort rather than fabricating identity/approximate scalar gradients.
     llvm::BasicBlock* custom_block = llvm::BasicBlock::Create(ctx_.context(), "grad_custom", current_func);
-
-    // --- CONV2D (type=19): dL/d_input ≈ grad (scalar approx) ---
-    ctx_.builder().SetInsertPoint(check_conv2d);
-    llvm::Value* is_conv2d = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 19));
-    llvm::BasicBlock* check_maxpool = llvm::BasicBlock::Create(ctx_.context(), "check_maxpool", current_func);
-    ctx_.builder().CreateCondBr(is_conv2d, conv2d_block, check_maxpool);
-
-    ctx_.builder().SetInsertPoint(conv2d_block);
-    // Conv2D backward: dL/d_input = conv_transpose(grad, kernel), dL/d_kernel = conv(input, grad)
-    // Scalar approximation: pass gradient through to input (identity in scalar case)
-    if (input1) accumulateGradient(input1, node_grad);
-    if (input2) accumulateGradient(input2, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- MAXPOOL2D (type=20): gradient through max index ---
-    ctx_.builder().SetInsertPoint(check_maxpool);
-    llvm::Value* is_maxpool = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 20));
-    llvm::BasicBlock* check_avgpool = llvm::BasicBlock::Create(ctx_.context(), "check_avgpool", current_func);
-    ctx_.builder().CreateCondBr(is_maxpool, maxpool_block, check_avgpool);
-
-    ctx_.builder().SetInsertPoint(maxpool_block);
-    // MaxPool backward: gradient flows only through saved max indices
-    // Scalar approximation: pass gradient to input (the max value was the input)
-    if (input1) accumulateGradient(input1, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- AVGPOOL2D (type=21): gradient divided by pool size ---
-    ctx_.builder().SetInsertPoint(check_avgpool);
-    llvm::Value* is_avgpool = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 21));
-    llvm::BasicBlock* check_batchnorm = llvm::BasicBlock::Create(ctx_.context(), "check_batchnorm", current_func);
-    ctx_.builder().CreateCondBr(is_avgpool, avgpool_block, check_batchnorm);
-
-    ctx_.builder().SetInsertPoint(avgpool_block);
-    // AvgPool backward: grad / pool_window_size (scalar case: pool_size=1)
-    if (input1) accumulateGradient(input1, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- BATCHNORM (type=22): standard 3-gradient backward ---
-    ctx_.builder().SetInsertPoint(check_batchnorm);
-    llvm::Value* is_batchnorm = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 22));
-    llvm::BasicBlock* check_layernorm = llvm::BasicBlock::Create(ctx_.context(), "check_layernorm", current_func);
-    ctx_.builder().CreateCondBr(is_batchnorm, batchnorm_block, check_layernorm);
-
-    ctx_.builder().SetInsertPoint(batchnorm_block);
-    // BatchNorm backward: dL/d_input = gamma * grad / sqrt(var + eps)
-    // dL/d_gamma = grad * (x - mean) / sqrt(var + eps), dL/d_beta = grad
-    // Scalar approximation: gamma=1, var=1, eps=1e-5 → grad ≈ grad * 1/sqrt(1+eps) ≈ grad
-    if (input1) accumulateGradient(input1, node_grad);
-    if (input2) accumulateGradient(input2, node_grad); // gamma/beta params
-    ctx_.builder().CreateBr(done_block);
-
-    // --- LAYERNORM (type=23): same structure as batchnorm ---
-    ctx_.builder().SetInsertPoint(check_layernorm);
-    llvm::Value* is_layernorm = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 23));
-    llvm::BasicBlock* check_transpose = llvm::BasicBlock::Create(ctx_.context(), "check_transpose", current_func);
-    ctx_.builder().CreateCondBr(is_layernorm, layernorm_block, check_transpose);
-
-    ctx_.builder().SetInsertPoint(layernorm_block);
-    // LayerNorm backward: same as BatchNorm but along feature dim
-    if (input1) accumulateGradient(input1, node_grad);
-    if (input2) accumulateGradient(input2, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- TRANSPOSE (type=25): grad = transpose(upstream_grad) ---
-    ctx_.builder().SetInsertPoint(check_transpose);
-    llvm::Value* is_transpose = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 25));
-    llvm::BasicBlock* check_reshape = llvm::BasicBlock::Create(ctx_.context(), "check_reshape", current_func);
-    ctx_.builder().CreateCondBr(is_transpose, transpose_block, check_reshape);
-
-    ctx_.builder().SetInsertPoint(transpose_block);
-    // Transpose backward: grad_input = transpose(upstream_grad)
-    // Scalar case: identity (transpose of scalar is scalar)
-    if (input1) accumulateGradient(input1, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- RESHAPE (type=26): grad = reshape(upstream_grad, original_shape) ---
-    ctx_.builder().SetInsertPoint(check_reshape);
-    llvm::Value* is_reshape = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 26));
-    llvm::BasicBlock* check_attention = llvm::BasicBlock::Create(ctx_.context(), "check_attention", current_func);
-    ctx_.builder().CreateCondBr(is_reshape, reshape_block, check_attention);
-
-    ctx_.builder().SetInsertPoint(reshape_block);
-    // Reshape backward: reshape gradient back to input shape (scalar: passthrough)
-    if (input1) accumulateGradient(input1, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- ATTENTION (type=29): dV=attn^T@grad, dQ/dK through softmax backward ---
-    ctx_.builder().SetInsertPoint(check_attention);
-    llvm::Value* is_attention = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 29));
-    llvm::BasicBlock* check_mha = llvm::BasicBlock::Create(ctx_.context(), "check_mha", current_func);
-    ctx_.builder().CreateCondBr(is_attention, attention_block, check_mha);
-
-    ctx_.builder().SetInsertPoint(attention_block);
-    // Attention backward: dV = attn_weights^T @ grad_output
-    // dS = grad_output @ V^T, then through softmax backward, then:
-    // dQ = dS_softmax @ K / sqrt(d_k), dK = dS_softmax^T @ Q / sqrt(d_k)
-    // Scalar approximation: gradient flows to Q, K, V inputs
-    if (input1) accumulateGradient(input1, node_grad); // Q
-    if (input2) accumulateGradient(input2, node_grad); // K (V would be input3)
-    ctx_.builder().CreateBr(done_block);
-
-    // --- MULTIHEAD_ATTENTION (type=30) ---
-    ctx_.builder().SetInsertPoint(check_mha);
-    llvm::Value* is_mha = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 30));
-    llvm::BasicBlock* check_posenc = llvm::BasicBlock::Create(ctx_.context(), "check_posenc", current_func);
-    ctx_.builder().CreateCondBr(is_mha, mha_block, check_posenc);
-
-    ctx_.builder().SetInsertPoint(mha_block);
-    // Multi-head attention backward: split across heads, per-head attention backward,
-    // then backprop through W_Q, W_K, W_V, W_O projection matrices
-    // Scalar approximation: gradient flows through
-    if (input1) accumulateGradient(input1, node_grad);
-    if (input2) accumulateGradient(input2, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- POSITIONAL_ENCODING (type=31): additive constant, gradient passes through ---
-    ctx_.builder().SetInsertPoint(check_posenc);
-    llvm::Value* is_posenc = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 31));
-    llvm::BasicBlock* check_embedding = llvm::BasicBlock::Create(ctx_.context(), "check_embedding", current_func);
-    ctx_.builder().CreateCondBr(is_posenc, posenc_block, check_embedding);
-
-    ctx_.builder().SetInsertPoint(posenc_block);
-    // Positional encoding is additive: y = x + PE (PE is constant)
-    // dL/dx = dL/dy (gradient passes through unchanged)
-    if (input1) accumulateGradient(input1, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- EMBEDDING (type=32): scatter-add ---
-    ctx_.builder().SetInsertPoint(check_embedding);
-    llvm::Value* is_embedding = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 32));
-    llvm::BasicBlock* check_hyp_dist = llvm::BasicBlock::Create(ctx_.context(), "check_hyp_dist", current_func);
-    ctx_.builder().CreateCondBr(is_embedding, embedding_block, check_hyp_dist);
-
-    ctx_.builder().SetInsertPoint(embedding_block);
-    // Embedding backward: weight_grad[indices[i]] += upstream_grad[i]
-    // Scalar approximation: gradient flows to the embedding weight input
-    if (input1) accumulateGradient(input1, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // ===== GEOMETRIC/HYPERBOLIC OPERATION BACKWARD PASSES =====
-    // All use Poincaré ball model with conformal factor λ_x = 2/(1-||x||²)
-
-    // --- HYPERBOLIC_DISTANCE (type=33) ---
-    ctx_.builder().SetInsertPoint(check_hyp_dist);
-    llvm::Value* is_hyp_dist = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 33));
-    llvm::BasicBlock* check_poincare_exp = llvm::BasicBlock::Create(ctx_.context(), "check_poincare_exp", current_func);
-    ctx_.builder().CreateCondBr(is_hyp_dist, hyp_dist_block, check_poincare_exp);
-
-    ctx_.builder().SetInsertPoint(hyp_dist_block);
-    {
-        // d(x,y) = acosh(1 + 2||x-y||²/((1-||x||²)(1-||y||²)))
-        // dL/dx = dL/dd * dd/dx, where dd/dx involves conformal factors
-        // Scalar approximation: use Euclidean gradient scaled by conformal factor
-        if (input1 && input2) {
-            llvm::Value* x_val = loadNodeValue(input1);
-            llvm::Value* y_val = loadNodeValue(input2);
-            llvm::Value* one = llvm::ConstantFP::get(ctx_.doubleType(), 1.0);
-            llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
-            // Conformal factor λ_x = 2/(1-x²)
-            llvm::Value* x_sq = ctx_.builder().CreateFMul(x_val, x_val);
-            llvm::Value* y_sq = ctx_.builder().CreateFMul(y_val, y_val);
-            llvm::Value* denom_x = ctx_.builder().CreateFSub(one, x_sq);
-            llvm::Value* denom_y = ctx_.builder().CreateFSub(one, y_sq);
-            // Clamp to avoid division by zero at boundary
-            llvm::Value* eps = llvm::ConstantFP::get(ctx_.doubleType(), 1e-7);
-            llvm::Value* safe_dx = ctx_.builder().CreateSelect(
-                ctx_.builder().CreateFCmpOLT(denom_x, eps), eps, denom_x);
-            llvm::Value* safe_dy = ctx_.builder().CreateSelect(
-                ctx_.builder().CreateFCmpOLT(denom_y, eps), eps, denom_y);
-            llvm::Value* lambda_x = ctx_.builder().CreateFDiv(two, safe_dx);
-            llvm::Value* lambda_y = ctx_.builder().CreateFDiv(two, safe_dy);
-            // diff = x - y
-            llvm::Value* diff = ctx_.builder().CreateFSub(x_val, y_val);
-            // grad_x = grad * lambda_x² * diff / dist_factor
-            llvm::Value* lx_sq = ctx_.builder().CreateFMul(lambda_x, lambda_x);
-            llvm::Value* grad_x = ctx_.builder().CreateFMul(node_grad, ctx_.builder().CreateFMul(lx_sq, diff));
-            // grad_y = -grad * lambda_y² * diff / dist_factor
-            llvm::Value* ly_sq = ctx_.builder().CreateFMul(lambda_y, lambda_y);
-            llvm::Value* neg_diff = ctx_.builder().CreateFNeg(diff);
-            llvm::Value* grad_y = ctx_.builder().CreateFMul(node_grad, ctx_.builder().CreateFMul(ly_sq, neg_diff));
-            accumulateGradient(input1, grad_x);
-            accumulateGradient(input2, grad_y);
-        }
-    }
-    ctx_.builder().CreateBr(done_block);
-
-    // --- POINCARE_EXP_MAP (type=34) ---
-    ctx_.builder().SetInsertPoint(check_poincare_exp);
-    llvm::Value* is_poincare_exp = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 34));
-    llvm::BasicBlock* check_poincare_log = llvm::BasicBlock::Create(ctx_.context(), "check_poincare_log", current_func);
-    ctx_.builder().CreateCondBr(is_poincare_exp, poincare_exp_block, check_poincare_log);
-
-    ctx_.builder().SetInsertPoint(poincare_exp_block);
-    {
-        // exp_p(v) = p ⊕ tanh(λ_p * ||v|| / 2) * v / ||v||
-        // Scalar approximation: gradient scaled by conformal factor
-        if (input1) {
-            llvm::Value* p_val = loadNodeValue(input1);
-            llvm::Value* one = llvm::ConstantFP::get(ctx_.doubleType(), 1.0);
-            llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
-            llvm::Value* p_sq = ctx_.builder().CreateFMul(p_val, p_val);
-            llvm::Value* denom = ctx_.builder().CreateFSub(one, p_sq);
-            llvm::Value* eps = llvm::ConstantFP::get(ctx_.doubleType(), 1e-7);
-            llvm::Value* safe_denom = ctx_.builder().CreateSelect(
-                ctx_.builder().CreateFCmpOLT(denom, eps), eps, denom);
-            llvm::Value* lambda_p = ctx_.builder().CreateFDiv(two, safe_denom);
-            llvm::Value* grad_p = ctx_.builder().CreateFMul(node_grad, lambda_p);
-            accumulateGradient(input1, grad_p);
-        }
-        if (input2) {
-            // Tangent vector gradient: scaled by 1/λ_p
-            accumulateGradient(input2, node_grad);
-        }
-    }
-    ctx_.builder().CreateBr(done_block);
-
-    // --- POINCARE_LOG_MAP (type=35) ---
-    ctx_.builder().SetInsertPoint(check_poincare_log);
-    llvm::Value* is_poincare_log = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 35));
-    llvm::BasicBlock* check_tangent = llvm::BasicBlock::Create(ctx_.context(), "check_tangent", current_func);
-    ctx_.builder().CreateCondBr(is_poincare_log, poincare_log_block, check_tangent);
-
-    ctx_.builder().SetInsertPoint(poincare_log_block);
-    {
-        // log_p(q) = (2/λ_p) * atanh(||(-p)⊕q||) * ((-p)⊕q) / ||(-p)⊕q||
-        // Scalar approximation: inverse of exp map, gradient scaled by 1/λ_p
-        if (input1) {
-            llvm::Value* p_val = loadNodeValue(input1);
-            llvm::Value* one = llvm::ConstantFP::get(ctx_.doubleType(), 1.0);
-            llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
-            llvm::Value* p_sq = ctx_.builder().CreateFMul(p_val, p_val);
-            llvm::Value* denom = ctx_.builder().CreateFSub(one, p_sq);
-            llvm::Value* eps = llvm::ConstantFP::get(ctx_.doubleType(), 1e-7);
-            llvm::Value* safe_denom = ctx_.builder().CreateSelect(
-                ctx_.builder().CreateFCmpOLT(denom, eps), eps, denom);
-            // 1/λ_p = (1-||p||²)/2
-            llvm::Value* inv_lambda = ctx_.builder().CreateFDiv(safe_denom, two);
-            llvm::Value* grad_p = ctx_.builder().CreateFMul(node_grad, inv_lambda);
-            accumulateGradient(input1, grad_p);
-        }
-        if (input2) accumulateGradient(input2, node_grad);
-    }
-    ctx_.builder().CreateBr(done_block);
-
-    // --- TANGENT_PROJECT (type=36) ---
-    ctx_.builder().SetInsertPoint(check_tangent);
-    llvm::Value* is_tangent = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 36));
-    llvm::BasicBlock* check_geodesic = llvm::BasicBlock::Create(ctx_.context(), "check_geodesic", current_func);
-    ctx_.builder().CreateCondBr(is_tangent, tangent_proj_block, check_geodesic);
-
-    ctx_.builder().SetInsertPoint(tangent_proj_block);
-    // Tangent space projection: projects vector onto tangent plane
-    // Gradient passes through (projection is linear)
-    if (input1) accumulateGradient(input1, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- GEODESIC_ATTENTION (type=37) ---
-    ctx_.builder().SetInsertPoint(check_geodesic);
-    llvm::Value* is_geodesic = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 37));
-    llvm::BasicBlock* check_mobius_add = llvm::BasicBlock::Create(ctx_.context(), "check_mobius_add", current_func);
-    ctx_.builder().CreateCondBr(is_geodesic, geodesic_attn_block, check_mobius_add);
-
-    ctx_.builder().SetInsertPoint(geodesic_attn_block);
-    // Geodesic attention: attention in hyperbolic space using geodesic distances
-    // Gradient flows to Q, K inputs
-    if (input1) accumulateGradient(input1, node_grad);
-    if (input2) accumulateGradient(input2, node_grad);
-    ctx_.builder().CreateBr(done_block);
-
-    // --- MOBIUS_ADD (type=38) ---
-    ctx_.builder().SetInsertPoint(check_mobius_add);
-    llvm::Value* is_mobius_add = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 38));
-    llvm::BasicBlock* check_mobius_matmul = llvm::BasicBlock::Create(ctx_.context(), "check_mobius_matmul", current_func);
-    ctx_.builder().CreateCondBr(is_mobius_add, mobius_add_block, check_mobius_matmul);
-
-    ctx_.builder().SetInsertPoint(mobius_add_block);
-    {
-        // Möbius addition: x ⊕ y = ((1+2<x,y>+||y||²)x + (1-||x||²)y) / (1+2<x,y>+||x||²||y||²)
-        // Scalar 1D case: simplified derivative involves conformal factors
-        if (input1 && input2) {
-            llvm::Value* x_val = loadNodeValue(input1);
-            llvm::Value* y_val = loadNodeValue(input2);
-            llvm::Value* one = llvm::ConstantFP::get(ctx_.doubleType(), 1.0);
-            llvm::Value* x_sq = ctx_.builder().CreateFMul(x_val, x_val);
-            llvm::Value* y_sq = ctx_.builder().CreateFMul(y_val, y_val);
-            // d(x⊕y)/dx at scalar level: (1+y²)/(1+2xy+x²y²)² * (1+2xy+y²-x²(1+2xy+y²)+...)
-            // Simplified: gradient ~ (1-||y||²)/(1+2xy+||x||²||y||²)² * (denominator terms)
-            // Use conformal scaling: λ_{x⊕y}/λ_x for grad_x, λ_{x⊕y}/λ_y for grad_y
-            llvm::Value* xy = ctx_.builder().CreateFMul(x_val, y_val);
-            llvm::Value* two_xy = ctx_.builder().CreateFMul(llvm::ConstantFP::get(ctx_.doubleType(), 2.0), xy);
-            llvm::Value* xsq_ysq = ctx_.builder().CreateFMul(x_sq, y_sq);
-            llvm::Value* denom = ctx_.builder().CreateFAdd(one, ctx_.builder().CreateFAdd(two_xy, xsq_ysq));
-            llvm::Value* eps = llvm::ConstantFP::get(ctx_.doubleType(), 1e-7);
-            llvm::Value* safe_denom = ctx_.builder().CreateSelect(
-                ctx_.builder().CreateFCmpOLT(denom, eps), eps, denom);
-            llvm::Value* denom_sq = ctx_.builder().CreateFMul(safe_denom, safe_denom);
-            llvm::Value* inv_denom_sq = ctx_.builder().CreateFDiv(one, denom_sq);
-            // dx: (1 + 2xy + y²) * safe_denom - that simplifies, use gyration-based formula
-            llvm::Value* factor_x = ctx_.builder().CreateFDiv(
-                ctx_.builder().CreateFSub(one, y_sq), safe_denom);
-            llvm::Value* factor_y = ctx_.builder().CreateFDiv(
-                ctx_.builder().CreateFSub(one, x_sq), safe_denom);
-            accumulateGradient(input1, ctx_.builder().CreateFMul(node_grad, factor_x));
-            accumulateGradient(input2, ctx_.builder().CreateFMul(node_grad, factor_y));
-        }
-    }
-    ctx_.builder().CreateBr(done_block);
-
-    // --- MOBIUS_MATMUL (type=39) ---
-    ctx_.builder().SetInsertPoint(check_mobius_matmul);
-    llvm::Value* is_mobius_matmul = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 39));
-    llvm::BasicBlock* check_gyrovector = llvm::BasicBlock::Create(ctx_.context(), "check_gyrovector", current_func);
-    ctx_.builder().CreateCondBr(is_mobius_matmul, mobius_matmul_block, check_gyrovector);
-
-    ctx_.builder().SetInsertPoint(mobius_matmul_block);
-    {
-        // Möbius matrix multiplication: M ⊗ x = exp_0(M * log_0(x))
-        // Gradient: dL/dM = dL/d(M⊗x) * (log_0(x))^T, dL/dx via chain rule through exp/log
-        // Scalar approximation: gradient scaled by conformal factor
-        if (input1) accumulateGradient(input1, node_grad); // M
-        if (input2) {
-            llvm::Value* x_val = loadNodeValue(input2);
-            llvm::Value* one = llvm::ConstantFP::get(ctx_.doubleType(), 1.0);
-            llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
-            llvm::Value* x_sq = ctx_.builder().CreateFMul(x_val, x_val);
-            llvm::Value* denom = ctx_.builder().CreateFSub(one, x_sq);
-            llvm::Value* eps = llvm::ConstantFP::get(ctx_.doubleType(), 1e-7);
-            llvm::Value* safe_denom = ctx_.builder().CreateSelect(
-                ctx_.builder().CreateFCmpOLT(denom, eps), eps, denom);
-            llvm::Value* lambda_x = ctx_.builder().CreateFDiv(two, safe_denom);
-            llvm::Value* grad_x = ctx_.builder().CreateFMul(node_grad, lambda_x);
-            accumulateGradient(input2, grad_x);
-        }
-    }
-    ctx_.builder().CreateBr(done_block);
-
-    // --- GYROVECTOR_SPACE (type=40) ---
-    ctx_.builder().SetInsertPoint(check_gyrovector);
-    llvm::Value* is_gyrovector = ctx_.builder().CreateICmpEQ(node_type, llvm::ConstantInt::get(ctx_.int32Type(), 40));
-    llvm::BasicBlock* check_custom = llvm::BasicBlock::Create(ctx_.context(), "check_custom", current_func);
-    ctx_.builder().CreateCondBr(is_gyrovector, gyrovector_block, check_custom);
 
     // --- CUSTOM (external vector-Jacobian product) ---
     // AD_NODE_CUSTOM is intentionally compared through the C enum, never a
@@ -15196,33 +14810,6 @@ void AutodiffCodegen::propagateGradient(llvm::Value* node_ptr) {
         llvm::ConstantInt::get(ctx_.int32Type(), static_cast<int>(AD_NODE_CUSTOM)));
     llvm::BasicBlock* unknown_type_block = llvm::BasicBlock::Create(ctx_.context(), "grad_unknown_type", current_func);
     ctx_.builder().CreateCondBr(is_custom, custom_block, unknown_type_block);
-
-    ctx_.builder().SetInsertPoint(gyrovector_block);
-    {
-        // Gyrovector space operation: general operation in the Poincaré ball
-        // Gradient uses conformal factor scaling
-        if (input1 && input2) {
-            llvm::Value* x_val = loadNodeValue(input1);
-            llvm::Value* y_val = loadNodeValue(input2);
-            llvm::Value* one = llvm::ConstantFP::get(ctx_.doubleType(), 1.0);
-            llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
-            llvm::Value* eps = llvm::ConstantFP::get(ctx_.doubleType(), 1e-7);
-            // λ_x = 2/(1-||x||²)
-            llvm::Value* x_sq = ctx_.builder().CreateFMul(x_val, x_val);
-            llvm::Value* y_sq = ctx_.builder().CreateFMul(y_val, y_val);
-            llvm::Value* dx = ctx_.builder().CreateFSub(one, x_sq);
-            llvm::Value* dy = ctx_.builder().CreateFSub(one, y_sq);
-            llvm::Value* safe_dx = ctx_.builder().CreateSelect(
-                ctx_.builder().CreateFCmpOLT(dx, eps), eps, dx);
-            llvm::Value* safe_dy = ctx_.builder().CreateSelect(
-                ctx_.builder().CreateFCmpOLT(dy, eps), eps, dy);
-            llvm::Value* lambda_x = ctx_.builder().CreateFDiv(two, safe_dx);
-            llvm::Value* lambda_y = ctx_.builder().CreateFDiv(two, safe_dy);
-            accumulateGradient(input1, ctx_.builder().CreateFMul(node_grad, lambda_x));
-            accumulateGradient(input2, ctx_.builder().CreateFMul(node_grad, lambda_y));
-        }
-    }
-    ctx_.builder().CreateBr(done_block);
 
     ctx_.builder().SetInsertPoint(custom_block);
     {

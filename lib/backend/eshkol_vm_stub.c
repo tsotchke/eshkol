@@ -10,6 +10,7 @@
 
 #include <stdio.h>
 
+#define ESHKOL_VM_LEGACY_STUB 1
 #include "eshkol/backend/vm.h"
 #include "eshkol/core/arity_contract.h"
 
@@ -134,6 +135,8 @@ int eshkol_vm_function_info(EshkolVmHandle* h, int index,
     (void)out;
     return -1;
 }
+
+void eshkol_vm_release_chunk(EshkolVmHandle* h) { (void)h; }
 
 void eshkol_vm_destroy(EshkolVmHandle* h) {
     (void)h;

@@ -1140,7 +1140,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         eshkol_webgpu_js_reduce: 'reduce'
     };
     /* Exports that run Eshkol code and so may reach a suspending import. */
-    const VM_ENTRY_EXPORTS = ['repl_eval', 'run_program'];
+    const VM_ENTRY_EXPORTS = ['repl_eval', 'run_program', 'run_program_at'];
     /* Bridge status codes, gpu_memory_webgpu.cpp. */
     const VM_OK = 0, VM_DECLINED = 2, VM_THREW = 3;
 
@@ -1177,30 +1177,30 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     function attachVm(moduleArg, backend, opts) {
         const o = opts || {};
         const m = moduleArg || {};
-        if (!backend || !backend.device) {
-            m.eshkolWebGPUStatus = { ok: false, reason: backend
-                ? 'WebGPU device lost' : 'no WebGPU backend (navigator.gpu, adapter or device unavailable)' };
-            return m;
-        }
-        if (!jspiAvailable()) {
-            m.eshkolWebGPUStatus = { ok: false,
-                reason: 'JSPI unavailable (WebAssembly.Suspending missing); the VM runs on the CPU' };
-            return m;
-        }
+        const hasDevice = Boolean(backend && backend.device);
+        const hasJspi = jspiAvailable();
+        m.eshkolWebGPUStatus = hasDevice && hasJspi ? { ok: true, reason: '' } : {
+            ok: false, reason: !hasDevice
+                ? (backend ? 'WebGPU device lost' : 'no WebGPU backend (navigator.gpu, adapter or device unavailable)')
+                : 'JSPI unavailable (WebAssembly.Suspending missing); the VM runs on the CPU'
+        };
+        if (!hasJspi || (!hasDevice && !o.guestTimers)) return m;
         let memory = null;
-        const bridge = makeVmBridge(backend, () => memory);
+        const bridge = hasDevice ? makeVmBridge(backend, () => memory) : null;
         const wasmUrl = o.wasmUrl ||
             (typeof m.locateFile === 'function' ? m.locateFile('eshkol-vm.wasm', '') : 'eshkol-vm.wasm');
-        m.eshkolWebGPUBridge = bridge;
-        m.eshkolWebGPUStatus = { ok: true, reason: '' };
+        if (bridge) m.eshkolWebGPUBridge = bridge;
         m.instantiateWasm = (imports, receive) => {
             const env = imports.env || {};
-            for (const [name, method] of Object.entries(VM_COMPUTE_IMPORTS)) {
-                if (!(name in env)) {
-                    throw new Error('eshkol-vm.wasm has no ' + name +
-                                    ' import; rebuild it with scripts/build-wasm-repl.sh');
+            if (o.guestTimers && typeof env.eshkol_guest_wait_ms === 'function') {
+                env.eshkol_guest_wait_ms = new WebAssembly.Suspending(ms =>
+                    new Promise(resolve => setTimeout(() => resolve(1), ms)));
+            }
+            if (bridge) {
+                for (const [name, method] of Object.entries(VM_COMPUTE_IMPORTS)) {
+                    if (!(name in env)) throw new Error('eshkol-vm.wasm has no ' + name + ' import');
+                    env[name] = new WebAssembly.Suspending(bridge[method]);
                 }
-                env[name] = new WebAssembly.Suspending(bridge[method]);
             }
             const bytes = m.wasmBinary ? Promise.resolve(m.wasmBinary)
                 : fetch(wasmUrl).then((r) => {
@@ -1225,18 +1225,69 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return m;
     }
 
-    /* Call a VM export with one string argument (or none). Returns a Promise
-     * of its string result (repl_eval) or undefined. Unqueued: use it inside
-     * vmSerial, or use vmCall. */
-    async function vmInvoke(vm, name, source) {
-        if (source === undefined) return vm['_' + name]();
-        const ptr = vm.stringToNewUTF8(String(source));
+    const browserVmAssets = typeof document === 'object' && document.currentScript
+        ? document.currentScript.src : undefined;
+    const fallbackFactories = new Map();
+
+    function asyncifyFactory(url) {
+        if (!fallbackFactories.has(url)) {
+            const pending = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = url;
+                script.onload = () => typeof globalThis.EshkolVMAsyncify === 'function'
+                    ? resolve(globalThis.EshkolVMAsyncify) : reject(new Error('missing EshkolVMAsyncify factory'));
+                script.onerror = () => reject(new Error('unable to load ' + url));
+                document.head.appendChild(script);
+            });
+            fallbackFactories.set(url, pending);
+            pending.catch(() => fallbackFactories.delete(url));
+        }
+        return fallbackFactories.get(url);
+    }
+
+    async function openVm(moduleArg = {}, backend = null, opts = {}) {
+        const url = new URL(opts.loader || 'eshkol-vm.js', browserVmAssets || document.baseURI);
+        let factory = opts.factory || globalThis.EshkolVM;
+        const m = moduleArg;
+        if (m.eshkolGuestFilesystem === undefined) m.eshkolGuestFilesystem = true;
+        const asyncify = !jspiAvailable();
+        if (asyncify) {
+            const fallback = new URL('eshkol-vm-asyncify.js', url);
+            factory = opts.asyncifyFactory || await asyncifyFactory(fallback.href);
+            m.eshkolWebGPUStatus = { ok: false, reason: 'VM uses Asyncify with CPU tensor operations' };
+        } else {
+            const wasmUrl = new URL(url.href);
+            wasmUrl.pathname = wasmUrl.pathname.replace(/\.js$/, '.wasm');
+            attachVm(m, backend, { guestTimers: true, wasmUrl: opts.wasmUrl || wasmUrl.href });
+        }
+        if (typeof factory !== 'function') throw new Error('missing Eshkol VM factory');
+        const previousAbort = m.onAbort;
+        let failed;
+        const abort = new Promise((_, reject) => { failed = reject; });
+        m.onAbort = reason => {
+            failed(reason instanceof Error ? reason : new Error(String(reason)));
+            if (previousAbort) previousAbort(reason);
+        };
+        const vm = await Promise.race([abort, factory(m)]);
+        vm.__eshkolAsyncify = asyncify;
+        return vm;
+    }
+
+    /* Keep all string arguments allocated until an asynchronous call finishes. */
+    async function vmInvoke(vm, name, ...args) {
+        const resultType = name === 'repl_eval' ? 'string' :
+            (name === 'run_program' || name === 'run_program_at' ? 'number' : null);
+        if (vm.__eshkolAsyncify) {
+            return vm.ccall(name, resultType, args.map(() => 'string'), args, { async: true });
+        }
+        const allocated = [];
         try {
-            const result = await vm['_' + name](ptr);
-            return (typeof result === 'number' && result) ? vm.UTF8ToString(result) :
-                   (name === 'repl_eval' ? '' : undefined);
+            for (const arg of args) allocated.push(vm.stringToNewUTF8(String(arg)));
+            const result = await vm['_' + name](...allocated);
+            if (resultType === 'string') return result ? vm.UTF8ToString(result) : '';
+            return result;
         } finally {
-            vm._free(ptr);
+            for (const ptr of allocated) vm._free(ptr);
         }
     }
 
@@ -1249,8 +1300,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return next;
     }
 
-    function vmCall(vm, name, source) {
-        return vmSerial(vm, () => vmInvoke(vm, name, source));
+    function vmCall(vm, name, ...args) {
+        return vmSerial(vm, () => vmInvoke(vm, name, ...args));
     }
 
     /* Wrap an instantiated module's entry export so JSPI can suspend inside
@@ -1293,6 +1344,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         makeImports,
         makeVmBridge,
         attachVm,
+        openVm,
         vmCall,
         vmInvoke,
         vmSerial,

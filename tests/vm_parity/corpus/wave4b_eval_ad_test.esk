@@ -1,0 +1,13 @@
+; Wave 4B common native/VM AD corpus. Reflection forms are exercised by
+; test_wave4b_eval_ad_embed_asan.c because the native -r frontend currently
+; stalls on eval after standard-library discovery.
+
+(define (show label value)
+  (display label) (display "=") (write value) (newline))
+
+(define (square x) (* x x))
+(define (cube x) (* x x x))
+(show "derivative" (derivative square 3.0))
+(show "second-derivative" (derivative-n cube 2.0 2))
+(show "constant-derivative" (derivative (lambda (x) 7.0) 9.0))
+(display "PASS: wave4b eval/ad common corpus") (newline)

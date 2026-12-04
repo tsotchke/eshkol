@@ -30,6 +30,7 @@ Usage:
 """
 
 import argparse
+import ast
 import difflib
 import json
 import os
@@ -87,7 +88,7 @@ QUANTUM_AGENT_BUILTINS = {
 # it accepts must track BuiltinDef itself. The optional fifth field controls
 # variadic closure dispatch and does not change the opcode operand count.
 BUILTIN_ROW = re.compile(
-    r'\{\s*"([^"]+)"\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*(?:,\s*(-?\d+)\s*)?(?:,\s*-?\d+\s*)?\}')
+    r'\{\s*"([^"]+)"\s*,\s*(-?\d+|[A-Za-z_]\w*)\s*,\s*(-?\d+)\s*(?:,\s*(-?\d+)\s*)?(?:,\s*-?\d+\s*)?\}')
 
 # A BUILTINS[] row may carry a trailing `/* mirrors: <public-name> */`
 # annotation declaring that it is one engine's private spelling -- an arity
@@ -173,9 +174,21 @@ def resolve_min_arity(arity, column):
 def extract_builtin_table(path):
     """Extract {name: {id, arity, min_arity}} from `static const BuiltinDef BUILTINS[]`."""
     body = _slice_table(path, "BuiltinDef BUILTINS[]", "\n};")
+    constants = {}
+    header = os.path.join(os.path.dirname(path), "vm_numeric.h")
+    if os.path.isfile(header):
+        with open(header, encoding="utf-8") as source:
+            constants = {name: int(value) for name, value in re.findall(
+                r"^\s*#define\s+(VM_NATIVE_\w+)\s+(\d+)\b", source.read(), re.M)}
     out = {}
-    for m in BUILTIN_ROW.finditer(body):
-        name, nid, arity = m.group(1), int(m.group(2)), int(m.group(3))
+    for m in BUILTIN_ROW.finditer(_strip_c_comments(body)):
+        name, token, arity = m.group(1), m.group(2), int(m.group(3))
+        if token.lstrip("-").isdigit():
+            nid = int(token)
+        elif token in constants:
+            nid = constants[token]
+        else:
+            raise ValueError(f"unresolved VM native ID {token!r} for {name!r} in {path}")
         column = int(m.group(4)) if m.group(4) else 0
         if name == "NULL":
             continue
@@ -233,7 +246,7 @@ def extract_llvm_dispatch():
         text = _strip_c_comments(fh.read())
     names = set(re.findall(r'func_name\s*==\s*"([^"]+)"', text))
     # a few dispatch strings are internal markers, not user-callable builtins
-    NOISE = {"target-intrinsic", "sum-tag", "sum-value", "features",
+    NOISE = {"target-intrinsic", "sum-tag", "sum-value",
              "__arena-used"}
     return {n for n in names if n not in NOISE}
 
@@ -824,14 +837,19 @@ def extract_vm_prelude_defs():
     backend for a construct already on the surface; the prelude never adds a
     construct of its own.
     """
-    names = set()
-    with open(VM_PRELUDE_H, encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
-    for literal in re.findall(r'"((?:[^"\\]|\\.)*)"', text):
-        for name in re.findall(r'^\(define \(?([^\s()]+)', literal):
-            if not name.startswith("_"):
-                names.add(name)
-    return names
+    with open(VM_PRELUDE_H, encoding="utf-8") as fh:
+        text = _strip_c_comments(fh.read())
+    marker = re.search(r"\bESHKOL_VM_PRELUDE_SOURCE\b\s*=", text)
+    if not marker:
+        raise ValueError(f"VM prelude initializer missing in {VM_PRELUDE_H}")
+    initializer = text[marker.end():]
+    literal = '"(?:[^"\\\\]|\\\\.)*"'
+    block = re.match(r"\s*((?:" + literal + r"\s*)+);", initializer)
+    if not block:
+        raise ValueError(f"malformed VM prelude C string in {VM_PRELUDE_H}")
+    source = "".join(ast.literal_eval(token) for token in re.findall(literal, block.group(1)))
+    return {name for form in parse_scheme_forms(source)
+            for name, _line in _top_level_definition(form) if not name.startswith("_")}
 
 
 def extract_agent_module_provides(path):

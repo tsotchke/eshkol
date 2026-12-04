@@ -139,6 +139,18 @@ class CatalogueTests(unittest.TestCase):
         self.assertIn('**0** completed in both modes',summary)
         self.assertIn('**Not run:**',summary)
 
+    def test_catalogue_outcome_links_reach_the_entry_in_its_own_guide(self):
+        guides = {
+            name: (ROOT / "docs" / name).read_text(encoding="utf-8")
+            for name in ("EXAMPLES.md", "MATHEMATICS_EXAMPLES.md")
+        }
+        summary = next(line for line in guides["EXAMPLES.md"].splitlines()
+                       if line.startswith(("Measurement snapshot", "Every one of these")))
+        ids = {name: set(re.findall(r'<a id="([^"]+)"></a>', text)) for name, text in guides.items()}
+        for page, fragment in re.findall(r"\]\(([^)#]*)#([^)]*)\)", summary):
+            with self.subTest(page=page, fragment=fragment):
+                self.assertIn(fragment, ids[page or "EXAMPLES.md"])
+
     def test_inventory_catalogue_omissions_extras_duplicates_and_wrong_schema_reject(self):
         original=copy.deepcopy(self.catalogue)
         for change in ['missing','extra','duplicate','schema','execution']:

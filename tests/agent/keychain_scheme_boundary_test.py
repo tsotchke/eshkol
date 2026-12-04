@@ -36,12 +36,15 @@ MOCK_RAW = r'''
 
 SCHEME_TEST = r'''
 (require core.capabilities)
-(load "@WRAPPER@")
+(include "@WRAPPER@")
 (define (check condition message)
   (unless condition (error message)))
 (define (denied? thunk)
   (eq? (guard (e (#t 'denied)) (thunk)) 'denied))
 
+'''
+
+DENIED_CASE = r'''
 (capability-install-policy! '(file-read))
 (check (and (denied? (lambda () (keychain-get "acct")))
             (denied? (lambda () (keychain-set! "acct" "value")))
@@ -49,7 +52,10 @@ SCHEME_TEST = r'''
             (denied? (lambda () (keychain-has? "acct")))
             (= *keychain-test-raw-calls* 0))
        "keychain denial called a raw stub")
+(display "PASS: denied keychain calls left raw stubs untouched\n")
+'''
 
+ALLOWED_CASE = r'''
 (capability-install-policy! '(keychain))
 (set! *keychain-test-value* " \tA\x00;\n ")
 (check (string=? (keychain-get "acct") *keychain-test-value*)
@@ -123,18 +129,22 @@ def main() -> None:
         wrapper_path = temp / "keychain_mock.esk"
         test_path = temp / "keychain_boundary.esk"
         wrapper_path.write_text(mock_wrapper)
-        test_path.write_text(SCHEME_TEST.replace("@WRAPPER@", str(wrapper_path)))
-        result = subprocess.run(
-            [args.eshkol_run, "--run", str(test_path)],
-            check=False, capture_output=True, text=True, timeout=60,
-        )
-        completed = "PASS: keychain Scheme denial, exact-byte, empty, race, and bound checks"
-        if result.returncode != 0 or completed not in result.stdout or "FAIL:" in result.stdout:
-            raise RuntimeError(
-                f"Scheme boundary test failed ({result.returncode}):\n"
-                f"{result.stdout}{result.stderr}"
+        for case, completed in [
+            (DENIED_CASE, "PASS: denied keychain calls left raw stubs untouched"),
+            (ALLOWED_CASE, "PASS: keychain Scheme denial, exact-byte, empty, race, and bound checks"),
+        ]:
+            # A running process may only narrow its capability policy.
+            test_path.write_text(SCHEME_TEST.replace("@WRAPPER@", str(wrapper_path)) + case)
+            result = subprocess.run(
+                [args.eshkol_run, "--run", str(test_path)],
+                check=False, capture_output=True, text=True, timeout=60,
             )
-        print(result.stdout, end="")
+            if result.returncode != 0 or completed not in result.stdout or "FAIL:" in result.stdout:
+                raise RuntimeError(
+                    f"Scheme boundary test failed ({result.returncode}):\n"
+                    f"{result.stdout}{result.stderr}"
+                )
+            print(result.stdout, end="")
 
 
 if __name__ == "__main__":

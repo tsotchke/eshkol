@@ -2043,11 +2043,15 @@ llvm::Value* TensorCodegen::tensorRandint(const eshkol_operations_t* op) {
     llvm::Value* elems_field = builder.CreateStructGEP(tensor_type, tensor_ptr, 2);
     llvm::Value* elems_ptr = builder.CreateLoad(ctx_.ptrType(), elems_field);
 
-    // Get lrand48 function
-    llvm::Function* lrand48_func = ctx_.module().getFunction("lrand48");
+    // Use the project runtime's shared drand48-compatible state. Calling the
+    // platform lrand48 directly bypasses srand48's project state on Darwin.
+    llvm::Function* lrand48_func =
+        ctx_.module().getFunction(eshkol::runtime::lrand48_symbol);
     if (!lrand48_func) {
         llvm::FunctionType* lrand48_type = llvm::FunctionType::get(ctx_.int64Type(), {}, false);
-        lrand48_func = llvm::Function::Create(lrand48_type, llvm::Function::ExternalLinkage, "lrand48", &ctx_.module());
+        lrand48_func = llvm::Function::Create(
+            lrand48_type, llvm::Function::ExternalLinkage,
+            eshkol::runtime::lrand48_symbol, &ctx_.module());
     }
 
     // range = high - low

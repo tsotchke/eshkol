@@ -1,0 +1,5 @@
+(define eval-live-value 4)
+(define eval-live-reader (lambda () eval-live-value))
+(eval '(set! eval-live-value 9) (interaction-environment))
+(display (eval-live-reader))
+(newline)

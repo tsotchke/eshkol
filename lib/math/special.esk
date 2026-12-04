@@ -114,48 +114,85 @@
 ;;; Error Function and Related
 ;;; ============================================================
 
-;; erf: Error function using Horner's method approximation
-;; Maximum error: 1.5e-7
+;; Internal helper: convergent power series for erf(x), accurate for |x| < 2.5
+;; erf(x) = (2/sqrt(pi)) * exp(-x^2) * sum_{n>=0} (2^n * x^(2n+1)) / (1*3*...*(2n+1))
+(define (erf-series x)
+  (let ((x2 (* 2.0 x x)))
+    (letrec ((loop (lambda (n term sum)
+               (if (> n 200)
+                   (* 1.1283791670955126 (exp (- 0.0 (* x x))) sum)
+                   (let* ((next-term (/ (* term x2) (+ (* 2 n) 1)))
+                          (next-sum (+ sum next-term)))
+                     (if (< (abs next-term) (* (abs next-sum) 1e-16))
+                         (* 1.1283791670955126 (exp (- 0.0 (* x x))) next-sum)
+                         (loop (+ n 1) next-term next-sum)))))))
+      (loop 1 x x))))
+
+;; Internal helper: continued fraction for erfc(x), x >= 2.5 (modified Lentz)
+;; erfc(x) = exp(-x^2) / (sqrt(pi) * (x + (1/2)/(x + (2/2)/(x + ...))))
+(define (erfc-cf x)
+  (let ((tiny 1e-30))
+    (letrec ((loop (lambda (k f c d)
+               (if (> k 300)
+                   (* 0.5641895835477563 (/ (exp (- 0.0 (* x x))) f))
+                   (let* ((ak (* 0.5 k))
+                          (d-raw (+ x (* ak d)))
+                          (d-safe (if (< (abs d-raw) tiny) tiny d-raw))
+                          (d-new (/ 1.0 d-safe))
+                          (c-raw (+ x (/ ak c)))
+                          (c-new (if (< (abs c-raw) tiny) tiny c-raw))
+                          (delta (* c-new d-new))
+                          (f-new (* f delta)))
+                     (if (< (abs (- delta 1.0)) 1e-16)
+                         (* 0.5641895835477563 (/ (exp (- 0.0 (* x x))) f-new))
+                         (loop (+ k 1) f-new c-new d-new)))))))
+      (loop 1 x x 0.0))))
+
+;; erf: Error function with full f64 accuracy (< 1e-14) across all x
 (define (erf x)
-  (let* ((sign (if (< x 0) -1.0 1.0))
-         (x-abs (abs x))
-         ;; Abramowitz & Stegun approximation 7.1.26
-         (a1 0.254829592)
-         (a2 -0.284496736)
-         (a3 1.421413741)
-         (a4 -1.453152027)
-         (a5 1.061405429)
-         (p 0.3275911)
-         (t (/ 1.0 (+ 1.0 (* p x-abs))))
-         (t2 (* t t))
-         (t3 (* t2 t))
-         (t4 (* t3 t))
-         (t5 (* t4 t))
-         (y (- 1.0
-               (* (+ (* a1 t)
-                     (* a2 t2)
-                     (* a3 t3)
-                     (* a4 t4)
-                     (* a5 t5))
-                  (exp (- 0.0 (* x-abs x-abs)))))))
-    (* sign y)))
+  (if (= x 0.0)
+      0.0
+      (let* ((ax (abs x))
+             (r (if (< ax 2.5)
+                    (erf-series ax)
+                    (- 1.0 (erfc-cf ax)))))
+        (if (< x 0.0) (- 0.0 r) r))))
 
 ;; erfc: Complementary error function erfc(x) = 1 - erf(x)
-;; Direct computation for better precision when erf(x) ≈ 1
+;; Uses continued fraction for x >= 2.5 to avoid cancellation
 (define (erfc x)
-  (- 1.0 (erf x)))
+  (if (< x 0.0)
+      (- 2.0 (erfc (- 0.0 x)))
+      (if (< x 2.5)
+          (- 1.0 (erf-series x))
+          (erfc-cf x))))
 
 ;; erfinv: Inverse error function
-;; Approximation using rational function
+;; Winitzki centered approximation followed by Halley refinement (< 1e-14 accuracy)
 (define (erfinv y)
-  (if (or (<= y -1.0) (>= y 1.0))
-      (if (= y 1.0) +inf.0 (if (= y -1.0) -inf.0 +nan.0))
-      (let* ((a (* 0.886226899 (- (* 2.0 y) 1.0)))
-             (b (* a (+ 1.0 (* 0.278393 (abs a))
-                       (* 0.230389 (* a a))
-                       (* 0.000972 (* a a a))
-                       (* 0.078108 (* a a a a))))))
-        b)))
+  (cond
+    ((= y 0.0) 0.0)
+    ((= y 1.0) +inf.0)
+    ((= y -1.0) -inf.0)
+    ((or (< y -1.0) (> y 1.0)) +nan.0)
+    (else
+     (let* ((sign (if (< y 0.0) -1.0 1.0))
+            (ay (abs y))
+            (a 0.147)
+            (ln1my2 (log (* (- 1.0 ay) (+ 1.0 ay))))
+            (t (+ (/ 2.0 (* 3.14159265358979323846 a)) (* 0.5 ln1my2)))
+            (x0 (sqrt (- (sqrt (- (* t t) (/ ln1my2 a))) t))))
+       (letrec ((refine (lambda (iter x)
+                  (if (= iter 0)
+                      (* sign x)
+                      (let* ((err (if (> ay 0.5)
+                                      (- (- 1.0 ay) (erfc x))
+                                      (- (erf x) ay)))
+                             (df (* 1.1283791670955126 (exp (- 0.0 (* x x)))))
+                             (u (/ err df))
+                             (x-next (- x (/ u (+ 1.0 (* x u))))))
+                        (refine (- iter 1) x-next))))))
+         (refine 3 x0))))))
 
 ;; normcdf: Standard normal CDF Φ(x)
 (define (normcdf x)
@@ -289,40 +326,83 @@
 ;;; Incomplete Gamma Functions
 ;;; ============================================================
 
-;; gammainc-lower: Lower incomplete gamma function γ(a,x)
-;; Uses series expansion
+;; Internal helper: regularized lower incomplete gamma P(a,x) by series (x < a + 1)
+(define (gammainc-series a x)
+  (let ((ax (- (* a (log x)) x (lgamma a))))
+    (if (< ax -708.0)
+        0.0
+        (let ((pref (exp ax)))
+          (letrec ((series (lambda (n an sum)
+                     (if (> n 500)
+                         (* pref sum)
+                         (let* ((an-new (/ (* an x) (+ a n)))
+                                (sum-new (+ sum an-new)))
+                           (if (< (abs an-new) (* (abs sum-new) special-epsilon))
+                               (* pref sum-new)
+                               (series (+ n 1) an-new sum-new)))))))
+            (series 1 (/ 1.0 a) (/ 1.0 a)))))))
+
+;; Internal helper: regularized upper incomplete gamma Q(a,x) by Lentz CF (x >= a + 1)
+(define (gammainc-cf a x)
+  (let ((ax (- (* a (log x)) x (lgamma a))))
+    (if (< ax -708.0)
+        0.0
+        (let* ((pref (exp ax))
+               (fpmin 1e-30)
+               (b0 (- (+ x 1.0) a))
+               (c0 (/ 1.0 fpmin))
+               (d0 (/ 1.0 (if (< (abs b0) fpmin) fpmin b0))))
+          (letrec ((cf (lambda (i b c d h)
+                     (if (> i 500)
+                         (* pref h)
+                         (let* ((an (* (- 0.0 i) (- i a)))
+                                (b-new (+ b 2.0))
+                                (d-raw (+ (* an d) b-new))
+                                (d-safe (if (< (abs d-raw) fpmin) fpmin d-raw))
+                                (d-new (/ 1.0 d-safe))
+                                (c-raw (+ b-new (/ an c)))
+                                (c-new (if (< (abs c-raw) fpmin) fpmin c-raw))
+                                (del (* d-new c-new))
+                                (h-new (* h del)))
+                           (if (< (abs (- del 1.0)) special-epsilon)
+                               (* pref h-new)
+                               (cf (+ i 1) b-new c-new d-new h-new)))))))
+            (cf 1 b0 c0 d0 d0))))))
+
+;; gammainc-lower: Regularized lower incomplete gamma function P(a,x) = γ(a,x)/Γ(a)
+;; Uses series expansion for x < a + 1 and Lentz's continued fraction for x >= a + 1
 (define (gammainc-lower a x)
   (if (or (< x 0.0) (<= a 0.0))
       #f
       (if (= x 0.0)
           0.0
-          (let* ((lngamma-a (lgamma a))
-                 (ax (- (* a (log x)) x lngamma-a)))
-            (if (< ax -88.0)  ;; Underflow
-                0.0
-                (letrec ((series (lambda (n an sum)
-                           (if (or (> n max-iterations)
-                                   (< (abs (/ an sum)) special-epsilon))
-                               (* (exp ax) sum)
-                               (let ((an-new (/ (* an x) (+ a n))))
-                                 (series (+ n 1) an-new (+ sum an-new)))))))
-                  (series 1 (/ 1.0 a) (/ 1.0 a))))))))
+          (if (< x (+ a 1.0))
+              (gammainc-series a x)
+              (- 1.0 (gammainc-cf a x))))))
 
-;; gammainc-upper: Upper incomplete gamma function Γ(a,x)
-;; Uses continued fraction for convergence
+;; gammainc-upper: Regularized upper incomplete gamma function Q(a,x) = Γ(a,x)/Γ(a) = 1 - P(a,x)
+;; Uses series expansion for x < a + 1 and Lentz's continued fraction for x >= a + 1
 (define (gammainc-upper a x)
-  (- (gamma a) (gammainc-lower a x)))
+  (if (or (< x 0.0) (<= a 0.0))
+      #f
+      (if (= x 0.0)
+          1.0
+          (if (< x (+ a 1.0))
+              (- 1.0 (gammainc-series a x))
+              (gammainc-cf a x)))))
 
 ;;; ============================================================
 ;;; Riemann Zeta Function
 ;;; ============================================================
 
 ;; zeta: Riemann zeta function ζ(s) for s > 1
-;; Uses Euler-Maclaurin formula
+;; Uses Euler-Maclaurin formula with Bernoulli correction terms through B_10
 (define (zeta s)
   (if (<= s 1.0)
       (if (= s 1.0) +inf.0 #f)  ;; Pole at s=1, undefined for s<1 here
-      (let* ((n 10)  ;; Number of terms
+      (let* ((n 16)  ;; Number of direct terms
+             (nf 16.0)
+             (n2 (* nf nf))
              (sum-state (make-vector 1 0.0)))
         ;; Direct sum for first n terms
         (letrec ((sum-terms (lambda (k)
@@ -333,12 +413,21 @@
                            (+ (vref sum-state 0)
                               (/ 1.0 (expt k s))))
                          (sum-terms (+ k 1)))))))
-          ;; Add integral approximation and corrections
-          (let ((direct (sum-terms 1))
-                (integral (/ (expt n (- 1.0 s)) (- s 1.0)))
-                (endpoint (/ 0.5 (expt n s)))
-                (bernoulli-term (/ s (* 12.0 (expt n (+ s 1.0))))))
-            (+ direct integral endpoint bernoulli-term))))))
+          ;; Euler-Maclaurin: sum_{k=1}^N k^-s + N^(1-s)/(s-1) - 0.5*N^-s + Bernoulli terms
+          (let* ((direct (sum-terms 1))
+                 (integral (/ (expt nf (- 1.0 s)) (- s 1.0)))
+                 (endpoint (/ -0.5 (expt nf s)))
+                 (p1 (* s (expt nf (- 0.0 (+ s 1.0)))))
+                 (b1 (/ p1 12.0))
+                 (p2 (/ (* p1 (+ s 1.0) (+ s 2.0)) n2))
+                 (b2 (/ (- 0.0 p2) 720.0))
+                 (p3 (/ (* p2 (+ s 3.0) (+ s 4.0)) n2))
+                 (b3 (/ p3 30240.0))
+                 (p4 (/ (* p3 (+ s 5.0) (+ s 6.0)) n2))
+                 (b4 (/ (- 0.0 p4) 1209600.0))
+                 (p5 (/ (* p4 (+ s 7.0) (+ s 8.0)) n2))
+                 (b5 (/ p5 47900160.0)))
+            (+ direct integral endpoint b1 b2 b3 b4 b5))))))
 
 ;;; ============================================================
 ;;; Exponential Integral

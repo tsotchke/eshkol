@@ -27,6 +27,7 @@
 #include <eshkol/backend/arithmetic_codegen.h>
 #include <llvm/IR/Value.h>
 #include <llvm/IR/Function.h>
+#include <functional>
 #include <unordered_map>
 #include <string>
 
@@ -79,7 +80,8 @@ public:
      * @param op The HASH_REF operation AST node
      * @return Tagged value found for key, the default, or #f
      */
-    llvm::Value* hashRef(const eshkol_operations_t* op);
+    llvm::Value* hashRef(const eshkol_operations_t* op,
+                         const std::function<llvm::Value*(llvm::Value*)>& on_miss = {});
 
     /**
      * @brief Check if a key exists: (hash-has-key? table key)

@@ -383,18 +383,30 @@ llvm::Value* SystemCodegen::sleep(const eshkol_operations_t* op) {
     llvm::Value* seconds_raw = *reinterpret_cast<llvm::Value**>(seconds_tv_ptr);
     if (!seconds_raw) return nullptr;
 
-    // Convert to double — sleep always works in floating-point seconds
-    llvm::Value* seconds_double;
-    if (seconds_raw->getType() == ctx_.taggedValueType()) {
-        // Tagged value: extract as double (handles both int and double tagged values)
-        seconds_double = tagged_.unpackDouble(seconds_raw);
-    } else if (seconds_raw->getType()->isDoubleTy()) {
-        seconds_double = seconds_raw;
-    } else if (seconds_raw->getType()->isIntegerTy()) {
-        seconds_double = ctx_.builder().CreateSIToFP(seconds_raw, ctx_.builder().getDoubleTy());
-    } else {
-        seconds_double = llvm::ConstantFP::get(ctx_.builder().getDoubleTy(), 0.0);
-    }
+    // Computed arguments may still be boxed. Preserve the numeric tag when
+    // converting integer seconds, and reject non-numbers before calling the host.
+    if (seconds_raw->getType()->isIntegerTy() && !seconds_raw->getType()->isIntegerTy(1))
+        seconds_raw = ctx_.builder().CreateSExtOrTrunc(seconds_raw, ctx_.int64Type());
+    llvm::Value* seconds = tagged_.ensureTagged(seconds_raw);
+    llvm::Value* type = tagged_.getBaseType(tagged_.getType(seconds));
+    llvm::Value* is_int = ctx_.builder().CreateICmpEQ(type,
+        llvm::ConstantInt::get(ctx_.int8Type(), ESHKOL_VALUE_INT64));
+    llvm::Value* is_double = ctx_.builder().CreateICmpEQ(type,
+        llvm::ConstantInt::get(ctx_.int8Type(), ESHKOL_VALUE_DOUBLE));
+    llvm::Function* function = ctx_.builder().GetInsertBlock()->getParent();
+    llvm::BasicBlock* numeric = llvm::BasicBlock::Create(ctx_.context(), "sleep_numeric", function);
+    llvm::BasicBlock* invalid = llvm::BasicBlock::Create(ctx_.context(), "sleep_invalid", function);
+    ctx_.builder().CreateCondBr(ctx_.builder().CreateOr(is_int, is_double), numeric, invalid);
+    ctx_.builder().SetInsertPoint(invalid);
+    llvm::FunctionCallee type_error = ctx_.module().getOrInsertFunction(
+        "eshkol_type_error", llvm::FunctionType::get(ctx_.voidType(), {ctx_.ptrType(), ctx_.ptrType()}, false));
+    ctx_.builder().CreateCall(type_error, {ctx_.builder().CreateGlobalString("sleep"),
+                                            ctx_.builder().CreateGlobalString("number")});
+    ctx_.builder().CreateUnreachable();
+    ctx_.builder().SetInsertPoint(numeric);
+    llvm::Value* seconds_double = ctx_.builder().CreateSelect(is_int,
+        ctx_.builder().CreateSIToFP(ctx_.builder().CreateExtractValue(seconds, {4}), ctx_.doubleType()),
+        tagged_.unpackDouble(seconds));
 
     // Convert seconds to microseconds
     llvm::Value* usec_double = ctx_.builder().CreateFMul(seconds_double,
@@ -1850,6 +1862,7 @@ ONE_ARG_BUILTIN(displayError, "eshkol_builtin_display_error")
 TWO_ARG_BUILTIN(fgMarginal, "eshkol_builtin_fg_marginal")
 TWO_ARG_BUILTIN(fgEntropy, "eshkol_builtin_fg_entropy")
 TWO_ARG_BUILTIN(kbRetract, "eshkol_builtin_kb_retract")
+TWO_ARG_BUILTIN(freeEnergyBethe, "eshkol_builtin_free_energy_bethe")
 
 /* Consciousness engine — uses existing tagged functions from logic.cpp/inference.cpp/workspace.cpp.
  * These have signature: void func(arena_t* arena, const tv* arg1, ..., tv* result)

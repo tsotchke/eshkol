@@ -1,0 +1,41 @@
+;; Enabled-cohort release proof: both providers must work in one program.
+(require tensorcore)
+(require agent.quantum)
+
+(define tc-available (tc-adapter-available?))
+(define tc-context (if tc-available (tc-init) #f))
+(define tc-ready
+  (if tc-context
+      (= (tc-runtime-capabilities-status
+          tc-context (tc-runtime-capabilities-abi-version))
+         0)
+      #f))
+
+(define (bell-correlated?)
+  (let ((state (make-quantum-state 2)))
+    (apply-hadamard state 0)
+    (apply-cnot state 0 1)
+    (let ((left (measure state 0))
+          (right (measure state 1)))
+      (quantum-state-destroy! state)
+      (= left right))))
+
+(define (bell-trials n)
+  (let loop ((remaining n) (passed 0))
+    (if (= remaining 0)
+        passed
+        (loop (- remaining 1)
+              (+ passed (if (bell-correlated?) 1 0))))))
+
+(define shots 20)
+(define correlated (bell-trials shots))
+(if tc-context (tc-shutdown tc-context))
+(display "enabled_cohort: tensorcore=")
+(display (if tc-ready 1 0))
+(display " quantum=")
+(display correlated)
+(display "/")
+(display shots)
+(display (if (and tc-ready (= correlated shots)) " PASS" " FAIL"))
+(newline)
+(if (and tc-ready (= correlated shots)) (exit 0) (exit 1))

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 72-opcode instruction set: 64 base opcodes (0–63) plus eight (64–71) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise and the popped tail call. The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artifact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:
+Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 73-opcode instruction set (`OP_COUNT = 73` in `lib/backend/vm_core.c`): 64 base opcodes (0–63) plus nine extended opcodes (64–72) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise, the popped tail call, and coverage binding reads (`OP_LANGUAGE_COVERAGE_READ = 72`). The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artifact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:
 
 1. **WebAssembly execution** — the browser REPL at eshkol.ai
 2. **Weight matrix compilation** — programs compile to transformer neural network weights (see [Computable Transformer](COMPUTABLE_TRANSFORMER.md))
@@ -15,7 +15,7 @@ The VM is a unity-build C system: `eshkol_vm.c` includes all modules via `#inclu
 ```
 eshkol_vm.c (hub)
  ├─ vm_core.c       — VM struct, stack, heap, value types
- ├─ vm_run.c        — 72-opcode dispatch loop (computed-goto + switch fallback)
+ ├─ vm_run.c        — 73-opcode dispatch loop (computed-goto + switch fallback)
  ├─ vm_ops.c        — comparison, pair, vector and operand-stack opcode bodies
  ├─ vm_frame.c      — upvalue access, closure construction, the return sequence
  ├─ vm_control.c    — continuation capture/resume, dynamic wind, handler stack
@@ -127,26 +127,11 @@ ESHKOL_VM_NO_DISASM=1 ./build/eshkol-vm-standalone-test
 # Run an Eshkol program
 ./build/eshkol-vm-standalone-test program.esk
 
-# Build for WebAssembly (browser REPL)
-emcc -O2 -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME='EshkolVM' \
-  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap"]' \
-  -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
-  -DESHKOL_VM_WASM -DESHKOL_VM_NO_DISASM \
-  -I inc -I lib/backend lib/backend/vm_wasm_repl.c lib/core/unicode.cpp \
-  lib/core/model_io_atomic.c \
-  -o site/static/eshkol-vm.js -lm
+# Build the browser VM, its portable timer variant and the standard module set
+BUILD_DIR=build scripts/build-wasm-repl.sh
 ```
 
-`-I inc` is required (the VM includes `eshkol/backend/vm_limits.h`). The
-`model_io_atomic.c` source supplies the VM's checkpoint-save dependency;
-omitting it leaves `tensor-save` and `model-save` as unresolved aborting stubs.
-Only the three native leaf runtime dependencies listed below are intentionally
-unresolved. Accordingly,
-`ERROR_ON_UNDEFINED_SYMBOLS=0` leaves the three native leaf runtime deps that
-are not linked into the VM WASM (`eshkol_qrng_uint64`, `eshkol_qrng_double`,
-`eshkol_linear_solve`) as aborting stubs, so a program that calls them fails
-cleanly instead of silently mis-executing. `scripts/run_wasm_differential.sh`
-builds the same translation unit with the same two settings.
+The product and differential builds link the same portable runtime sources and reject unresolved functions. The browser links the classical RNG implementation used by native builds without Moonlab. Its entropy source label is `classical-fallback`. The standard module pack is verified when the browser VM starts.
 
 ### Filesystem-free stdlib bootstrap
 
@@ -182,6 +167,14 @@ descriptor, or another unavailable host capability must have an explicit
 The row emits an `EXCLUDED` trace event; it is not a blanket corpus skip.
 Stdlib-only fixtures remain in the supported corpus and must match desktop.
 
+## VM Parity Manifest
+
+Native-vs-VM coverage is tracked construct by construct in the VM parity
+manifest. As of v1.4.0-connection the manifest has 1,007 rows: **1,007
+`vm-supported`, 0 `native-only-justified`, and 0 `gap`** (zero-waiver parity,
+with 512/512 differential checks passing). The manifest enforces that any
+construct outside the supported set fails loudly rather than silently diverging.
+
 ## ESKB Binary Format
 
 Programs compile to ESKB (Eshkol Bytecode) binary format:
@@ -199,7 +192,7 @@ ESKB files contain:
 
 ## Web Compilation Server
 
-`exe/eshkol-server.cpp` (841 lines) provides an HTTP API for on-demand compilation:
+`exe/eshkol-server.cpp` (999 lines) provides an HTTP API for on-demand compilation:
 
 ```
 POST /compile  — compile Eshkol code to WASM

@@ -326,31 +326,16 @@ if(ESHKOL_QUANTUM_ENABLED)
     set(QSIM_ENABLE_METAL OFF CACHE BOOL "Enable Moonlab Metal as an Eshkol dependency" FORCE)
     set(QSIM_ENABLE_TLS OFF CACHE BOOL "Enable Moonlab TLS as an Eshkol dependency" FORCE)
     set(QSIM_ENABLE_LTO OFF CACHE BOOL "Enable Moonlab LTO as an Eshkol dependency" FORCE)
+    set(QSIM_NATIVE_ARCH OFF CACHE BOOL "Disable -march=native in Moonlab for portable Eshkol builds" FORCE)
     set(QSIM_WERROR OFF CACHE BOOL "Treat Moonlab warnings as errors as an Eshkol dependency" FORCE)
 
     FetchContent_Declare(moonlab
         GIT_REPOSITORY "${ESHKOL_MOONLAB_REPO}"
-        # Moonlab v1.2.0 (the real tagged release, 2026-07-30 -- the previous
-        # comment here calling e441957b "v1.2.0" was written ahead of any actual
-        # Moonlab tag; no Moonlab tag ever pointed at e441957b). 84 commits ahead
-        # of the prior pin: exact analytic QGT for all three ansatz types
-        # (hardware-efficient/UCCSD/symmetry-preserving, replacing central-
-        # difference state derivatives), a UCCSD particle-number-preserving
-        # double-excitation fix + corrected LiH Hartree-Fock reference,
-        # additive-only vqe_optimizer_t hyperparameters (beta1/beta2/epsilon/
-        # qng_regularization) and pauli_hamiltonian_t hf_reference fields, ELF
-        # NODELETE shared-library residency, and POVM/entropy-pool hardening.
-        # None of it touches the signatures Eshkol links: vqe_compute_qgt,
-        # vqe_compute_energy, vqe_solver_create, vqe_gradient_at_parameters,
-        # vqe_exact_ground_state_energy, vqe_solve, moonlab_vqe_gradient,
-        # moonlab_qrng_bytes/moonlab_next_u64, or the ML-KEM (crypto/mlkem/*)
-        # entry points -- none of the ML-KEM sources changed in this range.
-        # Pinned by the tag's peeled commit SHA (the v1.2.0 *tag object* itself
-        # is f8e552759b19dc459b093b9ff4abaacaa22befbb; git peels it to this
-        # commit automatically, but this repo's convention -- and FetchContent's
-        # own ref-cache comparison -- wants the resolved commit, not the tag
-        # object). ABI additive-only per the Moonlab release note.
-        GIT_TAG 4bf83a6c47e7f1c53db14fcb2a61053499fd82df
+        # Moonlab v1.4.0 (published 2026-12-03, 265 commits ahead of v1.2.0).
+        # Pinned by the tag's peeled commit SHA (the v1.4.0 *tag object* itself
+        # is 79dc49550aeab70bfcad3a015e1cff80015b5b5c; git peels it to this
+        # commit automatically, matching FetchContent's ref-cache comparison).
+        GIT_TAG 5e98cb10b7d3971bbebb512ba6cd6a993914bcc4
         GIT_SHALLOW FALSE
     )
     FetchContent_MakeAvailable(moonlab)
@@ -644,8 +629,18 @@ if(ESHKOL_TENSORCORE_ENABLED)
             "Could not resolve an installed link artifact for ${ESHKOL_TENSORCORE_TARGET}")
     endif()
     file(TO_CMAKE_PATH "${_eshkol_tc_link_artifact}" _eshkol_tc_link_artifact)
-    list(APPEND ESHKOL_HOST_TENSORCORE_LINK_ARGS "${_eshkol_tc_link_artifact}")
-    if(NOT WIN32)
+    if(APPLE)
+        # Keep generated AOT links relocatable.  The marker is resolved by the
+        # installed compiler beside lib/eshkol/providers, with the build-tree
+        # path retained only as a source-build fallback.
+        get_filename_component(_eshkol_tc_filename
+                               "${_eshkol_tc_link_artifact}" NAME)
+        list(APPEND ESHKOL_HOST_TENSORCORE_LINK_ARGS
+            "__ESHKOL_PROVIDER__/${_eshkol_tc_filename}|${_eshkol_tc_link_artifact}")
+    else()
+        list(APPEND ESHKOL_HOST_TENSORCORE_LINK_ARGS "${_eshkol_tc_link_artifact}")
+    endif()
+    if(NOT WIN32 AND NOT APPLE)
         get_filename_component(_eshkol_tc_library_dir "${_eshkol_tc_link_artifact}" DIRECTORY)
         list(APPEND ESHKOL_HOST_TENSORCORE_LINK_ARGS
             "-Wl,-rpath,${_eshkol_tc_library_dir}")
@@ -1794,10 +1789,12 @@ if(ESHKOL_GPU_ENABLED)
             # Add GPU source file (Objective-C++)
             set(GPU_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/gpu_memory.mm")
 
-            # Enable Objective-C++ with ARC for the GPU source
+            # Enable Objective-C++ with ARC for the Metal GPU source
             set_source_files_properties(${GPU_SOURCES} PROPERTIES
                 COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
             )
+            list(APPEND GPU_SOURCES
+                "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/ozaki_scheme.c")
         endif()
     else()
         # Try CUDA on Linux/Windows
@@ -1929,6 +1926,7 @@ if(ESHKOL_GPU_ENABLED)
             set(GPU_SOURCES
                 "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/gpu_memory_cuda.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/cublas_loader.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/ozaki_scheme.c"
                 "${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu/gpu_cuda_kernels.cu")
         else()
             message(STATUS "GPU: CUDA not found (install NVIDIA CUDA Toolkit for GPU support)")
@@ -2181,8 +2179,15 @@ endif()
 # runtime lookup deterministic on Unix instead of relying on ambient loader
 # paths.
 if(ESHKOL_QUANTUM_ENABLED AND TARGET quantumsim AND ESHKOL_MOONLAB_LIBRARY_FILE)
-    eshkol_append_host_runtime_link_arg("${ESHKOL_MOONLAB_LIBRARY_FILE}")
-    if(NOT WIN32)
+    if(APPLE)
+        get_filename_component(_eshkol_moonlab_filename
+                               "${ESHKOL_MOONLAB_LIBRARY_FILE}" NAME)
+        eshkol_append_host_runtime_link_arg(
+            "__ESHKOL_PROVIDER__/${_eshkol_moonlab_filename}|${ESHKOL_MOONLAB_LIBRARY_FILE}")
+    else()
+        eshkol_append_host_runtime_link_arg("${ESHKOL_MOONLAB_LIBRARY_FILE}")
+    endif()
+    if(NOT WIN32 AND NOT APPLE)
         eshkol_append_host_runtime_link_arg("-Wl,-rpath,${ESHKOL_MOONLAB_LIBRARY_DIR}")
     endif()
 endif()
@@ -2283,6 +2288,16 @@ list(FILTER LIB_SRC EXCLUDE REGEX "lib/platform/(platform\\.c|event/|window/|aud
 # underscore suffix, so it deliberately stays in the glob.
 list(FILTER LIB_SRC EXCLUDE REGEX "lib/core/event_loop_[a-z]+\\.c$")
 
+# ADR-0064 Wave 2 portable pure-C11 kernels are included once in the VM unity
+# translation unit (eshkol_vm.c) so native and WASM builds share identical code
+# without duplicate symbols in eshkol-static.
+list(FILTER LIB_SRC EXCLUDE REGEX "lib/core/kernels/.*\\.c$")
+
+# Eshkol OS Phase U5: freestanding in-OS ESKB VM shell links exclusively against
+# `eshkol_os_syscall6` and ships in its own zero-LLVM/zero-POSIX target
+# (`eshkol-os-vm-shell`), never inside hosted `eshkol-static`.
+list(FILTER LIB_SRC EXCLUDE REGEX "lib/core/os_vm_shell\\.c$")
+
 # Exclude standalone .cpp programs with main()
 list(FILTER LIB_SRC EXCLUDE REGEX "lib/backend/weight_compiler\\.cpp$")
 # platform_runtime.cpp stays in eshkol-static so the REPL, compiler, and JIT
@@ -2348,6 +2363,16 @@ set(ESHKOL_VM_HOSTED_COMPONENT_SRC
   # VmPort's FILE* — and because it reads its policy through the hosted
   # vm_host_env_* hooks, which CORE sources are forbidden from doing directly.
   lib/backend/vm_region_evac.c
+  lib/backend/vm_embed_api.c
+  lib/backend/vm_lowlevel_mem.c
+  lib/backend/vm_provider_ext.c
+  lib/backend/vm_prelude_cache.c
+  lib/backend/vm_host_ops_hosted.c
+  lib/backend/vm_host_ops_wasm.c
+  lib/backend/vm_coroutine_ext.c
+  lib/backend/vm_curvature_ext.c
+  lib/backend/vm_eval_env_ext.c
+  lib/backend/vm_tensor_linalg_ext.c
 )
 
 set(ESHKOL_VM_TOOLCHAIN_COMPONENT_SRC
@@ -2690,6 +2715,30 @@ set(ESHKOL_RUNTIME_SUPPORT_SRC
   lib/core/sdnc_finetune.c
   lib/core/logic.cpp
   lib/core/logic_builtins.cpp
+  lib/core/cdcl_sat.cpp
+  lib/core/slg_table.cpp
+  lib/core/nars_truth.cpp
+  lib/core/forney_fg.cpp
+  lib/core/soft_unify_semiring.cpp
+  lib/core/asp_solver.cpp
+  lib/core/diff_egglog.cpp
+  lib/core/ce_persist.cpp
+  lib/core/vsa_hdc.cpp
+  lib/core/sheaf_workspace.cpp
+  lib/core/gflownet_ebm.cpp
+  lib/core/resident_cognition.cpp
+  lib/core/holomorphic_wfr.cpp
+  lib/core/staged_value_grad.cpp
+  lib/core/dbsp_zset_kg.cpp
+  lib/core/interval_taylor_enclosure.cpp
+  lib/core/cert_chain_v2.cpp
+  lib/core/recursive_ivm.cpp
+  lib/core/program_capsule.cpp
+  lib/core/cls_zset_memory.cpp
+  lib/core/stl_control_loop.cpp
+  lib/core/fenced_cognitive_ckpt.cpp
+  lib/core/qtt_incremental_psi.cpp
+  lib/core/starlight_unified_diff_zx.cpp
   lib/core/merkle.c
   lib/core/model_io_atomic.c
   lib/core/model_io.cpp
@@ -3144,6 +3193,27 @@ if(TARGET eshkol-vm-unity-obj)
     eshkol_apply_common_compile_settings(eshkol-vm-unity-obj)
     eshkol_apply_vm_limit_definitions(eshkol-vm-unity-obj)
 endif()
+if(ESHKOL_VM_UNITY_SRC)
+    add_library(eshkol-vm-embed-obj OBJECT lib/backend/eshkol_vm.c)
+    set_target_properties(eshkol-vm-embed-obj PROPERTIES
+        POSITION_INDEPENDENT_CODE ON C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    target_compile_definitions(eshkol-vm-embed-obj PRIVATE ESHKOL_VM_LIBRARY_MODE)
+    eshkol_apply_common_compile_settings(eshkol-vm-embed-obj)
+    eshkol_apply_vm_limit_definitions(eshkol-vm-embed-obj)
+
+    add_library(eshkol-vm-static STATIC $<TARGET_OBJECTS:eshkol-vm-embed-obj>)
+    set_target_properties(eshkol-vm-static PROPERTIES OUTPUT_NAME "eshkol-vm")
+    target_include_directories(eshkol-vm-static PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>)
+
+    # Interpreter hosts can load the same C API directly into their process.
+    add_library(eshkol-vm-embed SHARED $<TARGET_OBJECTS:eshkol-vm-embed-obj>)
+    set_target_properties(eshkol-vm-embed PROPERTIES
+        LINKER_LANGUAGE CXX WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    target_include_directories(eshkol-vm-embed PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>)
+    add_library(eshkol::vm_embed ALIAS eshkol-vm-embed)
+endif()
 if(TARGET eshkol-gpu-runtime-obj)
     eshkol_apply_common_compile_settings(eshkol-gpu-runtime-obj)
     if(CUDAToolkit_FOUND)
@@ -3444,6 +3514,36 @@ endif()
 if(ESHKOL_TLS_OPENSSL_FOUND)
     target_link_libraries(eshkol-runtime PUBLIC OpenSSL::SSL OpenSSL::Crypto)
     target_link_libraries(eshkol-static PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+endif()
+
+# Public C11 embedding target. The VM unity archive contains the VM/compiler
+# implementation; external consumers also need the hosted runtime and the
+# C++/platform closure carried by that runtime.
+if(TARGET eshkol-vm-static)
+    set(_ESHKOL_VM_CXX_RUNTIME "")
+    foreach(_runtime IN ITEMS c++ stdc++)
+        if(_runtime IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES)
+            set(_ESHKOL_VM_CXX_RUNTIME "${_runtime}")
+            break()
+        endif()
+    endforeach()
+    # The installed consumer may enable only C. Record the C++ runtime
+    # selected by the producer instead of guessing from its consumer.
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/EshkolVmLink.cmake"
+        "set(_eshkol_vm_cxx_runtime \"${_ESHKOL_VM_CXX_RUNTIME}\")\n")
+    target_link_libraries(eshkol-vm-static PUBLIC
+        eshkol-runtime ${CMAKE_DL_LIBS} ${_ESHKOL_VM_CXX_RUNTIME})
+    target_link_libraries(eshkol-vm-embed PRIVATE eshkol-runtime ${CMAKE_DL_LIBS})
+    add_library(eshkol::vm ALIAS eshkol-vm-static)
+    if(ESHKOL_BUILD_TESTS)
+        add_executable(eskb_environment_metadata_test tests/vm/eskb_environment_metadata_test.c)
+        target_include_directories(eskb_environment_metadata_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+        add_test(NAME eskb_environment_metadata
+            COMMAND eskb_environment_metadata_test ${CMAKE_CURRENT_BINARY_DIR}/eskb-environment-test.eskb)
+        add_executable(vm_embed_sdnc_test tests/vm/embed_sdnc_test.c)
+        target_link_libraries(vm_embed_sdnc_test PRIVATE eshkol::vm_embed)
+        add_test(NAME vm_embed_sdnc COMMAND vm_embed_sdnc_test)
+    endif()
 endif()
 
 # For each executable inside the executable files create the executable with LLVM backend.
@@ -3760,6 +3860,16 @@ install(FILES inc/eshkol/backend/tensorcore_codegen.h
 if(TARGET eshkol-runtime)
   install(TARGETS eshkol-runtime ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol)
 endif()
+if(TARGET eshkol-vm-static)
+  install(TARGETS eshkol-vm-static eshkol-vm-embed
+          ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol
+          LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol
+          RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/EshkolVmLink.cmake"
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/eshkol/cmake)
+  install(FILES inc/eshkol/backend/vm.h inc/eshkol/backend/vm_limits.h
+          DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/backend)
+endif()
 install(FILES cmake/FindEshkol.cmake cmake/EshkolCompile.cmake
         DESTINATION ${CMAKE_INSTALL_DATADIR}/eshkol/cmake)
 # The full (require ...)/(import ...) module-source tree, preserving lib/'s
@@ -3800,6 +3910,14 @@ if(REPL_SRC)
   # REPL library
   add_library(eshkol-repl-lib STATIC ${REPL_SRC})
   install(TARGETS eshkol-repl-lib ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol)
+  if(TARGET eshkol-static AND TARGET eshkol-repl-lib)
+    install(FILES "$<TARGET_FILE:eshkol-static>" DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol
+            RENAME "${CMAKE_STATIC_LIBRARY_PREFIX}eshkol-evaluator-compiler${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    if(WIN32)
+      install(FILES "${CMAKE_BINARY_DIR}/eshkol-run_runtime_exports.def"
+              DESTINATION ${CMAKE_INSTALL_LIBDIR}/eshkol RENAME eshkol-evaluator-runtime.def)
+    endif()
+  endif()
 
   target_include_directories(eshkol-repl-lib
     PUBLIC
@@ -3972,7 +4090,7 @@ if(REPL_SRC)
   # time via platform_runtime.cpp.
   if(UNIX AND NOT APPLE)
     set(_eshkol_packaged_runtime_rpath
-        "\$ORIGIN/../lib/eshkol/runtime-deps")
+        "\$ORIGIN/../lib:\$ORIGIN/../lib/eshkol/runtime-deps")
     set_property(TARGET eshkol-run APPEND PROPERTY
         BUILD_RPATH "${_eshkol_packaged_runtime_rpath}")
     set_property(TARGET eshkol-run APPEND PROPERTY
@@ -3980,6 +4098,18 @@ if(REPL_SRC)
     if(TARGET eshkol-repl)
       set_property(TARGET eshkol-repl APPEND PROPERTY
           BUILD_RPATH "${_eshkol_packaged_runtime_rpath}")
+      set_property(TARGET eshkol-repl APPEND PROPERTY
+          INSTALL_RPATH "${_eshkol_packaged_runtime_rpath}")
+    endif()
+  elseif(APPLE)
+    # Keep Darwin packaged tools relocatable so staged providers
+    # (libquantumsim, libtensorcore, libeshkol-vm-embed) resolve from the
+    # relocated package before any host/developer SDK path.
+    set(_eshkol_packaged_runtime_rpath
+        "@executable_path/../lib;@executable_path/../lib/eshkol/runtime-deps")
+    set_property(TARGET eshkol-run APPEND PROPERTY
+        INSTALL_RPATH "${_eshkol_packaged_runtime_rpath}")
+    if(TARGET eshkol-repl)
       set_property(TARGET eshkol-repl APPEND PROPERTY
           INSTALL_RPATH "${_eshkol_packaged_runtime_rpath}")
     endif()
@@ -4278,6 +4408,19 @@ if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/tensor_
     add_test(NAME tensor_validation_test COMMAND tensor_validation_test)
 endif()
 
+if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/ozaki_scheme_test.cpp")
+    add_executable(ozaki_scheme_test
+        tests/gpu/ozaki_scheme_test.cpp
+        lib/backend/gpu/ozaki_scheme.c)
+    target_compile_features(ozaki_scheme_test PRIVATE c_std_11 cxx_std_17)
+    target_include_directories(ozaki_scheme_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(ozaki_scheme_test PRIVATE m)
+    endif()
+    add_test(NAME ozaki_scheme_test COMMAND ozaki_scheme_test)
+    set_tests_properties(ozaki_scheme_test PROPERTIES LABELS "gpu;ozaki;numerics" TIMEOUT 60)
+endif()
+
 if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
    EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/string_to_list_runtime_test.cpp")
     add_executable(string_to_list_runtime_test
@@ -4288,6 +4431,164 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
     target_link_libraries(string_to_list_runtime_test PRIVATE eshkol-runtime)
     add_test(NAME string_to_list_runtime_test COMMAND string_to_list_runtime_test)
     set_tests_properties(string_to_list_runtime_test PROPERTIES TIMEOUT 30)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/unicode_casefold_test.cpp")
+    add_executable(unicode_casefold_test tests/core/unicode_casefold_test.cpp)
+    target_compile_features(unicode_casefold_test PRIVATE cxx_std_17)
+    target_include_directories(unicode_casefold_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(unicode_casefold_test PRIVATE eshkol-runtime)
+    add_test(NAME unicode_casefold_test COMMAND unicode_casefold_test)
+    set_tests_properties(unicode_casefold_test PROPERTIES TIMEOUT 30)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce0_substrate_scale_and_bethe_test.cpp")
+    add_executable(ce0_substrate_scale_and_bethe_test
+        tests/logic/ce0_substrate_scale_and_bethe_test.cpp)
+    target_compile_features(ce0_substrate_scale_and_bethe_test PRIVATE cxx_std_17)
+    target_include_directories(ce0_substrate_scale_and_bethe_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce0_substrate_scale_and_bethe_test PRIVATE eshkol-runtime)
+    add_test(NAME ce0_substrate_scale_and_bethe_test COMMAND ce0_substrate_scale_and_bethe_test)
+    set_tests_properties(ce0_substrate_scale_and_bethe_test PROPERTIES TIMEOUT 60)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce1_logic_cdcl_slg_test.cpp")
+    add_executable(ce1_logic_cdcl_slg_test
+        tests/logic/ce1_logic_cdcl_slg_test.cpp)
+    target_compile_features(ce1_logic_cdcl_slg_test PRIVATE cxx_std_17)
+    target_include_directories(ce1_logic_cdcl_slg_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce1_logic_cdcl_slg_test PRIVATE eshkol-runtime)
+    add_test(NAME ce1_logic_cdcl_slg_test COMMAND ce1_logic_cdcl_slg_test)
+    set_tests_properties(ce1_logic_cdcl_slg_test PROPERTIES TIMEOUT 60)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce2_forney_fg_causal_test.cpp")
+    add_executable(ce2_forney_fg_causal_test
+        tests/logic/ce2_forney_fg_causal_test.cpp)
+    target_compile_features(ce2_forney_fg_causal_test PRIVATE cxx_std_17)
+    target_include_directories(ce2_forney_fg_causal_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce2_forney_fg_causal_test PRIVATE eshkol-runtime)
+    add_test(NAME ce2_forney_fg_causal_test COMMAND ce2_forney_fg_causal_test)
+    set_tests_properties(ce2_forney_fg_causal_test PROPERTIES TIMEOUT 60)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce3_asp_egglog_persist_test.cpp")
+    add_executable(ce3_asp_egglog_persist_test
+        tests/logic/ce3_asp_egglog_persist_test.cpp)
+    target_compile_features(ce3_asp_egglog_persist_test PRIVATE cxx_std_17)
+    target_include_directories(ce3_asp_egglog_persist_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce3_asp_egglog_persist_test PRIVATE eshkol-runtime)
+    add_test(NAME ce3_asp_egglog_persist_test COMMAND ce3_asp_egglog_persist_test)
+    set_tests_properties(ce3_asp_egglog_persist_test PROPERTIES TIMEOUT 60)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce4_5_vsa_sheaf_gflownet_test.cpp")
+    add_executable(ce4_5_vsa_sheaf_gflownet_test
+        tests/logic/ce4_5_vsa_sheaf_gflownet_test.cpp)
+    target_compile_features(ce4_5_vsa_sheaf_gflownet_test PRIVATE cxx_std_17)
+    target_include_directories(ce4_5_vsa_sheaf_gflownet_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce4_5_vsa_sheaf_gflownet_test PRIVATE eshkol-runtime)
+    add_test(NAME ce4_5_vsa_sheaf_gflownet_test COMMAND ce4_5_vsa_sheaf_gflownet_test)
+    set_tests_properties(ce4_5_vsa_sheaf_gflownet_test PROPERTIES TIMEOUT 60)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce7_resident_hep_wfr_test.cpp")
+    add_executable(ce7_resident_hep_wfr_test
+        tests/logic/ce7_resident_hep_wfr_test.cpp)
+    target_compile_features(ce7_resident_hep_wfr_test PRIVATE cxx_std_17)
+    target_include_directories(ce7_resident_hep_wfr_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce7_resident_hep_wfr_test PRIVATE eshkol-runtime)
+    add_test(NAME ce7_resident_hep_wfr_test COMMAND ce7_resident_hep_wfr_test)
+    set_tests_properties(ce7_resident_hep_wfr_test PROPERTIES TIMEOUT 120)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce8_staged_dbsp_taylor_test.cpp")
+    add_executable(ce8_staged_dbsp_taylor_test
+        tests/logic/ce8_staged_dbsp_taylor_test.cpp)
+    target_compile_features(ce8_staged_dbsp_taylor_test PRIVATE cxx_std_17)
+    target_include_directories(ce8_staged_dbsp_taylor_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce8_staged_dbsp_taylor_test PRIVATE eshkol-runtime)
+    add_test(NAME ce8_staged_dbsp_taylor_test COMMAND ce8_staged_dbsp_taylor_test)
+    set_tests_properties(ce8_staged_dbsp_taylor_test PROPERTIES TIMEOUT 120)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce9_pcc_ivm_capsule_test.cpp")
+    add_executable(ce9_pcc_ivm_capsule_test
+        tests/logic/ce9_pcc_ivm_capsule_test.cpp)
+    target_compile_features(ce9_pcc_ivm_capsule_test PRIVATE cxx_std_17)
+    target_include_directories(ce9_pcc_ivm_capsule_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce9_pcc_ivm_capsule_test PRIVATE eshkol-runtime)
+    add_test(NAME ce9_pcc_ivm_capsule_test COMMAND ce9_pcc_ivm_capsule_test)
+    set_tests_properties(ce9_pcc_ivm_capsule_test PROPERTIES TIMEOUT 120)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce10_cls_stl_fenced_ckpt_test.cpp")
+    add_executable(ce10_cls_stl_fenced_ckpt_test
+        tests/logic/ce10_cls_stl_fenced_ckpt_test.cpp)
+    target_compile_features(ce10_cls_stl_fenced_ckpt_test PRIVATE cxx_std_17)
+    target_include_directories(ce10_cls_stl_fenced_ckpt_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce10_cls_stl_fenced_ckpt_test PRIVATE eshkol-runtime)
+    add_test(NAME ce10_cls_stl_fenced_ckpt_test COMMAND ce10_cls_stl_fenced_ckpt_test)
+    set_tests_properties(ce10_cls_stl_fenced_ckpt_test PROPERTIES TIMEOUT 120)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce11_qtt_incremental_psi_test.cpp")
+    add_executable(ce11_qtt_incremental_psi_test
+        tests/logic/ce11_qtt_incremental_psi_test.cpp)
+    target_compile_features(ce11_qtt_incremental_psi_test PRIVATE cxx_std_17)
+    target_include_directories(ce11_qtt_incremental_psi_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce11_qtt_incremental_psi_test PRIVATE eshkol-runtime)
+    add_test(NAME ce11_qtt_incremental_psi_test COMMAND ce11_qtt_incremental_psi_test)
+    set_tests_properties(ce11_qtt_incremental_psi_test PROPERTIES TIMEOUT 120)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-runtime AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce12_starlight_diff_zx_lean4_test.cpp")
+    add_executable(ce12_starlight_diff_zx_lean4_test
+        tests/logic/ce12_starlight_diff_zx_lean4_test.cpp)
+    target_compile_features(ce12_starlight_diff_zx_lean4_test PRIVATE cxx_std_17)
+    target_include_directories(ce12_starlight_diff_zx_lean4_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    target_link_libraries(ce12_starlight_diff_zx_lean4_test PRIVATE eshkol-runtime)
+    add_test(NAME ce12_starlight_diff_zx_lean4_test COMMAND ce12_starlight_diff_zx_lean4_test)
+    set_tests_properties(ce12_starlight_diff_zx_lean4_test PROPERTIES TIMEOUT 120)
+endif()
+
+if(ESHKOL_BUILD_TESTS AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce12_solver_evidence_test.cpp")
+    add_executable(ce12_solver_evidence_test
+        tests/logic/ce12_solver_evidence_test.cpp
+        lib/core/cdcl_sat.cpp
+        lib/core/asp_solver.cpp
+        lib/core/nars_truth.cpp)
+    target_compile_features(ce12_solver_evidence_test PRIVATE cxx_std_17)
+    target_compile_definitions(ce12_solver_evidence_test PRIVATE ESHKOL_CDCL_TEST_ALLOCATIONS)
+    target_include_directories(ce12_solver_evidence_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    add_test(NAME ce12_solver_evidence_test COMMAND ce12_solver_evidence_test)
+    set_tests_properties(ce12_solver_evidence_test PROPERTIES TIMEOUT 60)
 endif()
 
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/ad_tape_zero_gradients_test.cpp")
@@ -5074,6 +5375,27 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     endif()
 endif()
 
+# Packed BLC terms and closed-term linking, checked against rows generated by
+# the Lean definitions in verification/blc-link.
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    add_test(NAME blc_link_gate
+        COMMAND ${CMAKE_COMMAND} -E env "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_blc_link_gate.sh")
+    set_tests_properties(blc_link_gate PROPERTIES TIMEOUT 900
+        LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "BLC-LINK GATE: PASS")
+endif()
+
+# Native stream filters: the sources of the packed files in
+# verification/blc-stream, evaluated on JIT and AOT against the replies of
+# their Lean specification.
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    add_test(NAME blc_stream_native_gate
+        COMMAND ${CMAKE_COMMAND} -E env "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_blc_stream_native_gate.sh")
+    set_tests_properties(blc_stream_native_gate PROPERTIES TIMEOUT 900
+        LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "BLC-STREAM-NATIVE GATE: PASS")
+endif()
+
 # Stochastic Binary Lambda Calculus (ADR-0017): the gate runs the core.sblc
 # suite on JIT and AOT, requires every oracle on both engines and
 # byte-identical output (fixed-seed parity), and writes its ICC trace into
@@ -5106,6 +5428,14 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_sblc_update_gate.sh")
         set_tests_properties(sblc_update_gate PROPERTIES
             TIMEOUT 1800 LABELS "stdlib;sblc;dbsp;parity")
+        add_test(NAME sblc_relax_gate
+            COMMAND ${CMAKE_COMMAND} -E env "ESHKOL_BIN=$<TARGET_FILE:eshkol-run>"
+                bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_sblc_relax_gate.sh")
+        set_tests_properties(sblc_relax_gate PROPERTIES
+            TIMEOUT 600
+            LABELS "stdlib;sblc;ad;parity"
+            PASS_REGULAR_EXPRESSION "SBLC RELAX GATE: PASS"
+            FAIL_REGULAR_EXPRESSION "SBLC RELAX RESULT: FAIL|LLVM module verification failed|fatal signal")
     endif()
 endif()
 
@@ -6151,7 +6481,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         add_test(NAME keychain_native_denial_jit
             COMMAND $<TARGET_FILE:eshkol-run> --run
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent/keychain_native_denial_test.esk"
-                    -L"${CMAKE_CURRENT_BINARY_DIR}")
+                    "-L${CMAKE_CURRENT_BINARY_DIR}")
         add_test(NAME keychain_native_denial_aot
             COMMAND sh -c
                 "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/keychain_native_denial_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/agent/keychain_native_denial_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' && '${CMAKE_CURRENT_BINARY_DIR}/keychain_native_denial_aot'")
@@ -8515,6 +8845,21 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         eshkol_add_numeric_test(padding_mask_attention tests/ml/padding_mask_attention.esk jit aot)
         eshkol_add_numeric_test(seeded_tensor_reductions tests/xla/seeded_tensor_reductions.esk jit aot)
         eshkol_add_numeric_test(factor_graph_capacity tests/vm/factor_graph_capacity.esk jit aot vm)
+        add_test(NAME ce0_bethe_and_kb_parity_jit
+            COMMAND $<TARGET_FILE:eshkol-run> -r
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce0_bethe_and_kb_parity_test.esk"
+                -L${CMAKE_CURRENT_BINARY_DIR})
+        add_test(NAME ce0_bethe_and_kb_parity_aot
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/ce0_bethe_and_kb_parity_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce0_bethe_and_kb_parity_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' && '${CMAKE_CURRENT_BINARY_DIR}/ce0_bethe_and_kb_parity_aot'")
+        add_test(NAME ce0_bethe_and_kb_parity_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/ce0_bethe_and_kb_parity_test.esk")
+        set_tests_properties(ce0_bethe_and_kb_parity_jit PROPERTIES ENVIRONMENT "ESHKOL_JIT_CACHE=0")
+        set_tests_properties(ce0_bethe_and_kb_parity_jit ce0_bethe_and_kb_parity_aot ce0_bethe_and_kb_parity_vm
+            PROPERTIES TIMEOUT 120
+                PASS_REGULAR_EXPRESSION "CE-0 PARITY RESULT: PASS"
+                FAIL_REGULAR_EXPRESSION "FAIL:|ERROR:|LLVM module verification failed|fatal signal")
         eshkol_add_numeric_test(exact_integer_boundaries tests/ad/exact_integer_boundaries.esk jit aot vm)
         eshkol_add_numeric_test(exact_zero_quotients tests/ad/exact_zero_quotients.esk jit aot vm)
         eshkol_add_numeric_test(variable_power_slope tests/ad/variable_power_slope.esk jit aot vm)
@@ -8919,6 +9264,19 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PROPERTIES
                 TIMEOUT 120
                 PASS_REGULAR_EXPRESSION "PASS: jit_cache_test"
+                FAIL_REGULAR_EXPRESSION "FAIL:")
+    endif()
+    if(NOT WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/run_cache_key_framing_test.sh")
+        add_test(
+            NAME run_cache_key_framing
+            COMMAND bash
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/run_cache_key_framing_test.sh"
+                    $<TARGET_FILE:eshkol-run>
+        )
+        set_tests_properties(run_cache_key_framing
+            PROPERTIES
+                TIMEOUT 900
+                PASS_REGULAR_EXPRESSION "PASS: run_cache_key_framing_test"
                 FAIL_REGULAR_EXPRESSION "FAIL:")
     endif()
     if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/aot_owned_temp_cleanup_test.sh")
@@ -10554,6 +10912,280 @@ if(NOT WIN32 AND ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test
         endif()
     endif()
 
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_u1_kernel_abi_test.cpp")
+        add_executable(os_u1_kernel_abi_test tests/toolchain/os_u1_kernel_abi_test.cpp)
+        target_compile_features(os_u1_kernel_abi_test PRIVATE cxx_std_17)
+        add_dependencies(os_u1_kernel_abi_test eshkol-run)
+        if(ESHKOL_LLVM_DIS_EXECUTABLE)
+            add_test(
+                NAME os_u1_kernel_abi_test
+                COMMAND os_u1_kernel_abi_test $<TARGET_FILE:eshkol-run> "${ESHKOL_LLVM_DIS_EXECUTABLE}"
+            )
+        else()
+            add_test(
+                NAME os_u1_kernel_abi_test
+                COMMAND os_u1_kernel_abi_test $<TARGET_FILE:eshkol-run>
+            )
+        endif()
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_u2_hardware_layouts_test.cpp")
+        add_executable(os_u2_hardware_layouts_test tests/toolchain/os_u2_hardware_layouts_test.cpp)
+        target_compile_features(os_u2_hardware_layouts_test PRIVATE cxx_std_17)
+        add_dependencies(os_u2_hardware_layouts_test eshkol-run)
+        if(ESHKOL_LLVM_DIS_EXECUTABLE)
+            add_test(
+                NAME os_u2_hardware_layouts_test
+                COMMAND os_u2_hardware_layouts_test $<TARGET_FILE:eshkol-run> "${ESHKOL_LLVM_DIS_EXECUTABLE}"
+            )
+        else()
+            add_test(
+                NAME os_u2_hardware_layouts_test
+                COMMAND os_u2_hardware_layouts_test $<TARGET_FILE:eshkol-run>
+            )
+        endif()
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_u3_stdlib_and_oalr_hooks_test.cpp")
+        add_executable(os_u3_stdlib_and_oalr_hooks_test tests/toolchain/os_u3_stdlib_and_oalr_hooks_test.cpp)
+        target_compile_features(os_u3_stdlib_and_oalr_hooks_test PRIVATE cxx_std_17)
+        add_dependencies(os_u3_stdlib_and_oalr_hooks_test eshkol-run)
+        if(ESHKOL_LLVM_DIS_EXECUTABLE)
+            add_test(
+                NAME os_u3_stdlib_and_oalr_hooks_test
+                COMMAND os_u3_stdlib_and_oalr_hooks_test $<TARGET_FILE:eshkol-run> "${ESHKOL_LLVM_DIS_EXECUTABLE}"
+            )
+        else()
+            add_test(
+                NAME os_u3_stdlib_and_oalr_hooks_test
+                COMMAND os_u3_stdlib_and_oalr_hooks_test $<TARGET_FILE:eshkol-run>
+            )
+        endif()
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_u3_oalr_page_hooks_test.cpp")
+        add_executable(os_u3_oalr_page_hooks_test tests/toolchain/os_u3_oalr_page_hooks_test.cpp)
+        target_compile_features(os_u3_oalr_page_hooks_test PRIVATE cxx_std_17)
+        target_link_libraries(os_u3_oalr_page_hooks_test PRIVATE eshkol-runtime)
+        add_test(
+            NAME os_u3_oalr_page_hooks_test
+            COMMAND os_u3_oalr_page_hooks_test
+        )
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_u4_userspace_elf_test.cpp")
+        add_executable(os_u4_userspace_elf_test tests/toolchain/os_u4_userspace_elf_test.cpp)
+        target_compile_features(os_u4_userspace_elf_test PRIVATE cxx_std_17)
+        add_dependencies(os_u4_userspace_elf_test eshkol-run)
+        if(ESHKOL_LLVM_DIS_EXECUTABLE)
+            add_test(
+                NAME os_u4_userspace_elf_test
+                COMMAND os_u4_userspace_elf_test $<TARGET_FILE:eshkol-run> "${ESHKOL_LLVM_DIS_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/inc"
+            )
+        else()
+            add_test(
+                NAME os_u4_userspace_elf_test
+                COMMAND os_u4_userspace_elf_test $<TARGET_FILE:eshkol-run> "" "${CMAKE_CURRENT_SOURCE_DIR}/inc"
+            )
+        endif()
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/core/os_vm_shell.c" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_u5_in_os_vm_test.cpp")
+        add_library(eshkol-os-vm-shell STATIC lib/core/os_vm_shell.c)
+        target_include_directories(eshkol-os-vm-shell PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+        target_compile_features(eshkol-os-vm-shell PRIVATE c_std_11)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(eshkol-os-vm-shell PRIVATE -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra -Werror)
+        endif()
+
+        add_executable(os_u5_in_os_vm_test tests/toolchain/os_u5_in_os_vm_test.cpp)
+        target_compile_features(os_u5_in_os_vm_test PRIVATE cxx_std_17)
+        target_link_libraries(os_u5_in_os_vm_test PRIVATE eshkol-os-vm-shell)
+        add_dependencies(os_u5_in_os_vm_test eshkol-run eshkol-os-vm-shell)
+        if(ESHKOL_LLVM_DIS_EXECUTABLE)
+            add_test(
+                NAME os_u5_in_os_vm_test
+                COMMAND os_u5_in_os_vm_test $<TARGET_FILE:eshkol-run> "${ESHKOL_LLVM_DIS_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:eshkol-os-vm-shell>
+            )
+        else()
+            add_test(
+                NAME os_u5_in_os_vm_test
+                COMMAND os_u5_in_os_vm_test $<TARGET_FILE:eshkol-run> "" "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:eshkol-os-vm-shell>
+            )
+        endif()
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/core/os_self_host.c" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_u6_native_self_host_test.cpp")
+        add_library(eshkol-os-self-host STATIC lib/core/os_self_host.c)
+        target_include_directories(eshkol-os-self-host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+        target_compile_features(eshkol-os-self-host PRIVATE c_std_11)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(eshkol-os-self-host PRIVATE -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra -Werror)
+        endif()
+
+        add_executable(os_u6_native_self_host_test tests/toolchain/os_u6_native_self_host_test.cpp)
+        target_compile_features(os_u6_native_self_host_test PRIVATE cxx_std_17)
+        target_link_libraries(os_u6_native_self_host_test PRIVATE eshkol-os-self-host eshkol-os-vm-shell)
+        add_dependencies(os_u6_native_self_host_test eshkol-os-self-host eshkol-os-vm-shell)
+        if(ESHKOL_LLVM_DIS_EXECUTABLE)
+            add_test(
+                NAME os_u6_native_self_host_test
+                COMMAND os_u6_native_self_host_test "${ESHKOL_LLVM_DIS_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:eshkol-os-self-host>
+            )
+        else()
+            add_test(
+                NAME os_u6_native_self_host_test
+                COMMAND os_u6_native_self_host_test "" "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:eshkol-os-self-host>
+            )
+        endif()
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/core/os_drivers_vfs.c" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_k4_drivers_vfs_test.cpp")
+        add_library(eshkol-os-drivers-vfs STATIC lib/core/os_drivers_vfs.c)
+        target_include_directories(eshkol-os-drivers-vfs PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+        target_compile_features(eshkol-os-drivers-vfs PRIVATE c_std_11)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(eshkol-os-drivers-vfs PRIVATE -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra -Werror)
+        endif()
+
+        add_executable(os_k4_drivers_vfs_test tests/toolchain/os_k4_drivers_vfs_test.cpp)
+        target_compile_features(os_k4_drivers_vfs_test PRIVATE cxx_std_17)
+        target_link_libraries(os_k4_drivers_vfs_test PRIVATE eshkol-os-drivers-vfs)
+        add_dependencies(os_k4_drivers_vfs_test eshkol-os-drivers-vfs)
+        if(ESHKOL_LLVM_DIS_EXECUTABLE)
+            add_test(
+                NAME os_k4_drivers_vfs_test
+                COMMAND os_k4_drivers_vfs_test "${ESHKOL_LLVM_DIS_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:eshkol-os-drivers-vfs>
+            )
+        else()
+            add_test(
+                NAME os_k4_drivers_vfs_test
+                COMMAND os_k4_drivers_vfs_test "" "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:eshkol-os-drivers-vfs>
+            )
+        endif()
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/core/os_k5_k6_services.c" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_k5_k6_services_selfhost_test.cpp")
+        add_library(eshkol-os-k5-k6-services STATIC lib/core/os_k5_k6_services.c)
+        target_include_directories(eshkol-os-k5-k6-services PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+        target_compile_features(eshkol-os-k5-k6-services PRIVATE c_std_11)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(eshkol-os-k5-k6-services PRIVATE -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra -Werror)
+        endif()
+
+        add_executable(os_k5_k6_services_selfhost_test tests/toolchain/os_k5_k6_services_selfhost_test.cpp)
+        target_compile_features(os_k5_k6_services_selfhost_test PRIVATE cxx_std_17)
+        target_link_libraries(os_k5_k6_services_selfhost_test PRIVATE
+            eshkol-os-k5-k6-services eshkol-os-drivers-vfs eshkol-os-self-host eshkol-os-vm-shell)
+        add_dependencies(os_k5_k6_services_selfhost_test
+            eshkol-os-k5-k6-services eshkol-os-drivers-vfs eshkol-os-self-host eshkol-os-vm-shell)
+        if(ESHKOL_LLVM_DIS_EXECUTABLE)
+            add_test(
+                NAME os_k5_k6_services_selfhost_test
+                COMMAND os_k5_k6_services_selfhost_test "${ESHKOL_LLVM_DIS_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:eshkol-os-k5-k6-services>
+            )
+        else()
+            add_test(
+                NAME os_k5_k6_services_selfhost_test
+                COMMAND os_k5_k6_services_selfhost_test "" "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:eshkol-os-k5-k6-services>
+            )
+        endif()
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/kernel/k1_boot_traps.c" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel/k1_boot_traps_test.cpp")
+        add_library(eshkol-kernel-k1 STATIC
+            lib/kernel/k1_boot_traps.c
+            lib/kernel/arch/k1_arch_x86_64.c
+            lib/kernel/arch/k1_arch_aarch64.c
+            lib/kernel/arch/k1_arch_riscv64.c
+            lib/kernel/arch/k1_arch_riscv32.c
+            lib/kernel/arch/k1_arch_cortex_m4.c
+        )
+        target_include_directories(eshkol-kernel-k1 PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+        target_compile_features(eshkol-kernel-k1 PRIVATE c_std_11)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(eshkol-kernel-k1 PRIVATE -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra -Werror)
+        endif()
+
+        add_executable(kernel_k1_boot_traps_test tests/kernel/k1_boot_traps_test.cpp)
+        target_compile_features(kernel_k1_boot_traps_test PRIVATE cxx_std_20)
+        target_link_libraries(kernel_k1_boot_traps_test PRIVATE eshkol-kernel-k1)
+        add_test(
+            NAME kernel_k1_boot_traps_test
+            COMMAND kernel_k1_boot_traps_test
+        )
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/kernel/k2_mmu_frames.c" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel/k2_mmu_frames_test.cpp")
+        add_library(eshkol-kernel-k2 STATIC
+            lib/kernel/k2_mmu_frames.c
+        )
+        target_include_directories(eshkol-kernel-k2 PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+        target_compile_features(eshkol-kernel-k2 PRIVATE c_std_11)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(eshkol-kernel-k2 PRIVATE -ffreestanding -fno-builtin -fno-stack-protector -fno-asynchronous-unwind-tables -Wall -Wextra -Werror)
+        endif()
+
+        add_executable(kernel_k2_mmu_frames_test tests/kernel/k2_mmu_frames_test.cpp)
+        target_compile_features(kernel_k2_mmu_frames_test PRIVATE cxx_std_20)
+        target_link_libraries(kernel_k2_mmu_frames_test PRIVATE eshkol-kernel-k2)
+        add_test(
+            NAME kernel_k2_mmu_frames_test
+            COMMAND kernel_k2_mmu_frames_test
+        )
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/kernel/k3_smp_cap_ipc.c" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel/k3_smp_cap_ipc_test.cpp")
+        add_library(eshkol-kernel-k3 STATIC
+            lib/kernel/k3_smp_cap_ipc.c
+        )
+        target_include_directories(eshkol-kernel-k3 PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+        target_compile_features(eshkol-kernel-k3 PRIVATE c_std_11)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(eshkol-kernel-k3 PRIVATE -ffreestanding -fno-builtin -fno-stack-protector -fno-asynchronous-unwind-tables -Wall -Wextra -Werror)
+        endif()
+
+        add_executable(kernel_k3_smp_cap_ipc_test tests/kernel/k3_smp_cap_ipc_test.cpp)
+        target_compile_features(kernel_k3_smp_cap_ipc_test PRIVATE cxx_std_20)
+        target_link_libraries(kernel_k3_smp_cap_ipc_test PRIVATE eshkol-kernel-k3)
+        add_test(
+            NAME kernel_k3_smp_cap_ipc_test
+            COMMAND kernel_k3_smp_cap_ipc_test
+        )
+    endif()
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/kernel/k_kernel_policy.c" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel/k_convergence_policy_test.cpp")
+        add_library(eshkol-kernel-policy STATIC
+            lib/kernel/k_kernel_policy.c
+        )
+        target_include_directories(eshkol-kernel-policy PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+        target_compile_features(eshkol-kernel-policy PRIVATE c_std_11)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(eshkol-kernel-policy PRIVATE -ffreestanding -fno-builtin -fno-stack-protector -fno-asynchronous-unwind-tables -Wall -Wextra -Werror)
+        endif()
+
+        add_executable(kernel_k_convergence_policy_test tests/kernel/k_convergence_policy_test.cpp)
+        target_compile_features(kernel_k_convergence_policy_test PRIVATE cxx_std_20)
+        target_link_libraries(kernel_k_convergence_policy_test PRIVATE
+            eshkol-kernel-policy
+            eshkol-kernel-k3
+            eshkol-kernel-k2
+            eshkol-kernel-k1
+        )
+        add_test(
+            NAME kernel_k_convergence_policy_test
+            COMMAND kernel_k_convergence_policy_test
+        )
+    endif()
+
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/freestanding_elf_link_smoke_test.cpp")
         add_executable(freestanding_elf_link_smoke_test tests/toolchain/freestanding_elf_link_smoke_test.cpp)
         target_compile_features(freestanding_elf_link_smoke_test PRIVATE cxx_std_17)
@@ -11287,6 +11919,20 @@ if(ESHKOL_BUILD_TESTS AND WIN32 AND
     set_tests_properties(windows_x64_continuation_restore_test PROPERTIES TIMEOUT 30)
 endif()
 
+if(ESHKOL_BUILD_TESTS AND ESHKOL_GPU_BACKEND STREQUAL "METAL")
+    add_executable(metal_df64_precision_test tests/gpu/metal_df64_precision_test.cpp)
+    target_compile_features(metal_df64_precision_test PRIVATE cxx_std_17)
+    target_compile_options(metal_df64_precision_test PRIVATE -ffp-contract=off)
+    if(LLVM_LIBRARY_DIRS)
+        target_link_directories(metal_df64_precision_test PRIVATE ${LLVM_LIBRARY_DIRS})
+    endif()
+    target_link_libraries(metal_df64_precision_test PRIVATE eshkol-static ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+    add_test(NAME metal_df64_precision
+        COMMAND ${CMAKE_COMMAND} -DPROBE=$<TARGET_FILE:metal_df64_precision_test>
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/check_metal_df64.cmake)
+    set_tests_properties(metal_df64_precision PROPERTIES LABELS "hardware;metal" TIMEOUT 120)
+endif()
+
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/cuda_matmul_budget_test.cpp")
     add_executable(cuda_matmul_budget_test tests/backend/cuda_matmul_budget_test.cpp)
     target_compile_features(cuda_matmul_budget_test PRIVATE cxx_std_17)
@@ -11621,6 +12267,10 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-vm-standalone-test AND NOT WIN32)
         $<TARGET_FILE:eshkol-vm-standalone-test>
         $<TARGET_FILE:eshkol-vm-switch-dispatch-test>)
     set_tests_properties(standalone_eskb_admission PROPERTIES TIMEOUT 20)
+    add_test(NAME standalone_eskb_emit_roundtrip COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/standalone_emit_eskb_test.py
+        $<TARGET_FILE:eshkol-vm-standalone-test>)
+    set_tests_properties(standalone_eskb_emit_roundtrip PROPERTIES TIMEOUT 120)
     if(TARGET eshkol-run)
         add_test(NAME eskb_compiler_tensor_literal_admission
             COMMAND ${Python3_EXECUTABLE}
@@ -17867,7 +18517,8 @@ endif()
 # actual output allocation extents, including in Release/NDEBUG builds.
 if(ESHKOL_BUILD_TESTS)
     add_executable(vm_string_case_capacity_test
-        tests/vm/vm_string_case_capacity_test.c)
+        tests/vm/vm_string_case_capacity_test.c
+        lib/core/unicode.cpp)
     target_include_directories(vm_string_case_capacity_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/inc)
     add_test(NAME vm_string_case_capacity COMMAND vm_string_case_capacity_test)
@@ -18150,6 +18801,14 @@ if(ESHKOL_BUILD_TESTS)
         add_test(NAME module_resolution_browser_bundle
             COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/product_wasm_embedded_modules_test.cjs"
                     "${CMAKE_CURRENT_SOURCE_DIR}/site/static/eshkol-vm.js")
+        add_test(NAME product_wasm_module_integrity
+            COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/product_wasm_module_integrity_test.cjs"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/site/static/eshkol-vm.js")
+        if(Python3_EXECUTABLE)
+            add_test(NAME verificatum_product_verdicts
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/verification/lean-kernel/replay.py" --product-only)
+            set_tests_properties(verificatum_product_verdicts PROPERTIES TIMEOUT 320)
+        endif()
     endif()
     foreach(_engine IN ITEMS jit aot vm repl)
         if(_engine STREQUAL "vm")
@@ -18168,4 +18827,23 @@ if(ESHKOL_BUILD_TESTS)
             endforeach()
         endif()
     endforeach()
+    if(Python3_EXECUTABLE
+       AND TARGET eshkol-run
+       AND TARGET eshkol-vm-standalone-test
+       AND TARGET eshkol-lsp
+       AND TARGET eshkol-pkg
+       AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/security/v140_redteam_regression_test.py")
+        add_test(NAME v140_redteam_regression_test
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/security/v140_redteam_regression_test.py"
+                    --eshkol-run $<TARGET_FILE:eshkol-run>
+                    --eshkol-vm $<TARGET_FILE:eshkol-vm-standalone-test>
+                    --eshkol-lsp $<TARGET_FILE:eshkol-lsp>
+                    --eshkol-pkg $<TARGET_FILE:eshkol-pkg>
+                    --lib-dir "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(v140_redteam_regression_test PROPERTIES
+            TIMEOUT 180
+            LABELS "security;regression;numerics"
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
 endif()

@@ -1,0 +1,7 @@
+;; Measure the suspended interval inside the guest, after startup.
+(define start (current-jiffy))
+(sleep-ms 70)
+(define elapsed (- (current-jiffy) start))
+(if (>= (* 1000 elapsed) (* 60 (jiffies-per-second)))
+    (begin (display "PASS: sleep-ms observes the deadline") (newline))
+    (error "FAIL: sleep-ms returned before its deadline"))

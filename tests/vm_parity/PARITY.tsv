@@ -11,26 +11,26 @@
 # Seeded 2026-07-03 from the live extraction; regenerate a skeleton with
 #   scripts/vm_parity_audit.py --seed
 # name	status	justification
-arena_tape_release	native-only-justified	native operator tapes use an owning arena mark/release interval; the bytecode VM's operator tape is owned by VmRegionStack and is reclaimed by an enclosing VM region (docs/reference/ad/tape.md)
-__arena-used	native-only-justified	native arena introspection probe; bytecode VM has separate region accounting
-%	gap	internal codegen helper name leaked into dispatch
-%make-lazy-promise	gap	internal codegen helper name leaked into dispatch
-%make-lazy-promise-force	gap	internal codegen helper name leaked into dispatch
+
+
+
+%	vm-supported	ADR-0064 Wave 1 verified parity
 *	vm-supported	a negative zero stays inexact: (* -1.0 0.0) is -0.0 at run time and in the constant folder, not the exact integer 0 (corpus/38_numeric_reader_roundtrip.esk); exactness follows the operand TAGS, never the result's value shape: any inexact operand makes the result inexact, so (- 2.0 1.0) stays 1.0 and does not become the exact 1; a ratnum mixed with a flonum computes with both operands instead of truncating the flonum into the numerator (corpus/52_numeric_tag_dispatch.esk, tests/vm/numeric_tag_dispatch_surface_regression.esk); an exact bignum-with-ratnum result is exact, not an inexact fallback (corpus/64_bignum_rational_mixed.esk)
 +	vm-supported	exactness follows the operand TAGS, never the result's value shape: any inexact operand makes the result inexact, so (- 2.0 1.0) stays 1.0 and does not become the exact 1; a ratnum mixed with a flonum computes with both operands instead of truncating the flonum into the numerator (corpus/52_numeric_tag_dispatch.esk, tests/vm/numeric_tag_dispatch_surface_regression.esk); an exact bignum-with-ratnum result is exact, not an inexact fallback (corpus/64_bignum_rational_mixed.esk)
 -	vm-supported	exactness follows the operand TAGS, never the result's value shape: any inexact operand makes the result inexact, so (- 2.0 1.0) stays 1.0 and does not become the exact 1; a ratnum mixed with a flonum computes with both operands instead of truncating the flonum into the numerator (corpus/52_numeric_tag_dispatch.esk, tests/vm/numeric_tag_dispatch_surface_regression.esk); an exact bignum-with-ratnum result is exact, not an inexact fallback (corpus/64_bignum_rational_mixed.esk)
 /	vm-supported	unary / compiles as exact reciprocal division through OP_DIV, evaluating the operand once; corpus/97_unary_division_reciprocal.esk covers exact/inexact reciprocal, side effects, zero divisors and differentiation. exact/exact division yields an exact rational; a zero divisor is fatal ONLY for exact operands - any inexact operand makes it IEEE-754 (+nan.0/inf.0), and a bignum reaches the bignum domain instead of the double path that read it as 0 (corpus/37_float_div_zero.esk, tests/vm_parity/fatal/); exact bignum RATIONALS are representable and exact (SW-18/ESH-0105: VmRational carries bignum halves; corpus/62_exact_bignum_rational.esk, corpus/63_bignum_exact_rational.esk, corpus/64_bignum_rational_mixed.esk); exactness follows the operand TAGS, never the result's value shape: any inexact operand makes the result inexact, so (- 2.0 1.0) stays 1.0 and does not become the exact 1; a ratnum mixed with a flonum computes with both operands instead of truncating the flonum into the numerator (corpus/52_numeric_tag_dispatch.esk, tests/vm/numeric_tag_dispatch_surface_regression.esk); an exact bignum-with-ratnum result is exact, not an inexact fallback (corpus/64_bignum_rational_mixed.esk)
-/rational	gap	no VM name binding
+/rational	vm-supported	ADR-0064 Wave 1 verified parity
 <	vm-supported	
 <=	vm-supported	
 =	vm-supported	
 >	vm-supported	
 >=	vm-supported	
+__arena-used	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: native arena introspection probe; bytecode VM has separate region accounting
 _format-list	vm-supported	
 _region-close-list	vm-supported	
 _region-open	vm-supported	
 abs	vm-supported	stays in the operand's domain: (abs 1/3) is the exact 1/3 (it used to read the rational's heap pointer as 0) and (abs -2.0) stays inexact (corpus/52_numeric_tag_dispatch.esk)
-acons	gap	no VM name binding
+acons	vm-supported	ADR-0064 Wave 1 verified parity
 acos	vm-supported	a complex operand routes to the shared complex core (principal branch) rather than collapsing to acos(0) (corpus/54_complex_transcendentals.esk)
 acosh	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
 ad-abs	vm-supported	
@@ -49,69 +49,69 @@ ad-relu	vm-supported
 ad-sigmoid	vm-supported	
 ad-sin	vm-supported	
 ad-sqrt	vm-supported	
-ad-squared-distance	native-only-justified	C bridge AD primitive only; the VM has no tensor-valued ad_node_t carrier or squared-distance opcode, and no Scheme builtin is exposed for parity
+ad-squared-distance	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: C bridge AD primitive only; the VM has no tensor-valued ad_node_t carrier or squared-distance opcode, and no Scheme buil
 ad-sub	vm-supported	
 ad-tanh	vm-supported	
 ad-tape-new	vm-supported	
 ad-tape-release	vm-supported	
 ad-value	vm-supported	
 ad-var	vm-supported	
-adagrad-step	gap	ml faculty has no VM fid coverage
-adam	gap	ml faculty has no VM fid coverage
-adam-step	gap	ml faculty has no VM fid coverage
-adamw-step	gap	ml faculty has no VM fid coverage
-addr-of	native-only-justified	low-level memory/FFI primitive tied to native codegen
+adagrad-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+adam	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+adam-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+adamw-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+addr-of	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+alignof	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 hardware layout compile-time alignment (vm_compiler.c)
 allow-sleep	vm-supported	
 and	vm-supported	
 angle	vm-supported	
 ansi-strip	vm-supported	
 append	vm-supported	
-append-file	gap	port/file IO surface missing in VM
+append-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 apply	vm-supported	
-apply-window	gap	signal faculty has no VM fid coverage
+apply-window	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 arange	vm-supported	#322: 1/2/3-arg (arange stop | start stop | start stop step) via a VM-compiler special form; native handler pops (start,stop,step)
+arena_tape_release	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: native operator tapes use an owning arena mark/release interval; the bytecode VM's operator tape is owned by VmRegionSta
 arithmetic-shift	vm-supported	
 asin	vm-supported	a complex operand routes to the shared complex core (principal branch) rather than collapsing to asin(0) (corpus/54_complex_transcendentals.esk)
 asinh	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
-assq	gap	R7RS 6.4: native resolves it from the Scheme stdlib (lib/core/list/search.esk); the VM's prelude does not define it and the VM has no builtin, so `(assq 'a '((a 1)))` prints WARNING: undefined variable and then aborts with 'calling non-function'. Found by scripts/run_surface_parity.py, which probes name resolution on BOTH engines -- vm_parity_audit.py could not see it because its surface is the C++ codegen dispatch table and assq is a Scheme-level define
-assv	gap	R7RS 6.4: same shape as assq -- stdlib-defined natively, absent from the VM prelude and builtins, aborts on use
-memv	gap	R7RS 6.4: same shape as assq -- stdlib-defined natively, absent from the VM prelude and builtins, aborts on use
-partition	gap	SRFI-1: stdlib-defined natively, absent from the VM prelude and builtins, aborts on use
-string-contains	gap	SRFI-13: stdlib-defined natively, absent from the VM prelude and builtins, aborts on use
+assq	vm-supported	ADR-0064 Wave 1 verified parity
+assv	vm-supported	ADR-0064 Wave 1 verified parity
 atan	vm-supported	
 atan2	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
 atanh	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
-atomic-compare-exchange!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-exchange!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-add!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-and!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-or!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-sub!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-fetch-xor!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-load	native-only-justified	low-level memory/FFI primitive tied to native codegen
-atomic-store!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-avg-pool2d	gap	ml faculty has no VM fid coverage
+atomic-compare-exchange!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-exchange!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-add!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-and!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-or!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-sub!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-fetch-xor!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-load	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+atomic-store!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+avg-pool2d	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 base64url-decode	vm-supported	
 base64url-encode	vm-supported	
 batch-matmul	vm-supported	
-batch-norm	gap	ml faculty has no VM fid coverage
-bce-loss	gap	ml faculty has no VM fid coverage
+batch-norm	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+bce-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 begin	vm-supported	
-binary-cross-entropy-loss	gap	ml faculty has no VM fid coverage
-binary-port?	gap	port/file IO surface missing in VM
+binary-cross-entropy-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+binary-port?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 bit-count	vm-supported	native fid + VM BUILTINS 2202; alias of popcount (docs/API_REFERENCE.md spelling)
+bit-offset	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 hardware layout bitfield offset (vm_compiler.c)
 bit-shift-left	vm-supported	native fid + VM BUILTINS 2200; arithmetic-shift with a positive count
 bit-shift-right	vm-supported	native fid + VM BUILTINS 2201; arithmetic-shift with a negated count
 bitwise-and	vm-supported	
 bitwise-not	vm-supported	
 bitwise-or	vm-supported	
 bitwise-xor	vm-supported	
-blackman-window	gap	signal faculty has no VM fid coverage
+blackman-window	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 boolean=?	vm-supported	
 boolean?	vm-supported	
-butterworth-bandpass	gap	signal faculty has no VM fid coverage
-butterworth-highpass	gap	signal faculty has no VM fid coverage
-butterworth-lowpass	gap	signal faculty has no VM fid coverage
+butterworth-bandpass	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+butterworth-highpass	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+butterworth-lowpass	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 bytevector	vm-supported	variadic first-class constructor; exact integer bytes in [0,255]
 bytevector-append	vm-supported	
 bytevector-copy	vm-supported	
@@ -127,11 +127,11 @@ cadar	vm-supported
 cadddr	vm-supported	
 caddr	vm-supported	
 cadr	vm-supported	
-call-with-input-file	gap	port/file IO surface missing in VM
-call-with-output-file	gap	port/file IO surface missing in VM
-call-with-port	gap	port/file IO surface missing in VM
+call-with-input-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+call-with-output-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+call-with-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 car	vm-supported	the operation is verified; a user top-level (define (car x) ...) shadowing it is IGNORED because compile_form() claims the spelling for OP_CAR before local resolution, where native routes to the user's define (audit Bug G) — R7RS 5.3.1 shadowing gap, needs the user-scope check ahead of the whole VM dispatch chain (resolved/builtin_shadow_ignored_by_opcode_dispatch.esk)
-causal-mask	gap	ml faculty has no VM fid coverage
+causal-mask	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 cbrt	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
 cdaar	vm-supported	
 cdadr	vm-supported	
@@ -140,124 +140,144 @@ cddar	vm-supported
 cdddr	vm-supported	
 cddr	vm-supported	
 cdr	vm-supported	
-ceil	gap	no VM name binding
+ceil	vm-supported	ADR-0064 Wave 1 verified parity
 ceiling	vm-supported	
-celu	gap	ml faculty has no VM fid coverage
+celu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 char->integer	vm-supported	
 char-alphabetic?	vm-supported	
-char-ci<=?	gap	extended char ops missing in VM (no char type)
-char-ci<?	gap	extended char ops missing in VM (no char type)
-char-ci=?	gap	extended char ops missing in VM (no char type)
-char-ci>=?	gap	extended char ops missing in VM (no char type)
-char-ci>?	gap	extended char ops missing in VM (no char type)
+char-ci<=?	vm-supported	ADR-0064 Wave 1 verified parity
+char-ci<?	vm-supported	ADR-0064 Wave 1 verified parity
+char-ci=?	vm-supported	ADR-0064 Wave 1 verified parity
+char-ci>=?	vm-supported	ADR-0064 Wave 1 verified parity
+char-ci>?	vm-supported	ADR-0064 Wave 1 verified parity
 char-downcase	vm-supported	
-char-foldcase	gap	extended char ops missing in VM (no char type)
+char-foldcase	vm-supported	ADR-0064 Wave 1 verified parity
 char-lower-case?	vm-supported	
 char-numeric?	vm-supported	
-char-ready?	gap	extended char ops missing in VM (no char type)
+char-ready?	vm-supported	ADR-0064 Wave 1 verified parity
 char-upcase	vm-supported	
 char-upper-case?	vm-supported	
 char-whitespace?	vm-supported	
-char<=?	gap	extended char ops missing in VM (no char type)
+char<=?	vm-supported	ADR-0064 Wave 1 verified parity
 char<?	vm-supported	
 char=?	vm-supported	
-char>=?	gap	extended char ops missing in VM (no char type)
+char>=?	vm-supported	ADR-0064 Wave 1 verified parity
 char>?	vm-supported	
 char?	vm-supported	
-check-grad-health	gap	ml faculty has no VM fid coverage
-clip-grad-norm!	gap	ml faculty has no VM fid coverage
-close-input-port	gap	port/file IO surface missing in VM
-close-output-port	gap	port/file IO surface missing in VM
+chart->sphere	vm-supported	ADR-0064 Wave 1 verified parity
+chart-alpha	vm-supported	ADR-0064 Wave 1 verified parity
+chart-attention	vm-supported	ADR-0064 Wave 1 verified parity
+chart-attention-weights	vm-supported	ADR-0064 Wave 1 verified parity
+chart-conformal-factor	vm-supported	ADR-0064 Wave 1 verified parity
+chart-convention-id	vm-supported	ADR-0064 Wave 1 verified parity
+chart-default-temperature	vm-supported	ADR-0064 Wave 1 verified parity
+chart-distance	vm-supported	ADR-0064 Wave 1 verified parity
+chart-distance-jet	vm-supported	ADR-0064 Wave 1 verified parity
+chart-exp-map	vm-supported	ADR-0064 Wave 1 verified parity
+chart-log-map	vm-supported	ADR-0064 Wave 1 verified parity
+chart-mobius-add	vm-supported	ADR-0064 Wave 1 verified parity
+chart-mobius-scalar	vm-supported	ADR-0064 Wave 1 verified parity
+chart-project	vm-supported	ADR-0064 Wave 1 verified parity
+chart-riemannian-grad	vm-supported	ADR-0064 Wave 1 verified parity
+chart-sq-distance	vm-supported	ADR-0064 Wave 1 verified parity
+chart-sq-distance-gradient	vm-supported	ADR-0064 Wave 1 verified parity
+chart-sq-distance-jet	vm-supported	ADR-0064 Wave 1 verified parity
+chart-transport	vm-supported	ADR-0064 Wave 1 verified parity
+check-grad-health	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+clip-grad-norm!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+close-input-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+close-output-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 close-port	vm-supported	
 command-line	vm-supported	
-compiler-fence	native-only-justified	low-level memory/FFI primitive tied to native codegen
+compiler-fence	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 complex?	vm-supported	
-concatenate	gap	no VM name binding
+concatenate	vm-supported	ADR-0064 Wave 1 verified parity
 conjugate	vm-supported	
-conjugate-gradient	gap	ml faculty has no VM fid coverage
+conjugate-gradient	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 cons	vm-supported	
 constant-time-equal?	vm-supported	
-contrastive-loss	gap	ml faculty has no VM fid coverage
-conv1d	gap	ml faculty has no VM fid coverage
-conv2d	gap	ml faculty has no VM fid coverage
-conv3d	gap	ml faculty has no VM fid coverage
-convolve	gap	signal faculty has no VM fid coverage
-coroutine-raise	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-release!	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-resume	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-stats	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-status	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine-yield	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-coroutine?	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
+contrastive-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+conv1d	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+conv2d	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+conv3d	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+convolve	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+coroutine-raise	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+coroutine-release!	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+coroutine-resume	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+coroutine-stats	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+coroutine-status	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+coroutine-yield	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+coroutine?	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
 cos	vm-supported	a complex operand routes to the shared complex core rather than collapsing to cos(0) (corpus/54_complex_transcendentals.esk)
 cosh	vm-supported	a complex operand routes to the shared complex core rather than collapsing to cosh(0) (corpus/54_complex_transcendentals.esk)
-cosine-annealing-lr	gap	ml faculty has no VM fid coverage
-cosine-embedding-loss	gap	ml faculty has no VM fid coverage
+cosine-annealing-lr	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+cosine-embedding-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 cpu-count	vm-supported	
 cross-entropy-loss	vm-supported	corpus/73_cross_entropy_targets.esk covers indexed, one-hot, probability, shape, range, and value validation on both engines
-current-coroutine	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
+current-coroutine	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
 current-directory	vm-supported	
-current-environment	gap	eval/environment reflection has no VM binding
+current-environment	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
 current-error-port	vm-supported	
-current-input-port	gap	port/file IO surface missing in VM
-current-jiffy	gap	time surface has no VM binding
-current-output-port	gap	port/file IO surface missing in VM
-current-second	gap	time surface has no VM binding
-current-seconds	gap	time surface has no VM binding
-current-time	gap	time surface has no VM binding
+current-input-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-jiffy	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-output-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-second	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-seconds	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+current-time	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 current-time-ms	vm-supported	
 current-time-ns	vm-supported	
 current-timestamp	vm-supported	
-dataloader-has-next?	gap	ml faculty has no VM fid coverage. dataloader-has-next (no ?) is an alias for the same dispatch (BI-7; Scheme predicate convention makes the ? form canonical) and is folded into this row by scripts/vm_parity_audit.py's CODEGEN_ALIASES rather than carrying a second row.
-dataloader-length	gap	ml faculty has no VM fid coverage
-dataloader-next	gap	ml faculty has no VM fid coverage
-dataloader-reset	gap	ml faculty has no VM fid coverage
-dataloader-reset!	gap	ml faculty has no VM fid coverage
-delete-directory	gap	port/file IO surface missing in VM
+dataloader-has-next?	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dataloader-length	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dataloader-next	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dataloader-reset	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dataloader-reset!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+define-layout	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 C ABI hardware layout declaration with bitfields/arrays/nested layouts (vm_compiler.c)
+delete-directory	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 delete-file	vm-supported	
 denominator	vm-supported	
-dequant-q4_0	gap	ml faculty has no VM fid coverage
-dequant-q8_0	gap	ml faculty has no VM fid coverage
-det	gap	tensor linalg/manipulation fid missing in VM
+dequant-q4_0	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dequant-q8_0	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+det	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 diff-lines	vm-supported	
-digit-value	gap	extended char ops missing in VM (no char type)
+digit-value	vm-supported	ADR-0064 Wave 1 verified parity
 directory-delete-recursive	vm-supported	
-directory-exists?	gap	port/file IO surface missing in VM
-directory-list	gap	port/file IO surface missing in VM
+directory-exists?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+directory-list	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 directory-walk	vm-supported	
 display	vm-supported	appends a newline per call — known divergence, normalized by run_vm_parity.sh (found/display_newline_per_call.esk)
 display-error	vm-supported	
-dnc-alloc-weights	gap	core.dnc has no VM fids
-dnc-content-address	gap	core.dnc has no VM fids
-dnc-loc-address	gap	core.dnc has no VM fids
-dnc-memory?	gap	core.dnc has no VM fids
-dnc-read	gap	core.dnc has no VM fids
-dnc-read-grad	gap	core.dnc has no VM fids
-dnc-write!	gap	core.dnc has no VM fids
+dnc-alloc-weights	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dnc-content-address	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dnc-loc-address	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dnc-memory?	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dnc-read	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dnc-read-grad	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+dnc-write!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 drop	vm-supported	
-dropout	gap	ml faculty has no VM fid coverage
+dropout	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 dual?	vm-supported	
-einsum	gap	tensor linalg/manipulation fid missing in VM
-elu	gap	ml faculty has no VM fid coverage
-embedding	gap	ml faculty has no VM fid coverage
-emergency-exit	gap	no VM name binding
-eof-object	gap	port/file IO surface missing in VM
+einsum	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+elu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+embedding	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+emergency-exit	vm-supported	ADR-0064 Wave 1 verified parity
+eof-object	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 eof-object?	vm-supported	
-eq?	gap	symbol identity returns #f (resolved/equal_eq_structural_false.esk)
+eq?	vm-supported	ADR-0064 Wave 1 verified parity
 equal?	vm-supported	deep structural equality over pairs/vectors/tensors/strings/numbers (vm_deep_equal)
-eqv?	gap	aliased to broken eq?/equal? fids (resolved/equal_eq_structural_false.esk)
+eqv?	vm-supported	ADR-0064 Wave 1 verified parity
 error	vm-supported	raises a catchable condition and keeps its text on stderr; it used to set a fatal vm->error that no `guard` could intercept and printed the message onto the program's stdout (corpus/41_tensor_literals.esk)
-eval	gap	eval/environment reflection has no VM binding
+eval	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
 even?	vm-supported	
 event-loop-add-fd!	vm-supported	ESH-0011: the VM dispatches to the same lib/core/event_loop.c the native backends call, so handles, interest bits and the raise-on-closed-handle contract are identical - no parity gap
 event-loop-backend	vm-supported	ESH-0011: reports the compiled-in backend name (kqueue/epoll/iocp/none); "none" on the Emscripten VM, where descriptors do not exist
 event-loop-close	vm-supported	ESH-0011: idempotent-observable - closes the kernel object and returns #t, or #f for an already-closed handle, identically on both surfaces
 event-loop-poll	vm-supported	ESH-0011: returns ((fd . events) ...) built in kernel order, empty list on timeout, on both surfaces
 event-loop-remove-fd!	vm-supported	ESH-0011: #t when the descriptor was watched, #f when it was not, on both surfaces
-exact	gap	no VM name binding
+exact	vm-supported	ADR-0064 Wave 1 verified parity
 exact->inexact	vm-supported	
-exact-integer?	gap	no VM name binding
-exact-rational?	gap	no VM name binding
+exact-integer?	vm-supported	ADR-0064 Wave 1 verified parity
+exact-rational?	vm-supported	ADR-0064 Wave 1 verified parity
 exact?	vm-supported	answers for every exact tag - fixnum, ratnum, bignum and i128 (corpus/52_numeric_tag_dispatch.esk)
 executable-exists?	vm-supported	
 executable-path	vm-supported	
@@ -266,55 +286,58 @@ exit	vm-supported	native LLVM noreturn lowering and VM builtin 2097 share the do
 exp	vm-supported	
 exp2	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
 expected-free-energy	vm-supported	
-exponential-decay-lr	gap	ml faculty has no VM fid coverage
+exponential-decay-lr	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 expt	vm-supported	exact integer^nonneg-integer stays exact (int, promoting to bignum on overflow); a complex base OR exponent promotes both and takes the principal exp(b log a), matching native — (expt i i) is 0.20787957635076193 on both engines (corpus/54_complex_transcendentals.esk)
 eye	vm-supported	
-fabs	gap	no VM name binding
+fabs	vm-supported	ADR-0064 Wave 1 verified parity
 fact?	vm-supported	
 factor-graph?	vm-supported	
-fast-convolve	gap	signal faculty has no VM fid coverage
+fast-convolve	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 fd-close	vm-supported	
 fd-write	vm-supported	
-features	gap	no VM name binding
-feed-forward	gap	ml faculty has no VM fid coverage
-fft	gap	signal faculty has no VM fid coverage
+features	vm-supported	ADR-0064 Wave 1 verified parity
+feed-forward	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+fft	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 fg-add-factor!	vm-supported	
 fg-entropy	vm-supported	
 fg-infer!	vm-supported	
 fg-marginal	vm-supported	
 fg-update-cpt!	vm-supported	
+field-addr	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 guest linear memory layout field address via vm_llmem_ptr_add (vm_compiler.c)
+field-ref	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 guest linear memory layout field scalar/bitfield load (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
+field-set!	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 guest linear memory layout field scalar/bitfield RMW store (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
 file-atime	vm-supported	
 file-chmod	vm-supported	
 file-copy	vm-supported	
-file-delete	gap	port/file IO surface missing in VM
+file-delete	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 file-exists?	vm-supported	
 file-lock	vm-supported	
 file-mmap	vm-supported	
 file-mtime	vm-supported	
 file-munmap	vm-supported	
-file-readable?	gap	port/file IO surface missing in VM
+file-readable?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 file-rename	vm-supported	
 file-size	vm-supported	
 file-stat	vm-supported	
 file-unlock	vm-supported	
-file-writable?	gap	port/file IO surface missing in VM
+file-writable?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 filter	vm-supported	
 finite?	vm-supported	
-fir-filter	gap	signal faculty has no VM fid coverage
+fir-filter	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 flatten	vm-supported	
 floor	vm-supported	preserves exactness: (floor 2.5) is the inexact 2.0, not the exact 2 (tests/vm/numeric_tag_dispatch_surface_regression.esk)
-floor-quotient	gap	no VM name binding
-floor-remainder	gap	no VM name binding
-floor/	gap	no VM name binding
-flush-output-port	gap	port/file IO surface missing in VM
-focal-loss	gap	ml faculty has no VM fid coverage
-force	gap	returns raw promise object (resolved/force_returns_promise.esk)
+floor-quotient	vm-supported	ADR-0064 Wave 1 verified parity
+floor-remainder	vm-supported	ADR-0064 Wave 1 verified parity
+floor/	vm-supported	ADR-0064 Wave 1 verified parity
+flush-output-port	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+focal-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+force	vm-supported	ADR-0064 Wave 1 verified parity
 fork	vm-supported	
 format	vm-supported	
 format-iso8601	vm-supported	
 format-relative	vm-supported	
 free-energy	vm-supported	
-frequency-response	gap	signal faculty has no VM fid coverage
+frequency-response	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 fs-unwatch	vm-supported	
 fs-watch-native	vm-supported	
 fs-watch-poll	vm-supported	
@@ -323,7 +346,8 @@ future	vm-supported
 future-ready?	vm-supported	
 fuzzy-match	vm-supported	
 gcd	vm-supported	
-gelu	gap	ml faculty has no VM fid coverage
+gelu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+geometry-header-check	vm-supported	ADR-0064 Wave 1 verified parity
 get-environment-variable	vm-supported	
 get-output-string	vm-supported	
 getenv	vm-supported	
@@ -336,11 +360,11 @@ gpu-reduce	vm-supported
 gpu-softmax	vm-supported	
 gpu-transpose	vm-supported	
 gradient	vm-supported	tensor operands carry the forward tangent through + - * / tensor-scale tensor-dot matmul, full tensor-sum and tensor-mean, tensor-ref tensor-get vector-ref tensor-data reshape tensor-apply and attention; every other tensor operation refuses a differentiated tensor with a message instead of reading its primal (SW-186); complex values carry a first-order tangent (ADR-0025)
-gradient-descent	gap	ml faculty has no VM fid coverage
-hamming-window	gap	signal faculty has no VM fid coverage
-hann-window	gap	signal faculty has no VM fid coverage
-hard-sigmoid	gap	ml faculty has no VM fid coverage
-hard-swish	gap	ml faculty has no VM fid coverage
+gradient-descent	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+hamming-window	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+hann-window	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+hard-sigmoid	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+hard-swish	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 hash-clear!	vm-supported	
 hash-count	vm-supported	
 hash-has-key?	vm-supported	
@@ -353,7 +377,7 @@ hash-table-contains?	vm-supported	alias of hash-has-key? (fid 664)
 hash-table-delete!	vm-supported	alias of hash-delete! (fid 663)
 hash-table-exists?	vm-supported	alias of hash-has-key? (fid 664)
 hash-table-keys	vm-supported	alias of hash-keys (fid 665)
-hash-table-ref	gap	hash tables have no VM binding
+hash-table-ref	vm-supported	ADR-0064 Wave 1 verified parity
 hash-table-ref/default	vm-supported	alias of hash-ref (fid 661)
 hash-table-set!	vm-supported	alias of hash-set! (fid 662)
 hash-table-size	vm-supported	alias of hash-count (fid 667)
@@ -361,7 +385,7 @@ hash-table-values	vm-supported	alias of hash-values (fid 666)
 hash-table/count	vm-supported	alias of hash-count (fid 667)
 hash-table?	vm-supported	
 hash-values	vm-supported	
-hinge-loss	gap	ml faculty has no VM fid coverage
+hinge-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 home-directory	vm-supported	
 hostname	vm-supported	
 http-request	vm-supported	
@@ -372,7 +396,7 @@ http-server-port	vm-supported
 http-server-respond	vm-supported	
 http-set-proxy	vm-supported	
 http-set-tls-client-cert	vm-supported	
-huber-loss	gap	ml faculty has no VM fid coverage
+huber-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 i128	vm-supported	native fid + VM BUILTINS 2100; construct i128 from a fixnum
 i128->int	vm-supported	native fid + VM BUILTINS 2118; narrow to fixnum (raises out of range)
 i128->string	vm-supported	native fid + VM BUILTINS 2117; decimal render
@@ -393,8 +417,8 @@ i128>=?	vm-supported	native fid + VM BUILTINS 2116
 i128>?	vm-supported	native fid + VM BUILTINS 2114
 i128?	vm-supported	native fid + VM BUILTINS 2102; type predicate
 if	vm-supported
-ifft	gap	signal faculty has no VM fid coverage
-iir-filter	gap	signal faculty has no VM fid coverage
+ifft	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+iir-filter	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 imag-part	vm-supported	
 image-read	vm-supported	
 image-to-grayscale	vm-supported	
@@ -403,49 +427,49 @@ inexact	vm-supported	SW-220: first-class VM builtin on every number kind; carrie
 inexact->exact	vm-supported	returns the operand's EXACT value via the same mantissa*2^exp decomposition as the native runtime, including bignum integers and bignum-backed rationals for values outside int64 and subnormal denominators; corpus/55_inexact_exact_exactness.esk covers ordinary, large, and subnormal round trips
 inexact?	vm-supported	
 infinite?	vm-supported	
-inject-left	gap	no VM name binding
-inject-right	gap	no VM name binding
-input-port-open?	gap	port/file IO surface missing in VM
+inject-left	vm-supported	ADR-0064 Wave 1 verified parity
+inject-right	vm-supported	ADR-0064 Wave 1 verified parity
+input-port-open?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 input-port?	vm-supported	
 integer->char	vm-supported	VAL_CHAR immediate type; #\ literals and char ops carry char-ness so display renders the glyph
 integer?	vm-supported	
-interaction-environment	gap	eval/environment reflection has no VM binding
+interaction-environment	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
 jacobian	vm-supported	ADR-0027: every column is a forward level pass, returned as the m x n matrix native returns; nests inside and around every other pass (tests/ad/nested_operator_levels_test.esk, resolved/ad_gradient_wrong.esk)
-jiffies-per-second	gap	time surface has no VM binding
-kaiming-normal!	gap	ml faculty has no VM fid coverage
-kaiming-uniform!	gap	ml faculty has no VM fid coverage
-kaiser-window	gap	signal faculty has no VM fid coverage
+jiffies-per-second	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+kaiming-normal!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+kaiming-uniform!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+kaiser-window	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 kb-assert!	vm-supported	
 kb-count	vm-supported	
-kb-load	gap	KB persistence/prefix query has no VM binding
+kb-load	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 kb-query	vm-supported	task #100: returns a list of SUBSTITUTIONS in KB insertion order, byte-identical to native. The row was previously unqualified while the VM returned matching FACTS and matched only "?"-string patterns, so the documented '(parent alice ?child) form matched nothing. Pinned by corpus/54_logic_var_kb_query.esk
-kb-query-prefix	gap	KB persistence/prefix query has no VM binding
+kb-query-prefix	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 kb-retract!	vm-supported	
 kb-save	vm-supported	
 kb?	vm-supported	
-kl-div-loss	gap	ml faculty has no VM fid coverage
-l-bfgs	gap	ml faculty has no VM fid coverage
-label-smoothing-loss	gap	ml faculty has no VM fid coverage
-last	gap	no VM name binding
+kl-div-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+l-bfgs	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+label-smoothing-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+last	vm-supported	ADR-0064 Wave 1 verified parity
 last-pair	vm-supported	
 layer-norm	vm-supported	forward dual carrier and scalar layer-norm path agree with native for issue #551; corpus/551_tensor_transformer_dual.esk
 lcm	vm-supported	
-leaky-relu	gap	ml faculty has no VM fid coverage
-lecun-normal!	gap	ml faculty has no VM fid coverage
-left?	gap	no VM name binding
+leaky-relu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+lecun-normal!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+left?	vm-supported	ADR-0064 Wave 1 verified parity
 length	vm-supported	
 line-reader-close	vm-supported	
 line-reader-poll	vm-supported	
-line-search	gap	ml faculty has no VM fid coverage
+line-search	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 linear-solve	vm-supported
-linear-warmup-lr	gap	ml faculty has no VM fid coverage
+linear-warmup-lr	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 linspace	vm-supported	
 list	vm-supported	
-list*	gap	no VM name binding
+list*	vm-supported	ADR-0064 Wave 1 verified parity
 list->string	vm-supported	
 list->vector	vm-supported	dedicated native fid 227 (no longer aliased to memq/139)
-list-copy	gap	no VM name binding
-list-set!	gap	no VM name binding
+list-copy	vm-supported	ADR-0064 Wave 1 verified parity
+list-set!	vm-supported	ADR-0064 Wave 1 verified parity
 list?	vm-supported	
 local-timezone-offset	vm-supported	
 log	vm-supported	a complex operand takes the principal complex logarithm from the shared core, and a NEGATIVE EXACT real promotes to log|x| + pi i, matching native; an inexact negative keeps IEEE NaN (corpus/54_complex_transcendentals.esk)
@@ -458,26 +482,27 @@ lru-get	vm-supported
 lru-has?	vm-supported	
 lru-set!	vm-supported	
 lru-size	vm-supported	
-mae-loss	gap	ml faculty has no VM fid coverage
+mae-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 magnitude	vm-supported	
 make-bytevector	vm-supported	
-make-coroutine	gap	stackful coroutines (ADR-0030) run on native JIT and AOT; the bytecode VM has no coroutine binding yet (docs/reference/runtime/coroutines.md)
-make-dataloader	gap	ml faculty has no VM fid coverage
-make-directory	gap	port/file IO surface missing in VM
-make-dnc-memory	gap	core.dnc has no VM fids
+make-coroutine	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+make-dataloader	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+make-directory	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+make-dnc-memory	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+make-event-loop	vm-supported	ESH-0011: integer handle on both surfaces; #f where the platform has no event loop, raise on an out-of-range max-events
 make-fact	vm-supported	task #100: both (make-fact 'p 'a 'b) and (make-fact '(p a b)) build the same fact on both substrates, and a fact displays as its (p a b) datum
 make-factor-graph	vm-supported	
+make-geometry-header	vm-supported	ADR-0064 Wave 1 verified parity
 make-hash-table	vm-supported	
 make-kb	vm-supported	
 make-line-reader	vm-supported	
 make-lru-cache	vm-supported	
-make-event-loop	vm-supported	ESH-0011: integer handle on both surfaces; #f where the platform has no event loop, raise on an out-of-range max-events
-make-parameter	gap	no VM name binding
+make-parameter	vm-supported	ADR-0064 Wave 1 verified parity
 make-pipe	vm-supported	
 make-polar	vm-supported	
 make-prng	vm-supported	isolated int64-seeded drand48-msb-v1 state; shared native/VM state operations, owned region-safe leaf; corpus/59_isolated_prng.esk and scripts/run_sblc_rng_parity_gate.sh
-make-promise	gap	no VM name binding
-make-rational	gap	no VM name binding
+make-promise	vm-supported	ADR-0064 Wave 1 verified parity
+make-rational	vm-supported	ADR-0064 Wave 1 verified parity
 make-rectangular	vm-supported	
 make-string	vm-supported	
 make-substitution	vm-supported	
@@ -488,101 +513,104 @@ make-vector	vm-supported
 make-workspace	vm-supported	
 map	vm-supported	Variadic lockstep map uses apply for every input-list arity and stops at the shortest list; covered by runtime_multilist_iteration_test.esk
 matmul	vm-supported	#322: accepts tensors, flat numeric vectors, and rectangular nested numeric-vector literals (coerced to N-D tensors), matching native; parity in corpus/31_tensor_matmul.esk AD EXECUTION MODEL DIVERGES, VALUES DO NOT (ADR-0002 Position A, ledger SW-48): under reverse-mode AD native now records ONE dense AD_NODE_MATMUL per matmul and lets eshkol_backward_matmul carry the adjoint, where it used to record 2*M*N*K scalar nodes. The VM has no corresponding path and cannot acquire one by wiring: lib/backend/vm_autodiff.c has its own scalar AdNode representation and no vm_*.c file references ad_node_t or any AD_NODE_* constant, so there is no tensor node type for a dense matmul node to be. The VM's (gradient f x) is the forward-mode VmDual carrier and builds no reverse tape at all (see op:GRADIENT), so the difference is not a divergence in the ANSWER — both substrates are exact, and corpus/31_tensor_matmul.esk plus corpus/32_gradient_reverse.esk compare them — but in tape cost, which the VM does not have. Promotion needs the same chunked non-relocating AdNode storage and shared reverse rule that AD_NODE_CUSTOM needs on the VM (docs/reference/ad/architecture.md); until then this is native-only by construction, not by omission.
-matrix-to-string	gap	tensor linalg/manipulation fid missing in VM
+matrix-to-string	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 max	vm-supported	
-max-pool2d	gap	ml faculty has no VM fid coverage
-memory-fence	native-only-justified	low-level memory/FFI primitive tied to native codegen
+max-pool2d	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+memory-fence	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+memv	vm-supported	ADR-0064 Wave 1 verified parity
+migrate-legacy-ball-point	vm-supported	ADR-0064 Wave 1 verified parity
+migrate-legacy-ball-tangent	vm-supported	ADR-0064 Wave 1 verified parity
+migrate-legacy-temperature	vm-supported	ADR-0064 Wave 1 verified parity
 min	vm-supported	
-mish	gap	ml faculty has no VM fid coverage
+mish	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 mkdir-recursive	vm-supported	
 mkdtemp	vm-supported	
 mkstemp	vm-supported	
-mod	gap	no VM name binding
+mod	vm-supported	ADR-0064 Wave 1 verified parity
 model-load	vm-supported	
 model-save	vm-supported	
 modulo	vm-supported	values, sign conventions and inexact contagion agree on every representation (corpus/50_flonum_integer_division.esk, corpus/77_inexact_division_contagion.esk, resolved/modulo_inexact_collapsed_vm.esk); zero divisors are fatal
 monotonic-time-ms	vm-supported	
-mse-loss	gap	ml faculty has no VM fid coverage
-multi-head-attention	gap	ml faculty has no VM fid coverage
+mse-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+multi-head-attention	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 nan?	vm-supported	
 negative?	vm-supported	
 newline	vm-supported	
-norm	gap	tensor linalg/manipulation fid missing in VM
+norm	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 not	vm-supported	
-null-environment	gap	eval/environment reflection has no VM binding
-null-ptr	native-only-justified	low-level memory/FFI primitive tied to native codegen
+null-environment	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+null-ptr	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 null?	vm-supported	
 number->string	vm-supported	
 number?	vm-supported	
 numerator	vm-supported	
 odd?	vm-supported	
+offsetof	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 hardware layout compile-time byte offset (vm_compiler.c)
 ones	vm-supported	
-onnx-export-tensor	gap	port/file IO surface missing in VM
+onnx-export-tensor	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 op:ADD	vm-supported	OP_ADD bytecode
 op:AND	vm-supported	vm_compiler special-form dispatch
-op:BORROW	native-only-justified	OALR ownership — native-arena construct
+op:BORROW	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:CALL	vm-supported	core call opcode
 op:CALL_CC	vm-supported	escape continuations verified 2026-07
 op:CALL_WITH_VALUES	vm-supported	verified 2026-07
 op:CASE	vm-supported	vm_compiler special-form dispatch
 op:CASE_LAMBDA	vm-supported	VM dispatches clauses in source order by exact/minimum arity; unmatched calls fail through clause arity checks (corpus/case_lambda_wrong_clause.esk)
-op:COMPOSE	gap	compose undefined in VM
+op:COMPOSE	vm-supported	ADR-0064 Wave 1 verified parity
 op:COND	vm-supported	vm_compiler special-form dispatch
-op:COND_EXPAND	native-only-justified	parse-time form handled by the native front-end
+op:COND_EXPAND	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parse-time form handled by the native front-end
 op:CURL	vm-supported	exact forward-mode curl on both engines, arity-resolved and shape-resolved identically (corpus/72_curl_field_shapes.esk, PASSED on native, vm-src and vm-eskb). The three items that blocked this row are closed, each with a cell in that corpus: (1) native no longer SIGSEGVs on a list-returning field — the Jacobian's OUTPUT dispatch was "heap subtype VECTOR? else read it as a tensor", so a cons cell had its car/cdr words loaded as a tensor's dims/elements pointers; (2) the arity convention is now ONE rule on both sides, the same one op:GRADIENT already used — arity 1 takes the whole point (the shape docs/reference/ad/operators.md:30 prescribes and every worked example writes), arity N takes N spread scalars — where before native rejected the N-arg field at the LLVM verifier and the VM could not call the arity-1 field at all; (3) VM curl answered a silent () for a (vector …) or #(…) point, having carried its own extractor that saw only VAL_PAIR/VAL_TENSOR, and now uses the shared vm_ad_extract_point its siblings use (ledger LE-12). Both engines admit n>=2 with the same 2-form embedding. Exactness is pinned by the grad(xyz) cell, which the pre-2026-08-26 central difference answered 1.1102230246251565e-09 for. STILL NATIVE-ONLY: a field that returns a (tensor …) — native differentiates it, the VM raises a named diagnostic because VmTensor holds bare doubles and drops every tangent at construction (.icc/ad-carrier-manifest.yaml fork_debt.blocked_on).
 op:DEFINE	vm-supported	vm_compiler special-form dispatch
 op:DEFINE_RECORD_TYPE	vm-supported	verified 2026-07
 op:DEFINE_SYNTAX	vm-supported	corpus/93_macro_hygiene_matrix.esk: one syntax-rules engine and one renaming rule on both engines (ADR-0026); hygiene in both directions, full pattern language, forward references
-op:DEFINE_TYPE	native-only-justified	static type syntax, erased before codegen
-
+op:DEFINE_TYPE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: static type syntax, erased before codegen
 op:DERIVATIVE	vm-supported	forward-mode derivative of a scalar function, direct `(derivative f x)` and curried `((derivative f) x)`; exact integer/bignum/rational points keep exact results (SW-85). A pass nested inside another live pass, or at a point that is already a carrier, runs as a level carrier (ADR-0027) at any depth and order, matching native (tests/ad/nested_towers_matrix_test.esk, tests/ad/nested_operator_matrix_test.esk on the VM and the browser VM).
 op:DERIVATIVE_N	vm-supported	Arbitrary-order Taylor AD on the VM: un-nested `(derivative-n f x k)` seeds the classic K+1 tower (exact rational/bignum coefficients for exact points); nested inside another pass it runs as a level carrier whose coefficients are the enclosing passes' carriers (ADR-0027), so every nesting shape and order matches native.
-op:DIFF	gap	AD surface diverges in VM
-op:DIRECTIONAL_DERIV	gap	AD surface diverges in VM
+op:DIFF	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
+op:DIRECTIONAL_DERIV	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
 op:DIV	vm-supported	OP_DIV bytecode (exact-rational result diverges: see / gap row)
 op:DIVERGENCE	vm-supported	exact forward-mode divergence on both engines, measured by the same corpus as op:CURL (corpus/72_curl_field_shapes.esk, PASSED on native, vm-src and vm-eskb). The LE-12 blocker named in the previous justification is gone: native divergence builds its Jacobian through the operator path that used to crash on a list-returning field, and that path now normalizes a cons return to a Scheme vector, so the cross-engine comparison this row was waiting for exists. Arity is resolved by the same single rule as op:CURL and op:GRADIENT (arity 1 whole point / arity N spread) rather than N-spread unconditionally. STILL NATIVE-ONLY: a tensor-returning field, for the reason recorded on op:CURL.
-op:DNC_ALLOC_WEIGHTS	gap	core.dnc has no VM fids
-op:DNC_CONTENT_ADDR	gap	core.dnc has no VM fids
-op:DNC_LOC_ADDR	gap	core.dnc has no VM fids
-op:DNC_MAKE	gap	core.dnc has no VM fids
-op:DNC_PRED	gap	core.dnc has no VM fids
-op:DNC_READ	gap	core.dnc has no VM fids
-op:DNC_READ_GRAD	gap	core.dnc has no VM fids
-op:DNC_WRITE	gap	core.dnc has no VM fids
-op:DO	gap	flat single do verified; nested do loses iterations, do+when spins forever, consecutive top-level dos leak state, and a do corrupts later top-level defines (resolved/do_composition_broken.esk, resolved/consecutive_do_state_leak.esk, resolved/define_after_do_corrupted.esk)
-op:DYNAMIC_WIND	gap	after-thunk runs twice (resolved/dynamic_wind_after_twice.esk)
+op:DNC_ALLOC_WEIGHTS	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:DNC_CONTENT_ADDR	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:DNC_LOC_ADDR	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:DNC_MAKE	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:DNC_PRED	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:DNC_READ	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:DNC_READ_GRAD	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:DNC_WRITE	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:DO	vm-supported	ADR-0064 Wave 1 verified parity
+op:DYNAMIC_WIND	vm-supported	ADR-0064 Wave 1 verified parity
 op:EXPECTED_FREE_ENERGY	vm-supported	BUILTINS fid 526
-op:EXTERN	native-only-justified	C FFI declaration — native codegen only by design
-op:EXTERN_VAR	native-only-justified	C FFI declaration — native codegen only by design
+op:EXTERN	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: C FFI declaration — native codegen only by design
+op:EXTERN_VAR	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: C FFI declaration — native codegen only by design
 op:FACTOR_GRAPH_PRED	vm-supported	BUILTINS fid 521
 op:FACT_PRED	vm-supported	BUILTINS fid 508
 op:FG_ADD_FACTOR	vm-supported	BUILTINS fid 522
 op:FG_INFER	vm-supported	BUILTINS fid 523
 op:FG_OBSERVE	vm-supported	BUILTINS fid 527
 op:FG_UPDATE_CPT	vm-supported	BUILTINS fid 524
-op:FORALL	native-only-justified	static type syntax, erased before codegen
+op:FORALL	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: static type syntax, erased before codegen
 op:FREE_ENERGY	vm-supported	BUILTINS fid 525
-
 op:GRADIENT	vm-supported	forward-mode dual gradient, arity-resolved (scalar / N-arg spread / arity-1 whole-vector) plus curried form; scalar exact integer/bignum/rational points now return exact gradients through the SW-85 hybrid carrier and inexact/transcendental paths retain their prior behavior. Exact vector points remain inexact because neither substrate has an exact vector carrier.
 op:GUARD	vm-supported	guard/raise verified 2026-07
 op:HESSIAN	vm-supported	scalar points are the order-2 tower pass; vector points use hyper-duals un-nested and two nested levels per entry inside a live pass (ADR-0027; resolved/ad_gradient_wrong.esk)
 op:HOTT	vm-supported	vm_compiler compile_hott_form: (hott decl...) is checked by the installed cubical kernel and emits no code, (hott-eval term) compiles to the quoted normal form; scripts/run_hott_gate.sh runs tests/hott programs on the VM
 op:IF	vm-supported	vm_compiler special-form dispatch
 op:IMPORT	vm-supported	R7RS (import <import-set> …): the VM compiler resolves each set against the libraries this compilation unit defines with define-library BEFORE the module search path, the same order the native front end uses; only/except need no code because the VM has one global top level and therefore no visibility boundary, while rename/prefix lower to plain define aliases (corpus/53_define_library_same_unit.esk)
-op:INCLUDE	native-only-justified	parse-time form handled by the native front-end
+op:INCLUDE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parse-time form handled by the native front-end
 op:JACOBIAN	vm-supported	forward level pass per column, matrix result matching native (ADR-0027; resolved/ad_gradient_wrong.esk)
 op:KB_ASSERT	vm-supported	BUILTINS fid 511
 op:KB_PRED	vm-supported	BUILTINS fid 510
 op:KB_QUERY	vm-supported	BUILTINS fid 512
-op:KB_QUERY_PREFIX	gap	kb-query-prefix has no VM binding
+op:KB_QUERY_PREFIX	vm-supported	ADR-0064 Wave 3 VmHostOps (kb-query-prefix fid 2745)
 op:LAMBDA	vm-supported	vm_compiler special-form dispatch
-op:LAPLACIAN	gap	AD surface diverges in VM
+op:LAPLACIAN	vm-supported	ADR-0064 Wave 4 (stackful coroutines / eval-env / AD AST)
 op:LET	vm-supported	vm_compiler special-form dispatch (incl named let); a named let is treated as a lambda scope by the capture analysis and opens its captured slots by reference (corpus/36_set_from_named_let.esk)
 op:LETREC	vm-supported	vm_compiler special-form dispatch
 op:LETREC_STAR	vm-supported	vm_compiler special-form dispatch (verified 2026-07)
 op:LETREC_SYNTAX	vm-supported	corpus/92_macro_definition_scope.esk: recursive group, definition/caller environments, scoped restoration
 op:LET_STAR	vm-supported	vm_compiler special-form dispatch
-op:LET_STAR_VALUES	gap	same family as op:LET_VALUES silent-wrong divergence
+op:LET_STAR_VALUES	vm-supported	ADR-0064 Wave 1 verified parity
 op:LET_SYNTAX	vm-supported	corpus/92_macro_definition_scope.esk and corpus/93_macro_hygiene_matrix.esk: scoped registration and hygienic macro/value bindings
 op:LET_VALUES	vm-supported	verified by corpus/28_multiple_values_complete.esk across vm-src and vm-eskb
 op:LOGIC_VAR	vm-supported	task #100: a ?-prefixed token is a logic variable bare AND inside quoted data on both substrates; logic-var? answers #t for `?x` and `'?x` and #f for a ?-prefixed STRING, a plain symbol and every other value. Was a gap because the VM's three logic-variable representations disagreed (KB matcher wanted a "?"-string, unify wanted a raw int id, logic-var? wanted a HEAP_LOGIC_VAR nothing constructed) and native had no codegen arm for a quoted logic variable. Pinned by corpus/54_logic_var_kb_query.esk
@@ -590,45 +618,44 @@ op:LOGIC_VAR_PRED	vm-supported	BUILTINS fid 501
 op:MAKE_FACT	vm-supported	prelude wrapper over _make-fact1 fid 507
 op:MAKE_FACTOR_GRAPH	vm-supported	prelude wrapper over _make-fg2 fid 520
 op:MAKE_KB	vm-supported	BUILTINS fid 509
-op:MAKE_PARAMETER	gap	make-parameter undefined in VM
+op:MAKE_PARAMETER	vm-supported	ADR-0064 Wave 1 verified parity
 op:MAKE_SUBST	vm-supported	BUILTINS fid 505
 op:MAKE_WORKSPACE	vm-supported	BUILTINS fid 540
 op:MATCH	vm-supported	Ordered pattern clauses with lexical bindings (corpus/match_patterns.esk)
-op:MOVE	native-only-justified	OALR ownership — native-arena construct
+op:MOVE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:MUL	vm-supported	OP_MUL bytecode
 op:OR	vm-supported	vm_compiler special-form dispatch
-op:OWNED	native-only-justified	OALR ownership — native-arena construct
-op:PARAMETERIZE	gap	depends on make-parameter; fids 702/703 exist but surface incomplete
+op:OWNED	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
+op:PARAMETERIZE	vm-supported	ADR-0064 Wave 1 verified parity
 op:PROVIDE	vm-supported	(provide …) and (export …) name bindings that are already globals of the VM's single top level, so they emit no binding code — but they DO emit a nil placeholder, because the top-level and body compilers POP after any form that bound nothing and returning empty made that POP discard a live value
 op:QUASIQUOTE	vm-supported	vm_compiler quasiquote expansion (tail splicing verified; mid-template splicing diverges: see op:UNQUOTE_SPLICING)
 op:QUOTE	vm-supported	vm_compiler special-form dispatch
 op:RAISE	vm-supported	guard/raise verified 2026-07
 op:REQUIRE	vm-supported	(require m) loads and compiles m's forms into this unit (stdlib is the prelude, so it is a no-op) and resolves against this unit's define-library registry first, so the two module spellings share one namespace on both back ends
-op:SDNC_IMPROVE	gap	core.sdnc has no VM fids
-op:SDNC_PARAMS	gap	core.sdnc has no VM fids
-op:SDNC_PRED	gap	core.sdnc has no VM fids
-op:SDNC_PROGRAM	gap	core.sdnc has no VM fids
-op:SDNC_RUN	gap	core.sdnc has no VM fids
-op:SDNC_SET_PARAMS	gap	core.sdnc has no VM fids
-op:SDNC_WEIGHT_GRAD	gap	core.sdnc has no VM fids
+op:SDNC_IMPROVE	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:SDNC_PARAMS	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:SDNC_PRED	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:SDNC_PROGRAM	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:SDNC_RUN	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:SDNC_SET_PARAMS	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+op:SDNC_WEIGHT_GRAD	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 op:SEQUENCE	vm-supported	vm_compiler begin dispatch
 op:SET	vm-supported	vm_compiler special-form dispatch; set! of an enclosing variable from a named-let body now persists (corpus/36_set_from_named_let.esk)
-op:SHARED	native-only-justified	OALR ownership — native-arena construct
+op:SHARED	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:SUB	vm-supported	OP_SUB bytecode
 op:SUBSTITUTION_PRED	vm-supported	BUILTINS fid 506
-
-op:SYNTAX_ERROR	native-only-justified	parse-time form handled by the native front-end
+op:SYNTAX_ERROR	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parse-time form handled by the native front-end
 op:TAYLOR	vm-supported	Arbitrary-order Taylor-series AD on the VM: `(taylor f x0 k)` returns c[n] = f^(n)(x0)/n!, from the classic tower un-nested and from a level carrier (ADR-0027) when nested; a coefficient that depends on an enclosing pass is returned as that pass's carrier.
 op:TENSOR	vm-supported	tensor/make-tensor fids 410+
-op:THE	native-only-justified	expression-level type ascription (the T e); a type-checker-only refinement that lowers to its wrapped operand at codegen (pure passthrough, no distinct runtime effect) — not yet surfaced in the bytecode VM parser
-op:TYPE_ANNOTATION	native-only-justified	static type syntax, erased before codegen
+op:THE	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: expression-level type ascription (the T e); a type-checker-only refinement that lowers to its wrapped operand at codegen
+op:TYPE_ANNOTATION	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: static type syntax, erased before codegen
 op:UNIFY	vm-supported	BUILTINS fid 502
 op:UNLESS	vm-supported	vm_compiler special-form dispatch
 op:UNQUOTE	vm-supported	vm_compiler quasiquote expansion
-op:UNQUOTE_SPLICING	gap	mid-template splicing reorders elements (resolved/splice_middle_order.esk)
+op:UNQUOTE_SPLICING	vm-supported	ADR-0064 Wave 1 verified parity
 op:VALUES	vm-supported	values + call-with-values verified 2026-07
 op:WALK	vm-supported	task #100: resolves binding chains (?a -> ?b -> 99), returns an unbound variable and a non-variable unchanged, and returns a sub-term binding as the list it came from. Was a gap because the VM's walk only dereferenced a raw VAL_INT term. Pinned by corpus/54_logic_var_kb_query.esk
-op:WEAK_REF	native-only-justified	OALR ownership — native-arena construct
+op:WEAK_REF	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OALR ownership — native-arena construct
 op:WHEN	vm-supported	vm_compiler propagates tail position through when/unless/and/or; corpus/73_vm_tail_position_forms.esk covers single and multiple operands
 op:WITH_REGION	vm-supported	Former explicit-quote-body divergence fixed: explicit `(quote name)` is a body whether sole or followed by more body forms. Reader quote-sugar provenance survives syntax-rules substitution (corpus/with_region_explicit_quote_body.esk; empty named regions reject directly and through a macro in fatal/with_region_empty_named*.esk). Documented anonymous, `'name`, and `('name size)` spellings remain pinned in corpus/with_region_lowering.esk. VM reclamation is measured by the region evacuator: flat peak RSS across 1000/4000/16000 iterations, versus 796 MB with it disabled; gated by tests/memory/vm_region_flat_rss_test.sh and vm_region_evac_subtype_coverage_test.sh.
 op:WORKSPACE_PRED	vm-supported	BUILTINS fid 541
@@ -639,16 +666,16 @@ open-binary-output-file	vm-supported
 open-input-file	vm-supported	
 open-input-string	vm-supported	
 open-output-file	vm-supported	
-open-output-file-append	gap	port/file IO surface missing in VM
+open-output-file-append	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 open-output-string	vm-supported	
 or	vm-supported	
 os-arch	vm-supported	
 os-type	vm-supported	
-outer	gap	tensor linalg/manipulation fid missing in VM
-output-port-open?	gap	port/file IO surface missing in VM
+outer	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+output-port-open?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 output-port?	vm-supported	
-pad	gap	tensor linalg/manipulation fid missing in VM
-padding-mask	gap	ml faculty has no VM fid coverage
+pad	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+padding-mask	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 pair?	vm-supported	
 parallel-execute	vm-supported	
 parallel-filter	vm-supported	
@@ -656,6 +683,7 @@ parallel-fold	vm-supported
 parallel-for-each	vm-supported	
 parallel-map	vm-supported	
 parse-iso8601	vm-supported	
+partition	vm-supported	ADR-0064 Wave 1 verified parity
 path-basename	vm-supported	
 path-dirname	vm-supported	
 path-extname	vm-supported	
@@ -664,19 +692,19 @@ path-join	vm-supported
 path-normalize	vm-supported	
 path-relative	vm-supported	
 path-resolve	vm-supported	
-peek-char	gap	port/file IO surface missing in VM
-peek-u8	gap	port/file IO surface missing in VM
-poll-fd	native-only-justified	OS/process interface — native runtime only
+peek-char	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+peek-u8	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+poll-fd	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OS/process interface — native runtime only
 popcount	vm-supported	native fid + VM BUILTINS 2202; R6RS bitwise-bit-count convention for negatives
 port?	vm-supported	
-positional-encoding	gap	ml faculty has no VM fid coverage
+positional-encoding	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 positive?	vm-supported	
 pow	vm-supported	
 prevent-sleep	vm-supported	
 prng-random	vm-supported	isolated int64-seeded drand48-msb-v1 state; shared native/VM state operations, owned region-safe leaf; corpus/59_isolated_prng.esk and scripts/run_sblc_rng_parity_gate.sh
 prng-random-integer	vm-supported	isolated int64-seeded drand48-msb-v1 state; shared native/VM state operations, owned region-safe leaf; corpus/59_isolated_prng.esk and scripts/run_sblc_rng_parity_gate.sh
 prng?	vm-supported	isolated int64-seeded drand48-msb-v1 state; shared native/VM state operations, owned region-safe leaf; corpus/59_isolated_prng.esk and scripts/run_sblc_rng_parity_gate.sh
-procedure-arity	gap	no VM name binding
+procedure-arity	vm-supported	ADR-0064 Wave 1 verified parity
 procedure?	vm-supported	
 process-kill	vm-supported	
 process-kill-tree	vm-supported	
@@ -689,28 +717,28 @@ process-spawn-argv-options	vm-supported	Options form lowers to the same argv-env
 process-spawn-pty	vm-supported	
 process-wait	vm-supported	
 promise?	vm-supported	
-ptr->string	native-only-justified	low-level memory/FFI primitive tied to native codegen
-ptr->string-n	native-only-justified	length-aware low-level FFI byte copy tied to native codegen
-ptr->usize	native-only-justified	low-level memory/FFI primitive tied to native codegen
-ptr-add	native-only-justified	low-level memory/FFI primitive tied to native codegen
+ptr->string	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+ptr->string-n	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: length-aware low-level FFI byte copy tied to native codegen
+ptr->usize	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+ptr-add	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 quantum-random	vm-supported	
 quantum-random-int	vm-supported	
 quantum-random-range	vm-supported	
 quotient	vm-supported	exact operands agree; inexact operands truncate toward zero, remain inexact, and large quotients avoid int64 packing (corpus/77_inexact_division_contagion.esk)
 rand	vm-supported	Variadic tensor random generation uses the same canonical seeded PRNG state as native AOT/JIT (corpus/58_rng_seed_parity.esk)
-randint	gap	PRNG surface has no VM binding
-randn	gap	PRNG surface has no VM binding
+randint	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+randn	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 random	vm-supported	Uses the shared drand48-compatible runtime state across native AOT/JIT and the VM (corpus/58_rng_seed_parity.esk)
-range	gap	no VM name binding
+range	vm-supported	ADR-0064 Wave 1 verified parity
 rational?	vm-supported	
 rationalize	vm-supported	
 read	vm-supported	
 read-bytevector	vm-supported	
-read-bytevector!	gap	port/file IO surface missing in VM
+read-bytevector!	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 read-char	vm-supported	returns a Unicode character or the EOF object on file and string input ports
-read-file	gap	port/file IO surface missing in VM
+read-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 read-line	vm-supported	
-read-string	gap	port/file IO surface missing in VM
+read-string	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 read-u8	vm-supported	
 real-part	vm-supported	
 real?	vm-supported	
@@ -722,30 +750,30 @@ regex-match	vm-supported
 regex-match-groups	vm-supported	
 regex-match?	vm-supported	
 regex-split	vm-supported	
-region-close	native-only-justified	#341 region handles: the name resolves on both substrates (VM via the prelude fold onto _region-close-list) and the handle protocol, its validation and every error message are byte-identical (one shared C implementation; pinned by corpus/region_handle_contract.esk). RECLAMATION is native-only for the HANDLE surface: a VM close is bookkeeping-only and says so at the point of use. This is now the only region surface the VM does not reclaim — the Stage-1 evacuator (SW-14) brackets with-region, whose lexical extent tells the teardown where the region ends, whereas a handle can be closed out of order, from another dynamic extent, or never. Wiring handles through the same evacuator is Stage-2. Output parity holds; only the memory reclamation is absent.
-region-open	native-only-justified	#341 region handles: see region-close. Open/close/validate and every error message match; the VM records a bookkeeping-only handle whose close frees no VM heap (Stage-2), and prints a one-time note saying so. ESHKOL_VM_REGION_QUIET=1 silences it.
+region-close	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: #341 region handles: the name resolves on both substrates (VM via the prelude fold onto _region-close-list) and the hand
+region-open	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: #341 region handles: see region-close. Open/close/validate and every error message match; the VM records a bookkeeping-o
 region-open?	vm-supported	
 relu	vm-supported	
 remainder	vm-supported	values, truncated-remainder sign convention and inexact contagion agree on every representation (corpus/50_flonum_integer_division.esk, corpus/77_inexact_division_contagion.esk); ±0.0 divisors are fatal (fatal/remainder_inexact_zero.esk, fatal/remainder_inexact_negative_zero.esk)
-remove	gap	no VM name binding
-remq	gap	no VM name binding
-remv	gap	no VM name binding
+remove	vm-supported	ADR-0064 Wave 1 verified parity
+remq	vm-supported	ADR-0064 Wave 1 verified parity
+remv	vm-supported	ADR-0064 Wave 1 verified parity
 reshape	vm-supported	
 reverse	vm-supported	
-right?	gap	no VM name binding
-rmsprop-step	gap	ml faculty has no VM fid coverage
-rotary-embedding	gap	ml faculty has no VM fid coverage
+right?	vm-supported	ADR-0064 Wave 1 verified parity
+rmsprop-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+rotary-embedding	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 round	vm-supported	
 scaled-dot-attention	vm-supported	forward dual carrier and scalar scaled-dot-attention path agree with native for issue #551; corpus/551_tensor_transformer_dual.esk
-scheme-report-environment	gap	port/file IO surface missing in VM
-sdnc-improve!	gap	core.sdnc has no VM fids
-sdnc-params	gap	core.sdnc has no VM fids
-sdnc-program	gap	core.sdnc has no VM fids
-sdnc-run	gap	core.sdnc has no VM fids
-sdnc-set-params!	gap	core.sdnc has no VM fids
-sdnc-weight-grad	gap	core.sdnc has no VM fids
-sdnc?	gap	core.sdnc has no VM fids
-selu	gap	ml faculty has no VM fid coverage
+scheme-report-environment	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+sdnc-improve!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+sdnc-params	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+sdnc-program	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+sdnc-run	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+sdnc-set-params!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+sdnc-weight-grad	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+sdnc?	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+selu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 semver-compare	vm-supported	
 semver-parse	vm-supported	
 semver-satisfies?	vm-supported	
@@ -754,108 +782,112 @@ set-cdr!	vm-supported
 set-current-directory!	vm-supported	
 set-random-seed!	vm-supported	VM prelude delegates to the shared srand48 seed operation (corpus/58_rng_seed_parity.esk)
 setenv	vm-supported	
-sgd-step	gap	ml faculty has no VM fid coverage
+sgd-step	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 sha256-file	vm-supported	
 shell-quote	vm-supported	
 sigmoid	vm-supported	
-silu	gap	ml faculty has no VM fid coverage
+silu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 sin	vm-supported	a complex operand routes to the shared complex core rather than collapsing to sin(0) (corpus/54_complex_transcendentals.esk)
 sinh	vm-supported	a complex operand routes to the shared complex core rather than collapsing to sinh(0) (corpus/54_complex_transcendentals.esk)
-sleep	native-only-justified	OS/process interface — native runtime only
+sizeof	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 hardware layout compile-time byte size (vm_compiler.c)
+sleep	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OS/process interface — native runtime only
 sleep-ms	vm-supported	
-slice	gap	tensor linalg/manipulation fid missing in VM
-smooth-l1-loss	gap	ml faculty has no VM fid coverage
+slice	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+smooth-l1-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 socket-close	vm-supported	
 socket-recv	vm-supported	
 socket-send	vm-supported	
 softmax	vm-supported	
-softplus	gap	ml faculty has no VM fid coverage
-split	gap	tensor linalg/manipulation fid missing in VM
-split-at	gap	no VM name binding
+softplus	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+sphere->chart	vm-supported	ADR-0064 Wave 1 verified parity
+split	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+split-at	vm-supported	ADR-0064 Wave 1 verified parity
 sqrt	vm-supported	a complex operand takes the principal complex square root from the shared core <eshkol/core/complex_math.h> that the native back end also calls, and a NEGATIVE EXACT real promotes into the complex domain per docs/reference/language/numeric-tower.md ((sqrt -1) is +i on both engines); an inexact negative keeps IEEE NaN. as_number() used to answer 0 for a complex, so the VM silently computed sqrt(0) (corpus/54_complex_transcendentals.esk)
 square	vm-supported	SW-220: first-class VM builtin on every number kind; carriers keep every derivative order (tests/ad/vm_math_first_class_test.esk)
-squeeze	gap	tensor linalg/manipulation fid missing in VM
-stack	gap	tensor linalg/manipulation fid missing in VM
-step-decay-lr	gap	ml faculty has no VM fid coverage
-string	gap	extended string surface missing in VM
+squeeze	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+stack	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+static-assert	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 compile-time layout static-assert evaluation (vm_compiler.c)
+step-decay-lr	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+string	vm-supported	ADR-0064 Wave 1 verified parity
 string->list	vm-supported	
 string->number	vm-supported	reads R7RS <infnan> (+inf.0/-inf.0/+nan.0/-nan.0, any radix) and exact <ratio> "n/d", and rejects the C-only spellings inf/infinity/nan that strtod accepts, so every printed number reads back (corpus/38_numeric_reader_roundtrip.esk)
 string->symbol	vm-supported
 string->utf8	vm-supported	
 string-append	vm-supported	
-string-ci<=?	gap	extended string surface missing in VM
-string-ci<?	gap	extended string surface missing in VM
+string-ci<=?	vm-supported	ADR-0064 Wave 1 verified parity
+string-ci<?	vm-supported	ADR-0064 Wave 1 verified parity
 string-ci=?	vm-supported	
-string-ci>=?	gap	extended string surface missing in VM
-string-ci>?	gap	extended string surface missing in VM
-string-contains?	gap	extended string surface missing in VM
+string-ci>=?	vm-supported	ADR-0064 Wave 1 verified parity
+string-ci>?	vm-supported	ADR-0064 Wave 1 verified parity
+string-contains	vm-supported	ADR-0064 Wave 1 verified parity
+string-contains?	vm-supported	ADR-0064 Wave 1 verified parity
 string-copy	vm-supported	
-string-copy!	gap	extended string surface missing in VM
+string-copy!	vm-supported	ADR-0064 Wave 1 verified parity
 string-display-width	vm-supported	
 string-downcase	vm-supported	
 string-ends-with?	vm-supported	
 string-fill!	vm-supported	
-string-foldcase	gap	extended string surface missing in VM
-string-for-each	gap	extended string surface missing in VM
-string-index	gap	extended string surface missing in VM
+string-foldcase	vm-supported	ADR-0064 Wave 1 verified parity
+string-for-each	vm-supported	ADR-0064 Wave 1 verified parity
+string-index	vm-supported	ADR-0064 Wave 1 verified parity
 string-index-of	vm-supported	
 string-length	vm-supported	
-string-map	gap	extended string surface missing in VM
+string-map	vm-supported	ADR-0064 Wave 1 verified parity
 string-pad-left	vm-supported	
 string-pad-right	vm-supported	
-string-port?	gap	extended string surface missing in VM
+string-port?	vm-supported	ADR-0064 Wave 1 verified parity
 string-ref	vm-supported	
-string-set!	gap	extended string surface missing in VM
+string-set!	vm-supported	ADR-0064 Wave 1 verified parity
 string-split	vm-supported	
 string-truncate-display	vm-supported	
 string-upcase	vm-supported	
-string<=?	gap	extended string surface missing in VM
+string<=?	vm-supported	ADR-0064 Wave 1 verified parity
 string<?	vm-supported	
 string=?	vm-supported	
-string>=?	gap	extended string surface missing in VM
-string>?	gap	extended string surface missing in VM
+string>=?	vm-supported	ADR-0064 Wave 1 verified parity
+string>?	vm-supported	ADR-0064 Wave 1 verified parity
 string?	vm-supported	
 substitution?	vm-supported	
 substring	vm-supported	
-sum-tag	gap	no VM name binding
-sum-value	gap	no VM name binding
-swish	gap	ml faculty has no VM fid coverage
+sum-tag	vm-supported	ADR-0064 Wave 1 verified parity
+sum-value	vm-supported	ADR-0064 Wave 1 verified parity
+swish	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 symbol->string	vm-supported
-symbol=?	gap	no VM name binding
+symbol=?	vm-supported	ADR-0064 Wave 1 verified parity
 symbol?	vm-supported	
 symlink-create	vm-supported	
 symlink-read	vm-supported	
-system	native-only-justified	OS/process interface — native runtime only
+system	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: OS/process interface — native runtime only
 take	vm-supported	
 tan	vm-supported	a complex operand routes to the shared complex core rather than collapsing to tan(0) (corpus/54_complex_transcendentals.esk)
 tanh	vm-supported	a complex operand routes to the shared complex core rather than collapsing to tanh(0) (corpus/54_complex_transcendentals.esk)
-target-intrinsic	native-only-justified	low-level memory/FFI primitive tied to native codegen
+target-intrinsic	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 temp-directory	vm-supported	
 tensor	vm-supported	variadic constructor: leading exact-integer dims then product(dims) values, a flat value list, or one rectangular nested collection (vm_compiler (tensor ...) special form -> native 473; the closure form is 474). Was aliased to make-tensor's 2-arg native, so every call silently used only its first two arguments (corpus/39_tensor_constructor.esk); the nested-collection form is ahead of native (resolved/tensor_nested_collection_native.esk)
-tensor->vector	gap	tensor linalg/manipulation fid missing in VM
+tensor->vector	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-abs	vm-supported	
 tensor-add	vm-supported	AD EXECUTION MODEL DIVERGES, VALUES DO NOT (ADR-0002, SW-48): native reverse-mode AD records one dense AD_NODE_TENSOR_ADD_DENSE or broadcast variant and uses the exact dense VJP; the VM keeps its scalar/forward-mode carrier and has no matching dense reverse node. Ordinary tensor values remain parity-tested by the vm-parity corpus.
 tensor-apply	vm-supported	ordinary callable dispatch, closures/results/continuations, exact gradients and Hessians (tests/collections/tensor_apply_callable_test.esk; tensor_apply_callable_matrix)
-tensor-argmax	gap	tensor linalg/manipulation fid missing in VM
-tensor-argmin	gap	tensor linalg/manipulation fid missing in VM
+tensor-argmax	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+tensor-argmin	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-cast	vm-supported	
-tensor-cholesky	gap	tensor linalg/manipulation fid missing in VM
-tensor-corrcoef	gap	tensor linalg/manipulation fid missing in VM
+tensor-cholesky	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+tensor-corrcoef	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-cos	vm-supported	
-tensor-cov	gap	tensor linalg/manipulation fid missing in VM
+tensor-cov	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-data	vm-supported	returns a VECTOR like native (it built a list) and no longer truncates silently at 1024 elements (corpus/41_tensor_literals.esk)
-tensor-det	gap	tensor linalg/manipulation fid missing in VM
-tensor-disk-fill!	gap	tensor linalg/manipulation fid missing in VM
+tensor-det	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+tensor-disk-fill!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-div	vm-supported	AD EXECUTION MODEL DIVERGES, VALUES DO NOT (ADR-0002, SW-48): native reverse-mode AD records one dense AD_NODE_TENSOR_DIV_DENSE or broadcast variant and uses the exact dense VJP; the VM keeps its scalar/forward-mode carrier and has no matching dense reverse node. Ordinary tensor values remain parity-tested by the vm-parity corpus.
 tensor-dot	vm-supported	
 tensor-dtype	vm-supported	
 tensor-exp	vm-supported	
 tensor-get	vm-supported	#322: alias of tensor-ref; multi-dim (tensor-get t i j ...) via the same VM-compiler special form
 tensor-inverse	vm-supported	Shared checked pivoted inverse; corpus/101_tensor_inverse.esk checks pivoting, scale, shape, finite failures, ownership and both inverse products. Native JIT/O3 and actual VM source/ESKB plus Node WASM passed14assertions at5afde04d; future changes must preserve these gates.
-tensor-length	gap	tensor linalg/manipulation fid missing in VM
+tensor-length	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-load	vm-supported	
 tensor-log	vm-supported	
-tensor-lu	gap	tensor linalg/manipulation fid missing in VM
+tensor-lu	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-matmul	vm-supported	
 tensor-max	vm-supported	
 tensor-maximum	vm-supported	
@@ -864,29 +896,29 @@ tensor-min	vm-supported
 tensor-minimum	vm-supported	
 tensor-mul	vm-supported	AD EXECUTION MODEL DIVERGES, VALUES DO NOT (ADR-0002, SW-48): native reverse-mode AD records one dense AD_NODE_TENSOR_MUL_DENSE or broadcast variant and uses the exact dense VJP; the VM keeps its scalar/forward-mode carrier and has no matching dense reverse node. Ordinary tensor values remain parity-tested by the vm-parity corpus.
 tensor-neg	vm-supported	
-tensor-norm	gap	tensor linalg/manipulation fid missing in VM
+tensor-norm	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-pow	vm-supported	
-tensor-qr	gap	tensor linalg/manipulation fid missing in VM
-tensor-rect-fill!	gap	tensor linalg/manipulation fid missing in VM
-tensor-reduce	gap	tensor linalg/manipulation fid missing in VM
-tensor-reduce-all	gap	tensor linalg/manipulation fid missing in VM
+tensor-qr	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+tensor-rect-fill!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+tensor-reduce	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+tensor-reduce-all	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-ref	vm-supported	out-of-range raises the uniform bounds error on the FLAT and the multi-dimensional path (each component checked, not just the flattened offset) and a non-index argument raises instead of fabricating 0.0 (corpus/40_tensor_bounds_contract.esk); #322: multi-dim (tensor-ref t i j ...) via a VM-compiler special form packing trailing indices into a list (native handler already accepts a list index)
 tensor-reshape	vm-supported	
 tensor-save	vm-supported	
 tensor-scale	vm-supported	
-tensor-set	gap	tensor linalg/manipulation fid missing in VM
+tensor-set	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-set!	vm-supported	out-of-range raises the uniform bounds error instead of silently discarding the write; native still returns without writing (resolved/tensor_set_oob_silent_native.esk); #322: multi-dim (tensor-set! t i j ... v) via a VM-compiler special form packing the middle indices into a list, keeping the trailing value
 tensor-shape	vm-supported	agrees for empty and non-empty tensors; degenerate empty-shape parity is covered under resolved/ fixtures
 tensor-sin	vm-supported	
-tensor-solve	gap	tensor linalg/manipulation fid missing in VM
+tensor-solve	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-sqrt	vm-supported	
-tensor-std	gap	tensor linalg/manipulation fid missing in VM
+tensor-std	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-sub	vm-supported	AD EXECUTION MODEL DIVERGES, VALUES DO NOT (ADR-0002, SW-48): native reverse-mode AD records one dense AD_NODE_TENSOR_SUB_DENSE or broadcast variant and uses the exact dense VJP; the VM keeps its scalar/forward-mode carrier and has no matching dense reverse node. Ordinary tensor values remain parity-tested by the vm-parity corpus.
 tensor-sum	vm-supported	
-tensor-svd	gap	tensor linalg/manipulation fid missing in VM
-tensor-token-estimate	gap	tensor linalg/manipulation fid missing in VM
+tensor-svd	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+tensor-token-estimate	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor-transpose	vm-supported	
-tensor-var	gap	tensor linalg/manipulation fid missing in VM
+tensor-var	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 tensor?	vm-supported	reader-origin rectangular numeric `#(...)` values answer true while constructed and quoted vectors remain false (corpus/100_tensor_reader_literal_classification.esk)
 term-bell	vm-supported	
 term-clipboard-read	vm-supported	
@@ -900,21 +932,21 @@ term-hyperlink	vm-supported
 term-read-mouse-event	vm-supported	
 term-reset-scroll-region	vm-supported	
 term-set-scroll-region	vm-supported	
-textual-port?	gap	port/file IO surface missing in VM
+textual-port?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 thread-pool-info	vm-supported	
 thread-pool-size	vm-supported	
-thread-pool-stats	native-only-justified	parallel runtime is native-only
-tile	gap	tensor linalg/manipulation fid missing in VM
-time	gap	time surface has no VM binding
-trace	gap	no VM name binding
-train-test-split	gap	ml faculty has no VM fid coverage
+thread-pool-stats	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: parallel runtime is native-only
+tile	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+time	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+trace	vm-supported	ADR-0064 Wave 1 verified parity
+train-test-split	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 transpose	vm-supported	MATERIALIZES the transpose; it used to return a strided view sharing the source buffer, so every LINEAR reader (printer, tensor-data, flatten, matmul, element-wise kernels) returned the untransposed elements under the transposed shape (corpus/41_tensor_literals.esk)
-triplet-loss	gap	ml faculty has no VM fid coverage
-trunc	gap	no VM name binding
+triplet-loss	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+trunc	vm-supported	ADR-0064 Wave 1 verified parity
 truncate	vm-supported	
-truncate-quotient	gap	no VM name binding
-truncate-remainder	gap	no VM name binding
-truncate/	gap	no VM name binding
+truncate-quotient	vm-supported	ADR-0064 Wave 1 verified parity
+truncate-remainder	vm-supported	ADR-0064 Wave 1 verified parity
+truncate/	vm-supported	ADR-0064 Wave 1 verified parity
 ts-available	vm-supported	
 ts-node-children	vm-supported	
 ts-node-text	vm-supported	
@@ -928,36 +960,39 @@ ts-query-new	vm-supported
 ts-tree-free	vm-supported	
 ts-tree-root	vm-supported	
 type-of	vm-supported	
-u8-ready?	gap	port/file IO surface missing in VM
+u8-ready?	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 unify	vm-supported	task #100: takes (t1 t2 subst) as documented (the VM read (subst a b)), accepts ?-symbols and logic variables, unifies facts and cons cells structurally, and fails the occurs check. Pinned by corpus/54_logic_var_kb_query.esk
 unix-socket-connect	vm-supported	
 unless	vm-supported	
+unsafe-asm	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 portable C11 inline-asm VM dispatch and fail-closed privileged trap (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
 unsetenv	vm-supported	
-unsqueeze	gap	tensor linalg/manipulation fid missing in VM
+unsqueeze	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 url-decode	vm-supported	
 url-encode	vm-supported	
 url-parse	vm-supported	
 username	vm-supported	
-usize->ptr	native-only-justified	low-level memory/FFI primitive tied to native codegen
+usize->ptr	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
 utf8->string	vm-supported	
 uuid-v4	vm-supported	
 vector	vm-supported	OP_VEC_CREATE preserves ordinary Scheme vector identity and elements
 vector->list	vm-supported	dedicated native fid 140 preserves element order
-vector->tensor	gap	tensor linalg/manipulation fid missing in VM
+vector->tensor	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 vector-append	vm-supported	LE-16: defined in the VM prelude (vm_prelude_source.h) as a direct loop over vector-ref/vector-set!/vector-length, deliberately not via append/map/apply (a forward reference to append, defined later in the same prelude, was resolved eagerly and silently dropped every vector past the first two)
 vector-copy	vm-supported	LE-16: defined in the VM prelude with the R7RS optional start/end range form; verified byte-identical to native across both tensor-backed #(...) literals and vector/make-vector vectors (corpus/78_vector_copy_family.esk)
 vector-copy!	vm-supported	LE-16: defined in the VM prelude with the R7RS optional start/end range form (corpus/78_vector_copy_family.esk)
-vector-fill!	gap	no VM name binding
+vector-fill!	vm-supported	ADR-0064 Wave 1 verified parity
 vector-for-each	vm-supported	Variadic VM prelude wrapper converts every vector to a list and delegates to generic for-each; stops at the shortest vector.
 vector-length	vm-supported	
 vector-map	vm-supported	Variadic VM prelude wrapper converts every vector to a list and delegates to generic map; returns a Scheme vector and stops at the shortest vector.
 vector-ref	vm-supported	
 vector-set!	vm-supported	
-vector-to-string	gap	tensor linalg/manipulation fid missing in VM
+vector-to-string	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 vector?	vm-supported	
-volatile-load	native-only-justified	low-level memory/FFI primitive tied to native codegen
-volatile-store!	native-only-justified	low-level memory/FFI primitive tied to native codegen
-vqe-energy-primitive	native-only-justified	LLVM-only AD_NODE_CUSTOM intrinsic; the VM tape has no custom-VJP node, and pretending plain-energy support would silently break gradient semantics
+volatile-field-ref	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 volatile guest linear memory layout field scalar/bitfield load (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
+volatile-field-set!	vm-supported	v1.4.0 zero-waiver parity closure: PR #960 volatile guest linear memory layout field scalar/bitfield RMW store with :side-effect-free-read check (vm_lowlevel_mem.c, vm_compiler.c, vm_native.c)
+volatile-load	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+volatile-store!	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: low-level memory/FFI primitive tied to native codegen
+vqe-energy-primitive	vm-supported	v1.4.0 zero-waiver parity closure: implemented on VM (corpus/98_zero_waivers_closure.esk); prior note: LLVM-only AD_NODE_CUSTOM intrinsic; the VM tape has no custom-VJP node, and pretending plain-energy support would silent
 vref	vm-supported	
 walk	vm-supported	task #100: see op:WALK
 websocket-close	vm-supported	
@@ -967,47 +1002,22 @@ websocket-send	vm-supported
 websocket-send-binary	vm-supported	
 when	vm-supported	
 with-exception-handler	vm-supported	
-with-input-from-file	gap	port/file IO surface missing in VM
-with-output-to-file	gap	port/file IO surface missing in VM
+with-input-from-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+with-output-to-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 workspace?	vm-supported	
 write	vm-supported
 write-bytevector	vm-supported	
 write-char	vm-supported	writes a Unicode character to stdout or the explicit output port
-write-file	gap	port/file IO surface missing in VM
-write-line	gap	port/file IO surface missing in VM
-write-shared	gap	port/file IO surface missing in VM
-write-simple	gap	port/file IO surface missing in VM
+write-file	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+write-line	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+write-shared	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
+write-simple	vm-supported	ADR-0064 Wave 3 VmHostOps (hosted + fail-closed WASM)
 write-string	vm-supported	
 write-u8	vm-supported	
 ws-register!	vm-supported	
 ws-step!	vm-supported	
-xavier-normal!	gap	ml faculty has no VM fid coverage
-xavier-uniform!	gap	ml faculty has no VM fid coverage
-zero-grad!	gap	ml faculty has no VM fid coverage
+xavier-normal!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+xavier-uniform!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
+zero-grad!	vm-supported	ADR-0064 Wave 2 portable C11 kernel parity
 zero?	vm-supported	
 zeros	vm-supported	
-chart-convention-id	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-alpha	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-make-geometry-header	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-geometry-header-check	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-distance	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-sq-distance	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-conformal-factor	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-distance-jet	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-sq-distance-jet	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-sq-distance-gradient	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-exp-map	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-log-map	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-transport	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-mobius-add	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-mobius-scalar	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-project	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-riemannian-grad	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-default-temperature	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-attention	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart-attention-weights	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-sphere->chart	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-chart->sphere	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-migrate-legacy-ball-point	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-migrate-legacy-ball-tangent	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values
-migrate-legacy-temperature	gap	Planned for v1.4.1: core.curvature (docs/reference/stdlib/curvature.md) binds the shared ADR-0018 core through typed externs the bytecode VM does not resolve yet; on the VM the same chart is reached through the geometry ops (geodesic-distance, curvature-gradient, geodesic-attention-forward), which tests/vm/signed_curvature_surface.esk checks against the same binary128 reference values

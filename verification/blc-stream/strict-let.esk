@@ -1,0 +1,6 @@
+(require core.streams)
+(provide probe)
+(define (probe s)
+  (if (stream-null? s) stream-null
+      (let ((tail (stream-cdr s)))
+        (stream-cons (stream-car s) (delay stream-null)))))

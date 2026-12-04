@@ -2,8 +2,8 @@
 
 Status: SHIPPED — the integration described in this RFC is implemented and gated
 behind `-DESHKOL_QUANTUM_ENABLED=ON` (`agent.quantum`, `agent.pqc`). As of
-v1.3.4-evolve the pinned Moonlab revision is **v1.2.0**, which adds
-`vqe_compute_qgt` (the quantum geometric tensor, enabling quantum-natural-gradient
+v1.4.0-connection the pinned Moonlab revision is **v1.4.0** (`5e98cb10b7d3971bbebb512ba6cd6a993914bcc4`),
+preserving `vqe_compute_qgt` (the quantum geometric tensor, enabling quantum-natural-gradient
 optimization) and a smooth first-principles H2/LiH potential-energy surface. The
 H2 equilibrium oracle at bond length 0.735 Å is `-1.142200155381` Ha (a `-2.95e-5`
 Ha shift from the earlier PES). Differentiable quantum-chemistry examples and an
@@ -29,7 +29,7 @@ proposes no builtin wiring and touches no source. Every design claim below
 cites the file and symbol it is grounded in, across four repositories:
 
 - Eshkol — this repository.
-- Moonlab — `github.com/tsotchke/moonlab` (MIT; pinned at v1.2.0 as of v1.3.4-evolve).
+- Moonlab — `github.com/tsotchke/moonlab` (MIT; pinned at v1.4.0 as of v1.4.0-connection).
 - quantum_rng — `github.com/tsotchke/quantum_rng` (MIT).
 
 ---

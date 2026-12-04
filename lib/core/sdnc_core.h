@@ -31,6 +31,7 @@
 #define ESHKOL_SDNC_CORE_H
 
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <math.h>
 
@@ -490,10 +491,12 @@ static inline void sdnc_apply_grad_step(SdncWeights* w, const SdncGrads* g, floa
     }
 }
 
-/* Deterministic LCG (mirror si_randf) for reproducible weight init. */
-typedef struct { unsigned long state; float scale; } SdncRng;
+/* Deterministic LCG (mirror si_randf) for reproducible weight init.
+ * Fixed-width uint64_t so 32-bit targets (wasm32, LLP64) match 64-bit LP64
+ * bit-for-bit without shifting past the width of unsigned long. */
+typedef struct { uint64_t state; float scale; } SdncRng;
 static inline float sdnc_randf(SdncRng* r) {
-    r->state = r->state*6364136223846793005UL + 1442695040888963407UL;
+    r->state = r->state*6364136223846793005ULL + 1442695040888963407ULL;
     unsigned int v = (unsigned int)(r->state >> 33);
     return ((float)v / (float)0x7fffffffu - 1.0f) * r->scale;
 }
@@ -504,7 +507,7 @@ static inline float sdnc_randf(SdncRng* r) {
  * makes the self-improvement loss strictly decrease. */
 static inline void sdnc_init_weights(SdncWeights* w) {
     memset(w, 0, sizeof(*w));
-    SdncRng r; r.state = 0xC0FFEEUL; r.scale = 0.1f;
+    SdncRng r; r.state = 0xC0FFEEULL; r.scale = 0.1f;
     const float s_d   = 0.35f / sqrtf((float)D);
     const float s_ffn = 0.35f / sqrtf((float)FFN_DIM);
     const float s_qk  = 1.6f / sqrtf((float)D);

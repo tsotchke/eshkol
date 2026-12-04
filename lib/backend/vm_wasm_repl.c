@@ -16,9 +16,32 @@
 
 static ReplSession* g_session = NULL;
 
+/* Lightweight standalone WASM linear-type hook: allows non-linear type
+ * annotations (`define-type`, `:`, `the`, `owned`/`move`/`borrow`/`shared`/`weak-ref`)
+ * to run in the browser VM while rejecting explicit unverified `linear`
+ * annotations unless a full checker is linked. */
+static int vm_wasm_linear_check(const char* source, const char* source_name) {
+    (void)source_name;
+    if (!source) return 0;
+    if (vm_source_carries_linear_annotation(source)) {
+        fprintf(stderr, "ERROR: linear (no-cloning) annotations require the hosted type checker\n");
+        return 1;
+    }
+    return 0;
+}
+
+static void vm_wasm_install_hooks(void) {
+    static int installed = 0;
+    if (!installed) {
+        eshkol_vm_install_linear_check(vm_wasm_linear_check);
+        installed = 1;
+    }
+}
+
 /** @brief WASM-exported: lazily create the persistent global REPL session. */
 EMSCRIPTEN_KEEPALIVE
 void repl_init(void) {
+    vm_wasm_install_hooks();
     if (!g_session) {
         g_session = repl_session_create();
     }
@@ -38,16 +61,14 @@ void repl_reset(void) {
 /** @brief WASM-exported: evaluate @p source in the persistent global REPL
  *         session (initializing it on first use), printing output via the
  *         session's own output plumbing.
- * @return Always an empty string on success, or an error message if VM
- *         initialization or source validation fails.
+ * @return An empty string on success, or an error message on failure.
  */
 EMSCRIPTEN_KEEPALIVE
 const char* repl_eval(const char* source) {
     if (!source) return "ERROR: source is required";
     if (!g_session) repl_init();
     if (!g_session) return "ERROR: VM init failed";
-    repl_session_eval(g_session, source, 1);
-    return "";
+    return repl_session_eval(g_session, source, 1) == 0 ? "" : "ERROR: evaluation failed";
 }
 
 /** @brief WASM-exported: run @p source as a whole program in BATCH mode,
@@ -72,8 +93,17 @@ const char* repl_eval(const char* source) {
  *         verbosity-macro coupling was removed at the root in eshkol_vm.c.)
  */
 EMSCRIPTEN_KEEPALIVE
-void run_program(const char* source) {
-    if (!source) return;
-    g_source_file_path = "<wasm-diff>";
-    compile_and_run(source);
+int run_program_at(const char* source, const char* path) {
+    if (!source) return 1;
+    vm_wasm_install_hooks();
+    const char* previous = g_source_file_path;
+    g_source_file_path = path && *path ? path : "<browser>";
+    int status = compile_and_run(source);
+    g_source_file_path = previous;
+    return status;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int run_program(const char* source) {
+    return run_program_at(source, NULL);
 }

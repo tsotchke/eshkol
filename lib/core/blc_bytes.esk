@@ -263,7 +263,10 @@
 (define (blc-run-bytes program input work-limit heap-capacity output-limit)
   "Return (status bytes work allocations beta cache-hits collections max-gc-live).
 Only normal is a complete byte observation. Work includes transitions,
-validation visits and copied GC objects; it is not a strong-beta-step count."
+validation visits and one tick per scanned live object during collection.
+Allocations count new evaluator objects across the invocation. Collections and
+max-gc-live count completed collections and the largest survivor set at those
+collections. A zero sample is possible even when evaluation allocates objects."
   (if (not (and (integer? work-limit) (>= work-limit 0)
                 (integer? heap-capacity) (>= heap-capacity 16)
                 (integer? output-limit) (>= output-limit 0) (<= output-limit 65536)))

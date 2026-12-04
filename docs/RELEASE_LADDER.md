@@ -11,6 +11,12 @@ sources:
 
 # Release ladder: v1.3.6 through v1.5.0
 
+> **Release update, 2026-12-04:** `v1.4.0-connection` is **SHIPPED**
+> (1,702/1,702 declared constructs, 1,007/1,007 VM parity rows with 0 waivers,
+> 512/512 VM parity differential, 1,667/1,667 CTests), immediately followed by
+> `v1.4.1-ABI` (including the packaged Embedding SDK). The dated 2026-09-28 /
+> 2026-10-19 planning snapshots below are retained for historical traceability.
+
 > **Publication update, 2026-10-19:** [v1.3.6-evolve](https://github.com/tsotchke/eshkol/releases/tag/v1.3.6-evolve)
 > was published at 11:53:31 UTC from source
 > `341ac812ed600fd9d27c28e9509d66ab71363947`. The dated “prepared for

@@ -117,7 +117,8 @@ factory(moduleArgs).then((mod) => {
       };
       stageLibrary(libraryDir, '/lib');
     }
-    mod.ccall('run_program', null, ['string'], [source]);
+    const status = mod.ccall('run_program', 'number', ['string'], [source]);
+    if (Number.isInteger(status)) exitCode = status;
   } catch (e) {
     if (e && e.name === 'ExitStatus' && typeof e.status === 'number') {
       // A clean `(exit N)` from the Eshkol program, N == 0 included — this

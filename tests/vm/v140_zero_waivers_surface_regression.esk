@@ -1,0 +1,64 @@
+;;; Self-checking hosted-VM surface regression for v1.4.0 zero-waiver builtins:
+;;; environment, make-dual-number, dual-number?, autodiff-forward,
+;;; autodiff-reverse, arena_tape_release, ad-squared-distance, target-intrinsic.
+
+(define failures 0)
+(define (check label cond)
+  (if cond
+      #t
+      (begin
+        (set! failures (+ failures 1))
+        (display "FAIL: ")
+        (display label)
+        (newline)
+        #f)))
+
+;; 1. R7RS environment + eval
+(check "environment eval" (= (eval 17 (environment)) 17))
+
+;; 2. Dual numbers & scalar AD entrypoints
+(let ((d (make-dual-number 2 1)))
+  (check "dual-number? true" (dual-number? d))
+  (check "dual-number? false" (not (dual-number? 2)))
+  (check "autodiff-forward" (= (autodiff-forward (lambda (x) (* x x)) 3) 6))
+  (check "autodiff-reverse" (< (abs (- (autodiff-reverse (lambda (x) (* x x)) 3) 6.0)) 1e-9)))
+
+;; 3. AD squared distance & arena tape release
+(check "ad-squared-distance exact"
+  (= (ad-squared-distance (tensor-cast '(1/2 1) 'exact)
+                          (tensor-cast '(0 1/2) 'exact))
+     1/2))
+(arena_tape_release #f)
+(check "arena_tape_release" #t)
+
+;; 4. Portable target-intrinsic on VM (bswap16)
+(check "target-intrinsic bswap16"
+  (= (target-intrinsic "u16" "llvm.bswap.i16" #x1234) #x3412))
+
+;; 5. Binary port read-bytevector!
+(let* ((tmp-path (string-append "/tmp/eshkol_vm_cov_rbv_" (number->string (getpid)) ".bin"))
+       (out (open-binary-output-file tmp-path)))
+  (write-u8 65 out)
+  (write-u8 66 out)
+  (close-output-port out)
+  (let* ((in (open-binary-input-file tmp-path))
+         (bv (make-bytevector 4 0))
+         (n (read-bytevector! bv in 1 4)))
+    (close-input-port in)
+    (delete-file tmp-path)
+    (check "read-bytevector!"
+      (and (= n 2)
+           (= (bytevector-u8-ref bv 0) 0)
+           (= (bytevector-u8-ref bv 1) 65)
+           (= (bytevector-u8-ref bv 2) 66)
+           (= (bytevector-u8-ref bv 3) 0)))))
+
+(if (= failures 0)
+    (begin
+      (display "PASS: v140_zero_waivers_surface_regression")
+      (newline))
+    (begin
+      (display "FAIL: v140_zero_waivers_surface_regression failures=")
+      (display failures)
+      (newline)
+      (exit 1)))

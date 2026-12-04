@@ -1,7 +1,81 @@
-# Eshkol v1.3.6-evolve — Release Notes
+# Eshkol v1.4.0-connection — Release Notes
 
-**Status:** PREPARED FOR PUBLICATION.
-**Intended release date:** Thursday, October 15, 2026.
+**Status:** SHIPPED.
+**Release date:** Friday, December 4, 2026.
+
+Qualified across macOS arm64, Linux x86_64, and browser/WASM targets with 1,667 CTests,
+512/512 VM parity (`1,007/1,007 vm-supported`, 0 waivers, 0 gaps), ASan+UBSan codec/bytecode
+fuzzing, and permanent adversarial security regression coverage.
+
+### Highlights
+
+- **Systems profile & networking.** O(1) event-loop scaling, non-blocking
+  HTTP/WebSocket server, bounded native HTTP SSE streaming, managed-resource
+  TCP/UDP/TLS socket leases, linear handle tracking (`--strict-resources`),
+  deterministic socket collectives, and Darwin Seatbelt / Linux seccomp +
+  Landlock subprocess sandboxing. (#845, #956)
+- **Full Mathematics Programme & algebraic calculus.** Grothendieck three-era
+  libraries (`core.sheaf`, `core.topos`, `core.ring`, `core.category`,
+  `core.simplicial`, `core.homological`, schemes, derived categories, and
+  six-functor formalism), Beyond Frontiers (Hodge theory, Lie and algebraic
+  groups, integrable systems, representation theory, K-theory), Probability
+  Sheaves (`arXiv:2611.30692`), exact-rational affine solution families
+  (`core.exact_linalg`), signed-curvature unified chart (`core.curvature`,
+  ADR-0018), Stochastic Binary Lambda Calculus (`core.sblc`) & lexical-environment
+  `core.blc` evaluation, differentiable SBLC search proposals (`core.sblc.relax`,
+  ADR-0017 item 5: an exact finite-logit oracle on enumerated domains,
+  Rao-Blackwellized REINFORCE with exact rational inner coins and
+  variance-reduction confidence diagnostics, and strict-projected
+  Gumbel-Softmax/Concrete grammar proposals — every relaxed candidate is
+  projected to a strict closed program and re-verified exactly), rational
+  heat-stencil verification, 395 machine-checked Lean 4.12.0 theorems across
+  12 standalone proof files (287 for the mathematics programme and 108 in
+  `EshkolSBLCRelaxation.lean`, ADR-0063), and an expanded 90-example suite
+  (50 mathematics). (#785, #845, #912, #942, #945, #958)
+- **Compiler, AD, GPU & verification hardening.** Arbitrary-depth nested
+  differentiation (ADR-0057), native cross-entropy reverse gradients, Windows
+  x64 JIT unwind and continuation restoration, Metal FP64 matmul BLAS crossover
+  dispatch, NumPy exact tensor binding, CUDA precision policy, shared-library
+  tail-transfer export ordering, and Verificatum ADR-0061 independent proof
+  replay. (#845, #869, #871, #956)
+- **Generalized Ozaki Scheme II (`arXiv:2609.37693`, `math.ozaki`).** Portable
+  256-bit fractional CRT reconstruction, 5 precision formats (`INT8`,
+  `FP8 E4M3`, `FP6 E2M3`, `FP4 E2M1`, `INT4`), Toom-2 (`R |> C`) channel
+  tables, Apple Metal `N > 16` lift and Metal `df64` restoration (`#969`),
+  NVIDIA CUDA Blackwell SM120 Ozaki-II with TwoProd `fma`, and odd-stride /
+  NaN-safe GPU dispatch.
+- **Eshkol OS hardware-layout & low-level memory stack (`#960`).** Declarative
+  C-ABI layouts (`define-layout`, `sizeof`, `alignof`, `offsetof`,
+  `bit-offset`), typed field and pointer operations (`field-ref`, `field-set!`,
+  `field-addr`, `volatile-field-ref`, `volatile-field-set!`, `addr-of`,
+  `ptr-add`, `volatile-load`, `volatile-store!`, atomics, fences,
+  `unsafe-asm`), and zero-waiver `1,007/1,007` VM + WASM parity (`0` waivers,
+  `0` gaps).
+- **6–12.4× faster JIT startup & JIT `-O1`/`-O2`/`-O3` optimization.** Lazy
+  `stdlib.bc` identity checks, atomic sidecar symbol-manifest cache
+  (`stdlib-jit-v5-*-syms.cache`), single-read cached object loading, and LLVM
+  `PassBuilder` optimization in `ReplJITContext`.
+- **Verified BLC linking, CE-12 Starlight & exact special functions.**
+  `core.blc_link` and Lean-verified stream filters (`#974`–`#980`), finite
+  rational independent squares (`#972`–`#973`), CE-12 Starlight (`#959`), exact
+  nested reverse-mode `gradient` via ADR-0057 forward-column retry, and
+  0–1 ULP f64 `lib/math/special.esk` (`erfinv`, `erf`, `erfc`,
+  `gammainc-lower`/`gammainc-upper`, `zeta`).
+- **Pre-release security hardening (`v140_redteam_regression_test`).** VM
+  `is_heap_type` handle-forgery closure, bytecode/stack/heap bounds and
+  capability enforcement, bignum shift/type hardening, 64 MP / 256 MiB built-in
+  image codec caps, PCRE2 `\K`/ReDoS/SQLite/HTTP FFI hardening, Linux seccomp
+  non-native arch and macOS Seatbelt hardening, macro billion-laughs and
+  self-include cycle protection, and `eshkol-lsp` / `eshkol-pkg` input and path
+  containment.
+- **Documentation & runtime alignment.** Qualified setup, exact-arithmetic,
+  ownership, memory, and VM AD documentation. (#870, #883, #899)
+
+---
+
+## Eshkol v1.3.6-evolve — Release Notes
+
+v1.3.6-evolve shipped Monday, October 19, 2026 (prepared Thursday, October 15, 2026).
 
 Final publication requires **CTest 823/823** and **VM parity 411/411**, with no
 failed, skipped or infrastructure-only checks. Full source-bound preparation
@@ -173,38 +247,6 @@ before publication.
 - **Release evidence follows its source identity.** The ICC release guard binds
   evidence to the exact checkout and commit SHA. VM parity traces honor the
   configured `TRACE_DIR` and are bound to the release cohort.
-
----
-
-# Eshkol v1.4.0-connection — Release Notes (draft)
-
-**Status:** DRAFT. This section covers the mathematics libraries landing in v1.4.0-connection;
-the rest of the release is tracked separately and will be filled in before publication.
-
-## Mathematics
-
-Eshkol now computes mathematics the way a mathematician states it — a site, a sheaf, a topos,
-a ring — and decides every claim exactly, by enumeration and exact linear algebra, never by
-sampling.
-
-The mechanism is a chain of finite structures: `core.sheaf` gives sites, sieves and Grothendieck
-topologies on finite categories, with sheaf cohomology computed by Cech descent. `core.topos`
-builds the internal language of a presheaf topos on top of a site and decides it by
-Kripke–Joyal forcing, cross-checked instance by instance against the subobject classifier.
-`core.ring` makes a ring a value — the functor-of-points model — so one program evaluated over
-different carriers (integers, rationals, IEEE binary64, modular arithmetic, Taylor jets,
-polynomial rings, group rings) is the same proof run at different points. `core.category` adds
-finite category theory on the same finite-category value: functor categories, adjunctions found
-through comma categories, and Kan extensions. `core.simplicial` and `core.homological` complete
-the chain with simplicial sets, chain complexes, and homology with torsion.
-
-Measured against [nLab](https://ncatlab.org/nlab/show/HomePage): 141 claims drawn from 51 pages,
-turned into finite statements and decided by these libraries, with the independent read-out in
-the [nLab conformance report](docs/reports/NLAB_CONFORMANCE.md). A reader's guide to all of it is
-in [docs/guide/MATHEMATICS.md](docs/guide/MATHEMATICS.md).
-
-Three further libraries join this line as it continues: Lawvere theories, Gröbner bases, and
-monoidal categories with the ZX calculus. Planned for v1.4.x.
 
 ---
 

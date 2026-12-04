@@ -2,9 +2,24 @@
 // Linux needs an X11 display (xvfb-run is sufficient) and native Vulkan.
 // https://github.com/gpuweb/gpuweb/wiki/Implementation-Status
 export async function loadWebGpuPlaywright(importModule = specifier => import(specifier)) {
+    const candidates = [
+        'playwright',
+        new URL('../../.scratch/node_modules/playwright/index.mjs', import.meta.url).href,
+        new URL('../../node_modules/playwright/index.mjs', import.meta.url).href,
+    ];
+    if (process.env.NODE_PATH) {
+        for (const dir of process.env.NODE_PATH.split(':').filter(Boolean)) {
+            candidates.push(`file://${dir.replace(/\/$/, '')}/playwright/index.mjs`);
+        }
+    }
+    candidates.push('file:///Users/tyr/Desktop/eshkol/node_modules/playwright/index.mjs');
     let loaded;
-    try { loaded = await importModule('playwright'); }
-    catch { loaded = await importModule(new URL('../../.scratch/node_modules/playwright/index.mjs', import.meta.url).href); }
+    let lastError;
+    for (const candidate of candidates) {
+        try { loaded = await importModule(candidate); break; }
+        catch (err) { lastError = err; }
+    }
+    if (!loaded) throw lastError || new Error('Playwright module not found');
     const api = loaded.chromium ? loaded : loaded.default;
     if (typeof api?.chromium?.launch !== 'function') throw new Error('Playwright Chromium export is unavailable');
     return api;

@@ -41,6 +41,12 @@ typedef struct {
     /* Metadata */
     char source_file[256];
     int has_debug;
+
+    /* Optional source binding metadata used to reconstruct eval's lexical
+     * top-level environment.  Absent in legacy images. */
+    char** env_names;
+    uint8_t* env_flags;
+    int n_env;
 } EskbModule;
 
 void eskb_module_free(EskbModule* m) {
@@ -57,6 +63,11 @@ void eskb_module_free(EskbModule* m) {
         for (int i = 0; i < m->n_functions; i++) free(m->functions[i].name);
         free(m->functions);
     }
+    if (m->env_names) {
+        for (int i = 0; i < m->n_env; i++) free(m->env_names[i]);
+        free(m->env_names);
+    }
+    free(m->env_flags);
     memset(m, 0, sizeof(*m));
 }
 
@@ -277,9 +288,30 @@ static int eskb_parse_payload(const uint8_t* payload, size_t payload_len, EskbMo
                 return -1;
             }
             if (sr.pos != sr.len) return -1;
+        } else if (sections[s].id == ESKB_SECTION_ENV) {
+            uint64_t ne;
+            if (mod->env_names || mod->env_flags ||
+                eskb_read_leb(&sr, &ne) < 0 || ne > ESHKOL_VM_STACK_SIZE ||
+                ne > INT_MAX || ne > (sr.len - sr.pos) / 2) return -1;
+            mod->n_env = (int)ne;
+            size_t count = ne ? (size_t)ne : 1;
+            mod->env_names = (char**)calloc(count, sizeof(char*));
+            mod->env_flags = (uint8_t*)calloc(count, sizeof(uint8_t));
+            if (!mod->env_names || !mod->env_flags) return -1;
+            for (uint64_t i = 0; i < ne; i++) {
+                size_t name_len;
+                if (eskb_read_string_alloc(&sr, &mod->env_names[i], &name_len) < 0 ||
+                    memchr(mod->env_names[i], 0, name_len) != NULL ||
+                    eskb_read_u8(&sr, &mod->env_flags[i]) < 0 ||
+                    (mod->env_flags[i] & ~(ESKB_ENV_BOXED | ESKB_ENV_TEMPORARY))) return -1;
+            }
+            if (sr.pos != sr.len) return -1;
         }
     }
 
+    /* ENV slot i describes entry frame slot i, independently of section order. */
+    if (mod->env_names && (!mod->functions || mod->n_functions < 1 ||
+                           mod->n_env != mod->functions[0].n_locals)) return -1;
     return 0;
 }
 
@@ -318,11 +350,14 @@ int eskb_load_file(const char* path, EskbModule* mod) {
     FILE* f = fopen(path, "rb");
     if (!f) { fprintf(stderr, "ERROR: cannot open %s\n", path); return -1; }
 
-    /* Read entire file */
-    fseek(f, 0, SEEK_END);
+    /* Read entire file (capped at 64 MiB to prevent unbounded allocation) */
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
     long file_len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (file_len < (long)sizeof(EskbHeader)) { fclose(f); return -1; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return -1; }
+    if (file_len < (long)sizeof(EskbHeader) || file_len > (long)(64UL * 1024UL * 1024UL)) {
+        fclose(f);
+        return -1;
+    }
 
     uint8_t* file_data = (uint8_t*)malloc((size_t)file_len);
     if (!file_data) { fclose(f); return -1; }

@@ -1,4 +1,5 @@
 #include <eshkol/core/ast_routing.h>
+#include <eshkol/core/reader_limits.h>
 #include <eshkol/frontend/semantic_identity.h>
 
 #include <atomic>
@@ -366,6 +367,13 @@ void BindingResolver::visit_body(const eshkol_ast_t* ast) {
 
 void BindingResolver::visit(const eshkol_ast_t* ast) {
     if (!ast) return;
+    thread_local size_t visit_depth = 0;
+    if (visit_depth >= eshkol_reader_max_pass_depth()) return;
+    struct DepthGuard {
+        size_t& d;
+        explicit DepthGuard(size_t& depth) : d(depth) { ++d; }
+        ~DepthGuard() { --d; }
+    } depth_guard(visit_depth);
     type_node(ast, literal_type(ast));
     if (ast->type == ESHKOL_VAR) {
         const std::string name = ast->variable.id ? ast->variable.id : "";

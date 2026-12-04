@@ -19,6 +19,7 @@
 #include <eshkol/tensor_validation.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -40,12 +41,20 @@
 #endif
 
 /* ── Tensor dtypes ── */
-#define VM_TENSOR_DTYPE_F64  0
-#define VM_TENSOR_DTYPE_F32  1
-#define VM_TENSOR_DTYPE_F16  2
-#define VM_TENSOR_DTYPE_BF16 3
-#define VM_TENSOR_DTYPE_I8   4
+#define VM_TENSOR_DTYPE_F64   0
+#define VM_TENSOR_DTYPE_F32   1
+#define VM_TENSOR_DTYPE_F16   2
+#define VM_TENSOR_DTYPE_BF16  3
+#define VM_TENSOR_DTYPE_I8    4
+#define VM_TENSOR_DTYPE_EXACT 5  /* exact rational/bignum elements in exact_data */
 #define VM_TENSOR_DTYPE_DUAL 64  /* elements carry VmDual primal/tangent pairs */
+
+/* A new backing allocation gets a new identity even when a popped VM arena
+ * reuses its address. Views retain that identity and their element offset. */
+static atomic_uint_fast64_t vm_tensor_storage_sequence;
+static uint64_t vm_tensor_new_storage_id(void) {
+    return atomic_fetch_add_explicit(&vm_tensor_storage_sequence, 1, memory_order_relaxed) + 1;
+}
 
 /* ── Tensor ── */
 typedef struct {
@@ -54,9 +63,13 @@ typedef struct {
     int64_t* strides;      /* n_dims entries: inline_strides, or arena beyond it */
     double*  data;         /* arena-allocated */
     int64_t  total;        /* total number of elements */
+    uint64_t storage_id;
+    int64_t storage_offset;
+    int64_t storage_extent; /* zero for an owner: its extent is total */
     int      owns_data;    /* 1 = owns data (allocated), 0 = view (shared) */
     int      dtype;        /* VM_TENSOR_DTYPE_* metadata; data stays double-backed */
     VmDual*  dual_data;    /* optional forward-mode carrier, parallel to data */
+    VmRational** exact_data; /* optional exact rational carrier when dtype == VM_TENSOR_DTYPE_EXACT */
     int64_t  inline_shape[VM_TENSOR_INLINE_DIMS];
     int64_t  inline_strides[VM_TENSOR_INLINE_DIMS];
 } VmTensor;
@@ -70,6 +83,9 @@ typedef struct {
  * The ESKM I/O adapter alone binds rank-0 scalars to zeroed inline arrays. */
 static int vm_tensor_bind_dims(VmRegionStack* rs, VmTensor* t, int n_dims) {
     if (!t || n_dims <= 0) return 0;
+    t->storage_id = vm_tensor_new_storage_id();
+    t->storage_offset = 0;
+    t->storage_extent = 0;
     if (n_dims <= VM_TENSOR_INLINE_DIMS) {
         t->shape = t->inline_shape;
         t->strides = t->inline_strides;
@@ -105,22 +121,24 @@ static int vm_tensor_normalize_dtype(int dtype) {
         case VM_TENSOR_DTYPE_F16:
         case VM_TENSOR_DTYPE_BF16:
         case VM_TENSOR_DTYPE_I8:
+        case VM_TENSOR_DTYPE_EXACT:
             return dtype;
         default:
             return VM_TENSOR_DTYPE_F64;
     }
 }
 
-/** @brief Human-readable name ("f64"/"f32"/"f16"/"bf16"/"i8") for a dtype
+/** @brief Human-readable name ("f64"/"f32"/"f16"/"bf16"/"i8"/"exact") for a dtype
  *         tag. */
 static const char* vm_tensor_dtype_name(int dtype) {
     switch (vm_tensor_normalize_dtype(dtype)) {
-        case VM_TENSOR_DTYPE_F32:  return "f32";
-        case VM_TENSOR_DTYPE_F16:  return "f16";
-        case VM_TENSOR_DTYPE_BF16: return "bf16";
-        case VM_TENSOR_DTYPE_I8:   return "i8";
+        case VM_TENSOR_DTYPE_F32:   return "f32";
+        case VM_TENSOR_DTYPE_F16:   return "f16";
+        case VM_TENSOR_DTYPE_BF16:  return "bf16";
+        case VM_TENSOR_DTYPE_I8:    return "i8";
+        case VM_TENSOR_DTYPE_EXACT: return "exact";
         case VM_TENSOR_DTYPE_F64:
-        default:                   return "f64";
+        default:                    return "f64";
     }
 }
 
@@ -134,13 +152,12 @@ static int vm_tensor_dtype_from_name(const char* name) {
     if (strcmp(name, "f16") == 0) return VM_TENSOR_DTYPE_F16;
     if (strcmp(name, "bf16") == 0) return VM_TENSOR_DTYPE_BF16;
     if (strcmp(name, "i8") == 0) return VM_TENSOR_DTYPE_I8;
+    if (strcmp(name, "exact") == 0) return VM_TENSOR_DTYPE_EXACT;
     return VM_TENSOR_DTYPE_F64;
 }
 
 /** @brief True for the exact element type's name (`exact`, with the same
- *         optional prefixes vm_tensor_dtype_from_name accepts). The VM's
- *         tensors are double-backed, so it refuses this dtype explicitly
- *         rather than mapping it to f64 (ADR-0058). */
+ *         optional prefixes vm_tensor_dtype_from_name accepts). */
 static int vm_tensor_dtype_name_is_exact(const char* name) {
     if (!name) return 0;
     while (*name == '\'' || *name == ':' || *name == '#') name++;
@@ -148,12 +165,14 @@ static int vm_tensor_dtype_name_is_exact(const char* name) {
 }
 
 /** @brief Result dtype for a binary op between two tensors, per the
- *         precision hierarchy f64 > f32 > bf16 > f16 > i8 (wider/more
- *         precise type wins; null operands are treated as f64). */
+ *         precision hierarchy f64 > f32 > bf16 > f16 > i8 (and R7RS
+ *         contagion: exact + exact => exact; exact + inexact => inexact). */
 static int vm_tensor_promote_dtype(const VmTensor* a, const VmTensor* b) {
     int ad = a ? vm_tensor_normalize_dtype(a->dtype) : VM_TENSOR_DTYPE_F64;
     int bd = b ? vm_tensor_normalize_dtype(b->dtype) : VM_TENSOR_DTYPE_F64;
     if (ad == bd) return ad;
+    if (ad == VM_TENSOR_DTYPE_EXACT) return bd;
+    if (bd == VM_TENSOR_DTYPE_EXACT) return ad;
     if (ad == VM_TENSOR_DTYPE_F64 || bd == VM_TENSOR_DTYPE_F64) return VM_TENSOR_DTYPE_F64;
     if (ad == VM_TENSOR_DTYPE_F32 || bd == VM_TENSOR_DTYPE_F32) return VM_TENSOR_DTYPE_F32;
     if (ad == VM_TENSOR_DTYPE_BF16 || bd == VM_TENSOR_DTYPE_BF16) return VM_TENSOR_DTYPE_BF16;
@@ -286,7 +305,7 @@ static void vm_tensor_unravel(int64_t flat, const int64_t* shape, int n_dims, in
 static VmTensor* vm_tensor_new(VmRegionStack* rs, const int64_t* shape, int n_dims) {
     if (n_dims <= 0) return NULL;
     int64_t checked_total = eshkol_tensor_shape_total(shape, n_dims);
-    if (checked_total < 0 ||
+    if (checked_total < 0 || (uint64_t)checked_total > SIZE_MAX / sizeof(double) ||
         (g_eshkol_vm_tensor_limit_active &&
          (uint64_t)checked_total > g_eshkol_vm_max_tensor_elements)) return NULL;
 
@@ -305,7 +324,20 @@ static VmTensor* vm_tensor_new(VmRegionStack* rs, const int64_t* shape, int n_di
     t->owns_data = 1;
     t->dtype = VM_TENSOR_DTYPE_F64;
     t->dual_data = NULL;
+    t->exact_data = NULL;
 
+    return t;
+}
+
+/** @brief Allocate an exact-dtype tensor of @p shape with exact_data array. */
+static VmTensor* vm_tensor_new_exact(VmRegionStack* rs, const int64_t* shape, int n_dims) {
+    VmTensor* t = vm_tensor_new(rs, shape, n_dims);
+    if (!t) return NULL;
+    size_t n_slots = (size_t)(t->total > 0 ? t->total : 1);
+    t->exact_data = (VmRational**)vm_alloc(rs, n_slots * sizeof(VmRational*));
+    if (!t->exact_data) return NULL;
+    memset(t->exact_data, 0, n_slots * sizeof(VmRational*));
+    t->dtype = VM_TENSOR_DTYPE_EXACT;
     return t;
 }
 
@@ -389,10 +421,14 @@ static VmTensor* vm_tensor_reshape(VmRegionStack* rs, const VmTensor* t,
     if (!vm_tensor_bind_dims(rs, v, new_dims)) return NULL;
     memcpy(v->shape, new_shape, (size_t)new_dims * sizeof(int64_t));
     v->total = vm_tensor_compute_strides(new_shape, new_dims, v->strides);
+    v->storage_id = t->storage_id;
+    v->storage_offset = t->storage_offset;
+    v->storage_extent = t->storage_extent ? t->storage_extent : t->total;
     v->data = t->data;   /* shared data */
     v->owns_data = 0;
     v->dtype = t->dtype;
     v->dual_data = t->dual_data; /* shared forward carrier, when present */
+    v->exact_data = t->exact_data; /* shared exact carrier, when present */
 
     return v;
 }
@@ -420,7 +456,9 @@ static VmTensor* vm_tensor_transpose(VmRegionStack* rs, const VmTensor* t) {
     shape[0] = t->shape[1];
     shape[1] = t->shape[0];
 
-    VmTensor* v = vm_tensor_new(rs, shape, t->n_dims);
+    VmTensor* v = (t->dtype == VM_TENSOR_DTYPE_EXACT && t->exact_data)
+        ? vm_tensor_new_exact(rs, shape, t->n_dims)
+        : vm_tensor_new(rs, shape, t->n_dims);
     if (!v) return NULL;
     v->dtype = t->dtype;
     if (!t->data) return v;
@@ -437,6 +475,7 @@ static VmTensor* vm_tensor_transpose(VmRegionStack* rs, const VmTensor* t) {
         int64_t src = 0;
         for (int d = 0; d < t->n_dims; d++) src += idx[d] * src_strides[d];
         v->data[flat] = t->data[src];
+        if (v->exact_data && t->exact_data) v->exact_data[flat] = t->exact_data[src];
         for (int d = t->n_dims - 1; d >= 0; d--) {   /* row-major increment */
             if (++idx[d] < shape[d]) break;
             idx[d] = 0;
@@ -501,6 +540,9 @@ static VmTensor* vm_tensor_copy(VmRegionStack* rs, const VmTensor* t) {
     c->dual_data = t->dual_data
         ? (VmDual*)vm_alloc(rs, (size_t)c->total * sizeof(VmDual)) : NULL;
     if (t->dual_data && !c->dual_data) return NULL;
+    c->exact_data = t->exact_data
+        ? (VmRational**)vm_alloc(rs, (size_t)(c->total > 0 ? c->total : 1) * sizeof(VmRational*)) : NULL;
+    if (t->exact_data && !c->exact_data) return NULL;
 
     c->data = (double*)vm_alloc(rs, (size_t)c->total * sizeof(double));
     if (!c->data) return NULL;
@@ -524,6 +566,9 @@ static VmTensor* vm_tensor_copy(VmRegionStack* rs, const VmTensor* t) {
         if (c->dual_data)
             memcpy(c->dual_data, t->dual_data,
                    (size_t)c->total * sizeof(VmDual));
+        if (c->exact_data)
+            memcpy(c->exact_data, t->exact_data,
+                   (size_t)c->total * sizeof(VmRational*));
     } else {
         /* Element-wise copy for non-contiguous sources */
         int64_t* indices = vm_tensor_dim_scratch(rs, t->n_dims);
@@ -533,6 +578,7 @@ static VmTensor* vm_tensor_copy(VmRegionStack* rs, const VmTensor* t) {
             int64_t src_off = vm_tensor_flat_offset(t, indices, t->n_dims);
             c->data[i] = t->data[src_off];
             if (c->dual_data) c->dual_data[i] = t->dual_data[src_off];
+            if (c->exact_data) c->exact_data[i] = t->exact_data[src_off];
         }
     }
 
@@ -616,24 +662,32 @@ static VmTensor* vm_tensor_slice(VmRegionStack* rs, const VmTensor* t, int64_t i
         v->shape[i] = t->shape[i + 1];
         v->strides[i] = t->strides[i + 1];
     }
+    v->storage_id = t->storage_id;
+    v->storage_offset = t->storage_offset + index * t->strides[0];
+    v->storage_extent = t->storage_extent ? t->storage_extent : t->total;
     v->data = t->data + index * t->strides[0];
     v->total = t->total / t->shape[0];
     v->owns_data = 0;
     v->dtype = t->dtype;
     v->dual_data = t->dual_data
         ? t->dual_data + index * t->strides[0] : NULL;
+    v->exact_data = t->exact_data
+        ? t->exact_data + index * t->strides[0] : NULL;
 
     return v;
 }
 
 /** @brief Cast @p src to a new tensor of dtype @p dtype, quantizing each
- *         element via vm_tensor_quantize_value() (element-wise, unraveling
- *         indices, for a non-contiguous source). */
+ *         element via vm_tensor_quantize_value() (or converting to exact
+ *         rationals when @p dtype == VM_TENSOR_DTYPE_EXACT). */
 static VmTensor* vm_tensor_cast_dtype(VmRegionStack* rs, const VmTensor* src, int dtype) {
     if (!src) return NULL;
-    VmTensor* out = vm_tensor_new(rs, src->shape, src->n_dims);
+    int norm_dtype = vm_tensor_normalize_dtype(dtype);
+    VmTensor* out = (norm_dtype == VM_TENSOR_DTYPE_EXACT)
+        ? vm_tensor_new_exact(rs, src->shape, src->n_dims)
+        : vm_tensor_new(rs, src->shape, src->n_dims);
     if (!out) return NULL;
-    out->dtype = vm_tensor_normalize_dtype(dtype);
+    out->dtype = norm_dtype;
     int64_t* expected_strides = vm_tensor_dim_scratch(rs, src->n_dims);
     if (!expected_strides) return NULL;
     vm_tensor_compute_strides(src->shape, src->n_dims, expected_strides);
@@ -644,17 +698,31 @@ static VmTensor* vm_tensor_cast_dtype(VmRegionStack* rs, const VmTensor* src, in
             break;
         }
     }
-    if (is_contiguous) {
-        for (int64_t i = 0; i < out->total; i++) {
-            out->data[i] = vm_tensor_quantize_value(src->data[i], out->dtype);
-        }
-    } else {
-        int64_t* indices = vm_tensor_dim_scratch(rs, src->n_dims);
-        if (!indices) return NULL;
-        for (int64_t i = 0; i < out->total; i++) {
+    int64_t* indices = is_contiguous ? NULL : vm_tensor_dim_scratch(rs, src->n_dims);
+    if (!is_contiguous && !indices) return NULL;
+    for (int64_t i = 0; i < out->total; i++) {
+        int64_t src_off = i;
+        if (!is_contiguous) {
             vm_tensor_unravel(i, src->shape, src->n_dims, indices);
-            int64_t src_off = vm_tensor_flat_offset(src, indices, src->n_dims);
-            out->data[i] = vm_tensor_quantize_value(src->data[src_off], out->dtype);
+            src_off = vm_tensor_flat_offset(src, indices, src->n_dims);
+        }
+        if (norm_dtype == VM_TENSOR_DTYPE_EXACT) {
+            VmRational* r = NULL;
+            if (src->exact_data && src->exact_data[src_off]) {
+                r = src->exact_data[src_off];
+            } else {
+                double d = src->data[src_off];
+                if (!isfinite(d)) return NULL;
+                r = vm_rational_from_double_exact(rs, d);
+                if (!r) return NULL;
+            }
+            out->exact_data[i] = r;
+            out->data[i] = vm_rational_to_double(r);
+        } else {
+            double d = (src->exact_data && src->exact_data[src_off])
+                ? vm_rational_to_double(src->exact_data[src_off])
+                : src->data[src_off];
+            out->data[i] = vm_tensor_quantize_value(d, out->dtype);
         }
     }
     return out;

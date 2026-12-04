@@ -3,7 +3,10 @@ on:
   pull_request:
     paths:
       - "verification/**"
+      - "tests/fixtures/blc/stream-rows.txt"
       - "lib/core/blc.esk"
+      - "lib/core/streams.esk"
+      - "lib/core/list/transform.esk"
       - "site/static/eshkol-vm.*"
       - ".github/workflows/lean-proof-replay.yml"
   merge_group:
@@ -11,7 +14,10 @@ on:
     branches: [master]
     paths:
       - "verification/**"
+      - "tests/fixtures/blc/stream-rows.txt"
       - "lib/core/blc.esk"
+      - "lib/core/streams.esk"
+      - "lib/core/list/transform.esk"
       - "site/static/eshkol-vm.*"
       - ".github/workflows/lean-proof-replay.yml"
   workflow_dispatch:
@@ -49,3 +55,7 @@ jobs:
           echo "$RUNNER_TEMP/lean-4.35.0-linux/bin" >> "$GITHUB_PATH"
       - name: Replay frozen mt pair
         run: python3 verification/lean-kernel/replay.py
+      - name: Replay BLC linking and framing proofs
+        run: python3 verification/blc-link/replay.py
+      - name: Replay BLC stream correspondence proofs
+        run: python3 verification/blc-stream/replay.py

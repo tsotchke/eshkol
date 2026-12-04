@@ -17,6 +17,7 @@
 
 #include "eshkol/backend/gpu/gpu_memory.h"
 #include "eshkol/backend/gpu/matmul_range_guard.h"
+#include "eshkol/backend/gpu/ozaki_scheme.h"
 #include <eshkol/logger.h>
 #include "cublas_loader.h"
 #include "cuda_matmul_budget.h"
@@ -28,6 +29,8 @@
 #include <cstring>
 #include <cstdio>
 #include <cmath>
+#include <climits>
+#include <cstdint>
 #include <atomic>
 #include <mutex>
 #include <chrono>
@@ -114,6 +117,24 @@ extern "C" int cuda_ozaki_reconstruct_f64(double* C, const int32_t* Gall,
                                           const double* h_weights, int nbuf,
                                           const double* rmax, const double* cmax,
                                           uint64_t M, uint64_t N, void* stream);
+/* Generalized Ozaki-II CRT kernels (arXiv:2609.37693) */
+extern "C" int cuda_ozaki2_reduce_a_int8(const double* A, uint64_t M, uint64_t K,
+                                         const int* d_moduli, int n_mod,
+                                         int* d_row_exp, int8_t* d_planes, void* stream);
+extern "C" int cuda_ozaki2_reduce_b_int8(const double* B, uint64_t K, uint64_t N,
+                                         const int* d_moduli, int n_mod,
+                                         int* d_col_exp, int8_t* d_planes, void* stream);
+extern "C" int cuda_ozaki2_toom_epilogue(const float* W0, const float* W1, const float* W2,
+                                         int32_t* out_res, uint64_t count, int m, int b,
+                                         void* stream);
+extern "C" int cuda_ozaki2_reconstruct_crt_f64(double* C, const int32_t* d_residues,
+                                               const int* d_moduli,
+                                               const double* d_sl1, const double* d_sl2,
+                                               double P1, double P2, double Pinv, int n_mod,
+                                               const int* d_row_exp, const int* d_col_exp,
+                                               uint64_t M, uint64_t N,
+                                               uint64_t row_off, uint64_t col_off, uint64_t ldc,
+                                               void* stream);
 #endif
 
 // ============================================================================
@@ -335,17 +356,35 @@ static int cuda_sync(EshkolGPUBuffer* buffer, EshkolSyncDirection direction) {
 // in gpu_memory.mm. See docs/breakdown/GPU_ACCELERATION.md and gpu_cuda_kernels.cu.
 
 static bool g_cuda_ozaki_enabled = false;
+static bool g_cuda_ozaki2_enabled = false;
 static bool g_cuda_ozaki_checked = false;
 static int  g_cuda_ozaki_T = 6;
 
-/** @brief Parse (once, cached) the INT8-Ozaki env selection: enabled iff
- *         ESHKOL_CUDA_F64_KERNEL=ozaki-int8; the accuracy knob T comes from
- *         ESHKOL_OZAKI_CUDA_T (default 6, clamped to [1,8] with a loud note on
- *         an out-of-range request, mirroring #307's loud-clamp philosophy). */
+static EshkolOzakiArch cuda_detect_ozaki_arch(void) {
+    cudaDeviceProp prop;
+    if (cudaGetDeviceProperties(&prop, 0) != cudaSuccess) {
+        return ESHKOL_OZAKI_ARCH_AMPERE;
+    }
+    int sm = prop.major * 10 + prop.minor;
+    if (sm == 103) return ESHKOL_OZAKI_ARCH_B300;
+    if (sm >= 100) return ESHKOL_OZAKI_ARCH_BLACKWELL;
+    if (sm >= 90)  return ESHKOL_OZAKI_ARCH_HOPPER;
+    if (sm == 89)  return ESHKOL_OZAKI_ARCH_ADA;
+    return ESHKOL_OZAKI_ARCH_AMPERE;
+}
+
+/** @brief Parse (once, cached) the Ozaki env selection:
+ *         - ESHKOL_CUDA_F64_KERNEL=ozaki-int8 : Ozaki-I int8 slicing (legacy)
+ *         - ESHKOL_CUDA_F64_KERNEL=ozaki2 | ozaki2-int8 | ozaki2-auto :
+ *           Generalized Ozaki-II CRT with 256-bit constants & slab tiling
+ *           (arXiv:2609.37693). */
 static void cuda_ozaki_check_env(void) {
     if (g_cuda_ozaki_checked) return;
     const char* k = std::getenv("ESHKOL_CUDA_F64_KERNEL");
     g_cuda_ozaki_enabled = (k && strcmp(k, "ozaki-int8") == 0);
+    g_cuda_ozaki2_enabled = (k && (strcmp(k, "ozaki2") == 0 ||
+                                   strcmp(k, "ozaki2-int8") == 0 ||
+                                   strcmp(k, "ozaki2-auto") == 0));
     int T = 6;
     if (const char* t = std::getenv("ESHKOL_OZAKI_CUDA_T")) {
         int v = atoi(t);
@@ -356,8 +395,124 @@ static void cuda_ozaki_check_env(void) {
     }
     g_cuda_ozaki_T = T;
     g_cuda_ozaki_checked = true;
-    if (g_cuda_ozaki_enabled)
+    if (g_cuda_ozaki2_enabled)
+        eshkol_info("CUDA: Generalized Ozaki-II CRT f64 GEMM enabled (arXiv:2609.37693)");
+    else if (g_cuda_ozaki_enabled)
         eshkol_info("CUDA: INT8-Ozaki f64 GEMM enabled (T=%d)", g_cuda_ozaki_T);
+}
+
+/** @brief Generalized Ozaki-II CRT f64 GEMM on CUDA (arXiv:2609.37693):
+ *         Selects minimum-Q K-adaptive coprime moduli via eshkol_ozaki_select_scheme,
+ *         precomputes exact 256-bit CRT constants, tiles output into bounded slabs
+ *         (Section V-B), executes N INT8->INT32 cuBLAS GEMMs per slab, and
+ *         reconstructs FP64 in double-double precision. */
+static inline bool cuda_mul_size_overflow(size_t a, size_t b, size_t* out) {
+    if (a != 0 && b > SIZE_MAX / a) return true;
+    *out = a * b;
+    return false;
+}
+
+static int cuda_matmul_ozaki2_f64(const double* dA, const double* dB, double* dC,
+                                  uint64_t M, uint64_t K, uint64_t N) {
+    if (!dA || !dB || !dC) return -1;
+    if (M == 0 || K == 0 || N == 0 || K > (1ULL << 18)) return -1;
+    if (M > (uint64_t)INT_MAX || K > (uint64_t)INT_MAX || N > (uint64_t)INT_MAX) return -1;
+    if ((M & 3ULL) != 0 || (K & 3ULL) != 0 || (N & 3ULL) != 0) return -1;
+    const auto* cublas = cuda_prepare_cublas_locked();
+    if (!cublas || !cublas->gemm_ex) return -1;
+
+    EshkolOzakiScheme scheme;
+    if (eshkol_ozaki_select_scheme(ESHKOL_OZAKI_FMT_INT8, K, &scheme) != 0)
+        return -1;
+    int h_mod[ESHKOL_OZAKI_MAX_CHANNELS];
+    for (int l = 0; l < scheme.num_channels; ++l) h_mod[l] = scheme.channels[l].modulus;
+    EshkolOzakiCRT256 crt;
+    if (eshkol_ozaki_precompute_crt_moduli(h_mod, scheme.num_channels, &crt) != 0)
+        return -1;
+
+    uint64_t slab_m = M, slab_n = N;
+    eshkol_ozaki_choose_slab_dims(M, N, scheme.num_channels, sizeof(int32_t),
+                                  (size_t)256ULL * 1024ULL * 1024ULL,
+                                  &slab_m, &slab_n);
+    slab_m = ((slab_m + 3ULL) / 4ULL) * 4ULL;
+    slab_n = ((slab_n + 3ULL) / 4ULL) * 4ULL;
+    if (slab_m > M) slab_m = M;
+    if (slab_n > N) slab_n = N;
+
+    int n_mod = scheme.num_channels;
+    size_t row_exp_bytes = 0, col_exp_bytes = 0;
+    size_t mk = 0, kn = 0, ap_bytes = 0, bp_bytes = 0;
+    size_t slab_mn = 0, slab_bytes = 0, res_bytes = 0;
+    if (cuda_mul_size_overflow((size_t)M, sizeof(int), &row_exp_bytes) ||
+        cuda_mul_size_overflow((size_t)N, sizeof(int), &col_exp_bytes) ||
+        cuda_mul_size_overflow((size_t)M, (size_t)K, &mk) ||
+        cuda_mul_size_overflow((size_t)K, (size_t)N, &kn) ||
+        cuda_mul_size_overflow((size_t)n_mod, mk, &ap_bytes) ||
+        cuda_mul_size_overflow((size_t)n_mod, kn, &bp_bytes) ||
+        cuda_mul_size_overflow((size_t)slab_m, (size_t)slab_n, &slab_mn) ||
+        cuda_mul_size_overflow(slab_mn, sizeof(int32_t), &slab_bytes) ||
+        cuda_mul_size_overflow((size_t)n_mod, slab_bytes, &res_bytes)) {
+        return -1;
+    }
+
+    int *d_row_exp = nullptr, *d_col_exp = nullptr, *d_mod = nullptr;
+    double *d_sl1 = nullptr, *d_sl2 = nullptr;
+    int8_t *d_Ap = nullptr, *d_Bp = nullptr;
+    int32_t *d_Res = nullptr;
+    int rc = -1;
+
+    do {
+        if (cudaMalloc(&d_row_exp, row_exp_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&d_col_exp, col_exp_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&d_mod, (size_t)n_mod * sizeof(int)) != cudaSuccess) break;
+        if (cudaMalloc(&d_sl1, (size_t)n_mod * sizeof(double)) != cudaSuccess) break;
+        if (cudaMalloc(&d_sl2, (size_t)n_mod * sizeof(double)) != cudaSuccess) break;
+        if (cudaMalloc(&d_Ap, ap_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&d_Bp, bp_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&d_Res, res_bytes) != cudaSuccess) break;
+
+        if (cudaMemcpyAsync(d_mod, h_mod, (size_t)n_mod * sizeof(int), cudaMemcpyHostToDevice, g_cuda_stream) != cudaSuccess) break;
+        if (cudaMemcpyAsync(d_sl1, crt.sl1, (size_t)n_mod * sizeof(double), cudaMemcpyHostToDevice, g_cuda_stream) != cudaSuccess) break;
+        if (cudaMemcpyAsync(d_sl2, crt.sl2, (size_t)n_mod * sizeof(double), cudaMemcpyHostToDevice, g_cuda_stream) != cudaSuccess) break;
+
+        if (cuda_ozaki2_reduce_a_int8(dA, M, K, d_mod, n_mod, d_row_exp, d_Ap, g_cuda_stream) != 0) break;
+        if (cuda_ozaki2_reduce_b_int8(dB, K, N, d_mod, n_mod, d_col_exp, d_Bp, g_cuda_stream) != 0) break;
+
+        const int32_t alpha = 1, beta = 0;
+        bool gemm_ok = true;
+        for (uint64_t r0 = 0; r0 < M && gemm_ok; r0 += slab_m) {
+            uint64_t bm = (M - r0 < slab_m) ? (M - r0) : slab_m;
+            for (uint64_t c0 = 0; c0 < N && gemm_ok; c0 += slab_n) {
+                uint64_t bn = (N - c0 < slab_n) ? (N - c0) : slab_n;
+                for (int l = 0; l < n_mod; ++l) {
+                    const int8_t* Al = d_Ap + (uint64_t)l * M * K + r0 * K;
+                    const int8_t* Bl = d_Bp + (uint64_t)l * K * N + c0 * K;
+                    int32_t* Cl = d_Res + (uint64_t)l * bm * bn;
+                    /* Column-major C^T (bn x bm) = B^T (bn x K) * A (K x bm) -> row-major C (bm x bn). */
+                    cublasStatus_t st = cublas->gemm_ex(
+                        g_cublas_loader.handle(), CUBLAS_OP_T, CUBLAS_OP_N,
+                        (int)bn, (int)bm, (int)K,
+                        &alpha, Bl, CUDA_R_8I, (int)K,
+                                Al, CUDA_R_8I, (int)K,
+                        &beta,  Cl, CUDA_R_32I, (int)bn,
+                        CUBLAS_COMPUTE_32I, CUBLAS_GEMM_DEFAULT_TENSOR_OP);
+                    if (st != CUBLAS_STATUS_SUCCESS) { gemm_ok = false; break; }
+                }
+                if (gemm_ok && cuda_ozaki2_reconstruct_crt_f64(
+                        dC, d_Res, d_mod, d_sl1, d_sl2,
+                        crt.P1, crt.P2, crt.Pinv, n_mod,
+                        d_row_exp, d_col_exp, bm, bn, r0, c0, N, g_cuda_stream) != 0) {
+                    gemm_ok = false;
+                }
+            }
+        }
+        if (gemm_ok && cudaStreamSynchronize(g_cuda_stream) == cudaSuccess) rc = 0;
+    } while (0);
+
+    cudaFree(d_Res); cudaFree(d_Bp); cudaFree(d_Ap);
+    cudaFree(d_sl2); cudaFree(d_sl1); cudaFree(d_mod);
+    cudaFree(d_col_exp); cudaFree(d_row_exp);
+    return rc;
 }
 
 /** @brief INT8 tensor-core Ozaki f64 GEMM: C = A*B (row-major MxK, KxN, MxN) via
@@ -423,7 +578,20 @@ static int cuda_matmul_ozaki_int8_f64(const double* dA, const double* dB, double
     } catch (...) { return -1; }
     const int nbuf = (int)bufs.size();
 
-    const size_t totA = (size_t)M * K, totB = (size_t)K * N, totC = (size_t)M * N;
+    size_t totA = 0, totB = 0, totC = 0;
+    size_t as_bytes = 0, bs_bytes = 0, gall_elems = 0, gall_bytes = 0;
+    size_t dr_bytes = 0, dc_bytes = 0;
+    if (cuda_mul_size_overflow((size_t)M, (size_t)K, &totA) ||
+        cuda_mul_size_overflow((size_t)K, (size_t)N, &totB) ||
+        cuda_mul_size_overflow((size_t)M, (size_t)N, &totC) ||
+        cuda_mul_size_overflow((size_t)s, totA, &as_bytes) ||
+        cuda_mul_size_overflow((size_t)s, totB, &bs_bytes) ||
+        cuda_mul_size_overflow((size_t)nbuf, totC, &gall_elems) ||
+        cuda_mul_size_overflow(gall_elems, sizeof(int32_t), &gall_bytes) ||
+        cuda_mul_size_overflow((size_t)M, sizeof(double), &dr_bytes) ||
+        cuda_mul_size_overflow((size_t)N, sizeof(double), &dc_bytes)) {
+        return -1;
+    }
 
     int8_t*  dAs   = nullptr;
     int8_t*  dBs   = nullptr;
@@ -432,11 +600,11 @@ static int cuda_matmul_ozaki_int8_f64(const double* dA, const double* dB, double
     double*  dc    = nullptr;
     int rc = -1;
     do {
-        if (cudaMalloc(&dAs,   (size_t)s * totA * sizeof(int8_t))  != cudaSuccess) break;
-        if (cudaMalloc(&dBs,   (size_t)s * totB * sizeof(int8_t))  != cudaSuccess) break;
-        if (cudaMalloc(&dGall, (size_t)nbuf * totC * sizeof(int32_t)) != cudaSuccess) break;
-        if (cudaMalloc(&dr,    (size_t)M * sizeof(double))         != cudaSuccess) break;
-        if (cudaMalloc(&dc,    (size_t)N * sizeof(double))         != cudaSuccess) break;
+        if (cudaMalloc(&dAs,   as_bytes)   != cudaSuccess) break;
+        if (cudaMalloc(&dBs,   bs_bytes)   != cudaSuccess) break;
+        if (cudaMalloc(&dGall, gall_bytes) != cudaSuccess) break;
+        if (cudaMalloc(&dr,    dr_bytes)   != cudaSuccess) break;
+        if (cudaMalloc(&dc,    dc_bytes)   != cudaSuccess) break;
 
         if (cuda_ozaki_split_a_f64(dA, M, K, s, dr, dAs, g_cuda_stream) != 0) break;
         if (cuda_ozaki_split_b_f64(dB, K, N, s, dc, dBs, g_cuda_stream) != 0) break;
@@ -620,6 +788,32 @@ static int cuda_matmul_f64(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBuff
     int  ozT = g_cuda_ozaki_T;
     double pred_speedup = 1.0;
     const char* why = "cublasDgemm (default)";
+
+    if (g_cuda_ozaki2_enabled) {
+        EshkolOzakiDispatchPlan plan;
+        eshkol_ozaki_select_backend_plan(
+            cuda_detect_ozaki_arch(), M, K, N, budget,
+            (size_t)256ULL * 1024ULL * 1024ULL, &plan);
+        /* Require host-readable operands so we never silently skip NaN/Inf and
+         * dynamic-range skew checking on device-only buffers; device-only
+         * buffers fall back to native cuBLAS FP64 (which handles NaN/Inf). */
+        bool skew_ok = (A->host_ptr && B->host_ptr) &&
+            eshkol_ozaki_check_operand_skew(
+                static_cast<const double*>(A->host_ptr),
+                static_cast<const double*>(B->host_ptr), M, K, N, 44);
+        if (plan.use_ozaki2 && skew_ok) {
+            GPU_LOG("matmul %llux%llu @ %llux%llu -> Ozaki-II Q=%d (%s)",
+                    (unsigned long long)M, (unsigned long long)K,
+                    (unsigned long long)K, (unsigned long long)N,
+                    plan.total_gemms, plan.reason);
+            if (cuda_matmul_ozaki2_f64(
+                    (const double*)A->device_ptr, (const double*)B->device_ptr,
+                    (double*)C->device_ptr, M, K, N) == 0) {
+                return 0;
+            }
+            GPU_LOG("Ozaki-II CUDA path fell back to cublasDgemm");
+        }
+    }
 
     if (g_cuda_ozaki_enabled) {
         // Legacy explicit path (back-compat): fixed T when the crude guard says so.

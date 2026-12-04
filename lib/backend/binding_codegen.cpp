@@ -832,6 +832,18 @@ Value* BindingCodegen::let(const eshkol_operations_t* op) {
         body_result = static_cast<Value*>(codegen_ast_callback_(op->let_op.body, callback_context_));
     }
 
+    // Collect names bound by this let so shadowed inner bindings (even if
+    // upgraded to arena/global storage by a capturing lambda) never leak into
+    // the enclosing scope when this let exits.
+    std::unordered_map<std::string, bool> own_bindings;
+    for (uint64_t i = 0; i < op->let_op.num_bindings; ++i) {
+        const eshkol_ast_t* b = &op->let_op.bindings[i];
+        if (b->type == ESHKOL_CONS && b->cons_cell.car &&
+            b->cons_cell.car->type == ESHKOL_VAR && b->cons_cell.car->variable.id) {
+            own_bindings[b->cons_cell.car->variable.id] = true;
+        }
+    }
+
     // Preserve _func entries and GlobalVariable captures before restoring
     // GlobalVariable captures are created by codegenLambda when a lambda captures a variable.
     // The lambda updates symbol_table[var_name] = GlobalVariable, and we must preserve this
@@ -847,6 +859,9 @@ Value* BindingCodegen::let(const eshkol_operations_t* op) {
             if (global_symbol_table_) {
                 (*global_symbol_table_)[entry.first] = entry.second;
             }
+        }
+        if (own_bindings.count(entry.first)) {
+            continue;
         }
         // MUTABLE CAPTURE FIX: Preserve GlobalVariable entries for actual variables
         // These are variables that were upgraded to GlobalVariables when captured by lambdas
@@ -1231,6 +1246,20 @@ Value* BindingCodegen::letrec(const eshkol_operations_t* op) {
         }
         // MUTABLE CAPTURE FIX: Preserve GlobalVariable entries for actual variables
         // Skip entries with "_capture_" in the name - those are internal capture storage
+        // Also never leak variables bound by this letrec itself into the enclosing scope.
+        bool is_own_letrec_binding = false;
+        for (uint64_t bi = 0; bi < op->let_op.num_bindings; ++bi) {
+            const eshkol_ast_t* b = &op->let_op.bindings[bi];
+            if (b->type == ESHKOL_CONS && b->cons_cell.car &&
+                b->cons_cell.car->type == ESHKOL_VAR && b->cons_cell.car->variable.id &&
+                entry.first == b->cons_cell.car->variable.id) {
+                is_own_letrec_binding = true;
+                break;
+            }
+        }
+        if (is_own_letrec_binding) {
+            continue;
+        }
         if (entry.second && isa<GlobalVariable>(entry.second) &&
             entry.first.find("_capture_") == std::string::npos) {
             entries_to_preserve[entry.first] = entry.second;
@@ -1414,6 +1443,20 @@ Value* BindingCodegen::letStar(const eshkol_operations_t* op) {
         }
         // MUTABLE CAPTURE FIX: Preserve GlobalVariable entries for actual variables
         // Skip entries with "_capture_" in the name - those are internal capture storage
+        // Also never leak variables bound by this letrec itself into the enclosing scope.
+        bool is_own_letrec_binding = false;
+        for (uint64_t bi = 0; bi < op->let_op.num_bindings; ++bi) {
+            const eshkol_ast_t* b = &op->let_op.bindings[bi];
+            if (b->type == ESHKOL_CONS && b->cons_cell.car &&
+                b->cons_cell.car->type == ESHKOL_VAR && b->cons_cell.car->variable.id &&
+                entry.first == b->cons_cell.car->variable.id) {
+                is_own_letrec_binding = true;
+                break;
+            }
+        }
+        if (is_own_letrec_binding) {
+            continue;
+        }
         if (entry.second && isa<GlobalVariable>(entry.second) &&
             entry.first.find("_capture_") == std::string::npos) {
             entries_to_preserve[entry.first] = entry.second;

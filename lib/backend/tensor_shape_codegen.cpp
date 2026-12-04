@@ -1490,32 +1490,44 @@ llvm::Value* TensorCodegen::reshape(const eshkol_operations_t* op) {
         llvm::ConstantInt::get(ctx_.int64Type(), 8));  // Skip length
     llvm::Value* svec_typed_ptr = ctx_.builder().CreatePointerCast(svec_data_ptr, ctx_.ptrType());
 
-    // Peek element 0's tag (guarded on a non-empty vector) to decide dual vs plain.
-    llvm::Value* svec_nonempty = ctx_.builder().CreateICmpUGT(svec_len,
-        llvm::ConstantInt::get(ctx_.int64Type(), 0));
+    // Scan all elements (short-circuiting on the first DUAL_NUMBER) so a mixed
+    // Scheme vector like `(vector 2.0 x 3.0 4.0)` where the dual number is not
+    // at index 0 is still preserved as a dual tensor rather than flattened.
+    llvm::Value* scan_idx = ctx_.builder().CreateAlloca(ctx_.int64Type(), nullptr, "reshape_scan_i");
+    llvm::Value* scan_found = ctx_.builder().CreateAlloca(ctx_.int1Type(), nullptr, "reshape_scan_found");
+    ctx_.builder().CreateStore(llvm::ConstantInt::get(ctx_.int64Type(), 0), scan_idx);
+    ctx_.builder().CreateStore(llvm::ConstantInt::getFalse(ctx_.context()), scan_found);
+    llvm::BasicBlock* peek_cond = llvm::BasicBlock::Create(ctx_.context(), "reshape_peek_cond", current_func);
     llvm::BasicBlock* peek_bb = llvm::BasicBlock::Create(ctx_.context(), "reshape_peek", current_func);
-    llvm::BasicBlock* peek_skip = llvm::BasicBlock::Create(ctx_.context(), "reshape_peek_skip", current_func);
+    llvm::BasicBlock* peek_hit = llvm::BasicBlock::Create(ctx_.context(), "reshape_peek_hit", current_func);
+    llvm::BasicBlock* peek_next = llvm::BasicBlock::Create(ctx_.context(), "reshape_peek_next", current_func);
     llvm::BasicBlock* peek_merge = llvm::BasicBlock::Create(ctx_.context(), "reshape_peek_merge", current_func);
-    ctx_.builder().CreateCondBr(svec_nonempty, peek_bb, peek_skip);
+    ctx_.builder().CreateBr(peek_cond);
+
+    ctx_.builder().SetInsertPoint(peek_cond);
+    llvm::Value* si = ctx_.builder().CreateLoad(ctx_.int64Type(), scan_idx);
+    llvm::Value* more = ctx_.builder().CreateICmpULT(si, svec_len);
+    ctx_.builder().CreateCondBr(more, peek_bb, peek_merge);
 
     ctx_.builder().SetInsertPoint(peek_bb);
-    llvm::Value* e0_tagged = ctx_.builder().CreateLoad(ctx_.taggedValueType(),
-        ctx_.builder().CreateGEP(ctx_.taggedValueType(), svec_typed_ptr,
-            llvm::ConstantInt::get(ctx_.int64Type(), 0)));
-    llvm::Value* e0_is_dual = ctx_.builder().CreateICmpEQ(
-        tagged_.getBaseType(tagged_.getType(e0_tagged)),
+    llvm::Value* ei_tagged = ctx_.builder().CreateLoad(ctx_.taggedValueType(),
+        ctx_.builder().CreateGEP(ctx_.taggedValueType(), svec_typed_ptr, si));
+    llvm::Value* ei_is_dual = ctx_.builder().CreateICmpEQ(
+        tagged_.getBaseType(tagged_.getType(ei_tagged)),
         llvm::ConstantInt::get(ctx_.int8Type(), ESHKOL_VALUE_DUAL_NUMBER));
-    llvm::BasicBlock* peek_bb_exit = ctx_.builder().GetInsertBlock();
+    ctx_.builder().CreateCondBr(ei_is_dual, peek_hit, peek_next);
+
+    ctx_.builder().SetInsertPoint(peek_hit);
+    ctx_.builder().CreateStore(llvm::ConstantInt::getTrue(ctx_.context()), scan_found);
     ctx_.builder().CreateBr(peek_merge);
 
-    ctx_.builder().SetInsertPoint(peek_skip);
-    llvm::BasicBlock* peek_skip_exit = ctx_.builder().GetInsertBlock();
-    ctx_.builder().CreateBr(peek_merge);
+    ctx_.builder().SetInsertPoint(peek_next);
+    ctx_.builder().CreateStore(
+        ctx_.builder().CreateAdd(si, llvm::ConstantInt::get(ctx_.int64Type(), 1)), scan_idx);
+    ctx_.builder().CreateBr(peek_cond);
 
     ctx_.builder().SetInsertPoint(peek_merge);
-    llvm::PHINode* is_dual_vec = ctx_.builder().CreatePHI(ctx_.int1Type(), 2, "reshape_is_dual");
-    is_dual_vec->addIncoming(e0_is_dual, peek_bb_exit);
-    is_dual_vec->addIncoming(llvm::ConstantInt::getFalse(ctx_.context()), peek_skip_exit);
+    llvm::Value* is_dual_vec = ctx_.builder().CreateLoad(ctx_.int1Type(), scan_found, "reshape_is_dual");
 
     // Element stride: 16 bytes (tagged jet) when dual, else 8 bytes (double).
     llvm::Value* conv_elem_stride = ctx_.builder().CreateSelect(is_dual_vec,

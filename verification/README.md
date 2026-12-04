@@ -48,6 +48,27 @@ The [launcher](lean-kernel/check) uses Node for file I/O, strict UTF-8 decoding,
 
 The result is one JSON object with `status`, `reason`, `closure` and `assumptions`. Only `ACCEPT` attests the checked environment. A supported typing, declaration or target violation gives `REJECT`. Rules outside the profile give `UNSUPPORTED`; malformed data, exceeded budgets or runtime failure give `ERROR`. Exit codes are 0, 1, 2 and 3 respectively. R0 checks the entire supplied declaration stream, including declarations unused by the theorem. Both frozen proofs were also replayed in a read-only filesystem namespace with no Lean toolchain or reference kernel executable mounted.
 
+### Cross-check a first-projection theorem
+
+With Node, Python 3 and the official Lean 4.35.0 tools on PATH, run:
+
+```sh
+python3 verification/lean-kernel/compare_selectors.py
+```
+
+The [source](lean-kernel/Selector.lean) selects an argument of type A under two
+proposition and two term binders. The replay freshly exports that proof, its
+binder-renamed counterpart and a separately declared expected proposition.
+One altered application uses the argument of type B where A is required. Six
+SHA-256 digests fix the proof and target files before either checker runs.
+
+Both con-ron and the Eshkol VM accept the two valid proofs and reject the
+ill-typed application. A fourth, valid theorem uses a two-constructor
+inductive. Con-ron accepts it. Eshkol reports `UNSUPPORTED/symbolic-successor`
+while reading the exported universe data. Con-ron checks declaration typing;
+Eshkol also checks the theorem against the separate target. These results
+cover the listed exports and record the boundary of the comparison.
+
 ### What Lean proves
 
 [Binders.lean](lean-kernel/Binders.lean) proves `erase_beta` for arbitrary open lambda bodies and arguments in the pure annotated fragment. The translation erases annotations and increments every variable index. A separate lemma equates fused substitution with the three passes modeled on Eshkol's BLC reducer. The [differential runner](lean-kernel/binder-replay.cjs) compares the full output term of both actual Eshkol implementations against Lean on 1,560 cases. The original 684, an exhaustive 871 within explicit size bounds, and five named controls include capture, shadowing, traversal of both application branches, and depth 24. The receipt pins the generated inputs and expected terms together.

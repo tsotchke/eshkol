@@ -42,6 +42,7 @@ drift breaks the audit loudly instead of quietly extracting nothing.
 
 Usage:
   scripts/vm_parity_audit.py                 # audit (exit 0/1)
+  scripts/vm_parity_audit.py --require-full-support  # release: zero gaps and zero waivers
   scripts/vm_parity_audit.py --dump-codegen  # print codegen surface
   scripts/vm_parity_audit.py --dump-vm       # print VM surface
   scripts/vm_parity_audit.py --seed          # print a fresh TSV skeleton
@@ -74,6 +75,9 @@ CODEGEN_NAME_DENYLIST = {
     "__eshkol_parameter_convert",
     "__eshkol_parameter_push",
     "__eshkol_parameter_pop",
+    # The parser lowers delay and delay-force to these thunk constructors.
+    "%make-lazy-promise",
+    "%make-lazy-promise-force",
 }
 
 # Alternate spellings that dispatch to the exact same codegen path as another
@@ -161,7 +165,7 @@ def extract_vm_builtins_table():
         die("BUILTINS[] table not found in %s — update "
             "extract_vm_builtins_table()" % VM_DRIVER)
     names = set(re.findall(
-        r'\{\s*"([^"]+)"\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*-?\d+\s*)*\}',
+        r'\{\s*"([^"]+)"\s*,\s*(?:\d+|VM_NATIVE_[A-Z0-9_]+)\s*,\s*\d+\s*(?:,\s*-?\d+\s*)*\}',
         m.group(1)))
     if len(names) < 200:
         die("BUILTINS[] extraction found only %d names (expected 200+)" %
@@ -321,7 +325,7 @@ def seed(cg, vm):
                               else "TODO: classify"))
 
 
-def audit(cg, vm):
+def audit(cg, vm, max_gaps=None, require_full_support=False):
     manifest = load_manifest()
     failures, warnings = [], []
 
@@ -352,6 +356,15 @@ def audit(cg, vm):
                  if s == "native-only-justified")
     n_gap = sum(1 for s, _ in manifest.values() if s == "gap")
     auto = sorted(n for n in cg if n in vm and n not in manifest)
+    if require_full_support:
+        max_gaps = 0
+        for name, (status, _) in sorted(manifest.items()):
+            if status == "native-only-justified":
+                failures.append("FULL-PARITY %s: a native-only waiver is still open" % name)
+    if max_gaps is not None and n_gap > max_gaps:
+        failures.append(
+            "GAP-CEILING %d gap row(s) exceed --max-gaps %d (ADR-0064 ratchet)" %
+            (n_gap, max_gaps))
 
     print("vm_parity_audit: codegen surface = %d symbols "
           "(%d builtins + %d ops)" %
@@ -390,7 +403,14 @@ def main(argv):
     if "--seed" in argv:
         seed(cg, vm)
         return 0
-    return audit(cg, vm)
+    max_gaps = None
+    for i, a in enumerate(argv):
+        if a == "--max-gaps" and i + 1 < len(argv):
+            max_gaps = int(argv[i + 1])
+        elif a.startswith("--max-gaps="):
+            max_gaps = int(a.split("=", 1)[1])
+    return audit(cg, vm, max_gaps=max_gaps,
+                 require_full_support="--require-full-support" in argv)
 
 
 if __name__ == "__main__":

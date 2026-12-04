@@ -110,22 +110,65 @@ static double vm_op_pow(double a, double b) { return pow(a, b); }
 static double vm_op_max(double a, double b) { return a > b ? a : b; }
 static double vm_op_min(double a, double b) { return a < b ? a : b; }
 
+/** @brief Exact-rational elementwise binary op with broadcasting when both
+ *         operands are VM_TENSOR_DTYPE_EXACT. Returns NULL on shape mismatch
+ *         or exact division by zero. */
+static VmTensor* vm_tensor_binary_op_exact(VmRegionStack* rs, const VmTensor* a,
+                                           const VmTensor* b, char op) {
+    if (!a || !b || !a->exact_data || !b->exact_data) return NULL;
+    int max_rank = a->n_dims > b->n_dims ? a->n_dims : b->n_dims;
+    int64_t* out_shape = vm_tensor_dim_scratch(rs, max_rank);
+    int64_t* idx_scratch = vm_tensor_dim_scratch(rs, max_rank);
+    if (!out_shape || !idx_scratch) return NULL;
+    int out_dims;
+    if (vm_broadcast_shapes(a->shape, a->n_dims, b->shape, b->n_dims,
+                            out_shape, &out_dims) != 0)
+        return NULL;
+    VmTensor* out = vm_tensor_new_exact(rs, out_shape, out_dims);
+    if (!out) return NULL;
+    for (int64_t i = 0; i < out->total; i++) {
+        int64_t ai = vm_broadcast_src_index(i, out_shape, out_dims,
+                                            a->shape, a->n_dims, a->strides,
+                                            idx_scratch);
+        int64_t bi = vm_broadcast_src_index(i, out_shape, out_dims,
+                                            b->shape, b->n_dims, b->strides,
+                                            idx_scratch);
+        VmRational* r = vm_rational_arith_exact(rs, a->exact_data[ai], b->exact_data[bi], op);
+        if (!r) return NULL;
+        out->exact_data[i] = r;
+        out->data[i] = vm_rational_to_double(r);
+    }
+    return out;
+}
+
 /** @brief Native calls 441-447: broadcasting element-wise tensor addition,
  *         via vm_tensor_binary_op(). */
 static VmTensor* vm_tensor_add(VmRegionStack* rs, const VmTensor* a, const VmTensor* b) {
+    if (a && b && a->dtype == VM_TENSOR_DTYPE_EXACT && b->dtype == VM_TENSOR_DTYPE_EXACT &&
+        a->exact_data && b->exact_data)
+        return vm_tensor_binary_op_exact(rs, a, b, '+');
     return vm_tensor_binary_op(rs, a, b, vm_op_add);
 }
 /** @brief Broadcasting element-wise tensor subtraction. */
 static VmTensor* vm_tensor_sub(VmRegionStack* rs, const VmTensor* a, const VmTensor* b) {
+    if (a && b && a->dtype == VM_TENSOR_DTYPE_EXACT && b->dtype == VM_TENSOR_DTYPE_EXACT &&
+        a->exact_data && b->exact_data)
+        return vm_tensor_binary_op_exact(rs, a, b, '-');
     return vm_tensor_binary_op(rs, a, b, vm_op_sub);
 }
 /** @brief Broadcasting element-wise tensor multiplication (Hadamard
  *         product). */
 static VmTensor* vm_tensor_mul(VmRegionStack* rs, const VmTensor* a, const VmTensor* b) {
+    if (a && b && a->dtype == VM_TENSOR_DTYPE_EXACT && b->dtype == VM_TENSOR_DTYPE_EXACT &&
+        a->exact_data && b->exact_data)
+        return vm_tensor_binary_op_exact(rs, a, b, '*');
     return vm_tensor_binary_op(rs, a, b, vm_op_mul);
 }
 /** @brief Broadcasting element-wise tensor division with IEEE 754 semantics. */
 static VmTensor* vm_tensor_div(VmRegionStack* rs, const VmTensor* a, const VmTensor* b) {
+    if (a && b && a->dtype == VM_TENSOR_DTYPE_EXACT && b->dtype == VM_TENSOR_DTYPE_EXACT &&
+        a->exact_data && b->exact_data)
+        return vm_tensor_binary_op_exact(rs, a, b, '/');
     return vm_tensor_binary_op(rs, a, b, vm_op_div);
 }
 /** @brief Broadcasting element-wise tensor exponentiation. */
@@ -271,15 +314,37 @@ static VmTensor* vm_tensor_matmul(VmRegionStack* rs, const VmTensor* a, const Vm
     if (K != K2) return NULL;
 
     int64_t out_shape[2] = { M, N };
-    VmTensor* out = vm_tensor_zeros(rs, out_shape, 2);
+    int exact_mm = (a->dtype == VM_TENSOR_DTYPE_EXACT && b->dtype == VM_TENSOR_DTYPE_EXACT &&
+                    a->exact_data && b->exact_data);
+    VmTensor* out = exact_mm ? vm_tensor_new_exact(rs, out_shape, 2)
+                             : vm_tensor_zeros(rs, out_shape, 2);
     if (!out) return NULL;
     out->dtype = vm_tensor_promote_dtype(a, b);
 
-    for (int64_t i = 0; i < M; i++) {
-        for (int64_t k = 0; k < K; k++) {
-            double a_ik = a->data[i * K + k];
+    if (exact_mm) {
+        VmRational* zero = vm_rational_from_int(vm_active_arena(rs), 0);
+        if (!zero) return NULL;
+        for (int64_t i = 0; i < M; i++) {
             for (int64_t j = 0; j < N; j++) {
-                out->data[i * N + j] += a_ik * b->data[k * N + j];
+                VmRational* acc = zero;
+                for (int64_t k = 0; k < K; k++) {
+                    VmRational* prod = vm_rational_arith_exact(
+                        rs, a->exact_data[i * K + k], b->exact_data[k * N + j], '*');
+                    if (!prod) return NULL;
+                    acc = vm_rational_arith_exact(rs, acc, prod, '+');
+                    if (!acc) return NULL;
+                }
+                out->exact_data[i * N + j] = acc;
+                out->data[i * N + j] = vm_rational_to_double(acc);
+            }
+        }
+    } else {
+        for (int64_t i = 0; i < M; i++) {
+            for (int64_t k = 0; k < K; k++) {
+                double a_ik = a->data[i * K + k];
+                for (int64_t j = 0; j < N; j++) {
+                    out->data[i * N + j] += a_ik * b->data[k * N + j];
+                }
             }
         }
     }
@@ -290,9 +355,12 @@ static VmTensor* vm_tensor_matmul(VmRegionStack* rs, const VmTensor* a, const Vm
     int64_t squeezed_len = a_was_1d ? N : M;
     if (a_was_1d && b_was_1d) squeezed_len = 1; /* 1D x 1D -> length-1 result */
     int64_t squeezed_shape[1] = { squeezed_len };
-    VmTensor* result = vm_tensor_new(rs, squeezed_shape, 1);
+    VmTensor* result = exact_mm ? vm_tensor_new_exact(rs, squeezed_shape, 1)
+                                : vm_tensor_new(rs, squeezed_shape, 1);
     if (!result) return NULL;
     memcpy(result->data, out->data, (size_t)squeezed_len * sizeof(double));
+    if (exact_mm)
+        memcpy(result->exact_data, out->exact_data, (size_t)squeezed_len * sizeof(VmRational*));
     result->dtype = out->dtype;
     return result;
 }

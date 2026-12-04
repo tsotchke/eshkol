@@ -3,9 +3,30 @@
 #include <eshkol/core/reader_limits.h>
 #include <eshkol/core/stack_guard.h>
 #include <eshkol/module_resolver.h>
+#include <eshkol/frontend/feature_identifiers.h>
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
+#ifndef ESHKOL_VM_EXTERNAL_MODULE_PACK
 #include "vm_embedded_modules.h"
 #endif
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+/* The browser pack is loaded by the product page/Node harness before VM
+ * startup. Returning an Emscripten-owned UTF-8 copy keeps the VM loader's
+ * normal source-copy path and avoids adding the pack to linear memory. */
+EM_JS(char*, vm_external_module_source, (const char* path), {
+    var name = UTF8ToString(path);
+    var pack = Module['eshkolModulePack'];
+    if (!pack || !Object.prototype.hasOwnProperty.call(pack, name) || typeof pack[name] !== 'string') return 0;
+    return stringToNewUTF8(pack[name]);
+});
+#else
+static char* vm_external_module_source(const char* path) {
+    (void)path;
+    return NULL;
+}
+#endif
+#endif
+#include "vm_browser_files.c"
 static int vm_reject_type_violations(const char* source, const char* source_name);
 static void compile_expr_impl(FuncChunk* c, Node* node, int tail);
 static void compile_form_match(FuncChunk* c, Node* form, int tail);
@@ -85,20 +106,25 @@ static const char* vm_macro_capture_name(const Node* identifier, char* buffer,
     return buffer;
 }
 
-/** @brief Make every top-level `define-syntax` of a unit visible to the
- *         whole unit before any form is compiled, as the native expander
- *         does: a procedure body may use a macro defined further down. Each
- *         form registers again where it stands, so a later redefinition
- *         still takes effect from its own position. */
+static int vm_register_hardware_layout(Node* node, int allow_redefine);
+
+/** @brief Make every top-level `define-syntax` and `define-layout` of a unit
+ *         visible to the whole unit before any form is compiled, as the native
+ *         expander/Pass-0 does: a procedure body may use a macro or layout
+ *         defined further down. Each form registers again where it stands, so
+ *         a later redefinition still takes effect from its own position. */
 static void vm_preregister_unit_syntax(FuncChunk* unit, Node** forms, int n) {
     for (int i = 0; i < n; ++i) {
         Node* form = forms[i];
-        if (!form || form->type != N_LIST || form->n_children != 3 ||
-            !is_sym(form->children[0], "define-syntax"))
+        if (!form || form->type != N_LIST || form->n_children < 2)
             continue;
-        if (vm_macro_define_syntax((const MacroNode*)form)) {
-            vm_macro_capture_definition(&g_macros[g_n_macros - 1], unit);
-            vm_macro_seal(&g_macros[g_n_macros - 1]);
+        if (form->n_children == 3 && is_sym(form->children[0], "define-syntax")) {
+            if (vm_macro_define_syntax((const MacroNode*)form)) {
+                vm_macro_capture_definition(&g_macros[g_n_macros - 1], unit);
+                vm_macro_seal(&g_macros[g_n_macros - 1]);
+            }
+        } else if (is_sym(form->children[0], "define-layout")) {
+            vm_register_hardware_layout(form, 1);
         }
     }
 }
@@ -199,6 +225,7 @@ static void vm_compile_toplevel_sequence(FuncChunk* c, Node* node, int start) {
          * value above its slots. Decided by the slots it bound, not by its
          * spelling, so every splicing form nests. */
         int is_def = c->n_locals > locals_before;
+        if (is_def) chunk_emit(c, OP_GLOBAL_MARK, c->n_locals);
         if (is_last) {
             if (is_def) chunk_emit(c, OP_VOID, 0);
         } else if (!is_def) {
@@ -347,6 +374,30 @@ static int vm_numeric_reader_vector(const Node* node) {
 static void vm_compile_scope_body(FuncChunk* c, Node* node, int body_start,
                                   int saved_locals, int tail);
 
+/* Internal definitions are mutually visible throughout an R7RS body.  Reserve
+ * their locations before compiling any initializer so an earlier procedure
+ * can capture a later sibling rather than being diagnosed as a global. */
+static void vm_predeclare_scope_definitions(FuncChunk* c, Node* node,
+                                            int body_start) {
+    if (!c || !node) return;
+    for (int i = body_start; i < node->n_children; ++i) {
+        Node* form = node->children[i];
+        if (!vm_is_definition_form(form) || form->n_children < 2 ||
+            !eshkol_syntax_base_is(form->children[0]->symbol, "define")) continue;
+        Node* name = form->children[1];
+        const char* binding = name->type == N_SYMBOL ? name->symbol :
+            (name->type == N_LIST && name->n_children > 0 &&
+             name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
+        if (!binding || resolve_local(c, binding) >= 0) continue;
+        /* Internal definitions are locations, and function definitions must
+         * capture the same cell for self/mutual recursion. */
+        chunk_emit(c, OP_NIL, 0);
+        chunk_emit(c, OP_VEC_CREATE, 1);
+        int slot = add_local(c, binding);
+        if (slot >= 0) c->locals[slot].boxed = 1;
+    }
+}
+
 static void vm_emit_call(FuncChunk* c, int argc, int tail) {
     if (!tail) {
         chunk_emit(c, OP_CALL, argc);
@@ -399,9 +450,15 @@ static void vm_clear_redefined_toplevel_names(void) {
 /* Top-level procedure bindings are allocated before any user form is
  * compiled. This lets mutually recursive definitions be separated by
  * expressions without changing those expressions' evaluation order. */
+/* Loaded-module closures can contain more than 256 procedures (SBLC alone
+ * crosses that threshold through core.blc/dbsp/ad helpers). Keep this table
+ * live-sized instead of silently dropping reservations and later reporting
+ * mangled private calls as undefined globals. The parse scratch limit remains
+ * deliberately bounded; it is independent of the live reservation table. */
 #define VM_MAX_FORWARD_FUNCTIONS 256
-static char g_vm_forward_function_names[VM_MAX_FORWARD_FUNCTIONS][128];
-static int g_vm_forward_function_slots[VM_MAX_FORWARD_FUNCTIONS];
+static char (*g_vm_forward_function_names)[128] = NULL;
+static int *g_vm_forward_function_slots = NULL;
+static int g_vm_forward_functions_capacity = 0;
 static int g_vm_n_forward_functions = 0;
 
 /** @brief Register @p name as defined more than once at the program's top
@@ -468,6 +525,30 @@ static void vm_clear_forward_function_slots(void) {
     g_vm_n_forward_functions = 0;
 }
 
+static int vm_grow_forward_function_slots(int needed) {
+    if (needed <= g_vm_forward_functions_capacity) return 1;
+    int capacity = g_vm_forward_functions_capacity ? g_vm_forward_functions_capacity : 256;
+    while (capacity < needed) {
+        if (capacity > 1000000) return 0;
+        capacity *= 2;
+    }
+    void* names = realloc(g_vm_forward_function_names,
+                          (size_t)capacity * sizeof(*g_vm_forward_function_names));
+    if (!names) return 0;
+    int* slots = realloc(g_vm_forward_function_slots,
+                         (size_t)capacity * sizeof(*g_vm_forward_function_slots));
+    if (!slots) {
+        /* Keep the successfully-grown names allocation; the old table remains
+         * valid and the caller will fail closed rather than truncate. */
+        g_vm_forward_function_names = names;
+        return 0;
+    }
+    g_vm_forward_function_names = names;
+    g_vm_forward_function_slots = slots;
+    g_vm_forward_functions_capacity = capacity;
+    return 1;
+}
+
 /** @return the predeclared root slot for @p name, or -1 if none exists. */
 static int vm_forward_function_slot(FuncChunk* c, const char* name) {
     if (!c || c->enclosing != NULL || !name) return -1;
@@ -481,10 +562,14 @@ static int vm_forward_function_slot(FuncChunk* c, const char* name) {
  *         definition while preserving source order for execution. */
 static void vm_reserve_function_slots(FuncChunk* c, Node** forms, int n) {
     if (!c || !forms) return;
-    for (int i = 0; i < n && g_vm_n_forward_functions < VM_MAX_FORWARD_FUNCTIONS; ++i) {
+    for (int i = 0; i < n; ++i) {
         const char* name = vm_define_function_name(forms[i]);
         if (!name || vm_is_redefined_toplevel_name(name)) continue;
         if (vm_forward_function_slot(c, name) >= 0) continue;
+        if (!vm_grow_forward_function_slots(g_vm_n_forward_functions + 1)) {
+            vm_compile_error("cannot grow forward-function binding table", name);
+            return;
+        }
         chunk_emit(c, OP_NIL, 0);
         int slot = add_local(c, name);
         strncpy(g_vm_forward_function_names[g_vm_n_forward_functions], name, 127);
@@ -687,6 +772,43 @@ static int vm_head_user_rebound(FuncChunk* c, const Node* identifier) {
     return 0;
 }
 
+/* The core module's binary compose is the two-procedure case of this
+ * variadic fallback. An ordinary lexical or module binding takes precedence. */
+static void compile_compose_procedure(FuncChunk* c) {
+    int outer_jump = placeholder(c);
+    int outer = chunk_add_const(c, INT_VAL(VM_PACK_FUNC_ARITY(c->code_len, 255)));
+    chunk_emit(c, OP_PACK_REST, 0);
+    chunk_emit(c, OP_GET_LOCAL, 0);
+    chunk_emit(c, OP_NATIVE_CALL, 136); /* reverse the procedures once */
+
+    int inner_jump = placeholder(c);
+    int inner = chunk_add_const(c, INT_VAL(VM_PACK_FUNC_ARITY(c->code_len, 1)));
+    chunk_emit(c, OP_GET_UPVALUE, 0);   /* local 1: remaining procedures */
+    int loop = c->code_len;
+    chunk_emit(c, OP_GET_LOCAL, 1);
+    chunk_emit(c, OP_NULL_P, 0);
+    int apply = placeholder(c);
+    chunk_emit(c, OP_GET_LOCAL, 0);     /* local 0: result so far */
+    chunk_emit(c, OP_RETURN, 0);
+
+    patch(c, apply, OP_JUMP_IF_FALSE, c->code_len);
+    chunk_emit(c, OP_GET_LOCAL, 1);
+    chunk_emit(c, OP_CAR, 0);
+    chunk_emit(c, OP_GET_LOCAL, 0);
+    chunk_emit(c, OP_CALL, 1);
+    chunk_emit(c, OP_SET_LOCAL, 0);
+    chunk_emit(c, OP_GET_LOCAL, 1);
+    chunk_emit(c, OP_CDR, 0);
+    chunk_emit(c, OP_SET_LOCAL, 1);
+    chunk_emit(c, OP_LOOP, loop);
+
+    patch(c, inner_jump, OP_JUMP, c->code_len);
+    chunk_emit_closure(c, inner, 1);
+    chunk_emit(c, OP_RETURN, 0);
+    patch(c, outer_jump, OP_JUMP, c->code_len);
+    chunk_emit_closure(c, outer, 0);
+}
+
 static void compile_operands_tracked(FuncChunk* c, Node* node, int first, int last) {
     for (int i = first; i <= last; i++) {
         compile_expr(c, node->children[i], 0);
@@ -714,118 +836,70 @@ static void compile_symbol_literal(FuncChunk* c, const char* symbol) {
                ESHKOL_VM_PACKED_SYMBOL_FID_BASE + n_packs);
 }
 
-/**
- * @brief Compile a `(quasiquote node)` template: `(unquote x)` compiles
- *        @c x normally; atoms compile as literal constants (numbers,
- *        quoted symbols via compile_symbol_literal(), strings, booleans);
- *        lists are rebuilt right-to-left via OP_CONS, splicing
- *        `(unquote-splicing x)` elements in via a native "append" call
- *        (native id 73) instead of consing.
- */
-/** @brief True when @p n is an `(unquote-splicing x)` form. */
-static int vm_qq_is_splice(Node* n) {
-    return n && n->type == N_LIST && n->n_children == 2 &&
-           n->children[0]->type == N_SYMBOL &&
-           eshkol_syntax_base_is(n->children[0]->symbol, "unquote-splicing");
+static int vm_qq_form(Node* node, const char* name) {
+    return node && node->type == N_LIST && !node->is_vector &&
+           node->n_children == 2 && is_sym(node->children[0], name);
 }
 
-static void compile_quasiquote(FuncChunk* c, Node* node) {
-    if (!node) { chunk_emit(c, OP_NIL, 0); return; }
+static int vm_is_dot(Node* node) {
+    return !node->is_verbatim && is_sym(node, ".");
+}
 
-    /* (unquote x) -> compile x normally */
-    if (node->type == N_LIST && node->n_children == 2 &&
-        node->children[0]->type == N_SYMBOL && eshkol_syntax_base_is(node->children[0]->symbol, "unquote")) {
+/* Evaluate escapes in template order, then construct the list from its cdr
+ * toward its car. Tracked operands keep binding forms in escapes independent
+ * of the values already on the stack. */
+static void compile_quasiquote(FuncChunk* c, Node* node, int depth) {
+    if (node->type != N_LIST ||
+        (!node->is_vector && node->n_children == 3 &&
+         is_sym(node->children[0], "exact-rational") &&
+         node->children[1]->type == N_NUMBER &&
+         node->children[2]->type == N_NUMBER)) {
+        compile_quote(c, node);
+        return;
+    }
+
+    int splice = vm_qq_form(node, "unquote-splicing");
+    int unquote = vm_qq_form(node, "unquote");
+    if (depth == 1 && (unquote || splice)) {
         compile_expr(c, node->children[1], 0);
         return;
     }
+    if (unquote || splice) depth--;
+    else if (vm_qq_form(node, "quasiquote")) depth++;
 
-    /* Rational literal 1/3 desugars to the list node (exact-rational num
-     * denom) (see the reader's '/' handling in vm_parser.c). Its elements
-     * are plain data — never `,`/`,@` — so route it through compile_quote(),
-     * which builds the same RATIONAL VALUE the evaluated `exact-rational`
-     * special form does (native 330) instead of falling into the generic
-     * list case below and quasiquoting it as the literal 3-element list
-     * (exact-rational 1 3) — SW-168. */
-    if (node->type == N_LIST && !node->is_vector && node->n_children == 3 &&
-        node->children[0]->type == N_SYMBOL &&
-        eshkol_syntax_base_is(node->children[0]->symbol, "exact-rational") &&
-        node->children[1]->type == N_NUMBER &&
-        node->children[2]->type == N_NUMBER) {
-        compile_quote(c, node);
-        return;
+    int start = node->is_vector ? 1 : 0;
+    int end = node->n_children;
+    Node* tail = NULL;
+    if (!node->is_vector && end >= 3 && vm_is_dot(node->children[end - 2])) {
+        tail = node->children[end - 1];
+        end -= 2;
     }
 
-    /* Atom: number — delegate to compile_quote(), which already applies the
-     * full discrimination an evaluated numeric literal needs (is_bignum,
-     * is_char, is_inexact, is_int); this branch used to test only is_int and
-     * numval, so a quasiquoted bignum atom lost its exactness (fell through
-     * to a lossy double) and a quasiquoted #\char atom lost its char tag —
-     * SW-168. */
-    if (node->type == N_NUMBER) {
-        compile_quote(c, node);
-        return;
+    int saved_locals = c->n_locals;
+    for (int i = start; i < end; i++) {
+        compile_quasiquote(c, node->children[i], depth);
+        add_operand_local(c);
     }
-    /* Atom: symbol — quote as string */
-    if (node->type == N_SYMBOL) {
-        compile_symbol_literal(c, node->symbol);
-        return;
-    }
-    /* Atom: string */
-    if (node->type == N_STRING) {
-        compile_expr(c, node, 0);
-        return;
-    }
-    /* Atom: boolean */
-    if (node->type == N_BOOL) {
-        chunk_emit(c, node->numval ? OP_TRUE : OP_FALSE, 0);
-        return;
-    }
+    if (tail) compile_quasiquote(c, tail, depth);
+    else chunk_emit(c, OP_NIL, 0);
+    int tail_slot = add_operand_local(c);
 
-    /* List: accumulate LEFT TO RIGHT in segments.
-     *
-     * This used to build right-to-left, consing literals onto an accumulator
-     * and calling `append` for each `,@`. But native call 73 pops its SECOND
-     * operand from the top of stack (`b = pop, a = pop; result = a ++ b`),
-     * and the accumulator already sat underneath — so every splice computed
-     * `acc ++ spliced` and the spliced elements landed at the END of the
-     * list regardless of where they were written:
-     *
-     *   `(1 ,@xs 5 6)   with xs = (2 3 4)   =>  (1 5 6 2 3 4)   not (1 2 3 4 5 6)
-     *   `(,@a ,@b)                          =>  (p q x y)       not (x y p q)
-     *
-     * Accumulating left to right makes the operand order come out right with
-     * no new opcode: each maximal run of literal elements is built into its
-     * own segment list and appended to the accumulator, and each `,@` is
-     * appended in the position it was written. `append` returns its second
-     * argument unchanged when the first is '(), so the initial empty
-     * accumulator costs nothing. */
-    if (node->type == N_LIST) {
-        chunk_emit(c, OP_NIL, 0); /* accumulator = '() */
-        int i = 0;
-        while (i < node->n_children) {
-            Node* elem = node->children[i];
-            if (vm_qq_is_splice(elem)) {
-                compile_expr(c, elem->children[1], 0);  /* TOS = spliced list */
-                chunk_emit(c, OP_NATIVE_CALL, 73);      /* acc ++ spliced */
-                i++;
-                continue;
-            }
-            /* Maximal run of non-spliced elements [i, j). */
-            int j = i;
-            while (j < node->n_children && !vm_qq_is_splice(node->children[j])) j++;
-            chunk_emit(c, OP_NIL, 0);                   /* segment tail */
-            for (int k = j - 1; k >= i; k--) {
-                compile_quasiquote(c, node->children[k]);
-                chunk_emit(c, OP_CONS, 0);
-            }
-            chunk_emit(c, OP_NATIVE_CALL, 73);          /* acc ++ segment */
-            i = j;
+    for (int i = end - 1; i >= start; i--) {
+        int slot = saved_locals + i - start;
+        if (depth == 1 && vm_qq_form(node->children[i], "unquote-splicing")) {
+            chunk_emit(c, OP_GET_LOCAL, slot);
+            chunk_emit(c, OP_GET_LOCAL, tail_slot);
+            chunk_emit(c, OP_NATIVE_CALL, 135); /* append */
+        } else {
+            chunk_emit(c, OP_GET_LOCAL, tail_slot);
+            chunk_emit(c, OP_GET_LOCAL, slot);
+            chunk_emit(c, OP_CONS, 0);
         }
-        return;
+        chunk_emit(c, OP_SET_LOCAL, tail_slot);
     }
-
-    /* Fallback: emit nil */
-    chunk_emit(c, OP_NIL, 0);
+    if (node->is_vector) chunk_emit(c, OP_NATIVE_CALL, 227); /* list->vector */
+    if (end > start) chunk_emit(c, OP_POPN, end - start);
+    c->n_locals = saved_locals;
 }
 
 /* compile_depth tracked in global context — not in CompilerContext struct
@@ -948,6 +1022,665 @@ static void compile_hott_form(FuncChunk* c, Node* node) {
     free(result);
 }
 
+/* ── Hardware Layout, Static-Assert & Unsafe-Asm Compiler Support (PR #960 parity) ── */
+
+#define VM_MAX_HARDWARE_LAYOUTS 256
+#define VM_MAX_LAYOUT_FIELDS    256
+
+typedef struct VmLayoutField {
+    char           name[128];
+    char           type_name[128];
+    VmLowLevelType scalar_type;
+    uint64_t       byte_offset;
+    uint64_t       elem_size;
+    uint64_t       total_size;
+    uint64_t       alignment;
+    uint64_t       array_count;
+    uint32_t       bit_offset;
+    uint32_t       bit_width;
+    int            is_array;
+    int            is_nested_layout;
+    int            is_bitfield;
+} VmLayoutField;
+
+typedef struct VmLayoutDef {
+    char           name[128];
+    uint64_t       size;
+    uint64_t       alignment;
+    uint64_t       explicit_align;
+    int            is_packed;
+    int            side_effect_free_read;
+    int            n_fields;
+    VmLayoutField* fields;
+} VmLayoutDef;
+
+static VmLayoutDef g_vm_layouts[VM_MAX_HARDWARE_LAYOUTS];
+static int g_vm_n_layouts = 0;
+
+static int vm_layout_align_up(uint64_t v, uint64_t a, uint64_t* out) {
+    if (a <= 1) {
+        *out = v;
+        return 1;
+    }
+    uint64_t mask = a - 1;
+    if (v > UINT64_MAX - mask) {
+        return 0;
+    }
+    *out = (v + mask) & ~mask;
+    return 1;
+}
+
+static VmLayoutDef* vm_find_layout(const char* name) {
+    if (!name) return NULL;
+    for (int i = 0; i < g_vm_n_layouts; i++) {
+        if (strcmp(g_vm_layouts[i].name, name) == 0) {
+            return &g_vm_layouts[i];
+        }
+    }
+    return NULL;
+}
+
+static const VmLayoutField* vm_find_layout_field(const VmLayoutDef* layout, const char* fname) {
+    if (!layout || !fname) return NULL;
+    for (int i = 0; i < layout->n_fields; i++) {
+        if (strcmp(layout->fields[i].name, fname) == 0) {
+            return &layout->fields[i];
+        }
+    }
+    return NULL;
+}
+
+static int vm_eval_const_layout_expr(const Node* expr, int64_t* out_val, const char* who);
+
+static int vm_resolve_layout_type_metrics(const Node* type_node,
+                                          uint64_t* out_size,
+                                          uint64_t* out_align,
+                                          const char* who) {
+    if (!type_node || !out_size || !out_align) return 0;
+
+    /* Fixed inline array: (array <elem-type> <count>) */
+    if (type_node->type == N_LIST && type_node->n_children >= 1 &&
+        is_sym(type_node->children[0], "array")) {
+        if (type_node->n_children != 3) {
+            vm_compile_error("(array <elem-type> <count>) requires 2 arguments", who);
+            return 0;
+        }
+        int64_t count = 0;
+        if (!vm_eval_const_layout_expr(type_node->children[2], &count, who) || count <= 0) {
+            vm_compile_error("array count must be a positive compile-time integer", who);
+            return 0;
+        }
+        uint64_t elem_size = 0, elem_align = 1;
+        if (!vm_resolve_layout_type_metrics(type_node->children[1], &elem_size, &elem_align, who)) {
+            return 0;
+        }
+        if (elem_size != 0 && (uint64_t)count > UINT64_MAX / elem_size) {
+            vm_compile_error("array size overflow in layout type", who);
+            return 0;
+        }
+        *out_size = elem_size * (uint64_t)count;
+        *out_align = elem_align;
+        return 1;
+    }
+
+    if (type_node->type != N_SYMBOL || !type_node->symbol[0]) {
+        vm_compile_error("expected a machine scalar type, layout name, or (array T N)", who);
+        return 0;
+    }
+
+    const VmLayoutDef* def = vm_find_layout(type_node->symbol);
+    if (def) {
+        *out_size = def->size;
+        *out_align = def->alignment;
+        return 1;
+    }
+
+    VmLowLevelType st = VM_LLTYPE_INVALID;
+    if (vm_llmem_parse_type(type_node->symbol, false, &st) != VM_LLMEM_OK ||
+        !vm_llmem_type_is_layout_scalar(st)) {
+        vm_compile_error("unknown layout or scalar type", type_node->symbol);
+        return 0;
+    }
+    uint64_t sz = (uint64_t)vm_llmem_type_size(st);
+    *out_size = sz;
+    *out_align = sz;
+    return 1;
+}
+
+static int vm_eval_const_layout_expr(const Node* expr, int64_t* out_val, const char* who) {
+    if (!expr || !out_val) return 0;
+    if (expr->type == N_NUMBER) {
+        *out_val = expr->is_int ? expr->ival : (int64_t)expr->numval;
+        return 1;
+    }
+    if (expr->type == N_BOOL) {
+        *out_val = expr->numval != 0 ? 1 : 0;
+        return 1;
+    }
+    if (expr->type != N_LIST || expr->n_children < 1 ||
+        expr->children[0]->type != N_SYMBOL || !expr->children[0]->symbol[0]) {
+        vm_compile_error("non-constant expression in compile-time layout evaluation", who);
+        return 0;
+    }
+
+    const char* fn = expr->children[0]->symbol;
+    if (strcmp(fn, "sizeof") == 0 || strcmp(fn, "alignof") == 0) {
+        if (expr->n_children != 2) {
+            vm_compile_error("sizeof/alignof requires exactly 1 type/layout argument", who);
+            return 0;
+        }
+        uint64_t sz = 0, al = 1;
+        if (!vm_resolve_layout_type_metrics(expr->children[1], &sz, &al, fn)) {
+            return 0;
+        }
+        *out_val = (int64_t)(strcmp(fn, "sizeof") == 0 ? sz : al);
+        return 1;
+    }
+    if (strcmp(fn, "offsetof") == 0 || strcmp(fn, "bit-offset") == 0) {
+        if (expr->n_children != 3 ||
+            expr->children[1]->type != N_SYMBOL ||
+            expr->children[2]->type != N_SYMBOL) {
+            vm_compile_error("offsetof/bit-offset requires (<layout> <field>)", who);
+            return 0;
+        }
+        const VmLayoutDef* def = vm_find_layout(expr->children[1]->symbol);
+        if (!def) {
+            vm_compile_error("unknown layout", expr->children[1]->symbol);
+            return 0;
+        }
+        const VmLayoutField* f = vm_find_layout_field(def, expr->children[2]->symbol);
+        if (!f) {
+            vm_compile_error("unknown layout field", expr->children[2]->symbol);
+            return 0;
+        }
+        *out_val = (int64_t)(strcmp(fn, "offsetof") == 0 ? f->byte_offset : f->bit_offset);
+        return 1;
+    }
+    if (strcmp(fn, "and") == 0) {
+        for (int i = 1; i < expr->n_children; i++) {
+            int64_t v = 0;
+            if (!vm_eval_const_layout_expr(expr->children[i], &v, who)) return 0;
+            if (v == 0) { *out_val = 0; return 1; }
+        }
+        *out_val = 1;
+        return 1;
+    }
+    if (strcmp(fn, "or") == 0) {
+        for (int i = 1; i < expr->n_children; i++) {
+            int64_t v = 0;
+            if (!vm_eval_const_layout_expr(expr->children[i], &v, who)) return 0;
+            if (v != 0) { *out_val = 1; return 1; }
+        }
+        *out_val = 0;
+        return 1;
+    }
+    if (strcmp(fn, "not") == 0 && expr->n_children == 2) {
+        int64_t a = 0;
+        if (!vm_eval_const_layout_expr(expr->children[1], &a, who)) return 0;
+        *out_val = (a == 0) ? 1 : 0;
+        return 1;
+    }
+    if (expr->n_children == 3) {
+        int64_t a = 0, b = 0;
+        if (!vm_eval_const_layout_expr(expr->children[1], &a, who)) return 0;
+        if (!vm_eval_const_layout_expr(expr->children[2], &b, who)) return 0;
+        if (strcmp(fn, "+") == 0) { *out_val = a + b; return 1; }
+        if (strcmp(fn, "-") == 0) { *out_val = a - b; return 1; }
+        if (strcmp(fn, "*") == 0) { *out_val = a * b; return 1; }
+        if (strcmp(fn, "quotient") == 0 && b != 0 && !(a == INT64_MIN && b == -1)) { *out_val = a / b; return 1; }
+        if (strcmp(fn, "remainder") == 0 && b != 0 && !(a == INT64_MIN && b == -1)) { *out_val = a % b; return 1; }
+        if (strcmp(fn, "=") == 0) { *out_val = (a == b) ? 1 : 0; return 1; }
+        if (strcmp(fn, "<") == 0) { *out_val = (a < b) ? 1 : 0; return 1; }
+        if (strcmp(fn, "<=") == 0) { *out_val = (a <= b) ? 1 : 0; return 1; }
+        if (strcmp(fn, ">") == 0) { *out_val = (a > b) ? 1 : 0; return 1; }
+        if (strcmp(fn, ">=") == 0) { *out_val = (a >= b) ? 1 : 0; return 1; }
+    }
+
+    vm_compile_error("unsupported compile-time layout operator", fn);
+    return 0;
+}
+
+static int vm_register_hardware_layout(Node* node, int allow_redefine) {
+    if (!node || node->n_children < 3) {
+        vm_compile_error("define-layout requires a layout name and at least one field", NULL);
+        return 0;
+    }
+    if (node->children[1]->type != N_SYMBOL || !node->children[1]->symbol[0]) {
+        vm_compile_error("define-layout expects a symbol name as its first argument", NULL);
+        return 0;
+    }
+    const char* layout_name = node->children[1]->symbol;
+    VmLayoutDef* existing = vm_find_layout(layout_name);
+    if (existing && !allow_redefine) {
+        return 1;
+    }
+
+    VmLayoutDef def;
+    memset(&def, 0, sizeof(def));
+    strncpy(def.name, layout_name, sizeof(def.name) - 1);
+    def.name[sizeof(def.name) - 1] = '\0';
+
+    int idx = 2;
+    while (idx < node->n_children &&
+           node->children[idx]->type == N_SYMBOL &&
+           node->children[idx]->symbol[0] == ':') {
+        const char* mod = node->children[idx]->symbol;
+        if (strcmp(mod, ":repr-c") == 0) {
+            idx++;
+        } else if (strcmp(mod, ":packed") == 0) {
+            def.is_packed = 1;
+            idx++;
+        } else if (strcmp(mod, ":side-effect-free-read") == 0) {
+            def.side_effect_free_read = 1;
+            idx++;
+        } else if (strcmp(mod, ":align") == 0) {
+            if (idx + 1 >= node->n_children) {
+                vm_compile_error("define-layout: :align requires a power-of-two integer", layout_name);
+                return 0;
+            }
+            int64_t aval = 0;
+            if (!vm_eval_const_layout_expr(node->children[idx + 1], &aval, "define-layout") ||
+                aval <= 0 || ((aval & (aval - 1)) != 0)) {
+                vm_compile_error("define-layout: :align must be a positive power-of-two integer", layout_name);
+                return 0;
+            }
+            def.explicit_align = (uint64_t)aval;
+            idx += 2;
+        } else {
+            vm_compile_error("define-layout: unsupported layout modifier", mod);
+            return 0;
+        }
+    }
+
+    int num_fields = node->n_children - idx;
+    if (num_fields <= 0 || num_fields > VM_MAX_LAYOUT_FIELDS) {
+        vm_compile_error("define-layout requires between 1 and 256 fields", layout_name);
+        return 0;
+    }
+
+    VmLayoutField* fields = (VmLayoutField*)calloc((size_t)num_fields, sizeof(VmLayoutField));
+    if (!fields) {
+        vm_compile_error("define-layout: out of memory allocating field table", layout_name);
+        return 0;
+    }
+
+    uint64_t cur_offset = 0;
+    uint64_t max_align = 1;
+    int in_bf = 0;
+    uint64_t bf_unit_offset = 0;
+    uint64_t bf_unit_size = 0;
+    uint32_t bf_unit_bits = 0;
+    uint32_t bf_next_bit = 0;
+    int n_out = 0;
+
+    for (; idx < node->n_children; idx++) {
+        Node* fn_node = node->children[idx];
+        if (!fn_node || fn_node->type != N_LIST || fn_node->n_children < 2 ||
+            fn_node->children[0]->type != N_SYMBOL || !fn_node->children[0]->symbol[0]) {
+            free(fields);
+            vm_compile_error("define-layout: each field must be (<name> <type> [:bits N])", layout_name);
+            return 0;
+        }
+
+        const char* fname = fn_node->children[0]->symbol;
+        for (int k = 0; k < n_out; k++) {
+            if (strcmp(fields[k].name, fname) == 0) {
+                free(fields);
+                vm_compile_error("define-layout: duplicate field", fname);
+                return 0;
+            }
+        }
+
+        VmLayoutField* f = &fields[n_out];
+        memset(f, 0, sizeof(*f));
+        strncpy(f->name, fname, sizeof(f->name) - 1);
+        f->name[sizeof(f->name) - 1] = '\0';
+        f->array_count = 1;
+
+        Node* ftype_node = fn_node->children[1];
+
+        if (fn_node->n_children == 4) {
+            if (!is_sym(fn_node->children[2], ":bits")) {
+                free(fields);
+                vm_compile_error("define-layout: expected ':bits <width>'", fname);
+                return 0;
+            }
+            int64_t bw = 0;
+            if (!vm_eval_const_layout_expr(fn_node->children[3], &bw, "define-layout") || bw <= 0) {
+                free(fields);
+                vm_compile_error("define-layout: :bits width must be a positive integer", fname);
+                return 0;
+            }
+            f->is_bitfield = 1;
+            f->bit_width = (uint32_t)bw;
+        } else if (fn_node->n_children != 2) {
+            free(fields);
+            vm_compile_error("define-layout: invalid field descriptor", fname);
+            return 0;
+        }
+
+        if (f->is_bitfield) {
+            if (ftype_node->type != N_SYMBOL || !ftype_node->symbol[0]) {
+                free(fields);
+                vm_compile_error("define-layout: bitfield requires an unsigned scalar integer type", fname);
+                return 0;
+            }
+            VmLowLevelType st = VM_LLTYPE_INVALID;
+            if (vm_llmem_parse_type(ftype_node->symbol, false, &st) != VM_LLMEM_OK ||
+                !vm_llmem_type_is_integer(st) || vm_llmem_type_is_signed(st)) {
+                free(fields);
+                vm_compile_error("define-layout: bitfield requires an unsigned integer base type", fname);
+                return 0;
+            }
+            uint64_t unit_size = (uint64_t)vm_llmem_type_size(st);
+            uint64_t unit_align = unit_size;
+            uint32_t unit_bits = (uint32_t)(unit_size * 8);
+            if (f->bit_width > unit_bits) {
+                free(fields);
+                vm_compile_error("define-layout: bitfield width exceeds storage unit", fname);
+                return 0;
+            }
+
+            strncpy(f->type_name, ftype_node->symbol, sizeof(f->type_name) - 1);
+            f->scalar_type = st;
+            f->elem_size = unit_size;
+            f->total_size = unit_size;
+            f->alignment = def.is_packed ? 1 : unit_align;
+
+            if (in_bf && bf_unit_size == unit_size && (bf_next_bit + f->bit_width <= bf_unit_bits)) {
+                f->byte_offset = bf_unit_offset;
+                f->bit_offset = bf_next_bit;
+                bf_next_bit += f->bit_width;
+            } else {
+                uint64_t eff_align = def.is_packed ? 1 : unit_align;
+                if (!vm_layout_align_up(cur_offset, eff_align, &bf_unit_offset) ||
+                    unit_size > UINT64_MAX - bf_unit_offset) {
+                    free(fields);
+                    vm_compile_error("define-layout: layout size overflow", layout_name);
+                    return 0;
+                }
+                cur_offset = bf_unit_offset + unit_size;
+                if (eff_align > max_align) max_align = eff_align;
+                bf_unit_size = unit_size;
+                bf_unit_bits = unit_bits;
+                bf_next_bit = f->bit_width;
+                in_bf = 1;
+                f->byte_offset = bf_unit_offset;
+                f->bit_offset = 0;
+            }
+        } else {
+            in_bf = 0;
+            Node* elem_node = ftype_node;
+            if (ftype_node->type == N_LIST && ftype_node->n_children >= 1 &&
+                is_sym(ftype_node->children[0], "array")) {
+                if (ftype_node->n_children != 3) {
+                    free(fields);
+                    vm_compile_error("define-layout: (array T N) requires 2 arguments", fname);
+                    return 0;
+                }
+                int64_t cnt = 0;
+                if (!vm_eval_const_layout_expr(ftype_node->children[2], &cnt, "define-layout") || cnt <= 0) {
+                    free(fields);
+                    vm_compile_error("define-layout: array length must be a positive integer", fname);
+                    return 0;
+                }
+                f->is_array = 1;
+                f->array_count = (uint64_t)cnt;
+                elem_node = ftype_node->children[1];
+            }
+
+            if (!elem_node || elem_node->type != N_SYMBOL || !elem_node->symbol[0]) {
+                free(fields);
+                vm_compile_error("define-layout: invalid field element type", fname);
+                return 0;
+            }
+            strncpy(f->type_name, elem_node->symbol, sizeof(f->type_name) - 1);
+
+            uint64_t elem_size = 0, elem_align = 1;
+            const VmLayoutDef* nested = vm_find_layout(elem_node->symbol);
+            if (nested) {
+                f->is_nested_layout = 1;
+                elem_size = nested->size;
+                elem_align = nested->alignment;
+            } else {
+                VmLowLevelType st = VM_LLTYPE_INVALID;
+                if (vm_llmem_parse_type(elem_node->symbol, false, &st) != VM_LLMEM_OK ||
+                    !vm_llmem_type_is_layout_scalar(st)) {
+                    free(fields);
+                    vm_compile_error("define-layout: unknown field type", elem_node->symbol);
+                    return 0;
+                }
+                f->scalar_type = st;
+                elem_size = (uint64_t)vm_llmem_type_size(st);
+                elem_align = elem_size;
+            }
+
+            uint64_t eff_align = def.is_packed ? 1 : elem_align;
+            if (!vm_layout_align_up(cur_offset, eff_align, &cur_offset)) {
+                free(fields);
+                vm_compile_error("define-layout: layout alignment offset overflow", layout_name);
+                return 0;
+            }
+            if (elem_size != 0 && f->array_count > UINT64_MAX / elem_size) {
+                free(fields);
+                vm_compile_error("define-layout: array field size overflow", fname);
+                return 0;
+            }
+            uint64_t total_size = elem_size * f->array_count;
+            if (total_size > UINT64_MAX - cur_offset) {
+                free(fields);
+                vm_compile_error("define-layout: layout size overflow", layout_name);
+                return 0;
+            }
+            f->byte_offset = cur_offset;
+            f->elem_size = elem_size;
+            f->total_size = total_size;
+            f->alignment = eff_align;
+            cur_offset += total_size;
+            if (eff_align > max_align) max_align = eff_align;
+        }
+
+        n_out++;
+    }
+
+    def.alignment = def.is_packed ? 1 : max_align;
+    if (def.explicit_align > def.alignment) {
+        def.alignment = def.explicit_align;
+    }
+    if (!vm_layout_align_up(cur_offset, def.alignment, &def.size)) {
+        free(fields);
+        vm_compile_error("define-layout: final layout size overflow", layout_name);
+        return 0;
+    }
+    def.n_fields = n_out;
+    def.fields = fields;
+
+    if (existing) {
+        free(existing->fields);
+        *existing = def;
+    } else {
+        if (g_vm_n_layouts >= VM_MAX_HARDWARE_LAYOUTS) {
+            free(fields);
+            vm_compile_error("define-layout: hardware layout table full", layout_name);
+            return 0;
+        }
+        g_vm_layouts[g_vm_n_layouts++] = def;
+    }
+    return 1;
+}
+
+static uint64_t vm_pack_layout_field_desc(const VmLayoutField* field, int is_volatile) {
+    return ((uint64_t)(field->scalar_type & 0xFFu)) |
+           (((uint64_t)(field->bit_offset & 0xFFu)) << 8) |
+           (((uint64_t)(field->bit_width & 0xFFu)) << 16) |
+           (((uint64_t)(field->is_bitfield ? 1u : 0u)) << 24) |
+           (((uint64_t)(is_volatile ? 1u : 0u)) << 25);
+}
+
+static void vm_compile_layout_field_access(FuncChunk* c, Node* node,
+                                           int is_set, int is_volatile, int is_addr,
+                                           const char* who) {
+    if (!node || node->n_children < 4) {
+        vm_compile_error("layout field access requires (<layout> <ptr> <field> ...)", who);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (node->children[1]->type != N_SYMBOL || node->children[3]->type != N_SYMBOL) {
+        vm_compile_error("layout field access requires symbol names for layout and field", who);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    const VmLayoutDef* layout = vm_find_layout(node->children[1]->symbol);
+    if (!layout) {
+        vm_compile_error("unknown layout", node->children[1]->symbol);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    const VmLayoutField* field = vm_find_layout_field(layout, node->children[3]->symbol);
+    if (!field) {
+        vm_compile_error("unknown layout field", node->children[3]->symbol);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    int expected_children = is_set
+        ? (field->is_array ? 6 : 5)
+        : (field->is_array ? 5 : 4);
+    int allow_array_base_addr = is_addr && field->is_array && node->n_children == 4;
+    if (node->n_children != expected_children && !allow_array_base_addr) {
+        vm_compile_error("wrong argument count for layout field access", field->name);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    if (!is_addr && field->is_nested_layout) {
+        vm_compile_error("nested layout field must be addressed with field-addr", field->name);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    /* Tsotchke-chan Invariant #2: volatile RMW on bitfield requires :side-effect-free-read */
+    if (is_set && is_volatile && field->is_bitfield && !layout->side_effect_free_read) {
+        vm_compile_error("volatile-field-set! on bitfield requires :side-effect-free-read on layout",
+                         layout->name);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    /* Compute field_ptr = ptr-add(base_ptr, byte_offset + [index * elem_size]) */
+    int saved_locals = c->n_locals;
+    compile_expr(c, node->children[2], 0); /* base_ptr */
+    add_operand_local(c);
+
+    if (field->is_array && !allow_array_base_addr) {
+        compile_expr(c, node->children[4], 0); /* index */
+        add_operand_local(c);
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->elem_size)));
+        add_operand_local(c);
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->byte_offset)));
+        add_operand_local(c);
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->array_count)));
+        c->n_locals = saved_locals;
+        chunk_emit(c, OP_NATIVE_CALL, 2934); /* bounds-checked layout array field ptr */
+    } else {
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)field->byte_offset)));
+        c->n_locals = saved_locals;
+        chunk_emit(c, OP_NATIVE_CALL, 2914); /* vm_llmem_ptr_add(base_ptr, byte_off) -> field_ptr */
+    }
+
+    if (is_addr) {
+        return;
+    }
+
+    uint64_t packed = vm_pack_layout_field_desc(field, is_volatile);
+
+    if (!is_set) {
+        int load_saved = c->n_locals;
+        add_operand_local(c); /* field_ptr */
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)packed)));
+        c->n_locals = load_saved;
+        chunk_emit(c, OP_NATIVE_CALL, 2931); /* layout field load */
+        return;
+    }
+
+    int store_saved = c->n_locals;
+    add_operand_local(c); /* field_ptr */
+    int val_idx = field->is_array ? 5 : 4;
+    compile_expr(c, node->children[val_idx], 0); /* val */
+    add_operand_local(c);
+    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)packed)));
+    c->n_locals = store_saved;
+    chunk_emit(c, OP_NATIVE_CALL, 2932); /* layout field store */
+}
+
+static void vm_compile_unsafe_asm(FuncChunk* c, Node* node) {
+    if (!node || node->n_children < 4) {
+        vm_compile_error("unsafe-asm requires return type, template string, and constraints string", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (((node->n_children - 4) % 2) != 0) {
+        vm_compile_error("unsafe-asm requires argument type/value pairs after constraints", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (node->children[1]->type != N_SYMBOL || !node->children[1]->symbol[0]) {
+        vm_compile_error("unsafe-asm expects a return type symbol", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    VmLowLevelType rty = VM_LLTYPE_INVALID;
+    if (vm_llmem_parse_type(node->children[1]->symbol, true, &rty) != VM_LLMEM_OK) {
+        vm_compile_error("unsafe-asm: unsupported return type", node->children[1]->symbol);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (node->children[2]->type != N_STRING || node->children[3]->type != N_STRING) {
+        vm_compile_error("unsafe-asm expects string literals for template and constraints", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    int num_args = (node->n_children - 4) / 2;
+    if (num_args > 16) {
+        vm_compile_error("unsafe-asm: too many arguments (max 16)", NULL);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+
+    VmLowLevelType arg_types[16];
+    for (int i = 0; i < num_args; i++) {
+        Node* ty_node = node->children[4 + i * 2];
+        if (!ty_node || ty_node->type != N_SYMBOL ||
+            vm_llmem_parse_type(ty_node->symbol, false, &arg_types[i]) != VM_LLMEM_OK ||
+            !vm_llmem_type_is_memory_scalar(arg_types[i])) {
+            vm_compile_error("unsafe-asm: unsupported argument type",
+                             (ty_node && ty_node->type == N_SYMBOL) ? ty_node->symbol : NULL);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
+    }
+
+    int saved_locals = c->n_locals;
+    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)rty)));
+    add_operand_local(c);
+    compile_packed_string_literal(c, node->children[2]->string_data ? node->children[2]->string_data : "",
+                                  node->children[2]->string_len);
+    add_operand_local(c);
+    compile_packed_string_literal(c, node->children[3]->string_data ? node->children[3]->string_data : "",
+                                  node->children[3]->string_len);
+    add_operand_local(c);
+    for (int i = 0; i < num_args; i++) {
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)arg_types[i])));
+        add_operand_local(c);
+        compile_expr(c, node->children[4 + i * 2 + 1], 0);
+        add_operand_local(c);
+    }
+    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)num_args)));
+    c->n_locals = saved_locals;
+    chunk_emit(c, OP_NATIVE_CALL, 2933);
+}
+
 static void compile_expr(FuncChunk* c, Node* node, int tail) {
     vm_strip_binding_annotations(node);
     compile_depth++;
@@ -1008,9 +1741,11 @@ static int gpu_reduce_native_id(Node* fn) {
  *         is set. Non-last body expressions are compiled and popped
  *         (implicit begin). */
 static void compile_form_cond(FuncChunk* c, Node* node, int tail) {
-    Node* head = node->children[0];
-    (void)head; (void)tail;
-    int end_patches[64];
+    int* end_patches = (int*)calloc((size_t)node->n_children, sizeof(*end_patches));
+    if (!end_patches) {
+        vm_compile_error("cannot allocate cond branch targets", NULL);
+        return;
+    }
     int n_patches = 0;
     for (int i = 1; i < node->n_children; i++) {
         Node* clause = node->children[i];
@@ -1025,7 +1760,7 @@ static void compile_form_cond(FuncChunk* c, Node* node, int tail) {
             compile_expr(c, clause->children[0], 0);   /* test -> TOS */
             chunk_emit(c, OP_DUP, 0);                  /* keep a copy       */
             int jfall = placeholder(c);                /* pops the copy     */
-            if (n_patches < 64) end_patches[n_patches++] = placeholder(c);
+            end_patches[n_patches++] = placeholder(c);
             patch(c, jfall, OP_JUMP_IF_FALSE, c->code_len);
             chunk_emit(c, OP_POP, 0);                  /* falsy: discard it  */
             continue;
@@ -1037,6 +1772,7 @@ static void compile_form_cond(FuncChunk* c, Node* node, int tail) {
                 if (j < clause->n_children - 1) { compile_expr(c, clause->children[j], 0); chunk_emit(c, OP_POP, 0); }
                 else compile_expr(c, clause->children[j], tail);
             }
+            end_patches[n_patches++] = placeholder(c);
             break;
         }
         /* R7RS 4.2.1 `(test => receiver)`: apply the receiver to the TEST's
@@ -1081,79 +1817,106 @@ static void compile_form_cond(FuncChunk* c, Node* node, int tail) {
                 else compile_expr(c, clause->children[j], tail);
             }
         }
-        if (n_patches < 64) end_patches[n_patches++] = placeholder(c); /* jump to end */
+        end_patches[n_patches++] = placeholder(c); /* jump to end */
         patch(c, jnext, OP_JUMP_IF_FALSE, c->code_len);
         if (is_arrow) chunk_emit(c, OP_POP, 0); /* falsy: discard the copy */
         c->n_locals = saved_clause_locals;
     }
+    chunk_emit(c, OP_VOID, 0); /* no clause matched */
     /* Patch all end jumps */
     for (int i = 0; i < n_patches; i++) patch(c, end_patches[i], OP_JUMP, c->code_len);
-    return;
+    free(end_patches);
 }
 
-/** @brief Compile a `(case key-expr ((datum...) body...)... [(else
- *         body...)])` special form: evaluates the key once, then for each
- *         clause tests it (via the existing eqv? native against each quoted datum) and
- *         branches to the matching clause's body, with `else` always
- *         taken as a fallback. */
+/* The key is still at the top of the stack when a case clause matches. */
+static void vm_compile_case_body(FuncChunk* c, Node* clause, int tail) {
+    if (is_sym(clause->children[1], "=>")) {
+        if (clause->n_children != 3) {
+            vm_compile_error("case receiver requires one procedure", NULL);
+            return;
+        }
+        const int saved_locals = c->n_locals;
+        int key_slot = add_temporary_local(c, "__case_arrow_key__");
+        compile_expr(c, clause->children[2], 0);
+        chunk_emit(c, OP_GET_LOCAL, key_slot);
+        chunk_emit(c, tail ? OP_TAIL_CALL : OP_CALL, 1);
+        if (!tail) chunk_emit(c, OP_SET_LOCAL, key_slot);
+        c->n_locals = saved_locals;
+        return;
+    }
+    chunk_emit(c, OP_POP, 0);
+    for (int i = 1; i < clause->n_children; ++i) {
+        int last = i + 1 == clause->n_children;
+        compile_expr(c, clause->children[i], last && tail);
+        if (!last) chunk_emit(c, OP_POP, 0);
+    }
+}
+
+/* Compile case with one evaluation of the key and eqv? on quoted datums. */
 static void compile_form_case(FuncChunk* c, Node* node, int tail) {
-    Node* head = node->children[0];
-    (void)head; (void)tail;
-    compile_expr(c, node->children[1], 0); /* evaluate key expression → TOS */
-    int end_patches_c[64]; int n_patches_c = 0;
-    for (int i = 2; i < node->n_children; i++) {
+    if (node->n_children < 2) {
+        vm_compile_error("case requires a key", NULL);
+        return;
+    }
+    int* end_patches = (int*)calloc((size_t)node->n_children, sizeof(*end_patches));
+    if (!end_patches) {
+        vm_compile_error("cannot allocate case branch targets", NULL);
+        return;
+    }
+    int end_count = 0;
+    compile_expr(c, node->children[1], 0);
+    for (int i = 2; i < node->n_children; ++i) {
         Node* clause = node->children[i];
         if (clause->type != N_LIST || clause->n_children < 2) continue;
-        if (is_sym(clause->children[0], "else")) {
-            chunk_emit(c, OP_POP, 0); /* discard key */
-            for (int j = 1; j < clause->n_children; j++) {
-                if (j < clause->n_children - 1) { compile_expr(c, clause->children[j], 0); chunk_emit(c, OP_POP, 0); }
-                else compile_expr(c, clause->children[j], tail);
-            }
+        Node* datums = clause->children[0];
+        if (is_sym(datums, "else")) {
+            vm_compile_case_body(c, clause, tail);
+            end_patches[end_count++] = placeholder(c);
             break;
         }
-        /* ((val1 val2 ...) body ...) */
-        Node* vals = clause->children[0];
-        if (vals->type != N_LIST) continue;
-        /* case uses eqv?, not numeric =: OP_EQ coerces symbols to zero. */
-        int body_patches[16]; int n_bp = 0;
-        for (int v = 0; v < vals->n_children; v++) {
+        if (datums->type != N_LIST || datums->n_children == 0) continue;
+        int* to_body = (int*)calloc((size_t)datums->n_children, sizeof(*to_body));
+        if (!to_body) {
+            vm_compile_error("cannot allocate case datum targets", NULL);
+            free(end_patches);
+            return;
+        }
+        for (int j = 0; j < datums->n_children; ++j) {
             chunk_emit(c, OP_DUP, 0);
-            compile_quote(c, vals->children[v]);
+            compile_quote(c, datums->children[j]);
             chunk_emit(c, OP_NATIVE_CALL, 133); /* eqv? */
-            /* If true, jump to body */
-            if (n_bp < 16) body_patches[n_bp++] = c->code_len;
-            chunk_emit(c, OP_JUMP_IF_FALSE, 0); /* placeholder: if false, continue */
-            /* Match! Jump to body code */
-            int jbody = c->code_len;
-            chunk_emit(c, OP_JUMP, 0); /* placeholder: jump to body */
-            /* Patch the JIF to skip the JUMP (continue testing) */
-            patch(c, body_patches[n_bp-1], OP_JUMP_IF_FALSE, c->code_len);
-            body_patches[n_bp-1] = jbody; /* reuse slot for body jump */
+            int next_datum = placeholder(c);
+            to_body[j] = placeholder(c);
+            patch(c, next_datum, OP_JUMP_IF_FALSE, c->code_len);
         }
-        /* No val matched — jump to next clause */
-        int jnext = c->code_len;
-        chunk_emit(c, OP_JUMP, 0);
-        /* Body code (reached by any matching val's jump) */
-        for (int bp = 0; bp < n_bp; bp++)
-            patch(c, body_patches[bp], OP_JUMP, c->code_len);
-        chunk_emit(c, OP_POP, 0); /* discard key */
-        for (int j = 1; j < clause->n_children; j++) {
-            if (j < clause->n_children - 1) { compile_expr(c, clause->children[j], 0); chunk_emit(c, OP_POP, 0); }
-            else compile_expr(c, clause->children[j], tail);
-        }
-        if (n_patches_c < 64) end_patches_c[n_patches_c++] = c->code_len;
-        chunk_emit(c, OP_JUMP, 0);
-        /* Patch jnext to after body */
-        patch(c, jnext, OP_JUMP, c->code_len);
+        int next_clause = placeholder(c);
+        for (int j = 0; j < datums->n_children; ++j) patch(c, to_body[j], OP_JUMP, c->code_len);
+        free(to_body);
+        vm_compile_case_body(c, clause, tail);
+        end_patches[end_count++] = placeholder(c);
+        patch(c, next_clause, OP_JUMP, c->code_len);
     }
-    for (int i = 0; i < n_patches_c; i++) patch(c, end_patches_c[i], OP_JUMP, c->code_len);
-    return;
+    chunk_emit(c, OP_POP, 0);
+    chunk_emit(c, OP_VOID, 0); /* no clause matched */
+    for (int i = 0; i < end_count; ++i) patch(c, end_patches[i], OP_JUMP, c->code_len);
+    free(end_patches);
 }
 
 /* `-D NAME[=VALUE]` contributes a feature identifier to cond-expand on the
  * VM path just as it does in the native parser. */
+#if defined(__EMSCRIPTEN__) && defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
+EM_JS(int, vm_browser_feature_defined, (const char* name), {
+    var features = Module['eshkolDefines'], key = UTF8ToString(name);
+    return Array.isArray(features) && features.some(function(value) {
+        return typeof value === 'string' && value.split('=', 1)[0] === key;
+    }) ? 1 : 0;
+});
+#endif
+
 static int vm_command_line_feature_defined(const char* feature) {
+#if defined(__EMSCRIPTEN__) && defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES)
+    if (feature && *feature && vm_browser_feature_defined(feature)) return 1;
+#endif
     const char* encoded = getenv("ESHKOL_COMMAND_DEFINES");
     if (!encoded || !*encoded || !feature || !*feature) return 0;
     const size_t wanted = strlen(feature);
@@ -1170,17 +1933,42 @@ static int vm_command_line_feature_defined(const char* feature) {
     return 0;
 }
 
+static int vm_library_name_from_datum(const Node*, char*, size_t);
+static int vm_unit_library_defined(const char*);
+static void vm_source_base_dir(const char*, char*, size_t);
+
+static int vm_cond_expand_library(const Node* datum) {
+    char name[VM_MAX_MODULE_PATH], path[VM_MAX_MODULE_PATH];
+    if (!vm_library_name_from_datum(datum, name, sizeof(name)) || !eshkol_module_name_allowed(name))
+        return 0;
+    if (vm_unit_library_defined(name) || eshkol_stdlib_module_path(name)) return 1;
+#if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
+    char* source = vm_guest_module_source(name, g_compiler_ctx.source_path, path, sizeof(path));
+    int present = source != NULL;
+    free(source);
+    return present;
+#else
+#ifndef ESHKOL_VM_WASM
+    if (vm_embed_active && vm_embed_active->executing) return 0;
+#endif
+    char base[VM_MAX_MODULE_PATH];
+    vm_source_base_dir(g_compiler_ctx.source_path, base, sizeof(base));
+    return eshkol_resolve_module_source_path_c(name, base, NULL, path, sizeof(path));
+#endif
+}
+
 static int vm_cond_expand_requirement(Node* requirement) {
     if (!requirement) return 0;
-    if (requirement->type == N_SYMBOL)
-        return vm_command_line_feature_defined(requirement->symbol) ||
-               eshkol_syntax_base_is(requirement->symbol, "r7rs") ||
-               eshkol_syntax_base_is(requirement->symbol, "eshkol") ||
-               eshkol_syntax_base_is(requirement->symbol, "ieee-float") ||
-               eshkol_syntax_base_is(requirement->symbol, "ratios") ||
-               eshkol_syntax_base_is(requirement->symbol, "exact-complex");
+    if (requirement->type == N_SYMBOL) {
+        if (vm_command_line_feature_defined(requirement->symbol)) return 1;
+        for (const char* const* it = eshkol_cond_expand_features; *it; ++it)
+            if (eshkol_syntax_base_is(requirement->symbol, *it)) return 1;
+        return 0;
+    }
     if (requirement->type != N_LIST || requirement->n_children < 1) return 0;
     Node* head = requirement->children[0];
+    if (is_sym(head, "library") && requirement->n_children == 2)
+        return vm_cond_expand_library(requirement->children[1]);
     if (head->type == N_SYMBOL && eshkol_syntax_base_is(head->symbol, "and")) {
         for (int i = 1; i < requirement->n_children; ++i)
             if (!vm_cond_expand_requirement(requirement->children[i])) return 0;
@@ -1198,35 +1986,34 @@ static int vm_cond_expand_requirement(Node* requirement) {
 }
 
 static int vm_cond_expand_clause_matches(Node* requirement, int is_else) {
-    if (is_else || !requirement) return is_else;
-    if (requirement->type == N_SYMBOL)
-        return vm_command_line_feature_defined(requirement->symbol) ||
-               eshkol_syntax_base_is(requirement->symbol, "r7rs") ||
-               eshkol_syntax_base_is(requirement->symbol, "eshkol") ||
-               eshkol_syntax_base_is(requirement->symbol, "ieee-float") ||
-               eshkol_syntax_base_is(requirement->symbol, "ratios") ||
-               eshkol_syntax_base_is(requirement->symbol, "exact-complex");
-    return vm_cond_expand_requirement(requirement);
+    return is_else || vm_cond_expand_requirement(requirement);
 }
 
 static void compile_form_cond_expand(FuncChunk* c, Node* node, int tail) {
-    int matched = 0;
     for (int i = 1; i < node->n_children; ++i) {
         Node* clause = node->children[i];
         if (!clause || clause->type != N_LIST || clause->n_children < 1) continue;
         Node* requirement = clause->children[0];
-        int is_else = requirement->type == N_SYMBOL &&
-                      eshkol_syntax_base_is(requirement->symbol, "else");
-        if (matched || !vm_cond_expand_clause_matches(requirement, is_else)) continue;
-        matched = 1;
-        for (int body = 1; body < clause->n_children; ++body) {
-            if (body > 1) chunk_emit(c, OP_POP, 0);
-            compile_expr(c, clause->children[body],
-                         tail && body == clause->n_children - 1);
+        int is_else = is_sym(requirement, "else");
+        if (!vm_cond_expand_clause_matches(requirement, is_else)) continue;
+        if (clause->n_children == 1) {
+            chunk_emit(c, OP_VOID, 0);
+        } else if (vm_at_top_level(c)) {
+            int before = c->n_locals;
+            vm_compile_toplevel_sequence(c, clause, 1);
+            vm_end_toplevel_sequence(c, before);
+        } else {
+            for (int j = 1; j < clause->n_children; ++j) {
+                int last = j == clause->n_children - 1;
+                int before = c->n_locals;
+                compile_expr(c, clause->children[j], last && tail);
+                if (!last && c->n_locals == before) chunk_emit(c, OP_POP, 0);
+                if (last && c->n_locals != before) chunk_emit(c, OP_VOID, 0);
+            }
         }
-        break;
+        return;
     }
-    if (!matched) chunk_emit(c, OP_NIL, 0);
+    chunk_emit(c, OP_VOID, 0);
 }
 
 /**
@@ -1417,6 +2204,109 @@ static void vm_source_base_dir(const char* source_path, char* out, size_t out_si
     else if (slash == out) slash[1] = '\0';
     else *slash = '\0';
     out[out_size - 1] = '\0';
+}
+
+static char* vm_read_include_source(const char* name, char* path, size_t capacity) {
+#if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
+    return vm_guest_source(name, g_compiler_ctx.source_path, path, capacity);
+#else
+#ifndef ESHKOL_VM_WASM
+    if (vm_embed_active) return NULL;
+#endif
+    FILE* stream = NULL;
+    char directory[VM_MAX_MODULE_PATH];
+    vm_source_base_dir(g_compiler_ctx.source_path, directory, sizeof(directory));
+    if (name[0] != '/' && name[0] != '\\' && !(name[0] && name[1] == ':')) {
+        int length = snprintf(path, capacity, "%s/%s", directory, name);
+        if (length >= 0 && (size_t)length < capacity) stream = fopen(path, "rb");
+    }
+    if (!stream) {
+        if (strlen(name) >= capacity) return NULL;
+        strcpy(path, name);
+        stream = fopen(path, "rb");
+    }
+    if (!stream) return NULL;
+    char* source = NULL;
+    if (fseek(stream, 0, SEEK_END) == 0) {
+        long bytes = ftell(stream);
+        if (bytes >= 0 && (uintmax_t)bytes < SIZE_MAX && fseek(stream, 0, SEEK_SET) == 0) {
+            source = (char*)malloc((size_t)bytes + 1);
+            if (source) {
+                if (fread(source, 1, (size_t)bytes, stream) == (size_t)bytes &&
+                    !memchr(source, 0, (size_t)bytes)) {
+                    source[bytes] = 0;
+                } else {
+                    free(source);
+                    source = NULL;
+                }
+            }
+        }
+    }
+    fclose(stream);
+    return source;
+#endif
+}
+
+static void vm_compile_include(FuncChunk* c, Node* form, int tail) {
+    if (form->n_children < 2) {
+        vm_compile_error("include requires at least one source path", NULL);
+        return;
+    }
+    const int top = vm_at_top_level(c), locals_before = c->n_locals;
+    for (int i = 1; i < form->n_children; ++i) {
+        Node* filename = form->children[i];
+        if (filename->type != N_STRING || !filename->string_data || !filename->string_len ||
+            memchr(filename->string_data, 0, (size_t)filename->string_len)) {
+            vm_compile_error("include path must be a nonempty string literal", NULL);
+            return;
+        }
+        char canonical[VM_MAX_MODULE_PATH];
+        char* source = vm_read_include_source(filename->string_data, canonical, sizeof(canonical));
+        if (!source) {
+            vm_compile_error("include source is unavailable", filename->string_data);
+            return;
+        }
+        if (!vm_reader_source_within_cap(source)) { free(source); return; }
+        const char *saved_source = src_ptr, *saved_path = g_compiler_ctx.source_path;
+        const int saved_fold = g_compiler_ctx.fold_case_symbols;
+        g_compiler_ctx.source_path = canonical;
+        g_compiler_ctx.fold_case_symbols = is_sym(form->children[0], "include-ci");
+        src_ptr = source;
+        Node* body = make_node(N_LIST);
+        Node* head = make_symbol_node("begin");
+        add_child(body, head);
+        if (!body || body->n_children == 0) {
+            free_node(head);
+            vm_compile_error("cannot allocate include body", canonical);
+        }
+        while (!vm_compile_failed()) {
+            skip_ws();
+            if (!*src_ptr) break;
+            Node* expr = parse_sexp();
+            if (!expr) { vm_compile_error("invalid included source", canonical); break; }
+            int previous = body->n_children;
+            add_child(body, expr);
+            if (body->n_children == previous) {
+                free_node(expr);
+                vm_compile_error("cannot retain included form", canonical);
+                break;
+            }
+        }
+        const int last = i + 1 == form->n_children;
+        if (!vm_compile_failed()) {
+            if (body->n_children == 1) chunk_emit(c, OP_VOID, 0);
+            else if (top) vm_compile_toplevel_sequence(c, body, 1);
+            else compile_expr(c, body, last && tail);
+            if (!last) chunk_emit(c, OP_POP, 0);
+        }
+        free_node(body);
+        src_ptr = saved_source;
+        g_compiler_ctx.source_path = saved_path;
+        g_compiler_ctx.fold_case_symbols = saved_fold;
+        free(source);
+        if (vm_compile_failed()) return;
+    }
+    if (top) vm_end_toplevel_sequence(c, locals_before);
 }
 
 static int vm_collect_module_exports(const char* source, char exports[][128], int max_exports) {
@@ -1915,7 +2805,7 @@ static int g_vm_bootstrapping_standard_library = 0;
 typedef struct {
     const char* name;
     const char* result;
-    const char* args[6];
+    const char* args[12];
     int n_args;
     const char* real_name;
     int native_id;
@@ -1960,6 +2850,104 @@ static const VmTypedExternSpec VM_TYPED_EXTERNS[] = {
     {"sqlite-last-error-raw", "i32", {"i64", "ptr", "i64"}, 3, "eshkol_sqlite_last_error", VM_NATIVE_SQLITE_LAST_ERROR},
     {"sqlite-last-insert-rowid-raw", "i64", {"i64"}, 1, "eshkol_sqlite_last_insert_rowid", VM_NATIVE_SQLITE_LAST_INSERT_ROWID},
     {"sqlite-changes-raw", "i32", {"i64"}, 1, "eshkol_sqlite_changes", VM_NATIVE_SQLITE_CHANGES},
+    /* ADR-0018 signed-curvature stereographic chart (lib/core/curvature.esk) */
+    {"chart-last-error-raw", "ptr", {NULL}, 0, "eshkol_curvature_last_error", 2350},
+    {"chart-convention-id-raw", "i64", {NULL}, 0, "eshkol_curvature_convention_id", 2351},
+    {"chart-alpha-raw", "double", {NULL}, 0, "eshkol_curvature_alpha", 2352},
+    {"chart-check-header-raw", "i32", {"i64", "double", "double"}, 3, "eshkol_curvature_check_header", 2353},
+    {"chart-distance-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_distance", 2354},
+    {"chart-sq-distance-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_sq_distance", 2355},
+    {"chart-conformal-factor-raw", "i32", {"ptr", "double", "ptr"}, 3, "eshkol_curvature_conformal_factor", 2356},
+    {"chart-distance-jet-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_distance_jet", 2357},
+    {"chart-sq-distance-jet-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_sq_distance_jet", 2358},
+    {"chart-sq-distance-grad-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_sq_distance_grad", 2359},
+    {"chart-exp-map-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_exp_map", 2360},
+    {"chart-log-map-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_log_map", 2361},
+    {"chart-transport-raw", "i32", {"ptr", "ptr", "ptr", "double", "ptr"}, 5, "eshkol_curvature_transport", 2362},
+    {"chart-mobius-add-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_mobius_add", 2363},
+    {"chart-mobius-scalar-raw", "i32", {"double", "ptr", "double", "ptr"}, 4, "eshkol_curvature_mobius_scalar", 2364},
+    {"chart-project-raw", "i32", {"ptr", "double", "ptr"}, 3, "eshkol_curvature_project", 2365},
+    {"chart-riemannian-grad-raw", "i32", {"ptr", "ptr", "double", "ptr"}, 4, "eshkol_curvature_riemannian_grad", 2366},
+    {"chart-attention-raw", "i32", {"ptr", "ptr", "ptr", "double", "double", "ptr", "ptr"}, 7, "eshkol_curvature_attention", 2367},
+    {"chart-sphere-to-chart-raw", "i32", {"ptr", "double", "ptr"}, 3, "eshkol_curvature_sphere_to_chart", 2368},
+    {"chart-chart-to-sphere-raw", "i32", {"ptr", "double", "ptr"}, 3, "eshkol_curvature_chart_to_sphere", 2369},
+    {"chart-migrate-point-raw", "i32", {"ptr", "double", "ptr"}, 3, "eshkol_curvature_migrate_point", 2370},
+    {"chart-migrate-tangent-raw", "i32", {"ptr", "double", "ptr"}, 3, "eshkol_curvature_migrate_tangent", 2371},
+    {"chart-migrate-temperature-raw", "i32", {"double", "double", "ptr"}, 3, "eshkol_curvature_migrate_temperature", 2372},
+    /* TensorCore provider typed externs (lib/tensorcore.esk, 3000-3030) */
+    {"__tc-adapter-available", "i32", {NULL}, 0, "eshkol_tc_adapter_available", 3000},
+    {"__tc-adapter-status", "i32", {NULL}, 0, "eshkol_tc_adapter_status", 3001},
+    {"__tc-last-status", "i32", {NULL}, 0, "eshkol_tc_last_status", 3002},
+    {"__tc-runtime-capabilities-abi-version", "i32", {NULL}, 0, "eshkol_tc_runtime_capabilities_abi_version", 3003},
+    {"__tc-runtime-capabilities-status", "i32", {"ptr", "i32"}, 2, "eshkol_tc_runtime_capabilities_status", 3004},
+    {"__tc-known-capability-mask", "i64", {"ptr"}, 1, "eshkol_tc_known_capability_mask", 3005},
+    {"__tc-available-capability-mask", "i64", {"ptr"}, 1, "eshkol_tc_available_capability_mask", 3006},
+    {"__tc-compiled-backend-mask", "i64", {"ptr"}, 1, "eshkol_tc_compiled_backend_mask", 3007},
+    {"__tc-available-backend-mask", "i64", {"ptr"}, 1, "eshkol_tc_available_backend_mask", 3008},
+    {"__tc-init", "ptr", {NULL}, 0, "eshkol_tc_init", 3009},
+    {"__tc-shutdown", "i32", {"ptr"}, 1, "eshkol_tc_shutdown", 3010},
+    {"__tc-device-name", "ptr", {"ptr"}, 1, "eshkol_tc_device_name", 3011},
+    {"__tc-device-family", "i32", {"ptr"}, 1, "eshkol_tc_device_family", 3012},
+    {"__tc-device-unified-memory", "i32", {"ptr"}, 1, "eshkol_tc_device_unified_memory", 3013},
+    {"__tc-device-supports-bf16", "i32", {"ptr"}, 1, "eshkol_tc_device_supports_bf16", 3014},
+    {"__tc-device-supports-i8", "i32", {"ptr"}, 1, "eshkol_tc_device_supports_i8", 3015},
+    {"__tc-device-supports-tensorops-m5", "i32", {"ptr"}, 1, "eshkol_tc_device_supports_tensorops_m5", 3016},
+    {"__tc-buffer-alloc", "ptr", {"ptr", "i64"}, 2, "eshkol_tc_buffer_alloc", 3017},
+    {"__tc-buffer-free", "i32", {"ptr", "ptr"}, 2, "eshkol_tc_buffer_free", 3018},
+    {"__tc-buffer-map", "ptr", {"ptr"}, 1, "eshkol_tc_buffer_map", 3019},
+    {"__tc-buffer-size", "i64", {"ptr"}, 1, "eshkol_tc_buffer_size", 3020},
+    {"__tc-dtype-f16", "i32", {NULL}, 0, "eshkol_tc_dtype_f16", 3021},
+    {"__tc-dtype-bf16", "i32", {NULL}, 0, "eshkol_tc_dtype_bf16", 3022},
+    {"__tc-dtype-f32", "i32", {NULL}, 0, "eshkol_tc_dtype_f32", 3023},
+    {"__tc-dtype-i8", "i32", {NULL}, 0, "eshkol_tc_dtype_i8", 3024},
+    {"__tc-gemm", "i32", {"ptr", "i32", "ptr", "ptr", "ptr", "i32", "i32", "i32", "double", "double", "i32", "i32"}, 12, "eshkol_tc_gemm", 3025},
+    {"__tc-attention-forward", "i32", {"ptr", "ptr", "ptr", "ptr", "ptr", "i32", "i32", "i32", "i32", "i32", "double", "i32"}, 12, "eshkol_tc_attention_forward", 3026},
+    {"__tc-last-backend-code", "i32", {NULL}, 0, "eshkol_tc_last_backend_code", 3027},
+    {"__tc-last-backend-name", "ptr", {NULL}, 0, "eshkol_tc_last_backend_name", 3028},
+    {"__tc-version", "ptr", {NULL}, 0, "eshkol_tc_version", 3029},
+    {"__tc-status-string", "ptr", {"i32"}, 1, "eshkol_tc_status_string", 3030},
+    /* Moonlab Quantum / VQE / qexpect provider typed externs (lib/agent/quantum.esk, 3040-3075) */
+    {"quantum-state-create-raw", "i64", {"i32"}, 1, "eshkol_quantum_state_create", 3040},
+    {"quantum-state-destroy-raw", "void", {"i64"}, 1, "eshkol_quantum_state_destroy", 3041},
+    {"quantum-num-qubits-raw", "i32", {"i64"}, 1, "eshkol_quantum_num_qubits", 3042},
+    {"quantum-gate-hadamard-raw", "i32", {"i64", "i32"}, 2, "eshkol_quantum_gate_hadamard", 3043},
+    {"quantum-gate-pauli-x-raw", "i32", {"i64", "i32"}, 2, "eshkol_quantum_gate_pauli_x", 3044},
+    {"quantum-gate-pauli-y-raw", "i32", {"i64", "i32"}, 2, "eshkol_quantum_gate_pauli_y", 3045},
+    {"quantum-gate-pauli-z-raw", "i32", {"i64", "i32"}, 2, "eshkol_quantum_gate_pauli_z", 3046},
+    {"quantum-gate-cnot-raw", "i32", {"i64", "i32", "i32"}, 3, "eshkol_quantum_gate_cnot", 3047},
+    {"quantum-gate-rx-raw", "i32", {"i64", "i32", "double"}, 3, "eshkol_quantum_gate_rx", 3048},
+    {"quantum-gate-ry-raw", "i32", {"i64", "i32", "double"}, 3, "eshkol_quantum_gate_ry", 3049},
+    {"quantum-gate-rz-raw", "i32", {"i64", "i32", "double"}, 3, "eshkol_quantum_gate_rz", 3050},
+    {"quantum-measure-raw", "i32", {"i64", "i32"}, 2, "eshkol_quantum_measure", 3051},
+    {"quantum-expectation-z-raw", "double", {"i64", "i32"}, 2, "eshkol_quantum_expectation_z", 3052},
+    {"quantum-last-error-raw", "i32", {"ptr", "i64"}, 2, "eshkol_quantum_last_error", 3053},
+    {"bell-chsh-raw", "double", {"i32"}, 1, "eshkol_quantum_bell_chsh", 3054},
+    {"vqe-make-h2-hamiltonian-raw", "i64", {"double"}, 1, "eshkol_vqe_make_h2_hamiltonian", 3055},
+    {"vqe-make-lih-hamiltonian-raw", "i64", {"double"}, 1, "eshkol_vqe_make_lih_hamiltonian", 3056},
+    {"vqe-make-h2o-hamiltonian-raw", "i64", {NULL}, 0, "eshkol_vqe_make_h2o_hamiltonian", 3057},
+    {"vqe-pauli-create-raw", "i64", {"i32", "i32", "double", "i32"}, 4, "eshkol_vqe_pauli_create", 3058},
+    {"vqe-pauli-add-term-raw", "i32", {"i64", "i32", "double", "ptr"}, 4, "eshkol_vqe_pauli_add_term", 3059},
+    {"vqe-qgt-compute-raw", "i64", {"i64", "double", "double", "double", "double"}, 5, "eshkol_vqe_qgt_compute", 3060},
+    {"vqe-qgt-get-raw", "double", {"i64", "i64"}, 2, "eshkol_vqe_qgt_get", 3061},
+    {"hamiltonian-destroy-raw", "void", {"i64"}, 1, "eshkol_vqe_hamiltonian_destroy", 3062},
+    {"hamiltonian-exact-energy-raw", "double", {"i64"}, 1, "eshkol_vqe_hamiltonian_exact_ground_energy", 3063},
+    {"vqe-optimize-raw", "double", {"i64", "i32"}, 2, "eshkol_vqe_optimize", 3064},
+    {"vqe-gradient-context-create-raw", "i64", {"i64"}, 1, "eshkol_vqe_gradient_context_create", 3065},
+    {"vqe-gradient-context-destroy-raw", "void", {"i64"}, 1, "eshkol_vqe_gradient_context_destroy", 3066},
+    {"vqe-gradient-parameter-count-raw", "i64", {"i64"}, 1, "eshkol_vqe_gradient_parameter_count", 3067},
+    {"vqe-gradient-set-parameter-raw", "i32", {"i64", "i32", "double"}, 3, "eshkol_vqe_gradient_set_parameter", 3068},
+    {"vqe-gradient-compute-raw", "i32", {"i64"}, 1, "eshkol_vqe_gradient_compute", 3069},
+    {"vqe-gradient-get-raw", "double", {"i64", "i32"}, 2, "eshkol_vqe_gradient_get", 3070},
+    {"qexpect-create-raw", "i64", {"i32"}, 1, "eshkol_qexpect_create", 3071},
+    {"qexpect-destroy-raw", "void", {"i64"}, 1, "eshkol_qexpect_destroy", 3072},
+    {"qexpect-add-gate-raw", "i32", {"i64", "i32", "i32", "i32", "i32", "double"}, 6, "eshkol_qexpect_add_gate", 3073},
+    {"qexpect-add-term-raw", "i32", {"i64", "double", "ptr"}, 3, "eshkol_qexpect_add_term", 3074},
+    {"qexpect-parameter-count-raw", "i64", {"i64"}, 1, "eshkol_qexpect_parameter_count", 3075},
+    /* Moonlab PQC ML-KEM provider typed externs (lib/agent/pqc.esk, 3080-3083) */
+    {"mlkem-keygen-raw", "i32", {"i32", "ptr", "ptr"}, 3, "eshkol_mlkem_keygen", 3080},
+    {"mlkem-encaps-raw", "i32", {"i32", "ptr", "ptr", "ptr"}, 4, "eshkol_mlkem_encaps", 3081},
+    {"mlkem-decaps-raw", "i32", {"i32", "ptr", "ptr", "ptr"}, 4, "eshkol_mlkem_decaps", 3082},
+    {"mlkem-last-error-raw", "i32", {"ptr", "i64"}, 2, "eshkol_mlkem_last_error", 3083},
 };
 
 static const VmTypedExternSpec* vm_typed_extern_spec(const Node* form) {
@@ -2074,6 +3062,12 @@ static int vm_reject_linear_violations(const char* source, const char* source_na
 static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
                                      int enforce_visibility, char exports[][128], int max_exports) {
     if (!mod_name || !*mod_name) return -1;
+#ifndef ESHKOL_VM_WASM
+    if (vm_embed_active && vm_embed_active->executing && !eshkol_stdlib_module_path(mod_name)) {
+        vm_compile_error("module is unavailable in the embedded VM", mod_name);
+        return -1;
+    }
+#endif
 
     if (!eshkol_module_name_allowed(mod_name)) {
         compile_packed_string_literal(c, ESHKOL_MODULE_REFUSAL_PREFIX,
@@ -2095,11 +3089,31 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
     char path[VM_MAX_MODULE_PATH];
     const char* embedded_source = NULL;
-    if (!installed_path || !vm_embedded_module_lookup(installed_path, &embedded_source, path, sizeof(path))) {
-        char msg[512];
-        snprintf(msg, sizeof(msg), "module source not found: %s", mod_name);
-        vm_compile_error(msg, "product WASM embeds only the supported core modules");
-        return -1;
+    char* provided_source = NULL;
+    if (installed_path) {
+#ifndef ESHKOL_VM_EXTERNAL_MODULE_PACK
+        if (!vm_embedded_module_lookup(installed_path, &embedded_source, path, sizeof(path)))
+#endif
+        {
+            const int length = snprintf(path, sizeof(path), "/__eshkol_external__/%s", installed_path);
+            if (length < 0 || (size_t)length >= sizeof(path)) {
+                vm_compile_error("installed module path is too long", mod_name);
+                return -1;
+            }
+            provided_source = vm_external_module_source(installed_path);
+            if (!provided_source) {
+                vm_compile_error("installed browser module is unavailable", mod_name);
+                return -1;
+            }
+        }
+    } else {
+        provided_source = vm_guest_module_source(mod_name, g_compiler_ctx.source_path, path, sizeof(path));
+        if (!provided_source) {
+            char message[512];
+            snprintf(message, sizeof(message), "module source not found: %s", mod_name);
+            vm_compile_error(message, "load/require must resolve an existing source file");
+            return -1;
+        }
     }
 #else
     /* Both dotted module names and path literals go through the same resolver
@@ -2121,20 +3135,20 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     /* Track the canonical path, not the spelling, so `x.esk` and `./x.esk`
      * cannot compile the same module twice. */
     const int tracked = vm_track_loaded_module(path);
-    if (tracked < 0) return -1;
-    if (tracked == 0 && (!exports || max_exports <= 0)) return 0;
-
-    /* Read the selected module source. Product modules come from the generated
-     * registry; native and test-module builds retain their filesystem reader. */
+    if (tracked < 0 || (tracked == 0 && (!exports || max_exports <= 0))) {
 #if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
-    size_t embedded_len = strlen(embedded_source);
-    char* src = (char*)malloc(embedded_len + 1);
+        free(provided_source);
+#endif
+        return tracked;
+    }
+
+#if defined(ESHKOL_VM_PRODUCT_EMBEDDED_MODULES) && !defined(ESHKOL_VM_TEST_MODULES)
+    char* src = provided_source ? provided_source : strdup(embedded_source);
     if (!src) {
-        vm_compile_error("cannot allocate embedded module source buffer", path);
+        vm_compile_error("cannot allocate browser module source buffer", path);
         return -1;
     }
-    memcpy(src, embedded_source, embedded_len + 1);
-    long len = (long)embedded_len;
+    size_t len = strlen(src);
 #else
     FILE* mf = fopen(path, "r");
     if (!mf) {
@@ -2257,7 +3271,25 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     char exported[128][128];
     int n_exported = 0;
     int has_provide = 0;
-    char defined[128][128];
+    /* Public exports remain bounded by the existing ABI, but private names
+     * must cover every definition in the loaded module. A fixed 128/256
+     * table silently truncated core.sblc (152 definitions), leaving tail
+     * helpers unmangled and unresolved. Size the temporary tables from the
+     * forms actually parsed. */
+    const size_t binding_capacity = n_forms ? (size_t)n_forms : 1;
+    char (*defined)[128] = calloc(binding_capacity, sizeof(*defined));
+    char (*private_names)[128] = calloc(binding_capacity, sizeof(*private_names));
+    if (!defined || !private_names) {
+        free(defined);
+        free(private_names);
+        vm_compile_error("cannot allocate module binding tables", mod_name);
+        for (int i = 0; i < n_forms; ++i) free_node(forms[i]);
+        src_ptr = saved_src;
+        g_compiler_ctx.source_path = saved_source_path;
+        free(owned_source_path);
+        free(src);
+        return -1;
+    }
     int n_defined = 0;
     for (int i = 0; i < n_forms; ++i) {
         Node* form = forms[i];
@@ -2274,18 +3306,17 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
             const char* symbol = name->type == N_SYMBOL ? name->symbol :
                 (name->type == N_LIST && name->n_children > 0 &&
                  name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
-            if (symbol && n_defined < 128) {
+            if (symbol && (size_t)n_defined < binding_capacity) {
                 strncpy(defined[n_defined], symbol, 127);
                 defined[n_defined++][127] = '\0';
             }
         }
     }
-    char private_names[128][128];
     int n_private = 0;
     if (enforce_visibility && has_provide) {
         for (int i = 0; i < n_exported; ++i)
             vm_register_public_import(exported[i]);
-        for (int i = 0; i < n_defined && n_private < 128; ++i) {
+        for (int i = 0; i < n_defined && (size_t)n_private < binding_capacity; ++i) {
             if (!vm_private_name_contains(exported, n_exported, defined[i])) {
                 strncpy(private_names[n_private], defined[i], 127);
                 private_names[n_private++][127] = '\0';
@@ -2370,6 +3401,8 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     g_compiler_ctx.source_path = saved_source_path;
     free(owned_source_path);
     free(src);
+    free(defined);
+    free(private_names);
     return discovered_exports;
 }
 
@@ -2958,24 +3991,37 @@ oom:
  *         a converter that raises cannot leave a partially-bound parameter
  *         stack, and cleanup never re-evaluates a parameter expression. */
 static void compile_form_parameterize(FuncChunk* c, Node* node, int tail) {
-    Node* head = node->children[0];
-    (void)head;
     Node* bindings = node->children[1];
     int saved_locals = c->n_locals;
-    int parameter_slots[64];
-    int raw_value_slots[64];
-    int converted_value_slots[64];
-    int n_bindings = 0;
+    enum { binding_limit = sizeof(((VM*)0)->wind_stack) /
+                           sizeof(((VM*)0)->wind_stack[0]) };
+    int parameter_slots[binding_limit];
+    int raw_value_slots[binding_limit];
+    int converted_value_slots[binding_limit];
+    int n_bindings = bindings->n_children;
 
-    /* Preserve the normal left-to-right evaluation of binding expressions. */
-    for (int i = 0; i < bindings->n_children && n_bindings < 64; i++) {
+    if (bindings->type != N_LIST || bindings->is_vector || n_bindings > binding_limit) {
+        vm_compile_error("parameterize: invalid binding list", NULL);
+        return;
+    }
+    c->scope_depth++;
+    for (int i = 0; i < n_bindings; i++) {
         Node* binding = bindings->children[i];
-        if (binding->type != N_LIST || binding->n_children != 2) continue;
+        if (binding->type != N_LIST || binding->is_vector || binding->n_children != 2) {
+            vm_compile_error("parameterize: expected a parameter and value", NULL);
+            c->n_locals = saved_locals;
+            c->scope_depth--;
+            return;
+        }
         compile_expr(c, binding->children[0], 0);
-        parameter_slots[n_bindings] = add_temporary_local(c, "__parameterize_parameter__");
+        parameter_slots[i] = add_operand_local(c);
         compile_expr(c, binding->children[1], 0);
-        raw_value_slots[n_bindings] = add_temporary_local(c, "__parameterize_raw_value__");
-        n_bindings++;
+        raw_value_slots[i] = add_operand_local(c);
+    }
+    if (n_bindings == 0) {
+        vm_compile_scope_body(c, node, 2, saved_locals, tail);
+        c->scope_depth--;
+        return;
     }
 
     /* Converters run after all binding expressions but before the first push.
@@ -3003,8 +4049,7 @@ static void compile_form_parameterize(FuncChunk* c, Node* node, int tail) {
     for (int i = 2; i < node->n_children; i++) {
         if (i > 2 && !vm_is_definition_form(node->children[i - 1]))
             chunk_emit(c, OP_POP, 0);
-        compile_expr(c, node->children[i],
-                     n_bindings == 0 && tail && i == node->n_children - 1);
+        compile_expr(c, node->children[i], 0);
     }
 
     /* Pop each stored parameter in reverse order without re-evaluation. */
@@ -3017,7 +4062,7 @@ static void compile_form_parameterize(FuncChunk* c, Node* node, int tail) {
     int n_locals = c->n_locals - saved_locals;
     if (n_locals > 0) chunk_emit(c, OP_POPN, n_locals);
     c->n_locals = saved_locals;
-    return;
+    c->scope_depth--;
 }
 
 /** @brief Emit an exact/minimum arity check for a values packet in
@@ -3060,7 +4105,7 @@ static void compile_bind_values_formals(FuncChunk* c, int result_slot,
 
     int dot = -1;
     for (int i = 0; i < formals->n_children; i++) {
-        if (is_sym(formals->children[i], ".")) { dot = i; break; }
+        if (vm_is_dot(formals->children[i])) { dot = i; break; }
     }
     int fixed = dot >= 0 ? dot : formals->n_children;
     Node* rest = NULL;
@@ -3127,6 +4172,7 @@ static void compile_form_let_values(FuncChunk* c, Node* node, int tail,
     int* result_slots = (int*)malloc((size_t)binding_cap * sizeof(*result_slots));
     Node** formals = (Node**)malloc((size_t)binding_cap * sizeof(*formals));
     int n_bindings = 0;
+    c->scope_depth++;
 
     for (int b = 0; b < bindings_list->n_children; b++) {
         Node* binding = bindings_list->children[b];
@@ -3166,6 +4212,7 @@ static void compile_form_let_values(FuncChunk* c, Node* node, int tail,
     }
 
     vm_compile_scope_body(c, node, 2, saved_locals, tail);
+    c->scope_depth--;
     free(result_slots);
     free(formals);
 }
@@ -3279,7 +4326,9 @@ static void compile_form_guard(FuncChunk* c, Node* node, int tail) {
      * between an enclosing call's callee/arguments and makes the subsequent
      * CALL read a local value as its function (SW-86b). */
     int saved_body_locals = c->n_locals;
+    c->scope_depth++;
     vm_compile_scope_body(c, node, 2, saved_body_locals, tail);
+    c->scope_depth--;
     c->guard_self_tail_only = saved_guard_self_tail_only;
     c->guard_pop_on_self_tail = saved_guard_pop_on_self_tail;
 
@@ -3301,7 +4350,6 @@ static void compile_form_guard(FuncChunk* c, Node* node, int tail) {
      * result must return through the suspended guard continuation (for example
      * a guard used as an argument to equal? at top level). */
     /* Compile clauses inside the handler function */
-    int hf_end_patches[32]; int hf_n_end = 0;
     for (int ci = 1; ci < clause_list->n_children; ci++) {
         Node* clause = clause_list->children[ci];
         if (clause->type != N_LIST || clause->n_children < 1) continue;
@@ -3466,42 +4514,44 @@ static void compile_form_guard(FuncChunk* c, Node* node, int tail) {
     return;
 }
 
-/** @brief Compile `(dynamic-wind before thunk after)`: calls @p before,
- *         pushes @p after onto the VM's wind stack (OP_WIND_PUSH) so
- *         non-local exits (continuations, exceptions) still run it, calls
- *         @p thunk, pops the wind entry (OP_WIND_POP), then calls @p after
- *         on the normal-exit path too — leaving @p thunk's result as TOS
- *         after @p after's own (discarded) result is popped. */
-static void compile_form_dynamic_wind(FuncChunk* c, Node* node, int tail) {
-    Node* head = node->children[0];
-    (void)head; (void)tail;
-    /* Evaluate `before` once and keep the closure: the wind entry has to
-     * record it so a continuation re-entering this extent can run it again
-     * (R7RS rerooting). Recording only `after` made re-entry resume the body
-     * with its setup undone. */
-    compile_expr(c, node->children[1], 0);
-    chunk_emit(c, OP_DUP, 0);
-    chunk_emit(c, OP_CALL, 0);        /* call before() ... */
-    chunk_emit(c, OP_POP, 0);         /* ... and discard its result */
+/* Give each wind entry its own closure identity, even when multiple extents
+ * share a callback. The wrapper also lets the unwinder call any VM procedure. */
+static void compile_wind_callback(FuncChunk* c, int slot) {
+    int jump = placeholder(c);
+    int fn = chunk_add_const(c, INT_VAL(VM_PACK_FUNC_ARITY(c->code_len, 0)));
+    chunk_emit(c, OP_GET_UPVALUE, 0);
+    chunk_emit(c, OP_TAIL_CALL, 0);
+    chunk_emit(c, OP_RETURN, 0);
+    patch(c, jump, OP_JUMP, c->code_len);
+    chunk_emit(c, OP_GET_LOCAL, slot);
+    chunk_emit_closure(c, fn, 1);
+}
 
-    /* Push [before, after] onto the wind stack */
-    compile_expr(c, node->children[3], 0);
-    chunk_emit(c, OP_WIND_PUSH, 0);
+static void compile_form_dynamic_wind(FuncChunk* c, Node* node) {
+    int saved_locals = c->n_locals;
+    compile_operands_tracked(c, node, 1, 3);
 
-    /* Call thunk() */
-    compile_expr(c, node->children[2], 0);
-    chunk_emit(c, OP_CALL, 0);
+    compile_wind_callback(c, saved_locals);
+    int before = add_operand_local(c);
+    compile_wind_callback(c, saved_locals + 2);
+    int after = add_operand_local(c);
 
-    /* Pop wind stack */
-    chunk_emit(c, OP_WIND_POP, 0);
-
-    /* Call after() (normal exit) */
-    compile_expr(c, node->children[3], 0);
+    chunk_emit(c, OP_GET_LOCAL, before);
     chunk_emit(c, OP_CALL, 0);
     chunk_emit(c, OP_POP, 0);
-    /* thunk result is below after result on stack.
-     * After POP of after_result, thunk_result is TOS. */
-    return;
+    chunk_emit(c, OP_GET_LOCAL, before);
+    chunk_emit(c, OP_GET_LOCAL, after);
+    chunk_emit(c, OP_WIND_PUSH, 0);
+
+    chunk_emit(c, OP_GET_LOCAL, saved_locals + 1);
+    chunk_emit(c, OP_CALL, 0);
+    chunk_emit(c, OP_WIND_POP, 0);
+    chunk_emit(c, OP_GET_LOCAL, after);
+    chunk_emit(c, OP_CALL, 0);
+    chunk_emit(c, OP_POP, 0);
+
+    chunk_emit(c, OP_POPN, c->n_locals - saved_locals);
+    c->n_locals = saved_locals;
 }
 
 /** @brief Compile `(delay expr)` / `(delay-force expr)`: builds
@@ -3626,12 +4676,16 @@ static void compile_form_delay(FuncChunk* c, Node* node, int tail) {
 static void vm_compile_scope_body(FuncChunk* c, Node* node, int body_start,
                                   int saved_locals, int tail) {
     int prior_cleanup = c->tail_cleanup;
+    vm_predeclare_scope_definitions(c, node, body_start);
     for (int i = body_start; i < node->n_children; i++) {
         c->tail_cleanup = prior_cleanup + (c->n_locals - saved_locals);
         int is_last = (i == node->n_children - 1);
         compile_expr(c, node->children[i], is_last ? tail : 0);
-        if (!is_last && !vm_is_definition_form(node->children[i]))
+        if (vm_is_definition_form(node->children[i])) {
+            if (is_last) chunk_emit(c, OP_VOID, 0);
+        } else if (!is_last) {
             chunk_emit(c, OP_POP, 0);
+        }
     }
     c->tail_cleanup = prior_cleanup;
     /* Scope cleanup: remove every local this scope introduced, keeping the
@@ -4086,6 +5140,8 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
     if (node->children[1]->type == N_SYMBOL) {
         /* Simple variable definition */
         int redef_slot = vm_redefinition_target_slot(c, node->children[1]->symbol);
+        if (redef_slot < 0 && (c->enclosing != NULL || c->scope_depth > 0))
+            redef_slot = resolve_local(c, node->children[1]->symbol);
         if (redef_slot < 0 && g_vm_module_predeclared_depth > 0 &&
             c->enclosing == NULL)
             redef_slot = resolve_local(c, node->children[1]->symbol);
@@ -4098,7 +5154,10 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             compile_expr(c, node->children[2], 0);
             chunk_emit(c, OP_VEC_SET, 0);
             chunk_emit(c, OP_POP, 0); /* discard VEC_SET's unspecified value */
-            chunk_emit(c, OP_NIL, 0);
+            /* Internal definitions keep their predeclared slot as a local.
+             * Only a top-level redefinition also provides a top-level result. */
+            if (c->enclosing == NULL && c->scope_depth == 0)
+                chunk_emit(c, OP_NIL, 0);
             return;
         }
         if (redef_slot < 0 && c->enclosing == NULL && c->scope_depth == 0) {
@@ -4161,6 +5220,7 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             root_definition)
             redef_slot = resolve_local(c, fname);
         int forward_slot = root_definition ? vm_forward_function_slot(c, fname) : -1;
+        int predeclared_local = !root_definition ? resolve_local(c, fname) : -1;
         /* A lexical shorthand definition is a mutable binding location, just
          * like a local variable definition.  Establish its box before
          * compiling the procedure body so self and sibling closures capture
@@ -4168,16 +5228,20 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
          * definitions keep their long-standing open-slot/repatch behavior. */
         const int local_function_cell = !root_definition;
         int func_slot;
-        if (local_function_cell && redef_slot < 0 && forward_slot < 0) {
+        if (local_function_cell && redef_slot < 0 && forward_slot < 0 &&
+            predeclared_local < 0) {
             chunk_emit(c, OP_NIL, 0);
             chunk_emit(c, OP_VEC_CREATE, 1);
             func_slot = add_local(c, fname);
             vm_mark_local_slot_boxed(c, func_slot);
+        } else if (predeclared_local >= 0) {
+            func_slot = predeclared_local;
         } else {
             func_slot = redef_slot >= 0 ? redef_slot :
                         (forward_slot >= 0 ? forward_slot : add_local(c, fname));
         }
-        int stores_existing_slot = redef_slot >= 0 || forward_slot >= 0;
+        int stores_existing_slot = (redef_slot >= 0 || forward_slot >= 0) &&
+                                   predeclared_local < 0;
 
         /* Compile function body into a separate chunk.
          * The body can reference fname via GET_UPVALUE which will be captured
@@ -4228,13 +5292,9 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             free(body_nodes);
         }
 
-        /* Compile body expressions */
-        for (int i = body_start; i < node->n_children; i++) {
-            int is_last = (i == node->n_children - 1);
-            compile_expr(&func, node->children[i], is_last);
-            if (!is_last && !vm_is_definition_form(node->children[i]))
-                chunk_emit(&func, OP_POP, 0);
-        }
+        /* Compile the procedure body as one lexical scope.  The prepass
+         * reserves all internal definitions, including later mutual siblings. */
+        vm_compile_scope_body(&func, node, body_start, func.n_locals, 1);
         chunk_emit(&func, OP_RETURN, 0);
 
         /* Emit function code at end of current chunk, record its PC */
@@ -4595,17 +5655,34 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
         Node* b = vars->children[i];
         if (b->type == N_LIST && b->n_children >= 3) scope_nodes[scope_i++] = b->children[2];
     }
-    /* Bind the loop variables, boxing the ones a nested lambda both captures
-     * and `set!`s so every closure shares one cell (SW-34). */
     for (int i = 0; i < vars->n_children; i++) {
-        Node* b = vars->children[i];
-        if (b->type == N_LIST && b->n_children >= 2 && b->children[0]->type == N_SYMBOL) {
-            const char* vname = b->children[0]->symbol;
-            int box = needs_local_boxing(scope_nodes, n_scope, vname);
-            compile_expr(c, b->children[1], 0);
-            if (box) chunk_emit(c, OP_VEC_CREATE, 1);
-            add_local(c, vname);
-            if (box) c->locals[c->n_locals - 1].boxed = 1;
+        Node* binding = vars->children[i];
+        if (binding->type != N_LIST || binding->n_children < 2 ||
+            binding->n_children > 3 || binding->children[0]->type != N_SYMBOL) {
+            vm_compile_error("do: invalid binding", NULL);
+            free(scope_nodes);
+            for (int j = saved_locals; j < c->n_locals; j++) {
+                free(c->locals[j].name);
+                c->locals[j].name = NULL;
+            }
+            c->n_locals = saved_locals;
+            c->scope_depth--;
+            return;
+        }
+        compile_expr(c, binding->children[1], 0);
+        add_operand_local(c);
+    }
+    for (int i = 0; i < vars->n_children; i++) {
+        Local* local = &c->locals[saved_locals + i];
+        const char* name = vars->children[i]->children[0]->symbol;
+        free(local->name);
+        local->name = strdup(name);
+        local->compiler_temporary = 0;
+        local->boxed = needs_local_boxing(scope_nodes, n_scope, name);
+        if (local->boxed) {
+            chunk_emit(c, OP_GET_LOCAL, local->slot);
+            chunk_emit(c, OP_VEC_CREATE, 1);
+            chunk_emit(c, OP_SET_LOCAL, local->slot);
         }
     }
     free(scope_nodes);
@@ -4618,20 +5695,24 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
         compile_expr(c, test->children[0], 0);
         int jbody = placeholder(c);           /* JUMP_IF_FALSE -> body */
 
-        /* Exit arm: the result sequence. Not in tail position when locals
-         * still have to be popped — a TAIL_CALL would skip the OP_POPN. */
-        int result_tail = (n_do_locals > 0) ? 0 : tail;
+        /* The exit sequence shares the loop scope and its tail cleanup. */
+        int prior_cleanup = c->tail_cleanup;
         if (test->n_children >= 2) {
             for (int i = 1; i < test->n_children; i++) {
                 int is_last = (i == test->n_children - 1);
-                compile_expr(c, test->children[i], is_last ? result_tail : 0);
-                if (!is_last && !vm_is_definition_form(node->children[i]))
+                c->tail_cleanup = prior_cleanup + c->n_locals - saved_locals;
+                compile_expr(c, test->children[i], is_last && tail);
+                if (!is_last && !vm_is_definition_form(test->children[i]))
                     chunk_emit(c, OP_POP, 0);
             }
         } else {
             chunk_emit(c, OP_NIL, 0);
         }
-        int jexit = placeholder(c);           /* JUMP -> past body+step */
+        c->tail_cleanup = prior_cleanup;
+        int result_locals = c->n_locals - saved_locals - n_do_locals;
+        if (result_locals > 0) chunk_emit(c, OP_POPN, result_locals);
+        c->n_locals = saved_locals + n_do_locals;
+        int jexit = placeholder(c);
 
         /* Body. */
         patch(c, jbody, OP_JUMP_IF_FALSE, c->code_len);
@@ -4652,7 +5733,7 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
             Node* b = vars->children[i];
             if (b->type == N_LIST && b->n_children >= 3) {
                 compile_expr(c, b->children[2], 0);
-                add_local(c, " do step");
+                add_temporary_local(c, "__do_step__");
                 n_steps++;
             }
         }
@@ -4693,6 +5774,10 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
     /* Drop the loop variables, keeping the result on top (LE-10). */
     int scoped_locals = c->n_locals - saved_locals;
     if (scoped_locals > 0) chunk_emit(c, OP_POPN, scoped_locals);
+    for (int i = saved_locals; i < c->n_locals; i++) {
+        free(c->locals[i].name);
+        c->locals[i].name = NULL;
+    }
     c->n_locals = saved_locals;
     c->scope_depth--;
     return;
@@ -4757,12 +5842,7 @@ static void compile_form_lambda(FuncChunk* c, Node* node, int tail) {
         free(body_nodes);
     }
 
-    for (int i = 2; i < node->n_children; i++) {
-        int is_last = (i == node->n_children - 1);
-        compile_expr(&func, node->children[i], is_last);
-        if (!is_last && !vm_is_definition_form(node->children[i]))
-            chunk_emit(&func, OP_POP, 0);
-    }
+    vm_compile_scope_body(&func, node, 2, func.n_locals, 1);
     chunk_emit(&func, OP_RETURN, 0);
 
     int cfunc = chunk_add_const(c, INT_VAL(0));
@@ -4884,12 +5964,7 @@ static void compile_form_lambda_2(FuncChunk* c, Node* node, int tail) {
         free(body_nodes);
     }
 
-    for (int i = 2; i < node->n_children; i++) {
-        int is_last = (i == node->n_children - 1);
-        compile_expr(&func, node->children[i], is_last);
-        if (!is_last && !vm_is_definition_form(node->children[i]))
-            chunk_emit(&func, OP_POP, 0);
-    }
+    vm_compile_scope_body(&func, node, 2, func.n_locals, 1);
     chunk_emit(&func, OP_RETURN, 0);
 
     /* Emit: JUMP over lambda body, then body, then CLOSURE */
@@ -5245,6 +6320,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * same switch the native engine's instrumentation honours; normal
      * compilation emits no extra instruction. It precedes the macro check so a
      * macro use is recorded under its own name as well as its expansion. */
+    if (g_macro_total_expansions > kVmMacroMaxExpansions ||
+        g_macro_total_syn_nodes > kVmMacroMaxSynNodes) {
+        return;
+    }
+
     if (node->type == N_LIST && node->n_children > 0 &&
         node->children[0]->type == N_SYMBOL && node->children[0]->symbol &&
         vm_language_coverage_compilation_enabled()) {
@@ -5257,6 +6337,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * A keyword is a macro here unless a newer lexical binding of its exact
      * spelling is in scope (a caller's local, or a binder of the same
      * expansion for a colored head). */
+    if (g_macro_total_expansions > kVmMacroMaxExpansions ||
+        g_macro_total_syn_nodes > kVmMacroMaxSynNodes) {
+        return;
+    }
+
     if (node->type == N_LIST && node->n_children > 0 &&
         node->children[0]->type == N_SYMBOL) {
         Node* head = node->children[0];
@@ -5308,6 +6393,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
     if (node->type == N_BOOL) {
         chunk_emit(c, node->numval ? OP_TRUE : OP_FALSE, 0);
+        return;
+    }
+
+    if (g_macro_total_expansions > kVmMacroMaxExpansions ||
+        g_macro_total_syn_nodes > kVmMacroMaxSynNodes) {
         return;
     }
 
@@ -5448,14 +6538,20 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
             chunk_emit(c, OP_NIL, 0);
         } else if (node->symbol[0] == '?') {
             compile_symbol_literal(c, node->symbol);
+        } else if (is_sym(node, "compose")) {
+            compile_compose_procedure(c);
         } else if (vm_private_import_matches_unqualified(node->symbol)) {
             vm_compile_error("module-private binding is not visible to this importer",
                              node->symbol);
             chunk_emit(c, OP_NIL, 0);
-        } else {
-            if (!g_vm_bootstrapping_standard_library)
-                fprintf(stderr, "WARNING: undefined variable '%s'\n", node->symbol);
+        } else if (vm_eval_unbound(node->symbol)) {
             chunk_emit(c, OP_NIL, 0);
+        } else {
+            /* A closure or delayed body may run after another REPL input or
+             * later definition has created this binding. Preserve its spelling
+             * in the bytecode so a read consults the executing VM's globals. */
+            compile_packed_string_literal(c, node->symbol, strlen(node->symbol));
+            chunk_emit(c, OP_NATIVE_CALL, VM_NATIVE_LATE_GLOBAL_READ);
         }
         return;
     }
@@ -5463,6 +6559,8 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
     if (node->type != N_LIST || node->n_children == 0) { chunk_emit(c, OP_NIL, 0); return; }
 
     Node* head = node->children[0];
+    if (!vm_eval_allow_head(c, head)) { chunk_emit(c, OP_NIL, 0); return; }
+    if (vm_eval_ad_lower(c, node)) return;
 
     if (is_sym(head, "differentiate") && !vm_head_user_rebound(c, head) && node->n_children >= 2) {
         Node* mode = node->children[1];
@@ -5735,6 +6833,18 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
             chunk_emit(c, OP_CONS, 0);
         }
         chunk_emit(c, OP_NATIVE_CALL, 473);
+        return;
+    }
+
+    if (is_sym(head, "time")) {
+        if (node->n_children != 2) {
+            vm_compile_error("time requires exactly 1 argument", NULL);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
+        chunk_emit(c, OP_NATIVE_CALL, 2736);
+        compile_expr(c, node->children[1], 0);
+        chunk_emit(c, OP_NATIVE_CALL, 2741);
         return;
     }
 
@@ -6306,8 +7416,14 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
     if (is_sym(head, "make-parameter") &&
         (node->n_children == 2 || node->n_children == 3)) {
         compile_expr(c, node->children[1], 0);
-        if (node->n_children == 3) compile_expr(c, node->children[2], 0);
-        else chunk_emit(c, OP_NIL, 0);
+        if (node->n_children == 3) {
+            int saved_locals = c->n_locals;
+            add_operand_local(c);
+            compile_expr(c, node->children[2], 0);
+            c->n_locals = saved_locals;
+        } else {
+            chunk_emit(c, OP_NIL, 0);
+        }
         chunk_emit(c, OP_NATIVE_CALL, 700);
         return;
     }
@@ -6421,7 +7537,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * R7RS: call before(), register after on wind stack, call thunk(),
      * pop wind stack, call after(). If a continuation escapes through
      * this dynamic-wind, the after thunk is called during unwinding. */
-    if (is_sym(head, "dynamic-wind") && node->n_children == 4) { compile_form_dynamic_wind(c, node, tail); return; }
+    if (is_sym(head, "dynamic-wind") && node->n_children == 4) { compile_form_dynamic_wind(c, node); return; }
 
     /* (delay expr) → create a promise: #(#f <thunk>)
      * The thunk is a nullary closure wrapping expr. */
@@ -6488,8 +7604,15 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(1)));
         chunk_emit(c, OP_NIL, 0);
         compile_expr(c, node->children[1], 0);
+        chunk_emit(c, OP_DUP, 0);
+        chunk_emit(c, OP_NATIVE_CALL, VM_NATIVE_PROMISE_P);
+        int wrap_value = placeholder(c);
+        chunk_emit(c, OP_POPN, 2);  /* Keep the original promise above the two unused slots. */
+        int done = placeholder(c);
+        patch(c, wrap_value, OP_JUMP_IF_FALSE, c->code_len);
         chunk_emit(c, OP_VEC_CREATE, 3);
         chunk_emit(c, OP_NATIVE_CALL, VM_NATIVE_PROMISE_CREATE);
+        patch(c, done, OP_JUMP, c->code_len);
         return;
     }
     if (is_sym(head, "promise?") && node->n_children == 2) {
@@ -6593,7 +7716,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
     if ((is_sym(head, "__vm_case_lambda_exact_arity_internal__") ||
          is_sym(head, "__vm_case_lambda_min_arity_internal__")) &&
         node->n_children == 3) {
+        /* The comparison consumes both operands. They contribute no lexical
+         * slots to the enclosing clause dispatcher. */
+        int before_operands = c->n_locals;
         compile_operands_tracked(c, node, 1, 2);
+        c->n_locals = before_operands;
         /* Don't resolve Scheme `=`/`>=` here: case-lambda dispatch must stay
          * independent of lexical bindings with those names. */
         chunk_emit(c, is_sym(head, "__vm_case_lambda_exact_arity_internal__")
@@ -6947,7 +8074,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
     /* (quasiquote datum) — compile with unquote/unquote-splicing support */
     if (is_sym(head, "quasiquote") && node->n_children == 2) {
-        compile_quasiquote(c, node->children[1]);
+        compile_quasiquote(c, node->children[1], 1);
         return;
     }
 
@@ -7035,43 +8162,15 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
     /* -- syntax-error -- */
     if (is_sym(head, "syntax-error")) {
-        if (node->n_children >= 2)
-            fprintf(stderr, "SYNTAX ERROR: %s\n",
-                    node->children[1]->type == N_STRING ? node->children[1]->string_data : "unknown");
+        const char* detail = (node->n_children >= 2 && node->children[1]->type == N_STRING)
+                             ? node->children[1]->string_data : NULL;
+        vm_compile_error("syntax-error", detail);
         return;
     }
 
-    /* -- include / include-ci -- */
-    if ((is_sym(head, "include") || is_sym(head, "include-ci")) && node->n_children >= 2) {
-#ifdef ESHKOL_VM_NO_DISASM
-        /* WASM: no filesystem, skip include */
+    if (is_sym(head, "include") || is_sym(head, "include-ci")) {
+        vm_compile_include(c, node, tail);
         return;
-#else
-        if (node->children[1]->type != N_STRING ||
-            !node->children[1]->string_data) {
-            vm_compile_error("include path must be a string literal", NULL);
-            return;
-        }
-        const char* path = node->children[1]->string_data;
-        int fold_case = is_sym(head, "include-ci");
-        FILE* incf = fopen(path, "r");
-        if (incf) {
-            fseek(incf, 0, SEEK_END); long len = ftell(incf); fseek(incf, 0, SEEK_SET);
-            char* src = (char*)malloc(len + 1);
-            if (src) {
-                fread(src, 1, len, incf); src[len] = 0; fclose(incf);
-                const char* saved = src_ptr;
-                int saved_fold_case = g_compiler_ctx.fold_case_symbols;
-                src_ptr = src;
-                g_compiler_ctx.fold_case_symbols = fold_case;
-                while (1) { skip_ws(); if (!*src_ptr) break; Node* e = parse_sexp(); if (!e) break; compile_expr(c, e, 0); free_node(e); }
-                src_ptr = saved;
-                g_compiler_ctx.fold_case_symbols = saved_fold_case;
-                free(src);
-            } else fclose(incf);
-        }
-        return;
-#endif
     }
 
     /* -- OALR forms (pass-through: ownership enforced at compile-time, not runtime) -- */
@@ -7105,6 +8204,118 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      *    consume, and the enclosing sequence's pop stays balanced. -- */
     if (is_sym(head, "define-type")) { chunk_emit(c, OP_VOID, 0); return; }
 
+    /* -- Hardware layouts, compile-time layout metrics, static-assert, field access, unsafe-asm -- */
+    if (is_sym(head, "define-layout") && !vm_head_user_rebound(c, head)) {
+        vm_register_hardware_layout(node, 1);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if (is_sym(head, "static-assert") && !vm_head_user_rebound(c, head)) {
+        if (node->n_children < 2 || node->n_children > 3) {
+            vm_compile_error("static-assert requires 1 condition and optional message string", NULL);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
+        const char* msg = "assertion condition evaluated to false";
+        if (node->n_children == 3 && node->children[2]->type == N_STRING &&
+            node->children[2]->string_data) {
+            msg = node->children[2]->string_data;
+        }
+        int64_t val = 0;
+        if (vm_eval_const_layout_expr(node->children[1], &val, "static-assert") && val == 0) {
+            vm_compile_error("static-assert failed", msg);
+        }
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
+    if ((is_sym(head, "sizeof") || is_sym(head, "alignof")) && !vm_head_user_rebound(c, head)) {
+        int is_sizeof = is_sym(head, "sizeof");
+        const char* who = is_sizeof ? "sizeof" : "alignof";
+        if (node->n_children != 2) {
+            vm_compile_error("sizeof/alignof requires 1 type/layout argument", who);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        uint64_t sz = 0, al = 1;
+        if (!vm_resolve_layout_type_metrics(node->children[1], &sz, &al, who)) {
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)(is_sizeof ? sz : al))));
+        return;
+    }
+    if ((is_sym(head, "offsetof") || is_sym(head, "bit-offset")) && !vm_head_user_rebound(c, head)) {
+        int is_offsetof = is_sym(head, "offsetof");
+        const char* who = is_offsetof ? "offsetof" : "bit-offset";
+        if (node->n_children != 3 ||
+            node->children[1]->type != N_SYMBOL ||
+            node->children[2]->type != N_SYMBOL) {
+            vm_compile_error("offsetof/bit-offset requires (<layout> <field>)", who);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        const VmLayoutDef* layout = vm_find_layout(node->children[1]->symbol);
+        if (!layout) {
+            vm_compile_error("unknown layout", node->children[1]->symbol);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        const VmLayoutField* field = vm_find_layout_field(layout, node->children[2]->symbol);
+        if (!field) {
+            vm_compile_error("unknown layout field", node->children[2]->symbol);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            return;
+        }
+        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)(is_offsetof ? field->byte_offset : field->bit_offset))));
+        return;
+    }
+    if (is_sym(head, "field-addr") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 0, 0, 1, "field-addr");
+        return;
+    }
+    if (is_sym(head, "field-ref") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 0, 0, 0, "field-ref");
+        return;
+    }
+    if (is_sym(head, "field-set!") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 1, 0, 0, "field-set!");
+        return;
+    }
+    if (is_sym(head, "volatile-field-ref") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 0, 1, 0, "volatile-field-ref");
+        return;
+    }
+    if (is_sym(head, "volatile-field-set!") && !vm_head_user_rebound(c, head)) {
+        vm_compile_layout_field_access(c, node, 1, 1, 0, "volatile-field-set!");
+        return;
+    }
+    if (is_sym(head, "unsafe-asm") && !vm_head_user_rebound(c, head)) {
+        vm_compile_unsafe_asm(c, node);
+        return;
+    }
+
+    /* -- forall (polymorphic type annotation form: compile-time only, evaluates body if 3+ children) -- */
+    if (is_sym(head, "forall") && !vm_head_user_rebound(c, head)) {
+        if (node->n_children >= 3) {
+            compile_expr(c, node->children[node->n_children - 1], tail);
+        } else {
+            chunk_emit(c, OP_VOID, 0);
+        }
+        return;
+    }
+
+    /* -- extern-var (typed foreign variable declaration: compile-time checked) -- */
+    if (is_sym(head, "extern-var") && !vm_head_user_rebound(c, head)) {
+        if (node->n_children < 3 || node->children[1]->type != N_SYMBOL ||
+            node->children[2]->type != N_SYMBOL) {
+            vm_compile_error("extern-var: expected (extern-var type name)", NULL);
+            return;
+        }
+        vm_compile_error("extern-var: foreign variable symbol is not permitted in this VM capability policy",
+                         node->children[2]->symbol);
+        return;
+    }
+
     /* A declaration yields the unspecified value. An ascription checks its
      * evaluated operand before yielding that same value. */
     if (is_sym(head, ":") && node->n_children == 3 && !vm_head_user_rebound(c, head)) {
@@ -7133,6 +8344,10 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * instead of aliasing the number? opcode, which omitted RATIONAL/BIGNUM. */
     if (is_sym(head, "real?") && node->n_children == 2) {
         compile_expr(c, node->children[1], 0); chunk_emit(c, OP_NATIVE_CALL, 1697); return;
+    }
+
+    if (is_sym(head, "ptr->string") && node->n_children == 2 && !vm_head_user_rebound(c, head)) {
+        compile_expr(c, node->children[1], 0); chunk_emit(c, OP_NATIVE_CALL, 2373); return;
     }
 
     /* `derivative` curried form (ESH-0369): `(derivative f)` with no point is
@@ -7321,7 +8536,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
         compile_expr(c, head, 0);  /* push function */
         add_temporary_local(c, "__call_func__");
         for (int i = 1; i < node->n_children; i++) {
-            compile_expr(c, node->children[i], 0);
+            if (i == 2 && builtin_operands == 0 &&
+                (is_sym(head, "tensor-reduce") || is_sym(head, "tensor-reduce-all")) &&
+                node->children[i]->type == N_SYMBOL)
+                compile_quote(c, node->children[i]);
+            else compile_expr(c, node->children[i], 0);
             add_temporary_local(c, "__call_arg__");
         }
         for (int i = 0; i < pad_absent_args; i++) {

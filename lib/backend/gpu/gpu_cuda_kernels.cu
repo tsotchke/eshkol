@@ -797,4 +797,204 @@ int cuda_ozaki_reconstruct_f64(double* C, const int32_t* Gall,
     return (err == cudaSuccess) ? 0 : -1;
 }
 
+// ============================================================================
+// Generalized Ozaki Scheme II CUDA Kernels (arXiv:2609.37693)
+// Linear-in-N CRT reduction, R |> C Toom-2 epilogue, and 256-bit-constant
+// double-double CRT reconstruction.
+// ============================================================================
+
+__device__ __forceinline__ int64_t oz2_centered_mod(int64_t x, int m) {
+    int64_t r = x % (int64_t)m;
+    if (r < 0) r += m;
+    if (r > m / 2) r -= m;
+    return r;
+}
+
+__device__ __forceinline__ int64_t oz2_pos_mod(int64_t x, int m) {
+    int64_t r = x % (int64_t)m;
+    return (r < 0) ? (r + m) : r;
+}
+
+__global__ void ozaki2_row_exp_f64_kernel(const double* A, uint64_t M, uint64_t K,
+                                          int* row_exp) {
+    for (uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+         i < M; i += (uint64_t)blockDim.x * gridDim.x) {
+        double mx = 0.0;
+        const double* row = A + i * K;
+        for (uint64_t k = 0; k < K; ++k) {
+            double v = fabs(row[k]);
+            if (v > mx) mx = v;
+        }
+        int e = 0;
+        if (mx > 0.0) (void)frexp(mx, &e);
+        row_exp[i] = 52 - e;
+    }
+}
+
+__global__ void ozaki2_col_exp_f64_kernel(const double* B, uint64_t K, uint64_t N,
+                                          int* col_exp) {
+    for (uint64_t j = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+         j < N; j += (uint64_t)blockDim.x * gridDim.x) {
+        double mx = 0.0;
+        for (uint64_t k = 0; k < K; ++k) {
+            double v = fabs(B[k * N + j]);
+            if (v > mx) mx = v;
+        }
+        int e = 0;
+        if (mx > 0.0) (void)frexp(mx, &e);
+        col_exp[j] = 52 - e;
+    }
+}
+
+// Reduce A (row-major M x K) modulo each modulus m_l into N_mod int8 planes.
+__global__ void ozaki2_reduce_a_int8_kernel(const double* A, uint64_t M, uint64_t K,
+                                            const int* row_exp, const int* moduli,
+                                            int n_mod, int8_t* planes) {
+    uint64_t tot = M * K;
+    for (uint64_t idx = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+         idx < tot; idx += (uint64_t)blockDim.x * gridDim.x) {
+        uint64_t i = idx / K;
+        int64_t ai = (int64_t)llround(ldexp(A[idx], row_exp[i]));
+        for (int l = 0; l < n_mod; ++l) {
+            int m = moduli[l];
+            int64_t r = oz2_centered_mod(ai, m);
+            if (r > 127) r = 127;
+            if (r < -128) r = -128;
+            planes[(uint64_t)l * tot + idx] = (int8_t)r;
+        }
+    }
+}
+
+// Reduce B (row-major K x N) modulo each modulus m_l into N_mod transposed
+// (col-major K x N) int8 planes for TN cuBLAS INT8 GEMM.
+__global__ void ozaki2_reduce_b_int8_kernel(const double* B, uint64_t K, uint64_t N,
+                                            const int* col_exp, const int* moduli,
+                                            int n_mod, int8_t* planes) {
+    uint64_t tot = K * N;
+    for (uint64_t idx = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+         idx < tot; idx += (uint64_t)blockDim.x * gridDim.x) {
+        uint64_t k = idx / N;
+        uint64_t j = idx - k * N;
+        int64_t bi = (int64_t)llround(ldexp(B[idx], col_exp[j]));
+        uint64_t dst = k + j * K;
+        for (int l = 0; l < n_mod; ++l) {
+            int m = moduli[l];
+            int64_t r = oz2_centered_mod(bi, m);
+            if (r > 127) r = 127;
+            if (r < -128) r = -128;
+            planes[(uint64_t)l * tot + dst] = (int8_t)r;
+        }
+    }
+}
+
+// R |> C Toom-2 epilogue (arXiv:2609.37693 Section III-C):
+// Reduces W0, W1, W2 modulo m BEFORE combining limbs so FP32/INT32 accumulators
+// never overflow the cross-term combination.
+__global__ void ozaki2_toom_epilogue_r_then_c_kernel(
+    const float* W0, const float* W1, const float* W2,
+    int32_t* out_res, uint64_t count, int m, int b) {
+    int64_t bm = oz2_pos_mod((int64_t)b, m);
+    int64_t b2m = oz2_pos_mod(bm * bm, m);
+    for (uint64_t idx = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+         idx < count; idx += (uint64_t)blockDim.x * gridDim.x) {
+        int64_t r0 = oz2_pos_mod((int64_t)llround((double)W0[idx]), m);
+        int64_t r1 = oz2_pos_mod((int64_t)llround((double)W1[idx]), m);
+        int64_t r2 = oz2_pos_mod((int64_t)llround((double)W2[idx]), m);
+        int64_t cross = oz2_pos_mod(r2 - r0 - r1, m);
+        out_res[idx] = (int32_t)oz2_pos_mod(r0 + bm * cross + b2m * r1, m);
+    }
+}
+
+// Double-double CRT reconstruction using 256-bit precomputed constants
+// (supports N up to 32 moduli / K up to 2^18+).
+__global__ void ozaki2_reconstruct_crt_f64_kernel(
+    double* C, const int32_t* residues, const int* moduli,
+    const double* sl1, const double* sl2,
+    double P1, double P2, double Pinv, int n_mod,
+    const int* row_exp, const int* col_exp,
+    uint64_t M, uint64_t N, uint64_t row_off, uint64_t col_off, uint64_t ldc) {
+    uint64_t tot = M * N;
+    for (uint64_t idx = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x;
+         idx < tot; idx += (uint64_t)blockDim.x * gridDim.x) {
+        uint64_t i = idx / N;
+        uint64_t j = idx - i * N;
+        double hi = 0.0, lo = 0.0;
+        for (int l = 0; l < n_mod; ++l) {
+            int m = moduli[l];
+            int64_t r = oz2_pos_mod((int64_t)residues[(uint64_t)l * tot + idx], m);
+            double p1 = (double)r * sl1[l];
+            double p2 = (double)r * sl2[l];
+            double s = hi + p1;
+            double v = s - hi;
+            double e = (hi - (s - v)) + (p1 - v);
+            hi = s;
+            lo += e + p2;
+        }
+        double k_est = rint((hi + lo) * Pinv);
+        double kp1 = k_est * P1;
+        double kp1_err = fma(k_est, P1, -kp1);
+        double rem = (hi - kp1) + (lo - kp1_err - k_est * P2);
+        if (rem > 0.5 * P1) rem -= P1 + P2;
+        else if (rem < -0.5 * P1) rem += P1 + P2;
+        C[(row_off + i) * ldc + (col_off + j)] =
+            ldexp(rem, -(row_exp[row_off + i] + col_exp[col_off + j]));
+    }
+}
+
+int cuda_ozaki2_reduce_a_int8(const double* A, uint64_t M, uint64_t K,
+                              const int* d_moduli, int n_mod,
+                              int* d_row_exp, int8_t* d_planes, void* stream) {
+    cudaStream_t st = static_cast<cudaStream_t>(stream);
+    int bs = 256;
+    int g1 = (int)((M + bs - 1) / bs); if (g1 > 65535) g1 = 65535; if (g1 < 1) g1 = 1;
+    ozaki2_row_exp_f64_kernel<<<g1, bs, 0, st>>>(A, M, K, d_row_exp);
+    if (cudaGetLastError() != cudaSuccess) return -1;
+    uint64_t tot = M * K;
+    int g2 = (int)((tot + bs - 1) / bs); if (g2 > 65535) g2 = 65535; if (g2 < 1) g2 = 1;
+    ozaki2_reduce_a_int8_kernel<<<g2, bs, 0, st>>>(A, M, K, d_row_exp, d_moduli, n_mod, d_planes);
+    return (cudaGetLastError() == cudaSuccess) ? 0 : -1;
+}
+
+int cuda_ozaki2_reduce_b_int8(const double* B, uint64_t K, uint64_t N,
+                              const int* d_moduli, int n_mod,
+                              int* d_col_exp, int8_t* d_planes, void* stream) {
+    cudaStream_t st = static_cast<cudaStream_t>(stream);
+    int bs = 256;
+    int g1 = (int)((N + bs - 1) / bs); if (g1 > 65535) g1 = 65535; if (g1 < 1) g1 = 1;
+    ozaki2_col_exp_f64_kernel<<<g1, bs, 0, st>>>(B, K, N, d_col_exp);
+    if (cudaGetLastError() != cudaSuccess) return -1;
+    uint64_t tot = K * N;
+    int g2 = (int)((tot + bs - 1) / bs); if (g2 > 65535) g2 = 65535; if (g2 < 1) g2 = 1;
+    ozaki2_reduce_b_int8_kernel<<<g2, bs, 0, st>>>(B, K, N, d_col_exp, d_moduli, n_mod, d_planes);
+    return (cudaGetLastError() == cudaSuccess) ? 0 : -1;
+}
+
+int cuda_ozaki2_toom_epilogue(const float* W0, const float* W1, const float* W2,
+                              int32_t* out_res, uint64_t count, int m, int b,
+                              void* stream) {
+    cudaStream_t st = static_cast<cudaStream_t>(stream);
+    int bs = 256;
+    int g = (int)((count + bs - 1) / bs); if (g > 65535) g = 65535; if (g < 1) g = 1;
+    ozaki2_toom_epilogue_r_then_c_kernel<<<g, bs, 0, st>>>(W0, W1, W2, out_res, count, m, b);
+    return (cudaGetLastError() == cudaSuccess) ? 0 : -1;
+}
+
+int cuda_ozaki2_reconstruct_crt_f64(double* C, const int32_t* d_residues,
+                                    const int* d_moduli,
+                                    const double* d_sl1, const double* d_sl2,
+                                    double P1, double P2, double Pinv, int n_mod,
+                                    const int* d_row_exp, const int* d_col_exp,
+                                    uint64_t M, uint64_t N,
+                                    uint64_t row_off, uint64_t col_off, uint64_t ldc,
+                                    void* stream) {
+    cudaStream_t st = static_cast<cudaStream_t>(stream);
+    uint64_t tot = M * N;
+    int bs = 256;
+    int g = (int)((tot + bs - 1) / bs); if (g > 65535) g = 65535; if (g < 1) g = 1;
+    ozaki2_reconstruct_crt_f64_kernel<<<g, bs, 0, st>>>(
+        C, d_residues, d_moduli, d_sl1, d_sl2, P1, P2, Pinv, n_mod,
+        d_row_exp, d_col_exp, M, N, row_off, col_off, ldc);
+    return (cudaGetLastError() == cudaSuccess) ? 0 : -1;
+}
+
 } // extern "C"

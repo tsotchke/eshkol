@@ -1,6 +1,6 @@
 # Eshkol Quick Reference Card
 
-**1,069 built-in functions**
+**1,144 built-in functions** on a 1,702-construct declared surface — `v1.4.0-connection` (2026-12-04)
 
 ## Basics
 
@@ -135,7 +135,7 @@
 (vector-map f vec)        ;; map over vector elements
 (vector-map f vec1 vec2 ...)  ;; map over N vectors in lockstep (R7RS 6.9), stops at shortest
 
-;; apply: leading fixed args before the final list argument
+;; apply: leading positional args before the final list argument
 (apply + '(1 2 3))              ;; -> 6
 (apply + 1 2 '(3 4 5))          ;; -> 15 (leading args precede the final list)
 (apply vector-copy (list (vector 7 8 9)))  ;; -> #(7 8 9)  (builtins are values)
@@ -238,7 +238,7 @@ for the full walkthrough.
 (sparse-hessian-nonzeros sp)      ;; nonzero (i j) index pairs
 
 (require core.ad.taylor_numerics)
-(taylor-ode-solve f y0 t0 t1 k n) ;; order-k fixed-step scalar IVP solver
+(taylor-ode-solve f y0 t0 t1 k n) ;; order-k constant-step scalar IVP solver
 (taylor-root f x0 k)              ;; Householder root refinement (k=1 Newton, k=2 Halley)
 (taylor-inverse-series f x0 k)    ;; Taylor series of f^-1 via Lagrange inversion
 ```
@@ -412,7 +412,13 @@ Everything above answers identically on the native engine and the bytecode VM.
 ;; They fall back to CPU when the selected backend is unavailable or too small.
 
 ;; Backends: SIMD | Apple Accelerate AMX (~1.1 TFLOPS)
-;;           | Metal (macOS, sf64) | CUDA (Linux, native f64)
+;;           | Metal (macOS, df64 + Ozaki-II) | CUDA (Linux, native f64 + Blackwell SM120 Ozaki-II)
+
+;; Generalized Ozaki Scheme II — (require math.ozaki)
+;; High-precision f64 GEMM via 256-bit CRT on CPU, Apple Metal, and NVIDIA CUDA
+(ozaki-select-scheme 'int8 1024)        ;; K-adaptive channel table ('int8|'fp8-e4m3|'fp6-e2m3|'fp4-e2m1|'int4)
+(ozaki-scheme-gemm-count scheme)        ;; low-precision GEMM count Q
+(ozaki-exact-for-k? moduli k)           ;; verify coprimality and dynamic range for inner dim K
 ```
 
 ## Consciousness Engine
@@ -593,6 +599,73 @@ reached with `(require core.ad.taylor_models)`.
 (close-port port)
 ```
 
+## Networking & Streaming (v1.4.0-connection)
+
+<!-- doc-example: skip fragment: cheat-sheet entries using assumed bindings (sock, ws, stream, ctx, host, port), not a complete program -->
+```scheme
+;; TCP / UDP / Unix sockets — (require core.net)
+(tcp-listen host port)            ;; listener handle
+(tcp-connect host port)           ;; connected socket
+(tcp-accept listener)             ;; one connection
+(tcp-read sock n)                 ;; read up to n bytes
+(tcp-write sock data)             ;; bytes written
+(tcp-read! sock buf)              ;; fill a caller-owned buffer
+(tcp-write-all! sock buf)         ;; write it all or raise
+(tcp-shutdown sock how)           ;; half-close
+(tcp-close sock)
+(udp-bind host port)
+(udp-sendto sock host port data)
+(udp-recvfrom sock n)
+(unix-socket-connect path)        ;; local IPC
+(net-local-port sock)             ;; also -address / -peer- variants
+(net-nonblocking! sock #t)
+(net-cancel! sock)
+
+;; Scoped: closes on normal return AND on a raise
+(call-with-tcp-listener host port proc)
+(call-with-tcp-connection host port proc)
+(call-with-tcp-accept listener proc)
+(call-with-udp-socket host port proc)
+
+;; Structured failures
+(network-error? e) (network-error-code e)
+(network-error-operation e) (network-error-reason e)
+
+;; TLS — (require core.tls)
+(tls-available?)                  ;; check, never assume
+(tls-client-context)
+(tls-server-context cert key)
+(tls-connect ctx host port)
+(tls-read session n) (tls-write-all! session buf)
+(tls-session-close session) (tls-context-close ctx)
+(call-with-tls-client host port proc)
+(tls-error? e)
+
+;; HTTP/1.1
+(http-request ...)                ;; client
+(http-server-create port)         ;; non-blocking server
+(http-server-accept server)
+(http-server-respond conn status content-type body)
+(http-server-close server)
+;; (require core.http_server) for the parser/router
+(http-request-method req) (http-request-path req)
+(http-request-header req "host") (http-request-body req)
+
+;; WebSocket
+(websocket-connect url)
+(websocket-send ws text) (websocket-send-binary ws bytes)
+(websocket-receive ws) (websocket-close ws)
+
+;; Server-Sent Events — bounded by an admission ticket and a deadline
+(call-with-http-sse-stream conn proc)
+(sse-admit! ...) (sse-send! stream event)
+(sse-progress! stream ...) (sse-finish! stream) (sse-cancel! stream)
+(sse-deadline-ms stream)
+```
+
+Compile with `--strict-resources` (ADR-0056) to have the compiler require every
+socket, TLS session, file and region to be used exactly once.
+
 ## C Interop
 
 <!-- doc-example: skip pseudo-code: a grammar shape; return-type/name/param-types are metavariables -->
@@ -603,6 +676,53 @@ reached with `(require core.ad.taylor_models)`.
 
 ;; With aliasing
 (extern void log :real printf char* ...)
+```
+
+## Low-Level Memory & Hardware Layouts (v1.4.0-connection)
+
+```scheme
+(define-layout packet-hdr
+  :repr-c
+  (magic u32)
+  (flags u16)
+  (len   u16))
+
+(define buf (make-bytevector (sizeof packet-hdr) 0))
+(define base (addr-of buf))
+(field-set! packet-hdr base magic 305419896)
+(field-set! packet-hdr base len 64)
+(field-ref packet-hdr base len)             ;; -> 64
+(offsetof packet-hdr len)                   ;; -> 6
+```
+
+<!-- doc-example: skip fragment: cheat-sheet entries using assumed layout/pointer bindings -->
+```scheme
+;; Layout queries & typed field access (native LLVM, VM, and WASM parity)
+(sizeof Layout)  (alignof Layout)  (offsetof Layout field)  (bit-offset Layout field)
+(field-addr Layout ptr field)
+(field-ref Layout ptr field)           (field-set! Layout ptr field val)
+(volatile-field-ref Layout ptr field)  (volatile-field-set! Layout ptr field val)
+
+;; Raw pointers, volatile/atomic memory, fences & inline assembly
+(null-ptr)  (addr-of obj)  (ptr-add ptr offset)  (ptr->usize p)  (usize->ptr n)
+(volatile-load 'i64 ptr)               (volatile-store! 'i64 ptr val)
+(atomic-load 'i64 ptr 'seq-cst)        (atomic-store! 'i64 ptr val 'seq-cst)
+(atomic-fetch-add! 'i64 ptr 1 'seq-cst)
+(atomic-compare-exchange! 'i64 ptr expected desired 'seq-cst 'acquire)
+(compiler-fence 'seq-cst)              (memory-fence 'seq-cst)
+(unsafe-asm "nop" "" '())              ;; inline assembly (native/kernel)
+```
+
+## Verified BLC Linking (`core.blc_link`)
+
+```scheme
+(require core.blc)
+(require core.blc_link)
+
+(define id (blc-lam (blc-var 1)))
+(define packed (blc8-pack id))             ;; packed octets (MSB-first, zero-padded)
+(define linked (blc8-link packed packed))  ;; compose two closed packed terms
+(blc-closed? (blc8-artifact linked))       ;; -> #t (decode single closed frame, or #f)
 ```
 
 ## Standard Library (require stdlib)
@@ -619,7 +739,7 @@ reached with `(require core.ad.taylor_models)`.
 ;; Currying
 (curry2 f)                ;; curry 2-arg function
 (curry3 f)                ;; curry 3-arg function
-(partial2 f x)            ;; fix first arg
+(partial2 f x)            ;; bind first arg
 
 ;; List utilities
 (iota n)                  ;; (0 1 ... n-1)
@@ -686,6 +806,7 @@ eshkol-run [options] file.esk
 -i, --dump-ir       Dump LLVM IR
 -o, --output FILE   Output binary name
 -c, --compile-only  Object file only
+-O0, -O1, -O2, -O3  Optimization level (applies to both AOT -o and JIT -r/-e)
 -l LIB              Link library
 -L PATH             Library path
 -n, --no-stdlib     Skip stdlib
@@ -697,6 +818,9 @@ eshkol-run [options] file.esk
                     freestanding-kernel-native, freestanding-mcu-native,
                     freestanding-vm, embedded-vm
 -B, --emit-eskb P   Emit a bytecode-VM ESKB module to P
+--strict-types      Treat all type diagnostics as fatal compile errors (`--types=strict`)
+--strict-resources  Enforce compile-time linear resource tracking (ADR-0056)
+--unsafe            Skip static type and ownership checks for legacy programs
 --version           Version string
 --features          This build's compile-time capabilities, as KEY=VALUE lines
 --abi-fingerprint   The object-ABI fingerprint (ADR-0012) this build uses

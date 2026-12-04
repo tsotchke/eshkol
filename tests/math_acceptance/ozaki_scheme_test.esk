@@ -1,0 +1,37 @@
+;;; Acceptance test for lib/math/ozaki.esk (arXiv:2609.37693)
+(require math.ozaki)
+
+(define (check label ok)
+  (if ok
+      (begin (display "PASS: ") (display label) (newline))
+      (error "ozaki_scheme_test failed" label)))
+
+(check "canonical 49 moduli coprime" (ozaki-moduli-coprime? ozaki-coprime-moduli))
+(check "non-coprime rejected" (not (ozaki-moduli-coprime? '(12 15 7))))
+
+(define s-int8-4k (ozaki-select-scheme 'int8 4096))
+(define s-int8-256k (ozaki-select-scheme 'int8 262144))
+(check "int8 4k exact" (ozaki-exact-for-k? (map car s-int8-4k) 4096))
+(check "int8 256k exact (> 16 moduli)"
+       (and (ozaki-exact-for-k? (map car s-int8-256k) 262144)
+            (> (ozaki-scheme-gemm-count s-int8-256k) 16)))
+
+(define s-fp8-16k (ozaki-select-scheme 'fp8-e4m3 16384))
+(define s-fp6-16k (ozaki-select-scheme 'fp6-e2m3 16384))
+(define s-fp4-16k (ozaki-select-scheme 'fp4-e2m1 16384))
+(define s-int4-16k (ozaki-select-scheme 'int4 16384))
+
+(check "fp8-e4m3 16k exact and fewer GEMMs than OzII-FP8 (42)"
+       (and (ozaki-exact-for-k? (map car s-fp8-16k) 16384)
+            (< (ozaki-scheme-gemm-count s-fp8-16k) 42)))
+(check "fp6-e2m3 matches fp8-e4m3 at 16k"
+       (= (ozaki-scheme-gemm-count s-fp6-16k) (ozaki-scheme-gemm-count s-fp8-16k)))
+(check "fp4-e2m1 16k exact and fewer GEMMs than OzII-FP4 (75)"
+       (and (ozaki-exact-for-k? (map car s-fp4-16k) 16384)
+            (< (ozaki-scheme-gemm-count s-fp4-16k) 75)))
+(check "int4 16k exact" (ozaki-exact-for-k? (map car s-int4-16k) 16384))
+
+(check "Toom-2 R |> C identity exact mod 251 base 16" (ozaki-toom-verify-modulus 251 16))
+(check "Toom-2 R |> C identity exact mod 139 base 11" (ozaki-toom-verify-modulus 139 11))
+(check "Toom-2 R |> C identity exact mod 211 base 15" (ozaki-toom-verify-modulus 211 15))
+(display "OZAKI_SCHEME_ESHKOL_PASS") (newline)

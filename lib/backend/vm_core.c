@@ -789,9 +789,9 @@ static int heap_ad_pair_field_set(Heap* h, int32_t ptr, uint64_t generation,
     return heap_ad_pair_nodes_set(h, ptr, generation, car_node, cdr_node);
 }
 
-/* Closed scalar captures keep their tape nodes outside HeapObject. The table
+/* Closure captures and vector elements keep their tape nodes outside HeapObject. The table
  * is indexed by stable heap slots; reuse and heap teardown release each array. */
-static int heap_ad_capture_node_set(Heap* h, int32_t ptr, uint64_t generation,
+static int heap_ad_indexed_node_set(Heap* h, int32_t ptr, uint64_t generation,
                                     int index, int count, int node) {
     if (!h || ptr < 0 || index < 0 || index >= count || count <= 0 ||
         (size_t)count > SIZE_MAX / sizeof(int)) return 0;
@@ -812,7 +812,7 @@ static int heap_ad_capture_node_set(Heap* h, int32_t ptr, uint64_t generation,
     h->ad_pair_nodes[ptr].capture_count = count;
     return 1;
 }
-static int heap_ad_capture_node(const Heap* h, int32_t ptr, uint64_t generation, int index) {
+static int heap_ad_indexed_node(const Heap* h, int32_t ptr, uint64_t generation, int index) {
     if (!h || ptr < 0 || ptr >= h->ad_nodes_capacity || index < 0) return -1;
     const VmAdPairNodes* row = &h->ad_pair_nodes[ptr];
     return row->generation == generation && row->captures && index < row->capture_count
@@ -878,7 +878,40 @@ typedef struct VmNativeEscape {
     void* active_tape;    /* reverse tape owned by the surviving interpreter */
 } VmNativeEscape;
 
+struct VmCoroutine;
+struct VmCoroutineRuntime;
+#if defined(ESHKOL_VM_WASM)
+/* Guest-only, bounded pipe/event-loop state.  Descriptors are opaque indices
+ * and never escape the VM into the browser host. */
+#define VM_GUEST_FD_MAX 64
+#define VM_GUEST_PIPE_MAX 32
+#define VM_GUEST_LOOP_MAX 16
+typedef struct {
+    int open;
+    int pipe;
+    int peer;
+    int writable;
+    size_t len;
+    unsigned char data[4096];
+} VmGuestFd;
+typedef struct {
+    int open;
+    uint32_t generation;
+    int max_fds;
+    int fds[VM_GUEST_FD_MAX];
+    int events[VM_GUEST_FD_MAX];
+    int n_fds;
+} VmGuestLoop;
+#endif
 typedef struct VM {
+    struct VmCoroutineRuntime* coroutines;
+    void* eval_chunk;
+    const VmHostOps *host_ops;
+    VmHostPolicy host_policy;
+    VmGuestFilesystem guest_filesystem;
+    VmHostPrng host_prng;
+    int host_prng_initialized;
+
     /* Program */
     Instr* code;
     int code_len;
@@ -966,6 +999,10 @@ typedef struct VM {
     int halted;
     int error;
     int native_policy;
+#if defined(ESHKOL_VM_WASM)
+    VmGuestFd guest_fds[VM_GUEST_FD_MAX];
+    VmGuestLoop guest_loops[VM_GUEST_LOOP_MAX];
+#endif
 
     /* Promise evaluation is an intrusive chain stored in each evaluating
      * promise's cached slot.  Nonlocal control rolls this chain back to the
@@ -1014,6 +1051,9 @@ typedef struct VM {
     uint64_t ad_scalar_ad_nodes;
     uint64_t ad_tensor_ad_nodes;
     uint64_t ad_finite_difference_evals;
+
+    /* Per-VM last-error text for ADR-0018 core.curvature typed externs. */
+    const char* curvature_last_error;
 
 
     /* VM-lifetime process handles.  A PTY process is exposed to Scheme as
@@ -1173,6 +1213,9 @@ typedef struct VM {
     struct VmOpenUpvalue { int32_t obj; int32_t uv; int32_t slot; }* open_uvs;
     int n_open_uvs;
     int cap_open_uvs;
+    struct { int64_t token; int depth; } region_handle_marks[VM_ARENA_MAX_REGIONS];
+    int n_region_handle_marks;
+    VmLowLevelMem llmem;
 } VM;
 
 /* Record that upvalue @p uv of closure object @p obj reads stack slot @p slot. */
@@ -1205,7 +1248,7 @@ static void vm_close_open_upvalues_from(VM* vm, int first_dead_slot) {
             cl->closure.open_slots && cl->closure.open_slots[e.uv] == e.slot) {
             if (e.slot >= 0 && e.slot < vm->sp) {
                 cl->closure.upvalues[e.uv] = vm->stack[e.slot];
-                if (vm->active_tape && !heap_ad_capture_node_set(&vm->heap, e.obj,
+                if (vm->active_tape && !heap_ad_indexed_node_set(&vm->heap, e.obj,
                         vm->ad_tape_generation, e.uv, cl->closure.n_upvalues,
                         vm->ad_node_map[e.slot])) {
                     fprintf(stderr, "ERROR: reverse-gradient capture metadata allocation failed\n");
@@ -1431,6 +1474,13 @@ static int vm_ensure_const_cap(VM* vm, int need) {
 
 static void vm_init(VM* vm) {
     memset(vm, 0, sizeof(VM));
+#if defined(ESHKOL_VM_WASM) || defined(__EMSCRIPTEN__)
+    vm->host_ops = &vm_host_ops_wasm;
+#else
+    vm->host_ops = &vm_host_ops_hosted;
+#endif
+    vm->host_policy = *vm->host_ops->policy;
+    (void)vm_guest_filesystem_init(&vm->host_policy, &vm->guest_filesystem);
     heap_init(&vm->heap);
     vm->handler_region_bracket_mark = -1;
     vm->constants = NULL;
@@ -1506,22 +1556,22 @@ static double as_number_vm(VM* vm, Value v) {
     if (v.type == VAL_INT) return (double)v.as.i;
     if (v.type == VAL_FLOAT) return v.as.f;
     if (v.type == VAL_CHAR) return (double)v.as.i; /* codepoint */
-    if (v.type == VAL_RATIONAL && vm) {
+    if (v.type == VAL_RATIONAL && vm && is_valid_heap_ptr(vm, v.as.ptr)) {
         VmRational* r = (VmRational*)vm->heap.objects[v.as.ptr]->opaque.ptr;
         /* SW-18: a bignum-backed rational has num/denom = 0/1, so reading the
          * int64 halves unconditionally answered 0.0 for every big rational. */
         if (r && r->is_big) return vm_rational_to_double(r);
         if (r && r->denom != 0) return (double)r->num / (double)r->denom;
     }
-    if (v.type == VAL_BIGNUM && vm) {
+    if (v.type == VAL_BIGNUM && vm && is_valid_heap_ptr(vm, v.as.ptr)) {
         VmBignum* b = (VmBignum*)vm->heap.objects[v.as.ptr]->opaque.ptr;
         if (b) return bignum_to_double(b);
     }
-    if (v.type == VAL_DUAL && vm) {
+    if (v.type == VAL_DUAL && vm && is_valid_heap_ptr(vm, v.as.ptr)) {
         VmDual* d = (VmDual*)vm->heap.objects[v.as.ptr]->opaque.ptr;
         if (d) return d->primal;
     }
-    if (v.type == VAL_HYPER_DUAL && vm) {
+    if (v.type == VAL_HYPER_DUAL && vm && is_valid_heap_ptr(vm, v.as.ptr)) {
         VmHyperDual* hd = (VmHyperDual*)vm->heap.objects[v.as.ptr]->opaque.ptr;
         if (hd) return hd->f;
     }
@@ -1550,10 +1600,54 @@ static int vm_tensor_slot_value(VM* vm, Value v, double* out) {
     }
 }
 
-/** @brief Validate that @p v's heap pointer is in range AND its object
- *         header matches @p type. */
+/** @brief Return non-zero iff @p t is a heap-backed ValType tag whose payload
+ *         lives in Value.as.ptr (rejecting immediate tags such as VAL_INT,
+ *         VAL_FLOAT, VAL_BOOL, VAL_NIL, VAL_VOID, VAL_CHAR, VAL_EOF). */
+static inline int is_heap_value_tag(ValType t) {
+    switch ((int)t) {
+    case VAL_PAIR:
+    case VAL_CLOSURE:
+    case VAL_STRING:
+    case VAL_VECTOR:
+    case VAL_TENSOR:
+    case VAL_KB:
+    case VAL_COMPLEX:
+    case VAL_RATIONAL:
+    case VAL_BIGNUM:
+    case VAL_DUAL:
+    case VAL_FACTOR_GRAPH:
+    case VAL_CONTINUATION:
+    case VAL_WORKSPACE:
+    case VAL_SUBST:
+    case VAL_HASH:
+    case VAL_BYTEVECTOR:
+    case VAL_PARAMETER_OBJ:
+    case VAL_AD_TAPE:
+    case VAL_ERROR_OBJ:
+    case VAL_MANIFOLD:
+    case VAL_PORT:
+    case VAL_HYPER_DUAL:
+    case VAL_RIEMANNIAN_ADAM_STATE:
+    case VAL_FUTURE:
+    case VAL_MULTI_VALUE:
+    case VAL_SYMBOL:
+    case VAL_I128:
+    case VAL_PRNG:
+    case 35: /* VAL_DNC */
+    case 36: /* VAL_SDNC */
+    case 37: /* VAL_COROUTINE */
+    case VAL_ENV:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/** @brief Validate that @p v carries a heap-backed tag, its heap pointer is
+ *         in range, AND its object header matches @p type. */
 static inline int is_heap_type(VM* vm, Value v, HeapType type) {
-    return v.as.ptr >= 0 && v.as.ptr < vm->heap.next_free &&
+    return is_heap_value_tag(v.type) &&
+           is_valid_heap_ptr(vm, v.as.ptr) &&
            vm->heap.objects[v.as.ptr]->type == type;
 }
 
@@ -1621,26 +1715,41 @@ static void print_value(VM* vm, Value v);
  *        (tensor-matmul ...))` renders identically on both the bytecode VM
  *        and the native compiler.
  */
-static void print_tensor_recursive(VM* vm, const VmTensor* t, int dim, int64_t offset) {
-    int64_t dim_size = t->shape[dim];
-    if (dim == t->n_dims - 1) {
-        printf("(");
-        for (int64_t i = 0; i < dim_size; i++) {
-            if (i) printf(" ");
-            print_value(vm, FLOAT_VAL(t->data[offset + i]));
+static void vm_write_tensor_level(VmPort* port, const VmTensor* t, int dim, int64_t offset) {
+    vm_port_write_cstr(port, "(");
+    if (dim + 1 == t->n_dims) {
+        for (int64_t i = 0; i < t->shape[dim]; ++i) {
+            char number[48];
+            if (i) vm_port_write_cstr(port, " ");
+            eshkol_dtoa_shortest(number, sizeof(number), t->data[offset + i]);
+            vm_port_write_cstr(port, number);
         }
-        printf(")");
+    } else {
+        int64_t stride = 1;
+        for (int k = dim + 1; k < t->n_dims; ++k) stride *= t->shape[k];
+        for (int64_t i = 0; i < t->shape[dim]; ++i) {
+            if (i) vm_port_write_cstr(port, " ");
+            vm_write_tensor_level(port, t, dim + 1, offset + i * stride);
+        }
+    }
+    vm_port_write_cstr(port, ")");
+}
+
+static void vm_write_tensor(VM* vm, Value value, VmPort* port) {
+    HeapObject* obj = vm->heap.objects[value.as.ptr];
+    const VmTensor* t = obj ? (const VmTensor*)obj->opaque.ptr : NULL;
+    if (!t || t->n_dims == 0 || t->total == 0) {
+        vm_port_write_cstr(port, "#()");
         return;
     }
-    int64_t stride = 1;
-    for (int k = dim + 1; k < t->n_dims; k++) stride *= t->shape[k];
-    printf("(");
-    for (int64_t i = 0; i < dim_size; i++) {
-        if (i) printf(" ");
-        print_tensor_recursive(vm, t, dim + 1, offset + i * stride);
+    if (!t->shape || !t->data) {
+        vm_port_write_cstr(port, "#<invalid-tensor>");
+        return;
     }
-    printf(")");
+    vm_port_write_cstr(port, "#");
+    vm_write_tensor_level(port, t, 0, 0);
 }
+
 
 /**
  * @brief Recursively print a runtime Value for `display`/`write`: dispatches
@@ -1816,6 +1925,7 @@ static void print_value_step(VM* vm, Value v, int write_syntax, PrintWorkStack* 
                 char rb[48], ib[48];
                 eshkol_dtoa_shortest(rb, sizeof(rb), z->real);
                 eshkol_dtoa_shortest(ib, sizeof(ib), z->imag);
+                if (z->imag == 0.0) { printf("%s", rb); break; }
                 /* R7RS external representation: omit a zero real part and
                  * use the canonical +/-i shorthand for a unit imaginary
                  * part, matching the native hosted serializer. */
@@ -1866,14 +1976,9 @@ static void print_value_step(VM* vm, Value v, int write_syntax, PrintWorkStack* 
             break;
         }
         case VAL_DUAL: printf("<dual>"); break;
-        case VAL_TENSOR: {
-            HeapObject* obj = vm->heap.objects[v.as.ptr];
-            VmTensor* t = (obj && obj->opaque.ptr) ? (VmTensor*)obj->opaque.ptr : NULL;
-            if (!t || t->n_dims == 0 || t->total == 0) { printf("#()"); break; }
-            printf("#");
-            print_tensor_recursive(vm, t, 0, 0);
+        case VAL_TENSOR:
+            vm_write_tensor(vm, v, vm_port_current_output());
             break;
-        }
         case VAL_FACTOR_GRAPH: {
             HeapObject* obj = vm->heap.objects[v.as.ptr];
             if (obj && obj->opaque.ptr) {
@@ -2058,7 +2163,8 @@ static HeapObject* vm_callable_closure(VM* vm, Value callable, int argc) {
 static int vm_enter_call(VM* vm, int argc, int32_t return_pc);
 
 static Value vm_call_closure_from_native_impl(VM* vm, Value closure, Value* args,
-                                              int argc, int* result_ad_node) {
+                                              const int* arg_ad_nodes, int argc,
+                                              int* result_ad_node) {
     if (result_ad_node) *result_ad_node = -1;
 
     /* Save VM state */
@@ -2069,9 +2175,18 @@ static Value vm_call_closure_from_native_impl(VM* vm, Value closure, Value* args
     int saved_halted = vm->halted;
     int saved_error = vm->error;
 
-    /* Push closure below args (calling convention: func at sp-argc-1) */
+    /* Push closure below args (calling convention: func at sp-argc-1).
+     * Only overwrite ad_node_map slots when arg_ad_nodes is explicitly
+     * supplied; callers such as vm_reverse_gradient pre-seed ad_node_map
+     * before calling vm_call_closure_from_native_traced with arg_ad_nodes=NULL. */
+    if (arg_ad_nodes && vm->active_tape && vm->sp >= 0 && vm->sp < STACK_SIZE)
+        vm->ad_node_map[vm->sp] = -1;
     vm_push(vm, closure);
-    for (int i = 0; i < argc; i++) vm_push(vm, args[i]);
+    for (int i = 0; i < argc; i++) {
+        if (arg_ad_nodes && vm->active_tape && vm->sp >= 0 && vm->sp < STACK_SIZE)
+            vm->ad_node_map[vm->sp] = arg_ad_nodes[i];
+        vm_push(vm, args[i]);
+    }
 
     /* Enter through OP_CALL's dispatch, including parameters/continuations. */
     vm->halted = 0;
@@ -2104,7 +2219,7 @@ static Value vm_call_closure_from_native_impl(VM* vm, Value closure, Value* args
 }
 
 static Value vm_call_closure_from_native(VM* vm, Value closure, Value* args, int argc) {
-    return vm_call_closure_from_native_impl(vm, closure, args, argc, NULL);
+    return vm_call_closure_from_native_impl(vm, closure, args, NULL, argc, NULL);
 }
 
 /* Traced variant used by VM reverse-gradient. It captures the map attached to
@@ -2112,7 +2227,12 @@ static Value vm_call_closure_from_native(VM* vm, Value closure, Value* args, int
  * length is not a proxy for output identity. */
 static Value vm_call_closure_from_native_traced(VM* vm, Value closure,
         Value* args, int argc, int* result_ad_node) {
-    return vm_call_closure_from_native_impl(vm, closure, args, argc, result_ad_node);
+    return vm_call_closure_from_native_impl(vm, closure, args, NULL, argc, result_ad_node);
+}
+
+static Value vm_call_closure_from_native_traced_args(VM* vm, Value closure,
+        Value* args, const int* arg_ad_nodes, int argc, int* result_ad_node) {
+    return vm_call_closure_from_native_impl(vm, closure, args, arg_ad_nodes, argc, result_ad_node);
 }
 
 /*******************************************************************************
@@ -2149,6 +2269,7 @@ typedef struct {
      * saved_stack holds slots [stack_base, sp) only. Slots below it are
      * top-level bindings — the store — which R7RS `call/cc` does not capture
      * and a re-entry must therefore never roll back (SW-52). */
+    struct VmCoroutine* coroutine_owner;
     int stack_base;
     int pc, fp, sp, frame_count, n_handlers, n_winds, n_parameter_bindings;
     /* `with-region` brackets open at capture. Invoking the continuation closes

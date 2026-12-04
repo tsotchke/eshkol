@@ -1,0 +1,2 @@
+;; expect-error: universe level out of range
+(hott (define bad : (U 4294967295) (U 4294967295)))

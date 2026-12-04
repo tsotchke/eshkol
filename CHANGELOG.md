@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0-connection] - 2026-12-04
+
+SHIPPED. Release date: Friday, December 4, 2026.
+
+### Added & Hardened (v1.4.0-connection integration, #981)
+
+- **Zero-waiver VM parity & hardware layout support:** Closed all VM parity
+  waivers (`1,007/1,007 vm-supported`, `0` waivers, `0` gaps), including all 71
+  provider VM/ESKB externs, exact-dtype VM tensors, Stage-2 handle-scoped VM
+  region reclamation, `tensor-apply` reverse-mode AD, and all 33 low-level
+  guest memory, atomic, fence, `define-layout` (`sizeof`, `alignof`, `offsetof`,
+  `bit-offset`, `field-ref`, `field-set!`, `field-addr`, `volatile-field-ref`,
+  `volatile-field-set!`, `addr-of`, `ptr-add`, `volatile-load`,
+  `volatile-store!`), bitfield, and `unsafe-asm` operations across native VM and
+  browser WASM.
+- **Generalized Ozaki Scheme II (arXiv:2609.37693):** Added portable 256-bit
+  fractional CRT reconstruction (up to 32 moduli), $K$-adaptive mixed 1-limb
+  and Toom-2 ($R \triangleright C$) modulus tables for `INT8`, `FP8 E4M3`,
+  `FP6 E2M3`, `FP4 E2M1`, and `INT4`, bounded output-slab tiling, skewed-row
+  guard, Apple Metal `N > 16` lift (`N <= 24`) and Metal `df64` restoration
+  (#969), NVIDIA CUDA Blackwell SM120 Ozaki-II with TwoProd `fma`, SM
+  architecture auto-dispatch, odd-stride / NaN-safe GPU dispatch, and the
+  `math.ozaki` Scheme library.
+- **6–12.4× faster JIT startup & JIT `-O1`/`-O2`/`-O3` optimization:** Added
+  lazy `stdlib.bc` identity checks, atomic sidecar symbol-manifest caching
+  (`stdlib-jit-v5-*-syms.cache`), single-read cached object loading, and LLVM
+  `PassBuilder` optimization in `ReplJITContext` so `-O0`/`-O1`/`-O2`/`-O3` work
+  in both AOT (`-o`) and JIT (`-r`/`-e`) modes.
+- **Eshkol OS & CE-12 Starlight:** Integrated the complete Eshkol OS stack
+  (kernel ABI, declarative hardware layouts, userspace ELF, drivers/VFS,
+  services/self-hosting, and frame-mapping isolation proof without
+  ASID-uniqueness assumption) (#960, #963) and CE-12 Starlight differentiable
+  ZX / Lean 4 solver evidence (#959).
+- **Verified BLC linking, exact AD & special functions:** Integrated
+  `core.blc_link`, packed BLC linking, eager/strict Lean-verified stream
+  filters (#971-#980), finite rational independent squares (#972-#973), exact
+  nested reverse-mode `gradient` via ADR-0057 forward-column retry, and
+  0–1 ULP f64 `lib/math/special.esk` (`erfinv`, `erf`, `erfc`,
+  `gammainc-lower`/`gammainc-upper`, `zeta`).
+- **Quantum verification & pre-release security hardening (`v140_redteam_regression_test`):**
+  Added Steane `[[7,1,3]]` recovery readout verification (#952); hardened VM
+  `is_heap_type` handle-forgery and `as_number_vm` null-pointer guards in
+  `vm_core.c` (#839), bytecode/stack/heap bounds and capability enforcement,
+  bignum shift/type validation, 64 MP / 256 MiB built-in image codec caps,
+  PCRE2 `\K`/ReDoS/SQLite/HTTP FFI guards, Linux seccomp non-native arch and
+  macOS Seatbelt sandboxing, macro billion-laughs and self-include cycle
+  protection, and `eshkol-lsp` / `eshkol-pkg` input and path containment.
+
 ### Capabilities and processes
 
 - The capability policy covers the shell, process creation, sockets and foreign
@@ -68,6 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nodes only inside a list now records each iteration's own node.
 
 ### Fixed
+
+- Link failed and unrun mathematics examples in the catalogue summary to their
+  detailed entries in the mathematics guide. (#980)
 
 - Preserve the caller's tensor dimensions in the C embedding constructors, including empty axes. Invalid shapes return the null value. (#940)
 
@@ -260,7 +311,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Published on 2026-10-19 ([release](https://github.com/tsotchke/eshkol/releases/tag/v1.3.6-evolve)).
 The preparation record below retains the intended date and source-stage contract.
 
-PREPARED FOR PUBLICATION. Intended release date: Thursday, October 15, 2026.
+v1.3.6-evolve shipped Monday, October 19, 2026 (prepared Thursday, October 15, 2026).
 The final measurement contract requires <!-- release-record:ctest -->CTest **823/823**<!-- /release-record --> and <!-- release-record:vm-parity -->VM parity differential **411/411**<!-- /release-record -->.
 Full source-bound preparation passed 823 configured CTest cases and 411 VM parity cases
 ([run](https://github.com/tsotchke/eshkol/actions/runs/38657799489)). Publication requires
@@ -1070,7 +1121,7 @@ the source changes; the verification record for the tagged commit is the
   declared-vs-graded criteria counts per oracle. `scripts/gate_no_silent_wrong.py`
   gains `--self-test`. All three wired into the `eshkol-compiler-readiness`
   oracle, added as `ctest` entries, and run in a new `assurance-gates` CI
-  job. See [docs/TESTING.md](docs/TESTING.md#assurance-gates-v135-wave-1-454).
+  job. See [docs/TESTING.md](docs/TESTING.md#assurance-gates-v135-evolve).
 
 
 - **R7RS 7.1.1 vertical-line symbol syntax: read and write (#462).**

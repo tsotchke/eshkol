@@ -11,6 +11,7 @@
  */
 
 #include <eshkol/eshkol.h>
+#include <eshkol/core/unicode.h>
 #include "arena_memory.h"
 
 #include <cstddef>
@@ -37,6 +38,98 @@ const char* eshkol_runtime_ffi_surface_bytes(void) {
  * @p byte_len bytes plus the terminator (the allocator owns the header). */
 static char* eshkol_string_buffer(void* arena, uint64_t byte_len) {
     return arena_allocate_string_with_header(static_cast<arena_t*>(arena), byte_len);
+}
+
+/* Decode one explicit-length UTF-8 scalar. Invalid input consumes one byte and
+ * compares/folds as U+FFFD, matching the VM's bounded decoder without ever
+ * reading past the caller-provided span. */
+static uint32_t eshkol_utf8_decode_span(const char* data, int64_t len,
+                                        int64_t* pos) {
+    if (!data || !pos || *pos < 0 || *pos >= len) return 0xFFFDu;
+    uint32_t cp = 0;
+    const size_t width = eshkol_utf8_read_scalar(
+        data + *pos, static_cast<size_t>(len - *pos), &cp);
+    if (!width) { ++*pos; return 0xFFFDu; }
+    *pos += static_cast<int64_t>(width);
+    return cp;
+}
+
+static int eshkol_utf8_encode_scalar(uint32_t cp, char out[4]) {
+    if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) cp = 0xFFFDu;
+    if (cp < 0x80u) { out[0] = static_cast<char>(cp); return 1; }
+    if (cp < 0x800u) {
+        out[0] = static_cast<char>(0xC0u | (cp >> 6));
+        out[1] = static_cast<char>(0x80u | (cp & 0x3Fu)); return 2;
+    }
+    if (cp < 0x10000u) {
+        out[0] = static_cast<char>(0xE0u | (cp >> 12));
+        out[1] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+        out[2] = static_cast<char>(0x80u | (cp & 0x3Fu)); return 3;
+    }
+    out[0] = static_cast<char>(0xF0u | (cp >> 18));
+    out[1] = static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu));
+    out[2] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+    out[3] = static_cast<char>(0x80u | (cp & 0x3Fu)); return 4;
+}
+
+extern "C" int eshkol_utf8_casefold_compare(const char* a, int64_t a_len,
+                                              const char* b, int64_t b_len) {
+    if (!a || !b || a_len < 0 || b_len < 0) {
+        if (a == b && a_len == b_len) return 0;
+        return a ? 1 : -1;
+    }
+    int64_t pa = 0, pb = 0;
+    uint32_t fa[3], fb[3];
+    int ia = 0, ib = 0, na = 0, nb = 0;
+    while (true) {
+        if (ia == na && pa < a_len) {
+            const uint32_t cp = eshkol_utf8_decode_span(a, a_len, &pa);
+            na = eshkol_unicode_casefold(cp, fa); ia = 0;
+        }
+        if (ib == nb && pb < b_len) {
+            const uint32_t cp = eshkol_utf8_decode_span(b, b_len, &pb);
+            nb = eshkol_unicode_casefold(cp, fb); ib = 0;
+        }
+        const int have_a = ia < na;
+        const int have_b = ib < nb;
+        if (!have_a || !have_b) return have_a ? 1 : (have_b ? -1 : 0);
+        if (fa[ia] != fb[ib]) return fa[ia] < fb[ib] ? -1 : 1;
+        ++ia; ++ib;
+    }
+}
+
+extern "C" char* eshkol_utf8_casefold_string(void* arena, const char* data,
+                                               int64_t byte_len) {
+    if (!arena || !data || byte_len < 0) return nullptr;
+    int64_t pos = 0;
+    uint64_t required = 0;
+    uint32_t folded[3];
+    while (pos < byte_len) {
+        const uint32_t cp = eshkol_utf8_decode_span(data, byte_len, &pos);
+        const int count = eshkol_unicode_casefold(cp, folded);
+        for (int i = 0; i < count; ++i) {
+            char encoded[4];
+            const int width = eshkol_utf8_encode_scalar(folded[i], encoded);
+            if (required > UINT32_MAX - static_cast<uint64_t>(width)) return nullptr;
+            required += static_cast<uint64_t>(width);
+        }
+    }
+    char* result = eshkol_string_buffer(arena, required);
+    if (!result) return nullptr;
+    pos = 0;
+    uint64_t out = 0;
+    while (pos < byte_len) {
+        const uint32_t cp = eshkol_utf8_decode_span(data, byte_len, &pos);
+        const int count = eshkol_unicode_casefold(cp, folded);
+        for (int i = 0; i < count; ++i) {
+            char encoded[4];
+            const int width = eshkol_utf8_encode_scalar(folded[i], encoded);
+            std::memcpy(result + out, encoded, static_cast<size_t>(width));
+            out += static_cast<uint64_t>(width);
+        }
+    }
+    result[out] = '\0';
+    return result;
 }
 
 /**
@@ -170,6 +263,70 @@ int64_t eshkol_utf8_strlen(const char* s) {
     return count;
 }
 
+/** Return the byte offset of codepoint index @p index, or -1 if out of range. */
+int64_t eshkol_utf8_byte_offset(const char* s, int64_t index) {
+    if (!s || index < 0) return -1;
+    const int64_t byte_len = eshkol_string_byte_length(s);
+    int64_t cp = 0;
+    for (int64_t byte = 0; byte < byte_len; ) {
+        if (cp == index) return byte;
+        const unsigned char b = (unsigned char)s[byte];
+        if ((b & 0x80u) == 0) byte += 1;
+        else if ((b & 0xE0u) == 0xC0u) byte += 2;
+        else if ((b & 0xF0u) == 0xE0u) byte += 3;
+        else if ((b & 0xF8u) == 0xF0u) byte += 4;
+        else byte += 1;
+        if (byte > byte_len) byte = byte_len;
+        cp++;
+    }
+    return cp == index ? byte_len : -1;
+}
+
+/* In-place native string-copy! can safely preserve aliases only when the
+ * replacement has the same encoded byte extent as the destination run. The
+ * VM owns a resizable VmString and supports width-changing replacements; the
+ * native ABI exposes only char*, so reject those cases rather than corrupting
+ * UTF-8 or moving the terminator. */
+int32_t eshkol_utf8_copy_bang(char* to, int64_t at, const char* from,
+                              int64_t start, int32_t has_end, int64_t end) {
+    if (!to || !from || at < 0 || start < 0) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: invalid index");
+        return 0;
+    }
+    const int64_t to_len = eshkol_utf8_strlen(to);
+    const int64_t from_len = eshkol_utf8_strlen(from);
+    if (!has_end) end = from_len;
+    if (end < start || at > to_len || end > from_len) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: index out of range");
+        return 0;
+    }
+    const int64_t n = end - start;
+    if (n > to_len - at) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: destination too small");
+        return 0;
+    }
+    const int64_t src_lo = eshkol_utf8_byte_offset(from, start);
+    const int64_t src_hi = eshkol_utf8_byte_offset(from, end);
+    const int64_t dst_lo = eshkol_utf8_byte_offset(to, at);
+    const int64_t dst_hi = eshkol_utf8_byte_offset(to, at + n);
+    if (src_lo < 0 || src_hi < src_lo || dst_lo < 0 || dst_hi < dst_lo) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: invalid UTF-8 index");
+        return 0;
+    }
+    const int64_t src_bytes = src_hi - src_lo;
+    if (src_bytes != dst_hi - dst_lo) {
+        eshkol_runtime_fatal(ESHKOL_EXCEPTION_RANGE_ERROR,
+                             "string-copy!: width-changing replacement unsupported by native ABI");
+        return 0;
+    }
+    std::memmove(to + dst_lo, from + src_lo, (size_t)src_bytes);
+    return 1;
+}
+
 /** Find a byte-delimited substring and return its UTF-8 codepoint index. */
 int64_t eshkol_utf8_index_of(const char* s, const char* sub) {
     if (!s || !sub) return -1;
@@ -191,40 +348,6 @@ int64_t eshkol_utf8_index_of(const char* s, const char* sub) {
 
 int32_t eshkol_utf8_contains(const char* s, const char* sub) {
     return eshkol_utf8_index_of(s, sub) >= 0 ? 1 : 0;
-}
-
-/**
- * @brief Decode one UTF-8 codepoint starting at `*s`, advancing `*s` past it.
- *
- * Handles 1-4 byte sequences per the standard UTF-8 lead-byte patterns
- * (0xxxxxxx, 110xxxxx, 1110xxxx, 11110xxx). Malformed lead bytes decode to the
- * replacement codepoint U+FFFD and advance by one byte so callers make
- * forward progress on invalid input.
- *
- * @param s  In/out cursor into a UTF-8 byte sequence; advanced past the decoded codepoint.
- * @return   The decoded Unicode codepoint.
- */
-static int64_t decode_utf8_codepoint(const char** s) {
-    const unsigned char* p = (const unsigned char*)*s;
-    int64_t cp;
-    if (*p < 0x80) {
-        cp = *p;
-        *s += 1;
-    } else if ((*p & 0xE0) == 0xC0) {
-        cp = (*p & 0x1F) << 6 | (p[1] & 0x3F);
-        *s += 2;
-    } else if ((*p & 0xF0) == 0xE0) {
-        cp = (*p & 0x0F) << 12 | (p[1] & 0x3F) << 6 | (p[2] & 0x3F);
-        *s += 3;
-    } else if ((*p & 0xF8) == 0xF0) {
-        cp = (*p & 0x07) << 18 | (p[1] & 0x3F) << 12 |
-             (p[2] & 0x3F) << 6 | (p[3] & 0x3F);
-        *s += 4;
-    } else {
-        cp = 0xFFFD;
-        *s += 1;
-    }
-    return cp;
 }
 
 /** Linear, header-length-aware string->list. Fresh cells share the caller's
@@ -307,17 +430,13 @@ int64_t eshkol_utf8_ref(const char* s, int64_t k) {
     int64_t cp_idx = 0;
     int64_t i = 0;
     while (i < byte_len && cp_idx < k) {
-        // Advance one complete codepoint.  Skipping only the lead byte leaves
-        // `i` on a continuation byte for every multibyte character before k,
-        // causing the next ref to decode U+FFFD instead of the requested char.
-        const char* next = s + i;
-        (void)decode_utf8_codepoint(&next);
-        i = (int64_t)(next - s);
+        // Advance one complete codepoint using the bounded span decoder so
+        // truncated UTF-8 lead bytes never read past byte_len.
+        (void)eshkol_utf8_decode_span(s, byte_len, &i);
         cp_idx++;
     }
     if (i >= byte_len) return -1;
-    const char* p = s + i;
-    return decode_utf8_codepoint(&p);
+    return static_cast<int64_t>(eshkol_utf8_decode_span(s, byte_len, &i));
 }
 
 /**

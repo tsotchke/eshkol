@@ -121,6 +121,7 @@ static int parse_header_lines(const char* lines, header_array_t* headers) {
             value_length--;
         }
         if (!eshkol_http_valid_token(cursor, name_length) ||
+            eshkol_http_reserved_field_name(cursor, name_length, 0) ||
             !eshkol_http_valid_field_value(value, value_length)) goto invalid;
         char** grown = (char**)realloc(headers->items,
                                       (size_t)(headers->count + 1) * sizeof(char*));

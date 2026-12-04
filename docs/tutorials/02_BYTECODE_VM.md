@@ -114,6 +114,25 @@ The bytecode VM is a hybrid register+stack machine:
 - **Closure support** — first-class functions with captured environments
 - **Tail call optimization** — proper tail calls for unbounded recursion
 
+### Runtime evaluation environments
+
+ESKB images emitted by the v1.4 writer carry optional top-level binding
+metadata. The VM rebuilds that environment on load, allowing `eval` with
+`interaction-environment` to resolve and mutate live user bindings, including
+boxed bindings. Older images remain loadable; they support literal and builtin
+evaluation but fail closed for source names whose metadata was not persisted.
+The supported persisted surface is the top-level interaction environment;
+nested lexical `eval` environments are not serialized and remain unsupported.
+
+### Browser project files
+
+In the playground, select source files or a project folder before evaluating a
+form that uses `include`, `include-ci` or a relative `load`. Folder selection
+preserves subdirectories. Embedders can pass an `eshkolFiles` object to the
+`EshkolVM` factory. Its keys are virtual project paths and its values are UTF-8
+source strings. The exported `run_program_at(source, path)` resolves nested
+loads relative to the entry file and returns the guest status.
+
 ### Key Opcodes
 
 | Opcode | Description |

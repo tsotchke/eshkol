@@ -191,8 +191,7 @@ extern "C" double drand48() {
  * @return  A pseudo-random value in [0, 2^31).
  */
 extern "C" long lrand48() {
-    std::lock_guard<std::mutex> lock(g_drand48_mutex);
-    return static_cast<long>((next_drand48_state() >> 17) & 0x7fffffffULL);
+    return eshkol_lrand48();
 }
 
 /** @brief Windows shim for the POSIX srand48() libc function; forwards to eshkol_srand48(). */
@@ -337,6 +336,11 @@ extern "C" void eshkol_srand48(std::int64_t seed) {
 extern "C" double eshkol_drand48() {
     std::lock_guard<std::mutex> lock(g_drand48_mutex);
     return static_cast<double>(next_drand48_state()) / static_cast<double>(kDrand48Mask + 1ULL);
+}
+
+extern "C" long eshkol_lrand48() {
+    std::lock_guard<std::mutex> lock(g_drand48_mutex);
+    return static_cast<long>((next_drand48_state() >> 17) & 0x7fffffffULL);
 }
 
 /**

@@ -1,0 +1,60 @@
+name: Lean 4 Proofs (proofs/lean)
+
+on:
+  pull_request:
+    paths:
+      - 'proofs/lean/**'
+      - '.github/workflows/lean-proofs-math.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'proofs/lean/**'
+      - '.github/workflows/lean-proofs-math.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: none
+
+jobs:
+  lean4-standalone-check:
+    name: lean4-proofs (v4.12.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan and Lean v4.12.0
+        shell: bash
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain leanprover/lean4:v4.12.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Verify the standalone proofs and finite probability specialization
+        shell: bash
+        run: |
+          set -euo pipefail
+          lean --version
+          count=0
+          theorems=0
+          # FinProb imports the two existing standalone owners. Compile them
+          # before the specialization and keep all object files outside the tree.
+          objects=$(mktemp -d)
+          for f in proofs/lean/*.lean proofs/lean/finprob/EshkolFinProb.lean; do
+            echo "=== Checking $f ==="
+            if grep -En '\bsorry\b|\badmit\b|^[[:space:]]*axiom\b' "$f"; then
+              echo "FAIL: forbidden sorry/admit/custom axiom in $f" >&2
+              exit 1
+            fi
+            if [[ "$f" == proofs/lean/finprob/* ]]; then
+              LEAN_PATH="$objects" lean -DwarningAsError=true "$f"
+            else
+              lean -DwarningAsError=true -o "$objects/$(basename "$f" .lean).olean" "$f"
+            fi
+            t=$(grep -Ec '^[[:space:]]*(private[[:space:]]+|protected[[:space:]]+)?theorem\b' "$f" || true)
+            echo "PASS: $f ($t theorems)"
+            count=$((count + 1))
+            theorems=$((theorems + t))
+          done
+          echo "Verified $count Lean 4.12.0 files ($theorems theorems, 0 sorry, 0 custom axioms)."

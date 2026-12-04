@@ -102,6 +102,10 @@ $ eshkol-run program.esk -o program -B program.eskb</code></pre>
 <li><strong>Closure support</strong> — first-class functions with captured environments</li>
 <li><strong>Tail call optimization</strong> — proper tail calls for unbounded recursion</li>
 </ul>
+<h3 id="runtime-evaluation-environments">Runtime evaluation environments</h3>
+<p>ESKB images emitted by the v1.4 writer carry optional top-level binding metadata. The VM rebuilds that environment on load, allowing <code>eval</code> with <code>interaction-environment</code> to resolve and mutate live user bindings, including boxed bindings. Older images remain loadable; they support literal and builtin evaluation but fail closed for source names whose metadata was not persisted. The supported persisted surface is the top-level interaction environment; nested lexical <code>eval</code> environments are not serialized and remain unsupported.</p>
+<h3 id="browser-project-files">Browser project files</h3>
+<p>In the playground, select source files or a project folder before evaluating a form that uses <code>include</code>, <code>include-ci</code> or a relative <code>load</code>. Folder selection preserves subdirectories. Embedders can pass an <code>eshkolFiles</code> object to the <code>EshkolVM</code> factory. Its keys are virtual project paths and its values are UTF-8 source strings. The exported <code>run_program_at(source, path)</code> resolves nested loads relative to the entry file and returns the guest status.</p>
 <h3 id="key-opcodes">Key Opcodes</h3>
 <table>
 <thead>

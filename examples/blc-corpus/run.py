@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -235,12 +236,33 @@ def check():
     return manifest, fixtures
 
 
+class AddressSpaceLimitUnavailable(RuntimeError):
+    """The operating system refused the corpus runner's required hard budget."""
+
+
+@functools.lru_cache(maxsize=16)
+def address_space_limit_available(limit):
+    # Test capability in a disposable interpreter: setting this hard limit in
+    # the parent would also restrict every subsequent corpus run in the process.
+    code = ("import resource,sys; n=int(sys.argv[1]); "
+            "resource.setrlimit(resource.RLIMIT_AS,(n,n)); "
+            "sys.exit(resource.getrlimit(resource.RLIMIT_AS)!=(n,n))")
+    result = subprocess.run([sys.executable, "-c", code, str(limit)], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    return result.returncode == 0
+
+
 def command(argv, payload, timeout, memory_mib):
+    limit = memory_mib * 1024**2
+    if not address_space_limit_available(limit):
+        raise AddressSpaceLimitUnavailable(
+            f"Cannot enforce a {memory_mib} MiB process address-space limit on this host. "
+            "Run bounded corpus execution in a Linux guest.")
     import resource
 
     def limits():
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_AS, (memory_mib * 1024**2,) * 2)
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
         resource.setrlimit(resource.RLIMIT_CPU, (math.ceil(timeout) + 1,) * 2)
         resource.setrlimit(resource.RLIMIT_FSIZE, (128 * 1024**2,) * 2)
 

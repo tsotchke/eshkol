@@ -803,7 +803,7 @@ typedef enum {
     // Neuro-symbolic consciousness engine types
     HEAP_SUBTYPE_SUBSTITUTION    = 12,  // Immutable binding map {var_id -> tagged_value} [DEEPWALK]
     HEAP_SUBTYPE_FACT            = 13,  // Predicate + arguments: (pred arg1 arg2 ...) [DEEPWALK]
-    // Reserved: 14 for RULE (v1.2 backward chaining)
+    HEAP_SUBTYPE_RULE            = 14,  // Horn/weighted rule: head :- body... [DEEPWALK]
     HEAP_SUBTYPE_KNOWLEDGE_BASE  = 15,  // Collection of facts with query support [DEEPWALK]
     HEAP_SUBTYPE_FACTOR_GRAPH    = 16,  // Factor graph for probabilistic inference [DEEPWALK]
     HEAP_SUBTYPE_WORKSPACE       = 17,  // Global workspace for cognitive competition [DEEPWALK]
@@ -857,6 +857,7 @@ static inline bool eshkol_heap_subtype_is_declared(uint8_t sub) {
         case HEAP_SUBTYPE_BIGNUM:
         case HEAP_SUBTYPE_SUBSTITUTION:
         case HEAP_SUBTYPE_FACT:
+        case HEAP_SUBTYPE_RULE:
         case HEAP_SUBTYPE_KNOWLEDGE_BASE:
         case HEAP_SUBTYPE_FACTOR_GRAPH:
         case HEAP_SUBTYPE_WORKSPACE:
@@ -3080,6 +3081,11 @@ typedef struct eshkol_operation {
             uint8_t export_symbol;    // Force public/exported linkage for the definition
             char *export_name;        // Optional emitted symbol name
             uint8_t is_no_return;     // Function never returns normally
+            uint8_t is_naked;         // Emit LLVM naked attribute (no prologue/epilogue)
+            uint8_t is_interrupt;     // Interrupt service routine entry point
+            uint8_t is_arch_hal;      // Quarantined HAL function permitted to emit unsafe-asm
+            uint8_t is_no_alloc;      // Statically enforced zero-allocation function
+            uint8_t is_fpu_safe;      // Explicit opt-in allowing FP instructions in ISR/kernel
         } define_op;
         struct {
             struct eshkol_ast *expressions;
@@ -3093,6 +3099,7 @@ typedef struct eshkol_operation {
             uint64_t num_params;
             uint8_t is_weak;          // Imported function may be absent at link/load time
             uint8_t is_no_return;     // Imported function never returns normally
+            uint8_t is_no_alloc;      // Imported function is statically declared NoAlloc/InterruptSafe
         } extern_op;
         struct {
             char *name;

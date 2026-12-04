@@ -52,6 +52,7 @@ static BOOL apple_apply_header_lines(NSMutableURLRequest* request,
             value_length--;
         }
         if (!eshkol_http_valid_token(cursor, name_length) ||
+            eshkol_http_reserved_field_name(cursor, name_length, 0) ||
             !eshkol_http_valid_field_value(value, value_length)) return NO;
         NSString* name = [[NSString alloc] initWithBytes:cursor
                                                   length:name_length

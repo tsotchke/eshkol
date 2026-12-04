@@ -60,6 +60,7 @@ checks = 0
 with tempfile.TemporaryDirectory(prefix="macro-depth-", dir=scratch) as work:
     work = Path(work)
     env = dict(os.environ, ESHKOL_JIT_CACHE="0", ESHKOL_VM_NO_DISASM="1",
+               ESHKOL_MAX_PASS_DEPTH="0",
                ESHKOL_JIT_CACHE_DIR=str(work / "jit"),
                ESHKOL_AOT_MODULE_CACHE_DIR=str(work / "aot-cache"))
 

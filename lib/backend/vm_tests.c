@@ -655,78 +655,93 @@ static int compile_and_run(const char* source);
 
 static int source_test_count = 0, source_test_pass = 0;
 
-/** @brief Smoke test: compile and run @p source through the full
- *         compile_and_run() pipeline, just verifying it doesn't crash
- *         (disassembly output suppressed via ESHKOL_VM_NO_DISASM). Always
- *         counted as a pass — for source that reaching the end without
- *         crashing is the only assertion. */
+/* Keep public VM tests executable on POSIX, UCRT and browser MEMFS. */
+#if defined(_WIN32)
+#include <io.h>
+#define VM_TEST_DUP _dup
+#define VM_TEST_DUP2 _dup2
+#define VM_TEST_FILENO _fileno
+#define VM_TEST_CLOSE _close
+#elif defined(_POSIX_VERSION) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
+#define VM_TEST_DUP dup
+#define VM_TEST_DUP2 dup2
+#define VM_TEST_FILENO fileno
+#define VM_TEST_CLOSE close
+#endif
+
+static int source_test_run(const char* source) {
+    int set_here = getenv("ESHKOL_VM_NO_DISASM") == NULL;
+#if defined(_WIN32)
+    if (set_here) _putenv_s("ESHKOL_VM_NO_DISASM", "1");
+#elif defined(VM_TEST_DUP)
+    if (set_here) setenv("ESHKOL_VM_NO_DISASM", "1", 1);
+#endif
+    int status = compile_and_run(source);
+#if defined(_WIN32)
+    if (set_here) _putenv_s("ESHKOL_VM_NO_DISASM", "");
+#elif defined(VM_TEST_DUP)
+    if (set_here) unsetenv("ESHKOL_VM_NO_DISASM");
+#endif
+    return status;
+}
+
 static void source_test(const char* name, const char* source) {
     source_test_count++;
     printf("  %s: ", name);
     fflush(stdout);
-#if defined(_POSIX_VERSION) || defined(__APPLE__)
-    setenv("ESHKOL_VM_NO_DISASM", "1", 1);
-    compile_and_run(source);
-    unsetenv("ESHKOL_VM_NO_DISASM");
-#else
-    compile_and_run(source);
-#endif
-    source_test_pass++;
-    printf("PASS\n");
+    if (source_test_run(source) == 0) {
+        source_test_pass++;
+        puts("PASS");
+    } else {
+        puts("FAIL: source program returned an error");
+    }
 }
 
-/**
- * @brief Verified test: compile and run @p source with stdout redirected
- *        to a temp file (POSIX only — falls back to a smoke test
- *        elsewhere), then compares the captured output (trailing
- *        newline/CR stripped) against @p expected. Prints PASS/FAIL and
- *        updates source_test_count/source_test_pass.
- */
 static void source_test_expect(const char* name, const char* source, const char* expected) {
     source_test_count++;
     printf("  %-30s ", name);
     fflush(stdout);
-
-#if defined(_POSIX_VERSION) || defined(__APPLE__)
-    FILE* tmp = tmpfile();
-    if (!tmp) { /* fallback to smoke test if tmpfile fails */
-        compile_and_run(source);
-        source_test_pass++;
-        printf("PASS (no capture)\n");
+#ifdef VM_TEST_DUP
+    FILE* capture = tmpfile();
+    if (!capture) { puts("FAIL: cannot open output capture"); return; }
+    int output = VM_TEST_FILENO(stdout);
+    int saved = VM_TEST_DUP(output);
+    if (saved < 0 || VM_TEST_DUP2(VM_TEST_FILENO(capture), output) < 0) {
+        if (saved >= 0) VM_TEST_CLOSE(saved);
+        fclose(capture);
+        puts("FAIL: cannot redirect output");
         return;
     }
-    int saved_fd = dup(STDOUT_FILENO);
-    dup2(fileno(tmp), STDOUT_FILENO);
-
-    setenv("ESHKOL_VM_NO_DISASM", "1", 1);
-    compile_and_run(source);
-    fflush(stdout);
-    unsetenv("ESHKOL_VM_NO_DISASM");
-
-    dup2(saved_fd, STDOUT_FILENO);
-    close(saved_fd);
-
-    char buf[1024] = {0};
-    rewind(tmp);
-    size_t n = fread(buf, 1, sizeof(buf) - 1, tmp);
-    buf[n] = 0;
-    fclose(tmp);
-
-    /* Strip trailing newline/CR */
-    while (n > 0 && (buf[n-1] == '\n' || buf[n-1] == '\r')) buf[--n] = 0;
-
-    int ok = (strcmp(buf, expected) == 0);
-    source_test_pass += ok;
-    if (ok) {
-        printf("PASS\n");
-    } else {
-        printf("FAIL\n    expected: \"%s\"\n    got:      \"%s\"\n", expected, buf);
+    int status = source_test_run(source);
+    int flushed = fflush(stdout);
+    int restored = VM_TEST_DUP2(saved, output);
+    VM_TEST_CLOSE(saved);
+    if (restored < 0) {
+        fclose(capture);
+        fprintf(stderr, "FAIL: cannot restore stdout after %s\n", name);
+        return;
     }
+    rewind(capture);
+    int matches = 1;
+    for (const unsigned char* p = (const unsigned char*)expected; *p; ++p) {
+        if (fgetc(capture) != *p) { matches = 0; break; }
+    }
+    int ch;
+    do { ch = fgetc(capture); } while (ch == '\n' || ch == '\r');
+    if (status == 0 && flushed == 0 && !ferror(capture) && matches && ch == EOF) {
+        source_test_pass++;
+        puts("PASS");
+    } else {
+        char preview[256];
+        rewind(capture);
+        size_t length = fread(preview, 1, sizeof(preview)-1, capture);
+        preview[length] = '\0';
+        printf("FAIL: exit %d, expected \"%s\", got \"%s\"\n", status, expected, preview);
+    }
+    fclose(capture);
 #else
-    /* No POSIX dup — fall back to smoke test */
-    compile_and_run(source);
-    source_test_pass++;
-    printf("PASS (smoke)\n");
+    (void)source; (void)expected;
+    puts("FAIL: output capture is unavailable");
 #endif
 }
 
@@ -738,6 +753,56 @@ static void source_test_expect(const char* name, const char* source, const char*
  *        recursive data structures, printing a pass/total summary.
  * @return The number of failing tests (0 = all passed).
  */
+/* Exercise the dispatcher when a save-stack growth is refused. The accounting
+ * limit makes the allocator return NULL without consuming extra memory. */
+static int test_parameter_save_refusal(void) {
+    VM* vm = vm_create();
+    if (!vm) return 0;
+    vm_push(vm, INT_VAL(11));
+    vm_push(vm, NIL_VAL);
+    vm_dispatch_native(vm, 700);
+    Value parameter = vm_pop(vm);
+    VmParameter* p = vm_parameter_from_value(vm, parameter);
+    int ok = p != NULL;
+    const int depth = ok ? p->stack_cap : 0;
+    for (int i = 0; ok && i < depth; ++i) {
+        vm_push(vm, parameter);
+        vm_push(vm, INT_VAL(20 + i));
+        vm_dispatch_native(vm, 702);
+        vm_pop(vm);
+        ok = !vm->error;
+    }
+    if (ok) {
+        const int winds = vm->n_winds, bindings = vm->n_parameter_bindings;
+        VmArena* arena = vm_active_arena(&vm->heap.regions);
+        const size_t used = arena->total_used;
+        arena->total_used = SIZE_MAX;
+        vm_push(vm, parameter);
+        vm_push(vm, INT_VAL(99));
+        vm_dispatch_native(vm, 702);
+        arena->total_used = used;
+        Value current;
+        vm_param_ref(p, &current);
+        ok = vm->error && p->stack_depth == depth && vm->n_winds == winds &&
+             vm->n_parameter_bindings == bindings && current.type == VAL_INT &&
+             current.as.i == 20 + depth - 1;
+        vm_pop(vm);
+        vm->error = 0;
+        for (int i = 0; ok && i < depth; ++i) {
+            vm_push(vm, parameter);
+            vm_dispatch_native(vm, 703);
+            vm_pop(vm);
+            ok = !vm->error;
+        }
+        vm_param_ref(p, &current);
+        ok = ok && vm->n_winds == 0 && vm->n_parameter_bindings == 0 &&
+             current.type == VAL_INT && current.as.i == 11;
+    }
+    vm_free(vm);
+    printf("  test_parameter_save_refusal: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
+
 static int run_source_tests(void) {
     printf("\n=== Source-Level Tests ===\n\n");
 
@@ -755,7 +820,7 @@ static int run_source_tests(void) {
     source_test("map-square",    "(display (map (lambda (x) (* x x)) (list 1 2 3 4 5)))");
     source_test("filter-even",   "(display (filter even? (list 1 2 3 4 5 6 7 8)))");
     source_test_expect("fold-sum", "(display (fold-left + 0 (list 1 2 3 4 5)))", "15");
-    source_test("sort-ascending","(display (sort < (list 5 3 1 4 2)))");
+    source_test("sort-ascending","(display (sort (list 5 3 1 4 2) <))");
 
     /* Closures and captures */
     source_test_expect("closure-capture",
@@ -807,7 +872,7 @@ static int run_source_tests(void) {
     /* First-class operators */
     source_test_expect("first-class-lt",  "(display (< 1 2))", "#t");
     source_test("map-car",        "(display (map car (list (list 1 2) (list 3 4) (list 5 6))))");
-    source_test("sort-descending","(display (sort > (list 1 5 3 2 4)))");
+    source_test("sort-descending","(display (sort (list 1 5 3 2 4) >))");
 
     /* String operations */
     /* string-ref returns a character (R7RS); display renders its glyph, not
@@ -848,7 +913,8 @@ static int run_source_tests(void) {
 
     /* Tensor operations */
     source_test("tensor-create",        "(define t (make-tensor '(3) 0.0)) (display (tensor? t))");
-    source_test("tensor-zeros",         "(define t (tensor-zeros '(2 3))) (display (tensor? t))");
+    source_test_expect("tensor-zeros", "(define t (zeros '(2 3)))"
+        "(display (and (tensor? t) (= (tensor-ref t '(1 2)) 0.0)))", "#t");
     source_test("tensor-ref",           "(define t (make-tensor '(3) 1.5)) (display (tensor-ref t '(0)))");
 
     /* Logic / knowledge base */

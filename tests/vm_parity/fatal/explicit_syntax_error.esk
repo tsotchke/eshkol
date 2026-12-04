@@ -1,0 +1,2 @@
+(syntax-error "intentional syntax-error coverage probe")
+(display "UNREACHABLE") (newline)

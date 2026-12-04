@@ -1,0 +1,43 @@
+;; Regression for symbolic differentiation of variadic products.
+(define pass 0)
+(define fail 0)
+(define (check label condition)
+  (if condition
+      (set! pass (+ pass 1))
+      (begin (set! fail (+ fail 1)) (display "FAIL: ") (display label) (newline))))
+
+;; Evaluate the returned arithmetic tree independently of both diff and AD.
+;; The two expected derivatives below contain only binary addition and product.
+(define (at-two term)
+  (cond ((number? term) term)
+        ((eq? term 'x) 2)
+        ((and (pair? term) (eq? (car term) '+))
+         (+ (at-two (cadr term)) (at-two (caddr term))))
+        ((and (pair? term) (eq? (car term) '*))
+         (* (at-two (cadr term)) (at-two (caddr term))))
+        (else (error "unexpected term in symbolic derivative"))))
+
+;; The symbolic result must not silently collapse to zero, and the analytic
+;; cubic derivative at x=2 is 3*x^2 = 12.
+(define cubic-symbolic (diff (* x x x) x))
+(display "cubic symbolic: ") (display cubic-symbolic) (newline)
+(check "symbolic cubic is nonzero" (not (equal? cubic-symbolic 0)))
+(check "empty product derivative is zero" (= (diff (*) x) 0))
+(check "unary product derivative is one" (= (diff (* x) x) 1))
+(check "cubic derivative at x=2" (= (at-two cubic-symbolic) 12))
+
+;; Mixed factors exercise a nested product alongside a constant factor:
+;; d/dx [3 (x+1) x^2] at x=2 = 48.
+(define mixed-symbolic (diff (* (+ x 1) (* x x) 3) x))
+(display "mixed symbolic: ") (display mixed-symbolic) (newline)
+(check "symbolic mixed product is nonzero" (not (equal? mixed-symbolic 0)))
+(check "mixed product derivative at x=2"
+       (= (at-two mixed-symbolic) 48))
+
+(display "symbolic n-ary product: ")
+(display pass)
+(display " passed, ")
+(display fail)
+(display " failed")
+(newline)
+(if (= fail 0) 0 (exit 1))

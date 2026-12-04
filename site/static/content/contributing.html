@@ -33,7 +33,7 @@
 <li><a href="/docs#page=contributing&amp;communication" data-url="/content/contributing.html">Communication</a></li>
 <li><a href="/docs#page=contributing&amp;priority-areas-for-contribution-v14" data-url="/content/contributing.html">Priority Areas for Contribution (v1.4+)</a>
 <ul>
-<li><a href="/docs#page=contributing&amp;immediate-priorities-v14-connection" data-url="/content/contributing.html">Immediate Priorities (v1.4-connection)</a></li>
+<li><a href="/docs#page=contributing&amp;immediate-priorities-v141-abi--v145-accelerate" data-url="/content/contributing.html">Immediate Priorities (v1.4.1-ABI &amp; v1.4.5-accelerate)</a></li>
 <li><a href="/docs#page=contributing&amp;near-term-v150-intelligence" data-url="/content/contributing.html">Near-Term (v1.5.0-intelligence)</a></li>
 <li><a href="/docs#page=contributing&amp;ongoing" data-url="/content/contributing.html">Ongoing</a></li>
 </ul></li>
@@ -364,15 +364,13 @@ make api-docs-check    # verify generator health against the checked-in pages</c
 </ul>
 <h2 id="priority-areas-for-contribution-v14">Priority Areas for Contribution (v1.4+)</h2>
 <p>v1.0-foundation, v1.1-accelerate, v1.2-scale, and v1.3.0-evolve (arbitrary-order AD, full R7RS conformance, closure/TCO/memory hardening) are <strong>complete</strong>, and v1.3.1 through v1.3.4-evolve have landed further robustness for long-running, resident programs, an opt-in differentiable quantum stack, and a consumer-hardening correctness wave (automatic per-iteration reclamation, race-free <code>parallel-map</code>, exact gradients through every callable form, R7RS exactness contagion on both engines). We welcome contributions for upcoming releases. v1.3.5-evolve integrates compiler/VM, AD, tensor and checkpoint correctness work, and v1.3.6-evolve documents the 46 mathematics examples and binds publication to complete source-bound measurements; each release battery is recorded in <code>RELEASE_NOTES.md</code>.</p>
-<h3 id="immediate-priorities-v14-connection">Immediate Priorities (v1.4-connection)</h3>
+<h3 id="immediate-priorities-v141-abi--v145-accelerate">Immediate Priorities (v1.4.1-ABI &amp; v1.4.5-accelerate)</h3>
 <ol type="1">
-<li><strong>TCP/UDP Sockets</strong>: Linear resource types with guaranteed close</li>
-<li><strong>TLS/SSL</strong>: Via system libraries</li>
-<li><strong>HTTP Client</strong>: Built on sockets + TLS</li>
-<li><strong>Linear Types for Handles</strong>: <code>open -&gt; borrowed -&gt; closed</code> with compile-time tracking</li>
+<li><strong>Embedding SDK &amp; ABI Stage (<code>v1.4.1-ABI</code>)</strong>: Packaged <code>libeshkol_repl_lib</code> / C ABI SDK archives and release manifests</li>
+<li><strong>Accelerator &amp; Distributed Execution (<code>v1.4.5-accelerate</code>)</strong>: PJRT GPU/TPU execution and multi-node collectives</li>
 <li><strong>Debugger</strong>: REPL step-through with breakpoints + variable inspection</li>
 </ol>
-<p>Already delivered ahead of this list: the portable event loop (kqueue / epoll / IOCP) shipped in v1.3.4-evolve, <code>eshkol-doc</code> shipped in v1.3.2-evolve, and the linear-type machinery landed in v1.3.4-evolve as the linear <code>Qubit</code> type — extending it to handles is what remains.</p>
+<p>Shipped in <code>v1.4.0-connection</code>: linear TCP/UDP/Unix sockets, OpenSSL TLS, O(1) event-loop HTTP/WebSocket/SSE, compile-time linear resource tracking (<code>--strict-resources</code>), WAL persistence, subprocess sandboxing, WebGPU browser VM dispatch, exact-rational tensors, arbitrary-depth nested AD, the Full Mathematics Programme, and 100% zero-waiver VM parity (<code>1,007/1,007</code>).</p>
 <h3 id="near-term-v150-intelligence">Near-Term (v1.5.0-intelligence)</h3>
 <p>v1.5.0 publishes after v1.4.5-accelerate; its earlier 2026-12-05 target is under joint rebaseline (see <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a>).</p>
 <ol type="1">

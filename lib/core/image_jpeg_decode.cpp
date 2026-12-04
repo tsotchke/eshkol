@@ -483,10 +483,11 @@ bool Decoder::parse_sof(int marker, const uint8_t* seg, size_t len) {
     height_ = static_cast<uint32_t>((seg[1] << 8) | seg[2]);
     width_ = static_cast<uint32_t>((seg[3] << 8) | seg[4]);
     const int nc = seg[5];
-    if (height_ == 0 || width_ == 0 || nc <= 0) return false;
+    if (height_ == 0 || width_ == 0 || (nc != 1 && nc != 3)) return false;
     if (height_ > 65500 || width_ > 65500) return false;
+    if (static_cast<uint64_t>(width_) * static_cast<uint64_t>(height_) > kMaxPixels) return false;
     if (len != 6 + static_cast<size_t>(nc) * 3) return false;
-    if (precision != 8 || nc > 10) return false;
+    if (precision != 8) return false;
     progressive_ = marker == 0xC2;
     comps_.assign(static_cast<size_t>(nc), Component{});
     hmax_ = vmax_ = 1;

@@ -610,7 +610,7 @@ are asserted by `ctest -R tensor_embedding_backward_gradcheck`:
 
 - **Duplicate indices accumulate.** A weight row looked up *k* times receives
   the sum of all *k* upstream rows. Assigning instead of accumulating is the
-  classic scatter-add bug and it under-counts every repeated token — the common
+  classic scatter-add pitfall and it under-counts every repeated token — the common
   case in real text — while leaving the gradient the right shape and order of
   magnitude.
 - **Unselected rows are exactly zero.** The adjoint of a gather is genuinely
@@ -752,7 +752,7 @@ does not (`7.6e-8`), and seven refusal paths.
 
 The backward pass traverses the tape in reverse order (last node first), using `arena_tape_get_node` to retrieve nodes by index. Gradient accumulation into input nodes is handled by `eshkol_accumulate_tensor_grad`, which lazily allocates the `tensor_gradient` buffer on first access and performs element-wise `+=` accumulation, correctly handling the case where a tensor feeds into multiple downstream operations.
 
-**Activation function backward** (relu, sigmoid, tanh, gelu, leaky_relu, silu) is handled at the scalar level by `propagateGradient` in `autodiff_codegen.cpp` using inline LLVM IR, not by `tensor_backward.cpp`. Geometric/hyperbolic ops (AD_NODE types 33-40: hyperbolic distance, Poincare exp/log map, tangent projection, geodesic attention, Mobius add/matmul, gyrovector space) also use scalar backward in the codegen and are not dispatched through the tensor backward runtime. If a tensor node's type does not match any case in the dispatcher's switch statement, its gradient is silently dropped.
+**Activation function backward** (relu, sigmoid, tanh, gelu, leaky_relu, silu) is handled at the scalar level by `propagateGradient` in `autodiff_codegen.cpp` using inline LLVM IR, while `eshkol_tensor_backward_dispatch` in `lib/backend/tensor_backward.cpp` uses an exhaustive switch over `inc/eshkol/ad_node_registry.def` (with no `default:` arm): bridged geometric/hyperbolic ops dispatch via `ESHKOL_AD_DISPATCH_CASE_BRIDGE`, and any unregistered or sentinel node type fails loudly via `eshkol_fatal(...)` rather than silently dropping a gradient.
 
 ### 2. Numeric Type Interactions with AD
 

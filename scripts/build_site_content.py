@@ -38,6 +38,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -150,6 +151,8 @@ def content_url(page: dict) -> str:
 
 _ATTR_RE = re.compile(r'(<(?P<tag>a|img)\b[^>]*?\s(?P<attr>href|src)=")(?P<url>[^"]*)(")', re.IGNORECASE)
 _SCHEME_RE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.\-]*:|//|/)")
+_ID_RE = re.compile(r'\bid="([^"]+)"')
+_HREF_RE = re.compile(r'<a\b[^>]*?\shref="([^"]*)"', re.IGNORECASE)
 
 
 def rewrite_links(fragment: str, doc: dict, page: dict, root: Path = ROOT) -> tuple[str, list[str]]:
@@ -244,6 +247,55 @@ def expected_outputs(doc: dict) -> dict[str, str | None]:
     return outputs
 
 
+def check_fragment_anchors(doc: dict, content_dir: Path = CONTENT_DIR) -> list[str]:
+    """Verify every rewritten intra-site fragment link targets an existing HTML ID."""
+    problems: list[str] = []
+    routes = {view["route"] for view in doc["views"].values()}
+    ids_by_slug: dict[str, set[str]] = {}
+    html_by_slug: dict[str, str] = {}
+    for page in doc["published"]:
+        slug = page["slug"]
+        frag_path = content_dir / f"{slug}.html"
+        if not frag_path.is_file():
+            continue
+        text = frag_path.read_text(encoding="utf-8", errors="replace")
+        html_by_slug[slug] = text
+        ids_by_slug[slug] = {html.unescape(m) for m in _ID_RE.findall(text)}
+
+    seen_missing: set[tuple[str, str, str]] = set()
+    for page in doc["published"]:
+        src_slug = page["slug"]
+        text = html_by_slug.get(src_slug)
+        if text is None:
+            continue
+        for raw_href in _HREF_RE.findall(text):
+            href = html.unescape(raw_href)
+            route_part, sep, hash_part = href.partition("#")
+            if not sep or route_part not in routes or not hash_part.startswith("page="):
+                continue
+            target_part, amp, raw_anchor = hash_part[len("page="):].partition("&")
+            if not amp or not raw_anchor:
+                continue
+            anchor = urllib.parse.unquote(raw_anchor)
+            if target_part not in ids_by_slug:
+                key = (src_slug, target_part, anchor)
+                if key not in seen_missing:
+                    seen_missing.add(key)
+                    problems.append(
+                        f"{page['file']} ({src_slug}.html): link target page '{target_part}' "
+                        f"(anchor '#{anchor}') is not a published fragment"
+                    )
+            elif anchor not in ids_by_slug[target_part]:
+                key = (src_slug, target_part, anchor)
+                if key not in seen_missing:
+                    seen_missing.add(key)
+                    problems.append(
+                        f"{page['file']} ({src_slug}.html): missing HTML ID '#{anchor}' "
+                        f"on target page '{target_part}.html'"
+                    )
+    return problems
+
+
 def check(doc: dict, content_dir: Path = CONTENT_DIR) -> list[str]:
     """Problems that make the committed content disagree with the page list."""
     problems: list[str] = []
@@ -268,6 +320,7 @@ def check(doc: dict, content_dir: Path = CONTENT_DIR) -> list[str]:
         nav = outputs[f"{NAV_PREFIX}{page['view']}.html"] or ""
         if f'data-url="{content_url(page)}"' not in nav:
             problems.append(f"{page['slug']} is published but not in the {page['view']} navigation")
+    problems.extend(check_fragment_anchors(doc, content_dir))
     return problems
 
 
@@ -315,9 +368,13 @@ def build(doc: dict, content_dir: Path = CONTENT_DIR, root: Path = ROOT) -> int:
         stale.unlink()
         print(f"  removed {stale.name}: no longer produced by site/pages.json")
 
+    anchor_problems = check_fragment_anchors(doc, content_dir)
+    for problem in anchor_problems:
+        print(f"FAIL: {problem}", file=sys.stderr)
     print(f"Published {len(doc['published'])} page(s) in {len(doc['views'])} view(s); "
-          f"{len(doc['absent'])} pending; {unresolved_total} link(s) left as written.")
-    return 0
+          f"{len(doc['absent'])} pending; {unresolved_total} link(s) left as written; "
+          f"{len(anchor_problems)} broken fragment anchor(s).")
+    return 1 if anchor_problems else 0
 
 
 def self_test() -> bool:
@@ -390,6 +447,14 @@ def self_test() -> bool:
             expect("link_to_unpublished_file_goes_upstream",
                    'href="https://github.com/o/r/blob/master/docs/notes.txt"' in out)
             expect("missing_link_target_is_reported", unresolved == ["gone.md"])
+            (content / "nav-docs.html").write_text(nav, encoding="utf-8")
+            (content / "a.html").write_text(
+                '<h1 id="a">A</h1><a href="/docs#page=b&amp;sec-1">ok</a>', encoding="utf-8")
+            (content / "b.html").write_text('<h2 id="sec-1">Sec 1</h2>', encoding="utf-8")
+            expect("check_valid_fragment_anchor_passes", check(doc, content) == [])
+            (content / "a.html").write_text(
+                '<h1 id="a">A</h1><a href="/docs#page=b&amp;missing-id">bad</a>', encoding="utf-8")
+            expect("check_missing_fragment_anchor_fails", check(doc, content) != [])
 
     ok = all(passed for _, passed in cases)
     print("build_site_content.py self-test:")

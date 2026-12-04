@@ -16,6 +16,7 @@
 
 #include "image_codecs.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -248,7 +249,7 @@ bool zlib_inflate_exact(const uint8_t* data, size_t size, size_t expected,
     if (flg & 0x20u) return false;  // preset dictionary: not used by PNG
 
     out->clear();
-    out->reserve(expected);
+    out->reserve(std::min(expected, size_t(16 * 1024 * 1024)));
     BitReader in(data + 2, size - 2);
     HuffmanDecoder lit;
     HuffmanDecoder dist;

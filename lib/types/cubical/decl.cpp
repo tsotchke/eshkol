@@ -281,17 +281,16 @@ void Elab::declData(const Sx& sx) {
                         if (!onlyDims(fe)) fail(cl.items[0], "a boundary face mentions only the constructor's dimensions");
                         auto fs = facesOf(evalI(env(), fe));
                         if (fs.empty()) continue;
-                        TermP bt;
                         for (auto& f : fs) {
+                            IExprP clauseFace = fs.size() == 1 ? fe : faceTermInCtx(f);
                             underFace(f, [&] {
                                 TermP t = check(cl.items[1], D);
                                 if (!constructorExpression(t, dd.get(), argNames))
                                     cd.structuralBoundary = false;
-                                if (!bt) bt = t;
+                                cd.boundary.push_back({clauseFace, t});
                                 done.push_back({f, t});
                             });
                         }
-                        cd.boundary.push_back({fe, bt});
                     }
                     for (size_t a = 0; a < done.size(); ++a)
                         for (size_t b = a + 1; b < done.size(); ++b) {

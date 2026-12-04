@@ -1,3 +1,4 @@
+#include <eshkol/core/scalar_adjoint.h>
 /**
  * @file vm_autodiff.c
  * @brief Reverse-mode automatic differentiation via Wengert tape.
@@ -12,6 +13,7 @@
  */
 
 #include "vm_numeric.h"
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +37,10 @@ typedef enum {
     AD_SIGMOID,   /* unary:  1/(1+exp(-left)) */
     AD_TANH,      /* unary:  tanh(left) */
     AD_CONST,     /* leaf:   constant value (no gradient flows through) */
-    AD_VAR        /* leaf:   variable (gradient collection point) */
+    AD_VAR,       /* leaf:   variable (gradient collection point) */
+    AD_WEIGHTED_PARENTS, /* local pullback for a scalar reduction */
+    AD_MATMUL_BACKWARD,  /* one dense pullback, shared by all output elements */
+    AD_MATMUL_ELEMENT
 } AdOpType;
 
 /* ── Tape Node ── */
@@ -51,7 +56,29 @@ typedef struct {
     VmRational* exact_gradient; /* optional exact adjoint sidecar */
 } AdNode;
 
+/* A reduction stores one tape node and a contiguous sequence of partial
+ * derivatives. Taking a snapshot here also preserves pre-mutation inputs. */
+typedef struct {
+    int parent;
+    double partial;
+} AdWeightedParent;
+
 /* ── Tape ── */
+
+typedef struct {
+    uint64_t storage;
+    size_t first;
+} AdTensorBuffer;
+
+typedef struct {
+    int parent;
+    double primal;
+} AdMatrixInput;
+
+typedef struct {
+    int64_t rows, inner, columns;
+    size_t inputs;
+} AdMatrixProduct;
 
 #define AD_TAPE_INIT_CAP 64
 
@@ -60,6 +87,19 @@ typedef struct {
     int     len;        /* number of nodes on tape */
     int     cap;        /* capacity */
     VmRegionStack* rs;  /* region stack for allocation */
+    AdWeightedParent* edges;
+    int n_edges;
+    int edge_capacity;
+    AdTensorBuffer* buffers;
+    size_t buffer_count, buffer_capacity;
+    int* tensor_nodes;
+    size_t tensor_count, tensor_capacity;
+    AdMatrixProduct* products;
+    size_t product_count, product_capacity;
+    AdMatrixInput* matrix_inputs;
+    size_t input_count, input_capacity;
+    size_t matrix_tape_nodes;
+    int allow_complex_intermediates; /* ordinary real loss through complex values */
 } AdTape;
 
 /* ── Tape Management ── */
@@ -69,6 +109,7 @@ typedef struct {
 AdTape* ad_tape_new(VmRegionStack* rs) {
     AdTape* tape = (AdTape*)vm_alloc_object(rs, VM_SUBTYPE_AD_TAPE, sizeof(AdTape));
     if (!tape) return NULL;
+    *tape = (AdTape){0};
     tape->cap = AD_TAPE_INIT_CAP;
     tape->nodes = (AdNode*)vm_alloc(rs, sizeof(AdNode) * (size_t)tape->cap);
     if (!tape->nodes) return NULL;
@@ -82,7 +123,9 @@ AdTape* ad_tape_new(VmRegionStack* rs) {
  * @return 0 on success, -1 on allocation failure.
  */
 static int ad_tape_grow(AdTape* tape) {
-    int new_cap = tape->cap * 2;
+    if (tape->cap == INT_MAX) return -1;
+    int new_cap = tape->cap <= INT_MAX / 2 ? tape->cap * 2 : INT_MAX;
+    if ((size_t)new_cap > SIZE_MAX / sizeof(AdNode)) return -1;
     AdNode* new_nodes = (AdNode*)vm_alloc(tape->rs, sizeof(AdNode) * (size_t)new_cap);
     if (!new_nodes) return -1;
     memcpy(new_nodes, tape->nodes, sizeof(AdNode) * (size_t)tape->len);
@@ -113,6 +156,119 @@ static int ad_tape_push(AdTape* tape, AdOpType op, double value,
     n->exact_value = NULL;
     n->exact_gradient = NULL;
     return idx;
+}
+
+/* Append the local pullback of a reduction. Its input values may alias:
+ * repeated parent indices must contribute separately during backpropagation. */
+static int ad_append_weight(AdTape* tape, int parent, double partial) {
+    if (parent < 0) return 1;
+    if (parent >= tape->len || tape->n_edges == INT_MAX) return 0;
+    if (tape->n_edges == tape->edge_capacity) {
+        int capacity = tape->edge_capacity == 0 ? 64 :
+            tape->edge_capacity <= INT_MAX / 2 ? 2 * tape->edge_capacity : INT_MAX;
+        if ((size_t)capacity > SIZE_MAX / sizeof(AdWeightedParent)) return 0;
+        AdWeightedParent* edges = (AdWeightedParent*)vm_alloc(
+            tape->rs, (size_t)capacity * sizeof(*edges));
+        if (!edges) return 0;
+        if (tape->n_edges)
+            memcpy(edges, tape->edges, (size_t)tape->n_edges * sizeof(*edges));
+        tape->edges = edges;
+        tape->edge_capacity = capacity;
+    }
+    tape->edges[tape->n_edges++] = (AdWeightedParent){parent, partial};
+    return 1;
+}
+
+/* Storage IDs survive reshape and slice. Shadows belong to this tape, so a
+ * tensor surviving a derivative call cannot retain nodes from an older pass.
+ * Buffer entries contain offsets rather than pointers into the growing pool. */
+static size_t ad_tensor_bucket(uint64_t id, size_t capacity) {
+    return (size_t)(id * UINT64_C(11400714819323198485)) & (capacity - 1);
+}
+
+static AdTensorBuffer* ad_find_tensor_buffer(AdTensorBuffer* buffers, size_t capacity,
+                                            uint64_t id) {
+    size_t i = ad_tensor_bucket(id, capacity);
+    while (buffers[i].storage && buffers[i].storage != id)
+        i = (i + 1) & (capacity - 1);
+    return &buffers[i];
+}
+
+static int* ad_tensor_nodes(AdTape* tape, uint64_t id, size_t extent, int create) {
+    if (!tape || !id || !extent) return NULL;
+    if (tape->buffer_capacity) {
+        AdTensorBuffer* row = ad_find_tensor_buffer(tape->buffers, tape->buffer_capacity, id);
+        if (row->storage) return tape->tensor_nodes + row->first;
+    }
+    if (!create) return NULL;
+    if (tape->buffer_count >= tape->buffer_capacity / 2) {
+        if (tape->buffer_capacity > SIZE_MAX / (2 * sizeof(AdTensorBuffer))) return NULL;
+        size_t cap = tape->buffer_capacity ? tape->buffer_capacity * 2 : 16;
+        AdTensorBuffer* next = (AdTensorBuffer*)vm_alloc(tape->rs, cap * sizeof(*next));
+        if (!next) return NULL;
+        memset(next, 0, cap * sizeof(*next));
+        for (size_t i = 0; i < tape->buffer_capacity; ++i) {
+            AdTensorBuffer row = tape->buffers[i];
+            if (row.storage) *ad_find_tensor_buffer(next, cap, row.storage) = row;
+        }
+        tape->buffers = next;
+        tape->buffer_capacity = cap;
+    }
+    if (extent > SIZE_MAX / sizeof(int) - tape->tensor_count) return NULL;
+    size_t end = tape->tensor_count + extent;
+    if (end > tape->tensor_capacity) {
+        size_t cap = end;
+        if (tape->tensor_capacity <= SIZE_MAX / (2 * sizeof(int)) &&
+            tape->tensor_capacity * 2 > cap) cap = tape->tensor_capacity * 2;
+        int* next = (int*)vm_alloc(tape->rs, cap * sizeof(*next));
+        if (!next) return NULL;
+        if (tape->tensor_count)
+            memcpy(next, tape->tensor_nodes, tape->tensor_count * sizeof(*next));
+        tape->tensor_nodes = next;
+        tape->tensor_capacity = cap;
+    }
+    size_t first = tape->tensor_count;
+    for (size_t i = first; i < end; ++i) tape->tensor_nodes[i] = -1;
+    *ad_find_tensor_buffer(tape->buffers, tape->buffer_capacity, id) =
+        (AdTensorBuffer){id, first};
+    ++tape->buffer_count;
+    tape->tensor_count = end;
+    return tape->tensor_nodes + first;
+}
+
+static void* ad_reserve_array(AdTape* tape, void* previous, size_t count,
+                              size_t* capacity, size_t extra, size_t width) {
+    size_t limit = SIZE_MAX / width;
+    if (count > limit || extra > limit - count) return NULL;
+    size_t required = count + extra;
+    if (*capacity >= required) return previous;
+    size_t cap = required;
+    if (*capacity <= limit / 2 && *capacity * 2 > cap) cap = *capacity * 2;
+    void* next = vm_alloc(tape->rs, cap * width);
+    if (!next) return NULL;
+    if (count) memcpy(next, previous, count * width);
+    *capacity = cap;
+    return next;
+}
+
+/* For C=AB, dA=G B^T and dB=A^T G. Each input is captured once at the
+ * forward call. Output nodes hold the components of G until this shared
+ * pullback runs, so the tape stores O(MK + KN + MN) values. */
+static void ad_matrix_backward(AdTape* tape, int trigger, const AdMatrixProduct* p) {
+    const AdMatrixInput* a = tape->matrix_inputs + p->inputs;
+    const AdMatrixInput* b = a + p->rows * p->inner;
+    for (int64_t i = 0; i < p->rows; ++i) {
+        for (int64_t j = 0; j < p->columns; ++j) {
+            double g = tape->nodes[trigger + 1 + i * p->columns + j].gradient;
+            if (g == 0.0) continue;
+            for (int64_t k = 0; k < p->inner; ++k) {
+                AdMatrixInput l = a[i * p->inner + k];
+                AdMatrixInput r = b[k * p->columns + j];
+                if (l.parent >= 0) tape->nodes[l.parent].gradient += g * r.primal;
+                if (r.parent >= 0) tape->nodes[r.parent].gradient += g * l.primal;
+            }
+        }
+    }
 }
 
 /* ── Leaf Nodes ── */
@@ -284,7 +440,7 @@ void ad_backward(AdTape* tape, int output) {
             {
                 double rv = n->saved; /* saved = right.value at forward time */
                 tape->nodes[L].gradient += g / rv;
-                tape->nodes[R].gradient -= g * tape->nodes[L].value / (rv * rv);
+                tape->nodes[R].gradient += eshkol_ad_divisor_contribution(g, tape->nodes[L].value, rv);
             }
             break;
 
@@ -355,6 +511,19 @@ void ad_backward(AdTape* tape, int output) {
         case AD_TANH:
             /* d/dL tanh(L) = 1 - tanh(L)^2 = 1 - out^2 */
             tape->nodes[L].gradient += g * (1.0 - n->value * n->value);
+            break;
+
+        case AD_MATMUL_ELEMENT:
+            tape->nodes[L].gradient = 1.0;
+            break;
+        case AD_MATMUL_BACKWARD:
+            ad_matrix_backward(tape, i, &tape->products[L]);
+            break;
+        case AD_WEIGHTED_PARENTS:
+            for (int edge = L; edge < R; ++edge) {
+                AdWeightedParent term = tape->edges[edge];
+                tape->nodes[term.parent].gradient += g * term.partial;
+            }
             break;
 
         case AD_CONST:
@@ -737,6 +906,7 @@ AdTape* ad_tape_new_from_arena(void* arena) {
     }
     AdTape* tape = (AdTape*)arena_allocate(arena, sizeof(AdTape));
     if (!tape) return NULL;
+    *tape = (AdTape){0};
     tape->cap = 1024;
     tape->len = 0;
     tape->rs = &g_arena_shim_rs;
@@ -766,6 +936,7 @@ AdTape* ad_tape_new_owned(void) {
 
     AdTapeOwned* owned = (AdTapeOwned*)arena_allocate(arena, sizeof(AdTapeOwned));
     if (!owned) { arena_pop_scope(arena); return NULL; }
+    owned->tape = (AdTape){0};
     owned->tape.cap = 1024;
     owned->tape.len = 0;
     owned->tape.rs = &g_arena_shim_rs;

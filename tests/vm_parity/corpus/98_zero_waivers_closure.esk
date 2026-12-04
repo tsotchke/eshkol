@@ -1,0 +1,47 @@
+;;; Cross-engine zero-waiver parity closure verification (v1.4.0-connection)
+;;; Verified bit-identically across native LLVM JIT/AOT, C-VM, ESKB, and Browser WASM.
+
+;; 1. Exact-dtype tensors (make-tensor :dtype 'exact, tensor-cast, tensor-set!, arithmetic, matmul)
+(define E (tensor-cast (list (list 1/2 1/3) (list 1/4 1/5)) 'exact))
+(display "exact-dtype:") (display (tensor-dtype E)) (newline)
+(display "exact-ref:") (display (tensor-ref E 0 0)) (display ",") (display (tensor-ref E 1 1)) (newline)
+(define B (tensor-cast (list (list 1 2) (list 3 4)) 'exact))
+(define S (tensor-add E B))
+(display "exact-add:") (display (tensor-ref S 0 0)) (display ",") (display (tensor-ref S 0 1)) (newline)
+(define M (matmul E B))
+(display "exact-matmul:") (display (tensor-ref M 0 0)) (display ",") (display (tensor-ref M 0 1)) (newline)
+(define F (make-tensor '(2 2) 1/2 :dtype 'exact))
+(display "exact-fill:") (display (tensor-ref F 1 1)) (newline)
+(tensor-set! F 0 1 5/3)
+(display "exact-set:") (display (tensor-ref F 0 1)) (newline)
+(define inexact-refused (guard (e (#t #t)) (tensor-set! F 0 0 0.5) #f))
+(display "exact-refuse-inexact:") (display inexact-refused) (newline)
+(define from-f64 (tensor-cast (tensor 0.5 0.25 -3.0) 'exact))
+(display "exact-from-f64:") (display (tensor-ref from-f64 0)) (display ",") (display (tensor-ref from-f64 1)) (display ",") (display (tensor-ref from-f64 2)) (newline)
+
+;; 2. AD & arena tape release
+(arena_tape_release #f)
+(display "tape-release:ok") (newline)
+
+;; 3. Arena introspection & OALR forms
+(define u0 (__arena-used))
+(display "arena-used-pos:") (display (> u0 0)) (newline)
+(define ov (owned 42))
+(define mv (move ov))
+(define bv (borrow mv (+ mv 1)))
+(define sv (shared bv))
+(define wv (weak-ref sv))
+(display "oalr-vals:") (display wv) (newline)
+
+;; 4. Frontend forms: cond-expand, define-type, :, the
+(define-type MyInt integer)
+(: x-typed integer)
+(define x-typed (the integer 7))
+(define ce-val (cond-expand (eshkol 'yes) (else 'no)))
+(display "frontend:") (display x-typed) (display ",") (display ce-val) (newline)
+
+;; 5. Low-level pointer identity & host services
+(define np (null-ptr))
+(display "null-ptr:") (display (= (ptr->usize np) 0)) (newline)
+(sleep 0)
+(display "ALL_ZERO_WAIVER_CHECKS_COMPLETE") (newline)

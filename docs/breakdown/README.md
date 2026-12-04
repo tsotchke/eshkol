@@ -1,6 +1,6 @@
 # Eshkol Programming Language Documentation
 
-![Version](https://img.shields.io/badge/version-1.2.1--scale-green)
+![Version](https://img.shields.io/badge/version-1.4.0--connection-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > **Note**: This directory originally documented v1.0-foundation; the docs were
@@ -82,14 +82,14 @@ build/eshkol-run hello.esk
 - **[Exact Arithmetic](EXACT_ARITHMETIC.md)** — Bignum/rational numeric tower, overflow detection, R7RS exactness
 - **[Continuations](CONTINUATIONS.md)** — call/cc, dynamic-wind, guard/raise, exception handling
 - **[XLA Backend](XLA_BACKEND.md)** — Tensor runtime operations, GPU dispatch, broadcasting, AD gradient support
-- **[Bytecode VM](BYTECODE_VM.md)** — 72-opcode core bytecode interpreter, ESKB binary format, WebAssembly execution
+- **[Bytecode VM](BYTECODE_VM.md)** — 73-opcode core bytecode interpreter, ESKB binary format, WebAssembly execution
 - **[Computable Transformer](COMPUTABLE_TRANSFORMER.md)** — Programs as neural network weight matrices, 6-layer transformer VM encoding
 
 ### Platform and Tools
 
 - **[Module System](MODULE_SYSTEM.md)** — require/provide, precompiled stdlib, LinkOnceODR user override
 - **[REPL JIT](REPL_JIT.md)** — LLVM OrcJIT, CodeGenOptLevel matching, stdlib preloading, hot reload
-- **[Web Platform](WEB_PLATFORM.md)** — WASM compilation, 73 DOM/Canvas/event API functions, integer handle system
+- **[Web Platform](WEB_PLATFORM.md)** — WASM compilation, 97 DOM/Canvas/event API functions, integer handle system
 - **[Package Manager](PACKAGE_MANAGER.md)** — eshkol-pkg CLI, TOML manifest, git-based registry
 - **[Developer Tools](DEVELOPER_TOOLS.md)** — LSP server, VSCode extension, --dump-ir/--dump-ast debug flags, package manager
 - **[Math Standard Library](MATH_STDLIB.md)** — Special functions, ODE solvers, statistics, PRNG and quantum RNG

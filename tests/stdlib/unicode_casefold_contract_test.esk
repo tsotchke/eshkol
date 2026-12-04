@@ -1,0 +1,50 @@
+; Unicode 16.0.0 case-fold contract: shared native and VM vectors.
+(define failures 0)
+(define (check label actual expected)
+  (if (equal? actual expected)
+      #t
+      (begin
+        (display "FAIL ") (display label) (newline)
+        (set! failures (+ failures 1)))))
+
+; Simple character foldcase never expands: U+00C4 -> U+00E4, U+00DF stays ß.
+(check "char-foldcase Latin-1"
+       (integer->char (char->integer (char-foldcase (integer->char #xC4))))
+       (integer->char #xE4))
+(check "char-foldcase expansion identity"
+       (char->integer (char-foldcase (integer->char #xDF))) #xDF)
+
+; Unicode Nd values, including non-BMP and fullwidth decimal digits.
+(check "digit-value Arabic-Indic" (digit-value (integer->char #x663)) 3)
+(check "digit-value fullwidth" (digit-value (integer->char #xFF13)) 3)
+(check "digit-value non-decimal" (digit-value (integer->char #xB2)) #f)
+
+; Full string foldcase permits expansion and supplementary mappings.
+(check "string-foldcase expansion" (string-foldcase "Straße") "strasse")
+(check "string-foldcase supplementary"
+       (string-foldcase (string (integer->char #x10400)))
+       (string (integer->char #x10428)))
+(check "string-foldcase unchanged" (string-foldcase "😀") "😀")
+(check "string-foldcase idempotent"
+       (string-foldcase (string-foldcase "Ä Straße 😀"))
+       (string-foldcase "Ä Straße 😀"))
+
+; Case-insensitive comparison consumes folded expansions, not bytes/locale.
+(check "string-ci expansion" (string-ci=? "Straße" "STRASSE") #t)
+(check "string-ci Unicode" (string-ci=? "Ä" "ä") #t)
+(check "string-ci Arabic digits" (string-ci=? "٣" "٣") #t)
+
+(check "folded less" (string-ci<? "Straße" "STRASSF") #t)
+(check "folded less or equal" (string-ci<=? "Straße" "STRASSE") #t)
+(check "folded greater" (string-ci>? "STRASSF" "Straße") #t)
+(check "folded greater or equal" (string-ci>=? "STRASSE" "Straße") #t)
+(check "first-class folded equality"
+       ((lambda (compare) (compare "Straße" "STRASSE")) string-ci=?) #t)
+(check "simple sharp S" (char->integer (char-foldcase (integer->char #x1E9E))) #x00DF)
+(check "simple Greek" (char->integer (char-foldcase (integer->char #x1F88))) #x1F80)
+(check "simple ligature" (char->integer (char-foldcase (integer->char #xFB05))) #xFB06)
+(if (= failures 0)
+    (begin (display "unicode-casefold: PASS") (newline))
+    (begin
+      (display "unicode-casefold: FAIL") (newline)
+      (error "unicode-casefold contract failed" failures)))

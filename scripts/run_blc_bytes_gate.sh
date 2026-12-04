@@ -11,6 +11,7 @@ RUN="${ESHKOL_BIN:-${BUILD_DIR:-build}/eshkol-run}"
 source "$SCRIPT_DIR/lib/test_isolation.sh"
 eshkol_test_isolation_init blc-bytes-gate
 export ESHKOL_PATH="$PROJECT_ROOT/lib${ESHKOL_PATH:+:$ESHKOL_PATH}"
+export ESHKOL_BLC_RECORD0="$PROJECT_ROOT/verification/blc-stream/record0.blc8"
 export ESHKOL_LIB_DIR="$PROJECT_ROOT/lib"
 export ESHKOL_JIT_CACHE=0 ESHKOL_JIT_COMPILE_THREADS=1
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1

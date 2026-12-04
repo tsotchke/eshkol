@@ -21,6 +21,7 @@
 #include <eshkol/core/reader_limits.h>
 #include <eshkol/core/stack_guard.h>
 #include <eshkol/core/execution_profile.h>
+#include <eshkol/core/stdlib_partition.h>
 #include <eshkol/backend/vm.h>
 #include <eshkol/build_config.h>
 #include <eshkol/platform_runtime.h>
@@ -39,10 +40,16 @@
 #include "../lib/frontend/library_registry.h"
 
 #include <llvm/Config/llvm-config.h>
+#include <llvm/BinaryFormat/Magic.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/Object/SymbolicFile.h>
+#include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/Errc.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/SHA256.h>
 #include <llvm-c/Core.h>
+#include <eshkol/backend/builder_specialize.h>
 
 #include <stdio.h>
 #include <stdint.h>
@@ -146,6 +153,46 @@ static void append_space_separated_link_args(const char* raw_args,
     std::string item;
     while (stream >> item) {
 #ifdef __APPLE__
+        static constexpr std::string_view provider_marker =
+            "__ESHKOL_PROVIDER__/";
+        if (item.rfind(provider_marker, 0) == 0) {
+            const std::string payload = item.substr(provider_marker.size());
+            const auto separator = payload.find('|');
+            const std::string filename = payload.substr(0, separator);
+            const std::string fallback = separator == std::string::npos
+                ? std::string{}
+                : payload.substr(separator + 1);
+            const auto provider_dir =
+                eshkol::platform::executable_directory().parent_path() /
+                "lib" / "eshkol" / "providers";
+            std::error_code ec;
+            const auto dir_status = std::filesystem::symlink_status(provider_dir, ec);
+            std::filesystem::path packaged = provider_dir / filename;
+            const bool safe_dir = !ec && std::filesystem::is_directory(dir_status) &&
+                !std::filesystem::is_symlink(dir_status);
+            if (safe_dir && !std::filesystem::is_regular_file(packaged)) {
+                const auto dot = filename.find('.');
+                const std::string family = filename.substr(0, dot);
+                for (const auto& entry : std::filesystem::directory_iterator(provider_dir, ec)) {
+                    if (ec) break;
+                    const auto name = entry.path().filename().string();
+                    if (name.rfind(family, 0) == 0 && entry.path().extension() == ".dylib" &&
+                        std::filesystem::is_regular_file(entry.path())) {
+                        packaged = entry.path();
+                        break;
+                    }
+                }
+            }
+            if (safe_dir && std::filesystem::is_regular_file(packaged)) {
+                link_args.emplace_back(std::filesystem::absolute(packaged).string());
+                link_args.emplace_back("-Wl,-rpath,@loader_path/../lib/eshkol/providers");
+            } else if (!fallback.empty()) {
+                link_args.emplace_back(fallback);
+            } else {
+                link_args.emplace_back("/__eshkol_provider_missing__/" + filename);
+            }
+            continue;
+        }
         if (item == "-lc++" || item == "-lc++abi") {
             continue;
         }
@@ -466,11 +513,21 @@ std::string readFileBytes(const std::filesystem::path& path) {
                        std::istreambuf_iterator<char>());
 }
 
+// Length-prefixed so field boundaries cannot be forged by NUL bytes in values.
+// Changing this framing requires bumping the "schema" values.
+static void hashLengthPrefixed(llvm::SHA256& hash, const std::string& bytes) {
+    const uint64_t length = static_cast<uint64_t>(bytes.size());
+    uint8_t encoded[8];
+    for (int i = 0; i < 8; ++i) {
+        encoded[i] = static_cast<uint8_t>(length >> (8 * i));
+    }
+    hash.update(llvm::ArrayRef<uint8_t>(encoded, sizeof(encoded)));
+    hash.update(llvm::StringRef(bytes.data(), bytes.size()));
+}
+
 void hashUpdate(llvm::SHA256& hash, const std::string& label, const std::string& value) {
-    hash.update(llvm::StringRef(label.data(), label.size()));
-    hash.update(llvm::StringRef("\0", 1));
-    hash.update(llvm::StringRef(value.data(), value.size()));
-    hash.update(llvm::StringRef("\0", 1));
+    hashLengthPrefixed(hash, label);
+    hashLengthPrefixed(hash, value);
 }
 
 std::string sha256Hex(llvm::SHA256& hash) {
@@ -635,7 +692,7 @@ std::string makeJitRunCacheKey(const std::filesystem::path& source_path,
         canonical_source = source_path;
     }
 
-    hashUpdate(hash, "schema", "eshkol-run-cache-v1");
+    hashUpdate(hash, "schema", "eshkol-run-cache-v2");
     hashUpdate(hash, "source-path", canonical_source.string());
     hashUpdate(hash, "source-bytes", readFileBytes(source_path));
     // Fold in every transitively (load …)ed / (require …)d / (import …)ed
@@ -804,7 +861,7 @@ static std::string aotModuleCacheKey(const std::filesystem::path& source_path,
     char* ir = LLVMPrintModuleToString(generated_module);
     if (!ir) return {};
     llvm::SHA256 hash;
-    hashUpdate(hash, "schema", "eshkol-aot-module-cache-v2-generated-ir");
+    hashUpdate(hash, "schema", "eshkol-aot-module-cache-v3-generated-ir");
     hashUpdate(hash, "input-key",
                makeJitRunCacheKey(source_path, self_path, no_stdlib, strict_types,
                                   unsafe_mode, opt_level, target_triple,
@@ -1361,6 +1418,7 @@ static struct option long_options[] = {
      * with the bytecode VM and both readers (inc/eshkol/core/reader_limits.h).
      * Data nesting has no limit and none is configurable. */
     {"max-source-bytes", required_argument, nullptr, 270},
+    {"specialize-known-procs", no_argument, nullptr, 272},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -2193,6 +2251,8 @@ static bool g_source_parse_failed = false;
 // codegen so a genuinely missing require is fatal and nothing is written. Found
 // by the P8 escape-closure fault-injection matrix.
 static bool g_module_load_failed = false;
+static eshkol::profile::ExecutionProfile g_active_execution_profile =
+    eshkol::profile::ExecutionProfile::HostedNative;
 /* Import aliases are semantic bindings, not generated Scheme definitions. */
 static std::map<std::string, std::string> g_import_bindings;
 
@@ -2216,6 +2276,7 @@ static void print_help(int x = 0)
         "\t    depfile listing the entry source plus every file transitively\n"
         "\t    reached via (load …)/(import …)/(require …), so a build system\n"
         "\t    (e.g. ninja DEPFILE) recompiles the object when any of them change.\n"
+        "\t--specialize-known-procs = Specialize known capture-free procedure calls in a native executable.\n"
         "\t--shared-lib:[-s] = Links a loadable shared library (.dylib/.so/.dll)\n"
         "\t    with no `main` and LinkOnceODR linkage on every definition. Its\n"
         "\t    exported functions use the platform C ABI for tagged values, so a\n"
@@ -2231,7 +2292,7 @@ static void print_help(int x = 0)
         "\t--wasm:[-w] = Compiles to WebAssembly (.wasm) format.\n"
         "\t--profile NAME = Use an execution profile.\n"
         "\t    Profiles: hosted-native, hosted-wasm, hosted-vm, freestanding-kernel-native,\n"
-        "\t              freestanding-mcu-native, freestanding-vm, embedded-vm.\n"
+        "\t              freestanding-mcu-native, eshkol-os-user, freestanding-vm, embedded-vm.\n"
         "\t--target TRIPLE = Set the LLVM target triple.\n"
         "\t--emit-eskb:[-B] PATH = Emit a bytecode-VM ESKB module to PATH\n"
         "\t    instead of a native artifact.\n"
@@ -2481,7 +2542,8 @@ static llvm::Error validate_stdlib_bitcode_file(const std::string& path)
             path.c_str());
     }
     llvm::LLVMContext context;
-    auto module = llvm::parseBitcodeFile((*buffer)->getMemBufferRef(), context);
+    auto module = llvm::getLazyBitcodeModule(
+        (*buffer)->getMemBufferRef(), context, /*ShouldLazyLoadMetadata=*/true);
     if (!module) {
         return llvm::createStringError(
             llvm::errc::invalid_argument,
@@ -2528,6 +2590,82 @@ static llvm::Error validate_resolved_stdlib_artifacts(
 // order — every location for `eshkol-runtime` first — is what let a stale
 // system archive win over the compiler's own (RC B3): an install that ships
 // only the legacy aggregate name silently linked someone else's runtime.
+/* Object inputs include cached compiler output and user-supplied .o files.
+ * An undefined evaluator entry requires the same runtime as the JIT host. */
+static llvm::Expected<bool> aot_requires_evaluator(const std::vector<char*>& objects) {
+    llvm::LLVMContext context;
+    for (const char* path : objects) {
+        auto buffer = llvm::MemoryBuffer::getFile(path);
+        if (!buffer) return llvm::errorCodeToError(buffer.getError());
+        auto symbols = llvm::object::SymbolicFile::createSymbolicFile(
+            (*buffer)->getMemBufferRef(), llvm::file_magic::unknown, &context);
+        if (!symbols) {
+            // The platform linker also accepts native formats LLVM cannot inspect.
+            llvm::consumeError(symbols.takeError());
+            continue;
+        }
+        for (const auto& symbol : (*symbols)->symbols()) {
+            auto flags = symbol.getFlags();
+            if (!flags) return flags.takeError();
+            if (!(*flags & llvm::object::BasicSymbolRef::SF_Undefined)) continue;
+            std::string spelling;
+            llvm::raw_string_ostream writer(spelling);
+            if (auto error = symbol.printName(writer)) return error;
+            llvm::StringRef name(spelling);
+            name.consume_front("__imp_");
+            name.consume_front("_");
+            if (name == "eshkol_eval" || name.starts_with("eshkol_eval_") ||
+                name == "eshkol_compile" || name == "eshkol_compile_with_env" ||
+                name == "eshkol_compile_sret")
+                return true;
+        }
+    }
+    return false;
+}
+
+static bool append_aot_evaluator_archives(std::vector<std::string>& args,
+                                          const std::filesystem::path& directory) {
+    using eshkol::platform::static_library_name;
+    auto compiler = directory / static_library_name("eshkol-evaluator-compiler");
+    if (!std::filesystem::is_regular_file(compiler))
+        compiler = directory / static_library_name("eshkol-static");
+    const auto repl = directory / static_library_name("eshkol-repl-lib");
+    if (!std::filesystem::is_regular_file(compiler) || !std::filesystem::is_regular_file(repl)) {
+        eshkol_error("Runtime eval requires the matching evaluator compiler and REPL archives in %s",
+                     directory.string().c_str());
+        return false;
+    }
+#ifdef _WIN32
+    auto exports = directory / "eshkol-evaluator-runtime.def";
+    if (!std::filesystem::is_regular_file(exports))
+        exports = directory / "eshkol-run_runtime_exports.def";
+    if (!std::filesystem::is_regular_file(exports))
+        exports = directory.parent_path() / "eshkol-run_runtime_exports.def";
+    if (!std::filesystem::is_regular_file(exports)) {
+        eshkol_error("Runtime eval requires the matching Windows runtime export definition");
+        return false;
+    }
+#endif
+#ifdef __APPLE__
+    args.insert(args.end(), {"-Xlinker", "-force_load", "-Xlinker", compiler.string(),
+                             "-Xlinker", "-force_load", "-Xlinker", repl.string(),
+                             "-Xlinker", "-export_dynamic"});
+#elif defined(_WIN32) && defined(_MSC_VER)
+    // The same bounded PE exports used by the compiler retain the runtime.
+    args.insert(args.end(), {compiler.string(), repl.string(), "-Xlinker", "/DEF:" + exports.string(),
+                             "-Xlinker", "/INCLUDE:eshkol_eval_bridge_linked"});
+#else
+    args.insert(args.end(), {"-Wl,--whole-archive", compiler.string(), repl.string(),
+                             "-Wl,--no-whole-archive"});
+#ifdef _WIN32
+    args.push_back(exports.string());
+#else
+    args.push_back("-Wl,--export-dynamic");
+#endif
+#endif
+    return true;
+}
+
 static eshkol::platform::ResolvedInstallArtifact resolve_runtime_archive(
     const std::vector<char*>& lib_paths)
 {
@@ -3748,6 +3886,30 @@ static void process_requires(std::vector<eshkol_ast_t>& asts, const std::string&
             for (uint64_t i = 0; i < ast.operation.require_op.num_modules; i++) {
                 std::string module_name = ast.operation.require_op.module_names[i];
 
+                // Eshkol OS Phase U3: enforce three-tier stdlib partition
+                // admission before any module is resolved or loaded. Under
+                // freestanding profiles, only freestanding-pure stdlib modules
+                // and user modules are admitted; os-userspace-oalr and
+                // hosted-os modules are rejected fail-closed.
+                const auto partition =
+                    eshkol::stdlib_partition::classify_stdlib_module(module_name);
+                if (!eshkol::stdlib_partition::partition_allowed_for_profile(
+                        partition, g_active_execution_profile)) {
+                    const char* admission_hint =
+                        (g_active_execution_profile ==
+                         eshkol::profile::ExecutionProfile::EshkolOsUser)
+                            ? "profile 'eshkol-os-user' admits 'freestanding-pure', 'os-userspace-oalr', and user modules"
+                            : "freestanding profiles admit only 'freestanding-pure' and user modules";
+                    eshkol_error(
+                        "Module '%s' belongs to stdlib partition '%s', which is forbidden under execution profile '%s' (%s)",
+                        module_name.c_str(),
+                        eshkol::stdlib_partition::partition_name(partition),
+                        eshkol::profile::get(g_active_execution_profile).name,
+                        admission_hint);
+                    g_module_load_failed = true;
+                    continue;
+                }
+
                 // Check if this module is pre-compiled (e.g., from stdlib.o)
                 bool is_precompiled = using_precompiled_stdlib &&
                                       eshkol_module_is_precompiled(module_name.c_str());
@@ -4392,6 +4554,7 @@ static int eshkol_run_main(int argc, char **argv)
 
     char *output = nullptr;
     char *eval_expr = nullptr;  // For -e/--eval flag
+    bool specialize_known_procs = false;
     uint8_t run_mode = 0;       // For -r/--run flag (JIT run file)
     const char* profile_name = nullptr;
     const char* target_triple = nullptr;
@@ -4410,6 +4573,9 @@ static int eshkol_run_main(int argc, char **argv)
         switch (ch) {
         case 'h':
             print_help(0);
+            break;
+        case 272:
+            specialize_known_procs = true;
             break;
         case 'd':
             debug_mode = 1;
@@ -4709,8 +4875,15 @@ static int eshkol_run_main(int argc, char **argv)
             resolved.profile->backend == eshkol::profile::Backend::Native;
         vm_only_profile = resolved.vm_only;
         embedded_vm_profile = resolved.embedded_vm;
+        const bool freestanding_kernel_profile =
+            resolved.profile &&
+            resolved.profile->id == eshkol::profile::ExecutionProfile::FreestandingKernelNative;
+        if (resolved.profile) {
+            g_active_execution_profile = resolved.profile->id;
+        }
         eshkol_set_target(resolved.target_triple);
         eshkol_set_freestanding_codegen(freestanding_native_profile ? 1 : 0);
+        eshkol_set_freestanding_kernel_codegen(freestanding_kernel_profile ? 1 : 0);
     }
 
     // ─── --shared-lib: which artifact? ─────────────────────────────────────
@@ -4792,6 +4965,13 @@ static int eshkol_run_main(int argc, char **argv)
             "(`eshkol-run -g -o <out> <file.esk>`) and debug that with "
             "lldb/gdb.",
             run_mode ? "-r/--run" : "-e/--eval");
+    }
+
+    if (specialize_known_procs && (run_mode || eval_expr || !output || optind == argc ||
+            vm_only_profile || eskb_output_path || shared_lib || wasm_output ||
+            compile_only || freestanding_native_profile)) {
+        eshkol_error("--specialize-known-procs requires native executable AOT compilation");
+        return 1;
     }
 
     if (!required_vm_entries.empty() && !vm_only_profile) {
@@ -4882,6 +5062,9 @@ static int eshkol_run_main(int argc, char **argv)
             return 1;
         }
         eshkol_init_limits_from_env();
+
+        // Plumb -O<n> into JIT codegen (defaults to -O0 for fast interactive eval)
+        eshkol_set_optimization_level(opt_level);
 
         // Create JIT context
         eshkol::ReplJITContext jit_ctx;
@@ -5001,6 +5184,9 @@ static int eshkol_run_main(int argc, char **argv)
             return 1;
         }
         eshkol_init_limits_from_env();
+
+        // Plumb -O<n> into JIT codegen (defaults to -O0 for fast turnaround)
+        eshkol_set_optimization_level(opt_level);
 
         // Create JIT context
         eshkol::ReplJITContext jit_ctx;
@@ -5797,6 +5983,9 @@ static int eshkol_run_main(int argc, char **argv)
             return running_as_cache_build_child() ? kCacheBuildDiagnosticRejectExit : 1;
         }
 
+        if (specialize_known_procs && !running_as_cache_build_child())
+            eshkol::builder_specialize::run(*llvm::unwrap(llvm_module));
+
         if (stdlib_identity_symbol) {
             const bool stdlib_source = source_files.size() == 1 &&
                 std::filesystem::path(source_files[0]).filename() == "stdlib.esk";
@@ -6208,7 +6397,17 @@ static int eshkol_run_main(int argc, char **argv)
         }
         report_artifact_resolution("runtime archive", runtime_archive);
 
-        if (needs_agent_ffi) {
+        auto evaluator = aot_requires_evaluator(compiled_files);
+        if (!evaluator) {
+            eshkol_error("Cannot inspect AOT input symbols: %s", llvm::toString(evaluator.takeError()).c_str());
+            return 1;
+        }
+        const bool needs_evaluator = *evaluator;
+        if (needs_evaluator &&
+            !append_aot_evaluator_archives(link_args, std::filesystem::path(runtime_lib).parent_path()))
+            return 1;
+
+        if (needs_agent_ffi || needs_evaluator) {
             const auto agent_ffi_path =
                 std::filesystem::path(runtime_lib).parent_path() /
                 eshkol::platform::static_library_name("eshkol-agent-ffi");
@@ -6227,7 +6426,7 @@ static int eshkol_run_main(int argc, char **argv)
         // eshkol-agent-ffi.  Keeping it after the agent dependency closure is
         // the portable static-link order; no archive repetition or linker-
         // specific rescan group is required.
-        link_args.emplace_back(runtime_lib);
+        if (!needs_evaluator) link_args.emplace_back(runtime_lib);
 
         // Add linked libraries
         for (const auto &linked_lib : linked_libs) {
@@ -6296,7 +6495,7 @@ static int eshkol_run_main(int argc, char **argv)
         const bool uses_legacy_compiler_archive =
             std::filesystem::path(runtime_lib).filename() ==
             eshkol::platform::static_library_name("eshkol-static");
-        if (uses_legacy_compiler_archive) {
+        if (uses_legacy_compiler_archive || needs_evaluator) {
             append_host_llvm_link_args(link_args);
         }
 

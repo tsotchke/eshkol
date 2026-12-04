@@ -5,6 +5,7 @@
  *
  */
 #include <eshkol/module_resolver.h>
+#include <eshkol/frontend/feature_identifiers.h>
 #include <eshkol/builtin_libraries.h>
 #include <eshkol/core/ast_routing.h>
 #include <eshkol/eshkol.h>
@@ -40,6 +41,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <filesystem>
 #include <limits>
 #include <sstream>
 #include <vector>
@@ -71,6 +73,8 @@ static thread_local std::string g_parse_filename = "<unknown>";
 static thread_local uint32_t g_parse_filename_id = 0;
 static thread_local const char* g_parse_source = NULL;
 static thread_local std::set<std::string>* g_parser_macro_names = nullptr;
+static thread_local std::set<std::string>* g_parser_library_names = nullptr;
+static thread_local std::vector<std::string> g_active_include_stack;
 
 namespace {
 int parser_macro_names_slot() {
@@ -86,20 +90,33 @@ void parser_macro_names_event(std::ios_base::event event, std::ios_base& stream,
         stored = new std::set<std::string>(*static_cast<std::set<std::string>*>(stored));
     }
 }
+int parser_library_names_slot() {
+    static const int slot = std::ios_base::xalloc();
+    return slot;
+}
+std::set<std::string>& parser_stream_names(std::istream& stream, int slot) {
+    auto*& stored = stream.pword(slot);
+    if (!stored) {
+        stored = new std::set<std::string>;
+        stream.register_callback(parser_macro_names_event, slot);
+    }
+    return *static_cast<std::set<std::string>*>(stored);
+}
 class ParserMacroStreamBinding {
-    std::set<std::string>* previous_;
+    std::set<std::string>* previous_macros_;
+    std::set<std::string>* previous_libraries_;
 public:
     explicit ParserMacroStreamBinding(std::istream& stream)
-        : previous_(g_parser_macro_names) {
-        const int slot = parser_macro_names_slot();
-        auto*& stored = stream.pword(slot);
-        if (!stored) {
-            stored = new std::set<std::string>;
-            stream.register_callback(parser_macro_names_event, slot);
-        }
-        g_parser_macro_names = static_cast<std::set<std::string>*>(stored);
+        : previous_macros_(g_parser_macro_names), previous_libraries_(g_parser_library_names) {
+        auto& macros = parser_stream_names(stream, parser_macro_names_slot());
+        auto& libraries = parser_stream_names(stream, parser_library_names_slot());
+        g_parser_macro_names = &macros;
+        g_parser_library_names = &libraries;
     }
-    ~ParserMacroStreamBinding() { g_parser_macro_names = previous_; }
+    ~ParserMacroStreamBinding() {
+        g_parser_macro_names = previous_macros_;
+        g_parser_library_names = previous_libraries_;
+    }
 };
 }
 
@@ -357,6 +374,7 @@ private:
     std::vector<Token> pushback_buffer;  // Buffer for pushed back tokens
     bool fold_case_symbols_;
     std::vector<std::set<std::string>> macro_names_;
+    std::set<std::string> declared_libraries_;
     // Every token this tokenizer has read, in reading order (ADR-0026). A
     // call keeps a reference into the tape, so the reader syntax of any
     // call can be recovered if the expander later finds its head is a
@@ -365,6 +383,18 @@ private:
     std::shared_ptr<std::vector<Token>> tape_;
 
 public:
+    void noteLibrary(const std::string& name) { declared_libraries_.insert(name); }
+    bool hasLibrary(const std::string& name) const {
+        return declared_libraries_.count(name) != 0 ||
+               (g_parser_library_names && g_parser_library_names->count(name));
+    }
+    const std::set<std::string>& formLibraries() const { return declared_libraries_; }
+    void restoreFormLibraries(std::set<std::string> names) { declared_libraries_ = std::move(names); }
+    void commitFormLibraries() const {
+        if (g_parser_library_names)
+            g_parser_library_names->insert(declared_libraries_.begin(), declared_libraries_.end());
+    }
+
     SchemeTokenizer(const std::string& text, uint32_t start_line = 1,
                     uint32_t start_column = 1, bool fold_case_symbols = false)
         : input(text), pos(0), length(text.length()),
@@ -390,6 +420,7 @@ public:
           pushback_buffer(other.pushback_buffer),
           fold_case_symbols_(other.fold_case_symbols_),
           macro_names_(other.macro_names_),
+          declared_libraries_(other.declared_libraries_),
           tape_(std::make_shared<std::vector<Token>>(*other.tape_)) {}
     SchemeTokenizer& operator=(const SchemeTokenizer&) = delete;
 
@@ -1215,6 +1246,12 @@ private:
                         digits++;
                     }
                     if (digits > 0 && scan < length && input[scan] == ';') {
+                        if (cp == 0) {
+                            Token at{TOKEN_SYMBOL, "", pos, line_, column_};
+                            PARSE_ERROR_AT(at,
+                                "hex escape \\x0; (NUL) is not allowed in |...| symbol");
+                            return {TOKEN_EOF, "", pos, line_, column_};
+                        }
                         char utf8[4];
                         int n = eshkol_symbol_utf8_encode(cp, utf8);
                         if (n == 0) {
@@ -2490,6 +2527,64 @@ static bool parse_define_modifier_tail(SchemeTokenizer& tokenizer,
                 return false;
             }
             ast->operation.define_op.is_no_return = 1;
+        } else if (modifier == "naked") {
+            if (!ast->operation.define_op.is_function) {
+                PARSE_ERROR_AT(modifier_start, "define :naked is only valid on function definitions");
+                return false;
+            }
+            if (ast->operation.define_op.is_naked) {
+                PARSE_ERROR_AT(modifier_start, "define :naked may only appear once");
+                return false;
+            }
+            if (ast->operation.define_op.is_interrupt) {
+                PARSE_ERROR_AT(modifier_start, "define :naked cannot be combined with :interrupt");
+                return false;
+            }
+            ast->operation.define_op.is_naked = 1;
+        } else if (modifier == "interrupt") {
+            if (!ast->operation.define_op.is_function) {
+                PARSE_ERROR_AT(modifier_start, "define :interrupt is only valid on function definitions");
+                return false;
+            }
+            if (ast->operation.define_op.is_interrupt) {
+                PARSE_ERROR_AT(modifier_start, "define :interrupt may only appear once");
+                return false;
+            }
+            if (ast->operation.define_op.is_naked) {
+                PARSE_ERROR_AT(modifier_start, "define :interrupt cannot be combined with :naked");
+                return false;
+            }
+            ast->operation.define_op.is_interrupt = 1;
+        } else if (modifier == "arch-hal") {
+            if (!ast->operation.define_op.is_function) {
+                PARSE_ERROR_AT(modifier_start, "define :arch-hal is only valid on function definitions");
+                return false;
+            }
+            if (ast->operation.define_op.is_arch_hal) {
+                PARSE_ERROR_AT(modifier_start, "define :arch-hal may only appear once");
+                return false;
+            }
+            ast->operation.define_op.is_arch_hal = 1;
+        } else if (modifier == "no-alloc") {
+            if (!ast->operation.define_op.is_function) {
+                PARSE_ERROR_AT(modifier_start, "define :no-alloc is only valid on function definitions");
+                return false;
+            }
+            if (ast->operation.define_op.is_no_alloc) {
+                PARSE_ERROR_AT(modifier_start, "define :no-alloc may only appear once");
+                return false;
+            }
+            ast->operation.define_op.is_no_alloc = 1;
+        } else if (modifier == "fpu-safe") {
+            if (!ast->operation.define_op.is_function) {
+                PARSE_ERROR_AT(modifier_start, "define :fpu-safe is only valid on function definitions");
+                return false;
+            }
+            if (ast->operation.define_op.is_fpu_safe) {
+                PARSE_ERROR_AT(modifier_start, "define :fpu-safe may only appear once");
+                return false;
+            }
+            ast->operation.define_op.is_fpu_safe = 1;
         } else {
             PARSE_ERROR_AT(modifier_start, "unsupported define declaration modifier '%s'",
                            modifier.c_str());
@@ -2559,6 +2654,12 @@ static bool parse_extern_modifier_tail(SchemeTokenizer& tokenizer,
                 return false;
             }
             ast->operation.extern_op.is_no_return = 1;
+        } else if (modifier == "no-alloc" || modifier == "interrupt-safe") {
+            if (ast->operation.extern_op.is_no_alloc) {
+                PARSE_ERROR_AT(modifier_start, "extern :no-alloc/:interrupt-safe may only appear once");
+                return false;
+            }
+            ast->operation.extern_op.is_no_alloc = 1;
         } else {
             PARSE_ERROR_AT(modifier_start, "unsupported extern declaration modifier '%s'",
                            modifier.c_str());
@@ -5330,6 +5431,7 @@ static ParserTask<eshkol_ast_t> parse_define_library_form(SchemeTokenizer& token
         }
     }
 
+    tokenizer.noteLibrary(library_name);
     lowered_forms.push_back(make_library_definition_ast(
         library_name, library_exports, form_token.line, form_token.column));
 
@@ -8092,24 +8194,10 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
         if (ast.operation.op == ESHKOL_COND_EXPAND_OP) {
             // Define supported features
             auto hasFeature = [](const std::string& feature) -> bool {
-                return command_line_feature_defined(feature) ||
-                       feature == "r7rs" || feature == "eshkol" ||
-                       feature == "ieee-float" || feature == "ratios" ||
-                       feature == "exact-complex" ||
-                #ifdef __APPLE__
-                       feature == "macosx" || feature == "darwin" ||
-                       feature == "unix" || feature == "posix" ||
-                #endif
-                #ifdef __linux__
-                       feature == "linux" || feature == "unix" || feature == "posix" ||
-                #endif
-                #if defined(__x86_64__) || defined(_M_X64)
-                       feature == "x86-64" ||
-                #endif
-                #if defined(__aarch64__) || defined(_M_ARM64)
-                       feature == "aarch64" ||
-                #endif
-                       feature == "eshkol-1.1";
+                if (command_line_feature_defined(feature)) return true;
+                for (const char* const* it = eshkol_cond_expand_features; *it; ++it)
+                    if (feature == *it) return true;
+                return false;
             };
 
             // Parse clauses until we find a match
@@ -8125,11 +8213,9 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                 if (head.type == TOKEN_SYMBOL) {
                     if (token_is_keyword(head, "and") || token_is_keyword(head, "or")) {
                         bool result = token_is_keyword(head, "and");
-                        bool saw_operand = false;
                         while (true) {
                             Token operand = tokenizer.nextToken();
                             if (operand.type == TOKEN_RPAREN) break;
-                            saw_operand = true;
                             bool value = false;
                             if (operand.type == TOKEN_LPAREN) {
                                 value = co_await parse_feature_requirement();
@@ -8139,7 +8225,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                             if (token_is_keyword(head, "and")) result = result && value;
                             else result = result || value;
                         }
-                        co_return saw_operand && result;
+                        co_return result;
                     }
                     if (token_is_keyword(head, "not")) {
                         Token operand = tokenizer.nextToken();
@@ -8157,9 +8243,26 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                         co_return !value;
                     }
 
-                    // `(library ...)` and future compound feature forms are
-                    // syntactically consumed as one requirement. They do not
-                    // match until the corresponding feature is implemented.
+                    if (token_is_keyword(head, "library")) {
+                        std::string name;
+                        if (!parse_r7rs_library_name(tokenizer, head, &name, "cond-expand library"))
+                            co_return false;
+                        Token close = tokenizer.nextToken();
+                        if (close.type != TOKEN_RPAREN) {
+                            PARSE_ERROR_AT(close, "cond-expand library requires one library name");
+                            co_return false;
+                        }
+                        if (!eshkol_module_name_allowed(name.c_str())) co_return false;
+                        if (tokenizer.hasLibrary(name) || eshkol_stdlib_module_path(name.c_str()))
+                            co_return true;
+                        const auto separator = g_parse_filename.find_last_of("/\\");
+                        const auto base = separator == std::string::npos ? std::string(".")
+                            : g_parse_filename.substr(0, separator + 1);
+                        char path[4096];
+                        co_return eshkol_resolve_module_source_path_c(
+                            name.c_str(), base.c_str(), nullptr, path, sizeof(path)) != 0;
+                    }
+                    // Consume an unrecognized compound requirement as one datum.
                     int depth = 1;
                     while (depth > 0) {
                         Token rest = tokenizer.nextToken();
@@ -8207,7 +8310,9 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     clause_matches = !matched && (co_await parse_feature_requirement());
                 }
 
-                // Parse body expressions of this clause
+                const bool select = clause_matches && !matched;
+                std::set<std::string> previous_libraries;
+                if (!select) previous_libraries = tokenizer.formLibraries();
                 std::vector<eshkol_ast_t> clause_body;
                 while (true) {
                     token = tokenizer.nextToken();
@@ -8225,9 +8330,11 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     clause_body.push_back(expr);
                 }
 
-                if (clause_matches && !matched) {
+                if (select) {
                     matched = true;
-                    matched_body = clause_body;
+                    matched_body = std::move(clause_body);
+                } else {
+                    tokenizer.restoreFormLibraries(std::move(previous_libraries));
                 }
             }
 
@@ -8285,19 +8392,105 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     co_return ast;
                 }
 
-                // Read and parse the included file. Preserve the including
-                // source name so coverage and diagnostics remain attributable
-                // after the nested parse returns.
+                // Read and parse the included file. Resolve first beside the
+                // host file currently being parsed, then through the shared
+                // project/module search policy.  g_parse_filename is a
+                // display spelling (and may be repository-relative), so use
+                // the host path retained by its source-file id as the base.
                 std::string filename = token.value;
-                std::ifstream inc_file(filename);
+                const char* including_host =
+                    eshkol_source_file_host_path(g_parse_filename_id);
+                const std::filesystem::path including_path =
+                    (including_host && *including_host)
+                        ? std::filesystem::path(including_host)
+                        : std::filesystem::path(g_parse_filename);
+                std::string base_dir = including_path.parent_path().string();
+                if (base_dir.empty()) base_dir = ".";
+
+                char resolved_buffer[4096];
+                std::string resolved_filename;
+                if (eshkol_resolve_module_source_path_c(
+                        filename.c_str(), base_dir.c_str(), nullptr,
+                        resolved_buffer, sizeof(resolved_buffer))) {
+                    resolved_filename = resolved_buffer;
+                } else {
+                    // Keep legacy include spellings (absolute paths and
+                    // paths containing `..`) available when the module
+                    // resolver intentionally rejects them.
+                    std::error_code path_error;
+                    const auto beside = including_path.parent_path() / filename;
+                    if (std::filesystem::is_regular_file(beside, path_error) &&
+                        !path_error) {
+                        resolved_filename = beside.string();
+                    } else {
+                        path_error.clear();
+                        const std::filesystem::path from_cwd(filename);
+                        if (std::filesystem::is_regular_file(from_cwd, path_error) &&
+                            !path_error) {
+                            resolved_filename = from_cwd.string();
+                        }
+                    }
+                }
+
+                constexpr size_t kMaxIncludeDepth = 64;
+                std::error_code canon_ec;
+                std::filesystem::path canon_path =
+                    std::filesystem::weakly_canonical(resolved_filename, canon_ec);
+                const std::string canonical_key =
+                    canon_ec ? resolved_filename : canon_path.string();
+
+                if (g_active_include_stack.size() >= kMaxIncludeDepth) {
+                    PARSE_ERROR_AT(token,
+                        "include: maximum include depth (%zu) exceeded for '%s'",
+                        kMaxIncludeDepth, filename.c_str());
+                    ast.type = ESHKOL_INVALID;
+                    co_return ast;
+                }
+
+                bool is_cycle = std::find(g_active_include_stack.begin(),
+                                          g_active_include_stack.end(),
+                                          canonical_key) != g_active_include_stack.end();
+                if (!is_cycle && g_active_include_stack.empty() &&
+                    !g_parse_filename.empty() && g_parse_filename[0] != '<') {
+                    std::error_code top_ec;
+                    std::filesystem::path top_canon =
+                        std::filesystem::weakly_canonical(g_parse_filename, top_ec);
+                    if (!top_ec && top_canon.string() == canonical_key) {
+                        is_cycle = true;
+                    }
+                }
+                if (is_cycle) {
+                    PARSE_ERROR_AT(token, "include: cyclic include detected for '%s'",
+                                   filename.c_str());
+                    ast.type = ESHKOL_INVALID;
+                    co_return ast;
+                }
+
+                std::ifstream inc_file(resolved_filename, std::ios::binary);
                 if (!inc_file.is_open()) {
                     PARSE_ERROR_AT(token, "include: cannot open file '%s'", filename.c_str());
                     ast.type = ESHKOL_INVALID;
                     co_return ast;
                 }
 
+                struct IncludeStackGuard {
+                    std::vector<std::string>& stack;
+                    IncludeStackGuard(std::vector<std::string>& s, std::string key) : stack(s) {
+                        stack.push_back(std::move(key));
+                    }
+                    ~IncludeStackGuard() {
+                        if (!stack.empty()) stack.pop_back();
+                    }
+                } include_guard(g_active_include_stack, canonical_key);
+
                 const std::string including_source = g_parse_filename;
-                g_parse_filename = filename;
+                const uint32_t including_file_id = g_parse_filename_id;
+                const uint32_t included_file_id = eshkol_intern_source_file(
+                    resolved_filename.c_str());
+                g_parse_filename_id = included_file_id;
+                const char* included_display =
+                    eshkol_source_file_name(included_file_id);
+                g_parse_filename = included_display ? included_display : resolved_filename;
                 if (case_insensitive) {
                     std::ostringstream buffer;
                     buffer << inc_file.rdbuf();
@@ -8317,6 +8510,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     }
                 }
                 g_parse_filename = including_source;
+                g_parse_filename_id = including_file_id;
                 inc_file.close();
             }
 
@@ -9988,9 +10182,17 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
 
             // Parse the variable to differentiate with respect to
             token = tokenizer.nextToken();
-            // Accept both bare symbol and quoted symbol: (diff expr x) or (diff expr 'x)
+            // Accept a variable and both equivalent spellings of its quoted symbol.
             if (token.type == TOKEN_QUOTE) {
                 token = tokenizer.nextToken();
+            } else if (token.type == TOKEN_LPAREN) {
+                Token quote = tokenizer.nextToken();
+                token = tokenizer.nextToken();
+                Token end_quote = tokenizer.nextToken();
+                if (!token_is_keyword(quote, "quote") || end_quote.type != TOKEN_RPAREN) {
+                    PARSE_ERROR_AT(quote, "diff requires variable name as second argument");
+                    co_return {.type = ESHKOL_INVALID};
+                }
             }
             if (token.type != TOKEN_SYMBOL) {
                 PARSE_ERROR_AT(token, "diff requires variable name as second argument");
@@ -10682,6 +10884,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
             ast.operation.extern_op.real_name = nullptr;
             ast.operation.extern_op.is_weak = 0;
             ast.operation.extern_op.is_no_return = 0;
+            ast.operation.extern_op.is_no_alloc = 0;
 
             // Parse parameter types and declaration modifiers.
             std::vector<eshkol_ast_t> param_types;
@@ -12190,6 +12393,7 @@ static eshkol_ast_t parse_next_ast_from_stream_body(std::istream &in_stream)
             {
                 eshkol::ToplevelFormParseScope toplevel;
                 result = parse_expression(tokenizer).run();
+                if (result.type != ESHKOL_INVALID) tokenizer.commitFormLibraries();
             }
             g_parse_source = NULL;
 

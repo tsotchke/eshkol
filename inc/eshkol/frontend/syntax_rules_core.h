@@ -218,6 +218,10 @@ typedef struct {
     char* error;
     size_t error_cap;
     int failed;
+    size_t nodes_allocated;
+    size_t max_nodes;
+    int depth;
+    int max_depth;
 } eshkol_syn_transformer;
 
 static inline void eshkol_syn_fail(eshkol_syn_transformer* t, const char* message, const char* name) {
@@ -226,6 +230,45 @@ static inline void eshkol_syn_fail(eshkol_syn_transformer* t, const char* messag
         if (name) snprintf(t->error, t->error_cap, message, name);
         else snprintf(t->error, t->error_cap, "%s", message);
     }
+}
+
+static inline eshkol_syn* eshkol_syn_new_budgeted(eshkol_syn_transformer* t,
+                                                  eshkol_syn_kind kind,
+                                                  const char* text,
+                                                  const void* origin) {
+    if (t && t->max_nodes > 0 && t->nodes_allocated >= t->max_nodes) {
+        if (!t->failed)
+            eshkol_syn_fail(t, "macro expansion exceeded node allocation budget", NULL);
+        return NULL;
+    }
+    eshkol_syn* node = eshkol_syn_new(kind, text, origin);
+    if (node && t) t->nodes_allocated++;
+    return node;
+}
+
+static inline eshkol_syn* eshkol_syn_copy_budgeted(eshkol_syn_transformer* t,
+                                                   const eshkol_syn* node) {
+    if (!node) return NULL;
+    if (t && t->max_depth > 0 && t->depth >= t->max_depth) {
+        if (!t->failed)
+            eshkol_syn_fail(t, "macro expansion exceeded maximum recursion depth", NULL);
+        return NULL;
+    }
+    eshkol_syn* copy = eshkol_syn_new_budgeted(t, node->kind, node->text, node->origin);
+    if (!copy) return NULL;
+    copy->dotted = node->dotted;
+    if (t) t->depth++;
+    for (int i = 0; i < node->n_items; ++i) {
+        eshkol_syn* child = eshkol_syn_copy_budgeted(t, node->items[i]);
+        if (!eshkol_syn_push(copy, child)) {
+            eshkol_syn_free(child);
+            eshkol_syn_free(copy);
+            if (t) t->depth--;
+            return NULL;
+        }
+    }
+    if (t) t->depth--;
+    return copy;
 }
 
 static inline int eshkol_syn_is_ellipsis(const eshkol_syn_transformer* t, const eshkol_syn* node) {
@@ -291,7 +334,8 @@ static inline int eshkol_syn_match_node(eshkol_syn_transformer* t, const eshkol_
                        eshkol_syntax_same_base(input->text, pattern->text);
             eshkol_syn_match m;
             memset(&m, 0, sizeof(m));
-            m.value = eshkol_syn_copy(input);
+            m.value = eshkol_syn_copy_budgeted(t, input);
+            if (!m.value) return 0;
             return eshkol_syn_env_bind(env, pattern->text, m);
         }
         case ESHKOL_SYN_ATOM:
@@ -511,8 +555,10 @@ static inline int eshkol_syn_repeat(eshkol_syn_transformer* t, const eshkol_syn*
     return ok;
 }
 
-static inline eshkol_syn* eshkol_syn_instantiate(eshkol_syn_transformer* t, const eshkol_syn* tmpl,
-                                          const eshkol_syn_env* env, int mode, int escaped) {
+static inline eshkol_syn* eshkol_syn_instantiate_inner(eshkol_syn_transformer* t,
+                                                 const eshkol_syn* tmpl,
+                                                 const eshkol_syn_env* env,
+                                                 int mode, int escaped) {
     switch (tmpl->kind) {
         case ESHKOL_SYN_SYMBOL: {
             eshkol_syn_match* bound = eshkol_syn_env_find(env, tmpl->text);
@@ -522,31 +568,35 @@ static inline eshkol_syn* eshkol_syn_instantiate(eshkol_syn_transformer* t, cons
                                        "than it was matched with", tmpl->text);
                     return NULL;
                 }
-                return eshkol_syn_copy(bound->value);
+                return eshkol_syn_copy_budgeted(t, bound->value);
             }
             if (mode != 0 || eshkol_syntax_is_auxiliary(tmpl->text) ||
                 eshkol_syn_is_ellipsis(t, tmpl))
-                return eshkol_syn_copy(tmpl);                 /* data or pattern marker */
+                return eshkol_syn_copy_budgeted(t, tmpl);     /* data or pattern marker */
             const char* alias = t->keyword ? t->keyword(t->keyword_ctx, tmpl->text) : NULL;
-            if (alias && *alias) return eshkol_syn_new(ESHKOL_SYN_SYMBOL, alias, tmpl->origin);
+            if (alias && *alias) return eshkol_syn_new_budgeted(t, ESHKOL_SYN_SYMBOL, alias, tmpl->origin);
             size_t cap = strlen(tmpl->text) + 16;
             char* colored = (char*)malloc(cap);
             if (!colored) return NULL;
             eshkol_syntax_color_name(colored, cap, tmpl->text, t->color);
-            eshkol_syn* node = eshkol_syn_new(ESHKOL_SYN_SYMBOL, colored, tmpl->origin);
+            eshkol_syn* node = eshkol_syn_new_budgeted(t, ESHKOL_SYN_SYMBOL, colored, tmpl->origin);
             free(colored);
             return node;
         }
         case ESHKOL_SYN_ATOM:
-            return eshkol_syn_copy(tmpl);
+            return eshkol_syn_copy_budgeted(t, tmpl);
         case ESHKOL_SYN_PREFIX: {
-            eshkol_syn* out = eshkol_syn_new(ESHKOL_SYN_PREFIX, tmpl->text, tmpl->origin);
+            eshkol_syn* out = eshkol_syn_new_budgeted(t, ESHKOL_SYN_PREFIX, tmpl->text, tmpl->origin);
             const char* name = eshkol_syn_prefix_name(tmpl->text);
             int inner = name ? eshkol_syn_enter_mode(name, mode) : mode;
             eshkol_syn* child = tmpl->n_items > 0
                 ? eshkol_syn_instantiate(t, tmpl->items[0], env, inner, escaped) : NULL;
             if (!out || !child) { eshkol_syn_free(out); eshkol_syn_free(child); return NULL; }
-            eshkol_syn_push(out, child);
+            if (!eshkol_syn_push(out, child)) {
+                eshkol_syn_free(child);
+                eshkol_syn_free(out);
+                return NULL;
+            }
             return out;
         }
         case ESHKOL_SYN_LIST:
@@ -555,7 +605,7 @@ static inline eshkol_syn* eshkol_syn_instantiate(eshkol_syn_transformer* t, cons
             if (!escaped && tmpl->kind == ESHKOL_SYN_LIST && !tmpl->dotted && tmpl->n_items == 2 &&
                 eshkol_syn_is_ellipsis(t, tmpl->items[0]))
                 return eshkol_syn_instantiate(t, tmpl->items[1], env, mode, 1);
-            eshkol_syn* out = eshkol_syn_new(tmpl->kind, tmpl->text, tmpl->origin);
+            eshkol_syn* out = eshkol_syn_new_budgeted(t, tmpl->kind, tmpl->text, tmpl->origin);
             if (!out) return NULL;
             int rest_mode = mode;
             if (tmpl->kind == ESHKOL_SYN_LIST && tmpl->n_items > 0 &&
@@ -584,14 +634,22 @@ static inline eshkol_syn* eshkol_syn_instantiate(eshkol_syn_transformer* t, cons
                 if (!tail) { eshkol_syn_free(out); return NULL; }
                 if (tail->kind == ESHKOL_SYN_LIST) {
                     for (int i = 0; i < tail->n_items; ++i) {
-                        eshkol_syn_push(out, tail->items[i]);
+                        if (!eshkol_syn_push(out, tail->items[i])) {
+                            eshkol_syn_free(tail);
+                            eshkol_syn_free(out);
+                            return NULL;
+                        }
                         tail->items[i] = NULL;
                     }
                     out->dotted = tail->dotted;
                     tail->n_items = 0;
                     eshkol_syn_free(tail);
                 } else {
-                    eshkol_syn_push(out, tail);
+                    if (!eshkol_syn_push(out, tail)) {
+                        eshkol_syn_free(tail);
+                        eshkol_syn_free(out);
+                        return NULL;
+                    }
                     out->dotted = 1;
                 }
             }
@@ -599,6 +657,20 @@ static inline eshkol_syn* eshkol_syn_instantiate(eshkol_syn_transformer* t, cons
         }
     }
     return NULL;
+}
+
+static inline eshkol_syn* eshkol_syn_instantiate(eshkol_syn_transformer* t, const eshkol_syn* tmpl,
+                                          const eshkol_syn_env* env, int mode, int escaped) {
+    if (!tmpl) return NULL;
+    if (t->max_depth > 0 && t->depth >= t->max_depth) {
+        if (!t->failed)
+            eshkol_syn_fail(t, "macro expansion exceeded maximum recursion depth", NULL);
+        return NULL;
+    }
+    t->depth++;
+    eshkol_syn* result = eshkol_syn_instantiate_inner(t, tmpl, env, mode, escaped);
+    t->depth--;
+    return result;
 }
 
 typedef enum {
@@ -634,6 +706,10 @@ static inline eshkol_syn_outcome eshkol_syntax_rules_apply(
     t.error = error;
     t.error_cap = error_cap;
     t.failed = 0;
+    t.nodes_allocated = 0;
+    t.max_nodes = 200000;
+    t.depth = 0;
+    t.max_depth = 512;
     *expansion = NULL;
     if (!use || use->kind != ESHKOL_SYN_LIST || use->n_items == 0) return ESHKOL_SYN_NO_MATCH;
     /* Operands: the use without its keyword. */
@@ -660,7 +736,18 @@ static inline eshkol_syn_outcome eshkol_syntax_rules_apply(
         memset(&env, 0, sizeof(env));
         int matched = eshkol_syn_match_sequence(&t, formals, operands, &env);
         eshkol_syn_free(formals);
+        if (t.failed) {
+            eshkol_syn_env_free(&env);
+            eshkol_syn_free(operands);
+            return ESHKOL_SYN_ERROR;
+        }
         if (!matched) { eshkol_syn_env_free(&env); continue; }
+        if (!templates || !templates[r]) {
+            eshkol_syn_env_free(&env);
+            eshkol_syn_free(operands);
+            eshkol_syn_fail(&t, "missing macro rule template", NULL);
+            return ESHKOL_SYN_ERROR;
+        }
         *expansion = eshkol_syn_instantiate(&t, templates[r], &env, 0, 0);
         eshkol_syn_env_free(&env);
         eshkol_syn_free(operands);

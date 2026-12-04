@@ -711,7 +711,8 @@ jobs:
         if: always()
         run: |
           python3 scripts/run_compiler_assurance.py
-          python3 scripts/run_compiler_assurance.py --verify
+          python3 scripts/run_compiler_assurance.py --verify --verify-source .
+          python3 tests/toolchain/compiler_assurance_receipt_replay_test.py --source-tree .
 
       - name: Preserve compiler treatment corpus
         if: always()
@@ -1026,7 +1027,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          scripts/ci_retry.sh --attempts 3 --base-delay 10 -- \
+            wget --timeout=20 --tries=1 -qO "$RUNNER_TEMP/llvm-snapshot.gpg.key" \
+            https://apt.llvm.org/llvm-snapshot.gpg.key
+          sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc < "$RUNNER_TEMP/llvm-snapshot.gpg.key" >/dev/null
           echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-${LLVM_MAJOR} main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update -o Acquire::Retries=5
           sudo apt-get install -y cmake ninja-build \
@@ -1160,7 +1164,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          scripts/ci_retry.sh --attempts 3 --base-delay 10 -- \
+            wget --timeout=20 --tries=1 -qO "$RUNNER_TEMP/llvm-snapshot.gpg.key" \
+            https://apt.llvm.org/llvm-snapshot.gpg.key
+          sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc < "$RUNNER_TEMP/llvm-snapshot.gpg.key" >/dev/null
           echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-${LLVM_MAJOR} main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update -o Acquire::Retries=5
           sudo apt-get install -y cmake ninja-build \
@@ -1642,7 +1649,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          scripts/ci_retry.sh --attempts 3 --base-delay 10 -- \
+            wget --timeout=20 --tries=1 -qO "$RUNNER_TEMP/llvm-snapshot.gpg.key" \
+            https://apt.llvm.org/llvm-snapshot.gpg.key
+          sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc < "$RUNNER_TEMP/llvm-snapshot.gpg.key" >/dev/null
           echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-${LLVM_MAJOR} main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update -o Acquire::Retries=5
           sudo apt-get install -y cmake ninja-build sbcl \
@@ -2553,6 +2563,8 @@ jobs:
           set -euxo pipefail
           python3 scripts/doc_audit/check_doc_examples.py \
             --eshkol-run "$BUILD_DIR/eshkol-run" \
+            --serial-file docs/reference/stdlib/homological.md \
+            --serial-file docs/reference/stdlib/effective.md \
             --work-dir "${{ runner.temp }}/doc-example-gate" \
             --report "${{ runner.temp }}/doc-example-gate-report.json"
 
@@ -3358,7 +3370,7 @@ jobs:
           node --version
           ./scripts/run_wasm_differential.sh --quick
 
-      - name: Build and verify product WASM embedded modules
+      - name: Build and verify both shipping browser VMs and the module pack
         shell: bash
         env:
           BUILD_DIR: build
@@ -3367,10 +3379,14 @@ jobs:
         run: |
           set -euxo pipefail
           scripts/build-wasm-repl.sh
-          python3 scripts/generate_wasm_embedded_modules.py \
-            --output build/generated/vm_embedded_modules.h --check
+          python3 scripts/generate_wasm_module_pack.py --output build/eshkol-vm-modules.js \
+            --loader-config build/generated/vm_module_pack_identity.js --check
           python3 tests/toolchain/test_wasm_embedded_module_generator.py
+          python3 tests/toolchain/test_wasm_module_pack.py
+          python3 scripts/check_wasm_size_budget.py --wasm build/eshkol-vm-product.wasm
+          python3 scripts/check_wasm_size_budget.py --wasm build/eshkol-vm-asyncify.wasm
           node tests/vm/product_wasm_embedded_modules_test.cjs build/eshkol-vm-product.js
+          node tests/vm/product_wasm_module_integrity_test.cjs build/eshkol-vm-product.js
 
       - name: Upload WASM diff trace
         if: always()

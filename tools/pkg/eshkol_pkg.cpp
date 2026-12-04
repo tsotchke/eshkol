@@ -257,6 +257,9 @@ struct Manifest {
 
 bool is_valid_dependency_name(const std::string& name);
 void require_valid_dependency_name(const std::string& name);
+bool is_valid_entry_path(const std::string& entry);
+void require_valid_entry_path(const std::string& entry);
+bool is_strictly_within(const fs::path& candidate, const fs::path& base_dir);
 bool is_safe_git_url(const std::string& url);
 
 Manifest load_manifest(const fs::path& dir) {
@@ -288,6 +291,11 @@ Manifest load_manifest(const fs::path& dir) {
             for (auto& s : pkg["sources"].arr_val)
                 m.sources.push_back(s.str_val);
         }
+    }
+
+    require_valid_dependency_name(m.name);
+    if (!m.entry.empty()) {
+        require_valid_entry_path(m.entry);
     }
 
     // [dependencies] section
@@ -441,6 +449,50 @@ void require_valid_dependency_name(const std::string& name) {
     }
 }
 
+bool is_valid_entry_path(const std::string& entry) {
+    if (entry.empty()) return false;
+    for (char ch : entry) {
+        unsigned char uch = static_cast<unsigned char>(ch);
+        if (uch < 0x20 || uch == 0x7f) return false;  // rejects NUL and control chars
+    }
+    if (entry.front() == '/' || entry.front() == '\\') return false;
+    if (entry.size() >= 2 && entry[1] == ':') return false;  // Windows drive prefix
+
+    // Normalize backslashes to '/' so Windows-style '..' traversal is rejected everywhere.
+    std::string normalized = entry;
+    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+    fs::path p(normalized);
+    if (p.is_absolute() || p.has_root_path() || p.has_root_name() || p.has_root_directory()) {
+        return false;
+    }
+    for (const auto& part : p) {
+        if (part == "..") return false;
+    }
+    return true;
+}
+
+void require_valid_entry_path(const std::string& entry) {
+    if (!is_valid_entry_path(entry)) {
+        std::cerr << "Error: Invalid entry path '" << entry
+                  << "'. Entry must be a relative path with no '..' components or control characters."
+                  << std::endl;
+        std::exit(1);
+    }
+}
+
+bool is_strictly_within(const fs::path& candidate, const fs::path& base_dir) {
+    std::error_code ec;
+    fs::path canon_base = fs::weakly_canonical(base_dir, ec);
+    if (ec) return false;
+    fs::path canon_cand = fs::weakly_canonical(candidate, ec);
+    if (ec) return false;
+
+    fs::path rel = canon_cand.lexically_relative(canon_base);
+    if (rel.empty() || rel == "." || rel.is_absolute()) return false;
+    if (*rel.begin() == "..") return false;
+    return true;
+}
+
 // ─── Dependency-URL validation ──────────────────────────────────────────────
 //
 // PR #13 closed the std::system() shell-injection hole, but the URLs we hand
@@ -471,7 +523,7 @@ bool is_safe_git_url(const std::string& url) {
         // No NULs, no embedded newlines, no whitespace.
         for (char ch : url) {
             unsigned char uch = static_cast<unsigned char>(ch);
-            if (uch < 0x20 || uch == 0x7f) return false;
+            if (uch <= 0x20 || uch == 0x7f) return false;
         }
         return true;
     }
@@ -483,7 +535,7 @@ bool is_safe_git_url(const std::string& url) {
         if (colon == std::string::npos || colon == 4) return false;
         for (char ch : url) {
             unsigned char uch = static_cast<unsigned char>(ch);
-            if (uch < 0x20 || uch == 0x7f) return false;
+            if (uch <= 0x20 || uch == 0x7f) return false;
         }
         return true;
     }
@@ -561,6 +613,10 @@ int cmd_build(int argc, char* argv[]) {
         std::cerr << "Error: Entry file not found: " << entry_path << std::endl;
         return 1;
     }
+    if (!is_strictly_within(entry_path, dir)) {
+        std::cerr << "Error: Entry file resolves outside project directory: " << entry_path << std::endl;
+        return 1;
+    }
 
     // Create build directory
     fs::path build_dir = dir / "build";
@@ -568,6 +624,10 @@ int cmd_build(int argc, char* argv[]) {
 
     // Output binary name
     fs::path output = build_dir / m.name;
+    if (!is_strictly_within(output, build_dir)) {
+        std::cerr << "Error: Build output resolves outside build directory: " << output << std::endl;
+        return 1;
+    }
 
     // Build command
     std::vector<std::string> cmd = {
@@ -610,7 +670,12 @@ int cmd_run(int argc, char* argv[]) {
 
     fs::path dir = fs::current_path();
     Manifest m = load_manifest(dir);
-    fs::path output = dir / "build" / m.name;
+    fs::path build_dir = dir / "build";
+    fs::path output = build_dir / m.name;
+    if (!is_strictly_within(output, build_dir)) {
+        std::cerr << "Error: Output binary resolves outside build directory: " << output << std::endl;
+        return 1;
+    }
 
     std::cout << "\n--- Running " << m.name << " ---\n" << std::endl;
     return run_command({output.string()});
@@ -659,7 +724,7 @@ int cmd_install(int argc, char* argv[]) {
             }
 
             std::vector<std::string> cmd = {
-                "git", "clone", "--depth", "1", repo_url, cached.string()
+                "git", "clone", "--depth", "1", "--", repo_url, cached.string()
             };
             if (run_command(cmd) != 0) {
                 std::cerr << "Warning: Could not fetch " << dep.name << " from " << repo_url << std::endl;

@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Eshkol — The derivative is a compiler primitive</title>
-  <meta name="description" content="Eshkol is R7RS Scheme compiled to native code through LLVM 21. Its generated language-surface manifest declares 1,118 constructs, and its parity ledger lists 962 dispositions. Release gates measure runtime coverage and differential behavior on each release candidate.">
+  <meta name="description" content="Eshkol is R7RS Scheme compiled to native code through LLVM 21, with compiler-native exact autodiff, linear networking and TLS, browser WebGPU, and a complete computational mathematics programme. Its generated language-surface manifest declares 1,651 constructs, and its parity ledger lists 997 dispositions. Release gates measure runtime coverage and differential behavior on each release candidate.">
   <meta property="og:title" content="Eshkol — Build systems that think.">
-  <meta property="og:description" content="The derivative is a compiler primitive, not a tracing library. The declared surface has 1,118 constructs, with 962 parity dispositions; release gates measure runtime behavior on the exact candidate. v1.3.6-evolve.">
+  <meta property="og:description" content="The derivative is a compiler primitive, not a tracing library. Linear networking and TLS, browser WebGPU, and the full Mathematics Programme. The declared surface has 1,651 constructs, with 997 parity dispositions; release gates measure runtime behavior on the exact candidate. v1.4.0-connection.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://eshkol.ai">
   <meta property="og:image" content="https://eshkol.ai/img/og-image.png">
@@ -15,7 +15,7 @@
   <meta property="og:image:alt" content="Eshkol logo — a stylized grape cluster">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Eshkol — Build systems that think.">
-  <meta name="twitter:description" content="The derivative is a compiler primitive, not a tracing library. 8 differential operators lower to LLVM IR; the declared surface lists 1,118 constructs and the parity ledger lists 962 dispositions. Release gates measure runtime behavior on the exact candidate. v1.3.6-evolve.">
+  <meta name="twitter:description" content="The derivative is a compiler primitive, not a tracing library. 8 differential operators lower to LLVM IR; linear networking and TLS, browser WebGPU, and the full Mathematics Programme. The declared surface lists 1,651 constructs and the parity ledger lists 997 dispositions. Release gates measure runtime behavior on the exact candidate. v1.4.0-connection.">
   <meta name="twitter:image" content="https://eshkol.ai/img/og-image.png">
   <meta name="theme-color" content="#7c3aed">
   <link rel="canonical" href="https://eshkol.ai/">
@@ -36,7 +36,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "Eshkol",
-    "softwareVersion": "1.3.6-evolve",
+    "softwareVersion": "1.4.0-connection",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows, WebAssembly",
     "downloadUrl": "https://github.com/tsotchke/eshkol/releases",
@@ -214,22 +214,55 @@
         // One evaluation at a time (EshkolWebGPU.vmSerial): with WebGPU
         // attached an evaluation can suspend on a GPU readback, and it owns
         // the VM and the captured output until it resumes.
+        const projectFiles = Object.create(null);
+        document.addEventListener('change', async (event) => {
+          const picker = event.target;
+          if (!picker.matches || !picker.matches('input[data-eshkol-project]')) return;
+          const status = document.getElementById('repl-project-status');
+          try {
+            const selected = Object.create(null);
+            const decoder = new TextDecoder('utf-8', {fatal: true});
+            for (const file of picker.files) {
+              const name = file.webkitRelativePath
+                ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
+              if (Object.prototype.hasOwnProperty.call(selected, name)) {
+                throw new Error('Duplicate project path: ' + name);
+              }
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              selected[name] = /\.(esk|scm|ss|sld)$/i.test(name) ? decoder.decode(bytes) : bytes;
+            }
+            const vm = window._eshkolVM;
+            const applySelection = () => {
+              if (picker.dataset.eshkolProject === 'folder') {
+                for (const name of Object.keys(projectFiles)) delete projectFiles[name];
+              }
+              Object.assign(projectFiles, selected);
+              if (vm) vm.eshkolGuestFS.syncProject();
+              const count = Object.keys(projectFiles).length;
+              if (status) status.textContent = count + (count === 1 ? ' project file available' : ' project files available');
+            };
+            if (vm) await window.EshkolWebGPU.vmSerial(vm, applySelection);
+            else applySelection();
+          } catch (error) {
+            if (status) status.textContent = error.message;
+          }
+          picker.value = '';
+        });
         window._eshkolVmEval = (source, reset) => {
           const vm = window._eshkolVM;
           const G = window.EshkolWebGPU;
           const run = async () => {
-            if (reset) vm.ccall('repl_reset', null, [], []);
+            if (reset) await G.vmInvoke(vm, 'repl_reset');
             window._vmOutput = '';
             window._vmStderr = '';
-            if (G && G.vmInvoke) await G.vmInvoke(vm, 'repl_eval', source);
-            else vm.cwrap('repl_eval', 'string', ['string'])(source);
+            await G.vmInvoke(vm, 'repl_eval', source);
             return { out: window._vmOutput, err: window._vmStderr };
           };
           return G && G.vmSerial ? G.vmSerial(vm, run) : run();
         };
         window._vmOutput = '';
         window._vmStderr = '';
-        if (typeof EshkolVM !== 'undefined') {
+        if (typeof EshkolVM === 'function' && window.EshkolWebGPU) {
           // Emscripten's print callbacks buffer until a newline. Scheme display
           // deliberately does not add one: capture UTF-8 bytes instead so the
           // final output is visible and cannot leak into the next evaluation.
@@ -240,6 +273,7 @@
           // otherwise leaves the VM on its CPU path with the reason recorded.
           const webgpu = window.EshkolWebGPU;
           const vmArg = {
+            eshkolFiles: projectFiles,
             stdout: (byte) => {
               if (byte != null) window._vmOutput += stdoutDecoder.decode(Uint8Array.of(byte), {stream: true});
             },
@@ -252,9 +286,7 @@
               console.warn('[VM]', text);
             }
           };
-          EshkolVM(webgpu && webgpu.attachVm
-            ? webgpu.attachVm(vmArg, runtime.webgpuBackend || null)
-            : vmArg).then(vm => {
+          webgpu.openVm(vmArg, runtime.webgpuBackend || null).then(vm => {
             if (vmArg.eshkolWebGPUStatus && !vmArg.eshkolWebGPUStatus.ok) {
               console.info('Eshkol VM GPU: CPU path -', vmArg.eshkolWebGPUStatus.reason);
             }
@@ -322,7 +354,7 @@
           const container = document.getElementById('releases-container');
           const status = document.getElementById('release-status');
           if (!container) return;
-          const expectedTag = 'v1.3.6-evolve';
+          const expectedTag = 'v1.4.0-connection';
           const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
           })[ch]);

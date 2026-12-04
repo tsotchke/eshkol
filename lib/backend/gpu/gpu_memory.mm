@@ -12,11 +12,15 @@
 
 #include "eshkol/backend/gpu/gpu_memory.h"
 #include "eshkol/backend/gpu/matmul_range_guard.h"
+#include "eshkol/backend/gpu/ozaki_scheme.h"
 #include <eshkol/logger.h>
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #include <cmath>
+#include <climits>
+#include <cstdint>
+#include <new>
 #include <atomic>
 #include <mutex>
 #include <unistd.h>
@@ -245,17 +249,11 @@ struct OzakiCRTConstants {
 
 static OzakiCRTConstants g_ozaki_crt;
 
-// Maximum usable moduli count. precompute_ozaki_constants() forms the modulus
-// product P in a signed __int128 (~127 usable bits). log2(product of the first
-// 16 moduli) = 125.4 < 127, so N=16 is the largest count whose P (and the derived
-// s_l = (P/p_l)*q_l < P) fit exactly; N>=17 overflows __int128, wrapping P to a
-// bogus/negative value and silently poisoning every CRT constant (P1/P2/Pinv/s_l).
-// 16 moduli already admit the full-precision scaling exponent E=52 (exact f64) for
-// K up to ~4096, so this cap costs no accuracy in the supported regime. Lifting it
-// past 16 requires a P representation wider than __int128 (or Garner mixed-radix
-// reconstruction that never forms the full product).
-static const int OZAKI_MAX_MODULI = 16;
-static int g_ozaki_num_moduli = OZAKI_MAX_MODULI;
+// Maximum usable moduli count. Backed by exact 256-bit CRT precomputation in
+// ozaki_scheme.c (arXiv:2609.37693), lifting the former __int128 N=16 cap up
+// to N=24 moduli (log2(P) ≈ 184 bits, supporting exact f64 up to K=2^18+).
+static const int OZAKI_MAX_MODULI = 24;
+static int g_ozaki_num_moduli = 16;
 static id<MTLComputePipelineState> g_matmul_ozaki_gemm_pipeline = nil;
 
 // Ozaki-II reduced-precision FAST tier (opt-in): LINEAR CRT over near-peak MPS
@@ -297,60 +295,33 @@ static int mod_inverse(int64_t a, int64_t m) {
     return (int)((x % m + m) % m);
 }
 
-// Precompute CRT constants for N moduli using __int128 for exact P.
-// ARM64 note: long double == double (64-bit), so we use __int128 subtraction
-// for the double-double splits instead of long double arithmetic.
+// Precompute CRT constants for N moduli using exact 256-bit arithmetic
+// (eshkol_ozaki_precompute_crt, arXiv:2609.37693 — no __int128 overflow).
 static void precompute_ozaki_constants(int N, OzakiCRTConstants* crt) {
-    crt->num_moduli = N;
-
-    // Compute P = product of first N moduli using __int128 for exactness
-    __int128 P = 1;
-    for (int l = 0; l < N; l++) {
-        P *= OZAKI_MODULI[l];
+    EshkolOzakiCRT256 c256;
+    if (eshkol_ozaki_precompute_crt(N, &c256) != 0) {
+        fprintf(stderr, "[GPU] Ozaki-II: 256-bit CRT precompute failed for N=%d\n", N);
+        crt->num_moduli = 0;
+        return;
     }
-
-    // P as double-double: P1 + P2 where P1 = round(P) and P2 = P - P1 (exact via __int128)
-    crt->P1 = (double)P;  // rounds to nearest double (53 significant bits)
-    __int128 P1_int = (__int128)crt->P1;
-    __int128 P2_int = P - P1_int;           // exact residual (~72 bits)
-    crt->P2 = (double)P2_int;               // captures high 53 of those ~72 bits
-    crt->Pinv = 1.0 / (double)P;
-    crt->log2P = log2((double)P);
-
-    for (int l = 0; l < N; l++) {
-        int p = OZAKI_MODULI[l];
-        __int128 Pp = P / p;  // P/p_l
-        int64_t Pp_mod_p = (int64_t)(Pp % p);
-        crt->q[l] = mod_inverse(Pp_mod_p, p);
-
-        // CRT coefficient: s_l = (P/p_l) * q_l — huge integer (~125 bits)
-        __int128 s = Pp * (__int128)crt->q[l];
-
-        // Double-double split via Dekker + __int128 exact residual.
-        // sl1 retains the upper (53 - bits_to_remove) bits of s so that
-        // sl1 * W_l is exact in f64 (W_l has ≤ 12 bits for K ≤ 4096).
-        int bits_to_remove = 8 + (int)ceil(log2((double)N));
-        double s_d = (double)s;
-        double factor = (double)(1LL << (bits_to_remove + 1)) + 1.0;
-        double t = factor * s_d;
-        crt->sl1[l] = t - (t - s_d);  // high part, bottom bits_to_remove bits zeroed
-
-        // Exact residual via __int128: sl2 = s - sl1
-        __int128 sl1_int = (__int128)crt->sl1[l];
-        __int128 sl2_int = s - sl1_int;
-        crt->sl2[l] = (double)sl2_int;  // captures high 53 of ~(72+bits_to_remove) bits
+    crt->num_moduli = c256.num_moduli;
+    crt->P1 = c256.P1;
+    crt->P2 = c256.P2;
+    crt->Pinv = c256.Pinv;
+    crt->log2P = c256.log2P;
+    for (int l = 0; l < c256.num_moduli; l++) {
+        crt->sl1[l] = c256.sl1[l];
+        crt->sl2[l] = c256.sl2[l];
+        crt->q[l] = c256.q[l];
     }
 }
 
 // Get CRT constants for a given N, caching to avoid recomputation
 static const OzakiCRTConstants& get_ozaki_crt(int N) {
     if (N < 2) N = 2;
-    // Hard cap: N>OZAKI_MAX_MODULI overflows the __int128 modulus product in
-    // precompute_ozaki_constants() and returns silent garbage. Clamp loudly rather
-    // than ever hand back poisoned constants.
     if (N > OZAKI_MAX_MODULI) {
-        fprintf(stderr, "[GPU] Ozaki-II: requested N=%d exceeds max %d (would overflow "
-                        "__int128 P); clamping to %d\n", N, OZAKI_MAX_MODULI, OZAKI_MAX_MODULI);
+        fprintf(stderr, "[GPU] Ozaki-II: requested N=%d exceeds max %d; clamping to %d\n",
+                N, OZAKI_MAX_MODULI, OZAKI_MAX_MODULI);
         N = OZAKI_MAX_MODULI;
     }
     if (!g_ozaki_crt_cached[N]) {
@@ -2473,9 +2444,36 @@ static int metal_matmul_fp53_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, Es
 //           pipelined dispatch (overlapped CPU CRT with GPU GEMMs).
 // References: Ozaki et al. 2504.08009v3, Uchino et al. 2602.02549v1
 
+static inline bool ozaki_mul_size_overflow(size_t a, size_t b, size_t* out) {
+    if (a != 0 && b > SIZE_MAX / a) return true;
+    *out = a * b;
+    return false;
+}
+
+static inline bool ozaki_add_size_overflow(size_t a, size_t b, size_t* out) {
+    if (a > SIZE_MAX - b) return true;
+    *out = a + b;
+    return false;
+}
+
 static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBuffer* C,
                               uint64_t M, uint64_t K, uint64_t N_cols) {
     if (!g_matmul_ozaki_gemm_pipeline) return -1;
+    if (!A || !B || !C || !A->host_ptr || !B->host_ptr || !C->host_ptr) return -1;
+    if (M == 0 || K == 0 || N_cols == 0) return -1;
+    if (M > (uint64_t)UINT32_MAX || K > (uint64_t)UINT32_MAX || N_cols > (uint64_t)UINT32_MAX)
+        return -1;
+
+    size_t mk = 0, kn = 0, mn = 0;
+    size_t al_bytes = 0, bl_bytes = 0, wl_bytes = 0;
+    if (ozaki_mul_size_overflow((size_t)M, (size_t)K, &mk) ||
+        ozaki_mul_size_overflow((size_t)K, (size_t)N_cols, &kn) ||
+        ozaki_mul_size_overflow((size_t)M, (size_t)N_cols, &mn) ||
+        ozaki_mul_size_overflow(mk, sizeof(float), &al_bytes) ||
+        ozaki_mul_size_overflow(kn, sizeof(float), &bl_bytes) ||
+        ozaki_mul_size_overflow(mn, sizeof(float), &wl_bytes)) {
+        return -1;
+    }
 
     @autoreleasepool {
         const bool prof = std::getenv("ESHKOL_OZAKI_PROFILE") != nullptr;
@@ -2484,15 +2482,38 @@ static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBu
         const double* b_data = (const double*)B->host_ptr;
         dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 
+        // --- Skewed-row / skewed-column guard (arXiv:2609.37693 Section VIII-E).
+        // Extreme intra-row/col exponent skew can lose low-magnitude terms under
+        // fixed-point row/col scaling; fall back to exact sf64/CPU unless forced.
+        // NaN/Inf detection is NEVER bypassed even when ESHKOL_OZAKI_FORCE=1. ---
+        const char* force_env = std::getenv("ESHKOL_OZAKI_FORCE");
+        bool force_ozaki = force_env && strcmp(force_env, "1") == 0;
+        if (force_ozaki) {
+            for (size_t i = 0; i < mk; i++) {
+                if (!std::isfinite(a_data[i])) return -1;
+            }
+            for (size_t i = 0; i < kn; i++) {
+                if (!std::isfinite(b_data[i])) return -1;
+            }
+        } else if (!eshkol_ozaki_check_operand_skew(a_data, b_data, M, K, N_cols, 44)) {
+            return -1;
+        }
+
         // --- frac bounds: needed for BOTH moduli selection and the E used to scale
         // inputs, so the CRT uniqueness bound is enforced consistently (Defect C fix). ---
         double frac_A = 0.0, frac_B = 0.0;
         ozaki_compute_frac_bounds(a_data, b_data, M, K, N_cols, &frac_A, &frac_B);
 
-        // --- Moduli count. Default: fixed g_ozaki_num_moduli (=16), which is provably
-        // exact for f64 at K<=~4096 and needs no per-input reasoning. Opt in to adaptive
-        // (full-precision-targeted) selection only via ESHKOL_OZAKI_ADAPTIVE=1. ---
+        // --- Moduli count. K-adaptive combinatorial selection from arXiv:2609.37693:
+        // stays at g_ozaki_num_moduli (=16) for K<=4096 and lifts smoothly up to
+        // OZAKI_MAX_MODULI (=24) for large K (up to K=2^18) via 256-bit CRT. ---
         int max_N = g_ozaki_num_moduli;
+        EshkolOzakiScheme k_scheme;
+        if (K > 4096 && eshkol_ozaki_select_scheme(ESHKOL_OZAKI_FMT_INT8, K, &k_scheme) == 0) {
+            if (k_scheme.num_channels > max_N && k_scheme.num_channels <= OZAKI_MAX_MODULI) {
+                max_N = k_scheme.num_channels;
+            }
+        }
         const char* adapt_env = std::getenv("ESHKOL_OZAKI_ADAPTIVE");
         bool adaptive = adapt_env && strcmp(adapt_env, "1") == 0;
         int num_moduli = adaptive
@@ -2501,6 +2522,7 @@ static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBu
 
         const OzakiCRTConstants& crt = get_ozaki_crt(num_moduli);
         num_moduli = crt.num_moduli;  // reflect any clamp get_ozaki_crt applied
+        if (num_moduli <= 0) return -1;
 
         fprintf(stderr, "[GPU] Ozaki-II: N=%d%s, log2(P)=%.1f\n",
                 num_moduli, adaptive ? " (adaptive)" : "", crt.log2P);
@@ -2513,7 +2535,16 @@ static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBu
         if (E > 52) E = 52;
         if (E < 0) E = 0;
 
-        std::vector<int> mu(M), nu(N_cols);
+        std::vector<int> mu, nu;
+        std::vector<double> A_scaled, B_scaled;
+        try {
+            mu.resize((size_t)M);
+            nu.resize((size_t)N_cols);
+            A_scaled.resize(mk);
+            B_scaled.resize(kn);
+        } catch (const std::bad_alloc&) {
+            return -1;
+        }
         int* mu_p = mu.data();
         int* nu_p = nu.data();
         dispatch_apply(M, q, ^(size_t i) {
@@ -2534,7 +2565,6 @@ static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBu
         });
 
         // --- CPU Step 2: Scale to doubles (no int64 — all f64 exact arithmetic) ---
-        std::vector<double> A_scaled(M * K), B_scaled(K * N_cols);
         double* as_p = A_scaled.data();
         double* bs_p = B_scaled.data();
         dispatch_apply(M, q, ^(size_t i) {
@@ -2549,14 +2579,15 @@ static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBu
         });
 
         // --- Allocate per-modulus GPU buffers for batched dispatch ---
-        size_t al_bytes = M * K * sizeof(float);
-        size_t bl_bytes = K * N_cols * sizeof(float);
-        size_t wl_bytes = M * N_cols * sizeof(float);
-        size_t out_size = M * N_cols;
-        size_t total_batch = (size_t)num_moduli * (al_bytes + bl_bytes + wl_bytes);
+        size_t out_size = mn;
+        size_t per_mod_ab = 0, per_mod_total = 0, total_batch = 0;
+        bool batch_overflow =
+            ozaki_add_size_overflow(al_bytes, bl_bytes, &per_mod_ab) ||
+            ozaki_add_size_overflow(per_mod_ab, wl_bytes, &per_mod_total) ||
+            ozaki_mul_size_overflow((size_t)num_moduli, per_mod_total, &total_batch);
 
-        // Use batched path if total allocation < 4GB, else fall back to serial
-        bool use_batch = (total_batch < (size_t)4 * 1024 * 1024 * 1024);
+        // Use batched path if total allocation < 4GB (and no overflow), else fall back to serial
+        bool use_batch = !batch_overflow && (total_batch < (size_t)4 * 1024 * 1024 * 1024);
 
         if (use_batch) {
             id<MTLBuffer> all_al = pool_alloc(al_bytes * num_moduli);
@@ -2618,7 +2649,14 @@ static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBu
                 }
 
                 // --- CPU: Parallel CRT accumulation ---
-                std::vector<double> S1(out_size, 0.0), S2(out_size, 0.0);
+                std::vector<double> S1, S2;
+                try {
+                    S1.assign(out_size, 0.0);
+                    S2.assign(out_size, 0.0);
+                } catch (const std::bad_alloc&) {
+                    pool_release(all_al); pool_release(all_bl); pool_release(all_wl);
+                    return -1;
+                }
                 double* S1_p = S1.data();
                 double* S2_p = S2.data();
                 const uint8_t* wl_base = (const uint8_t*)[all_wl contents];
@@ -2680,7 +2718,14 @@ static int ozaki_ii_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBu
             return -2;
         }
 
-        std::vector<double> S1(out_size, 0.0), S2(out_size, 0.0);
+        std::vector<double> S1, S2;
+        try {
+            S1.assign(out_size, 0.0);
+            S2.assign(out_size, 0.0);
+        } catch (const std::bad_alloc&) {
+            pool_release(al_buf); pool_release(bl_buf); pool_release(wl_buf);
+            return -1;
+        }
         int result = 0;
         uint32_t M32 = (uint32_t)M, K32 = (uint32_t)K, N32 = (uint32_t)N_cols;
 
@@ -2819,6 +2864,28 @@ static int ozaki_ii_fast_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, Eshkol
                                    uint64_t M, uint64_t K, uint64_t N_cols) {
     if (!g_ozaki_fast_split_pipeline || !g_ozaki_fast_accum_pipeline || !g_ozaki_fast_finalize_pipeline)
         return -1;
+    if (!A || !B || !C || !A->host_ptr || !B->host_ptr || !C->host_ptr)
+        return -1;
+    if (M == 0 || K == 0 || N_cols == 0)
+        return -1;
+    if (M > (uint64_t)INT_MAX || K > (uint64_t)INT_MAX || N_cols > (uint64_t)INT_MAX)
+        return -1;
+
+    size_t ak = 0, bk = 0, mn = 0;
+    size_t ak_bytes = 0, bk_bytes = 0, ak_f32 = 0, bk_f32 = 0, mn_f32 = 0;
+    size_t erow_bytes = 0, ecol_bytes = 0;
+    if (ozaki_mul_size_overflow((size_t)M, (size_t)K, &ak) ||
+        ozaki_mul_size_overflow((size_t)K, (size_t)N_cols, &bk) ||
+        ozaki_mul_size_overflow((size_t)M, (size_t)N_cols, &mn) ||
+        ozaki_mul_size_overflow(ak, 8, &ak_bytes) ||
+        ozaki_mul_size_overflow(bk, 8, &bk_bytes) ||
+        ozaki_mul_size_overflow(ak, 4, &ak_f32) ||
+        ozaki_mul_size_overflow(bk, 4, &bk_f32) ||
+        ozaki_mul_size_overflow(mn, 4, &mn_f32) ||
+        ozaki_mul_size_overflow((size_t)M, 4, &erow_bytes) ||
+        ozaki_mul_size_overflow((size_t)N_cols, 4, &ecol_bytes)) {
+        return -1;
+    }
 
     @autoreleasepool {
         const bool prof = std::getenv("ESHKOL_OZAKI_PROFILE") != nullptr;
@@ -2826,6 +2893,12 @@ static int ozaki_ii_fast_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, Eshkol
 
         const double* a_data = (const double*)A->host_ptr;
         const double* b_data = (const double*)B->host_ptr;
+        for (size_t i = 0; i < ak; i++) {
+            if (!std::isfinite(a_data[i])) return -1;
+        }
+        for (size_t i = 0; i < bk; i++) {
+            if (!std::isfinite(b_data[i])) return -1;
+        }
         dispatch_queue_t dq = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 
         const int Mi = (int)M, Ki = (int)K, Ni = (int)N_cols;
@@ -2839,13 +2912,19 @@ static int ozaki_ii_fast_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, Eshkol
         int n_mod = g_ozaki_fast_num_moduli;
         if (n_mod > OZAKI_FAST_MAX_MODULI) n_mod = OZAKI_FAST_MAX_MODULI;
         if (n_mod < 2) n_mod = 2;
-        std::vector<int> mod = ozf_build_moduli(cap, n_mod);
-        n_mod = (int)mod.size();
-        if (n_mod < 2) { fprintf(stderr, "[GPU] Ozaki-II FAST: too few coprime moduli <= cap %d; falling back\n", cap); return -4; }
+        std::vector<int> mod, ql, p32;
+        try {
+            mod = ozf_build_moduli(cap, n_mod);
+            n_mod = (int)mod.size();
+            if (n_mod < 2) { fprintf(stderr, "[GPU] Ozaki-II FAST: too few coprime moduli <= cap %d; falling back\n", cap); return -4; }
+            ql.resize(n_mod);
+            p32.resize(n_mod);
+        } catch (const std::bad_alloc&) {
+            return -1;
+        }
 
         // CRT constants: P (__int128), q_l, P as df32.
         unsigned __int128 P = 1; for (int p : mod) P *= (unsigned)p;
-        std::vector<int> ql(n_mod), p32(n_mod);
         for (int l = 0; l < n_mod; l++) {
             unsigned __int128 Pp = P / (unsigned)mod[l];
             long Pp_mod = (long)(Pp % (unsigned)mod[l]);
@@ -2862,29 +2941,28 @@ static int ozaki_ii_fast_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, Eshkol
                 n_mod, E, cap, logP);
 
         // GPU buffers (residues + accumulators reused across moduli).
-        size_t ak = (size_t)Mi * Ki, bk = (size_t)Ki * Ni, mn = (size_t)Mi * Ni;
         // Upload the f64 bit-patterns of A,B once (host_ptr is the f64 data, as in
         // the exact tier). The split kernel reads them as uint2 on the GPU.
-        id<MTLBuffer> Abuf = [g_metal_device newBufferWithBytes:(void*)a_data length:ak * 8 options:MTLResourceStorageModeShared];
-        id<MTLBuffer> Bbuf = [g_metal_device newBufferWithBytes:(void*)b_data length:bk * 8 options:MTLResourceStorageModeShared];
+        id<MTLBuffer> Abuf = [g_metal_device newBufferWithBytes:(void*)a_data length:ak_bytes options:MTLResourceStorageModeShared];
+        id<MTLBuffer> Bbuf = [g_metal_device newBufferWithBytes:(void*)b_data length:bk_bytes options:MTLResourceStorageModeShared];
         if (!Abuf || !Bbuf) { if (Abuf) Abuf = nil; if (Bbuf) Bbuf = nil; return -2; }
-        id<MTLBuffer> Ares = pool_alloc(ak * 4);
-        id<MTLBuffer> Bres = pool_alloc(bk * 4);
-        id<MTLBuffer> Gbuf = pool_alloc(mn * 4);
-        id<MTLBuffer> Shi  = pool_alloc(mn * 4);
-        id<MTLBuffer> Slo  = pool_alloc(mn * 4);
-        id<MTLBuffer> Chi  = pool_alloc(mn * 4);
-        id<MTLBuffer> Clo  = pool_alloc(mn * 4);
-        id<MTLBuffer> Erow = pool_alloc((size_t)Mi * 4);
-        id<MTLBuffer> Ecol = pool_alloc((size_t)Ni * 4);
+        id<MTLBuffer> Ares = pool_alloc(ak_f32);
+        id<MTLBuffer> Bres = pool_alloc(bk_f32);
+        id<MTLBuffer> Gbuf = pool_alloc(mn_f32);
+        id<MTLBuffer> Shi  = pool_alloc(mn_f32);
+        id<MTLBuffer> Slo  = pool_alloc(mn_f32);
+        id<MTLBuffer> Chi  = pool_alloc(mn_f32);
+        id<MTLBuffer> Clo  = pool_alloc(mn_f32);
+        id<MTLBuffer> Erow = pool_alloc(erow_bytes);
+        id<MTLBuffer> Ecol = pool_alloc(ecol_bytes);
         if (!Ares || !Bres || !Gbuf || !Shi || !Slo || !Chi || !Clo || !Erow || !Ecol) {
             if (Ares) pool_release(Ares); if (Bres) pool_release(Bres); if (Gbuf) pool_release(Gbuf);
             if (Shi) pool_release(Shi); if (Slo) pool_release(Slo); if (Chi) pool_release(Chi);
             if (Clo) pool_release(Clo); if (Erow) pool_release(Erow); if (Ecol) pool_release(Ecol);
             return -2;
         }
-        memset([Shi contents], 0, mn * 4);
-        memset([Slo contents], 0, mn * 4);
+        memset([Shi contents], 0, mn_f32);
+        memset([Slo contents], 0, mn_f32);
 
         // Host: per-row e_i (max|A[i,:]|) and per-col f_j (max|B[:,j]|) via frexp.
         int* ei = (int*)[Erow contents];
@@ -2895,7 +2973,16 @@ static int ozaki_ii_fast_dispatch(EshkolGPUBuffer* A, EshkolGPUBuffer* B, Eshkol
             int e; if (mu == 0.0) e = 0; else frexp(mu, &e); ei[i] = e;
         });
         {
-            std::vector<double> cmax(Ni, 0.0);
+            std::vector<double> cmax;
+            try {
+                cmax.assign((size_t)Ni, 0.0);
+            } catch (const std::bad_alloc&) {
+                pool_release(Ares); pool_release(Bres); pool_release(Gbuf);
+                pool_release(Shi); pool_release(Slo); pool_release(Chi); pool_release(Clo);
+                pool_release(Erow); pool_release(Ecol);
+                Abuf = nil; Bbuf = nil;
+                return -1;
+            }
             // column max: parallel over columns to avoid races
             double* cmp = cmax.data();
             dispatch_apply(N_cols, dq, ^(size_t j) {

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """JIT/AOT strict-resource positives with ephemeral localhost endpoints."""
+from __future__ import annotations
 import argparse
 import os
 import socketserver

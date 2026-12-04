@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  *
  */
+#include "clause_body.h"
 #include <eshkol/frontend/ownership.h>
 #include "../core/ascription_tags.h"
 #include <functional>
@@ -117,6 +118,7 @@ bool eshkol_lld_on_path() {
 #ifdef ESHKOL_LLVM_BACKEND_ENABLED
 #include <eshkol/backend/llvm_codegen.h>
 #include <eshkol/util/continuation_task.h>
+#include <llvm/IR/InlineAsm.h>
 
 namespace {
 
@@ -1387,6 +1389,7 @@ namespace {
     std::string g_cached_cpu_name;
     std::string g_cached_features;
     bool g_freestanding_codegen = false;
+    bool g_freestanding_kernel_codegen = false;
 
     /* SHARED-LIBRARY EXPORT ABI (--shared-lib, linked-library flavour)
      *
@@ -1460,6 +1463,8 @@ namespace {
     // model from that row, so instruction selection, the data layout, ELF
     // e_flags and ARM build attributes always agree.
     constexpr const char* kEmbeddedTargetModuleFlag = "eshkol.embedded-target";
+    constexpr const char* kFreestandingKernelModuleFlag = "eshkol.freestanding-kernel";
+    constexpr const char* kX86_64UserspaceFeatures = "+sse,+sse2";
 
     const eshkol::profile::EmbeddedTarget* embeddedTargetForModule(const Module& m) {
         if (auto* name = dyn_cast_or_null<MDString>(m.getModuleFlag(kEmbeddedTargetModuleFlag))) {
@@ -1468,17 +1473,43 @@ namespace {
         return nullptr;
     }
 
+    bool moduleIsFreestandingKernel(const Module& m) {
+        if (auto* flag = mdconst::dyn_extract_or_null<ConstantInt>(
+                m.getModuleFlag(kFreestandingKernelModuleFlag))) {
+            return !flag->isZero();
+        }
+        return false;
+    }
+
+    bool usesX86_64UserspaceFeatures(const eshkol::profile::EmbeddedTarget& target,
+                                     bool is_kernel) {
+        return !is_kernel &&
+               target.float_abi == eshkol::profile::FloatAbi::Soft &&
+               std::string_view(target.isa) == "x86-64";
+    }
+
+    std::string effectiveEmbeddedTargetFeatures(const eshkol::profile::EmbeddedTarget& target,
+                                                bool is_kernel) {
+        if (usesX86_64UserspaceFeatures(target, is_kernel)) {
+            return kX86_64UserspaceFeatures;
+        }
+        return target.features ? std::string(target.features) : std::string();
+    }
+
     void applyEmbeddedTargetOptions(const eshkol::profile::EmbeddedTarget& target,
-                                    TargetOptions& options) {
-        switch (target.float_abi) {
-            case eshkol::profile::FloatAbi::Soft:
-                options.FloatABIType = FloatABI::Soft;
-                break;
-            case eshkol::profile::FloatAbi::Hard:
-                options.FloatABIType = FloatABI::Hard;
-                break;
-            case eshkol::profile::FloatAbi::Default:
-                break;
+                                    TargetOptions& options,
+                                    bool is_kernel) {
+        if (!usesX86_64UserspaceFeatures(target, is_kernel)) {
+            switch (target.float_abi) {
+                case eshkol::profile::FloatAbi::Soft:
+                    options.FloatABIType = FloatABI::Soft;
+                    break;
+                case eshkol::profile::FloatAbi::Hard:
+                    options.FloatABIType = FloatABI::Hard;
+                    break;
+                case eshkol::profile::FloatAbi::Default:
+                    break;
+            }
         }
         if (target.abi && target.abi[0] != '\0') {
             options.MCOptions.ABIName = target.abi;
@@ -1757,6 +1788,29 @@ void EshkolLLVMCodeGen::applyDefineFunctionAttributes(const decltype(((eshkol_op
         if (def.is_no_return) {
             function->addFnAttr(Attribute::NoReturn);
         }
+        if (def.is_naked) {
+            function->addFnAttr(Attribute::Naked);
+            naked_functions_.insert(function);
+        }
+        if (def.is_interrupt) {
+            function->addFnAttr(Attribute::NoRedZone);
+            function->addFnAttr(Attribute::NoImplicitFloat);
+            function->addFnAttr("eshkol.interrupt", "true");
+            interrupt_functions_.insert(function);
+            no_alloc_functions_.insert(function);
+        }
+        if (def.is_no_alloc) {
+            function->addFnAttr("eshkol.no-alloc", "true");
+            no_alloc_functions_.insert(function);
+        }
+        if (def.is_arch_hal) {
+            function->addFnAttr("eshkol.arch-hal", "true");
+            arch_hal_functions_.insert(function);
+        }
+        if (def.is_fpu_safe) {
+            function->addFnAttr("eshkol.fpu-safe", "true");
+            fpu_safe_functions_.insert(function);
+        }
     }
 
 void EshkolLLVMCodeGen::applyExternFunctionAttributes(const decltype(((eshkol_operations_t*)nullptr)->extern_op)& ext,
@@ -1767,6 +1821,10 @@ void EshkolLLVMCodeGen::applyExternFunctionAttributes(const decltype(((eshkol_op
         }
         if (ext.is_no_return) {
             function->addFnAttr(Attribute::NoReturn);
+        }
+        if (ext.is_no_alloc) {
+            function->addFnAttr("eshkol.no-alloc", "true");
+            no_alloc_functions_.insert(function);
         }
     }
 
@@ -1784,12 +1842,14 @@ void EshkolLLVMCodeGen::markFatalCodegenError() {
 
 EshkolLLVMCodeGen::EshkolLLVMCodeGen(const char* module_name, bool is_library_mode,
                        const char* target_triple,
-                       bool is_freestanding_codegen) {
+                       bool is_freestanding_codegen,
+                       bool is_freestanding_kernel_codegen) {
         // Determine target BEFORE any type initialization
         bool is_wasm32 = target_triple &&
                           std::string(target_triple).find("wasm32") != std::string::npos;
         library_mode = is_library_mode;
         freestanding_codegen_ = is_freestanding_codegen;
+        freestanding_kernel_codegen_ = is_freestanding_kernel_codegen;
         shared_library_exports_ = is_library_mode && g_shared_library_exports;
         wasm_codegen_ = is_wasm32;
         fatal_codegen_error_ = false;
@@ -1855,6 +1915,9 @@ EshkolLLVMCodeGen::EshkolLLVMCodeGen(const char* module_name, bool is_library_mo
         Triple target_triple_obj(target_triple_str);
         module->setTargetTriple(target_triple_str);
 #endif
+        if (freestanding_kernel_codegen_) {
+            module->addModuleFlag(Module::Error, kFreestandingKernelModuleFlag, 1u);
+        }
         if (embedded_target) {
             module->addModuleFlag(Module::Error, kEmbeddedTargetModuleFlag,
                                   MDString::get(*context, embedded_target->name));
@@ -1889,8 +1952,8 @@ EshkolLLVMCodeGen::EshkolLLVMCodeGen(const char* module_name, bool is_library_mo
             std::string feature_string;
             if (embedded_target) {
                 cpu_name = embedded_target->cpu;
-                feature_string = embedded_target->features;
-                applyEmbeddedTargetOptions(*embedded_target, options);
+                feature_string = effectiveEmbeddedTargetFeatures(*embedded_target, freestanding_kernel_codegen_);
+                applyEmbeddedTargetOptions(*embedded_target, options, freestanding_kernel_codegen_);
             } else if (target_triple_str == g_cached_target_triple) {
                 cpu_name = g_cached_cpu_name;
                 feature_string = g_cached_features;
@@ -2712,6 +2775,16 @@ std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeG
             preGenerateTopLevelLambdas(asts_to_use, num_asts_to_use);
             eshkol_debug("Pre-generated all top-level lambdas");
 
+            // Step 1.85: Register declarative hardware layouts (`define-layout`)
+            // and evaluate top-level `static-assert` directives BEFORE external
+            // declarations and function bodies so `sizeof`/`alignof`/`offsetof`/
+            // `bit-offset`/`volatile-field-*` resolve across the whole module.
+            registerHardwareLayoutsAndStaticAsserts(asts_to_use, num_asts_to_use);
+            if (fatal_codegen_error_ || (ctx_ && ctx_->hasFatalCodegenError())) {
+                eshkol_error("Failed hardware layout registration or static-assert verification");
+                return std::make_pair(nullptr, nullptr);
+            }
+
             // Step 1.9: Process external declarations BEFORE function bodies.
             // This ensures extern functions and variables are registered before
             // user functions reference them.
@@ -3230,6 +3303,11 @@ std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeG
 
             pruneUnusedFreestandingDeclarations();
             markFreestandingNoUnwind();
+            verifyFreestandingKernelSafety();
+            if (fatal_codegen_error_ || (ctx_ && ctx_->hasFatalCodegenError())) {
+                eshkol_error("Failed freestanding kernel/interrupt safety verification");
+                return std::make_pair(nullptr, nullptr);
+            }
 
             // Coerce mismatched integer types before verification so wasm32
             // does not trip on i32 size_t / i64 byte-count mismatches in
@@ -3762,7 +3840,49 @@ Value* EshkolLLVMCodeGen::emitNamedFunctionAsCallableValue(Function* func,
         if (!is_variadic && func) {
             is_variadic = lookupVariadicProcedure(func->getName().str(), &fixed_params);
         }
-        return emitFunctionAsCallableValue(func, num_params, is_variadic, fixed_params);
+        if (!func) return nullptr;
+        const uint64_t arity = is_variadic ? fixed_params : num_params;
+        if (user_name.empty()) return emitFunctionAsCallableValue(func, num_params, is_variadic, fixed_params);
+
+        // A reference to a declared function denotes one procedure object. Its
+        // environment is empty, so its header and descriptor can live with the
+        // module. Fresh lambda expressions still allocate through the arena.
+        const std::string key = "__eshkol_named_procedure." + func->getName().str() +
+            "." + std::to_string(arity) + (is_variadic ? ".rest" : ".fixed");
+        GlobalVariable* object = module->getNamedGlobal(key);
+        if (!object) {
+            const DataLayout& layout = module->getDataLayout();
+            Constant* address = ConstantExpr::getPtrToInt(func, intptr_type);
+            if (layout.getPointerSizeInBits() == 32) {
+                // The C descriptor stores a uint64_t function address even on
+                // wasm32. Use a pointer-width relocation and a zero high word.
+                Constant* zero = ConstantInt::get(int32_type, 0);
+                Constant* words[] = {address, zero};
+                if (layout.isBigEndian()) std::swap(words[0], words[1]);
+                address = ConstantArray::get(ArrayType::get(int32_type, 2), words);
+            }
+            auto* pointer = PointerType::getUnqual(*context);
+            auto* null_pointer = ConstantPointerNull::get(pointer);
+            auto* payload_type = StructType::get(*context, {address->getType(), pointer, int64_type,
+                pointer, int8_type, int8_type, int8_type, int8_type, int32_type});
+            auto* payload = ConstantStruct::get(payload_type, {
+                address, null_pointer, ConstantInt::get(int64_type, 0), null_pointer,
+                ConstantInt::get(int8_type, CLOSURE_RETURN_UNKNOWN), ConstantInt::get(int8_type, arity),
+                ConstantInt::get(int8_type, is_variadic ? CLOSURE_FLAG_VARIADIC : 0),
+                ConstantInt::get(int8_type, 0), ConstantInt::get(int32_type, arity >> 8)});
+            auto* header_type = StructType::get(*context, {int8_type, int8_type, Type::getInt16Ty(*context), int32_type});
+            auto* header = ConstantStruct::get(header_type, {
+                ConstantInt::get(int8_type, CALLABLE_SUBTYPE_LAMBDA_SEXPR), ConstantInt::get(int8_type, 0),
+                ConstantInt::get(Type::getInt16Ty(*context), 0),
+                ConstantInt::get(int32_type, layout.getTypeAllocSize(payload_type).getFixedValue())});
+            auto* object_type = StructType::get(*context, {header_type, payload_type});
+            auto linkage = func->hasLocalLinkage() ? GlobalValue::InternalLinkage : GlobalValue::LinkOnceODRLinkage;
+            object = new GlobalVariable(*module, object_type, false, linkage,
+                                        ConstantStruct::get(object_type, {header, payload}), key);
+            object->setAlignment(Align(8));
+        }
+        return packPtrToTaggedValue(builder->CreateStructGEP(object->getValueType(), object, 1),
+                                    ESHKOL_VALUE_CALLABLE);
     }
 
 void EshkolLLVMCodeGen::emitMutableProcedureStoreForFunctionDefine(const eshkol_ast_t* ast) {
@@ -4141,6 +4261,13 @@ void EshkolLLVMCodeGen::preGenerateTopLevelLambdas(const eshkol_ast_t* asts, siz
 
 void EshkolLLVMCodeGen::declareNestedFunctions(const eshkol_ast_t* ast) {
         if (!ast) return;
+        thread_local size_t declare_depth = 0;
+        if (declare_depth >= eshkol_reader_max_pass_depth()) return;
+        struct DeclareDepthGuard {
+            size_t& d;
+            explicit DeclareDepthGuard(size_t& depth) : d(depth) { ++d; }
+            ~DeclareDepthGuard() { --d; }
+        } depth_guard(declare_depth);
 
         // Check if this is a function definition - just recurse, don't declare
         // (nested functions are handled at codegen time by codegenNestedFunctionDefinition)
@@ -4523,6 +4650,95 @@ void EshkolLLVMCodeGen::emitFreestandingScalarExportWrappers(const eshkol_ast_t*
             if (def.is_used) markGlobalValueUsed(thunk);
             thunk->addFnAttr(Attribute::NoUnwind);
 
+            if (def.is_no_alloc) {
+                thunk->addFnAttr("eshkol.no-alloc", "true");
+                no_alloc_functions_.insert(thunk);
+            }
+            if (def.is_arch_hal) {
+                thunk->addFnAttr("eshkol.arch-hal", "true");
+                arch_hal_functions_.insert(thunk);
+            }
+            if (def.is_fpu_safe) {
+                thunk->addFnAttr("eshkol.fpu-safe", "true");
+                fpu_safe_functions_.insert(thunk);
+            }
+
+            if (def.is_naked) {
+                if (def.num_params != 0 || !native_ret->isVoidTy()) {
+                    eshkol_error("freestanding :naked export '%s' must take 0 parameters and return null",
+                                 symbol.c_str());
+                    thunk->eraseFromParent();
+                    markFatalCodegenError();
+                    return;
+                }
+                thunk->addFnAttr(Attribute::Naked);
+                thunk->addFnAttr(Attribute::NoRedZone);
+                thunk->addFnAttr(Attribute::NoImplicitFloat);
+                naked_functions_.insert(thunk);
+                if (def.is_no_alloc || freestanding_kernel_codegen_) {
+                    no_alloc_functions_.insert(thunk);
+                }
+
+                IRBuilderBase::InsertPoint saved_point = builder->saveIP();
+                DebugLoc saved_loc = builder->getCurrentDebugLocation();
+                builder->SetCurrentDebugLocation(DebugLoc());
+                builder->SetInsertPoint(BasicBlock::Create(*context, "entry", thunk));
+
+                bool has_asm = false;
+                for (BasicBlock& bb : *impl) {
+                    for (Instruction& inst : bb) {
+                        if (auto* cb = dyn_cast<CallBase>(&inst)) {
+                            if (cb->isInlineAsm() && cb->arg_size() == 0 && cb->getType()->isVoidTy()) {
+                                builder->CreateCall(cb->getFunctionType(), cb->getCalledOperand());
+                                has_asm = true;
+                                continue;
+                            }
+                            eshkol_error(":naked function '%s' may only contain 0-arg void unsafe-asm or target-intrinsic instructions",
+                                         symbol.c_str());
+                            markFatalCodegenError();
+                            builder->restoreIP(saved_point);
+                            builder->SetCurrentDebugLocation(saved_loc);
+                            return;
+                        }
+                    }
+                }
+                if (!has_asm) {
+                    eshkol_error(":naked function '%s' must emit at least one unsafe-asm or target-intrinsic instruction",
+                                 symbol.c_str());
+                    markFatalCodegenError();
+                }
+                if (def.is_no_return) {
+                    builder->CreateUnreachable();
+                } else {
+                    builder->CreateRetVoid();
+                }
+                builder->restoreIP(saved_point);
+                builder->SetCurrentDebugLocation(saved_loc);
+                impl->eraseFromParent();
+                continue;
+            }
+
+            if (def.is_interrupt) {
+                thunk->addFnAttr(Attribute::NoRedZone);
+                thunk->addFnAttr(Attribute::NoImplicitFloat);
+                thunk->addFnAttr("eshkol.interrupt", "true");
+                impl->addFnAttr(Attribute::NoRedZone);
+                impl->addFnAttr(Attribute::NoImplicitFloat);
+                impl->addFnAttr(Attribute::AlwaysInline);
+                interrupt_functions_.insert(thunk);
+                no_alloc_functions_.insert(thunk);
+                const Triple triple(module->getTargetTriple());
+                if (triple.isX86() && native_ret->isVoidTy() &&
+                    def.num_params == 1 && native_params[0]->isPointerTy()) {
+                    thunk->setCallingConv(CallingConv::X86_INTR);
+                    StructType* frame_ty = StructType::get(
+                        *context, {int64_type, int64_type, int64_type, int64_type, int64_type});
+                    thunk->addParamAttr(0, Attribute::getWithByValType(*context, frame_ty));
+                } else if (triple.isRISCV() && native_ret->isVoidTy() && def.num_params == 0) {
+                    thunk->addFnAttr("interrupt", "machine");
+                }
+            }
+
             IRBuilderBase::InsertPoint saved_point = builder->saveIP();
             DebugLoc saved_loc = builder->getCurrentDebugLocation();
             builder->SetCurrentDebugLocation(DebugLoc());
@@ -4758,7 +4974,147 @@ void EshkolLLVMCodeGen::emitSharedLibraryExportWrappers(const eshkol_ast_t* asts
 void EshkolLLVMCodeGen::markFreestandingNoUnwind() {
         if (!freestanding_codegen_) return;
         for (Function& function : *module) {
-            if (!function.isDeclaration()) function.addFnAttr(Attribute::NoUnwind);
+            if (function.isDeclaration()) continue;
+            function.addFnAttr(Attribute::NoUnwind);
+            if (freestanding_kernel_codegen_) {
+                function.addFnAttr(Attribute::NoRedZone);
+                function.addFnAttr(Attribute::NoImplicitFloat);
+            }
+        }
+    }
+
+void EshkolLLVMCodeGen::verifyFreestandingKernelSafety() {
+        if (!freestanding_codegen_ && no_alloc_functions_.empty() && interrupt_functions_.empty()) {
+            return;
+        }
+
+        auto isForbiddenOalrOrHostedAllocator = [](StringRef name) -> bool {
+            return name == "eshkol_os_alloc_pages" ||
+                   name == "eshkol_os_free_pages" ||
+                   name == "eshkol_os_install_page_hooks" ||
+                   name.starts_with("eshkol_os_oalr_") ||
+                   name.starts_with("arena_") ||
+                   name.starts_with("region_") ||
+                   name.starts_with("eshkol_region_") ||
+                   name == "malloc" || name == "calloc" ||
+                   name == "realloc" || name == "free";
+        };
+
+        auto isAllowedNoAllocExternal = [&](const Function* callee) -> bool {
+            if (!callee) return false;
+            const StringRef name = callee->getName();
+            if (isForbiddenOalrOrHostedAllocator(name)) return false;
+            if (no_alloc_functions_.count(const_cast<Function*>(callee))) return true;
+            if (callee->hasFnAttribute("eshkol.no-alloc")) return true;
+            if (name.starts_with("llvm.")) return true;
+            if (name.starts_with("eshkol_board_")) return true;
+            if (name == "memcpy" || name == "memmove" || name == "memset" || name == "memcmp") {
+                return true;
+            }
+            return false;
+        };
+
+        auto isFloatingPointInstruction = [](const Instruction& inst) -> bool {
+            switch (inst.getOpcode()) {
+                case Instruction::FAdd:
+                case Instruction::FSub:
+                case Instruction::FMul:
+                case Instruction::FDiv:
+                case Instruction::FRem:
+                case Instruction::FNeg:
+                case Instruction::FCmp:
+                case Instruction::SIToFP:
+                case Instruction::UIToFP:
+                case Instruction::FPToSI:
+                case Instruction::FPToUI:
+                case Instruction::FPExt:
+                case Instruction::FPTrunc:
+                    return true;
+                default:
+                    return inst.getType() && inst.getType()->isFPOrFPVectorTy();
+            }
+        };
+
+        for (Function& function : *module) {
+            if (function.isDeclaration()) continue;
+            const bool is_isr = interrupt_functions_.count(&function) != 0;
+            const bool is_no_alloc = freestanding_kernel_codegen_ || is_isr ||
+                                     no_alloc_functions_.count(&function) != 0;
+            if (!is_no_alloc) continue;
+
+            const bool is_fpu_safe = fpu_safe_functions_.count(&function) != 0;
+            const bool require_no_fpu = (freestanding_kernel_codegen_ || is_isr) && !is_fpu_safe;
+            const bool is_hal = arch_hal_functions_.count(&function) != 0;
+            const std::string fn_name = function.getName().str();
+
+            for (BasicBlock& bb : function) {
+                for (Instruction& inst : bb) {
+                    if (require_no_fpu && isFloatingPointInstruction(inst)) {
+                        eshkol_error("kernel/interrupt function '%s' uses floating-point operation '%s' without :fpu-safe",
+                                     fn_name.c_str(), inst.getOpcodeName());
+                        markFatalCodegenError();
+                    }
+
+                    auto* cb = dyn_cast<CallBase>(&inst);
+                    if (!cb) continue;
+                    if (cb->isInlineAsm()) continue;
+
+                    Function* callee = cb->getCalledFunction();
+                    if (!callee) {
+                        if (!is_hal) {
+                            eshkol_error("NoAlloc/interrupt function '%s' performs unverified indirect call (only permitted in :arch-hal)",
+                                         fn_name.c_str());
+                            markFatalCodegenError();
+                        }
+                        continue;
+                    }
+
+                    if (callee->getName().starts_with("llvm.")) {
+                        if (require_no_fpu) {
+                            bool touches_fp = callee->getReturnType()->isFPOrFPVectorTy();
+                            for (const Value* arg : cb->args()) {
+                                if (arg->getType()->isFPOrFPVectorTy()) touches_fp = true;
+                            }
+                            if (touches_fp) {
+                                eshkol_error("kernel/interrupt function '%s' calls floating-point intrinsic '%s' without :fpu-safe",
+                                             fn_name.c_str(), callee->getName().str().c_str());
+                                markFatalCodegenError();
+                            }
+                        }
+                        continue;
+                    }
+
+                    if (callee->isDeclaration()) {
+                        if (isForbiddenOalrOrHostedAllocator(callee->getName())) {
+                            eshkol_error("NoAlloc/interrupt function '%s' calls forbidden allocating or unverified external symbol '%s' (OALR/page-allocator absolute region isolation)",
+                                         fn_name.c_str(), callee->getName().str().c_str());
+                            markFatalCodegenError();
+                            continue;
+                        }
+                        if (!isAllowedNoAllocExternal(callee)) {
+                            eshkol_error("NoAlloc/interrupt function '%s' calls forbidden allocating or unverified external symbol '%s'",
+                                         fn_name.c_str(), callee->getName().str().c_str());
+                            markFatalCodegenError();
+                        }
+                        continue;
+                    }
+
+                    const bool callee_no_alloc =
+                        freestanding_kernel_codegen_ ||
+                        no_alloc_functions_.count(callee) != 0 ||
+                        interrupt_functions_.count(callee) != 0;
+                    if (!callee_no_alloc) {
+                        eshkol_error("NoAlloc/interrupt function '%s' calls non-NoAlloc function '%s'",
+                                     fn_name.c_str(), callee->getName().str().c_str());
+                        markFatalCodegenError();
+                    }
+                    if (is_isr && !is_fpu_safe && fpu_safe_functions_.count(callee) != 0) {
+                        eshkol_error("interrupt function '%s' calls :fpu-safe function '%s' without :fpu-safe",
+                                     fn_name.c_str(), callee->getName().str().c_str());
+                        markFatalCodegenError();
+                    }
+                }
+            }
         }
     }
 
@@ -5791,6 +6147,43 @@ ContinuationTask<TypedValue> EshkolLLVMCodeGen::codegenTypedASTTask(const eshkol
                         if (!val) co_return TypedValue();
                         co_return makeLowLevelTypedValue(val, intrinsic_info->return_type);
                     }
+                    if (func_name == "unsafe-asm") {
+                        auto asm_info = resolveUnsafeAsmCall(
+                            &ast->operation, "unsafe-asm");
+                        if (!asm_info) {
+                            co_return TypedValue();
+                        }
+
+                        Value* val = (co_await codegenASTTask(ast));
+                        if (!val) co_return TypedValue();
+                        co_return makeLowLevelTypedValue(val, asm_info->return_type);
+                    }
+                    if (func_name == "sizeof" || func_name == "alignof" ||
+                        func_name == "offsetof" || func_name == "bit-offset") {
+                        Value* val = (co_await codegenASTTask(ast));
+                        if (!val) co_return TypedValue();
+                        co_return TypedValue(val, ESHKOL_VALUE_INT64,
+                                         eshkol::hott::BuiltinTypes::USize, true);
+                    }
+                    if (func_name == "field-addr") {
+                        Value* val = (co_await codegenASTTask(ast));
+                        if (!val) co_return TypedValue();
+                        co_return TypedValue(val, ESHKOL_VALUE_HEAP_PTR,
+                                         eshkol::hott::BuiltinTypes::Pointer, true);
+                    }
+                    if (func_name == "field-ref" || func_name == "volatile-field-ref") {
+                        if (ast->operation.call_op.num_vars < 3) {
+                            co_return TypedValue();
+                        }
+                        const HardwareLayoutDef* layout = nullptr;
+                        const HardwareLayoutField* field = lookupLayoutField(
+                            &ast->operation.call_op.variables[0],
+                            &ast->operation.call_op.variables[2],
+                            &layout, func_name.c_str());
+                        Value* val = (co_await codegenASTTask(ast));
+                        if (!val || !field) co_return TypedValue();
+                        co_return makeLowLevelTypedValue(val, field->scalar_info);
+                    }
                     if (func_name == "addr-of") {
                         // SINGLE-EVAL FIX (ESH-0098): recover pointee type without
                         // re-generating the operand (codegenAST builds it once).
@@ -6176,11 +6569,6 @@ Value* EshkolLLVMCodeGen::codegenTaggedArenaConsCellCopying(Value* car_tagged, V
         return builder->CreatePtrToInt(cons_ptr, int64_type);
     }
 Value* EshkolLLVMCodeGen::codegenTaggedArenaConsCellFromTaggedValue(Value* car_tagged, Value* cdr_tagged) {
-        Value* arena_ptr = getArenaPtr();
-        if (!arena_ptr) {
-            eshkol_error("Arena not initialized for tagged cons cell allocation");
-            return nullptr;
-        }
         if (!car_tagged || !cdr_tagged ||
             car_tagged->getType() != tagged_value_type ||
             cdr_tagged->getType() != tagged_value_type) {
@@ -6235,8 +6623,14 @@ Value* EshkolLLVMCodeGen::codegenTaggedArenaConsCellFromTaggedValue(Value* car_t
             return builder->CreateCall(helper, {car_tagged, cdr_tagged});
         }
 
+        Value* arena_ptr = getArenaPtr();
+        if (!arena_ptr) {
+            eshkol_error("Arena not initialized for tagged cons cell allocation");
+            return nullptr;
+        }
+
         // Allocate tagged cons cell with object header (consolidated pointer format)
-        Value* cons_ptr = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {getArenaPtr()});
+        Value* cons_ptr = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {arena_ptr});
         ctx_->emitConstructorAllocationCheck(cons_ptr);
 
         // Both slots are stored whole (SW-183); see TaggedValueCodegen::storeConsSlot.
@@ -8042,6 +8436,257 @@ std::optional<EshkolLLVMCodeGen::TargetIntrinsicCallInfo> EshkolLLVMCodeGen::res
         }
 
         const std::string intrinsic_name = name_ast.str_val.ptr;
+
+        // Typed privileged CPU intrinsics (`eshkol.cpu.*`): architecture-validated,
+        // type-checked lowering to privileged ISA instructions without exposing raw
+        // inline assembly outside `:arch-hal`.
+        if (intrinsic_name.rfind("eshkol.cpu.", 0) == 0) {
+            std::vector<LowLevelValueTypeInfo> arg_types;
+            for (size_t i = 2; i + 1 < op->call_op.num_vars; i += 2) {
+                auto arg_type = resolveLowLevelTypeInfo(
+                    &op->call_op.variables[i], builtin_name, "argument", false);
+                if (!arg_type) {
+                    return std::nullopt;
+                }
+                arg_types.push_back(*arg_type);
+            }
+
+            const Triple triple(module->getTargetTriple());
+            const bool is_x86_64 = triple.isX86() && triple.isArch64Bit();
+            const bool is_aarch64 = triple.isAArch64();
+            const bool is_arm = triple.isARM() || triple.isThumb();
+            const bool is_riscv = triple.isRISCV();
+
+            auto is_u8  = [](const LowLevelValueTypeInfo& t) { return !t.is_null && !t.is_pointer && !t.is_signed_integer && t.llvm_type->isIntegerTy(8); };
+            auto is_u16 = [](const LowLevelValueTypeInfo& t) { return !t.is_null && !t.is_pointer && !t.is_signed_integer && t.llvm_type->isIntegerTy(16); };
+            auto is_u32 = [](const LowLevelValueTypeInfo& t) { return !t.is_null && !t.is_pointer && !t.is_signed_integer && t.llvm_type->isIntegerTy(32); };
+            auto is_u64 = [](const LowLevelValueTypeInfo& t) { return !t.is_null && !t.is_pointer && !t.is_signed_integer && t.llvm_type->isIntegerTy(64); };
+            auto is_usize_or_u64 = [](const LowLevelValueTypeInfo& t) {
+                return !t.is_null && !t.is_pointer && !t.is_signed_integer &&
+                       (t.llvm_type->isIntegerTy(32) || t.llvm_type->isIntegerTy(64));
+            };
+
+            TargetIntrinsicCallInfo info;
+            info.return_type = *return_type;
+            info.arg_types = std::move(arg_types);
+            info.is_inline_asm = true;
+            info.asm_has_side_effects = true;
+
+            if (intrinsic_name == "eshkol.cpu.wfi" || intrinsic_name == "eshkol.cpu.hlt") {
+                if (!return_type->is_null || !info.arg_types.empty()) {
+                    eshkol_error("%s '%s' requires signature (null)", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                if (is_x86_64) {
+                    info.asm_template = "hlt";
+                    info.asm_constraints = "~{memory}";
+                } else if (is_aarch64 || is_arm || is_riscv) {
+                    info.asm_template = "wfi";
+                    info.asm_constraints = "~{memory}";
+                } else {
+                    eshkol_error("%s '%s' is not supported on target '%s'", builtin_name, intrinsic_name.c_str(), triple.str().c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.pause") {
+                if (!return_type->is_null || !info.arg_types.empty()) {
+                    eshkol_error("%s '%s' requires signature (null)", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                if (is_x86_64) {
+                    info.asm_template = "pause";
+                } else if (is_aarch64 || is_arm) {
+                    info.asm_template = "yield";
+                } else if (is_riscv) {
+                    info.asm_template = "nop";
+                } else {
+                    info.asm_template = "";
+                }
+                info.asm_constraints = "~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.irq-disable" || intrinsic_name == "eshkol.cpu.cli") {
+                if (!return_type->is_null || !info.arg_types.empty()) {
+                    eshkol_error("%s '%s' requires signature (null)", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                if (is_x86_64) {
+                    info.asm_template = "cli";
+                } else if (is_aarch64) {
+                    info.asm_template = "msr daifset, #2";
+                } else if (is_arm) {
+                    info.asm_template = "cpsid i";
+                } else if (is_riscv) {
+                    info.asm_template = "csrci mstatus, 8";
+                } else {
+                    eshkol_error("%s '%s' is not supported on target '%s'", builtin_name, intrinsic_name.c_str(), triple.str().c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_constraints = "~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.irq-enable" || intrinsic_name == "eshkol.cpu.sti") {
+                if (!return_type->is_null || !info.arg_types.empty()) {
+                    eshkol_error("%s '%s' requires signature (null)", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                if (is_x86_64) {
+                    info.asm_template = "sti";
+                } else if (is_aarch64) {
+                    info.asm_template = "msr daifclr, #2";
+                } else if (is_arm) {
+                    info.asm_template = "cpsie i";
+                } else if (is_riscv) {
+                    info.asm_template = "csrsi mstatus, 8";
+                } else {
+                    eshkol_error("%s '%s' is not supported on target '%s'", builtin_name, intrinsic_name.c_str(), triple.str().c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_constraints = "~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.inb" || intrinsic_name == "eshkol.cpu.inw" || intrinsic_name == "eshkol.cpu.inl") {
+                if (!is_x86_64) {
+                    eshkol_error("%s '%s' is only valid on x86_64 targets", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                const bool ok_ret = (intrinsic_name == "eshkol.cpu.inb" && is_u8(*return_type)) ||
+                                    (intrinsic_name == "eshkol.cpu.inw" && is_u16(*return_type)) ||
+                                    (intrinsic_name == "eshkol.cpu.inl" && is_u32(*return_type));
+                if (!ok_ret || info.arg_types.size() != 1 || !is_u16(info.arg_types[0])) {
+                    eshkol_error("%s '%s' requires port u16 and matching scalar return type", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_template = (intrinsic_name == "eshkol.cpu.inb") ? "inb $1, $0"
+                                  : (intrinsic_name == "eshkol.cpu.inw") ? "inw $1, $0"
+                                                                         : "inl $1, $0";
+                info.asm_constraints = "={ax},N{dx},~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.outb" || intrinsic_name == "eshkol.cpu.outw" || intrinsic_name == "eshkol.cpu.outl") {
+                if (!is_x86_64) {
+                    eshkol_error("%s '%s' is only valid on x86_64 targets", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                const bool ok_val = info.arg_types.size() == 2 && is_u16(info.arg_types[0]) &&
+                                    ((intrinsic_name == "eshkol.cpu.outb" && is_u8(info.arg_types[1])) ||
+                                     (intrinsic_name == "eshkol.cpu.outw" && is_u16(info.arg_types[1])) ||
+                                     (intrinsic_name == "eshkol.cpu.outl" && is_u32(info.arg_types[1])));
+                if (!return_type->is_null || !ok_val) {
+                    eshkol_error("%s '%s' requires signature (null u16 <val>)", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_template = (intrinsic_name == "eshkol.cpu.outb") ? "outb $1, $0"
+                                  : (intrinsic_name == "eshkol.cpu.outw") ? "outw $1, $0"
+                                                                          : "outl $1, $0";
+                info.asm_constraints = "N{dx},{ax},~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.read-cr0" || intrinsic_name == "eshkol.cpu.read-cr2" || intrinsic_name == "eshkol.cpu.read-cr3") {
+                if (!is_x86_64 || !is_u64(*return_type) || !info.arg_types.empty()) {
+                    eshkol_error("%s '%s' requires x86_64 target and signature (u64)", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                const char* cr = (intrinsic_name == "eshkol.cpu.read-cr0") ? "%cr0"
+                               : (intrinsic_name == "eshkol.cpu.read-cr2") ? "%cr2" : "%cr3";
+                info.asm_template = std::string("movq ") + cr + ", $0";
+                info.asm_constraints = "=r,~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.write-cr3") {
+                if (!is_x86_64 || !return_type->is_null || info.arg_types.size() != 1 || !is_u64(info.arg_types[0])) {
+                    eshkol_error("%s 'eshkol.cpu.write-cr3' requires x86_64 target and signature (null u64)", builtin_name);
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_template = "movq $0, %cr3";
+                info.asm_constraints = "r,~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.invlpg") {
+                if (!is_x86_64 || !return_type->is_null || info.arg_types.size() != 1 || !info.arg_types[0].is_pointer) {
+                    eshkol_error("%s 'eshkol.cpu.invlpg' requires x86_64 target and signature (null ptr)", builtin_name);
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_template = "invlpg ($0)";
+                info.asm_constraints = "r,~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.csrr-mstatus" || intrinsic_name == "eshkol.cpu.csrr-mcause" || intrinsic_name == "eshkol.cpu.csrr-mepc") {
+                if (!is_riscv || !is_usize_or_u64(*return_type) || !info.arg_types.empty()) {
+                    eshkol_error("%s '%s' requires RISC-V target and unsigned integer return", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                const char* csr = (intrinsic_name == "eshkol.cpu.csrr-mstatus") ? "mstatus"
+                                : (intrinsic_name == "eshkol.cpu.csrr-mcause")  ? "mcause" : "mepc";
+                info.asm_template = std::string("csrr $0, ") + csr;
+                info.asm_constraints = "=r,~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.csrw-mstatus") {
+                if (!is_riscv || !return_type->is_null || info.arg_types.size() != 1 || !is_usize_or_u64(info.arg_types[0])) {
+                    eshkol_error("%s 'eshkol.cpu.csrw-mstatus' requires RISC-V target and signature (null u32/u64)", builtin_name);
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_template = "csrw mstatus, $0";
+                info.asm_constraints = "r,~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.sfence-vma") {
+                if (!is_riscv || !return_type->is_null || !info.arg_types.empty()) {
+                    eshkol_error("%s 'eshkol.cpu.sfence-vma' requires RISC-V target and signature (null)", builtin_name);
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_template = "sfence.vma zero, zero";
+                info.asm_constraints = "~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.mrs-currentel" || intrinsic_name == "eshkol.cpu.mrs-cntpct") {
+                if (!is_aarch64 || !is_u64(*return_type) || !info.arg_types.empty()) {
+                    eshkol_error("%s '%s' requires AArch64 target and signature (u64)", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_template = (intrinsic_name == "eshkol.cpu.mrs-currentel")
+                    ? "mrs $0, CurrentEL" : "mrs $0, cntpct_el0";
+                info.asm_constraints = "=r,~{memory}";
+                return info;
+            }
+            if (intrinsic_name == "eshkol.cpu.tlbi-vmalle1" || intrinsic_name == "eshkol.cpu.dsb-sy" || intrinsic_name == "eshkol.cpu.isb") {
+                if (!(is_aarch64 || (is_arm && intrinsic_name != "eshkol.cpu.tlbi-vmalle1")) ||
+                    !return_type->is_null || !info.arg_types.empty()) {
+                    eshkol_error("%s '%s' requires ARM/AArch64 target and signature (null)", builtin_name, intrinsic_name.c_str());
+                    markFatalCodegenError();
+                    return std::nullopt;
+                }
+                info.asm_template = (intrinsic_name == "eshkol.cpu.tlbi-vmalle1") ? "tlbi vmalle1"
+                                  : (intrinsic_name == "eshkol.cpu.dsb-sy")       ? "dsb sy" : "isb";
+                info.asm_constraints = "~{memory}";
+                return info;
+            }
+
+            eshkol_error("%s received unknown privileged CPU intrinsic '%s'", builtin_name, intrinsic_name.c_str());
+            markFatalCodegenError();
+            return std::nullopt;
+        }
+
         Intrinsic::ID intrinsic_id = Intrinsic::lookupIntrinsicID(intrinsic_name);
         if (intrinsic_id == Intrinsic::not_intrinsic) {
             eshkol_error("%s received unknown LLVM intrinsic '%s'",
@@ -8092,7 +8737,731 @@ std::optional<EshkolLLVMCodeGen::TargetIntrinsicCallInfo> EshkolLLVMCodeGen::res
             return std::nullopt;
         }
 
-        return TargetIntrinsicCallInfo{*return_type, std::move(arg_types), declaration};
+        return TargetIntrinsicCallInfo{*return_type, std::move(arg_types), declaration, false, "", "", true};
+    }
+
+std::optional<EshkolLLVMCodeGen::TargetIntrinsicCallInfo> EshkolLLVMCodeGen::resolveUnsafeAsmCall(
+        const eshkol_operations_t* op, const char* builtin_name) {
+        if (!current_function_is_arch_hal_) {
+            const std::string owner = current_function ? current_function->getName().str() : "<top-level>";
+            eshkol_error("%s is restricted to :arch-hal functions (rejected in '%s')",
+                         builtin_name, owner.c_str());
+            markFatalCodegenError();
+            return std::nullopt;
+        }
+
+        if (!op || op->call_op.num_vars < 3) {
+            eshkol_error("%s requires a return type, assembly template string, constraints string, and zero or more typed arguments",
+                         builtin_name);
+            markFatalCodegenError();
+            return std::nullopt;
+        }
+
+        if (((op->call_op.num_vars - 3) % 2) != 0) {
+            eshkol_error("%s requires argument type/value pairs after the constraints string",
+                         builtin_name);
+            markFatalCodegenError();
+            return std::nullopt;
+        }
+
+        auto return_type = resolveLowLevelTypeInfo(
+            &op->call_op.variables[0], builtin_name, "return", true);
+        if (!return_type) {
+            markFatalCodegenError();
+            return std::nullopt;
+        }
+
+        const eshkol_ast_t& tmpl_ast = op->call_op.variables[1];
+        const eshkol_ast_t& cons_ast = op->call_op.variables[2];
+        if (tmpl_ast.type != ESHKOL_STRING || !tmpl_ast.str_val.ptr ||
+            cons_ast.type != ESHKOL_STRING || !cons_ast.str_val.ptr) {
+            eshkol_error("%s expects string literals for assembly template and constraints",
+                         builtin_name);
+            markFatalCodegenError();
+            return std::nullopt;
+        }
+
+        std::vector<LowLevelValueTypeInfo> arg_types;
+        for (size_t i = 3; i + 1 < op->call_op.num_vars; i += 2) {
+            auto arg_type = resolveLowLevelTypeInfo(
+                &op->call_op.variables[i], builtin_name, "argument", false);
+            if (!arg_type) {
+                markFatalCodegenError();
+                return std::nullopt;
+            }
+            arg_types.push_back(*arg_type);
+        }
+
+        TargetIntrinsicCallInfo info;
+        info.return_type = *return_type;
+        info.arg_types = std::move(arg_types);
+        info.declaration = nullptr;
+        info.is_inline_asm = true;
+        info.asm_template = tmpl_ast.str_val.ptr;
+        info.asm_constraints = cons_ast.str_val.ptr;
+        info.asm_has_side_effects = true;
+        return info;
+    }
+
+CallInst* EshkolLLVMCodeGen::emitLowLevelInlineAsmCall(
+        const TargetIntrinsicCallInfo& info,
+        ArrayRef<Type*> arg_types,
+        ArrayRef<Value*> args,
+        const char* name) {
+        FunctionType* asm_fn_type = FunctionType::get(
+            info.return_type.llvm_type, arg_types, false);
+        InlineAsm* ia = InlineAsm::get(
+            asm_fn_type,
+            info.asm_template,
+            info.asm_constraints,
+            info.asm_has_side_effects);
+        return builder->CreateCall(asm_fn_type, ia, args, name);
+    }
+
+void EshkolLLVMCodeGen::registerHardwareLayoutsAndStaticAsserts(
+        const eshkol_ast_t* asts, size_t num_asts) {
+        if (!asts) return;
+        for (size_t i = 0; i < num_asts; ++i) {
+            if (asts[i].type != ESHKOL_OP || asts[i].operation.op != ESHKOL_CALL_OP) continue;
+            const eshkol_operations_t* op = &asts[i].operation;
+            if (!op->call_op.func || op->call_op.func->type != ESHKOL_VAR ||
+                !op->call_op.func->variable.id) {
+                continue;
+            }
+            const std::string fn = op->call_op.func->variable.id;
+            if (fn == "define-layout") {
+                registerHardwareLayout(op);
+            } else if (fn == "static-assert") {
+                evaluateStaticAssert(op);
+            }
+        }
+    }
+
+bool EshkolLLVMCodeGen::resolveLayoutTypeMetrics(
+        const eshkol_ast_t* type_ast,
+        uint64_t& out_size,
+        uint64_t& out_align,
+        const char* who) const {
+        if (!type_ast) return false;
+        const DataLayout& dl = module->getDataLayout();
+
+        // Fixed inline array: (array <elem-type> <count>)
+        if (type_ast->type == ESHKOL_OP && type_ast->operation.op == ESHKOL_CALL_OP &&
+            type_ast->operation.call_op.func &&
+            type_ast->operation.call_op.func->type == ESHKOL_VAR &&
+            type_ast->operation.call_op.func->variable.id &&
+            std::strcmp(type_ast->operation.call_op.func->variable.id, "array") == 0) {
+            if (type_ast->operation.call_op.num_vars != 2) {
+                eshkol_error("%s: (array <elem-type> <count>) requires 2 arguments", who);
+                return false;
+            }
+            auto count_opt = evaluateConstLayoutExpr(&type_ast->operation.call_op.variables[1], who);
+            if (!count_opt || *count_opt <= 0) {
+                eshkol_error("%s: array count must be a positive compile-time integer", who);
+                return false;
+            }
+            uint64_t elem_size = 0, elem_align = 1;
+            if (!resolveLayoutTypeMetrics(&type_ast->operation.call_op.variables[0],
+                                          elem_size, elem_align, who)) {
+                return false;
+            }
+            out_size = elem_size * static_cast<uint64_t>(*count_opt);
+            out_align = elem_align;
+            return true;
+        }
+
+        if (type_ast->type != ESHKOL_VAR || !type_ast->variable.id) {
+            eshkol_error("%s: expected a machine scalar type, layout name, or (array T N)", who);
+            return false;
+        }
+
+        const std::string tname = type_ast->variable.id;
+        auto it = hardware_layouts_.find(tname);
+        if (it != hardware_layouts_.end()) {
+            out_size = it->second.size;
+            out_align = it->second.alignment;
+            return true;
+        }
+
+        auto scalar = resolveLowLevelTypeInfo(type_ast, who, "layout", false);
+        if (!scalar) return false;
+        if (tname == "usize" || tname == "isize" || scalar->is_pointer) {
+            const uint64_t ptr_sz = dl.getPointerSize();
+            out_size = ptr_sz;
+            out_align = ptr_sz;
+        } else {
+            out_size = dl.getTypeAllocSize(scalar->llvm_type);
+            out_align = dl.getABITypeAlign(scalar->llvm_type).value();
+        }
+        return true;
+    }
+
+bool EshkolLLVMCodeGen::registerHardwareLayout(const eshkol_operations_t* op) {
+        if (!op || op->call_op.num_vars < 2) {
+            eshkol_error("define-layout requires a layout name and at least one field");
+            markFatalCodegenError();
+            return false;
+        }
+        const eshkol_ast_t& name_ast = op->call_op.variables[0];
+        if (name_ast.type != ESHKOL_VAR || !name_ast.variable.id) {
+            eshkol_error("define-layout expects a symbol name as its first argument");
+            markFatalCodegenError();
+            return false;
+        }
+
+        const std::string layout_name = name_ast.variable.id;
+        if (hardware_layouts_.count(layout_name)) {
+            return true; // already registered in Pass 0
+        }
+
+        HardwareLayoutDef def;
+        def.name = layout_name;
+
+        const DataLayout& dl = module->getDataLayout();
+        auto align_up = [](uint64_t v, uint64_t a) -> uint64_t {
+            if (a <= 1) return v;
+            return (v + a - 1) & ~(a - 1);
+        };
+
+        // Parse optional layout modifiers before field descriptors
+        size_t idx = 1;
+        while (idx < op->call_op.num_vars &&
+               op->call_op.variables[idx].type == ESHKOL_VAR &&
+               op->call_op.variables[idx].variable.id &&
+               op->call_op.variables[idx].variable.id[0] == ':') {
+            const std::string mod = op->call_op.variables[idx].variable.id;
+            if (mod == ":repr-c") {
+                idx++;
+            } else if (mod == ":packed") {
+                def.is_packed = true;
+                idx++;
+            } else if (mod == ":side-effect-free-read") {
+                def.side_effect_free_read = true;
+                idx++;
+            } else if (mod == ":align") {
+                if (idx + 1 >= op->call_op.num_vars) {
+                    eshkol_error("define-layout '%s': :align requires a power-of-two integer",
+                                 layout_name.c_str());
+                    markFatalCodegenError();
+                    return false;
+                }
+                auto a_opt = evaluateConstLayoutExpr(&op->call_op.variables[idx + 1], "define-layout");
+                if (!a_opt || *a_opt <= 0 || ((*a_opt & (*a_opt - 1)) != 0)) {
+                    eshkol_error("define-layout '%s': :align must be a positive power-of-two integer",
+                                 layout_name.c_str());
+                    markFatalCodegenError();
+                    return false;
+                }
+                def.explicit_align = static_cast<uint64_t>(*a_opt);
+                idx += 2;
+            } else {
+                eshkol_error("define-layout '%s': unsupported layout modifier '%s'",
+                             layout_name.c_str(), mod.c_str());
+                markFatalCodegenError();
+                return false;
+            }
+        }
+
+        uint64_t cur_offset = 0;
+        uint64_t max_align = 1;
+        bool in_bf = false;
+        uint64_t bf_unit_offset = 0;
+        uint64_t bf_unit_size = 0;
+        uint32_t bf_unit_bits = 0;
+        uint32_t bf_next_bit = 0;
+
+        for (; idx < op->call_op.num_vars; ++idx) {
+            const eshkol_ast_t& f_ast = op->call_op.variables[idx];
+            if (f_ast.type != ESHKOL_OP || f_ast.operation.op != ESHKOL_CALL_OP ||
+                !f_ast.operation.call_op.func ||
+                f_ast.operation.call_op.func->type != ESHKOL_VAR ||
+                !f_ast.operation.call_op.func->variable.id ||
+                f_ast.operation.call_op.num_vars < 1) {
+                eshkol_error("define-layout '%s': each field must be (<name> <type> [:bits N])",
+                             layout_name.c_str());
+                markFatalCodegenError();
+                return false;
+            }
+
+            const std::string fname = f_ast.operation.call_op.func->variable.id;
+            if (def.field_index.count(fname)) {
+                eshkol_error("define-layout '%s': duplicate field '%s'",
+                             layout_name.c_str(), fname.c_str());
+                markFatalCodegenError();
+                return false;
+            }
+
+            HardwareLayoutField field;
+            field.name = fname;
+            const eshkol_ast_t* ftype_ast = &f_ast.operation.call_op.variables[0];
+
+            // Optional `:bits N`
+            if (f_ast.operation.call_op.num_vars == 3) {
+                const eshkol_ast_t& bmod = f_ast.operation.call_op.variables[1];
+                if (bmod.type != ESHKOL_VAR || !bmod.variable.id ||
+                    std::strcmp(bmod.variable.id, ":bits") != 0) {
+                    eshkol_error("define-layout '%s' field '%s': expected ':bits <width>'",
+                                 layout_name.c_str(), fname.c_str());
+                    markFatalCodegenError();
+                    return false;
+                }
+                auto bw_opt = evaluateConstLayoutExpr(&f_ast.operation.call_op.variables[2], "define-layout");
+                if (!bw_opt || *bw_opt <= 0) {
+                    eshkol_error("define-layout '%s' field '%s': :bits width must be a positive integer",
+                                 layout_name.c_str(), fname.c_str());
+                    markFatalCodegenError();
+                    return false;
+                }
+                field.is_bitfield = true;
+                field.bit_width = static_cast<uint32_t>(*bw_opt);
+            } else if (f_ast.operation.call_op.num_vars != 1) {
+                eshkol_error("define-layout '%s' field '%s': invalid field descriptor",
+                             layout_name.c_str(), fname.c_str());
+                markFatalCodegenError();
+                return false;
+            }
+
+            if (field.is_bitfield) {
+                if (ftype_ast->type != ESHKOL_VAR || !ftype_ast->variable.id) {
+                    eshkol_error("define-layout '%s' bitfield '%s' requires an unsigned scalar integer type",
+                                 layout_name.c_str(), fname.c_str());
+                    markFatalCodegenError();
+                    return false;
+                }
+                const std::string tname = ftype_ast->variable.id;
+                auto scalar = resolveLowLevelTypeInfo(ftype_ast, "define-layout", "bitfield", false);
+                if (!scalar || scalar->is_pointer || scalar->is_signed_integer || scalar->is_null) {
+                    eshkol_error("define-layout '%s' bitfield '%s' requires an unsigned integer base type (signed bitfields are rejected for cross-ISA ABI safety)",
+                                 layout_name.c_str(), fname.c_str());
+                    markFatalCodegenError();
+                    return false;
+                }
+                const uint64_t unit_size = (tname == "usize")
+                    ? dl.getPointerSize()
+                    : dl.getTypeAllocSize(scalar->llvm_type);
+                const uint64_t unit_align = (tname == "usize")
+                    ? dl.getPointerSize()
+                    : dl.getABITypeAlign(scalar->llvm_type).value();
+                const uint32_t unit_bits = static_cast<uint32_t>(unit_size * 8);
+                if (field.bit_width > unit_bits) {
+                    eshkol_error("define-layout '%s' bitfield '%s': width %u exceeds storage unit '%s' (%u bits)",
+                                 layout_name.c_str(), fname.c_str(), field.bit_width,
+                                 tname.c_str(), unit_bits);
+                    markFatalCodegenError();
+                    return false;
+                }
+
+                field.type_name = tname;
+                field.scalar_info = *scalar;
+                if (tname == "usize") {
+                    field.scalar_info.llvm_type = dl.getIntPtrType(*context);
+                }
+                field.elem_size = unit_size;
+                field.total_size = unit_size;
+                field.alignment = def.is_packed ? 1 : unit_align;
+
+                if (in_bf && bf_unit_size == unit_size && (bf_next_bit + field.bit_width <= bf_unit_bits)) {
+                    field.byte_offset = bf_unit_offset;
+                    field.bit_offset = bf_next_bit;
+                    bf_next_bit += field.bit_width;
+                } else {
+                    const uint64_t eff_align = def.is_packed ? 1 : unit_align;
+                    bf_unit_offset = align_up(cur_offset, eff_align);
+                    cur_offset = bf_unit_offset + unit_size;
+                    max_align = std::max(max_align, eff_align);
+                    bf_unit_size = unit_size;
+                    bf_unit_bits = unit_bits;
+                    bf_next_bit = field.bit_width;
+                    in_bf = true;
+                    field.byte_offset = bf_unit_offset;
+                    field.bit_offset = 0;
+                }
+            } else {
+                in_bf = false;
+                const eshkol_ast_t* elem_ast = ftype_ast;
+                if (ftype_ast->type == ESHKOL_OP && ftype_ast->operation.op == ESHKOL_CALL_OP &&
+                    ftype_ast->operation.call_op.func &&
+                    ftype_ast->operation.call_op.func->type == ESHKOL_VAR &&
+                    ftype_ast->operation.call_op.func->variable.id &&
+                    std::strcmp(ftype_ast->operation.call_op.func->variable.id, "array") == 0) {
+                    if (ftype_ast->operation.call_op.num_vars != 2) {
+                        eshkol_error("define-layout '%s' field '%s': (array T N) requires 2 arguments",
+                                     layout_name.c_str(), fname.c_str());
+                        markFatalCodegenError();
+                        return false;
+                    }
+                    auto cnt_opt = evaluateConstLayoutExpr(&ftype_ast->operation.call_op.variables[1], "define-layout");
+                    if (!cnt_opt || *cnt_opt <= 0) {
+                        eshkol_error("define-layout '%s' field '%s': array length must be a positive integer",
+                                     layout_name.c_str(), fname.c_str());
+                        markFatalCodegenError();
+                        return false;
+                    }
+                    field.is_array = true;
+                    field.array_count = static_cast<uint64_t>(*cnt_opt);
+                    elem_ast = &ftype_ast->operation.call_op.variables[0];
+                }
+
+                if (elem_ast->type != ESHKOL_VAR || !elem_ast->variable.id) {
+                    eshkol_error("define-layout '%s' field '%s': invalid element type",
+                                 layout_name.c_str(), fname.c_str());
+                    markFatalCodegenError();
+                    return false;
+                }
+                const std::string tname = elem_ast->variable.id;
+                field.type_name = tname;
+
+                uint64_t elem_size = 0, elem_align = 1;
+                auto nested_it = hardware_layouts_.find(tname);
+                if (nested_it != hardware_layouts_.end()) {
+                    field.is_nested_layout = true;
+                    elem_size = nested_it->second.size;
+                    elem_align = nested_it->second.alignment;
+                } else {
+                    auto scalar = resolveLowLevelTypeInfo(elem_ast, "define-layout", "field", false);
+                    if (!scalar) {
+                        markFatalCodegenError();
+                        return false;
+                    }
+                    field.scalar_info = *scalar;
+                    if (tname == "usize" || tname == "isize" || scalar->is_pointer) {
+                        elem_size = dl.getPointerSize();
+                        elem_align = dl.getPointerSize();
+                        if (!scalar->is_pointer) {
+                            field.scalar_info.llvm_type = dl.getIntPtrType(*context);
+                        }
+                    } else {
+                        elem_size = dl.getTypeAllocSize(scalar->llvm_type);
+                        elem_align = dl.getABITypeAlign(scalar->llvm_type).value();
+                    }
+                }
+
+                const uint64_t eff_align = def.is_packed ? 1 : elem_align;
+                cur_offset = align_up(cur_offset, eff_align);
+                field.byte_offset = cur_offset;
+                field.elem_size = elem_size;
+                field.total_size = elem_size * field.array_count;
+                field.alignment = eff_align;
+                cur_offset += field.total_size;
+                max_align = std::max(max_align, eff_align);
+            }
+
+            def.field_index[fname] = def.fields.size();
+            def.fields.push_back(std::move(field));
+        }
+
+        def.alignment = def.is_packed ? 1 : max_align;
+        if (def.explicit_align > 0) {
+            def.alignment = std::max(def.alignment, def.explicit_align);
+        }
+        def.size = align_up(cur_offset, def.alignment);
+        hardware_layouts_[layout_name] = std::move(def);
+        return true;
+    }
+
+std::optional<int64_t> EshkolLLVMCodeGen::evaluateConstLayoutExpr(
+        const eshkol_ast_t* expr, const char* who) const {
+        if (!expr) return std::nullopt;
+        if (expr->type == ESHKOL_INT64) return expr->int64_val;
+        if (expr->type == ESHKOL_BOOL) return expr->int64_val ? 1 : 0;
+
+        if (expr->type != ESHKOL_OP) {
+            eshkol_error("%s: non-constant expression in compile-time layout evaluation", who);
+            return std::nullopt;
+        }
+        const eshkol_operations_t& op = expr->operation;
+
+        if (op.op == ESHKOL_ADD_OP || op.op == ESHKOL_SUB_OP ||
+            op.op == ESHKOL_MUL_OP || op.op == ESHKOL_DIV_OP) {
+            // Legacy binary AST nodes if emitted
+            return std::nullopt;
+        }
+        if (op.op == ESHKOL_AND_OP) {
+            for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i) {
+                auto v = evaluateConstLayoutExpr(&op.sequence_op.expressions[i], who);
+                if (!v) return std::nullopt;
+                if (*v == 0) return 0;
+            }
+            return 1;
+        }
+        if (op.op == ESHKOL_OR_OP) {
+            for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i) {
+                auto v = evaluateConstLayoutExpr(&op.sequence_op.expressions[i], who);
+                if (!v) return std::nullopt;
+                if (*v != 0) return 1;
+            }
+            return 0;
+        }
+
+        if (op.op != ESHKOL_CALL_OP || !op.call_op.func ||
+            op.call_op.func->type != ESHKOL_VAR || !op.call_op.func->variable.id) {
+            eshkol_error("%s: unsupported expression in compile-time layout evaluation", who);
+            return std::nullopt;
+        }
+
+        const std::string fn = op.call_op.func->variable.id;
+        if (fn == "sizeof" || fn == "alignof") {
+            if (op.call_op.num_vars != 1) {
+                eshkol_error("%s: %s requires exactly 1 type/layout argument", who, fn.c_str());
+                return std::nullopt;
+            }
+            uint64_t sz = 0, al = 1;
+            if (!resolveLayoutTypeMetrics(&op.call_op.variables[0], sz, al, fn.c_str())) {
+                return std::nullopt;
+            }
+            return static_cast<int64_t>(fn == "sizeof" ? sz : al);
+        }
+        if (fn == "offsetof" || fn == "bit-offset") {
+            if (op.call_op.num_vars != 2 ||
+                op.call_op.variables[0].type != ESHKOL_VAR || !op.call_op.variables[0].variable.id ||
+                op.call_op.variables[1].type != ESHKOL_VAR || !op.call_op.variables[1].variable.id) {
+                eshkol_error("%s: %s requires (<layout> <field>)", who, fn.c_str());
+                return std::nullopt;
+            }
+            auto lit = hardware_layouts_.find(op.call_op.variables[0].variable.id);
+            if (lit == hardware_layouts_.end()) {
+                eshkol_error("%s: unknown layout '%s'", who, op.call_op.variables[0].variable.id);
+                return std::nullopt;
+            }
+            auto fit = lit->second.field_index.find(op.call_op.variables[1].variable.id);
+            if (fit == lit->second.field_index.end()) {
+                eshkol_error("%s: layout '%s' has no field '%s'",
+                             who, op.call_op.variables[0].variable.id,
+                             op.call_op.variables[1].variable.id);
+                return std::nullopt;
+            }
+            const HardwareLayoutField& f = lit->second.fields[fit->second];
+            return static_cast<int64_t>(fn == "offsetof" ? f.byte_offset : f.bit_offset);
+        }
+        if (fn == "not" && op.call_op.num_vars == 1) {
+            auto a = evaluateConstLayoutExpr(&op.call_op.variables[0], who);
+            if (!a) return std::nullopt;
+            return (*a == 0) ? 1 : 0;
+        }
+        if (op.call_op.num_vars == 2) {
+            auto a = evaluateConstLayoutExpr(&op.call_op.variables[0], who);
+            auto b = evaluateConstLayoutExpr(&op.call_op.variables[1], who);
+            if (!a || !b) return std::nullopt;
+            if (fn == "+") return *a + *b;
+            if (fn == "-") return *a - *b;
+            if (fn == "*") return *a * *b;
+            if (fn == "quotient" && *b != 0) return *a / *b;
+            if (fn == "remainder" && *b != 0) return *a % *b;
+            if (fn == "=") return (*a == *b) ? 1 : 0;
+            if (fn == "<") return (*a < *b) ? 1 : 0;
+            if (fn == "<=") return (*a <= *b) ? 1 : 0;
+            if (fn == ">") return (*a > *b) ? 1 : 0;
+            if (fn == ">=") return (*a >= *b) ? 1 : 0;
+        }
+
+        eshkol_error("%s: unsupported compile-time operator '%s'", who, fn.c_str());
+        return std::nullopt;
+    }
+
+bool EshkolLLVMCodeGen::evaluateStaticAssert(const eshkol_operations_t* op) {
+        if (!op || op->call_op.num_vars < 1 || op->call_op.num_vars > 2) {
+            eshkol_error("static-assert requires 1 boolean condition and optional message string");
+            markFatalCodegenError();
+            return false;
+        }
+        const char* msg = "assertion condition evaluated to false";
+        if (op->call_op.num_vars == 2 &&
+            op->call_op.variables[1].type == ESHKOL_STRING &&
+            op->call_op.variables[1].str_val.ptr) {
+            msg = op->call_op.variables[1].str_val.ptr;
+        }
+        auto val = evaluateConstLayoutExpr(&op->call_op.variables[0], "static-assert");
+        if (!val) {
+            markFatalCodegenError();
+            return false;
+        }
+        if (*val == 0) {
+            eshkol_error("static-assert failed: %s", msg);
+            markFatalCodegenError();
+            return false;
+        }
+        return true;
+    }
+
+const EshkolLLVMCodeGen::HardwareLayoutField* EshkolLLVMCodeGen::lookupLayoutField(
+        const eshkol_ast_t* layout_ast,
+        const eshkol_ast_t* field_ast,
+        const HardwareLayoutDef** out_layout,
+        const char* who) {
+        if (!layout_ast || layout_ast->type != ESHKOL_VAR || !layout_ast->variable.id ||
+            !field_ast || field_ast->type != ESHKOL_VAR || !field_ast->variable.id) {
+            eshkol_error("%s requires symbol names for layout and field", who);
+            markFatalCodegenError();
+            return nullptr;
+        }
+        auto lit = hardware_layouts_.find(layout_ast->variable.id);
+        if (lit == hardware_layouts_.end()) {
+            eshkol_error("%s: unknown layout '%s'", who, layout_ast->variable.id);
+            markFatalCodegenError();
+            return nullptr;
+        }
+        auto fit = lit->second.field_index.find(field_ast->variable.id);
+        if (fit == lit->second.field_index.end()) {
+            eshkol_error("%s: layout '%s' has no field '%s'",
+                         who, layout_ast->variable.id, field_ast->variable.id);
+            markFatalCodegenError();
+            return nullptr;
+        }
+        if (out_layout) *out_layout = &lit->second;
+        return &lit->second.fields[fit->second];
+    }
+
+Value* EshkolLLVMCodeGen::emitLayoutFieldAccess(
+        const eshkol_operations_t* op,
+        bool is_set,
+        bool is_volatile,
+        bool is_addr,
+        const char* who) {
+        if (!op || op->call_op.num_vars < 3) {
+            eshkol_error("%s requires (<layout> <ptr> <field> ...)", who);
+            markFatalCodegenError();
+            return is_set ? packNullToTaggedValue() : nullptr;
+        }
+        const HardwareLayoutDef* layout = nullptr;
+        const HardwareLayoutField* field = lookupLayoutField(
+            &op->call_op.variables[0], &op->call_op.variables[2], &layout, who);
+        if (!layout || !field) {
+            return is_set ? packNullToTaggedValue() : nullptr;
+        }
+
+        // Validate arity for array vs non-array
+        const uint64_t expected_vars = is_set
+            ? (field->is_array ? 5 : 4)
+            : (field->is_array ? (is_addr ? 4 : 4) : 3);
+        const bool allow_array_base_addr = is_addr && field->is_array && op->call_op.num_vars == 3;
+        if (op->call_op.num_vars != expected_vars && !allow_array_base_addr) {
+            eshkol_error("%s: wrong argument count for field '%s.%s'",
+                         who, layout->name.c_str(), field->name.c_str());
+            markFatalCodegenError();
+            return is_set ? packNullToTaggedValue() : nullptr;
+        }
+
+        if (!is_addr && field->is_nested_layout) {
+            eshkol_error("%s: nested layout field '%s.%s' must be addressed with field-addr",
+                         who, layout->name.c_str(), field->name.c_str());
+            markFatalCodegenError();
+            return is_set ? packNullToTaggedValue() : nullptr;
+        }
+
+        // Tsotchke-chan Invariant #2: volatile RMW on bitfield requires :side-effect-free-read
+        if (is_set && is_volatile && field->is_bitfield && !layout->side_effect_free_read) {
+            eshkol_error("%s on bitfield '%s.%s' requires :side-effect-free-read on layout '%s' "
+                         "(read-modify-write on volatile bitfield may clear read-sensitive hardware flags)",
+                         who, layout->name.c_str(), field->name.c_str(), layout->name.c_str());
+            markFatalCodegenError();
+            return packNullToTaggedValue();
+        }
+
+        // Evaluate base pointer
+        TypedValue ptr_tv = codegenTypedAST(&op->call_op.variables[1]);
+        if (!ptr_tv.llvm_value) {
+            return is_set ? packNullToTaggedValue() : nullptr;
+        }
+        Value* base_ptr = ptr_tv.llvm_value;
+        if (base_ptr->getType() == tagged_value_type) {
+            Value* raw_i64 = unpackInt64FromTaggedValue(base_ptr);
+            base_ptr = builder->CreateIntToPtr(toIntPtr(raw_i64), ptr_type);
+        } else if (base_ptr->getType()->isIntegerTy()) {
+            base_ptr = builder->CreateIntToPtr(toIntPtr(base_ptr), ptr_type);
+        }
+
+        // Compute exact byte offset (plus index * elem_size for array fields)
+        Type* idx_ty = module->getDataLayout().getIntPtrType(*context);
+        Value* byte_off = ConstantInt::get(idx_ty, field->byte_offset);
+        if (field->is_array && !allow_array_base_addr) {
+            TypedValue idx_tv = codegenTypedAST(&op->call_op.variables[3]);
+            if (!idx_tv.llvm_value) return is_set ? packNullToTaggedValue() : nullptr;
+            Value* raw_idx = idx_tv.llvm_value;
+            if (raw_idx->getType() == tagged_value_type) {
+                raw_idx = unpackInt64FromTaggedValue(raw_idx);
+            }
+            if (raw_idx->getType() != idx_ty) {
+                raw_idx = builder->CreateIntCast(raw_idx, idx_ty, false);
+            }
+            Value* stride = ConstantInt::get(idx_ty, field->elem_size);
+            byte_off = builder->CreateAdd(byte_off, builder->CreateMul(raw_idx, stride));
+        }
+
+        Value* field_ptr = builder->CreateGEP(int8_type, base_ptr, byte_off,
+                                              layout->name + "_" + field->name + "_ptr");
+        if (is_addr) {
+            return field_ptr;
+        }
+
+        Type* scalar_ty = field->scalar_info.llvm_type;
+        const uint64_t access_align_val = layout->is_packed
+            ? 1
+            : std::min<uint64_t>(layout->alignment, std::max<uint64_t>(1, field->alignment));
+        const Align access_align(access_align_val);
+
+        if (!is_set) {
+            LoadInst* loaded = builder->CreateAlignedLoad(
+                scalar_ty, field_ptr, access_align, is_volatile,
+                field->name + "_load");
+            Value* result = loaded;
+            if (field->is_bitfield) {
+                const uint32_t unit_bits = static_cast<uint32_t>(field->elem_size * 8);
+                if (field->bit_offset > 0) {
+                    result = builder->CreateLShr(
+                        result, ConstantInt::get(scalar_ty, field->bit_offset),
+                        field->name + "_shr");
+                }
+                if (field->bit_width < unit_bits) {
+                    const uint64_t mask = (uint64_t{1} << field->bit_width) - 1;
+                    result = builder->CreateAnd(
+                        result, ConstantInt::get(scalar_ty, mask),
+                        field->name + "_mask");
+                }
+            }
+            if (field->scalar_info.is_pointer) {
+                return result;
+            }
+            if (!result->getType()->isIntegerTy(64)) {
+                return builder->CreateIntCast(
+                    result, int64_type, field->scalar_info.is_signed_integer,
+                    field->name + "_ext");
+            }
+            return result;
+        }
+
+        // Field write
+        const size_t val_idx = field->is_array ? 4 : 3;
+        TypedValue val_tv = codegenTypedAST(&op->call_op.variables[val_idx]);
+        if (!val_tv.llvm_value) return packNullToTaggedValue();
+        Value* raw_val = coerceValueToLowLevelScalar(val_tv, field->scalar_info, who);
+        if (!raw_val) return packNullToTaggedValue();
+
+        if (!field->is_bitfield) {
+            builder->CreateAlignedStore(raw_val, field_ptr, access_align, is_volatile);
+            return packNullToTaggedValue();
+        }
+
+        // Bitfield read-modify-write over enclosing unsigned storage unit
+        const uint32_t unit_bits = static_cast<uint32_t>(field->elem_size * 8);
+        const uint64_t mask = (field->bit_width >= 64)
+            ? ~uint64_t{0}
+            : ((uint64_t{1} << field->bit_width) - 1);
+        const uint64_t clear_mask = ~(mask << field->bit_offset);
+        LoadInst* cur_word = builder->CreateAlignedLoad(
+            scalar_ty, field_ptr, access_align, is_volatile,
+            field->name + "_rmw_load");
+        Value* cleared = builder->CreateAnd(
+            cur_word, ConstantInt::get(scalar_ty, clear_mask),
+            field->name + "_rmw_clear");
+        Value* masked_new = (field->bit_width < unit_bits)
+            ? builder->CreateAnd(raw_val, ConstantInt::get(scalar_ty, mask))
+            : raw_val;
+        Value* shifted_new = (field->bit_offset > 0)
+            ? builder->CreateShl(masked_new, ConstantInt::get(scalar_ty, field->bit_offset))
+            : masked_new;
+        Value* updated = builder->CreateOr(cleared, shifted_new, field->name + "_rmw_or");
+        builder->CreateAlignedStore(updated, field_ptr, access_align, is_volatile);
+        return packNullToTaggedValue();
     }
 
 std::optional<AtomicOrdering> EshkolLLVMCodeGen::resolveFenceOrdering(const eshkol_ast_t* ordering_ast,
@@ -8734,6 +10103,13 @@ Value* EshkolLLVMCodeGen::languageCoverageString(const std::string& value) {
         return ptr;
     }
 
+bool EshkolLLVMCodeGen::canEmitCoverageHooks(Function* function) const {
+        return language_coverage_enabled_ && !freestanding_codegen_ &&
+               !freestanding_kernel_codegen_ && function &&
+               !no_alloc_functions_.count(function) &&
+               !interrupt_functions_.count(function);
+    }
+
 void EshkolLLVMCodeGen::emitLanguageCoverage(const eshkol_ast_t* ast) {
         if (!language_coverage_enabled_ || !ast || ast->type != ESHKOL_OP) {
             return;
@@ -8753,6 +10129,7 @@ void EshkolLLVMCodeGen::emitLanguageCoverage(const eshkol_ast_t* ast) {
             return;
         }
         Function* site_function = site_block->getParent();
+        if (!canEmitCoverageHooks(site_function)) return;
         Module& site_module = *site_function->getParent();
 
         Type* void_type = Type::getVoidTy(*context);
@@ -11289,7 +12666,11 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
 
         // Set current function
         Function* prev_function = current_function;
+        bool prev_arch_hal = current_function_is_arch_hal_;
+        bool prev_naked = current_function_is_naked_;
         current_function = function;
+        current_function_is_arch_hal_ = (op->define_op.is_arch_hal != 0);
+        current_function_is_naked_ = (op->define_op.is_naked != 0);
         
         // GLOBAL ARENA FIX: No per-function arena initialization needed
         // All functions share the global arena initialized in main
@@ -11754,6 +13135,8 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
         symbol_table[std::string(func_name) + "_func"] = function;
         
         current_function = prev_function;
+        current_function_is_arch_hal_ = prev_arch_hal;
+        current_function_is_naked_ = prev_naked;
 
         // Record the AST->name memoization unconditionally: it pins nothing
         // (a plain std::map used for AD/gradient name resolution) and must be
@@ -13863,30 +15246,43 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             rmw->setName(result_name);
             co_return rmw;
         }
-        if (func_name == "target-intrinsic") {
-            auto intrinsic_info = resolveTargetIntrinsicCall(op, "target-intrinsic");
+        if (func_name == "target-intrinsic" || func_name == "unsafe-asm") {
+            const bool is_unsafe_asm = (func_name == "unsafe-asm");
+            auto intrinsic_info = is_unsafe_asm
+                ? resolveUnsafeAsmCall(op, "unsafe-asm")
+                : resolveTargetIntrinsicCall(op, "target-intrinsic");
             if (!intrinsic_info) {
                 co_return nullptr;
             }
 
+            const size_t first_arg_val_idx = is_unsafe_asm ? 4 : 3;
             SmallVector<Value*, 8> call_args;
+            SmallVector<Type*, 8> call_arg_types;
             for (size_t i = 0; i < intrinsic_info->arg_types.size(); ++i) {
-                TypedValue arg_tv = (co_await codegenTypedASTTask(&op->call_op.variables[3 + (i * 2)]));
+                TypedValue arg_tv = (co_await codegenTypedASTTask(&op->call_op.variables[first_arg_val_idx + (i * 2)]));
                 if (!arg_tv.llvm_value) {
                     co_return intrinsic_info->return_type.is_null ? packNullToTaggedValue() : nullptr;
                 }
 
                 Value* raw_arg = coerceValueToLowLevelScalar(
-                    arg_tv, intrinsic_info->arg_types[i], "target-intrinsic");
+                    arg_tv, intrinsic_info->arg_types[i], func_name.c_str());
                 if (!raw_arg) {
                     co_return intrinsic_info->return_type.is_null ? packNullToTaggedValue() : nullptr;
                 }
                 call_args.push_back(raw_arg);
+                call_arg_types.push_back(intrinsic_info->arg_types[i].llvm_type);
             }
 
-            CallInst* call = builder->CreateCall(
-                intrinsic_info->declaration, call_args,
-                intrinsic_info->return_type.is_null ? "" : "target_intrinsic");
+            CallInst* call = nullptr;
+            if (intrinsic_info->is_inline_asm) {
+                call = emitLowLevelInlineAsmCall(
+                    *intrinsic_info, call_arg_types, call_args,
+                    intrinsic_info->return_type.is_null ? "" : (is_unsafe_asm ? "unsafe_asm" : "cpu_intrinsic"));
+            } else {
+                call = builder->CreateCall(
+                    intrinsic_info->declaration, call_args,
+                    intrinsic_info->return_type.is_null ? "" : "target_intrinsic");
+            }
 
             if (intrinsic_info->return_type.is_null) {
                 co_return packNullToTaggedValue();
@@ -13897,9 +15293,59 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             if (!call->getType()->isIntegerTy(64)) {
                 co_return builder->CreateIntCast(
                     call, int64_type, intrinsic_info->return_type.is_signed_integer,
-                    "target_intrinsic_value");
+                    is_unsafe_asm ? "unsafe_asm_value" : "target_intrinsic_value");
             }
             co_return call;
+        }
+        if (func_name == "define-layout") {
+            registerHardwareLayout(op);
+            co_return packNullToTaggedValue();
+        }
+        if (func_name == "static-assert") {
+            evaluateStaticAssert(op);
+            co_return packNullToTaggedValue();
+        }
+        if (func_name == "sizeof" || func_name == "alignof" ||
+            func_name == "offsetof" || func_name == "bit-offset") {
+            if (func_name == "sizeof" || func_name == "alignof") {
+                if (op->call_op.num_vars != 1) {
+                    eshkol_error("%s requires 1 type/layout argument", func_name.c_str());
+                    markFatalCodegenError();
+                    co_return nullptr;
+                }
+                uint64_t sz = 0, al = 1;
+                if (!resolveLayoutTypeMetrics(&op->call_op.variables[0], sz, al, func_name.c_str())) {
+                    markFatalCodegenError();
+                    co_return nullptr;
+                }
+                co_return ConstantInt::get(int64_type, func_name == "sizeof" ? sz : al);
+            }
+            if (op->call_op.num_vars != 2) {
+                eshkol_error("%s requires (<layout> <field>)", func_name.c_str());
+                markFatalCodegenError();
+                co_return nullptr;
+            }
+            const HardwareLayoutDef* layout = nullptr;
+            const HardwareLayoutField* field = lookupLayoutField(
+                &op->call_op.variables[0], &op->call_op.variables[1], &layout, func_name.c_str());
+            if (!field) co_return nullptr;
+            co_return ConstantInt::get(
+                int64_type, func_name == "offsetof" ? field->byte_offset : field->bit_offset);
+        }
+        if (func_name == "field-addr") {
+            co_return emitLayoutFieldAccess(op, false, false, true, "field-addr");
+        }
+        if (func_name == "field-ref") {
+            co_return emitLayoutFieldAccess(op, false, false, false, "field-ref");
+        }
+        if (func_name == "field-set!") {
+            co_return emitLayoutFieldAccess(op, true, false, false, "field-set!");
+        }
+        if (func_name == "volatile-field-ref") {
+            co_return emitLayoutFieldAccess(op, false, true, false, "volatile-field-ref");
+        }
+        if (func_name == "volatile-field-set!") {
+            co_return emitLayoutFieldAccess(op, true, true, false, "volatile-field-set!");
         }
         if (func_name == "compiler-fence") {
             if (op->call_op.num_vars != 1) {
@@ -14330,7 +15776,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // R7RS string-copy!: copy characters between strings
         if (func_name == "string-copy!") {
             // (string-copy! to at from) or (string-copy! to at from start end)
-            // For now, implement as runtime call
+            // Native strings are raw char* aliases. The runtime helper performs
+            // codepoint-to-byte translation, overlap-safe copying, and rejects
+            // width-changing replacements that this ABI cannot resize safely.
+            if (op->call_op.num_vars < 3 || op->call_op.num_vars > 5) {
+                eshkol_warn("string-copy! requires 3 to 5 arguments");
+                co_return nullptr;
+            }
             TypedValue to_tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
             TypedValue at_tv = (co_await codegenTypedASTTask(&op->call_op.variables[1]));
             TypedValue from_tv = (co_await codegenTypedASTTask(&op->call_op.variables[2]));
@@ -14338,41 +15790,34 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* to_val = typedValueToTaggedValue(to_tv);
             Value* at_val = typedValueToTaggedValue(at_tv);
             Value* from_val = typedValueToTaggedValue(from_tv);
-            // Extract string pointers
+            // Extract string pointers. R7RS indices are Unicode character
+            // indices, never UTF-8 byte offsets.
             Value* to_ptr = builder->CreateIntToPtr(
                 builder->CreateExtractValue(to_val, {4}), PointerType::getUnqual(*context));
             Value* from_ptr = builder->CreateIntToPtr(
                 builder->CreateExtractValue(from_val, {4}), PointerType::getUnqual(*context));
             Value* at_idx = safeExtractInt64(at_val);
-            // Get from length via strlen
-            llvm::FunctionCallee strlen_fn = module->getOrInsertFunction("strlen",
-                FunctionType::get(size_type, {PointerType::getUnqual(*context)}, false));
-            Value* from_len_size = builder->CreateCall(strlen_fn, {from_ptr});
-            Value* from_len = from_len_size->getType() == int64_type
-                ? from_len_size : builder->CreateZExt(from_len_size, int64_type);
-            // Compute copy length (use full from string if no start/end given)
-            Value* copy_len = from_len;
+            FunctionCallee copy_fn = module->getOrInsertFunction("eshkol_utf8_copy_bang",
+                FunctionType::get(builder->getInt32Ty(),
+                    {PointerType::getUnqual(*context), int64_type,
+                     PointerType::getUnqual(*context), int64_type,
+                     builder->getInt32Ty(), int64_type}, false));
+            Value* start = ConstantInt::get(int64_type, 0);
+            Value* has_end = ConstantInt::get(builder->getInt32Ty(), 0);
+            Value* end = ConstantInt::get(int64_type, 0);
             if (op->call_op.num_vars >= 4) {
                 TypedValue start_tv = (co_await codegenTypedASTTask(&op->call_op.variables[3]));
                 if (start_tv.llvm_value) {
-                    Value* start = safeExtractInt64(typedValueToTaggedValue(start_tv));
-                    from_ptr = builder->CreateGEP(int8_type, from_ptr, start);
-                    copy_len = builder->CreateSub(from_len, start);
-                    if (op->call_op.num_vars >= 5) {
-                        TypedValue end_tv = (co_await codegenTypedASTTask(&op->call_op.variables[4]));
-                        if (end_tv.llvm_value) {
-                            Value* end = safeExtractInt64(typedValueToTaggedValue(end_tv));
-                            copy_len = builder->CreateSub(end, start);
-                        }
-                    }
+                    start = safeExtractInt64(typedValueToTaggedValue(start_tv));
                 }
             }
-            // memcpy(to + at, from, copy_len)
-            Value* dest = builder->CreateGEP(int8_type, to_ptr, at_idx);
-            llvm::FunctionCallee memcpy_fn = module->getOrInsertFunction("memcpy",
-                FunctionType::get(PointerType::getUnqual(*context),
-                    {PointerType::getUnqual(*context), PointerType::getUnqual(*context), int64_type}, false));
-            builder->CreateCall(memcpy_fn, {dest, from_ptr, copy_len});
+            if (op->call_op.num_vars >= 5) {
+                TypedValue end_tv = (co_await codegenTypedASTTask(&op->call_op.variables[4]));
+                if (!end_tv.llvm_value) co_return nullptr;
+                end = safeExtractInt64(typedValueToTaggedValue(end_tv));
+                has_end = ConstantInt::get(builder->getInt32Ty(), 1);
+            }
+            builder->CreateCall(copy_fn, {to_ptr, at_idx, from_ptr, start, has_end, end});
             co_return packNullToTaggedValue();
         }
         // Extended string functions (dispatched to StringIOCodegen)
@@ -14381,8 +15826,9 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         if (func_name == "string-index") co_return strio_->stringIndex(op);
         if (func_name == "string-upcase") co_return strio_->stringUpcase(op);
         if (func_name == "string-downcase") co_return strio_->stringDowncase(op);
-        // R7RS string-foldcase: same as string-downcase for ASCII
-        if (func_name == "string-foldcase") co_return strio_->stringDowncase(op);
+        // R7RS string-foldcase uses the shared Unicode full-fold mapping;
+        // unlike downcase, it may expand one scalar to multiple scalars.
+        if (func_name == "string-foldcase") co_return strio_->stringFoldcase(op);
 
         // R7RS string-for-each: (string-for-each proc string)
         // Uses alloca pattern (not PHI) because codegenClosureCall creates 15+ basic blocks
@@ -14513,19 +15959,18 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* result_i64 = builder->CreateZExt(result, int64_type);
             co_return packCharToTaggedValue(result_i64);
         }
-        // R7RS char-foldcase: same as char-downcase for ASCII
+        // R7RS char-foldcase: shared Unicode simple fold mapping.
         if (func_name == "char-foldcase") {
             TypedValue tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
             if (!tv.llvm_value) co_return nullptr;
             Value* arg = typedValueToTaggedValue(tv);
             Value* char_val = unpackInt64FromTaggedValue(arg);
-            Value* ch = builder->CreateTrunc(char_val, int8_type);
-            Value* ge_A = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'A'));
-            Value* le_Z = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'Z'));
-            Value* is_upper = builder->CreateAnd(ge_A, le_Z);
-            Value* downed = builder->CreateAdd(ch, ConstantInt::get(int8_type, 32));
-            Value* result = builder->CreateSelect(is_upper, downed, ch);
-            co_return packCharToTaggedValue(builder->CreateZExt(result, int64_type));
+            FunctionType* fold_type = FunctionType::get(int32_type, {int32_type}, false);
+            FunctionCallee fold_fn = module->getOrInsertFunction(
+                "eshkol_unicode_simple_foldcase", fold_type);
+            Value* folded = builder->CreateCall(
+                fold_fn, {builder->CreateTrunc(char_val, int32_type)});
+            co_return packCharToTaggedValue(builder->CreateZExt(folded, int64_type));
         }
         // Case-insensitive character comparison (R7RS)
         if (func_name == "char-ci=?" || func_name == "char-ci<?" ||
@@ -14538,18 +15983,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* arg2 = typedValueToTaggedValue(tv2);
             Value* c1 = unpackInt64FromTaggedValue(arg1);
             Value* c2 = unpackInt64FromTaggedValue(arg2);
-            Value* ch1 = builder->CreateTrunc(c1, int8_type);
-            Value* ch2 = builder->CreateTrunc(c2, int8_type);
-            // tolower both chars
-            auto toLower = [&](Value* ch) -> Value* {
-                Value* ge_A = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'A'));
-                Value* le_Z = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'Z'));
-                Value* is_upper = builder->CreateAnd(ge_A, le_Z);
-                Value* lowered = builder->CreateAdd(ch, ConstantInt::get(int8_type, 32));
-                return builder->CreateSelect(is_upper, lowered, ch);
-            };
-            Value* lo1 = toLower(ch1);
-            Value* lo2 = toLower(ch2);
+            FunctionType* fold_type = FunctionType::get(int32_type, {int32_type}, false);
+            FunctionCallee fold_fn = module->getOrInsertFunction(
+                "eshkol_unicode_simple_foldcase", fold_type);
+            Value* lo1 = builder->CreateZExt(builder->CreateCall(
+                fold_fn, {builder->CreateTrunc(c1, int32_type)}), int64_type);
+            Value* lo2 = builder->CreateZExt(builder->CreateCall(
+                fold_fn, {builder->CreateTrunc(c2, int32_type)}), int64_type);
             Value* result;
             if (func_name == "char-ci=?") result = builder->CreateICmpEQ(lo1, lo2);
             else if (func_name == "char-ci<?") result = builder->CreateICmpULT(lo1, lo2);
@@ -14596,12 +16036,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             if (!tv.llvm_value) co_return nullptr;
             Value* arg = typedValueToTaggedValue(tv);
             Value* char_val = unpackInt64FromTaggedValue(arg);
-            Value* ch = builder->CreateTrunc(char_val, int8_type);
-            Value* ge_0 = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, '0'));
-            Value* le_9 = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, '9'));
-            Value* is_digit = builder->CreateAnd(ge_0, le_9);
-            Value* digit = builder->CreateSub(ch, ConstantInt::get(int8_type, '0'));
-            Value* digit_i64 = builder->CreateZExt(digit, int64_type);
+            FunctionType* digit_type = FunctionType::get(int32_type, {int64_type}, false);
+            FunctionCallee digit_fn = module->getOrInsertFunction(
+                "eshkol_unicode_decimal_value", digit_type);
+            Value* digit_i32 = builder->CreateCall(digit_fn, {char_val});
+            Value* is_digit = builder->CreateICmpSGE(
+                digit_i32, ConstantInt::get(int32_type, 0));
+            Value* digit_i64 = builder->CreateZExt(digit_i32, int64_type);
             Value* int_result = packInt64ToTaggedValue(digit_i64);
             Value* false_result = packBoolToTaggedValue(ConstantInt::get(int1_type, 0));
             Function* cur_func = builder->GetInsertBlock()->getParent();
@@ -15187,15 +16628,18 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         }
         // R7RS emergency-exit: immediate termination without cleanup
         if (func_name == "emergency-exit") {
-            Value* exit_code = ConstantInt::get(int32_type, 0);
-            if (op->call_op.num_vars > 0) {
-                TypedValue tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
-                if (tv.llvm_value) {
-                    Value* tagged = typedValueToTaggedValue(tv);
-                    exit_code = builder->CreateTrunc(safeExtractInt64(tagged), int32_type);
-                }
+            if (op->call_op.num_vars > 1) {
+                eshkol_arity_error_current("emergency-exit accepts at most one status");
+                co_return nullptr;
             }
-            if (language_coverage_enabled_) {
+            Value* exit_code = ConstantInt::get(int32_type, 0);
+            if (op->call_op.num_vars == 1) {
+                TypedValue tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
+                if (!tv.llvm_value) co_return nullptr;
+                exit_code = system_->unpackExitCode(typedValueToTaggedValue(tv));
+                if (!exit_code) co_return nullptr;
+            }
+            if (canEmitCoverageHooks(builder->GetInsertBlock()->getParent())) {
                 // _exit bypasses C++ destructors, so buffered coverage records
                 // must be flushed here. The exec-call hook used to do this on
                 // every execution of the call site; it is now guarded to run
@@ -15433,6 +16877,7 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // Noesis requirements
         if (func_name == "fg-marginal") co_return system_->fgMarginal(op);
         if (func_name == "fg-entropy") co_return system_->fgEntropy(op);
+        if (func_name == "free-energy-bethe") co_return system_->freeEnergyBethe(op);
         if (func_name == "kb-retract!") co_return system_->kbRetract(op);
         // Consciousness engine
         if (func_name == "make-substitution") co_return system_->makeSubstitution(op);
@@ -15549,7 +16994,28 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // Scheme code and the audit's reference examples expect. Wired here
         // (rather than as stdlib wrappers) so they dispatch inline without
         // a closure hop.
-        if (func_name == "hash-table-ref") co_return hash_->hashRef(op);
+        if (func_name == "hash-table-ref") {
+            co_return hash_->hashRef(op, [this](Value* fallback) -> Value* {
+                Value* callable = builder->CreateICmpEQ(getBaseType(getTaggedValueType(fallback)),
+                    ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
+                BasicBlock* missing = builder->GetInsertBlock();
+                Function* function = missing->getParent();
+                BasicBlock* invoke = BasicBlock::Create(*context, "hash_failure_thunk", function);
+                BasicBlock* done = BasicBlock::Create(*context, "hash_failure_value", function);
+                builder->CreateCondBr(callable, invoke, done);
+                builder->SetInsertPoint(invoke);
+                Value* result = codegenClosureCall(fallback, {}, "hash-table-ref");
+                if (!result) return nullptr;
+                result = ensureTaggedValue(result);
+                BasicBlock* returned = builder->GetInsertBlock();
+                builder->CreateBr(done);
+                builder->SetInsertPoint(done);
+                PHINode* value = builder->CreatePHI(tagged_value_type, 2);
+                value->addIncoming(fallback, missing);
+                value->addIncoming(result, returned);
+                return value;
+            });
+        }
         if (func_name == "hash-table-ref/default") co_return hash_->hashRef(op);
         if (func_name == "hash-table-set!") co_return hash_->hashSet(op);
         if (func_name == "hash-table-contains?") co_return hash_->hashHasKey(op);
@@ -15724,6 +17190,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             if (!val_tv.llvm_value) co_return nullptr;
             Value* val = typedValueToTaggedValue(val_tv);
 
+            Value* existing = emitPromisePredicate(val);
+            BasicBlock* original = builder->GetInsertBlock();
+            Function* function = original->getParent();
+            BasicBlock* allocate = BasicBlock::Create(*context, "promise_wrap", function);
+            BasicBlock* merge = BasicBlock::Create(*context, "promise_done", function);
+            builder->CreateCondBr(existing, merge, allocate);
+            builder->SetInsertPoint(allocate);
             Value* arena_ptr = getArenaPtr();
             Value* promise_ptr = builder->CreateCall(
                 mem->getArenaAllocateWithHeader(),
@@ -15746,7 +17219,14 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* cached_slot_typed = builder->CreatePointerCast(cached_slot, PointerType::getUnqual(*context));
             builder->CreateStore(val, cached_slot_typed);
 
-            co_return packPtrToTaggedValue(promise_ptr, ESHKOL_VALUE_HEAP_PTR);
+            Value* wrapped = packPtrToTaggedValue(promise_ptr, ESHKOL_VALUE_HEAP_PTR);
+            BasicBlock* wrapped_end = builder->GetInsertBlock();
+            builder->CreateBr(merge);
+            builder->SetInsertPoint(merge);
+            PHINode* result = builder->CreatePHI(val->getType(), 2);
+            result->addIncoming(val, original);
+            result->addIncoming(wrapped, wrapped_end);
+            co_return result;
         }
 
         if (func_name == "promise?") {
@@ -15754,44 +17234,7 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             if (!tv.llvm_value) co_return nullptr;
             Value* arg = typedValueToTaggedValue(tv);
 
-            // Check: type == HEAP_PTR, not a raw lazy-future allocation, and
-            // header subtype == HEAP_SUBTYPE_PROMISE. Futures carry the same
-            // tagged-value type but have no arena header at ptr-8, so reading
-            // their would-be header is undefined.
-            constexpr uint8_t FUTURE_FLAG = 10;
-            Value* type_tag = builder->CreateExtractValue(arg, {0});
-            Value* flags = builder->CreateExtractValue(arg, {1});
-            Value* is_heap = builder->CreateICmpEQ(type_tag,
-                ConstantInt::get(int8_type, ESHKOL_VALUE_HEAP_PTR));
-            Value* is_future = builder->CreateICmpEQ(flags,
-                ConstantInt::get(int8_type, FUTURE_FLAG));
-            Value* is_headered_heap = builder->CreateAnd(
-                is_heap, builder->CreateNot(is_future));
-
-            Function* current_func = builder->GetInsertBlock()->getParent();
-            BasicBlock* check_sub_bb = BasicBlock::Create(*context, "promise_check_sub", current_func);
-            BasicBlock* false_bb = BasicBlock::Create(*context, "promise_false", current_func);
-            BasicBlock* merge_bb = BasicBlock::Create(*context, "promise_merge", current_func);
-
-            builder->CreateCondBr(is_headered_heap, check_sub_bb, false_bb);
-
-            builder->SetInsertPoint(check_sub_bb);
-            Value* ptr = builder->CreateIntToPtr(
-                builder->CreateExtractValue(arg, {4}), PointerType::getUnqual(*context));
-            Value* header = builder->CreateLoad(int8_type,
-                builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -8)));
-            Value* is_promise = builder->CreateICmpEQ(header,
-                ConstantInt::get(int8_type, HEAP_SUBTYPE_PROMISE));
-            builder->CreateBr(merge_bb);
-
-            builder->SetInsertPoint(false_bb);
-            builder->CreateBr(merge_bb);
-
-            builder->SetInsertPoint(merge_bb);
-            PHINode* phi = builder->CreatePHI(Type::getInt1Ty(*context), 2, "is_promise");
-            phi->addIncoming(is_promise, check_sub_bb);
-            phi->addIncoming(ConstantInt::getFalse(*context), false_bb);
-            co_return packBoolToTaggedValue(phi);
+            co_return packBoolToTaggedValue(emitPromisePredicate(arg));
         }
 
         // Handle future primitives - DELEGATED to ParallelCodegen
@@ -26297,6 +27740,47 @@ Value* EshkolLLVMCodeGen::codegenEq(const eshkol_operations_t* op) {
         return emitEqTagged(arg1, arg2);
     }
 
+Value* EshkolLLVMCodeGen::emitPromisePredicate(Value* arg) {
+    // Check: type == HEAP_PTR, not a raw lazy-future allocation, and
+    // header subtype == HEAP_SUBTYPE_PROMISE. Futures carry the same
+    // tagged-value type but have no arena header at ptr-8, so reading
+    // their would-be header is undefined.
+    constexpr uint8_t FUTURE_FLAG = 10;
+    Value* type_tag = builder->CreateExtractValue(arg, {0});
+    Value* flags = builder->CreateExtractValue(arg, {1});
+    Value* is_heap = builder->CreateICmpEQ(type_tag,
+        ConstantInt::get(int8_type, ESHKOL_VALUE_HEAP_PTR));
+    Value* is_future = builder->CreateICmpEQ(flags,
+        ConstantInt::get(int8_type, FUTURE_FLAG));
+    Value* is_headered_heap = builder->CreateAnd(
+        is_heap, builder->CreateNot(is_future));
+
+    Function* current_func = builder->GetInsertBlock()->getParent();
+    BasicBlock* check_sub_bb = BasicBlock::Create(*context, "promise_check_sub", current_func);
+    BasicBlock* false_bb = BasicBlock::Create(*context, "promise_false", current_func);
+    BasicBlock* merge_bb = BasicBlock::Create(*context, "promise_merge", current_func);
+
+    builder->CreateCondBr(is_headered_heap, check_sub_bb, false_bb);
+
+    builder->SetInsertPoint(check_sub_bb);
+    Value* ptr = builder->CreateIntToPtr(
+        builder->CreateExtractValue(arg, {4}), PointerType::getUnqual(*context));
+    Value* header = builder->CreateLoad(int8_type,
+        builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -8)));
+    Value* is_promise = builder->CreateICmpEQ(header,
+        ConstantInt::get(int8_type, HEAP_SUBTYPE_PROMISE));
+    builder->CreateBr(merge_bb);
+
+    builder->SetInsertPoint(false_bb);
+    builder->CreateBr(merge_bb);
+
+    builder->SetInsertPoint(merge_bb);
+    PHINode* phi = builder->CreatePHI(Type::getInt1Ty(*context), 2, "is_promise");
+    phi->addIncoming(is_promise, check_sub_bb);
+    phi->addIncoming(ConstantInt::getFalse(*context), false_bb);
+    return phi;
+}
+
 Value* EshkolLLVMCodeGen::emitEqTagged(Value* arg1, Value* arg2) {
         // Get types
         Value* type1 = getTaggedValueType(arg1);
@@ -26860,7 +28344,12 @@ Value* EshkolLLVMCodeGen::codegenExtern(const eshkol_operations_t* op) {
 
         // Who wrote this declaration decides whether the `ffi` capability
         // applies to it, and whether it may name the policy at all.
+        // Freestanding and standalone WASM targets have no hosted capability
+        // runtime (`eshkol_capability_enforce`), so they bind directly while
+        // still rejecting attempts to declare policy entry points.
         const bool extern_is_program_own = externIsProgramOwn();
+        const bool wrap_with_ffi_gate =
+            extern_is_program_own && !freestanding_codegen_ && !wasm_codegen_;
         if (extern_is_program_own && externNamesThePolicy(real_func_name)) {
             eshkol_error_at(
                 g_source_filepath.empty() ? nullptr : g_source_filepath.c_str(),
@@ -26900,7 +28389,7 @@ Value* EshkolLLVMCodeGen::codegenExtern(const eshkol_operations_t* op) {
         if (Function* existing_func = module->getFunction(real_func_name)) {
             // Function already exists - use the existing declaration
             applyExternFunctionAttributes(op->extern_op, existing_func);
-            function_table[func_name] = extern_is_program_own
+            function_table[func_name] = wrap_with_ffi_gate
                 ? externFfiGateWrapper(existing_func, real_func_name)
                 : existing_func;
             eshkol_info("External function '%s' already declared, reusing existing declaration", real_func_name);
@@ -26943,7 +28432,7 @@ Value* EshkolLLVMCodeGen::codegenExtern(const eshkol_operations_t* op) {
         auto ft_it = function_table.find(func_name);
         if (ft_it != function_table.end() && ft_it->second) {
             applyExternFunctionAttributes(op->extern_op, ft_it->second);
-            if (extern_is_program_own &&
+            if (wrap_with_ffi_gate &&
                 !ft_it->second->getName().starts_with("__eshkol_ffi_gate.")) {
                 function_table[func_name] =
                     externFfiGateWrapper(ft_it->second, real_func_name);
@@ -26954,7 +28443,7 @@ Value* EshkolLLVMCodeGen::codegenExtern(const eshkol_operations_t* op) {
 
         // Map type strings to LLVM types
         auto mapStringToType = [this](const char* type_str) -> Type* {
-            if (strcmp(type_str, "void") == 0) return void_type;
+            if (strcmp(type_str, "void") == 0 || strcmp(type_str, "null") == 0) return void_type;
             if (strcmp(type_str, "int") == 0) return int32_type;
             if (strcmp(type_str, "long") == 0) return int64_type;
             if (strcmp(type_str, "float") == 0) return Type::getFloatTy(*context);
@@ -26963,9 +28452,14 @@ Value* EshkolLLVMCodeGen::codegenExtern(const eshkol_operations_t* op) {
                 return PointerType::getUnqual(*context);
             }
             if (strcmp(type_str, "...") == 0) return nullptr;
-            // WASM-specific types
-            if (strcmp(type_str, "i32") == 0) return int32_type;
-            if (strcmp(type_str, "i64") == 0) return int64_type;
+            // Fixed-width machine scalar types (freestanding / FFI / WASM)
+            if (strcmp(type_str, "u8") == 0 || strcmp(type_str, "i8") == 0) return int8_type;
+            if (strcmp(type_str, "u16") == 0 || strcmp(type_str, "i16") == 0) return int16_type;
+            if (strcmp(type_str, "u32") == 0 || strcmp(type_str, "i32") == 0) return int32_type;
+            if (strcmp(type_str, "u64") == 0 || strcmp(type_str, "i64") == 0) return int64_type;
+            if (strcmp(type_str, "usize") == 0 || strcmp(type_str, "isize") == 0) {
+                return module->getDataLayout().getIntPtrType(*context);
+            }
             if (strcmp(type_str, "f32") == 0) return Type::getFloatTy(*context);
             if (strcmp(type_str, "f64") == 0) return double_type;
             // `void*` is accepted as a friendlier alias for `ptr` — a C
@@ -27036,7 +28530,7 @@ Value* EshkolLLVMCodeGen::codegenExtern(const eshkol_operations_t* op) {
         // Add to function table using the given name so it can be called by
         // that name. A program's own declaration is bound to the `ffi` gate
         // wrapper rather than to the symbol, so every call site passes the gate.
-        function_table[func_name] = extern_is_program_own
+        function_table[func_name] = wrap_with_ffi_gate
             ? externFfiGateWrapper(extern_func, real_func_name)
             : extern_func;
 
@@ -27121,7 +28615,10 @@ Value* EshkolLLVMCodeGen::codegenSchemeReportEnvironment(const eshkol_operations
             "atomic-load", "atomic-store!", "atomic-exchange!",
             "atomic-compare-exchange!",
             "atomic-fetch-add!", "atomic-fetch-sub!", "atomic-fetch-and!",
-            "atomic-fetch-or!", "atomic-fetch-xor!", "target-intrinsic",
+            "atomic-fetch-or!", "atomic-fetch-xor!", "target-intrinsic", "unsafe-asm",
+            "define-layout", "static-assert", "sizeof", "alignof", "offsetof",
+            "bit-offset", "field-addr", "field-ref", "field-set!",
+            "volatile-field-ref", "volatile-field-set!",
             "volatile-load", "volatile-store!",
             "exact-integer?", "square",
             "floor-quotient", "floor-remainder", "floor/",
@@ -27262,7 +28759,7 @@ Value* EshkolLLVMCodeGen::codegenSchemeReportEnvironment(const eshkol_operations
             "string-ends-with?", "string-index-of",
             "string-pad-left", "string-pad-right",
             "kb-save", "kb-load", "tensor-token-estimate",
-            "fg-marginal", "fg-entropy", "kb-retract!",
+            "fg-marginal", "fg-entropy", "free-energy-bethe", "kb-retract!",
             "make-substitution", "unify", "walk",
             "make-fact", "make-kb", "kb-assert!", "kb-query", "kb-query-prefix",
             "make-factor-graph", "fg-add-factor!", "fg-infer!",
@@ -28716,7 +30213,8 @@ bool EshkolLLVMCodeGen::isInTailPosition(const eshkol_ast_t* expr, const eshkol_
                         const eshkol_ast_t* clause = &op->call_op.variables[i];
                         if (clause->type != ESHKOL_OP ||
                             clause->operation.op != ESHKOL_CALL_OP ||
-                            clause->operation.call_op.num_vars == 0) {
+                            clause->operation.call_op.num_vars == 0 ||
+                            eshkol::arrowClauseReceiver(clause)) {
                             continue;
                         }
                         uint64_t last = clause->operation.call_op.num_vars - 1;
@@ -28740,7 +30238,8 @@ bool EshkolLLVMCodeGen::isInTailPosition(const eshkol_ast_t* expr, const eshkol_
                         const eshkol_ast_t* body = clause->cons_cell.cdr;
                         if (body->type != ESHKOL_OP ||
                             body->operation.op != ESHKOL_CALL_OP ||
-                            body->operation.call_op.num_vars == 0) {
+                            body->operation.call_op.num_vars == 0 ||
+                            eshkol::arrowClauseReceiver(body)) {
                             continue;
                         }
                         uint64_t last = body->operation.call_op.num_vars - 1;
@@ -29384,7 +30883,8 @@ void EshkolLLVMCodeGen::collectMutualTailCallSites(const eshkol_ast_t* ast, cons
                         const eshkol_ast_t* clause = &op->call_op.variables[i];
                         if (clause->type != ESHKOL_OP ||
                             clause->operation.op != ESHKOL_CALL_OP ||
-                            clause->operation.call_op.num_vars == 0) {
+                            clause->operation.call_op.num_vars == 0 ||
+                            eshkol::arrowClauseReceiver(clause)) {
                             continue;
                         }
                         uint64_t last = clause->operation.call_op.num_vars - 1;
@@ -29405,7 +30905,8 @@ void EshkolLLVMCodeGen::collectMutualTailCallSites(const eshkol_ast_t* ast, cons
                         const eshkol_ast_t* clause_body = clause->cons_cell.cdr;
                         if (clause_body->type != ESHKOL_OP ||
                             clause_body->operation.op != ESHKOL_CALL_OP ||
-                            clause_body->operation.call_op.num_vars == 0) {
+                            clause_body->operation.call_op.num_vars == 0 ||
+                            eshkol::arrowClauseReceiver(clause_body)) {
                             continue;
                         }
                         uint64_t last = clause_body->operation.call_op.num_vars - 1;
@@ -29514,6 +31015,13 @@ void EshkolLLVMCodeGen::iterScopeWalkParallelReach(const eshkol_ast_t* node, boo
                                      const std::unordered_map<std::string, const eshkol_ast_t*>& all_fn_bodies,
                                      std::set<std::string>& visiting_fns) {
         if (!node) return;
+        thread_local size_t walk_depth = 0;
+        if (walk_depth >= eshkol_reader_max_pass_depth()) return;
+        struct WalkDepthGuard {
+            size_t& d;
+            explicit WalkDepthGuard(size_t& depth) : d(depth) { ++d; }
+            ~WalkDepthGuard() { --d; }
+        } depth_guard(walk_depth);
         if (mark) {
             // Dedup + cycle guard: once a node is recorded its whole subtree
             // has already been walked in mark mode.
@@ -33518,36 +35026,23 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                     if (is_let_alloca) {
                         // CLOSURE ESCAPE FIX: The stack alloca will be deallocated when
                         // the outer function returns, but the closure may outlive that.
-                        // Solution: Allocate storage on the arena (heap) and use that.
-                        // Both the outer scope and the closure will share this arena storage.
+                        // Solution: Replace the stack alloca in-place with arena (heap)
+                        // storage immediately after stack_alloca in stack_alloca->getParent(),
+                        // then rewrite all existing uses (initial store, prior loads, and
+                        // any prior set! stores in branches/loops) to point at arena_storage
+                        // before erasing stack_alloca.
                         //
-                        // Bug T (2026-04-23): placement of the arena_allocate + seed
-                        // store must dominate every subsequent use of var_name.
-                        // Emitting at the current builder position failed when the
-                        // capturing lambda sat in one arm of an `if` — the other arm's
-                        // access through the updated symbol_table loaded a pointer
-                        // defined only on the lambda's arm. Function-entry hoisting
-                        // also fails when the stack alloca itself isn't in entry
-                        // (named-let / TCO pattern — alloca lives in the tco_loop
-                        // body block), because reading the stack alloca in entry
-                        // precedes its definition.
-                        //
-                        // Fix: place the arena_allocate + seed store immediately AFTER
-                        // the stack alloca's initial store. The let/let*/letrec
-                        // binding code emits:
-                        //     %w = alloca tagged_value
-                        //     store <init>, %w
-                        // so inserting right after the store gives us (1) arena_storage
-                        // defined in the SAME block as the stack alloca — guaranteed
-                        // to dominate any later use of var_name that currently reads
-                        // from the stack alloca, and (2) a seed value that is not
-                        // NULL-initialized arena memory.
+                        // Inserting immediately after stack_alloca guarantees:
+                        //   1. SSA dominance: arena_storage is defined at the exact program
+                        //      point of stack_alloca, so it dominates every existing use
+                        //      and every future use via symbol_table[var_name].
+                        //   2. No lost mutations: every prior StoreInst (including initial
+                        //      binding stores and conditional set! stores) and LoadInst now
+                        //      operates directly on arena_storage instead of the abandoned
+                        //      stack slot.
                         AllocaInst* stack_alloca = dyn_cast<AllocaInst>(var_value);
                         Instruction* seed_store = nullptr;
                         if (stack_alloca) {
-                            // Find the first Store instruction whose pointer operand is
-                            // the stack alloca. In practice this is the store emitted
-                            // by the let/let*/letrec binding right after CreateAlloca.
                             for (User* u : stack_alloca->users()) {
                                 if (StoreInst* si = dyn_cast<StoreInst>(u)) {
                                     if (si->getPointerOperand() == stack_alloca) {
@@ -33560,47 +35055,33 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
 
                         IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
                         if (seed_store) {
-                            // Insert right AFTER the let's initial store. The
-                            // IRBuilder SetInsertPoint(Instruction*) inserts BEFORE
-                            // the instruction; getNextNode() gives us the position
-                            // just after seed_store.
                             Instruction* next = seed_store->getNextNode();
                             if (next) {
                                 builder->SetInsertPoint(next);
                             } else {
-                                // seed_store is terminator's predecessor; fall back
-                                // to end of its block.
                                 builder->SetInsertPoint(seed_store->getParent(),
                                     seed_store->getParent()->end());
                             }
                         }
-                        // If no seed_store was found, leave the IP at the current
-                        // position — this degrades to the pre-Bug-T behavior for
-                        // that edge case, but doesn't make it worse.
 
                         Value* arena_ptr = getArenaPtr();
                         Value* alloc_size = sizeConst(16);  // sizeof(eshkol_tagged_value_t)
                         Value* arena_storage = builder->CreateCall(
                             getArenaAllocateFunc(), {arena_ptr, alloc_size});
 
-                        // Seed the arena storage with the let's bound value. The stack
-                        // alloca's store has just happened (we inserted after it), so
-                        // this load sees that value.
                         Value* seed_val = builder->CreateLoad(
                             tagged_value_type, var_value, var_name + "_val");
                         builder->CreateStore(seed_val, arena_storage);
 
                         builder->restoreIP(saved_ip);
 
-                        // Update symbol table to point to arena storage (so outer scope uses it too).
-                        // This ensures set! in both outer scope and lambda modify the same storage.
                         symbol_table[var_name] = arena_storage;
 
                         // Store arena pointer as int64 in closure environment
                         Value* arena_ptr_int = builder->CreatePtrToInt(arena_storage, int64_type);
                         captured_val = packInt64ToTaggedValue(arena_ptr_int, true);
 
-                        eshkol_debug("Closure escape fix: moved %s from stack to arena (after let seed-store)", var_name.c_str());
+                        eshkol_debug("Closure escape fix: replaced stack alloca %s with arena storage", var_name.c_str());
                     } else if (isa<AllocaInst>(var_value)) {
                         // TCO alloca - load the value and capture it (not pointer)
                         captured_val = builder->CreateLoad(tagged_value_type, var_value, var_name + "_val");
@@ -34196,6 +35677,28 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
             func_name,
             module.get()
         );
+
+        // Propagate freestanding safety constraints from the enclosing function
+        // into synthetic named-let loop helpers so `:no-alloc` / `:interrupt`
+        // verification covers loop bodies uniformly across kernel and MCU profiles.
+        Function* enclosing_fn = builder->GetInsertBlock()
+            ? builder->GetInsertBlock()->getParent()
+            : current_function;
+        if (enclosing_fn) {
+            if (no_alloc_functions_.count(enclosing_fn) != 0 ||
+                interrupt_functions_.count(enclosing_fn) != 0) {
+                no_alloc_functions_.insert(loop_func);
+                loop_func->addFnAttr("eshkol.no-alloc", "true");
+            }
+            if (fpu_safe_functions_.count(enclosing_fn) != 0) {
+                fpu_safe_functions_.insert(loop_func);
+                loop_func->addFnAttr("eshkol.fpu-safe", "true");
+            }
+            if (arch_hal_functions_.count(enclosing_fn) != 0) {
+                arch_hal_functions_.insert(loop_func);
+                loop_func->addFnAttr("eshkol.arch-hal", "true");
+            }
+        }
 
         // Register the capture-name list so codegenCall can forward capture
         // pointers when emitting non-tail recursive (loop ...) calls inside
@@ -36706,6 +38209,30 @@ eshkol_ast_t* EshkolLLVMCodeGen::differentiateOperationSymbolic(const eshkol_ope
             eshkol_ast_t* term2 = eshkol_make_binary_op_ast("*", eshkol_copy_ast(f), g_prime);
             return eshkol_make_binary_op_ast("+", term1, term2);
         }
+
+        // N-ARY PRODUCT RULE: differentiate a balanced product tree.  The
+        // parser accepts variadic `*`; do not let valid empty, unary, or
+        // 3+-factor products fall through to the default zero derivative.
+        if (strcmp(func_name, "*") == 0) {
+            const uint64_t count = op->call_op.num_vars;
+            if (count == 0) return eshkol_make_int_ast(0); // d/dx(1)
+            if (count == 1) return buildSymbolicDerivative(
+                &op->call_op.variables[0], var);
+            const auto& factors = op->call_op.variables;
+            std::function<eshkol_ast_t*(uint64_t, uint64_t)> product =
+                [&](uint64_t start, uint64_t length) -> eshkol_ast_t* {
+                    if (length == 1) return eshkol_copy_ast(&factors[start]);
+                    uint64_t left_length = length / 2;
+                    eshkol_ast_t* left = product(start, left_length);
+                    eshkol_ast_t* right = product(start + left_length,
+                                                  length - left_length);
+                    return eshkol_make_binary_op_ast("*", left, right);
+                };
+            // The temporary balanced tree is arena-owned. Reuse the existing
+            // binary product rule recursively so its simplifications and
+            // lifetime behavior remain identical to the binary path.
+            return buildSymbolicDerivative(product(0, count), var);
+        }
         
         // QUOTIENT RULE: d/dx(f / g) = (f'*g - f*g') / g²
         if (strcmp(func_name, "/") == 0 && op->call_op.num_vars == 2) {
@@ -37215,9 +38742,12 @@ Value* EshkolLLVMCodeGen::codegenQuotedAST(const eshkol_ast_t* ast) {
 
         // Large quoted data trees are materialized from a compact read-only
         // bytecode descriptor instead of emitting inline per-cons-cell IR.
+        // WASM modules do not import eshkol_build_quoted_datum_sret from JS,
+        // so fall back to inline cons-cell materialization for WASM targets.
         constexpr size_t kCompactQuotedDatumThreshold = 64;
-        if (order.size() >= kCompactQuotedDatumThreshold ||
-            total_elems >= kCompactQuotedDatumThreshold) {
+        if (!wasm_codegen_ && !module->getTargetTriple().isWasm() &&
+            (order.size() >= kCompactQuotedDatumThreshold ||
+             total_elems >= kCompactQuotedDatumThreshold)) {
             std::vector<uint8_t> encoded;
             if (tryEncodeQuotedDatum(ast, encoded)) {
                 return codegenQuotedDatumFromBytes(encoded);
@@ -39853,80 +41383,47 @@ Value* EshkolLLVMCodeGen::codegenVqeEnergyPrimitive(const eshkol_operations_t* o
         return result;
     }
 
+Value* EshkolLLVMCodeGen::quantumRandomBound(Value* value) {
+    if (!value) return nullptr;
+    if (value->getType()->isIntegerTy())
+        return builder->CreateSExtOrTrunc(value, int64_type);
+    const bool tagged = value->getType() == tagged_value_type;
+    Value* number = tagged ? extractDoubleFromTagged(value) : value;
+    if (!number || number->getType() != double_type) return nullptr;
+    Type* conversion_types[] = {int64_type, double_type};
+    Function* truncate = ESHKOL_GET_INTRINSIC(module.get(), Intrinsic::fptosi_sat, conversion_types);
+    Value* converted = builder->CreateCall(truncate, {number});
+    if (!tagged) return converted;
+    // Exact integer arguments retain their low bits above 2^53.
+    Value* tag = getBaseType(getTaggedValueType(value));
+    Value* is_integer = builder->CreateICmpEQ(tag, ConstantInt::get(int8_type, ESHKOL_VALUE_INT64));
+    return builder->CreateSelect(is_integer, unpackInt64FromTaggedValue(value), converted);
+}
+
 Value* EshkolLLVMCodeGen::codegenQuantumRandomInt(const eshkol_operations_t* op) {
-        if (op->call_op.num_vars != 1) {
-            eshkol_arity_error_current("quantum-random-int requires exactly 1 argument (bound)");
-            return nullptr;
-        }
-        Function* qrng_uint64_func = function_table["eshkol_qrng_uint64"];
-        if (!qrng_uint64_func) {
-            eshkol_error("eshkol_qrng_uint64 function not found");
-            return nullptr;
-        }
-
-        // Extract the bound as an int64 (mirrors codegenQuantumRandomRange).
-        TypedValue tv_bound = codegenTypedAST(&op->call_op.variables[0]);
-        if (!tv_bound.llvm_value) return nullptr;
-        Value* bound = tv_bound.llvm_value;
-        if (bound->getType() == tagged_value_type) {
-            Value* extracted = extractDoubleFromTagged(bound);
-            bound = builder->CreateFPToSI(extracted, int64_type);
-        } else if (bound->getType()->isDoubleTy()) {
-            bound = builder->CreateFPToSI(bound, int64_type);
-        }
-
-        Value* random_val = builder->CreateCall(qrng_uint64_func, {});
-
-        // bound <= 1 -> 0; else unsigned (raw_u64 % bound). Guard the URem divisor
-        // against 0/1 with a safe bound because LLVM select does NOT short-circuit
-        // (both operands are always evaluated), so a raw URem by a zero bound would
-        // be undefined even when the select would discard it.
-        Value* one = ConstantInt::get(int64_type, 1);
-        Value* zero = ConstantInt::get(int64_type, 0);
-        Value* is_small = builder->CreateICmpSLE(bound, one);
-        Value* safe_bound = builder->CreateSelect(is_small, one, bound);
-        Value* modv = builder->CreateURem(random_val, safe_bound);
-        return builder->CreateSelect(is_small, zero, modv);  // raw int64 in [0, bound)
+    if (op->call_op.num_vars != 1) {
+        eshkol_arity_error_current("quantum-random-int requires exactly 1 argument (bound)");
+        return nullptr;
     }
+    Value* bound = quantumRandomBound(codegenTypedAST(&op->call_op.variables[0]).llvm_value);
+    Function* range = function_table["eshkol_qrng_range"];
+    if (!bound || !range) return nullptr;
+    Value* one = ConstantInt::get(int64_type, 1);
+    Value* positive = builder->CreateSelect(builder->CreateICmpSGT(bound, one), bound, one);
+    return builder->CreateCall(range, {ConstantInt::get(int64_type, 0), builder->CreateSub(positive, one)});
+}
 
 Value* EshkolLLVMCodeGen::codegenQuantumRandomRange(const eshkol_operations_t* op) {
-        if (op->call_op.num_vars != 2) {
-            eshkol_arity_error_current("quantum-random-range requires exactly 2 arguments (min max)");
-            return nullptr;
-        }
-
-        Function* qrng_range_func = function_table["eshkol_qrng_range"];
-        if (!qrng_range_func) {
-            eshkol_error("eshkol_qrng_range function not found");
-            return nullptr;
-        }
-
-        // Get min and max arguments
-        TypedValue tv_min = codegenTypedAST(&op->call_op.variables[0]);
-        TypedValue tv_max = codegenTypedAST(&op->call_op.variables[1]);
-        if (!tv_min.llvm_value || !tv_max.llvm_value) return nullptr;
-
-        Value* min_val = tv_min.llvm_value;
-        Value* max_val = tv_max.llvm_value;
-
-        // Convert to int64 if needed
-        if (min_val->getType() == tagged_value_type) {
-            Value* extracted = extractDoubleFromTagged(min_val);
-            min_val = builder->CreateFPToSI(extracted, int64_type);
-        } else if (min_val->getType()->isDoubleTy()) {
-            min_val = builder->CreateFPToSI(min_val, int64_type);
-        }
-
-        if (max_val->getType() == tagged_value_type) {
-            Value* extracted = extractDoubleFromTagged(max_val);
-            max_val = builder->CreateFPToSI(extracted, int64_type);
-        } else if (max_val->getType()->isDoubleTy()) {
-            max_val = builder->CreateFPToSI(max_val, int64_type);
-        }
-
-        Value* result = builder->CreateCall(qrng_range_func, {min_val, max_val});
-        return result;  // Return raw int64
+    if (op->call_op.num_vars != 2) {
+        eshkol_arity_error_current("quantum-random-range requires exactly 2 arguments (min max)");
+        return nullptr;
     }
+    Value* lower = quantumRandomBound(codegenTypedAST(&op->call_op.variables[0]).llvm_value);
+    Value* upper = quantumRandomBound(codegenTypedAST(&op->call_op.variables[1]).llvm_value);
+    Function* range = function_table["eshkol_qrng_range"];
+    if (!lower || !upper || !range) return nullptr;
+    return builder->CreateCall(range, {lower, upper});
+}
 
 Value* EshkolLLVMCodeGen::createComplexNumber(Value* real_val, Value* imag_val) {
         // Allocate complex struct on stack
@@ -42617,21 +44114,14 @@ Value* EshkolLLVMCodeGen::codegenAcons(const eshkol_operations_t* op) {
         
         if (!key || !value || !alist) return nullptr;
         
-        // Create new key-value pair: (key . value) with type preservation
-        TypedValue key_typed = detectValueType(key);
-        TypedValue value_typed = detectValueType(value);
-        Value* new_pair = codegenTaggedArenaConsCell(key_typed, value_typed);
-        
-        // Cons the new pair onto the existing alist: ((key . value) . alist)
-        TypedValue pair_typed = TypedValue(new_pair, ESHKOL_VALUE_HEAP_PTR, true);
-        TypedValue alist_typed = detectValueType(alist);
-        Value* new_alist = codegenTaggedArenaConsCell(pair_typed, alist_typed);
-
-        // codegenTaggedArenaConsCell returns raw i64 (PtrToInt). ensureTaggedValue
-        // at the define/call boundary would pack it as INT64 and `(car ...)` would
-        // then refuse the value. Wrap as HEAP_PTR here, matching cons/allocConsCell.
-        Value* result_ptr = builder->CreateIntToPtr(new_alist, ptr_type);
-        return tagged_->packHeapPtr(result_ptr);
+        // Preserve full runtime tagged-value fidelity for key, value, and alist.
+        Value* key_tv = ensureTaggedValue(key);
+        Value* val_tv = ensureTaggedValue(value);
+        Value* alist_tv = ensureTaggedValue(alist);
+        Value* new_pair_i64 = codegenTaggedArenaConsCellFromTaggedValue(key_tv, val_tv);
+        Value* new_pair_tv = packPtrToTaggedValue(new_pair_i64, ESHKOL_VALUE_HEAP_PTR);
+        Value* new_alist_i64 = codegenTaggedArenaConsCellFromTaggedValue(new_pair_tv, alist_tv);
+        return packPtrToTaggedValue(new_alist_i64, ESHKOL_VALUE_HEAP_PTR);
     }
 
 Value* EshkolLLVMCodeGen::codegenSplitAt(const eshkol_operations_t* op) {
@@ -42771,8 +44261,10 @@ Value* EshkolLLVMCodeGen::codegenRemove(const eshkol_operations_t* op, const std
         // is compared.
         const eshkol_ast_t* first_arg = &op->call_op.variables[0];
         Function* pred_func = nullptr;
-        if ((first_arg->type == ESHKOL_OP && first_arg->operation.op == ESHKOL_LAMBDA_OP) ||
-            first_arg->type == ESHKOL_VAR) {
+        const bool allows_predicate = comparison_type == "equal";
+        if (allows_predicate &&
+            ((first_arg->type == ESHKOL_OP && first_arg->operation.op == ESHKOL_LAMBDA_OP) ||
+             first_arg->type == ESHKOL_VAR)) {
             Value* proc = resolveLambdaFunction(first_arg, 1);
             pred_func = proc ? dyn_cast<Function>(proc) : nullptr;
             if (pred_func &&
@@ -42795,9 +44287,11 @@ Value* EshkolLLVMCodeGen::codegenRemove(const eshkol_operations_t* op, const std
             Value* item = codegenAST(first_arg);
             if (!item) return nullptr;
             item_tagged = ensureTaggedValue(item);
-            Value* item_base = getBaseType(getTaggedValueType(item_tagged));
-            item_is_callable = builder->CreateICmpEQ(item_base,
-                ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
+            if (allows_predicate) {
+                Value* item_base = getBaseType(getTaggedValueType(item_tagged));
+                item_is_callable = builder->CreateICmpEQ(item_base,
+                    ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
+            }
             const char* equivalence = comparison_type == "eq" ? "eq?"
                                     : comparison_type == "eqv" ? "eqv?"
                                     : "equal?";
@@ -42849,6 +44343,8 @@ Value* EshkolLLVMCodeGen::codegenRemove(const eshkol_operations_t* op, const std
         if (pred_func) {
             Value* pred_result = builder->CreateCall(pred_func, {input_element_tagged});
             is_match = isTruthy(ensureTaggedValue(pred_result));
+        } else if (!allows_predicate) {
+            is_match = isTruthy(builder->CreateCall(item_equal, {input_element_tagged, item_tagged}));
         } else {
             BasicBlock* pred_call_bb = BasicBlock::Create(*context, "remove_pred_call", current_func);
             BasicBlock* item_cmp_bb = BasicBlock::Create(*context, "remove_item_cmp", current_func);
@@ -43513,24 +45009,37 @@ Function* EshkolLLVMCodeGen::createBuiltinCharFunction(const std::string& op_nam
         builder->SetInsertPoint(entry);
 
         Value* arg = &*builtin_func->arg_begin();
-        Value* ch = builder->CreateTrunc(unpackInt64FromTaggedValue(arg), int8_type);
-        Value* result;
-        if (op_name == "char-upcase") {
-            // 'a'..'z' -> subtract 32
-            Value* ge = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'a'));
-            Value* le = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'z'));
-            Value* in_range = builder->CreateAnd(ge, le);
-            Value* conv = builder->CreateSub(ch, ConstantInt::get(int8_type, 32));
-            result = builder->CreateSelect(in_range, conv, ch);
+        Value* raw_cp = unpackInt64FromTaggedValue(arg);
+        if (op_name == "char-foldcase") {
+            Function* fold_fn = module->getFunction("eshkol_unicode_simple_foldcase");
+            if (!fold_fn) {
+                FunctionType* ft = FunctionType::get(int32_type, {int32_type}, false);
+                fold_fn = Function::Create(ft, Function::ExternalLinkage,
+                                           "eshkol_unicode_simple_foldcase", module.get());
+            }
+            Value* cp32 = builder->CreateTrunc(raw_cp, int32_type);
+            Value* folded = builder->CreateCall(fold_fn, {cp32});
+            builder->CreateRet(packCharToTaggedValue(builder->CreateZExt(folded, int64_type)));
         } else {
-            // char-downcase / char-foldcase: 'A'..'Z' -> add 32 (ASCII identical)
-            Value* ge = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'A'));
-            Value* le = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'Z'));
-            Value* in_range = builder->CreateAnd(ge, le);
-            Value* conv = builder->CreateAdd(ch, ConstantInt::get(int8_type, 32));
-            result = builder->CreateSelect(in_range, conv, ch);
+            Value* ch = builder->CreateTrunc(raw_cp, int8_type);
+            Value* result;
+            if (op_name == "char-upcase") {
+                // 'a'..'z' -> subtract 32
+                Value* ge = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'a'));
+                Value* le = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'z'));
+                Value* in_range = builder->CreateAnd(ge, le);
+                Value* conv = builder->CreateSub(ch, ConstantInt::get(int8_type, 32));
+                result = builder->CreateSelect(in_range, conv, ch);
+            } else {
+                // char-downcase: 'A'..'Z' -> add 32
+                Value* ge = builder->CreateICmpUGE(ch, ConstantInt::get(int8_type, 'A'));
+                Value* le = builder->CreateICmpULE(ch, ConstantInt::get(int8_type, 'Z'));
+                Value* in_range = builder->CreateAnd(ge, le);
+                Value* conv = builder->CreateAdd(ch, ConstantInt::get(int8_type, 32));
+                result = builder->CreateSelect(in_range, conv, ch);
+            }
+            builder->CreateRet(packCharToTaggedValue(builder->CreateZExt(result, int64_type)));
         }
-        builder->CreateRet(packCharToTaggedValue(builder->CreateZExt(result, int64_type)));
 
         if (old_point.isSet()) {
             builder->restoreIP(old_point);
@@ -43767,7 +45276,7 @@ const EshkolLLVMCodeGen::InlineBuiltinSpec* EshkolLLVMCodeGen::lookupInlineBuilt
             // eshkol_warn ("requires N arguments", a wrong-arity call that still
             // returns rc=0) was kept. See LE-16 in .icc/ledger/entries/LE-16.yaml.
             // Consciousness faculty (LE-16)
-            {"fg-entropy", {2}}, {"fg-marginal", {2}}, {"kb-count", {1}},
+            {"fg-entropy", {2}}, {"fg-marginal", {2}}, {"free-energy-bethe", {2}}, {"kb-count", {1}},
             {"kb-load", {1}}, {"kb-retract!", {2}}, {"kb-save", {2}},
             // Control flow (LE-16)
             {"%make-lazy-promise", {2}}, {"%make-lazy-promise-force", {2}}, {"with-exception-handler", {2}},
@@ -43849,7 +45358,7 @@ const EshkolLLVMCodeGen::InlineBuiltinSpec* EshkolLLVMCodeGen::lookupInlineBuilt
             {"hash-has-key?", {2}}, {"hash-keys", {1}},
             {"hash-remove!", {2}}, {"hash-set!", {3}}, {"hash-table-clear!", {1}},
             {"hash-table-contains?", {2}}, {"hash-table-delete!", {2}}, {"hash-table-exists?", {2}},
-            {"hash-table-keys", {1}}, {"hash-table-ref", {2}}, {"hash-table-ref/default", {3}},
+            {"hash-table-keys", {1}}, {"hash-table-ref", {2, true, VariadicRest::ByCount, nullptr, 3}}, {"hash-table-ref/default", {3}},
             {"hash-table-set!", {3}}, {"hash-table-size", {1}}, {"hash-table-values", {1}},
             {"hash-table/count", {1}}, {"hash-table?", {1}}, {"hash-values", {1}},
             {"make-hash-table", {0}},
@@ -43911,6 +45420,7 @@ const EshkolLLVMCodeGen::InlineBuiltinSpec* EshkolLLVMCodeGen::lookupInlineBuilt
             {"i128<=?", {2}}, {"i128<?", {2}}, {"i128=?", {2}},
             {"i128>=?", {2}}, {"i128>?", {2}}, {"i128?", {1}},
             {"input-port-open?", {1}}, {"left?", {1}}, {"output-port-open?", {1}},
+            {"make-promise", {1}}, {"force", {1}},
             {"parameter?", {1}}, {"promise?", {1}}, {"right?", {1}},
             {"string-port?", {1}}, {"textual-port?", {1}}, {"u8-ready?", {1}},
             // Strings/chars (LE-16)
@@ -45200,6 +46710,14 @@ int eshkol_get_freestanding_codegen(void) {
     return g_freestanding_codegen ? 1 : 0;
 }
 
+void eshkol_set_freestanding_kernel_codegen(int enabled) {
+    g_freestanding_kernel_codegen = (enabled != 0);
+}
+
+int eshkol_get_freestanding_kernel_codegen(void) {
+    return g_freestanding_kernel_codegen ? 1 : 0;
+}
+
 void eshkol_set_shared_library_exports(int enabled) {
     g_shared_library_exports = (enabled != 0);
 }
@@ -45214,7 +46732,7 @@ LLVMModuleRef eshkol_generate_llvm_ir(const eshkol_ast_t* asts, size_t num_asts,
     } flush_language_coverage;
     try {
         EshkolLLVMCodeGen codegen(module_name, false, g_codegen_target_triple,
-                                  g_freestanding_codegen);
+                                  g_freestanding_codegen, g_freestanding_kernel_codegen);
         auto result = codegen.generateIR(asts, num_asts);
 
         if (!result.first || !result.second) {
@@ -45265,7 +46783,7 @@ LLVMModuleRef eshkol_generate_llvm_ir_with_source(
 
     try {
         EshkolLLVMCodeGen codegen(module_name, false, g_codegen_target_triple,
-                                  g_freestanding_codegen);
+                                  g_freestanding_codegen, g_freestanding_kernel_codegen);
         auto result = codegen.generateIR(asts, num_asts);
 
         if (!result.first || !result.second) {
@@ -45290,7 +46808,7 @@ LLVMModuleRef eshkol_generate_llvm_ir_library(const eshkol_ast_t* asts, size_t n
     } flush_language_coverage;
     try {
         EshkolLLVMCodeGen codegen(module_name, true, g_codegen_target_triple,
-                                  g_freestanding_codegen);  // library mode
+                                  g_freestanding_codegen, g_freestanding_kernel_codegen);  // library mode
         auto result = codegen.generateIR(asts, num_asts);
 
         if (!result.first || !result.second) {
@@ -45654,6 +47172,7 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
         // instead (see embeddedTargetForModule).
         const eshkol::profile::EmbeddedTarget* embedded_target =
             embeddedTargetForModule(*module);
+        const bool is_kernel_module = moduleIsFreestandingKernel(*module);
         const bool use_large_aarch64_code_model =
             !embedded_target &&
             object_triple.getArch() == Triple::aarch64 && !object_triple.isOSWindows();
@@ -45663,7 +47182,7 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
 
         TargetOptions target_options;
         if (embedded_target) {
-            applyEmbeddedTargetOptions(*embedded_target, target_options);
+            applyEmbeddedTargetOptions(*embedded_target, target_options, is_kernel_module);
             if (embedded_target->code_model == eshkol::profile::CodeModel::Medium) {
                 code_model = llvm::CodeModel::Medium;
             }
@@ -45697,7 +47216,7 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
         const std::string cpu_name = embedded_target ? std::string(embedded_target->cpu)
             : (use_host_cpu_features ? g_cached_cpu_name : std::string("generic"));
         const std::string feature_string = embedded_target
-            ? std::string(embedded_target->features)
+            ? effectiveEmbeddedTargetFeatures(*embedded_target, is_kernel_module)
             : (use_host_cpu_features ? g_cached_features : std::string());
         const Reloc::Model reloc_model = embedded_target ? Reloc::Static : Reloc::PIC_;
         std::unique_ptr<TargetMachine> target_machine(
@@ -45724,6 +47243,17 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
         trace_object_emit_phase("optimizeModule", "begin", *module, filename,
                                 std::string(), object_triple_str, cpu_name);
         optimizeModule(*module, target_machine.get());
+        // At -O0, an unused user extern still has an internal capability gate.
+        // Its unreachable call would make the native linker require the symbol.
+        // Keep every referenced gate, including references from llvm.used.
+        for (auto next = module->begin(); next != module->end();) {
+            Function& candidate = *next++;
+            if (candidate.hasInternalLinkage() && candidate.use_empty() &&
+                candidate.getName().starts_with("__eshkol_ffi_gate.")) {
+                candidate.eraseFromParent();
+            }
+        }
+
         auto phase_elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - phase_start);
         trace_object_emit_phase("optimizeModule", "end", *module, filename,

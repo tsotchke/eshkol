@@ -1,0 +1,15 @@
+; Native/VM regression: string-copy! uses Unicode character indices.
+(define same3 (string-copy "aéö"))
+(string-copy! same3 1 "éö")
+(display same3) (newline)
+
+; Four arguments: start defaults end to the source character length.
+(define same4 (string-copy "éöa"))
+(string-copy! same4 0 "éö" 1)
+(display same4) (newline)
+
+; Five arguments and overlapping self-copy. All replaced codepoints are 2-byte
+; characters, so the native char* ABI can preserve aliases safely.
+(define same5 (string-copy "éöä"))
+(string-copy! same5 1 same5 0 2)
+(display same5) (newline)

@@ -112,6 +112,7 @@
  * that policy local to this shared implementation; callers may use a faster
  * contraction policy elsewhere in the translation unit. */
 #if defined(__clang__)
+#pragma float_control(push)
 #pragma STDC FP_CONTRACT OFF
 #pragma clang fp contract(off)
 #endif
@@ -2684,8 +2685,7 @@ static bool eshkol_rm_log_directional(
 #endif /* __cplusplus */
 
 #if defined(__clang__)
-#pragma STDC FP_CONTRACT ON
-#pragma clang fp contract(on)
+#pragma float_control(pop)
 #endif
 
 #endif /* ESHKOL_BACKEND_RIEMANNIAN_CORE_H */

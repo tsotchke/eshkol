@@ -162,9 +162,14 @@ private:
 // Minimal JSON parser
 class JsonParser {
 public:
-    static JsonValue parse(const std::string& input) {
+    static constexpr size_t kMaxJsonDepth = 128;
+
+    static JsonValue parse(const std::string& input, bool* ok_out = nullptr) {
         size_t pos = 0;
-        return parse_value(input, pos);
+        bool ok = true;
+        JsonValue val = parse_value(input, pos, 0, ok);
+        if (ok_out) *ok_out = ok;
+        return ok ? val : JsonValue::null();
     }
 
 private:
@@ -173,21 +178,41 @@ private:
             pos++;
     }
 
-    static JsonValue parse_value(const std::string& s, size_t& pos) {
+    static int hex_digit_value(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+        if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+        return -1;
+    }
+
+    static JsonValue parse_value(const std::string& s, size_t& pos, size_t depth, bool& ok) {
+        if (!ok) return JsonValue::null();
+        if (depth > kMaxJsonDepth) {
+            ok = false;
+            return JsonValue::null();
+        }
         skip_ws(s, pos);
-        if (pos >= s.size()) return JsonValue::null();
+        if (pos >= s.size()) {
+            ok = false;
+            return JsonValue::null();
+        }
 
         char c = s[pos];
-        if (c == '"') return parse_string(s, pos);
-        if (c == '{') return parse_object(s, pos);
-        if (c == '[') return parse_array(s, pos);
-        if (c == 't' || c == 'f') return parse_bool(s, pos);
-        if (c == 'n') return parse_null(s, pos);
-        if (c == '-' || (c >= '0' && c <= '9')) return parse_number(s, pos);
+        if (c == '"') return parse_string(s, pos, ok);
+        if (c == '{') return parse_object(s, pos, depth, ok);
+        if (c == '[') return parse_array(s, pos, depth, ok);
+        if (c == 't' || c == 'f') return parse_bool(s, pos, ok);
+        if (c == 'n') return parse_null(s, pos, ok);
+        if (c == '-' || (c >= '0' && c <= '9')) return parse_number(s, pos, ok);
+        ok = false;
         return JsonValue::null();
     }
 
-    static JsonValue parse_string(const std::string& s, size_t& pos) {
+    static JsonValue parse_string(const std::string& s, size_t& pos, bool& ok) {
+        if (pos >= s.size() || s[pos] != '"') {
+            ok = false;
+            return JsonValue::null();
+        }
         pos++; // skip opening quote
         std::string result;
         while (pos < s.size() && s[pos] != '"') {
@@ -201,10 +226,22 @@ private:
                     case 't': result += '\t'; break;
                     case '/': result += '/'; break;
                     case 'u': {
-                        // Basic unicode escape: \uXXXX
+                        // Basic unicode escape: \uXXXX (non-throwing hex parse)
                         if (pos + 4 < s.size()) {
-                            std::string hex = s.substr(pos + 1, 4);
-                            unsigned int codepoint = std::stoul(hex, nullptr, 16);
+                            unsigned int codepoint = 0;
+                            bool valid_hex = true;
+                            for (size_t k = 1; k <= 4; ++k) {
+                                int d = hex_digit_value(s[pos + k]);
+                                if (d < 0) {
+                                    valid_hex = false;
+                                    break;
+                                }
+                                codepoint = (codepoint << 4) | static_cast<unsigned int>(d);
+                            }
+                            if (!valid_hex) {
+                                ok = false;
+                                return JsonValue::null();
+                            }
                             if (codepoint < 0x80) {
                                 result += static_cast<char>(codepoint);
                             } else if (codepoint < 0x800) {
@@ -216,6 +253,9 @@ private:
                                 result += static_cast<char>(0x80 | (codepoint & 0x3F));
                             }
                             pos += 4;
+                        } else {
+                            ok = false;
+                            return JsonValue::null();
                         }
                         break;
                     }
@@ -226,11 +266,16 @@ private:
             }
             pos++;
         }
-        if (pos < s.size()) pos++; // skip closing quote
+        if (pos < s.size() && s[pos] == '"') {
+            pos++; // skip closing quote
+        } else {
+            ok = false;
+            return JsonValue::null();
+        }
         return JsonValue(result);
     }
 
-    static JsonValue parse_number(const std::string& s, size_t& pos) {
+    static JsonValue parse_number(const std::string& s, size_t& pos, bool& ok) {
         size_t start = pos;
         if (s[pos] == '-') pos++;
         while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') pos++;
@@ -243,51 +288,79 @@ private:
             if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) pos++;
             while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') pos++;
         }
-        return JsonValue(std::stod(s.substr(start, pos - start)));
+        std::string num_str = s.substr(start, pos - start);
+        try {
+            size_t consumed = 0;
+            double val = std::stod(num_str, &consumed);
+            if (consumed != num_str.size()) {
+                ok = false;
+                return JsonValue::null();
+            }
+            return JsonValue(val);
+        } catch (const std::exception&) {
+            ok = false;
+            return JsonValue::null();
+        }
     }
 
-    static JsonValue parse_bool(const std::string& s, size_t& pos) {
-        if (s.substr(pos, 4) == "true") { pos += 4; return JsonValue(true); }
-        if (s.substr(pos, 5) == "false") { pos += 5; return JsonValue(false); }
+    static JsonValue parse_bool(const std::string& s, size_t& pos, bool& ok) {
+        if (s.compare(pos, 4, "true") == 0) { pos += 4; return JsonValue(true); }
+        if (s.compare(pos, 5, "false") == 0) { pos += 5; return JsonValue(false); }
+        ok = false;
         return JsonValue::null();
     }
 
-    static JsonValue parse_null(const std::string& s, size_t& pos) {
-        if (s.substr(pos, 4) == "null") { pos += 4; }
+    static JsonValue parse_null(const std::string& s, size_t& pos, bool& ok) {
+        if (s.compare(pos, 4, "null") == 0) { pos += 4; return JsonValue::null(); }
+        ok = false;
         return JsonValue::null();
     }
 
-    static JsonValue parse_object(const std::string& s, size_t& pos) {
+    static JsonValue parse_object(const std::string& s, size_t& pos, size_t depth, bool& ok) {
+        if (depth >= kMaxJsonDepth) {
+            ok = false;
+            return JsonValue::null();
+        }
         pos++; // skip {
         JsonValue obj = JsonValue::object();
         skip_ws(s, pos);
         if (pos < s.size() && s[pos] == '}') { pos++; return obj; }
-        while (pos < s.size()) {
+        while (pos < s.size() && ok) {
             skip_ws(s, pos);
-            JsonValue key = parse_string(s, pos);
+            JsonValue key = parse_string(s, pos, ok);
+            if (!ok) return JsonValue::null();
             skip_ws(s, pos);
             if (pos < s.size() && s[pos] == ':') pos++;
-            obj[key.as_string()] = parse_value(s, pos);
+            else { ok = false; return JsonValue::null(); }
+            obj[key.as_string()] = parse_value(s, pos, depth + 1, ok);
+            if (!ok) return JsonValue::null();
             skip_ws(s, pos);
             if (pos < s.size() && s[pos] == ',') pos++;
             else break;
         }
         if (pos < s.size() && s[pos] == '}') pos++;
+        else { ok = false; return JsonValue::null(); }
         return obj;
     }
 
-    static JsonValue parse_array(const std::string& s, size_t& pos) {
+    static JsonValue parse_array(const std::string& s, size_t& pos, size_t depth, bool& ok) {
+        if (depth >= kMaxJsonDepth) {
+            ok = false;
+            return JsonValue::null();
+        }
         pos++; // skip [
         JsonValue arr = JsonValue::array();
         skip_ws(s, pos);
         if (pos < s.size() && s[pos] == ']') { pos++; return arr; }
-        while (pos < s.size()) {
-            arr.push(parse_value(s, pos));
+        while (pos < s.size() && ok) {
+            arr.push(parse_value(s, pos, depth + 1, ok));
+            if (!ok) return JsonValue::null();
             skip_ws(s, pos);
             if (pos < s.size() && s[pos] == ',') pos++;
             else break;
         }
         if (pos < s.size() && s[pos] == ']') pos++;
+        else { ok = false; return JsonValue::null(); }
         return arr;
     }
 };
@@ -298,11 +371,14 @@ private:
 
 class JsonRpcTransport {
 public:
+    static constexpr size_t kMaxMessageBytes = 16 * 1024 * 1024;  // 16 MiB
+
     // Read a JSON-RPC message from stdin
     std::string read_message() {
         // Read headers
         std::string line;
-        int content_length = -1;
+        bool has_content_length = false;
+        size_t content_length = 0;
 
         while (std::getline(std::cin, line)) {
             // Remove \r if present
@@ -311,16 +387,48 @@ public:
             }
             if (line.empty()) break;  // Empty line = end of headers
 
-            if (line.substr(0, 16) == "Content-Length: ") {
-                content_length = std::stoi(line.substr(16));
+            if (line.compare(0, 16, "Content-Length: ") == 0) {
+                std::string raw_len = line.substr(16);
+                size_t start = raw_len.find_first_not_of(" \t");
+                size_t end = raw_len.find_last_not_of(" \t");
+                if (start == std::string::npos) {
+                    has_content_length = false;
+                    continue;
+                }
+                raw_len = raw_len.substr(start, end - start + 1);
+                size_t parsed = 0;
+                bool valid = !raw_len.empty();
+                for (char ch : raw_len) {
+                    if (ch < '0' || ch > '9') {
+                        valid = false;
+                        break;
+                    }
+                    size_t digit = static_cast<size_t>(ch - '0');
+                    if (parsed > (kMaxMessageBytes - digit) / 10) {
+                        valid = false;
+                        break;
+                    }
+                    parsed = parsed * 10 + digit;
+                }
+                if (valid && parsed > 0 && parsed <= kMaxMessageBytes) {
+                    content_length = parsed;
+                    has_content_length = true;
+                } else {
+                    has_content_length = false;
+                }
             }
         }
 
-        if (content_length <= 0) return "";
+        if (!has_content_length || content_length == 0 || content_length > kMaxMessageBytes) {
+            return "";
+        }
 
-        // Read body
+        // Read body and verify exact byte count (bail cleanly on EOF / short read)
         std::string body(content_length, '\0');
-        std::cin.read(&body[0], content_length);
+        std::cin.read(&body[0], static_cast<std::streamsize>(content_length));
+        if (std::cin.fail() || std::cin.gcount() != static_cast<std::streamsize>(content_length)) {
+            return "";
+        }
         return body;
     }
 
@@ -404,7 +512,7 @@ public:
         while (!shutdown_requested_) {
             std::string body = transport_.read_message();
             if (body.empty()) {
-                if (std::cin.eof()) break;
+                if (std::cin.eof() || std::cin.fail()) break;
                 continue;
             }
             handle_message(body);
@@ -522,7 +630,12 @@ private:
     }
 
     void handle_message(const std::string& body) {
-        JsonValue msg = JsonParser::parse(body);
+        bool parse_ok = true;
+        JsonValue msg = JsonParser::parse(body, &parse_ok);
+        if (!parse_ok || !msg.is_object()) {
+            transport_.send_error(JsonValue::null(), -32700, "Parse error");
+            return;
+        }
         std::string method = msg.get("method").as_string();
         JsonValue id = msg.get("id");
         JsonValue params = msg.get("params");
@@ -620,14 +733,59 @@ private:
         transport_.send_notification("textDocument/publishDiagnostics", diag_params);
     }
 
+    // Safely percent-decode a file:// URI into a filesystem path.
+    // Rejects malformed percent-escapes and embedded NUL (%00 or '\0').
+    static bool decode_file_uri(const std::string& uri, std::string& out_path) {
+        if (uri.rfind("file://", 0) != 0) return false;
+        std::string raw = uri.substr(7);
+        if (raw.rfind("localhost/", 0) == 0) {
+            raw = raw.substr(9);  // preserve leading '/'
+        }
+        auto hex_val = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+            if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+            return -1;
+        };
+        std::string decoded;
+        decoded.reserve(raw.size());
+        for (size_t i = 0; i < raw.size(); ++i) {
+            char ch = raw[i];
+            if (ch == '\0') return false;
+            if (ch == '%') {
+                if (i + 2 >= raw.size()) return false;
+                int hi = hex_val(raw[i + 1]);
+                int lo = hex_val(raw[i + 2]);
+                if (hi < 0 || lo < 0) return false;
+                unsigned char byte = static_cast<unsigned char>((hi << 4) | lo);
+                if (byte == 0) return false;  // reject %00 embedded NUL
+                decoded.push_back(static_cast<char>(byte));
+                i += 2;
+            } else {
+                decoded.push_back(ch);
+            }
+        }
+        out_path = std::move(decoded);
+        return true;
+    }
+
     // Parse document and publish diagnostics
     void publish_diagnostics(const std::string& uri) {
         const TextDocument* doc = documents_.get(uri);
         if (!doc) return;
 
         JsonValue diagnostics = JsonValue::array();
-        std::string path = uri;
-        if (path.rfind("file://", 0) == 0) path = path.substr(7);
+        std::string path;
+        if (uri.rfind("file://", 0) == 0) {
+            if (!decode_file_uri(uri, path)) {
+                return;
+            }
+        } else {
+            if (uri.find('\0') != std::string::npos) {
+                return;
+            }
+            path = uri;
+        }
         const auto checked = workspace_.check_source(path, doc->content);
         for (const auto& message : checked.diagnostics) {
             JsonValue diag = JsonValue::object();

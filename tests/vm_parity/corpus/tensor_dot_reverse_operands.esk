@@ -1,0 +1,27 @@
+;; A tracked numeric vector may occupy either side of a dot. Repeated parents
+;; contribute twice, and a later write must not change saved partials.
+(define (check x message) (unless x (error message)))
+(define calls 0)
+(define (loss v)
+  (set! calls (+ calls 1))
+  (+ (tensor-dot v v) (tensor-dot v (vector 1.0 0.0))))
+(check (equal? (gradient loss (vector 2.0 5.0)) #(5.0 10.0)) "aliased dot inputs")
+(check (= calls 1) "dot loss evaluated more than once")
+
+(define factors (vector 3.0 4.0))
+(define (mutating-loss v)
+  (let ((z (tensor-dot factors v)))
+    (vector-set! factors 0 50.0)
+    z))
+(check (equal? (gradient mutating-loss (vector 2.0 5.0)) #(3.0 4.0)) "dot used a later value")
+(check (= (vector-ref factors 0) 50.0) "missing mutation")
+(check (equal? (gradient (lambda (v) (tensor-dot factors (vector 2.0 7.0)))
+                          (vector 2.0 5.0)) #(0.0 0.0)) "constant dot")
+
+(define point (make-vector 65 1.0))
+(define g (gradient (lambda (v) (+ (tensor-dot v v) (tensor-dot v v))) point))
+(check (and (= (vector-length g) 65) (= (vector-ref g 0) 4.0)
+            (= (vector-ref g 64) 4.0)) "dot pullback after tape growth")
+(check (guard (e (#t #t)) (tensor-dot (vector 1.0) (vector 1.0 2.0)) #f)
+       "incompatible dot lengths")
+(display "PASS: tensor dot reverse operands") (newline)

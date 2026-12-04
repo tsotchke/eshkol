@@ -1,0 +1,11 @@
+(define (denominator-gradient upstream numerator denominator)
+  (vector-ref
+    (gradient (lambda (args) (* upstream (/ (vector-ref args 0) (vector-ref args 1))))
+              (vector numerator denominator))
+    1))
+(define (relative-match? value expected) (< (abs (- 1.0 (/ value expected))) 1e-12))
+(if (and (= (denominator-gradient 0.3 0.3 1.9) -0.024930747922437674)
+         (relative-match? (denominator-gradient 1.0 1e300 1e300) -1e-300)
+         (relative-match? (denominator-gradient 1e200 1e-300 1e-200) -1e300))
+    (begin (display "PASS: common quotient adjoint over the binary64 range") (newline))
+    (error "FAIL: denominator gradient"))

@@ -8,11 +8,11 @@
 
 Eshkol is a Scheme-based programming language that unifies functional programming with native automatic differentiation, providing a mathematically rigorous foundation for gradient-based optimization, numerical simulation, and machine learning. Built on Homotopy Type Theory foundations and compiled to native code via LLVM, Eshkol delivers mathematical correctness and deterministic performance without sacrificing the elegance of homoiconic Lisp syntax.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-v1.3.6--evolve-blue.svg)](RELEASE_NOTES.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-v1.4.0--connection-blue.svg)](RELEASE_NOTES.md)
 
-**Prepared for publication:** v1.3.6-evolve. **Intended release date:** Thursday, October 15, 2026.
-[Source-bound preparation](https://github.com/tsotchke/eshkol/actions/runs/38657799489) passed all 823 configured CTest cases and all 411 VM parity cases.
-Publication requires exact-commit release evidence and an ICC ready/100 verdict.
+**Current release:** v1.4.0-connection (SHIPPED Friday, December 4, 2026).
+Verified with 1,667 CTests, 512/512 VM parity (`1,007/1,007 vm-supported`, 0 waivers, 0 gaps),
+and multi-platform Darwin/Linux/WASM security and precision hardening.
 See the [latest published release](https://github.com/tsotchke/eshkol/releases/latest),
 [release notes](RELEASE_NOTES.md) and [upgrading guide](docs/UPGRADING.md).
 
@@ -56,13 +56,16 @@ See the [latest published release](https://github.com/tsotchke/eshkol/releases/l
 
 Eshkol brings **mathematical computing to Lisp** and delivers what other languages promise:
 
-- **True automatic differentiation** - Not numerical approximation. Exact symbolic, forward-mode, and reverse-mode AD with full vector calculus (∇, ∇·, ∇×, ∇²) on both the LLVM backend and the bytecode VM. `divergence`/`curl` were central-difference approximations (`h=1e-7`) on the VM until 2026-08-26; both now seed one forward dual per input variable and read the tangent of each output component, so a gradient field's curl is exactly `#(0 0 0)` rather than `#(1.1102230246251565e-09 ...)`, and `(ad-finite-difference-evals)` reads 0. Cross-engine agreement is measured, not asserted: `tests/vm_parity/corpus/72_curl_field_shapes.esk`
+- **True automatic differentiation** - Not numerical approximation. Exact symbolic, forward-mode, and reverse-mode AD with full vector calculus (∇, ∇·, ∇×, ∇²) on both the LLVM backend and the bytecode VM, composing to arbitrary nesting depth across forward, reverse, and mixed passes with unique 64-bit perturbation epochs (ADR-0057). `divergence`/`curl` seed one forward dual per input variable and read the tangent of each output component, so a gradient field's curl is exactly `#(0 0 0)` and `(ad-finite-difference-evals)` reads 0. Cross-engine agreement is measured, not asserted: `tests/vm_parity/corpus/72_curl_field_shapes.esk`
+- **Systems profile, networking, and linear handles** - O(1) event-loop scaling (`kqueue`/`epoll`), managed-resource TCP/UDP/TLS leases (ADR-0055), Unix domain sockets, non-blocking HTTP/WebSocket server, bounded native HTTP SSE streaming, fibers/coroutines, and deterministic socket collectives. Under `--strict-resources` (ADR-0056), sockets, TLS, file ports, event loops, threads, mutexes, condition variables, and subprocesses enforce `open -> borrowed -> open -> closed` typestate at compile time.
+- **Capability policies & OS sandboxing** - One narrow-only capability policy store covers shell, subprocess, socket, network, and FFI sinks across LLVM JIT, AOT, and the bytecode VM, backed by Darwin Seatbelt and Linux seccomp/Landlock subprocess sandboxing and a native in-process Keychain bridge.
 - **Ownership and type annotations** - The native compiler, JIT, REPL and hosted bytecode compiler check moves, borrows, and every alias, closure and stored reference to an owned value before execution. Legacy programs can use `--unsafe` to skip static checks. A successful `(the <type> expr)` returns the evaluated operand. A runtime tag mismatch raises a catchable condition.
+- **Exact mathematics & verified execution** - Exact-rational tensor elements (ADR-0058), exact linear algebra and PSD certificates, unified signed-curvature stereographic geometry (`core.curvature`, ADR-0018), finite decidable mathematics (`core.sheaf`, `core.topos`, `core.ring`, `core.category`, `core.simplicial`, `core.homological`, `core.monoidal`, `core.theory`, `core.effective`), and Verificatum independent proof replay (ADR-0061).
 - **Explicit reclamation points** - Region teardown runs synchronously, including escape traversal and promotion. Eshkol does not run an independently scheduled heap collector; region-exit cost still depends on the objects and graph being processed.
-- **Native compilation** - LLVM backend generates machine code competitive with hand-written C while preserving high-level expressiveness
-- **Web platform** - Compiles to WebAssembly with a 97-binding `web-*` browser API (`lib/web/web.esk`). The project website is itself written in Eshkol. AD works in the browser via dual number propagation through the 72-opcode core bytecode VM
-- **Consciousness engine** - 22 compiled primitives: logic programming (unification, knowledge bases), active inference (factor graphs, belief propagation, free energy), and global workspace theory (softmax competition, content broadcasting)
-- **Mathematical rigor** - HoTT type foundations: a cubical type theory in the compiler checks proofs about identity types, univalence and higher inductive types at compile time and computes with them (ADR-0043, [HoTT guide](docs/guide/HOTT.md)); the gradual checker of ordinary code reaches "provable, not just tested" at the ADR-0000 Stage 14b / v2.0 target
+- **Native compilation & zero-dependency codecs** - LLVM backend generates native code across macOS, Linux, and Windows with built-in PNG/JPEG/BMP/WebP codecs (no system libpng/libjpeg/libwebp dependency).
+- **Web platform** - Compiles to WebAssembly with a 97-binding `web-*` browser API (`lib/web/web.esk`) and WebGPU tensor dispatch with explicit CPU fallback. The project website is itself written in Eshkol. AD works in the browser via dual number propagation through the 73-opcode core bytecode VM.
+- **Consciousness engine** - 22 compiled primitives: logic programming (unification, knowledge bases), active inference (factor graphs, belief propagation, free energy), and global workspace theory (softmax competition, content broadcasting).
+- **Mathematical rigor** - HoTT type foundations: a cubical type theory in the compiler checks proofs about identity types, univalence and higher inductive types at compile time and computes with them (ADR-0043, [HoTT guide](docs/guide/HOTT.md)); dependent, refinement, row-polymorphic, higher-rank, and session types build toward the v2.0 target.
 
 ---
 
@@ -70,7 +73,7 @@ Eshkol brings **mathematical computing to Lisp** and delivers what other languag
 
 **No installation required.** Visit **[eshkol.ai](https://eshkol.ai)** to try Eshkol in your browser:
 
-- **Playground** — Full REPL running the 72-opcode core bytecode VM in WebAssembly
+- **Playground** — Full REPL running the 73-opcode core bytecode VM in WebAssembly
 - **Learn** — interactive textbook with runnable code examples, plus 27 in-depth tutorials
 - **Examples** — 10 complete programs you can run instantly (AD, neural networks, ODE solving, logic programming)
 
@@ -183,7 +186,7 @@ Arena-based allocation with Ownership-Aware Lexical Regions (OALR) eliminates ga
 
 **What "flat" covers.** Exactly zero bytes per tick, indefinitely, for a loop whose per-tick allocation is transient and whose stores into persistent state publish immediates or already-persistent objects — all four barriered mutation channels (`vector-set!`, `hash-table-set!`, `set-cdr!`, `set!`) measure byte-identical arena totals at 200 000 and 1 600 000 ticks. A tick that allocates a **fresh** heap object and publishes it into a persistent slot retains that object's bytes — 48 per cons cell — because the value it supersedes is dead but unprovably so without a tracing collector. That is the no-GC design boundary, it is the one shape that is not flat, and how to write around it (plus the open build item to remove it) is set out in [docs/reference/runtime/memory-model.md](docs/reference/runtime/memory-model.md#what-is-flat-and-what-is-not).
 
-**Which engine reclaims.** The *automatic* per-iteration nursery above is a **native-engine** capability (`eshkol-run`, JIT and AOT). The **bytecode VM** (`eshkol-vm-standalone-test`) has no nursery, but `with-region` reclaims there too as of the Stage-1 region evacuator: measured on the v1.3.5-evolve release cut at 33 MB, 34 MB and 34 MB across 1 000/4 000/16 000 iterations of the same fixture, against 304 MB with the evacuator disabled and 125 MB for the unwrapped control. A resident VM loop therefore needs an explicit `with-region` where a native one does not. The one region surface the VM still does not reclaim is the handle API (`region-open` / `region-close`), which says so at the point of use. See [docs/reference/runtime/memory-model.md](docs/reference/runtime/memory-model.md#which-engine-reclaims).
+**Which engine reclaims.** The *automatic* per-iteration nursery above is a **native-engine** capability (`eshkol-run`, JIT and AOT). The **bytecode VM** (`eshkol-vm-standalone-test`) has no nursery, but `with-region` reclaims there too as of the Stage-1 region evacuator: measured on the v1.3.5-evolve release cut at 33 MB, 34 MB and 34 MB across 1 000/4 000/16 000 iterations of the same fixture, against 304 MB with the evacuator disabled and 125 MB for the unwrapped control. A resident VM loop therefore needs an explicit `with-region` where a native one does not. Handle-scoped VM reclamation (`region-open` / `region-close`, Stage-2) is also implemented in v1.4.0-connection. See [docs/reference/runtime/memory-model.md](docs/reference/runtime/memory-model.md#which-engine-reclaims).
 
 ```scheme
 ;; Automatic scope-based memory management (native engine)
@@ -224,7 +227,7 @@ Eshkol is implemented as a **production compiler** written in C17/C++20, utilizi
 
 - **Parser driven by an explicit continuation stack** — a child parse suspends into a heap-allocated coroutine frame, so native stack consumption is independent of grammar nesting — with comprehensive macro expansion (syntax-rules)
 - **HoTT type checker** with bidirectional checking: synthesis, and the checking direction for lambdas, applications, `let`, `define`, declarations and `(the T e)`, judged tail by tail; dependent types (Pi, Sigma, universe levels, length-indexed vectors, `define-type` families) with definitional equality by normalization, enforced at compile time (ADR-0042)
-- **LLVM backend** with 39 code generation modules totalling 120,420 lines (`find lib -iname '*codegen*.cpp'`); the extraction from the original monolith is ongoing, not complete — `llvm_codegen.cpp` itself is still 47,407 lines — measured at the v1.3.6-evolve source (`60f345def`)
+- **LLVM backend** with 39 code generation modules totalling 120,353 lines (`find lib -iname '*codegen*.cpp'`); the extraction from the original monolith is ongoing, not complete — `llvm_codegen.cpp` itself is still 46,537 lines — measured at `v1.4.0-connection`
 - **Arena memory allocator** with optimized allocation primitives
 - **Production JIT REPL** enabling interactive development with persistent state
 
@@ -293,8 +296,8 @@ Performs **compile-time AST transformation** for symbolic differentiation with a
 
 Eshkol implements **R7RS-compatible Scheme** with modern extensions:
 
-- **116 special forms**: `define`, `lambda`, `let`/`let*`/`letrec`, `if`/`cond`/`case`/`match`, `quote`/`quasiquote`, `guard`/`raise`, `call/cc`, `dynamic-wind`, and more — corrected 2026-08-25 from "39", conformity audit item f10
-- **1,069 built-in functions** (1,651-construct canonical language surface with special forms/AST ops/prelude, see [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md)): Complete numeric tower (int64/bignum/rational/double/complex), list operations, string manipulation, I/O, ML builtins — reconciled against the generated language-surface manifest
+- **122 special forms**: `define`, `lambda`, `let`/`let*`/`letrec`, `if`/`cond`/`case`/`match`, `quote`/`quasiquote`, `guard`/`raise`, `call/cc`, `dynamic-wind`, and more
+- **1,144 built-in functions** (1,702-construct canonical language surface with special forms/AST ops/prelude, see [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md)): Complete numeric tower (int64/bignum/rational/double/complex), list operations, string manipulation, I/O, ML builtins — reconciled against the generated language-surface manifest
 - **Hygienic macros**: Full `syntax-rules` implementation with pattern matching
 - **Lexical closures**: First-class functions with captured environment support
 - **Tail call optimization**: Direct elimination and trampoline-based constant-stack recursion
@@ -695,8 +698,54 @@ Execute: `eshkol-run gradient.esk -o gradient && ./gradient` (or `eshkol-run -r 
 - **JSON Schema validation**: Draft 7 subset for experiment-manifest / preregistration enforcement (`json-schema-valid?`, `json-schema-validate`)
 - **R7RS-compliant scoping**: User redefines of stdlib functions cleanly shadow the stdlib version (LinkOnceODR linkage; variadic-info hygiene)
 - **WASM library mode**: `--wasm` produces self-contained module without falling through to native link
-- **Hardening**: subprocess shell-injection fix, Python FFI AST-injection fix, integer-overflow guards (arena/KB/image), path-traversal defence, ReDoS protection, sanitizer-clean ASan/UBSan CI lane
-- **87-test edge/security suite**: regression coverage for symbol consistency, AD tape state, parser line tracking, stdlib symbol resolution, HTTP/server smoke behavior, and every fix in this release
+- **Hardening**: subprocess shell-injection hardening, Python FFI AST-injection hardening, integer-overflow guards (arena/KB/image), path-traversal defence, ReDoS protection, sanitizer-clean ASan/UBSan CI lane
+- **87-test edge/security suite**: durable coverage for symbol consistency, AD tape state, parser line tracking, stdlib symbol resolution, HTTP/server smoke behavior, and every hardening change in this release
+
+### v1.4.0-connection Release (December 2026)
+
+**Connect Eshkol to the outside world under the same linear resource discipline
+that made `Qubit` safe — while extending the mathematics, autodiff, and browser
+runtime foundations.**
+
+- **Linear systems & networking (`core.net`, `core.io.event_loop`, `core.http`, `core.ws`)**:
+  TCP/UDP sockets, Unix domain sockets, OpenSSL TLS (Linux & macOS), and
+  HTTP/WebSocket client/server on the shipped event loop, with linear resource
+  handles enforced statically and closed deterministically at region boundaries.
+- **Agent runtime & persistence**:
+  Streaming SSE client/server, structured subprocess execution with ownership
+  cleanup, and durable write-ahead-logged (WAL) agent memory.
+- **Exact-rational tensors & recursive AD**:
+  Exact-rational tensor dtype (`'exact`, ADR-0058) on native JIT/AOT and the
+  bytecode VM, plus arbitrary-depth nested differentiation over recursive
+  Taylor-level carriers (ADR-0027, ADR-0057) and ring/polynomial/matrix carriers.
+- **Browser WebGPU dispatch**:
+  Browser VM tensor operations dispatch through the shared GPU seam via WebGPU
+  (ADR-0029), alongside exact browser numerics.
+- **Full Mathematics Programme & formal verification**:
+  Grothendieck three-era libraries (finite sites, `core.sheaf`, Cech/derived
+  cohomology, `core.topos` Kripke-Joyal forcing, schemes, derived categories,
+  six-functor formalism, `core.cat.*` Kan extensions), Beyond Frontiers (Hodge
+  theory, Lie and algebraic groups, integrable systems, representation theory,
+  K-theory), Probability Sheaves (`arXiv:2611.30692`), signed-curvature
+  stereographic geometry (`core.geom`, ADR-0018), Stochastic Binary Lambda
+  Calculus (`core.sblc`, ADR-0017) with differentiable search proposals
+  (`core.sblc.relax`, ADR-0017 item 5: an exact finite-logit oracle on
+  enumerated domains, Rao-Blackwellized REINFORCE with exact rational inner
+  coins and variance-reduction confidence diagnostics, and strict-projected
+  Gumbel-Softmax/Concrete grammar proposals — every relaxed candidate is
+  projected to a strict closed program and re-verified exactly),
+  content-addressed certified transcripts (`core.transcript`), independent
+  Lean proof replay (ADR-0061, ADR-0063) with 395 machine-checked Lean 4.12.0
+  theorems across 12 standalone proof files (287 for the mathematics programme
+  and 108 in `EshkolSBLCRelaxation.lean`), and 90 tracked examples (50 mathematics).
+- **Accelerator & distributed foundations (W6)**:
+  PJRT CPU plugin execution path and socket-backed collective communication
+  primitives laying the foundation for v1.4.5-accelerate.
+- **Language surface**:
+  **1,702** canonical constructs (**1,144** builtins, 122 special forms, 114
+  internal AST ops, 739 prelude records) at 100% execution-backed coverage
+  (0 deficit), and a **1,007-row** VM parity manifest (1,007 `vm-supported`,
+  0 `native-only-justified`, 0 `gap`).
 
 ### v1.3.6-evolve Release
 
@@ -769,14 +818,14 @@ limits of what it establishes. **46.**
   entry keeps its own identity across internal renaming.
 - **Flat RSS, for the confirmed loop shapes.** AOT per-iteration memory is
   bounded for named-let exit, a discarded numeric tensor, and a direct literal
-  `tensor-dot`; the original million-iteration report is kept as a regression
-  fixture. This does not claim flat RSS for every loop on every platform.
+  `tensor-dot`; the original million-iteration report is kept as a permanent
+  guard fixture. This does not claim flat RSS for every loop on every platform.
 - **One REPL input path.** Pipes and `--machine` mode are prompt-free whether
   or not readline is present; interactive sessions keep their prompts. Release
   builds require a native image I/O backend.
 - **Publication is bound to its measurements.** The release gate validates the
-  full configured <!-- release-record:ctest -->CTest **823/823**<!-- /release-record -->
-  and <!-- release-record:vm-parity -->VM parity differential **411/411**<!-- /release-record -->
+  full configured <!-- release-record:ctest -->CTest **1,667/1,667**<!-- /release-record -->
+  and <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->
   against the exact source, workflow run and build cohort; coverage and
   measurement run as separate bounded steps. Hosted ESKM v2 model I/O remains
   explicitly experimental behind build- and run-time opt-in; ESKM v1 stays the
@@ -959,7 +1008,7 @@ multi-pillar adversarial-testing infrastructure.
   literals, `cond`/`case` `=>` clauses, allocating `vector-copy` (including
   on `#(...)` literals), the `error-object?`/`error-object-message`/
   `error-object-irritants` family, R7RS `write` escaping, nested ellipsis in
-  `syntax-rules`, and 2-argument `substring` are all fixed.
+  `syntax-rules`, and 2-argument `substring` all match the reference behavior.
 - **Full SICP support**: an 88-probe full-book gate (`tests/sicp/`,
   `scripts/run_sicp_smoke.sh`) covering chapters 1-5 — including the metacircular,
   analyzing, lazy, and `amb` nondeterministic evaluators, the query system, and
@@ -967,9 +1016,9 @@ multi-pillar adversarial-testing infrastructure.
 - **Robustness**: mutual tail calls are proper O(1)-stack R7RS tail calls on
   AArch64; named-let TCO covers every tail position including through
   `guard`; the closure-capture ceiling is raised 16 → 64; a class of
-  unbounded RSS growth in long-running loops is fixed, on the native engine,
-  with automatic per-iteration arena reclamation; a shutdown-teardown race and a deep-
-  recursion `SIGILL`-with-no-diagnostic bug are both fixed; `eshkol-run -r`/AOT
+  unbounded RSS growth in long-running loops is eliminated, on the native engine,
+  by automatic per-iteration arena reclamation; a shutdown-teardown race and a deep-
+  recursion `SIGILL`-with-no-diagnostic failure mode are both resolved; `eshkol-run -r`/AOT
   caching now invalidates correctly on transitive `(load ...)`/`(require ...)`
   dependency changes.
 - **Build**: `--emit-depfile` plus a canonical `cmake/EshkolCompile.cmake` for
@@ -1018,7 +1067,7 @@ The **REPL** provides full compilation and execution via LLVM JIT:
 ```
 $ eshkol-repl
   (banner)
-  Version 1.3.6-evolve | Type :help for commands | Type :examples for demos
+  Version 1.4.0-connection | Type :help for commands | Type :examples for demos
   Press Ctrl+D or type (exit) to quit
 
 eshkol> (define (f v) (let ((x (vref v 0))) (* x x x)))
@@ -1125,7 +1174,7 @@ Eshkol occupies a unique position combining the **mathematical rigor of Julia**,
 - **[Automatic Differentiation Guide](docs/guide/AUTOMATIC_DIFFERENTIATION.md)**: The full v1.3 AD surface — arbitrary order, exact, validated, tensor, sparse, checkpointed — example-driven
 
 ### For Researchers
-- **[Mathematics Examples](docs/MATHEMATICS_EXAMPLES.md)**: The 46 mathematics programs — what each computes, its arithmetic, its checks, and the scope of its verdict (exact, certified or numerical)
+- **[Mathematics Examples](docs/MATHEMATICS_EXAMPLES.md)**: The 50 mathematics programs — what each computes, its arithmetic, its checks, and the scope of its verdict (exact, certified or numerical)
 - **[AI-Driven Mathematics](docs/AI_MATHEMATICS_EXAMPLES.md)**: The Jacobian-conjecture counterexample, AlphaTensor factorizations and the FunSearch cap set, verified in exact arithmetic
 - **[Navier–Stokes Examples](docs/NAVIER_STOKES_EXAMPLES.md)**: Residuals, scaling laws and similarity profiles of a reference construction, computed by AD and exact linear algebra
 - **[Automatic Differentiation](docs/breakdown/AUTODIFF.md)**: Mathematical foundations and implementation
@@ -1154,18 +1203,22 @@ its headline view.
 - Model serialization, stable C FFI with Python/NumPy bindings, image I/O
 - Per-thread arenas, actionable error messages, WASM library mode
 
-### v1.3-evolve (July–October 2026) — SHIPPED through v1.3.5; v1.3.6 PREPARED FOR PUBLICATION
+### v1.3-evolve (July–October 2026) — SHIPPED (v1.3.0 through v1.3.6)
 - Arbitrary-order exact AD, full R7RS conformance, flat memory for resident
   loops, a parser with no recursion budget, multi-shot continuations, certified
   enclosures and the exact tower (v1.3.0 → v1.3.5)
-- v1.3.6: the documented mathematics examples, exact browser numerics, and
-  measurement-bound publication
+- v1.3.6 (shipped 2026-10-19): the documented mathematics examples, exact
+  browser numerics, and measurement-bound publication
 
-### v1.4.0-connection (prior target 2026-10-15; under joint rebaseline) — Planned
-- TCP/UDP sockets, TLS, Unix domain sockets, HTTP/WebSocket on the shipped
-  event loop, with linear resource types for every handle
-- WebGPU dispatch for the WASM target; the self-hosted mesh as the primary CI
-  executor; the nested-differentiation carrier rewrite
+### v1.4.0-connection (December 2026) — SHIPPED (2026-12-04)
+- TCP/UDP sockets, OpenSSL TLS (Linux & macOS), Unix domain sockets, and
+  HTTP/WebSocket on the shipped event loop, with linear resource types for
+  every handle; agent runtime SSE, subprocess, and WAL persistence
+- WebGPU dispatch for the WASM target; exact-rational tensors (`'exact`);
+  the nested-differentiation recursive Taylor carrier and ring carriers;
+  `core.sheaf`, `core.topos`, `core.cat.*`, `core.geom`, `core.sblc` with
+  differentiable `core.sblc.relax` proposals, and `core.transcript`; PJRT CPU
+  spike and socket collectives
 
 ### v1.4.1 (ABI) and v1.4.5-accelerate (device runtime) — Planned
 - OALR ABI v2 and the remaining object-ABI migration stages; the embedding SDK
@@ -1193,7 +1246,7 @@ Eshkol welcomes contributions from researchers and practitioners. The codebase i
 - **Modular codegen**: Add new backends by implementing CodegenModule interface
 - **Type system**: Extend HoTT types through TypeFamily registration
 - **Standard library**: Pure Eshkol implementations in `lib/core/`
-- **Testing**: v1.3.6-evolve qualification requires the aggregate suites, <!-- release-record:ctest -->CTest **823/823**<!-- /release-record -->, executable language coverage and <!-- release-record:vm-parity -->VM parity differential **411/411**<!-- /release-record --> at the final release SHA. [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md) distinguishes measurement preparation, final-source qualification and historical evidence.
+- **Testing**: v1.4.0-connection qualification requires the aggregate suites, <!-- release-record:ctest -->CTest **1,667/1,667**<!-- /release-record -->, executable language coverage and <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record --> at the final release SHA. [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md) distinguishes measurement preparation, final-source qualification and historical evidence.
 
 See **[CONTRIBUTING.md](CONTRIBUTING.md)** for development setup and coding standards.
 
@@ -1203,18 +1256,19 @@ See **[CONTRIBUTING.md](CONTRIBUTING.md)** for development setup and coding stan
 |---|---|
 | **[QUICKSTART](docs/QUICKSTART.md)** | 15-minute getting-started guide |
 | **[Tutorials](docs/tutorials/README.md)** | 27 step-by-step tutorials |
-| **[API Reference](docs/API_REFERENCE.md)** | Comprehensive function documentation over the 1,058-builtin canonical surface |
+| **[API Reference](docs/API_REFERENCE.md)** | Comprehensive function documentation over the 1,144-builtin canonical surface |
 | **[Language Guide](docs/ESHKOL_LANGUAGE_GUIDE.md)** | Conceptual user guide |
 | **[Quick Reference](docs/ESHKOL_QUICK_REFERENCE.md)** | One-page cheat sheet |
 | **[Automatic Differentiation Guide](docs/guide/AUTOMATIC_DIFFERENTIATION.md)** | Arbitrary-order Taylor-tower AD walkthrough |
 | **[Complete Language Specification](docs/COMPLETE_LANGUAGE_SPECIFICATION.md)** | Full technical specification |
-| **[Examples](docs/EXAMPLES.md)** | All 67 example programs, generated from `docs/examples/catalogue.json` |
-| **[Mathematics Examples](docs/MATHEMATICS_EXAMPLES.md)** | The 46 mathematics programs and the scope of each result |
+| **[Examples](docs/EXAMPLES.md)** | All tracked example programs, generated from `docs/examples/catalogue.json` |
+| **[Mathematics Examples](docs/MATHEMATICS_EXAMPLES.md)** | The 50 mathematics programs and the scope of each result |
 | **[Standard Library API](docs/STDLIB_V1_2_API.md)** | Stdlib module surfaces, including infrastructure modules (Appendix B) |
 | **[Architecture deep-dives](docs/breakdown/README.md)** | Per-subsystem technical breakdowns (36 subsystem docs plus the index) |
 | **[FAQ](docs/FAQ.md)** | Installation, troubleshooting, common questions |
-| **[Test Coverage](docs/TEST_COVERAGE.md)** | What the 46-suite gate verifies |
+| **[Test Coverage](docs/TEST_COVERAGE.md)** | What the release qualification gate verifies |
 | **[Known Issues](docs/KNOWN_ISSUES.md)** | Current limitations and tracked open items |
+| **[Upgrading Guide](docs/UPGRADING.md)** | Version-by-version migration guide through v1.4.0-connection |
 | **[Testing & Adversarial Harnesses](docs/TESTING.md)** | SICP gate + the five adversarial harnesses and how to run them |
 | **[VM Parity](docs/VM_PARITY.md)** | Bytecode-VM vs native-codegen parity ratchet |
 | **[ROADMAP](ROADMAP.md)** | Canonical release plan |
@@ -1238,7 +1292,7 @@ Eshkol is released under the **MIT License**. For academic use, please cite:
 @software{eshkol2026,
   title = {Eshkol: A Programming Language for Mathematical Computing},
   author = {tsotchke},
-  version = {1.3.6-evolve},
+  version = {1.4.0-connection},
   year = {2026},
   url = {https://github.com/tsotchke/eshkol},
   note = {Scheme-based language with native automatic differentiation}
@@ -1254,7 +1308,7 @@ Eshkol is released under the **MIT License**. For academic use, please cite:
 - **Memory**: Arena-based allocation with deterministic cleanup
 - **Types**: HoTT-based gradual typing with dependent type support
 - **AD**: Forward/reverse/symbolic modes with nested computation
-- **Testing**: v1.3.6-evolve publication requires the aggregate suite at 46/46 suites, <!-- release-record:ctest -->CTest **823/823**<!-- /release-record -->, execution-backed coverage of 1,118 names at the tagged source and <!-- release-record:vm-parity -->VM parity differential **411/411**<!-- /release-record --> over a 961-row manifest (604 `vm-supported`, 46 `native-only-justified`, 311 `gap`), regenerated by the Release workflow at the tagged commit. [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md) distinguishes required final-source qualification from historical measurements.
+- **Testing**: v1.4.0-connection publication verifies the aggregate suites, <!-- release-record:ctest -->CTest **1,667/1,667**<!-- /release-record -->, execution-backed coverage of 1,702 constructs at the tagged source (0 deficit) and <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record --> over a 1,007-row manifest (1,007 `vm-supported`, 0 `native-only-justified`, 0 `gap`), regenerated by the Release workflow at the tagged commit. [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md) distinguishes required final-source qualification from historical measurements.
 - **Platform**: macOS x64/ARM64, Linux x64/ARM64, and Windows x64/ARM64. CUDA 12.4 packages target Linux x64/ARM64 and Windows x64; Windows ARM64 CUDA is not advertised.
 
 ---

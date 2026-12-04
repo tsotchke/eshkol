@@ -1,0 +1,192 @@
+# Do the packed BLC8 stream filters compute their source streams on every finite input?
+
+P maps carriage return to line feed over a byte stream. Q emits its input through the first line feed, inclusive. Each is a closed BLC term packed into octets: P is 1,225 bits in 154 bytes and Q is 1,000 bits in 125 bytes. Lean 4.35.0 proves `StreamCore.StreamCorrect` for P, for Q and for Q after P. For every finite input cut, every output position and every proposed answer, the source stream gives that byte or completion exactly when the `blc-memo` closure normalizer returns its encoding at some finite fuel. A cut may end with the writer still open or at EOF. [Normalizer.lean](Normalizer.lean)
+
+The proofs reuse the existing model unchanged. `Lazy` supplies terms, the closure machine `run` and the reference reducer. `Syntax` supplies the wire codec. `Link` supplies `link`, `artifact`, `encodeBytes` and `linkBytes`. [blc-memo](../blc-memo/README.md) · [blc-link](../blc-link/README.md)
+
+## Replay
+
+From the repository root, with Python 3 and Lean 4.35.0 on PATH (or pass `--lean` with the binary path):
+
+```sh
+python3 verification/blc-stream/replay.py
+```
+
+The driver checks the five packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It reads the named module sources, builds `Resolution` and checks the module-to-file statements (47 pinned axiom reports and six false statements). It then checks the eager lowering described below: 11 more packed files, 38 more pinned axiom reports and five more false statements. It needs only Lean's `Init` library and no Eshkol executable.
+
+The native gate described below is separate and needs a built `eshkol-run`.
+
+## From source to the packed files
+
+| Obligation | Evidence |
+|---|---|
+| Source streaming law | For any composition of total byte maps and inclusive prefix predicates, one pull loop preserves emitted bytes and completion on every finite cut. `streaming_correct` in [Stream.lean](Stream.lean) |
+| Binding and closure | Every admitted resolved core expression lowers to an in-scope term, and a closed entry stays closed inside the byte-stream adapters. `lowerScoped`, `compileClosed` in [Core.lean](Core.lean) |
+| The actual bytes | `sourceP` and `sourceQ` are resolved models of the two filters, written by hand in the core language. Kernel reduction identifies `encodeBytes` of their lowerings with `p.blc8` and `q.blc8`, and `linkBytes` of those files with `pq.blc8` and `qp.blc8`. `pBytes`, `qBytes`, `pqArtifact`, `qpArtifact` in the generated module |
+| Compiled execution | A weak-head relation follows the live closure across each interaction. A separate adequacy proof reaches the fuel-indexed machine. [Residual.lean](Residual.lean) · [Filters.lean](Filters.lean) · [Normalizer.lean](Normalizer.lean) |
+
+The packed files are inputs to the proof. They were produced by a source-to-BLC8 compiler that is outside this repository. The proof does not trust that compiler: the kernel recomputes the bytes from the resolved models.
+
+## From named modules to the resolved source
+
+`sourceP` and `sourceQ` above are written by hand. [Resolution.lean](Resolution.lean) starts one step earlier, at named module syntax. Its reference resolver follows each global name to a declaration and produces a graph whose lexical references are de Bruijn slots. For `p.map-cr` and `q.first-line`, lowering that graph yields the term decoded from `p.blc8` and `q.blc8`, so both resolved programs satisfy `StreamCorrect`. `pFromModules`, `qFromModules`
+
+The module text comes from [sources/](sources/) and from this checkout's `lib/core/streams.esk` and `lib/core/list/transform.esk`. Each entry reaches seven declarations beyond itself: five stream operations in `core.streams`, plus `stream-map` and `normalize-cr` for P, or `prefix-through` and `line-end?` for Q. `pDependencies` and `qDependencies` fix those sets exactly. `core.list.transform` is required for loading and supplies no reachable definition.
+
+| Property | Theorem |
+|---|---|
+| The resolver finds a graph at some search depth exactly when the module environment is admitted, the declaration is exported and its body has a finite derivation | `exportCorrespondence` |
+| Every sufficiently large search depth finds that graph, and the graph is unique | `complete`, `uniqueGraph` |
+| A lexical reference lowers to the level of its nearest binder | `firstBinder`, `lowerLocal` |
+| An imported name expands in its defining module's environment, whatever the caller binds | `importedBinding`, `definitionSite` |
+| A successful entry lowers to a closed term | `entrySound`, `entryClosed` |
+
+Controls, each a checked theorem: shadowing in a `let` and of a function's own name; identically defined functions from two providers give different graphs; a forged capture of a private global is refused; an ambiguous or private name is refused; a stale import after a rename is refused (`staleRefused`); a consistent rename changes the graph and leaves the code unchanged (`renamePreservesCode`); removing the transitively required library refuses Q (`missingTransitive`); changing the imported predicate application changes the packed bytes (`changedImportedCode`).
+
+For the last control, Lean computes the changed 181-byte file itself. The replay requires its SHA-256 to equal `5b69180c8419ceaf977590a28634f62264a6231ee75cd84eea9cbd20d45ca1a2`, recorded from a build of the same change by the external compiler.
+
+The workflow also runs on changes to the two library modules. A change to `stream-map` or the stream primitives that alters the lowered term fails `pFromModules` or `qFromModules`. That is the intended signal: the packed files would no longer be the compilation of the library.
+
+## What survives across an interaction
+
+The relation `Residual.Related` identifies the target closure at a source cut. [Cursor.lean](Cursor.lean) and [Filters.lean](Filters.lean) state what each interaction preserves:
+
+| Theorem | Statement |
+|---|---|
+| `initialCursor` | The closure of each decoded file is related to the empty cut. |
+| `writeCursor` | After an emitted byte, the closure returned as the cell tail is related to the source after that byte. |
+| `requestCursor` | When the target requests input, the writer is open. Supplying a byte or EOF preserves the relation with the open tail filled. |
+| `doneCursor` | Completion exhibits the encoded empty list. |
+| `productiveCursor` | At a related cursor the next reply exists, is unique and equals the source's reply. |
+| `lookTerminates` | Internal reduction at an observation is accessible under the deterministic transition relation. No infinite silent alternative exists at that boundary. |
+| `internalResidual` | At every internal state reached during an observer query, the same terminal result stays reachable and internal evaluation terminates. |
+
+`pFileCursor`, `qFileCursor` and `pqFileCursor` start each relation at the closure of its decoded file. `pFileCorrect`, `qFileCorrect` and `pqFileCorrect` give the all-prefix statement for the decoded files. If a query forces the open tail or runs past the end, a neutral head cannot read back as the closed lambda that a successful answer requires. This gives both directions of the contract, including refusal of an incorrect proposed byte.
+
+The only exhaustive byte calculation checks that folding eight encoded bits recovers each of the 256 octets. The mapper and prefix routines admit other callbacks whose compiled behavior meets the stated per-octet premise. The proof discharges that premise for the carriage-return mapper and the line-feed predicate.
+
+## Where strict source evaluation and the target differ
+
+Two results bound the claim.
+
+**In Lean.** `completed_outputs_insufficient` in [Interaction.lean](Interaction.lean) exhibits a source probe and its EOF-strict wrapper that agree at every output position on every completed input. Against a client that waits for each echo before sending more, the wrapper blocks after the first byte and the original finishes. Equality on completed inputs therefore does not establish equality of interaction.
+
+**Recorded, not replayed here.** [strict-let.esk](strict-let.esk) binds `(stream-cdr s)` to an unused local and returns a singleton holding the first byte. Native Eshkol v1.4.0-connection at `-O 1`, given the byte `41` with the writer held open, consumed it, waited, and returned `41` only after EOF. The 467-bit BLC8 lowering of the same source returned `41` with the writer still open. Reproducing this needs the external compiler, so this directory records the observation and its digests and does not gate on it.
+
+| Recorded subject | SHA-256 |
+|---|---|
+| `strict-let.esk` | `16f0058c0d39e44f4fd0eca547c5c4cc6bd670508f59e7817ca17e0c64591bca` |
+| Native compiler executable | `e6031e07c7a353f94271a7e23efdba547306c57d9a4ced28c81670795bf42a0b` |
+| Native strict-let executable | `1897cda37314240e6a5ff4928e09421d617e3b83afaaabad345b44ca2430ca15` |
+| Packed strict-let artifact | `9fb4b7082119e16723d16dc1ff095b101ba44cc063afabbc7dc8d174a696bdca` |
+
+A general source theorem needs a premise justifying each elided strict evaluation, or a lowering that preserves the required demand.
+
+## An eager lowering that preserves the demand
+
+The compact lowering above elides the unused `(stream-cdr s)` of [strict-let.esk](strict-let.esk). A second lowering passes every source function a return continuation, evaluates operands and `let` initializers before the body, and returns a thunk for `delay` without entering it. The external compiler produced both lowerings of each source. This directory holds the packed files, and the replay starts from their bytes.
+
+| Source and entry | Compact | Eager |
+|---|---:|---:|
+| P, map CR to LF | 1,225 bits, `p.blc8` | 1,748 bits, `eager-p.blc8` |
+| Q, inclusive first line | 1,000 bits, `q.blc8` | 1,536 bits, `eager-q.blc8` |
+| Q after P, linked | 2,233 bits, `pq.blc8` | 3,292 bits, `eager-pq.blc8` |
+| `strict-let.esk`, `probe` | 467 bits, `compact-let.blc8` | 778 bits, `eager-let.blc8` |
+| [strict-diverge.esk](strict-diverge.esk), `probe` | 369 bits, `compact-loop.blc8` | 395 bits, `eager-loop.blc8` |
+| `strict-diverge.esk`, `deferred` | 369 bits, `compact-deferred.blc8` | 404 bits, `eager-deferred.blc8` |
+| `strict-diverge.esk`, `scoped` | 861 bits, `compact-scoped.blc8` | 956 bits, `eager-scoped.blc8` |
+
+**The distinction, now checked.** [Strict.lean](Strict.lean) defines a strict source machine with application, binding, branching, recursion, promises and the stream primitives. Its transitions separate internal work, receipt of a byte or EOF, a blocked request and return. `CorrespondsAt source target i` says that the source has a finite run giving reply `r` at output position `i` exactly when the target has a derivation of `r` there.
+
+| Input available to the strict-let probe | Source and `eager-let.blc8` | `compact-let.blc8` |
+|---|---|---|
+| Empty, writer open | Request input | |
+| Empty, EOF | Complete | |
+| `41`, writer open | Request input | Emit `41` |
+| `41`, EOF | Emit `41`, then complete | Emit `41` |
+| `41 42`, writer open | Emit `41`, then complete | |
+
+`strict_let_contract` proves the middle column for every finite prefix, either writer state and every output position. Heads and residual tails are symbolic in that proof; only the eight-bit wire arithmetic is enumerated. `compact_let_open` derives the right-hand reply for `41` with the writer open, and `compact_disagrees` concludes that the compact file does not correspond to the source there. The observation recorded in the previous section is thereby a kernel-checked statement about the packed bytes.
+
+**An unused diverging initializer.** `probe` in `strict-diverge.esk` binds a non-terminating call to an unused local. The source machine never replies (`Source.loop_never_returns`). The term decoded from `eager-loop.blc8`, applied to the empty input, reaches a repeated residual after 14 head contractions and repeats every six thereafter, so it has a successor at every fuel (`loop_forever`, `loop_correspondence`). The compact file completes (`compact_loop_open`, `compact_loop_closed`).
+
+**Explicit delay and lexical scope.** `deferred` wraps the same call in `delay`. Both lowerings return the input (`eager_deferred_open`, `compact_deferred_open`), and `delay_creation` shows that creating a promise takes two transitions and does not enter its body. `scoped` shadows a variable inside an unused initializer; both lowerings emit the outer value.
+
+**Continuations in general.** For any target initializer, `eager_return`, `eager_demand` and `eager_divergence` show that installing a continuation preserves the preceding silent path to a return, to a request, or to arbitrarily many internal steps. `erase_observation_iff` gives the condition under which an initializer may be dropped: if it returns a value on a finite path with no observer dispatch, discarding it exposes exactly the same next port or terminal state.
+
+**All prefixes for the eager filters.** [Eager.lean](Eager.lean) proves for the terms decoded from `eager-p.blc8`, `eager-q.blc8` and `eager-pq.blc8` the same three properties that hold for the compact files: `StreamCorrect`, a derivation of the specified reply at every prefix, writer state and output position, and equality of the observation function with the specification. `pCorrect`, `qCorrect`, `pqCorrect`
+
+| Property | Theorem |
+|---|---|
+| Each eager file decodes to the term the theorems are about | `eager_p_decode`, `eager_q_decode`, `eager_pq_decode` |
+| Linking the two eager files gives the third | `EagerFiles.linked` |
+| The two lowerings of P, of Q and of the linked pair have equal observations | `compactAgreement` |
+| A single client, and two clients joined by a pipe, cannot distinguish the eager files from the specification | `clients`, `separatedClients` |
+
+Two lowerings of one source that differ in size and in reduction strategy are thus proved observationally equal where the source has no unused strict work, and proved different where it has.
+
+**Hints.** [lowering.py](lowering.py) parses the packed files into Lean terms and writes the weak-head derivations. It is not trusted: Lean checks every derivation, about 12,800 declarations. The five additional false statements for eager lowering are the compact probe's reply presented as a request, the eager probe emitting before its second cell, a changed bit in `eager-let.blc8`, the eager and compact line filters as one file, and the linked eager filters one bit shorter.
+
+**Axioms.** The 19 first-reply derivations and `delay_creation` use `propext` alone. `eager_return`, `eager_demand`, `eager_divergence`, `erase_observation_iff` and `loop_forever` add `Quot.sound`. The remaining 13, including `strict_let_contract` and every all-prefix theorem, also use `Classical.choice`.
+
+**Not claimed.** The source machine and the probe models in `Strict.lean` are written in Lean and are not parsed from the `.esk` files. No theorem covers the external compiler, a general simulation for every source expression, sharing between repeated forces, or cost. Selecting which eager evaluations may be dropped is a separate matter and is not part of this directory.
+
+## NUL-delimited records
+
+`first-nul-record` emits the first record of a NUL-delimited byte stream,
+including its terminating NUL. For example, on `65 10 66 0 67` the output is
+`65 10 66 0`. After the NUL it completes even if the writer remains open.
+Before the delimiter an open tail requests input and EOF completes the record.
+
+The resolver reads [record0.esk](sources/record0.esk), the imported prefix helper and
+their library dependencies. `record0FromModules` identifies the compiled term with
+the decoded [1,002-bit file](record0.blc8) and proves `StreamCorrect` for every
+finite cut, output position and proposed answer. `record0Dependencies` checks the
+reachable declarations, including the module's private predicate. The replay
+also asks Lean to identify the resolved NUL reader with the LF artifact and
+requires rejection. The native gate tests both open and closed input, a caller
+that shadows the private predicate name, and all 256 octet values.
+
+## Native evaluation of the sources
+
+The theorems above are about packed terms and a specification written in Lean. A separate gate runs the Eshkol sources themselves and compares them with that specification.
+
+```sh
+BUILD_DIR=build bash scripts/run_blc_stream_native_gate.sh
+```
+
+[Rows.lean](Rows.lean) evaluates the specification of P, of Q and of Q after P on every input over `41`, `0d`, `0a`, `ff` of length at most three and on four longer inputs, with the writer open and closed, at every output position up to one past the input length. That is 2,580 rows, committed as `tests/fixtures/blc/stream-rows.txt`. The replay fails unless the committed rows are exactly what Lean prints.
+
+[blc_stream_native_test.esk](../../tests/stdlib/blc_stream_native_test.esk) loads [sources/p.esk](sources/p.esk), [sources/q.esk](sources/q.esk) and `strict-let.esk` as ordinary modules over the stock `core.streams`. It presents each finite input as a stream whose tail past the available bytes is empty when the writer has closed and otherwise raises a demand for input. It requires the reply at each position to equal the row, on JIT and AOT with identical output.
+
+Since `pFileCorrect`, `qFileCorrect` and `packedCorrespondence` equate the packed files with the same specification, the native sources and the packed files agree on these rows.
+
+The test also fixes the native replies of the strict-let probe by hand: with one byte available and the writer open it demands input; with the writer closed or a second byte available it emits the first byte and completes. This is the strict behaviour that the compact packed file does not have.
+
+This gate observes the sources in one process, with a demand modelled as a raised condition. It does not run them against an operating-system pipe, so the recorded observation above stays recorded. Agreement is on the row corpus; it is not a proof about the native compiler.
+
+## Controls
+
+The replay requires Lean to refuse a changed bit in `p.blc8`, the claim that linking P then Q yields the file for Q then P, a mapper one bit shorter than 1,225, a stale import presented as resolved, and a renamed export presented as the same graph. `Core.lean` also runs three machine observations on the linked term with an open writer at elaboration time.
+
+## Axioms
+
+| Theorems | Axioms reported by `#print axioms` |
+|---|---|
+| `streaming_correct`, `definitionSite`, `importedBinding`, `firstBinder`, the three resolver `Controls` theorems other than `refusesWrongCapture`, `staleRefused`, `missingTransitive`, `renamePreservesCode`, `changedImportedCode` | `propext` |
+| `lowerScoped`, `compileClosed`, `entrySound`, `entryClosed` | `propext`, `Quot.sound` |
+| The other 30 pinned theorems, including every packed-file and module-to-file statement | `propext`, `Classical.choice`, `Quot.sound` |
+
+The replay fails when any report differs from its pinned list.
+
+## Scope
+
+**Index convention.** All terms are `Verificatum.Lazy.Term`, zero-based. No statement here concerns `core.blc`'s one-based representation or any Eshkol executable.
+
+**Resolved source.** The core language covers lexical functions, curried application, single bindings, conditionals, explicit delay and self recursion.
+
+**Resolution.** The theorems concern the Lean reference resolver on the admitted module forms: `require`, `provide` and `define` with the expressions above. Reading text into that syntax is done by [resolution.py](resolution.py) and is outside the kernel. Filesystem module selection, import aliases and refinement of Eshkol's own resolver or of any compiler's resolver are not claimed.
+
+**Fuel.** Logical fuel is existential at each observation. No cost bound is stated.
+
+**Hosts.** The theorems concern the model's observer. Delivery by an operating-system pipe, arbitrary schedules and I/O failure are outside the claim. The two link orders are both checked as artifacts. The composition theorem is stated for Q after P.

@@ -1,0 +1,4 @@
+(define g (gradient (lambda (v) 1.0) (vector)))
+(if (and (vector? g) (= (vector-length g) 0))
+    (begin (display "PASS: empty vector gradient preserves shape") (newline))
+    (error "FAIL: expected an empty gradient vector"))

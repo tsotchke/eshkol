@@ -200,17 +200,16 @@ int main(int argc, char** argv) {
                              "Windows REPL must not mix static target archives with LLVM-C") &&
          expect_contains(cmake,
                          "if(WIN32)\n"
-                         "    if(TARGET eshkol-run)\n"
-                         "        eshkol_windows_export_runtime(eshkol-run)\n"
-                         "    endif()\n"
-                         "    if(TARGET eshkol-repl)\n"
-                         "        eshkol_windows_export_runtime(eshkol-repl)\n"
-                         "    endif()\n"
+                         "    foreach(_eshkol_export_host IN ITEMS eshkol-run eshkol-repl eshkol-bootstrap)\n"
+                         "        if(TARGET ${_eshkol_export_host})\n"
+                         "            eshkol_windows_export_runtime(${_eshkol_export_host})\n"
+                         "        endif()\n"
+                         "    endforeach()\n"
                          "endif()",
                          "runtime exports are registered once for both drivers, with or without agent FFI") &&
          (cmake.find("Agent FFI modules: lib/agent/c/ not found, skipping") != std::string::npos &&
           cmake.find("Agent FFI modules: lib/agent/c/ not found, skipping") <
-              cmake.find("eshkol_windows_export_runtime(eshkol-run)")
+              cmake.find("eshkol_windows_export_runtime(${_eshkol_export_host})")
               ? true
               : (std::cerr << "missing: runtime export generation is deferred until agent targets exist\n",
                  false)) &&
@@ -278,8 +277,8 @@ int main(int argc, char** argv) {
                          "const bool uses_legacy_compiler_archive =",
                          "LLVM executable link path distinguishes the split runtime archive") &&
          expect_contains(eshkol_run,
-                         "if (uses_legacy_compiler_archive) {\n            append_host_llvm_link_args(link_args);",
-                         "driver link path replays LLVM only for the legacy compiler archive") &&
+                         "if (uses_legacy_compiler_archive || needs_evaluator) {\n            append_host_llvm_link_args(link_args);",
+                         "driver link path replays LLVM only for the legacy compiler archive or runtime evaluator") &&
          expect_contains(platform_runtime, "std::getenv(\"ESHKOL_CXX_COMPILER\")",
                          "installed toolchain supports an explicit runtime compiler override") &&
          expect_contains(platform_runtime, "executable_on_path",

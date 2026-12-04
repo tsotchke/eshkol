@@ -1,0 +1,106 @@
+;;; core/blc_link.esk — packed closed BLC terms and their composition.
+;;;
+;;; A packed term is the core.blc bit encoding written as octets, most
+;;; significant bit first, with the final octet padded. Two closed packed
+;;; terms P and Q link into (lam (app Q (app P (var 1)))), which applied to
+;;; x reduces in one normal-order step to (Q (P x)).
+;;;
+;;; The operations follow the Lean definitions of the same purpose in
+;;; verification/blc-link. Byte-level operations return #f when they refuse
+;;; an input; they never signal an error for malformed data.
+(require core.blc)
+(provide blc-closed? blc-link
+         blc8-pack blc8-read-frame blc8-artifact blc8-link)
+
+(define (blc-closed-below? term depth)
+  (cond
+    ((blc-var? term)
+     (let ((i (blc-var-index term)))
+       (and (integer? i) (>= i 1) (<= i depth))))
+    ((blc-lam? term) (blc-closed-below? (blc-lam-body term) (+ depth 1)))
+    ((blc-app? term)
+     (and (blc-closed-below? (blc-app-fun term) depth)
+          (blc-closed-below? (blc-app-arg term) depth)))
+    (else #f)))
+
+;; #t when every variable refers to an enclosing abstraction of the term.
+(define (blc-closed? term) (blc-closed-below? term 0))
+
+;; Closed terms contain no reference to the new binder, so no index moves.
+(define (blc-link p q)
+  (if (and (blc-closed? p) (blc-closed? q))
+      (blc-lam (blc-app q (blc-app p (blc-var 1))))
+      (error "blc-link: both terms must be closed BLC terms")))
+
+(define (blc8-padding bit-count) (modulo (- 8 (modulo bit-count 8)) 8))
+
+(define (blc8-octet bits pos)
+  (let loop ((i 0) (value 0))
+    (if (= i 8)
+        value
+        (loop (+ i 1)
+              (+ (* 2 value) (if (char=? (string-ref bits (+ pos i)) #\1) 1 0))))))
+
+;; Term -> list of integers 0..255. Padding bits are zero.
+(define (blc8-pack term)
+  (let* ((wire (blc-encode term))
+         (bits (string-append wire (make-string (blc8-padding (string-length wire)) #\0))))
+    (let loop ((pos (- (string-length bits) 8)) (out '()))
+      (if (< pos 0)
+          out
+          (loop (- pos 8) (cons (blc8-octet bits pos) out))))))
+
+(define (blc8-octets? bytes)
+  (cond
+    ((null? bytes) #t)
+    ((pair? bytes)
+     (let ((b (car bytes)))
+       (and (integer? b) (>= b 0) (<= b 255) (blc8-octets? (cdr bytes)))))
+    (else #f)))
+
+(define (blc8-octet->bits b)
+  (let loop ((i 0) (rest b) (out ""))
+    (if (= i 8)
+        out
+        (loop (+ i 1) (quotient rest 2)
+              (string-append (if (= (modulo rest 2) 1) "1" "0") out)))))
+
+(define (blc8-unpack bytes)
+  (let loop ((rest bytes) (out ""))
+    (if (null? rest)
+        out
+        (loop (cdr rest) (string-append out (blc8-octet->bits (car rest)))))))
+
+;; blc-decode signals an error exactly when no term starts the bit string.
+;; The argument holds only 0 and 1 here, so that is the one failure caught.
+(define (blc8-decode-prefix bits)
+  (if (= (string-length bits) 0)
+      #f
+      (guard (malformed (#t #f)) (blc-decode bits))))
+
+(define (blc8-drop bytes count)
+  (if (= count 0) bytes (blc8-drop (cdr bytes) (- count 1))))
+
+;; Octets -> (term . following-octets), or #f. The bits left in the term's
+;; final octet are skipped whatever their value.
+(define (blc8-read-frame bytes)
+  (if (not (blc8-octets? bytes))
+      #f
+      (let ((term (blc8-decode-prefix (blc8-unpack bytes))))
+        (if (not term)
+            #f
+            (let ((used (quotient (+ (string-length (blc-encode term)) 7) 8)))
+              (cons term (blc8-drop bytes used)))))))
+
+;; Octets -> closed term, or #f. Exactly one frame and nothing after it.
+(define (blc8-artifact bytes)
+  (let ((frame (blc8-read-frame bytes)))
+    (if (and frame (null? (cdr frame)) (blc-closed? (car frame)))
+        (car frame)
+        #f)))
+
+;; Two packed closed terms -> their packed link, or #f.
+(define (blc8-link first second)
+  (let ((p (blc8-artifact first))
+        (q (blc8-artifact second)))
+    (if (and p q) (blc8-pack (blc-link p q)) #f)))

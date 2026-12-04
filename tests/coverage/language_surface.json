@@ -20,6 +20,7 @@
         "core.capabilities",
         "core.control.effects",
         "core.control.trampoline",
+        "core.curvature",
         "core.data.base64",
         "core.data.csv",
         "core.data.dataframe",
@@ -4771,6 +4772,476 @@
             {
               "name": "trampoline",
               "line": 18
+            }
+          ]
+        },
+        {
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "required_by": [
+            "stdlib"
+          ],
+          "stdlib_visibility": "stdlib_root_required_module",
+          "requires": [],
+          "exports": [
+            {
+              "name": "chart->sphere",
+              "line": 33,
+              "definition_line": 218,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 218,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-alpha",
+              "line": 26,
+              "definition_line": 94,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 94,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-attention",
+              "line": 32,
+              "definition_line": 198,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 198,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-attention-weights",
+              "line": 32,
+              "definition_line": 204,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 204,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-conformal-factor",
+              "line": 28,
+              "definition_line": 123,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 123,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-convention-id",
+              "line": 26,
+              "definition_line": 93,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 93,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-default-temperature",
+              "line": 32,
+              "definition_line": 179,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 179,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-distance",
+              "line": 28,
+              "definition_line": 115,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 115,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-distance-jet",
+              "line": 29,
+              "definition_line": 128,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 128,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-exp-map",
+              "line": 30,
+              "definition_line": 145,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 145,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-log-map",
+              "line": 30,
+              "definition_line": 149,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 149,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-mobius-add",
+              "line": 31,
+              "definition_line": 157,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 157,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-mobius-scalar",
+              "line": 31,
+              "definition_line": 161,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 161,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-project",
+              "line": 31,
+              "definition_line": 165,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 165,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-riemannian-grad",
+              "line": 31,
+              "definition_line": 169,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 169,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-sq-distance",
+              "line": 28,
+              "definition_line": 119,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 119,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-sq-distance-gradient",
+              "line": 29,
+              "definition_line": 139,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 139,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-sq-distance-jet",
+              "line": 29,
+              "definition_line": 133,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 133,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "chart-transport",
+              "line": 30,
+              "definition_line": 153,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 153,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "geometry-header-check",
+              "line": 27,
+              "definition_line": 103,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 103,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "make-geometry-header",
+              "line": 27,
+              "definition_line": 97,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 97,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "migrate-legacy-ball-point",
+              "line": 34,
+              "definition_line": 223,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 223,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "migrate-legacy-ball-tangent",
+              "line": 34,
+              "definition_line": 227,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 227,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "migrate-legacy-temperature",
+              "line": 35,
+              "definition_line": 232,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 232,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            },
+            {
+              "name": "sphere->chart",
+              "line": 33,
+              "definition_line": 214,
+              "definition_origin": {
+                "module": "core.curvature",
+                "path": "lib/core/curvature.esk",
+                "line": 214,
+                "chain": [
+                  "core.curvature"
+                ]
+              }
+            }
+          ],
+          "top_level_definitions": [
+            {
+              "name": "chart->sphere",
+              "line": 218
+            },
+            {
+              "name": "chart-alpha",
+              "line": 94
+            },
+            {
+              "name": "chart-attention",
+              "line": 198
+            },
+            {
+              "name": "chart-attention-run",
+              "line": 187
+            },
+            {
+              "name": "chart-attention-shape",
+              "line": 181
+            },
+            {
+              "name": "chart-attention-weights",
+              "line": 204
+            },
+            {
+              "name": "chart-check!",
+              "line": 63
+            },
+            {
+              "name": "chart-conformal-factor",
+              "line": 123
+            },
+            {
+              "name": "chart-convention-id",
+              "line": 93
+            },
+            {
+              "name": "chart-default-temperature",
+              "line": 179
+            },
+            {
+              "name": "chart-distance",
+              "line": 115
+            },
+            {
+              "name": "chart-distance-jet",
+              "line": 128
+            },
+            {
+              "name": "chart-exp-map",
+              "line": 145
+            },
+            {
+              "name": "chart-log-map",
+              "line": 149
+            },
+            {
+              "name": "chart-mobius-add",
+              "line": 157
+            },
+            {
+              "name": "chart-mobius-scalar",
+              "line": 161
+            },
+            {
+              "name": "chart-project",
+              "line": 165
+            },
+            {
+              "name": "chart-real",
+              "line": 68
+            },
+            {
+              "name": "chart-riemannian-grad",
+              "line": 169
+            },
+            {
+              "name": "chart-scalar",
+              "line": 81
+            },
+            {
+              "name": "chart-size",
+              "line": 73
+            },
+            {
+              "name": "chart-sq-distance",
+              "line": 119
+            },
+            {
+              "name": "chart-sq-distance-gradient",
+              "line": 139
+            },
+            {
+              "name": "chart-sq-distance-jet",
+              "line": 133
+            },
+            {
+              "name": "chart-transport",
+              "line": 153
+            },
+            {
+              "name": "chart-vector",
+              "line": 86
+            },
+            {
+              "name": "chart-zeros",
+              "line": 78
+            },
+            {
+              "name": "geometry-header-check",
+              "line": 103
+            },
+            {
+              "name": "make-geometry-header",
+              "line": 97
+            },
+            {
+              "name": "migrate-legacy-ball-point",
+              "line": 223
+            },
+            {
+              "name": "migrate-legacy-ball-tangent",
+              "line": 227
+            },
+            {
+              "name": "migrate-legacy-temperature",
+              "line": 232
+            },
+            {
+              "name": "sphere->chart",
+              "line": 214
             }
           ]
         },
@@ -13727,40 +14198,44 @@
               "line": 121
             },
             {
+              "module": "core.curvature",
+              "line": 122
+            },
+            {
               "module": "core.exact_linalg",
-              "line": 125
+              "line": 126
             },
             {
               "module": "core.symbolic",
-              "line": 129
+              "line": 130
             },
             {
               "module": "core.pde.ns-residual",
-              "line": 135
+              "line": 136
             },
             {
               "module": "core.ad.taylor_models",
-              "line": 143
+              "line": 144
             },
             {
               "module": "core.ad.interval_jet",
-              "line": 150
-            },
-            {
-              "module": "core.ad.compact_bounds",
               "line": 151
             },
             {
-              "module": "core.torus",
+              "module": "core.ad.compact_bounds",
               "line": 152
             },
             {
-              "module": "core.ad.interval_tensor",
+              "module": "core.torus",
               "line": 153
             },
             {
+              "module": "core.ad.interval_tensor",
+              "line": 154
+            },
+            {
               "module": "ml.optimization",
-              "line": 156
+              "line": 157
             }
           ],
           "exports": [],
@@ -13779,27 +14254,27 @@
             },
             {
               "name": "current-time-us",
-              "line": 166
+              "line": 167
             },
             {
               "name": "random-normal-tensor",
-              "line": 162
+              "line": 163
             },
             {
               "name": "random-tensor",
-              "line": 159
+              "line": 160
             },
             {
               "name": "time-it",
-              "line": 180
+              "line": 181
             },
             {
               "name": "time-ns",
-              "line": 170
+              "line": 171
             },
             {
               "name": "time-us",
-              "line": 176
+              "line": 177
             }
           ]
         }
@@ -13812,26 +14287,26 @@
     }
   },
   "counts": {
-    "builtins_total": 1069,
-    "builtins_in_vm_table": 800,
-    "builtins_in_llvm_aot_dispatch": 811,
-    "builtins_aot_only": 247,
+    "builtins_total": 1144,
+    "builtins_in_vm_table": 1095,
+    "builtins_in_llvm_aot_dispatch": 825,
+    "builtins_aot_only": 27,
     "quantum_agent_ffi_builtins": 22,
     "special_forms": 122,
     "ast_ops": 114,
-    "prelude": 637
+    "prelude": 739
   },
   "builtins_by_category": {
-    "ffi_system": 302,
-    "tensor_ad": 227,
+    "ffi_system": 304,
+    "tensor_ad": 245,
+    "misc": 99,
     "numeric": 90,
     "predicate": 76,
     "geometry": 56,
     "list_pair": 53,
     "io_port": 52,
-    "misc": 45,
     "string_char": 42,
-    "consciousness": 35,
+    "consciousness": 36,
     "vector": 24,
     "hash": 22,
     "control_flow": 15,
@@ -13969,10 +14444,13 @@
   "builtins": [
     {
       "name": "%",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        36
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -14069,6 +14547,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -14139,6 +14618,30 @@
       "category": "numeric"
     },
     {
+      "name": "__arena-used",
+      "ids": [
+        2903
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "__eshkol-emergency-exit",
+      "ids": [
+        2259
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "__eshkol_parameter_convert",
       "ids": [],
       "arity": null,
@@ -14205,6 +14708,30 @@
       "category": "vector"
     },
     {
+      "name": "_diff-quoted",
+      "ids": [
+        2830
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_directional-derivative-eval",
+      "ids": [
+        2828
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "_display2",
       "ids": [
         2226
@@ -14230,6 +14757,30 @@
       "category": "misc"
     },
     {
+      "name": "_environment-packed",
+      "ids": [
+        2826
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_eval-packed",
+      "ids": [
+        2824
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "_format-list",
       "ids": [
         2035
@@ -14239,6 +14790,30 @@
       "backends": [
         "vm",
         "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_interaction-environment-packed",
+      "ids": [
+        2825
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_laplacian-eval",
+      "ids": [
+        2829
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
       ],
       "category": "misc"
     },
@@ -14302,6 +14877,18 @@
       ],
       "category": "misc",
       "mirrors": "newline"
+    },
+    {
+      "name": "_null-environment-packed",
+      "ids": [
+        2827
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "_number->string-2",
@@ -14450,6 +15037,339 @@
       "category": "tensor_ad"
     },
     {
+      "name": "_wave2b-swish",
+      "ids": [
+        2560
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "swish"
+    },
+    {
+      "name": "_wave3-call-input",
+      "ids": [
+        2726
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "call-with-input-file"
+    },
+    {
+      "name": "_wave3-call-output",
+      "ids": [
+        2727
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "call-with-output-file"
+    },
+    {
+      "name": "_wave3-check-port",
+      "ids": [
+        2728
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "call-with-port"
+    },
+    {
+      "name": "_wave3-flush-output-port",
+      "ids": [
+        2708
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "flush-output-port"
+    },
+    {
+      "name": "_wave3-input-parameter",
+      "ids": [
+        2704
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "current-input-port"
+    },
+    {
+      "name": "_wave3-output-parameter",
+      "ids": [
+        2705
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "current-output-port"
+    },
+    {
+      "name": "_wave3-peek-char",
+      "ids": [
+        2711
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "peek-char"
+    },
+    {
+      "name": "_wave3-peek-u8",
+      "ids": [
+        2712
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "peek-u8"
+    },
+    {
+      "name": "_wave3-randint",
+      "ids": [
+        2742
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "randint"
+    },
+    {
+      "name": "_wave3-randn",
+      "ids": [
+        2743
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "randn"
+    },
+    {
+      "name": "_wave3-read-bytevector",
+      "ids": [
+        2714
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "read-bytevector!"
+    },
+    {
+      "name": "_wave3-read-string",
+      "ids": [
+        2713
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "read-string"
+    },
+    {
+      "name": "_wave3-report-environment",
+      "ids": [
+        2735
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "scheme-report-environment"
+    },
+    {
+      "name": "_wave3-time-result",
+      "ids": [
+        2741
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "time"
+    },
+    {
+      "name": "_wave3-u8-ready",
+      "ids": [
+        2710
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "u8-ready?"
+    },
+    {
+      "name": "_wave3-with-input",
+      "ids": [
+        2729
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "with-input-from-file"
+    },
+    {
+      "name": "_wave3-with-output",
+      "ids": [
+        2730
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "with-output-to-file"
+    },
+    {
+      "name": "_wave3-write-line",
+      "ids": [
+        2731
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "write-line"
+    },
+    {
+      "name": "_wave3-write-shared",
+      "ids": [
+        2733
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "write-shared"
+    },
+    {
+      "name": "_wave3-write-simple",
+      "ids": [
+        2732
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc",
+      "mirrors": "write-simple"
+    },
+    {
+      "name": "_wave4b-reserved-2835",
+      "ids": [
+        2835
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_wave4b-reserved-2836",
+      "ids": [
+        2836
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_wave4b-reserved-2837",
+      "ids": [
+        2837
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_wave4b-reserved-2838",
+      "ids": [
+        2838
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "_wave4b-reserved-2839",
+      "ids": [
+        2839
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "_write1",
       "ids": [
         212
@@ -14492,6 +15412,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"
@@ -14848,6 +15769,18 @@
       "category": "tensor_ad"
     },
     {
+      "name": "ad-squared-distance",
+      "ids": [
+        2901
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
       "name": "ad-sub",
       "ids": [
         395
@@ -14979,30 +15912,39 @@
     },
     {
       "name": "adagrad-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2601
+      ],
+      "arity": 5,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "adam-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2599
+      ],
+      "arity": 9,
+      "min_arity": 6,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "adamw-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2600
+      ],
+      "arity": 10,
+      "min_arity": 6,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -15033,13 +15975,26 @@
     },
     {
       "name": "addr-of",
+      "ids": [
+        2911
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm",
+        "native_llvm"
+      ],
+      "category": "ffi_system"
+    },
+    {
+      "name": "alignof",
       "ids": [],
       "arity": null,
       "min_arity": null,
       "backends": [
         "native_llvm"
       ],
-      "category": "ffi_system"
+      "category": "misc"
     },
     {
       "name": "allow-sleep",
@@ -15106,10 +16061,13 @@
     },
     {
       "name": "append-file",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2717
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -15139,6 +16097,18 @@
         "native_llvm"
       ],
       "category": "tensor_ad"
+    },
+    {
+      "name": "arena_tape_release",
+      "ids": [
+        2900
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "arithmetic-shift",
@@ -15242,100 +16212,154 @@
     },
     {
       "name": "atomic-compare-exchange!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2922
+      ],
+      "arity": 6,
+      "min_arity": 6,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-exchange!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2921
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-add!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2923
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-and!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2925
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-or!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2926
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-sub!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2924
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-fetch-xor!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2927
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-load",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2919
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "atomic-store!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2920
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
-      "name": "avg-pool2d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "name": "autodiff-forward",
+      "ids": [
+        2833
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "autodiff-reverse",
+      "ids": [
+        2834
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "avg-pool2d",
+      "ids": [
+        2574
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -15407,40 +16431,52 @@
     },
     {
       "name": "batch-norm",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2576
+      ],
+      "arity": 5,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "bce-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2561
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "binary-cross-entropy-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2562
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "binary-port?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2700
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -15457,6 +16493,16 @@
         "native_llvm"
       ],
       "category": "numeric"
+    },
+    {
+      "name": "bit-offset",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
     },
     {
       "name": "bit-shift-left",
@@ -15845,6 +16891,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -15855,6 +16902,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -15865,6 +16913,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -15884,10 +16933,13 @@
     },
     {
       "name": "causal-mask",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2584
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16098,6 +17150,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -16117,10 +17170,13 @@
     },
     {
       "name": "celu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2550
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16225,50 +17281,65 @@
     },
     {
       "name": "char-ci<=?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2403
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
     },
     {
       "name": "char-ci<?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2401
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
     },
     {
       "name": "char-ci=?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2400
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
     },
     {
       "name": "char-ci>=?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2404
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
     },
     {
       "name": "char-ci>?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2402
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -16288,10 +17359,13 @@
     },
     {
       "name": "char-foldcase",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2405
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -16324,10 +17398,13 @@
     },
     {
       "name": "char-ready?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2407
+      ],
+      "arity": 1,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -16447,10 +17524,13 @@
     },
     {
       "name": "check-grad-health",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2595
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16469,30 +17549,39 @@
     },
     {
       "name": "clip-grad-norm!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2596
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "close-input-port",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2706
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
     },
     {
       "name": "close-output-port",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2707
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -16525,10 +17614,13 @@
     },
     {
       "name": "compiler-fence",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2928
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -16565,6 +17657,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16682,110 +17775,143 @@
     },
     {
       "name": "contrastive-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2563
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "conv1d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2577
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "conv2d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2578
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "conv3d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2579
+      ],
+      "arity": 4,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "coroutine-raise",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2805
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-release!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2806
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-resume",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2802
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-stats",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2807
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-status",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2804
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine-yield",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2803
+      ],
+      "arity": 1,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "coroutine?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2801
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
@@ -16818,20 +17944,26 @@
     },
     {
       "name": "cosine-annealing-lr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2603
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "cosine-embedding-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2564
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -16876,10 +18008,13 @@
     },
     {
       "name": "current-coroutine",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2808
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
@@ -16903,6 +18038,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -16933,10 +18069,13 @@
     },
     {
       "name": "current-jiffy",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2736
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -16954,30 +18093,39 @@
     },
     {
       "name": "current-second",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2738
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "current-seconds",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2739
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "current-time",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2740
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -17059,10 +18207,13 @@
     },
     {
       "name": "dataloader-has-next?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2608
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad",
@@ -17072,40 +18223,52 @@
     },
     {
       "name": "dataloader-length",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2609
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "dataloader-next",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2610
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "dataloader-reset",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2611
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "dataloader-reset!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2612
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17159,6 +18322,16 @@
       "category": "ffi_system"
     },
     {
+      "name": "define-layout",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "deflate",
       "ids": [
         2018
@@ -17173,10 +18346,13 @@
     },
     {
       "name": "delete-directory",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2724
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -17209,20 +18385,26 @@
     },
     {
       "name": "dequant-q4_0",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2588
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "dequant-q8_0",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2589
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17246,6 +18428,18 @@
       ],
       "arity": 3,
       "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "det",
+      "ids": [
+        2500
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
         "vm"
       ],
@@ -17278,10 +18472,13 @@
     },
     {
       "name": "digit-value",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2406
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -17325,20 +18522,26 @@
     },
     {
       "name": "directory-exists?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2722
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "directory-list",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2725
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -17443,6 +18646,90 @@
       "category": "ffi_system"
     },
     {
+      "name": "dnc-alloc-weights",
+      "ids": [
+        2634
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-content-address",
+      "ids": [
+        2632
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-loc-address",
+      "ids": [
+        2633
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-memory?",
+      "ids": [
+        2631
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-read",
+      "ids": [
+        2635
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-read-grad",
+      "ids": [
+        2637
+      ],
+      "arity": 4,
+      "min_arity": 4,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dnc-write!",
+      "ids": [
+        2636
+      ],
+      "arity": 4,
+      "min_arity": 4,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
       "name": "drop",
       "ids": [
         904
@@ -17456,10 +18743,13 @@
     },
     {
       "name": "dropout",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2580
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17540,6 +18830,18 @@
       "name": "dual-log",
       "ids": [
         380
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "dual-number?",
+      "ids": [
+        2832
       ],
       "arity": 1,
       "min_arity": 1,
@@ -17635,30 +18937,39 @@
     },
     {
       "name": "einsum",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2505
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "elu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2551
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "embedding",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2581
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -17669,16 +18980,32 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
-      "name": "eof-object",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "name": "environment",
+      "ids": [
+        2822
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "eof-object",
+      "ids": [
+        2709
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -17699,7 +19026,7 @@
     {
       "name": "eq?",
       "ids": [
-        133
+        2258
       ],
       "arity": 2,
       "min_arity": 2,
@@ -17789,10 +19116,13 @@
     },
     {
       "name": "eval",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2820
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -17893,6 +19223,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -17916,6 +19247,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -17926,6 +19258,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -18035,10 +19368,13 @@
     },
     {
       "name": "exponential-decay-lr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2604
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -18087,6 +19423,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -18142,11 +19479,27 @@
       "category": "ffi_system"
     },
     {
-      "name": "feed-forward",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "name": "features",
+      "ids": [
+        2381
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "feed-forward",
+      "ids": [
+        2582
+      ],
+      "arity": 5,
+      "min_arity": 5,
+      "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -18260,6 +19613,36 @@
       "category": "consciousness"
     },
     {
+      "name": "field-addr",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "field-ref",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "field-set!",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "file-atime",
       "ids": [
         1753
@@ -18300,10 +19683,13 @@
     },
     {
       "name": "file-delete",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2719
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -18375,10 +19761,13 @@
     },
     {
       "name": "file-readable?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2720
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -18437,10 +19826,13 @@
     },
     {
       "name": "file-writable?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2721
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -18528,6 +19920,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -18538,6 +19931,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -18548,6 +19942,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -18558,16 +19953,20 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
     },
     {
       "name": "focal-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2565
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -18575,7 +19974,7 @@
     {
       "name": "force",
       "ids": [
-        626
+        132
       ],
       "arity": 1,
       "min_arity": 1,
@@ -18669,6 +20068,19 @@
         "vm"
       ],
       "category": "consciousness"
+    },
+    {
+      "name": "free-energy-bethe",
+      "ids": [
+        528
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm",
+        "native_llvm"
+      ],
+      "category": "misc"
     },
     {
       "name": "fs-unwatch",
@@ -18776,10 +20188,13 @@
     },
     {
       "name": "gelu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2552
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -19052,20 +20467,26 @@
     },
     {
       "name": "hard-sigmoid",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2553
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "hard-swish",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2554
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -19241,10 +20662,13 @@
     },
     {
       "name": "hash-table-ref",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2448
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "hash"
@@ -19354,10 +20778,13 @@
     },
     {
       "name": "hinge-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2566
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -19506,10 +20933,13 @@
     },
     {
       "name": "huber-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2567
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -19930,6 +21360,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -19940,16 +21371,20 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
     },
     {
       "name": "input-port-open?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2702
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -20008,10 +21443,13 @@
     },
     {
       "name": "interaction-environment",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2821
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -20078,10 +21516,13 @@
     },
     {
       "name": "jiffies-per-second",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2737
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -20124,20 +21565,26 @@
     },
     {
       "name": "kaiming-normal!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2590
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "kaiming-uniform!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2591
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20193,10 +21640,13 @@
     },
     {
       "name": "kb-load",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2744
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "consciousness"
@@ -20205,6 +21655,18 @@
       "name": "kb-query",
       "ids": [
         512
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "consciousness"
+    },
+    {
+      "name": "kb-query-prefix",
+      "ids": [
+        2745
       ],
       "arity": 2,
       "min_arity": 2,
@@ -20253,20 +21715,26 @@
     },
     {
       "name": "kl-div-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2568
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "label-smoothing-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2569
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20289,6 +21757,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"
@@ -20334,20 +21803,26 @@
     },
     {
       "name": "leaky-relu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2555
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "lecun-normal!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2594
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20358,6 +21833,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -20416,10 +21892,13 @@
     },
     {
       "name": "linear-warmup-lr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2605
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20454,6 +21933,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"
@@ -20665,10 +22145,13 @@
     },
     {
       "name": "mae-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2570
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -20737,33 +22220,54 @@
     },
     {
       "name": "make-coroutine",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2800
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "control_flow"
     },
     {
       "name": "make-dataloader",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2607
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "make-directory",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2723
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
+    },
+    {
+      "name": "make-dnc-memory",
+      "ids": [
+        2630
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "make-dual",
@@ -20776,6 +22280,18 @@
         "vm"
       ],
       "category": "tensor_ad"
+    },
+    {
+      "name": "make-dual-number",
+      "ids": [
+        2831
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
     },
     {
       "name": "make-euclidean-manifold-handle",
@@ -20972,6 +22488,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -21250,10 +22767,13 @@
     },
     {
       "name": "matrix-to-string",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2533
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -21271,10 +22791,13 @@
     },
     {
       "name": "max-pool2d",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2575
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21293,10 +22816,13 @@
     },
     {
       "name": "memory-fence",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2929
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -21338,10 +22864,13 @@
     },
     {
       "name": "mish",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2556
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21415,6 +22944,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -21473,10 +23003,13 @@
     },
     {
       "name": "mse-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2571
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21495,10 +23028,13 @@
     },
     {
       "name": "multi-head-attention",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2583
+      ],
+      "arity": 9,
+      "min_arity": 8,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21568,10 +23104,13 @@
     },
     {
       "name": "norm",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2502
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21591,20 +23130,26 @@
     },
     {
       "name": "null-environment",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2823
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
     },
     {
       "name": "null-ptr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2910
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -21685,6 +23230,16 @@
       "category": "ffi_system"
     },
     {
+      "name": "offsetof",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "on!",
       "ids": [
         1998
@@ -21723,10 +23278,13 @@
     },
     {
       "name": "onnx-export-tensor",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2734
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -21798,10 +23356,13 @@
     },
     {
       "name": "open-output-file-append",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2718
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -21847,20 +23408,26 @@
     },
     {
       "name": "outer",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2504
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "output-port-open?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2703
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -21880,20 +23447,26 @@
     },
     {
       "name": "pad",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2506
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "padding-mask",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2585
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22133,6 +23706,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -22143,6 +23717,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -22173,10 +23748,13 @@
     },
     {
       "name": "poll-fd",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2906
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -22209,10 +23787,13 @@
     },
     {
       "name": "positional-encoding",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2586
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -22297,10 +23878,13 @@
     },
     {
       "name": "procedure-arity",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2380
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
@@ -22482,40 +24066,52 @@
     },
     {
       "name": "ptr->string",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2915
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "ptr->string-n",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2916
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "ptr->usize",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2912
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "ptr-add",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2914
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -22622,6 +24218,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -22632,6 +24229,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -22714,10 +24312,13 @@
     },
     {
       "name": "read-file",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2715
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -22741,6 +24342,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -22953,6 +24555,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"
@@ -22963,6 +24566,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"
@@ -22973,6 +24577,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"
@@ -23104,26 +24709,33 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
     },
     {
       "name": "rmsprop-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2602
+      ],
+      "arity": 6,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "rotary-embedding",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2587
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23160,9 +24772,94 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc_core"
+    },
+    {
+      "name": "sdnc-improve!",
+      "ids": [
+        2656
+      ],
+      "arity": 4,
+      "min_arity": 4,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-params",
+      "ids": [
+        2653
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-program",
+      "ids": [
+        2650
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-run",
+      "ids": [
+        2652
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-set-params!",
+      "ids": [
+        2654
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc-weight-grad",
+      "ids": [
+        2655
+      ],
+      "arity": 4,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "sdnc?",
+      "ids": [
+        2651
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
     },
     {
       "name": "se3-exp",
@@ -23202,10 +24899,13 @@
     },
     {
       "name": "selu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2557
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23320,10 +25020,13 @@
     },
     {
       "name": "sgd-step",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2598
+      ],
+      "arity": 5,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23453,10 +25156,13 @@
     },
     {
       "name": "silu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2558
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23488,11 +25194,24 @@
       "category": "numeric"
     },
     {
-      "name": "sleep",
+      "name": "sizeof",
       "ids": [],
       "arity": null,
       "min_arity": null,
       "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
+      "name": "sleep",
+      "ids": [
+        1718
+      ],
+      "arity": 1,
+      "min_arity": 1,
+      "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -23524,20 +25243,26 @@
     },
     {
       "name": "slice",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2507
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "smooth-l1-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2572
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23620,10 +25345,13 @@
     },
     {
       "name": "softplus",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2559
+      ],
+      "arity": 2,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23690,10 +25418,13 @@
     },
     {
       "name": "split",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2508
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -23704,6 +25435,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"
@@ -23736,10 +25468,13 @@
     },
     {
       "name": "squeeze",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2509
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23759,20 +25494,36 @@
     },
     {
       "name": "stack",
+      "ids": [
+        2511
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm",
+        "native_llvm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
+      "name": "static-assert",
       "ids": [],
       "arity": null,
       "min_arity": null,
       "backends": [
         "native_llvm"
       ],
-      "category": "tensor_ad"
+      "category": "misc"
     },
     {
       "name": "step-decay-lr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2606
+      ],
+      "arity": 4,
+      "min_arity": 4,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -23892,20 +25643,26 @@
     },
     {
       "name": "string-ci<=?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2414
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
     },
     {
       "name": "string-ci<?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2413
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -23925,20 +25682,26 @@
     },
     {
       "name": "string-ci>=?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2416
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
     },
     {
       "name": "string-ci>?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2415
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -23957,10 +25720,13 @@
     },
     {
       "name": "string-contains?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2418
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -23980,10 +25746,13 @@
     },
     {
       "name": "string-copy!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2421
+      ],
+      "arity": 5,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -24042,10 +25811,13 @@
     },
     {
       "name": "string-foldcase",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2417
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -24056,16 +25828,20 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
     },
     {
       "name": "string-index",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2419
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -24114,6 +25890,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -24146,10 +25923,13 @@
     },
     {
       "name": "string-port?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2422
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -24193,10 +25973,13 @@
     },
     {
       "name": "string-set!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2420
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "string_char"
@@ -24254,10 +26037,13 @@
     },
     {
       "name": "string<=?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2410
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -24290,20 +26076,26 @@
     },
     {
       "name": "string>=?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2411
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
     },
     {
       "name": "string>?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2412
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -24388,6 +26180,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -24433,10 +26226,13 @@
     },
     {
       "name": "system",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2905
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -24480,6 +26276,18 @@
       "category": "numeric"
     },
     {
+      "name": "target-intrinsic",
+      "ids": [
+        2930
+      ],
+      "arity": 3,
+      "min_arity": 3,
+      "backends": [
+        "vm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "taylor",
       "ids": [
         757
@@ -24518,10 +26326,13 @@
     },
     {
       "name": "tensor->vector",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2513
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24567,20 +26378,26 @@
     },
     {
       "name": "tensor-argmax",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2517
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-argmin",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2518
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24600,20 +26417,26 @@
     },
     {
       "name": "tensor-cholesky",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2525
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-corrcoef",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2524
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24633,10 +26456,13 @@
     },
     {
       "name": "tensor-cov",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2523
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24656,20 +26482,26 @@
     },
     {
       "name": "tensor-det",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2501
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-disk-fill!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2530
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24754,10 +26586,13 @@
     },
     {
       "name": "tensor-length",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2515
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24790,10 +26625,13 @@
     },
     {
       "name": "tensor-lu",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2526
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -24897,6 +26735,18 @@
       "category": "tensor_ad"
     },
     {
+      "name": "tensor-norm",
+      "ids": [
+        2503
+      ],
+      "arity": 0,
+      "min_arity": 0,
+      "backends": [
+        "vm"
+      ],
+      "category": "tensor_ad"
+    },
+    {
       "name": "tensor-pow",
       "ids": [
         445
@@ -24911,40 +26761,52 @@
     },
     {
       "name": "tensor-qr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2527
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-rect-fill!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2531
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-reduce",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2519
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-reduce-all",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2520
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25003,10 +26865,13 @@
     },
     {
       "name": "tensor-set",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2516
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25052,10 +26917,13 @@
     },
     {
       "name": "tensor-solve",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2528
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25075,10 +26943,13 @@
     },
     {
       "name": "tensor-std",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2521
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25109,20 +26980,26 @@
     },
     {
       "name": "tensor-svd",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2529
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "tensor-token-estimate",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2532
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25142,10 +27019,13 @@
     },
     {
       "name": "tensor-var",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2522
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25333,10 +27213,13 @@
     },
     {
       "name": "textual-port?",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2701
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -25369,20 +27252,26 @@
     },
     {
       "name": "thread-pool-stats",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2904
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "tile",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2512
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25427,16 +27316,20 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "train-test-split",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2613
+      ],
+      "arity": 3,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25468,10 +27361,13 @@
     },
     {
       "name": "triplet-loss",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2573
+      ],
+      "arity": 4,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25482,6 +27378,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -25505,6 +27402,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -25515,6 +27413,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -25525,6 +27424,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "numeric"
@@ -25717,6 +27617,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "predicate"
@@ -25747,6 +27648,16 @@
       "category": "ffi_system"
     },
     {
+      "name": "unsafe-asm",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "misc"
+    },
+    {
       "name": "unsetenv",
       "ids": [
         1713
@@ -25761,10 +27672,13 @@
     },
     {
       "name": "unsqueeze",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2510
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -25823,10 +27737,13 @@
     },
     {
       "name": "usize->ptr",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2913
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
@@ -25883,10 +27800,13 @@
     },
     {
       "name": "vector->tensor",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2514
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "vector"
@@ -25930,6 +27850,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "vector"
@@ -25997,10 +27918,13 @@
     },
     {
       "name": "vector-to-string",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2534
+      ],
+      "arity": 0,
+      "min_arity": 0,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "vector"
@@ -26044,31 +27968,60 @@
       "category": "misc_core"
     },
     {
-      "name": "volatile-load",
+      "name": "volatile-field-ref",
       "ids": [],
       "arity": null,
       "min_arity": null,
       "backends": [
+        "native_llvm"
+      ],
+      "category": "ffi_system"
+    },
+    {
+      "name": "volatile-field-set!",
+      "ids": [],
+      "arity": null,
+      "min_arity": null,
+      "backends": [
+        "native_llvm"
+      ],
+      "category": "ffi_system"
+    },
+    {
+      "name": "volatile-load",
+      "ids": [
+        2917
+      ],
+      "arity": 2,
+      "min_arity": 2,
+      "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "volatile-store!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2918
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "ffi_system"
     },
     {
       "name": "vqe-energy-primitive",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2902
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "misc"
@@ -26191,6 +28144,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -26213,6 +28167,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -26268,10 +28223,13 @@
     },
     {
       "name": "write-file",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2716
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -26282,6 +28240,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -26292,6 +28251,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -26302,6 +28262,7 @@
       "arity": null,
       "min_arity": null,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "io_port"
@@ -26406,20 +28367,26 @@
     },
     {
       "name": "xavier-normal!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2592
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
     },
     {
       "name": "xavier-uniform!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2593
+      ],
+      "arity": 3,
+      "min_arity": 3,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -26504,10 +28471,13 @@
     },
     {
       "name": "zero-grad!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        2597
+      ],
+      "arity": 1,
+      "min_arity": 1,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "tensor_ad"
@@ -27875,6 +29845,66 @@
       "binding_category": "unknown"
     },
     {
+      "name": "/rational",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "<",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "<=",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "=",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": ">",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": ">=",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "__keyword-arg",
       "category": "misc",
       "also_builtin": false,
@@ -27987,6 +30017,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "stdlib:lib/stdlib.esk#__keyword-member?"
+    },
+    {
+      "name": "acons",
+      "category": "list_pair",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "adam",
@@ -31931,6 +33971,36 @@
       "binding_identity": "core.list.compound:lib/core/list/compound.esk#cadr"
     },
     {
+      "name": "call-with-input-file",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "call-with-output-file",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "call-with-port",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "capability-allowed?",
       "category": "predicate",
       "also_builtin": false,
@@ -33401,7 +35471,87 @@
       "binding_identity": "core.list.compound:lib/core/list/compound.esk#cddr"
     },
     {
+      "name": "ceil",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci<=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci<?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci>=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char-ci>?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "char<=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char<?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "char=?",
       "category": "predicate",
       "also_builtin": true,
       "sources": [
@@ -33419,6 +35569,1346 @@
       ],
       "provenance": [],
       "binding_category": "unknown"
+    },
+    {
+      "name": "char>?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "chart->sphere",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 33,
+          "defined_at_top_level": true,
+          "definition_line": 218,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 218,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart->sphere",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart->sphere",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart->sphere",
+            "line": 218,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 33,
+          "defined_at_top_level": true,
+          "definition_line": 218,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 218,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart->sphere",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart->sphere",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart->sphere",
+            "line": 218,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart->sphere"
+    },
+    {
+      "name": "chart-alpha",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 26,
+          "defined_at_top_level": true,
+          "definition_line": 94,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 94,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-alpha",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-alpha",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-alpha",
+            "line": 94,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 26,
+          "defined_at_top_level": true,
+          "definition_line": 94,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 94,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-alpha",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-alpha",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-alpha",
+            "line": 94,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-alpha"
+    },
+    {
+      "name": "chart-attention",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 32,
+          "defined_at_top_level": true,
+          "definition_line": 198,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 198,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-attention",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-attention",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-attention",
+            "line": 198,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 32,
+          "defined_at_top_level": true,
+          "definition_line": 198,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 198,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-attention",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-attention",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-attention",
+            "line": 198,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-attention"
+    },
+    {
+      "name": "chart-attention-weights",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 32,
+          "defined_at_top_level": true,
+          "definition_line": 204,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 204,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-attention-weights",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-attention-weights",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-attention-weights",
+            "line": 204,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 32,
+          "defined_at_top_level": true,
+          "definition_line": 204,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 204,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-attention-weights",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-attention-weights",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-attention-weights",
+            "line": 204,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-attention-weights"
+    },
+    {
+      "name": "chart-conformal-factor",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 28,
+          "defined_at_top_level": true,
+          "definition_line": 123,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 123,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-conformal-factor",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-conformal-factor",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-conformal-factor",
+            "line": 123,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 28,
+          "defined_at_top_level": true,
+          "definition_line": 123,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 123,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-conformal-factor",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-conformal-factor",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-conformal-factor",
+            "line": 123,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-conformal-factor"
+    },
+    {
+      "name": "chart-convention-id",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 26,
+          "defined_at_top_level": true,
+          "definition_line": 93,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 93,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-convention-id",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-convention-id",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-convention-id",
+            "line": 93,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 26,
+          "defined_at_top_level": true,
+          "definition_line": 93,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 93,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-convention-id",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-convention-id",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-convention-id",
+            "line": 93,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-convention-id"
+    },
+    {
+      "name": "chart-default-temperature",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 32,
+          "defined_at_top_level": true,
+          "definition_line": 179,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 179,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-default-temperature",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-default-temperature",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-default-temperature",
+            "line": 179,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 32,
+          "defined_at_top_level": true,
+          "definition_line": 179,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 179,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-default-temperature",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-default-temperature",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-default-temperature",
+            "line": 179,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-default-temperature"
+    },
+    {
+      "name": "chart-distance",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 28,
+          "defined_at_top_level": true,
+          "definition_line": 115,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 115,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-distance",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-distance",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-distance",
+            "line": 115,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 28,
+          "defined_at_top_level": true,
+          "definition_line": 115,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 115,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-distance",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-distance",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-distance",
+            "line": 115,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-distance"
+    },
+    {
+      "name": "chart-distance-jet",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 29,
+          "defined_at_top_level": true,
+          "definition_line": 128,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 128,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-distance-jet",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-distance-jet",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-distance-jet",
+            "line": 128,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 29,
+          "defined_at_top_level": true,
+          "definition_line": 128,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 128,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-distance-jet",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-distance-jet",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-distance-jet",
+            "line": 128,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-distance-jet"
+    },
+    {
+      "name": "chart-exp-map",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 30,
+          "defined_at_top_level": true,
+          "definition_line": 145,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 145,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-exp-map",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-exp-map",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-exp-map",
+            "line": 145,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 30,
+          "defined_at_top_level": true,
+          "definition_line": 145,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 145,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-exp-map",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-exp-map",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-exp-map",
+            "line": 145,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-exp-map"
+    },
+    {
+      "name": "chart-log-map",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 30,
+          "defined_at_top_level": true,
+          "definition_line": 149,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 149,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-log-map",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-log-map",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-log-map",
+            "line": 149,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 30,
+          "defined_at_top_level": true,
+          "definition_line": 149,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 149,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-log-map",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-log-map",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-log-map",
+            "line": 149,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-log-map"
+    },
+    {
+      "name": "chart-mobius-add",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 31,
+          "defined_at_top_level": true,
+          "definition_line": 157,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 157,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-mobius-add",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-mobius-add",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-mobius-add",
+            "line": 157,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 31,
+          "defined_at_top_level": true,
+          "definition_line": 157,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 157,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-mobius-add",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-mobius-add",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-mobius-add",
+            "line": 157,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-mobius-add"
+    },
+    {
+      "name": "chart-mobius-scalar",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 31,
+          "defined_at_top_level": true,
+          "definition_line": 161,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 161,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-mobius-scalar",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-mobius-scalar",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-mobius-scalar",
+            "line": 161,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 31,
+          "defined_at_top_level": true,
+          "definition_line": 161,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 161,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-mobius-scalar",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-mobius-scalar",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-mobius-scalar",
+            "line": 161,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-mobius-scalar"
+    },
+    {
+      "name": "chart-project",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 31,
+          "defined_at_top_level": true,
+          "definition_line": 165,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 165,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-project",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-project",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-project",
+            "line": 165,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 31,
+          "defined_at_top_level": true,
+          "definition_line": 165,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 165,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-project",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-project",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-project",
+            "line": 165,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-project"
+    },
+    {
+      "name": "chart-riemannian-grad",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 31,
+          "defined_at_top_level": true,
+          "definition_line": 169,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 169,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-riemannian-grad",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-riemannian-grad",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-riemannian-grad",
+            "line": 169,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 31,
+          "defined_at_top_level": true,
+          "definition_line": 169,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 169,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-riemannian-grad",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-riemannian-grad",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-riemannian-grad",
+            "line": 169,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-riemannian-grad"
+    },
+    {
+      "name": "chart-sq-distance",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 28,
+          "defined_at_top_level": true,
+          "definition_line": 119,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 119,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-sq-distance",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-sq-distance",
+            "line": 119,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 28,
+          "defined_at_top_level": true,
+          "definition_line": 119,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 119,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-sq-distance",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-sq-distance",
+            "line": 119,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance"
+    },
+    {
+      "name": "chart-sq-distance-gradient",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 29,
+          "defined_at_top_level": true,
+          "definition_line": 139,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 139,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-sq-distance-gradient",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance-gradient",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-sq-distance-gradient",
+            "line": 139,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 29,
+          "defined_at_top_level": true,
+          "definition_line": 139,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 139,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-sq-distance-gradient",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance-gradient",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-sq-distance-gradient",
+            "line": 139,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance-gradient"
+    },
+    {
+      "name": "chart-sq-distance-jet",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 29,
+          "defined_at_top_level": true,
+          "definition_line": 133,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 133,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-sq-distance-jet",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance-jet",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-sq-distance-jet",
+            "line": 133,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 29,
+          "defined_at_top_level": true,
+          "definition_line": 133,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 133,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-sq-distance-jet",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance-jet",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-sq-distance-jet",
+            "line": 133,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-sq-distance-jet"
+    },
+    {
+      "name": "chart-transport",
+      "category": "string_char",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 30,
+          "defined_at_top_level": true,
+          "definition_line": 153,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 153,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-transport",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-transport",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-transport",
+            "line": 153,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 30,
+          "defined_at_top_level": true,
+          "definition_line": 153,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 153,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "chart-transport",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#chart-transport",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "chart-transport",
+            "line": 153,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#chart-transport"
     },
     {
       "name": "christoffel-symbol",
@@ -34469,6 +37959,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.functional.compose:lib/core/functional/compose.esk#compose3"
+    },
+    {
+      "name": "concatenate",
+      "category": "tensor_ad",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "conjugate-gradient",
@@ -36081,6 +39581,16 @@
       "binding_identity": "core.data.csv:lib/core/data/csv.esk#csv-write-file"
     },
     {
+      "name": "current-environment",
+      "category": "misc_core",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "current-error-port",
       "category": "io_port",
       "also_builtin": true,
@@ -36122,11 +39632,11 @@
           "kind": "stdlib_root_definition",
           "module": "stdlib",
           "path": "lib/stdlib.esk",
-          "line": 166,
+          "line": 167,
           "definition_origin": {
             "module": "stdlib",
             "path": "lib/stdlib.esk",
-            "line": 166,
+            "line": 167,
             "chain": [
               "stdlib"
             ]
@@ -36138,7 +39648,7 @@
             "module": "stdlib",
             "path": "lib/stdlib.esk",
             "name": "current-time-us",
-            "line": 166,
+            "line": 167,
             "chain": [
               "stdlib"
             ]
@@ -37350,6 +40860,16 @@
       "binding_identity": "core.list.compound:lib/core/list/compound.esk#eighth"
     },
     {
+      "name": "emergency-exit",
+      "category": "ffi_system",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "emit!",
       "category": "misc",
       "also_builtin": false,
@@ -37499,6 +41019,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.list.higher_order:lib/core/list/higher_order.esk#every"
+    },
+    {
+      "name": "exact",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "exact-affine-solve",
@@ -37709,6 +41239,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.numeric_extras:lib/core/numeric_extras.esk#exact-integer-sqrt"
+    },
+    {
+      "name": "exact-integer?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "exact-inverse",
@@ -38341,6 +41881,16 @@
       "binding_identity": "core.exact_linalg:lib/core/exact_linalg.esk#exact-rank"
     },
     {
+      "name": "exact-rational?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "exact-solve",
       "category": "misc",
       "also_builtin": false,
@@ -38409,6 +41959,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.exact_linalg:lib/core/exact_linalg.esk#exact-solve"
+    },
+    {
+      "name": "fabs",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "fast-convolve",
@@ -39041,6 +42601,46 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.functional.flip:lib/core/functional/flip.esk#flip"
+    },
+    {
+      "name": "floor-quotient",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "floor-remainder",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "floor/",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "flush-output-port",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "fold",
@@ -39687,6 +43287,76 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.operators.compare:lib/core/operators/compare.esk#ge"
+    },
+    {
+      "name": "geometry-header-check",
+      "category": "misc",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 27,
+          "defined_at_top_level": true,
+          "definition_line": 103,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 103,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "geometry-header-check",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#geometry-header-check",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "geometry-header-check",
+            "line": 103,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 27,
+          "defined_at_top_level": true,
+          "definition_line": 103,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 103,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "geometry-header-check",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#geometry-header-check",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "geometry-header-check",
+            "line": 103,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#geometry-header-check"
     },
     {
       "name": "gradient-descent",
@@ -42250,6 +45920,26 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.ad.interval_jet:lib/core/ad/interval_jet.esk#ijet?"
+    },
+    {
+      "name": "inject-left",
+      "category": "misc_core",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "inject-right",
+      "category": "misc_core",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "interval-abs",
@@ -47613,6 +51303,16 @@
       "binding_identity": "ml.optimization:lib/ml/optimization.esk#l-bfgs"
     },
     {
+      "name": "last",
+      "category": "list_pair",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "le",
       "category": "misc",
       "also_builtin": false,
@@ -47681,6 +51381,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.operators.compare:lib/core/operators/compare.esk#le"
+    },
+    {
+      "name": "left?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "length",
@@ -47824,6 +51534,16 @@
     },
     {
       "name": "list",
+      "category": "list_pair",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "list*",
       "category": "list_pair",
       "also_builtin": true,
       "sources": [
@@ -48413,6 +52133,76 @@
       "binding_category": "unknown"
     },
     {
+      "name": "make-geometry-header",
+      "category": "misc",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 27,
+          "defined_at_top_level": true,
+          "definition_line": 97,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 97,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "make-geometry-header",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#make-geometry-header",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "make-geometry-header",
+            "line": 97,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 27,
+          "defined_at_top_level": true,
+          "definition_line": 97,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 97,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "make-geometry-header",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#make-geometry-header",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "make-geometry-header",
+            "line": 97,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#make-geometry-header"
+    },
+    {
       "name": "make-hyperbolic-manifold",
       "category": "geometry",
       "also_builtin": false,
@@ -48622,6 +52412,26 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.list.generate:lib/core/list/generate.esk#make-list"
+    },
+    {
+      "name": "make-promise",
+      "category": "control_flow",
+      "also_builtin": false,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "make-rational",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "make-spherical-manifold",
@@ -50194,7 +54004,227 @@
       "binding_identity": "core.manifold:lib/core/manifold.esk#metric-component"
     },
     {
+      "name": "migrate-legacy-ball-point",
+      "category": "misc",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 34,
+          "defined_at_top_level": true,
+          "definition_line": 223,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 223,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "migrate-legacy-ball-point",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-ball-point",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "migrate-legacy-ball-point",
+            "line": 223,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 34,
+          "defined_at_top_level": true,
+          "definition_line": 223,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 223,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "migrate-legacy-ball-point",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-ball-point",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "migrate-legacy-ball-point",
+            "line": 223,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-ball-point"
+    },
+    {
+      "name": "migrate-legacy-ball-tangent",
+      "category": "misc",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 34,
+          "defined_at_top_level": true,
+          "definition_line": 227,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 227,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "migrate-legacy-ball-tangent",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-ball-tangent",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "migrate-legacy-ball-tangent",
+            "line": 227,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 34,
+          "defined_at_top_level": true,
+          "definition_line": 227,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 227,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "migrate-legacy-ball-tangent",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-ball-tangent",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "migrate-legacy-ball-tangent",
+            "line": 227,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-ball-tangent"
+    },
+    {
+      "name": "migrate-legacy-temperature",
+      "category": "misc",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 35,
+          "defined_at_top_level": true,
+          "definition_line": 232,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 232,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "migrate-legacy-temperature",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-temperature",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "migrate-legacy-temperature",
+            "line": 232,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 35,
+          "defined_at_top_level": true,
+          "definition_line": 232,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 232,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "migrate-legacy-temperature",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-temperature",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "migrate-legacy-temperature",
+            "line": 232,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#migrate-legacy-temperature"
+    },
+    {
       "name": "min",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "mod",
       "category": "numeric",
       "also_builtin": true,
       "sources": [
@@ -52604,6 +56634,26 @@
       "binding_identity": "core.files:lib/core/files.esk#path-directory"
     },
     {
+      "name": "peek-char",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "peek-u8",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "poly",
       "category": "misc",
       "also_builtin": false,
@@ -54214,6 +58264,26 @@
       "binding_identity": "core.io:lib/core/io.esk#println"
     },
     {
+      "name": "randint",
+      "category": "ffi_system",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "randn",
+      "category": "ffi_system",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "random-normal-tensor",
       "category": "misc",
       "also_builtin": false,
@@ -54225,11 +58295,11 @@
           "kind": "stdlib_root_definition",
           "module": "stdlib",
           "path": "lib/stdlib.esk",
-          "line": 162,
+          "line": 163,
           "definition_origin": {
             "module": "stdlib",
             "path": "lib/stdlib.esk",
-            "line": 162,
+            "line": 163,
             "chain": [
               "stdlib"
             ]
@@ -54241,7 +58311,7 @@
             "module": "stdlib",
             "path": "lib/stdlib.esk",
             "name": "random-normal-tensor",
-            "line": 162,
+            "line": 163,
             "chain": [
               "stdlib"
             ]
@@ -54263,11 +58333,11 @@
           "kind": "stdlib_root_definition",
           "module": "stdlib",
           "path": "lib/stdlib.esk",
-          "line": 159,
+          "line": 160,
           "definition_origin": {
             "module": "stdlib",
             "path": "lib/stdlib.esk",
-            "line": 159,
+            "line": 160,
             "chain": [
               "stdlib"
             ]
@@ -54279,7 +58349,7 @@
             "module": "stdlib",
             "path": "lib/stdlib.esk",
             "name": "random-tensor",
-            "line": 159,
+            "line": 160,
             "chain": [
               "stdlib"
             ]
@@ -54370,6 +58440,26 @@
       "binding_category": "unknown"
     },
     {
+      "name": "read-bytevector!",
+      "category": "io_port",
+      "also_builtin": false,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "read-string",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "reduce",
       "category": "higher_order",
       "also_builtin": true,
@@ -54392,6 +58482,36 @@
     {
       "name": "region-open",
       "category": "memory_region",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "remove",
+      "category": "list_pair",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "remq",
+      "category": "list_pair",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "remv",
+      "category": "list_pair",
       "also_builtin": true,
       "sources": [
         "vm_bootstrap"
@@ -54678,6 +58798,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.manifold:lib/core/manifold.esk#riemann-component"
+    },
+    {
+      "name": "right?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "rn*",
@@ -55658,6 +59788,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.ad.interval_jet:lib/core/ad/interval_jet.esk#rn/"
+    },
+    {
+      "name": "scheme-report-environment",
+      "category": "misc_core",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "second",
@@ -57911,6 +62051,86 @@
       "binding_identity": "core.plot:lib/core/plot.esk#sparkline"
     },
     {
+      "name": "sphere->chart",
+      "category": "misc",
+      "also_builtin": false,
+      "sources": [
+        "stdlib"
+      ],
+      "provenance": [
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 33,
+          "defined_at_top_level": true,
+          "definition_line": 214,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 214,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "sphere->chart",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#sphere->chart",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "sphere->chart",
+            "line": 214,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        },
+        {
+          "kind": "module_export",
+          "module": "core.curvature",
+          "path": "lib/core/curvature.esk",
+          "line": 33,
+          "defined_at_top_level": true,
+          "definition_line": 214,
+          "definition_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "line": 214,
+            "chain": [
+              "core.curvature"
+            ]
+          },
+          "visibility": "stdlib_root_required_export",
+          "public_name": "sphere->chart",
+          "binding_category": "procedure",
+          "binding_identity": "core.curvature:lib/core/curvature.esk#sphere->chart",
+          "resolved_binding_origin": {
+            "module": "core.curvature",
+            "path": "lib/core/curvature.esk",
+            "name": "sphere->chart",
+            "line": 214,
+            "chain": [
+              "core.curvature"
+            ]
+          }
+        }
+      ],
+      "binding_category": "procedure",
+      "binding_identity": "core.curvature:lib/core/curvature.esk#sphere->chart"
+    },
+    {
+      "name": "split-at",
+      "category": "list_pair",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "stream->list",
       "category": "misc",
       "also_builtin": false,
@@ -59541,6 +63761,56 @@
       "binding_category": "unknown"
     },
     {
+      "name": "string-ci<=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string-ci<?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string-ci=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string-ci>=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string-ci>?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "string-contains",
       "category": "string_char",
       "also_builtin": true,
@@ -60101,6 +64371,16 @@
       "binding_identity": "core.strings:lib/core/strings.esk#string-find"
     },
     {
+      "name": "string-for-each",
+      "category": "string_char",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "string-index",
       "category": "string_char",
       "also_builtin": true,
@@ -60309,6 +64589,16 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.strings:lib/core/strings.esk#string-last-index"
+    },
+    {
+      "name": "string-map",
+      "category": "string_char",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "string-repeat",
@@ -61011,6 +65301,56 @@
       "binding_identity": "core.strings:lib/core/strings.esk#string-upcase"
     },
     {
+      "name": "string<=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string<?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string>=?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "string>?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "sub",
       "category": "misc",
       "also_builtin": false,
@@ -61081,8 +65421,38 @@
       "binding_identity": "core.operators.arithmetic:lib/core/operators/arithmetic.esk#sub"
     },
     {
+      "name": "sum-tag",
+      "category": "misc",
+      "also_builtin": false,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "sum-value",
+      "category": "misc",
+      "also_builtin": false,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "swish",
       "category": "misc",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "symbol=?",
+      "category": "predicate",
       "also_builtin": true,
       "sources": [
         "vm_bootstrap"
@@ -61614,7 +65984,7 @@
     {
       "name": "tensor-norm",
       "category": "tensor_ad",
-      "also_builtin": false,
+      "also_builtin": true,
       "sources": [
         "stdlib"
       ],
@@ -61843,11 +66213,11 @@
           "kind": "stdlib_root_definition",
           "module": "stdlib",
           "path": "lib/stdlib.esk",
-          "line": 180,
+          "line": 181,
           "definition_origin": {
             "module": "stdlib",
             "path": "lib/stdlib.esk",
-            "line": 180,
+            "line": 181,
             "chain": [
               "stdlib"
             ]
@@ -61859,7 +66229,7 @@
             "module": "stdlib",
             "path": "lib/stdlib.esk",
             "name": "time-it",
-            "line": 180,
+            "line": 181,
             "chain": [
               "stdlib"
             ]
@@ -61881,11 +66251,11 @@
           "kind": "stdlib_root_definition",
           "module": "stdlib",
           "path": "lib/stdlib.esk",
-          "line": 170,
+          "line": 171,
           "definition_origin": {
             "module": "stdlib",
             "path": "lib/stdlib.esk",
-            "line": 170,
+            "line": 171,
             "chain": [
               "stdlib"
             ]
@@ -61897,7 +66267,7 @@
             "module": "stdlib",
             "path": "lib/stdlib.esk",
             "name": "time-ns",
-            "line": 170,
+            "line": 171,
             "chain": [
               "stdlib"
             ]
@@ -61919,11 +66289,11 @@
           "kind": "stdlib_root_definition",
           "module": "stdlib",
           "path": "lib/stdlib.esk",
-          "line": 176,
+          "line": 177,
           "definition_origin": {
             "module": "stdlib",
             "path": "lib/stdlib.esk",
-            "line": 176,
+            "line": 177,
             "chain": [
               "stdlib"
             ]
@@ -61935,7 +66305,7 @@
             "module": "stdlib",
             "path": "lib/stdlib.esk",
             "name": "time-us",
-            "line": 176,
+            "line": 177,
             "chain": [
               "stdlib"
             ]
@@ -67436,6 +71806,16 @@
       "binding_identity": "core.torus:lib/core/torus.esk#torus-zero?"
     },
     {
+      "name": "trace",
+      "category": "ffi_system",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "trampoline",
       "category": "misc",
       "also_builtin": false,
@@ -67504,6 +71884,56 @@
       ],
       "binding_category": "procedure",
       "binding_identity": "core.control.trampoline:lib/core/control/trampoline.esk#trampoline"
+    },
+    {
+      "name": "trunc",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "truncate-quotient",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "truncate-remainder",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "truncate/",
+      "category": "numeric",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "u8-ready?",
+      "category": "predicate",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
     },
     {
       "name": "uncurry2",
@@ -67966,6 +72396,16 @@
       "binding_category": "unknown"
     },
     {
+      "name": "vector-fill!",
+      "category": "vector",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "vector-for-each",
       "category": "higher_order",
       "also_builtin": true,
@@ -68056,7 +72496,57 @@
       "binding_identity": "core.files:lib/core/files.esk#with-atomic-output-file"
     },
     {
+      "name": "with-input-from-file",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "with-output-to-file",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
       "name": "write",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "write-line",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "write-shared",
+      "category": "io_port",
+      "also_builtin": true,
+      "sources": [
+        "vm_bootstrap"
+      ],
+      "provenance": [],
+      "binding_category": "unknown"
+    },
+    {
+      "name": "write-simple",
       "category": "io_port",
       "also_builtin": true,
       "sources": [

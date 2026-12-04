@@ -20,36 +20,41 @@ sources:
 ---
 # Known Issues
 
-These are current limitations of v1.3.6-evolve. Resolved behavior is recorded in
-[CHANGELOG.md](../CHANGELOG.md); the manifest in
+These are current limitations of v1.4.0-connection. Resolved
+behavior is recorded in [CHANGELOG.md](../CHANGELOG.md); the manifest in
 [VM_PARITY.md](VM_PARITY.md) classifies each VM operation.
+
+## Platform and profile boundaries planned for v1.4.1
+
+- **Windows sockets & Schannel TLS:** `core.net` TCP/UDP resource leases and
+  OpenSSL TLS handshakes ship on Linux and macOS in v1.4.0-connection; Windows
+  sockets and Windows Schannel TLS are planned for v1.4.1.
+- **Embedding SDK (`libeshkol`):** The standalone packaged C/C++ embedding SDK
+  (public headers, static archive, and cold consumer contract) ships in v1.4.1.
 
 ## VM memory reclamation
 
-`with-region` reclaims VM heap storage at its lexical boundary. The
-user-managed `region-open` and `region-close` handles share the native handle
-protocol and diagnostics, but a VM close does not reclaim heap storage. The VM
-reports this once on stderr; `ESHKOL_VM_REGION_QUIET=1` suppresses the note.
-The manifest marks those two names `native-only-justified` for reclamation.
+Both `with-region` and user-managed `region-open` / `region-close` handles
+reclaim VM heap storage at region exit via the Stage-1/Stage-2 region
+evacuator (`lib/backend/vm_region_evac.c`), evacuating escaping results before
+unwinding the arena mark.
 
-Outside `with-region`, the VM has no general garbage collector or automatic
+Outside explicit regions, the VM has no general garbage collector or automatic
 per-loop nursery. A resident program without regions can grow until it reaches
 the host limit. `ESHKOL_VM_HEAP_BUDGET_MB` defaults to 1024 and reports growth;
 `ESHKOL_VM_HEAP_BUDGET_FATAL=1` turns the budget into a nonzero exit.
 Escaping out-of-line payloads and continuations may retain a region even when
-its lexical body finishes. Use an explicit `with-region` around transient VM
-workloads and monitor the heap budget for long-running processes.
+its lexical body finishes. Use an explicit `with-region` or `region-open`/`region-close`
+around transient VM workloads and monitor the heap budget for long-running processes.
 
 ## VM parity and library calls
 
-The parity manifest has **962** rows (`python3 -c` count over
-`tests/vm_parity/PARITY.tsv` at the release commit): 622 `vm-supported`, 45
-`native-only-justified`, and 295 `gap` — the same breakdown recorded in
-[VM_PARITY.md](VM_PARITY.md#the-manifest) as the v1.3.6-evolve preparation
-snapshot. The **405/405** differential count in
-[the release record](../tests/coverage/release_record.json) covers its test
-corpus, not every manifest row. Consult the row for a specific operation before
-moving a native workload to the VM.
+The parity manifest has **1,007** rows (`python3 scripts/vm_parity_audit.py --require-full-support`):
+**1,007 `vm-supported`, 0 `native-only-justified`, and 0 `gap`** (including exact-dtype
+`'exact` tensors, all 21 guest memory/pointer/volatile/atomic/fence/intrinsic ops,
+AD/quantum primitives, and all 71 TensorCore/Moonlab/PQC typed externs). The
+differential test corpus in `scripts/run_vm_parity.sh` covers **512** differential
+cases (`512 passed, 0 failed, 0 infra`).
 
 Some documented optional arguments still have no implementation on either
 engine. For example, the two-argument form of `string-pad-left` does not supply
@@ -57,8 +62,7 @@ the documented default character. Use the fully specified form until the
 lowering implements that default. The optional-arity generator
 (`scripts/gen_builtin_min_arity.py`) identifies the affected signatures.
 
-The `bytevector` constructor is a VM `gap` row; use `make-bytevector` or a
-native engine for that constructor. The optional-argument comparison also
+The optional-argument comparison also
 records value differences for `write-string` and `make-tensor` between engines.
 Keep code that depends on those return or shape details on one engine until
 its parity row and differential test establish the desired behavior.
@@ -81,10 +85,10 @@ computation in types are outside its implemented scope.
 
 ## Inherited tracked limitations
 
-The following open issues were recorded before the v1.3.6 release work. They
-remain known limitations; a coverage waiver records an engine gap and does not
-fix it. The v1.3.5 behavior and release-record facts above remain historical
-until the v1.3.6 release record is cut.
+The following open items were recorded on the v1.3 line and remain tracked
+limitations in v1.4.0-connection; a coverage waiver records an engine gap
+rather than altering engine behavior. Final qualification totals remain
+bound to the tagged v1.4.0-connection release commit.
 
 | Ledger | Affected engine(s) and behavior | Workaround | Evidence |
 |---|---|---|---|

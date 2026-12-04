@@ -100,6 +100,9 @@ probe independent_gate control 'printf independent-producer-ran'
         log = tmp / "runner.log"
         script = ROOT / "scripts/run_icc_smoke.sh"
         base_env = os.environ.copy()
+        for k in list(base_env.keys()):
+            if k.startswith("ESHKOL_DURABLE_") or k.startswith("ESHKOL_EVIDENCE_"):
+                base_env.pop(k, None)
         base_env.update({"BUILD_DIR": str(build), "ESHKOL_SCRATCH_ROOT": str(scratch)})
 
         failed = run(script, "event_loop_works", tmp / "trace-fail", base_env,

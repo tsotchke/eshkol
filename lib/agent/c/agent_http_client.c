@@ -168,6 +168,7 @@ static struct curl_slist* header_lines_to_slist(const char* lines, int* ok) {
             value_length--;
         }
         if (!eshkol_http_valid_token(cursor, name_length) ||
+            eshkol_http_reserved_field_name(cursor, name_length, 0) ||
             !eshkol_http_valid_field_value(value, value_length)) {
             *ok = 0;
             curl_slist_free_all(result);
@@ -639,14 +640,24 @@ static size_t stream_header_cb(char* buffer, size_t size, size_t nmemb,
     if (size != 0 && nmemb > SIZE_MAX / size) return 0;
     size_t count = size * nmemb;
     if (count >= 5 && memcmp(buffer, "HTTP/", 5) == 0) {
-        const char* space = memchr(buffer, ' ', count);
+        const char* end_buf = buffer + count;
+        const char* space = (const char*)memchr(buffer, ' ', count);
         if (space) {
-            char* end = NULL;
-            long status = strtol(space + 1, &end, 10);
-            if (end != space + 1 && status >= 100 && status <= 999) {
-                stream->status = status;
-                stream->headers_complete = 0;
-                stream->established = 0;
+            const char* p = space + 1;
+            while (p < end_buf && *p == ' ') p++;
+            if (end_buf - p >= 3 &&
+                p[0] >= '0' && p[0] <= '9' &&
+                p[1] >= '0' && p[1] <= '9' &&
+                p[2] >= '0' && p[2] <= '9' &&
+                (end_buf - p == 3 || p[3] == ' ' || p[3] == '\r' || p[3] == '\n')) {
+                long status = (long)(p[0] - '0') * 100 +
+                              (long)(p[1] - '0') * 10 +
+                              (long)(p[2] - '0');
+                if (status >= 100 && status <= 999) {
+                    stream->status = status;
+                    stream->headers_complete = 0;
+                    stream->established = 0;
+                }
             }
         }
     } else if ((count == 2 && buffer[0] == '\r' && buffer[1] == '\n') ||

@@ -25,7 +25,7 @@ Thank you for your interest in contributing to Eshkol! This document provides gu
   - [Project Structure](#project-structure)
   - [Communication](#communication)
   - [Priority Areas for Contribution (v1.4+)](#priority-areas-for-contribution-v14)
-    - [Immediate Priorities (v1.4-connection)](#immediate-priorities-v14-connection)
+    - [Immediate Priorities (v1.4.1-ABI & v1.4.5-accelerate)](#immediate-priorities-v141-abi--v145-accelerate)
     - [Near-Term (v1.5.0-intelligence)](#near-term-v150-intelligence)
     - [Ongoing](#ongoing)
   - [Recognition](#recognition)
@@ -635,17 +635,12 @@ correctness work, and v1.3.6-evolve documents the 46 mathematics examples and
 binds publication to complete source-bound measurements; each release battery
 is recorded in `RELEASE_NOTES.md`.
 
-### Immediate Priorities (v1.4-connection)
-1. **TCP/UDP Sockets**: Linear resource types with guaranteed close
-2. **TLS/SSL**: Via system libraries
-3. **HTTP Client**: Built on sockets + TLS
-4. **Linear Types for Handles**: `open -> borrowed -> closed` with compile-time tracking
-5. **Debugger**: REPL step-through with breakpoints + variable inspection
+### Immediate Priorities (v1.4.1-ABI & v1.4.5-accelerate)
+1. **Embedding SDK & ABI Stage (`v1.4.1-ABI`)**: Packaged `libeshkol_repl_lib` / C ABI SDK archives and release manifests
+2. **Accelerator & Distributed Execution (`v1.4.5-accelerate`)**: PJRT GPU/TPU execution and multi-node collectives
+3. **Debugger**: REPL step-through with breakpoints + variable inspection
 
-Already delivered ahead of this list: the portable event loop (kqueue / epoll /
-IOCP) shipped in v1.3.4-evolve, `eshkol-doc` shipped in v1.3.2-evolve, and the
-linear-type machinery landed in v1.3.4-evolve as the linear `Qubit` type —
-extending it to handles is what remains.
+Shipped in `v1.4.0-connection`: linear TCP/UDP/Unix sockets, OpenSSL TLS, O(1) event-loop HTTP/WebSocket/SSE, compile-time linear resource tracking (`--strict-resources`), WAL persistence, subprocess sandboxing, WebGPU browser VM dispatch, exact-rational tensors, arbitrary-depth nested AD, the Full Mathematics Programme, and 100% zero-waiver VM parity (`1,007/1,007`).
 
 ### Near-Term (v1.5.0-intelligence)
 

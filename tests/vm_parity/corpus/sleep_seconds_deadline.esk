@@ -1,0 +1,7 @@
+(sleep 0)
+(sleep -0.25)
+(define started (current-jiffy))
+(sleep 0.075)
+(if (>= (* 1000 (- (current-jiffy) started)) (* 65 (jiffies-per-second)))
+    (begin (display "PASS: fractional sleep observes deadline") (newline))
+    (error "FAIL: sleep returned before deadline"))

@@ -12,12 +12,14 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WEBGPU = fs.readFileSync(path.join(ROOT, 'web', 'eshkol-webgpu.js'), 'utf8');
 const VM_JS = fs.readFileSync(path.join(ROOT, 'site', 'static', 'eshkol-vm.js'));
+const VM_MODULES = fs.readFileSync(path.join(ROOT, 'site', 'static', 'eshkol-vm-modules.js'));
 const VM_WASM = fs.readFileSync(path.join(ROOT, 'site', 'static', 'eshkol-vm.wasm'));
 const { chromium } = await loadWebGpuPlaywright();
 
 const server = http.createServer((req, res) => {
     if (req.url === '/eshkol-webgpu.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(WEBGPU); return; }
     if (req.url === '/eshkol-vm.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(VM_JS); return; }
+    if (req.url === '/eshkol-vm-modules.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(VM_MODULES); return; }
     if (req.url === '/eshkol-vm.wasm') { res.writeHead(200, { 'Content-Type': 'application/wasm' }); res.end(VM_WASM); return; }
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end('<!doctype html><script src="/eshkol-webgpu.js"></script><script src="/eshkol-vm.js"></script>');

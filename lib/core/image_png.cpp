@@ -309,7 +309,8 @@ bool png_decode(const uint8_t* data, size_t size, Raster* out) {
             hdr.interlace = body[12];
             if (hdr.width == 0 || hdr.height == 0) return false;
             if (hdr.width > static_cast<uint32_t>(kMaxDimension) ||
-                hdr.height > static_cast<uint32_t>(kMaxDimension)) {
+                hdr.height > static_cast<uint32_t>(kMaxDimension) ||
+                static_cast<uint64_t>(hdr.width) * static_cast<uint64_t>(hdr.height) > kMaxPixels) {
                 return false;
             }
             if (channels_for(hdr.color_type) == 0 || !valid_depth(hdr.color_type, hdr.depth)) return false;

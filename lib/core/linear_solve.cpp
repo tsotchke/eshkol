@@ -33,6 +33,7 @@
 
 #include <eshkol/eshkol.h>
 #include <eshkol/core/linear_solve.h>
+#include <eshkol/core/linear_solve_portable.h>
 
 #include <cmath>
 #include <cstdint>
@@ -171,44 +172,10 @@ static int64_t linsolve_ir_accelerate(const double* A, const double* b,
 // Correct on every platform; used where no fast fp32 LAPACK path is present.
 static int64_t linsolve_lu_f64(const double* A, const double* b,
                                double* x, int n) {
-    if (n == 0) return ESHKOL_LINSOLVE_OK;
-    double* M = (double*)std::malloc((size_t)n * (size_t)n * sizeof(double));
-    int*    piv = (int*)std::malloc((size_t)n * sizeof(int));
-    if (!M || !piv) { std::free(M); std::free(piv); return ESHKOL_LINSOLVE_SINGULAR; }
-    std::memcpy(M, A, (size_t)n * (size_t)n * sizeof(double));
-    for (int i = 0; i < n; i++) { piv[i] = i; x[i] = b[i]; }
-
-    for (int k = 0; k < n; k++) {
-        double maxv = 0.0; int maxr = k;
-        for (int i = k; i < n; i++) {
-            double v = std::fabs(M[(size_t)i * n + k]);
-            if (v > maxv) { maxv = v; maxr = i; }
-        }
-        if (maxv == 0.0) { std::free(M); std::free(piv); return ESHKOL_LINSOLVE_SINGULAR; }
-        if (maxr != k) {
-            for (int j = 0; j < n; j++) {
-                double t = M[(size_t)k * n + j];
-                M[(size_t)k * n + j] = M[(size_t)maxr * n + j];
-                M[(size_t)maxr * n + j] = t;
-            }
-            double tb = x[k]; x[k] = x[maxr]; x[maxr] = tb;
-        }
-        double pivot = M[(size_t)k * n + k];
-        for (int i = k + 1; i < n; i++) {
-            double f = M[(size_t)i * n + k] / pivot;
-            M[(size_t)i * n + k] = f;
-            for (int j = k + 1; j < n; j++)
-                M[(size_t)i * n + j] -= f * M[(size_t)k * n + j];
-            x[i] -= f * x[k];
-        }
-    }
-    for (int i = n - 1; i >= 0; i--) {
-        double s = x[i];
-        for (int j = i + 1; j < n; j++) s -= M[(size_t)i * n + j] * x[j];
-        x[i] = s / M[(size_t)i * n + i];
-    }
-    std::free(M); std::free(piv);
-    return ESHKOL_LINSOLVE_OK;
+    const int status = eshkol_linear_solve_portable(A, b, x, (int64_t)n);
+    return status == ESHKOL_LINEAR_SOLVE_PORTABLE_OK
+               ? ESHKOL_LINSOLVE_OK
+               : ESHKOL_LINSOLVE_SINGULAR;
 }
 
 #endif  // ESHKOL_BLAS_ACCELERATE

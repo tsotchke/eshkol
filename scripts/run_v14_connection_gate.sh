@@ -31,7 +31,7 @@
 # thing it claims was actually exercised, this run, and produced the
 # claimed result.
 #
-# Usage: scripts/run_v14_connection_gate.sh
+# Usage: scripts/run_v14_connection_gate.sh [--v1.4.1-stage]
 #   BUILD_DIR   (env, default "build")   the CMake build directory
 #   TRACE_DIR   (env, default scripts/icc_traces)
 
@@ -60,10 +60,20 @@ TRACE_DIR="${TRACE_DIR:-$REPO_ROOT/scripts/icc_traces}"
 eshkol_evidence_abs_var TRACE_DIR "$REPO_ROOT" || exit $?
 # shellcheck source=lib/checked_write.sh
 . "$REPO_ROOT/scripts/lib/checked_write.sh"
-TRACE_FILE="$TRACE_DIR/v1_4_connection.jsonl"
-mkdir -p "$TRACE_DIR"
-eshkol_require_output_file_path "$TRACE_FILE"
-: > "$TRACE_FILE"
+TARGET=v1.4-connection
+case "${1-}" in
+    "") ;;
+    --v1.4.1-stage) TARGET=v1.4.1-abi-stage ;;
+    *) echo "unknown Connection gate option: $1" >&2; exit 2 ;;
+esac
+if [ "$#" -gt 1 ]; then echo "too many Connection gate arguments" >&2; exit 2; fi
+TRACE_NAME=v1_4_connection.jsonl
+if [ "$TARGET" = v1.4.1-abi-stage ]; then TRACE_NAME=v1_4_1_abi_stage.jsonl; fi
+mkdir -p "$TRACE_DIR" || exit 2
+TRACE_DEST="$TRACE_DIR/$TRACE_NAME"
+eshkol_require_output_file_path "$TRACE_DEST" || exit 2
+TRACE_FILE=$(eshkol_install_tmp "$TRACE_DEST") || exit 2
+RUN_ID=$(python3 -c 'import uuid; print(uuid.uuid4().hex)') || exit 2
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/eshkol-v14-gate.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
@@ -76,8 +86,8 @@ emit_event() { # name PASS|FAIL snippet
     python3 -c '
 import json, sys
 print(json.dumps({"kind": "v1_4_connection", "name": sys.argv[1], "value": sys.argv[2],
-                  "snippet": sys.argv[3], "confidence": 0.95}, ensure_ascii=False))
-' "$1" "$2" "$3" >> "$TRACE_FILE"
+                  "snippet": sys.argv[3], "confidence": 0.95, "run_id": sys.argv[4]}, ensure_ascii=False))
+' "$1" "$2" "$3" "$RUN_ID" >> "$TRACE_FILE" || exit 2
 }
 
 . "$REPO_ROOT/scripts/lib/connection_gate_probe.sh"
@@ -444,12 +454,36 @@ else:
     esac
 }
 
-echo "Running v1.4-connection oracle probes -> $TRACE_FILE"
+echo "Running $TARGET oracle probes -> $TRACE_DEST"
 echo
 
 if [ ! -x "$ESHKOL_RUN" ]; then
     echo "run_v14_connection_gate.sh: $ESHKOL_RUN not found - run \`cmake --build $BUILD_DIR_PATH\` first." >&2
     exit 2
+fi
+
+finish_sweep() {
+    local summary status verdict
+    summary=$(python3 "$REPO_ROOT/scripts/check_connection_sweep.py" "$TARGET" "$TRACE_FILE" "$RUN_ID" 2>&1)
+    status=$?
+    if [ "$status" -eq 0 ] && [ "$PROBE_FAILURES" -eq 0 ]; then verdict=PASS
+    else verdict=FAIL; status=1
+    fi
+    if [ "$TARGET" = v1.4-connection ]; then
+        emit_event v14_connection_sweep_clean "$verdict" "$summary"
+    fi
+    eshkol_install_checked "$TRACE_FILE" "$TRACE_DEST" || return 2
+    echo "$TARGET $verdict: $summary"
+    echo "Trace written: $TRACE_DEST"
+    return "$status"
+}
+
+if [ "$TARGET" = v1.4.1-abi-stage ]; then
+    probe_unverified v14_1_oalr_abi_v2_header \
+        'v1.4.1-STAGE (S4): requires a source-bound ABI v2 layout and compatibility contract check'
+    probe_portable_tail_transfer
+    finish_sweep
+    exit $?
 fi
 
 # ─────────────────────────────────────────────────────────────────
@@ -769,21 +803,6 @@ else
 fi
 
 # ─────────────────────────────────────────────────────────────────
-# Stage 4 / v1.4.1 (docs/design/adr/0000-unified-trajectory.md Stage 4:
-# "OALR ABI v2 and portable tail transfer"). NOTE: v1.4.1 is its own
-# release, one stage AFTER v1.4.0-connection (which this oracle targets),
-# per the ADR's own staging and the maintainer-reviewed draft ladder
-# (v1.4.0 "the systems profile" [S3] vs v1.4.1 "the ABI release" [S4]).
-# These two criteria are included here because the task that authored this
-# oracle explicitly asked for S4 coverage; they are scoped and labelled as
-# v1.4.1-stage so a v1.4.0 readiness reader does not mistake them for
-# blocking the v1.4.0 cut.
-# ─────────────────────────────────────────────────────────────────
-probe_unverified v14_1_oalr_abi_v2_header \
-    'v1.4.1-STAGE (S4): requires a source-bound ABI v2 layout and compatibility contract check'
-probe_portable_tail_transfer
-
-# ─────────────────────────────────────────────────────────────────
 # Assurance (docs/design/adr/0010-closed-loop-assurance.md A8, A10-A13)
 # ─────────────────────────────────────────────────────────────────
 probe_external_ci_evidence v14_assurance_a8_tsan_lane \
@@ -809,8 +828,44 @@ probe_external_ci_evidence v14_assurance_a13_hosted_gpu_lane \
 # Distribution (W6, PENDING MAINTAINER RULING R7). These criteria need
 # source-bound evidence for the v1.4.0-staged distribution requirements.
 # ─────────────────────────────────────────────────────────────────
-probe_unverified v14_distribution_pjrt_client_spike \
-    'PENDING R7: requires source-bound evidence for the PJRT client spike requirement'
+# The registered PJRT targets are loader/control and refusal tests only.  Keep
+# this row fail-closed until a retained CPU plugin and a real client smoke
+# executable are supplied; fixtures and host-only arithmetic are not device
+# evidence.  Run the registered missing-plugin control when its build exists
+# so the refusal remains auditable.
+probe_pjrt_client_spike() {
+    local control missing output status
+    PROBE_TOTAL=$((PROBE_TOTAL + 1))
+    control="$BUILD_DIR_PATH/pjrt_runtime_control_test"
+    missing="$BUILD_DIR_PATH/pjrt-intentionally-absent${PJRT_PLUGIN_SUFFIX:-.dylib}"
+    if [ ! -x "$control" ]; then
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event v14_distribution_pjrt_client_spike FAIL \
+            "UNVERIFIED: registered pjrt_runtime_control_test build missing: $control"
+        printf '  \xE2\x9C\x97 %-42s UNVERIFIED: registered control build missing\n' \
+            v14_distribution_pjrt_client_spike
+        return
+    fi
+    output=$(ESHKOL_XLA_PJRT=1 "$control" missing-plugin "$missing" 2>&1)
+    status=$?
+    if [ "$status" -ne 0 ] || ! printf '%s\n' "$output" | grep -Fq \
+        'PASS: PJRT missing-plugin'; then
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event v14_distribution_pjrt_client_spike FAIL \
+            "PJRT missing-plugin refusal failed (exit $status): $output"
+        printf '  \xE2\x9C\x97 %-42s missing-plugin refusal failed\n' \
+            v14_distribution_pjrt_client_spike
+        return
+    fi
+    # No registered positive target or retained CPU plugin is present in this
+    # source/build; do not promote the control's host-only 42.0 arithmetic.
+    PROBE_FAILURES=$((PROBE_FAILURES + 1))
+    emit_event v14_distribution_pjrt_client_spike FAIL \
+        'UNVERIFIED: refusal control passed, but no retained CPU PJRT plugin/client execution evidence is available'
+    printf '  \xE2\x9C\x97 %-42s UNVERIFIED: refusal passed; positive CPU plugin missing\n' \
+        v14_distribution_pjrt_client_spike
+}
+probe_pjrt_client_spike
 probe_unverified v14_distribution_xla_multi_device_single_host \
     'PENDING R7: requires source-bound multi-device single-host XLA execution evidence'
 if [ -x "$BUILD_DIR_PATH/native_collectives_socket_test" ]; then
@@ -827,12 +882,5 @@ echo
 echo "Passed: $((PROBE_TOTAL - PROBE_FAILURES))"
 echo "Failed: $PROBE_FAILURES"
 echo "Total:  $PROBE_TOTAL"
-echo "Trace written: $TRACE_FILE"
-
-if [ "$PROBE_FAILURES" -eq 0 ]; then
-    emit_event v14_connection_sweep_clean PASS "all $PROBE_TOTAL v1.4-connection probes green"
-else
-    emit_event v14_connection_sweep_clean FAIL "$PROBE_FAILURES of $PROBE_TOTAL v1.4-connection probes not satisfied (expected -- v1.4-connection has not shipped; this sweep is the honest running count, not a release gate)"
-fi
-
-exit 0
+finish_sweep
+exit $?

@@ -829,9 +829,25 @@ llvm::Value* StringIOCodegen::stringCiCompare(const eshkol_operations_t* op, con
     llvm::Value* ptr2_int = tagged_.unpackInt64(str2_arg);
     llvm::Value* str2_ptr = ctx_.builder().CreateIntToPtr(ptr2_int, ctx_.ptrType());
 
-    // Call strcasecmp for case-insensitive comparison
-    llvm::Function* strcasecmp_func = ctx_.funcs().getStrcasecmp();
-    llvm::Value* cmp_result = ctx_.builder().CreateCall(strcasecmp_func, {str1_ptr, str2_ptr});
+    // Compare explicit UTF-8 byte spans through the pinned Unicode 16.0.0
+    // case-fold table.  libc strcasecmp is locale-dependent and byte-based,
+    // so it cannot implement R7RS string-ci semantics.
+    llvm::Function* byte_len_func = ctx_.module().getFunction("eshkol_string_byte_length");
+    if (!byte_len_func) {
+        llvm::FunctionType* ft = llvm::FunctionType::get(
+            ctx_.int64Type(), {ctx_.ptrType()}, false);
+        byte_len_func = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
+                                                "eshkol_string_byte_length", &ctx_.module());
+    }
+    llvm::Value* len1 = ctx_.builder().CreateCall(byte_len_func, {str1_ptr});
+    llvm::Value* len2 = ctx_.builder().CreateCall(byte_len_func, {str2_ptr});
+    llvm::FunctionType* cmp_ft = llvm::FunctionType::get(
+        ctx_.int32Type(), {ctx_.ptrType(), ctx_.int64Type(),
+                           ctx_.ptrType(), ctx_.int64Type()}, false);
+    llvm::FunctionCallee cmp_fn = ctx_.module().getOrInsertFunction(
+        "eshkol_utf8_casefold_compare", cmp_ft);
+    llvm::Value* cmp_result = ctx_.builder().CreateCall(
+        cmp_fn, {str1_ptr, len1, str2_ptr, len2});
     llvm::Value* zero = llvm::ConstantInt::get(ctx_.int32Type(), 0);
     llvm::Value* result;
 
@@ -1856,6 +1872,37 @@ llvm::Value* StringIOCodegen::stringDowncase(const eshkol_operations_t* op) {
     ctx_.builder().CreateStore(llvm::ConstantInt::get(ctx_.int8Type(), 0), term_ptr);
 
     return tagged_.packHeapPtr(new_str);
+}
+
+/** Codegen for R7RS string-foldcase using the shared Unicode 16.0.0 table. */
+llvm::Value* StringIOCodegen::stringFoldcase(const eshkol_operations_t* op) {
+    if (!codegen_ast_callback_) {
+        eshkol_warn("StringIOCodegen::stringFoldcase - callbacks not set");
+        return tagged_.packNull();
+    }
+    if (op->call_op.num_vars != 1) {
+        eshkol_arity_error_current("string-foldcase requires exactly 1 argument");
+        return nullptr;
+    }
+    llvm::Value* arg = codegen_ast_callback_(&op->call_op.variables[0], callback_context_);
+    if (!arg) return nullptr;
+    llvm::Value* str_ptr = ctx_.builder().CreateIntToPtr(
+        tagged_.unpackInt64(arg), ctx_.ptrType());
+    llvm::Function* byte_len_func = ctx_.module().getFunction("eshkol_string_byte_length");
+    if (!byte_len_func) {
+        llvm::FunctionType* ft = llvm::FunctionType::get(
+            ctx_.int64Type(), {ctx_.ptrType()}, false);
+        byte_len_func = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
+                                                "eshkol_string_byte_length", &ctx_.module());
+    }
+    llvm::Value* byte_len = ctx_.builder().CreateCall(byte_len_func, {str_ptr});
+    llvm::FunctionType* fold_ft = llvm::FunctionType::get(
+        ctx_.ptrType(), {ctx_.ptrType(), ctx_.ptrType(), ctx_.int64Type()}, false);
+    llvm::FunctionCallee fold_fn = ctx_.module().getOrInsertFunction(
+        "eshkol_utf8_casefold_string", fold_ft);
+    llvm::Value* folded = ctx_.builder().CreateCall(
+        fold_fn, {ctx_.currentArena(), str_ptr, byte_len});
+    return tagged_.packHeapPtr(folded);
 }
 
 /** Codegen for R7RS string->list: decode each Unicode character once. */
@@ -3312,14 +3359,14 @@ llvm::Value* StringIOCodegen::charCiCompare(const eshkol_operations_t* op, const
         chars.push_back(tagged_.unpackInt64(arg));
     }
 
-    // Fold each operand: if ASCII uppercase, add 32; else keep.
+    // Fold each operand through the shared Unicode 16.0.0 simple mapping.
+    llvm::FunctionType* fold_type = llvm::FunctionType::get(
+        ctx_.int32Type(), {ctx_.int32Type()}, false);
+    llvm::FunctionCallee fold_fn = ctx_.module().getOrInsertFunction(
+        "eshkol_unicode_simple_foldcase", fold_type);
     auto fold = [&](llvm::Value* v) -> llvm::Value* {
-        llvm::Value* ch = ctx_.builder().CreateTrunc(v, ctx_.int8Type());
-        llvm::Value* ge_A = ctx_.builder().CreateICmpUGE(ch, llvm::ConstantInt::get(ctx_.int8Type(), 'A'));
-        llvm::Value* le_Z = ctx_.builder().CreateICmpULE(ch, llvm::ConstantInt::get(ctx_.int8Type(), 'Z'));
-        llvm::Value* is_upper = ctx_.builder().CreateAnd(ge_A, le_Z);
-        llvm::Value* downed = ctx_.builder().CreateAdd(ch, llvm::ConstantInt::get(ctx_.int8Type(), 32));
-        llvm::Value* folded = ctx_.builder().CreateSelect(is_upper, downed, ch);
+        llvm::Value* folded = ctx_.builder().CreateCall(
+            fold_fn, {ctx_.builder().CreateTrunc(v, ctx_.int32Type())});
         return ctx_.builder().CreateZExt(folded, ctx_.int64Type());
     };
 
@@ -3482,16 +3529,50 @@ llvm::Value* StringIOCodegen::peekChar(const eshkol_operations_t* op) {
 }
 
 /**
- * @brief Codegen for R7RS `(char-ready? [port])`. Simplified stub that
- *        always returns #t; a proper non-blocking check would use
- *        select()/poll().
+ * @brief Codegen for R7RS `(char-ready? [port])`.
+ *
+ * Evaluates the optional port argument (defaulting to stdin), verifies that it
+ * carries the input-port flag (`0x10`), and queries `eshkol_runtime_port_is_open`
+ * so open file/string/stdin input ports report `#t` (matching R7RS §6.13.2
+ * non-blocking / EOF-ready semantics) while closed or non-input values report `#f`.
  */
 llvm::Value* StringIOCodegen::charReady(const eshkol_operations_t* op) {
     // (char-ready?) or (char-ready? port)
-    // For simplicity, always return #t (character I/O is always ready on file ports)
-    // A proper implementation would use select()/poll() for non-blocking check
-    (void)op;
-    return tagged_.packBool(llvm::ConstantInt::getTrue(ctx_.context()));
+    if (op->call_op.num_vars > 1) {
+        eshkol_arity_error_current("char-ready? requires 0 or 1 arguments");
+        return nullptr;
+    }
+
+    llvm::Value* file_ptr = nullptr;
+    if (op->call_op.num_vars == 1) {
+        if (!codegen_typed_ast_callback_ || !typed_to_tagged_callback_) {
+            eshkol_warn("StringIOCodegen::charReady - callbacks not set");
+            return tagged_.packBool(llvm::ConstantInt::getFalse(ctx_.context()));
+        }
+        void* tv_ptr = codegen_typed_ast_callback_(&op->call_op.variables[0], callback_context_);
+        if (!tv_ptr) return nullptr;
+        llvm::Value* tagged = typed_to_tagged_callback_(tv_ptr, callback_context_);
+        if (!tagged) return nullptr;
+        llvm::Value* type_tag = tagged_.getType(tagged);
+        llvm::Value* is_input_port = ctx_.builder().CreateICmpNE(
+            ctx_.builder().CreateAnd(type_tag, llvm::ConstantInt::get(ctx_.int8Type(), 0x10)),
+            llvm::ConstantInt::get(ctx_.int8Type(), 0));
+        file_ptr = ctx_.builder().CreateSelect(
+            is_input_port,
+            ctx_.builder().CreateIntToPtr(tagged_.unpackInt64(tagged), ctx_.ptrType()),
+            llvm::ConstantPointerNull::get(ctx_.ptrType()));
+    } else {
+        file_ptr = getStdin(ctx_);
+    }
+
+    llvm::FunctionCallee is_open_fn = ctx_.module().getOrInsertFunction(
+        "eshkol_runtime_port_is_open",
+        llvm::FunctionType::get(ctx_.int32Type(), {ctx_.ptrType(), ctx_.int8Type()}, false));
+    llvm::Value* open_res = ctx_.builder().CreateCall(
+        is_open_fn, {file_ptr, llvm::ConstantInt::get(ctx_.int8Type(), 0x10)});
+    llvm::Value* is_ready = ctx_.builder().CreateICmpNE(
+        open_res, llvm::ConstantInt::get(ctx_.int32Type(), 0));
+    return tagged_.packBool(is_ready);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -1,0 +1,348 @@
+;;; sdnc_fuzz_guide.esk — adaptive sampling controller for the whole-language
+;;; differential suite, written in Eshkol and executed by Eshkol.
+;;;
+;;; WHAT THIS IS
+;;; The differential runner tests in rounds. After each round it knows, per
+;;; feature family, how much NEW language surface that family reached, how many
+;;; oracle disagreements it produced, how many programs timed out, and how
+;;; heavily an external weakness map (an ICC contract-gap or priority export)
+;;; rates it. Spending the next round uniformly across families throws that
+;;; information away. This controller turns it into the sampling distribution
+;;; for the next round, and it does so inside the language under test, so the
+;;; adaptive policy is itself a program the whole oracle set has to agree on.
+;;;
+;;; INPUT CONTRACT
+;;; The runner PREPENDS exactly one form to this file and executes the
+;;; concatenation:
+;;;
+;;;   (define fuzz-round-input
+;;;     '((round . 2)
+;;;       (decay . 0.7)          ; weight of the retained memory trace
+;;;       (floor . 0.02)         ; smallest share any family may be cut to
+;;;       (exploration . 0.15)   ; share spread uniformly, so nothing starves
+;;;       ;; one record per family, spliced directly after the `families` tag:
+;;;       ;; (name weight novelty new-surface divergences timeouts programs icc)
+;;;       (families
+;;;         ("numeric_tower" 0.12 4 2 1 0 10 0.4)
+;;;         ("tensors_curvature" 0.12 7 5 0 0 10 0.9))))
+;;;
+;;; Positional family records keep the controller's own arithmetic simple and
+;;; make it trivially comparable across engines: there is no symbol interning,
+;;; no hash table and no string parsing on the hot path.
+;;;
+;;; OUTPUT CONTRACT
+;;; One line per family, then one JSON line the runner feeds straight back into
+;;; the generator:
+;;;
+;;;   SDNC-ROUND 2 backend pure-associative
+;;;   SDNC-FAMILY numeric_tower reward 0.700000 trace 0.410000 weight 0.183210
+;;;   SDNC-WEIGHTS-JSON {"numeric_tower": 0.18321, ...}
+;;;
+;;; MEMORY
+;;; The controller keeps a cross-round ASSOCIATIVE memory rather than a plain
+;;; table: each family addresses the store by a content key, and a read is a
+;;; sharpened similarity-weighted combination of every slot. That is the same
+;;; addressing discipline the cognitive layer uses, so when the engine under
+;;; test exposes the deterministic cognitive memory builtins the runner swaps
+;;; the backend region below for them, so the store becomes the engine's own
+;;; addressed memory. Both backends are exact for distinct families -- an
+;;; addressed write followed by a read at the same address returns what was
+;;; written -- which is the property the suite checks; the policy above the
+;;; store is identical either way. Until the swap applies, the pure-Eshkol
+;;; backend runs everywhere, the bytecode VM included.
+;;;
+;;; Copyright (C) Tsotchke Corporation. MIT License.
+;;; SPDX-License-Identifier: MIT
+
+;; ─────────────────────────── small numeric helpers ───────────────────────────
+
+(define (clamp x lo hi) (if (< x lo) lo (if (> x hi) hi x)))
+
+(define (round6 x) (/ (round (* x 1000000.0)) 1000000.0))
+
+;; Six-decimal rendering with a constant width, so the controller's output is byte-identical
+;; across engines whose default float printer differs in trailing digits.
+(define (fixed6 x)
+  (let* ((neg (< x 0.0))
+         (a (if neg (- x) x))
+         (scaled (round (* a 1000000.0)))
+         (whole (quotient (exact scaled) 1000000))
+         (frac (- (exact scaled) (* whole 1000000))))
+    (string-append (if neg "-" "") (number->string whole) "."
+                   (pad6 (number->string frac)))))
+
+(define (pad6 s)
+  (let loop ((t s))
+    (if (>= (string-length t) 6) t (loop (string-append "0" t)))))
+
+;; A per-program rate, clamped into the unit interval. The clamp matters: new
+;; surface is counted per NAME, so a single program that happens to be the
+;; first to touch a dozen declared names would otherwise score above one and
+;; swamp the whole distribution on the strength of one sample.
+(define (safe-rate count total)
+  (if (<= total 0)
+      0.0
+      (clamp (/ (exact->inexact count) (exact->inexact total)) 0.0 1.0)))
+
+(define (vdot a b)
+  (let ((n (vector-length a)))
+    (let loop ((i 0) (acc 0.0))
+      (if (< i n)
+          (loop (+ i 1) (+ acc (* (vector-ref a i) (vector-ref b i))))
+          acc))))
+
+(define (vnorm a) (sqrt (vdot a a)))
+
+;; ─────────────────────────── deterministic key vectors ───────────────────────
+
+(define key-width 8)
+
+;; A small multiplicative hash, kept inside the exact integer range so every
+;; engine computes the same sequence with no reliance on wrap-around.
+(define (key-hash i j)
+  (modulo (+ (* (+ i 1) 2654435761) (* (+ j 1) 40503)) 1000003))
+
+(define (family-key index)
+  (let ((v (make-vector key-width 0.0)))
+    (let loop ((j 0))
+      (if (< j key-width)
+          (begin
+            (vector-set! v j (- (/ (exact->inexact (modulo (key-hash index j) 97)) 97.0) 0.5))
+            (loop (+ j 1)))
+          (let ((n (vnorm v)))
+            (if (> n 0.0)
+                (let scale ((j 0))
+                  (if (< j key-width)
+                      (begin (vector-set! v j (/ (vector-ref v j) n)) (scale (+ j 1)))
+                      v))
+                v))))))
+
+;; ─────────────────────────── pure associative memory ─────────────────────────
+;;
+;; A slot store addressed by content: a write sharpens a similarity
+;; distribution over the slot keys and blends the value in; a read sharpens the
+;; same distribution and returns the similarity-weighted value. With distinct
+;; family keys and a high sharpening factor this behaves like an exact
+;; key/value store, and the differential suite checks exactly that property.
+
+(define memory-slots 32)
+(define memory-beta 24.0)
+
+(define (pure-memory-make slots width)
+  ;; (keys values) — `width` is 1 here: one scalar trace per family.
+  (let ((keys (make-vector slots 0))
+        (values (make-vector slots 0.0)))
+    (let loop ((s 0))
+      (if (< s slots)
+          (begin (vector-set! keys s (family-key s)) (loop (+ s 1)))
+          (list keys values width)))))
+
+(define (memory-address mem key)
+  (let* ((keys (car mem))
+         (slots (vector-length keys))
+         (logits (make-vector slots 0.0)))
+    (let loop ((s 0) (best -1.0e300))
+      (if (< s slots)
+          (let ((l (* memory-beta (vdot key (vector-ref keys s)))))
+            (vector-set! logits s l)
+            (loop (+ s 1) (if (> l best) l best)))
+          ;; shift by the maximum before exponentiating: the same guard the
+          ;; cognitive layer applies, and the reason this stays finite for any
+          ;; sharpening factor
+          (let ((shift best))
+            (let norm ((s 0) (total 0.0))
+              (if (< s slots)
+                  (let ((e (exp (- (vector-ref logits s) shift))))
+                    (vector-set! logits s e)
+                    (norm (+ s 1) (+ total e)))
+                  (let scale ((s 0))
+                    (if (< s slots)
+                        (begin (vector-set! logits s (/ (vector-ref logits s) total))
+                               (scale (+ s 1)))
+                        logits)))))))))
+
+;; `index` is the family's ordinal. The pure backend addresses purely by
+;; content and ignores it; the engine-backed replacement uses it as the
+;; location address, which is why both are in the signature.
+(define (pure-memory-write mem index key value)
+  (let* ((w (memory-address mem key))
+         (values (cadr mem))
+         (slots (vector-length values)))
+    (let loop ((s 0))
+      (if (< s slots)
+          (let ((a (vector-ref w s)))
+            ;; erase-then-add, the standard addressed update
+            (vector-set! values s (+ (* (- 1.0 a) (vector-ref values s)) (* a value)))
+            (loop (+ s 1)))
+          mem))))
+
+(define (pure-memory-read mem index key)
+  (let* ((w (memory-address mem key))
+         (values (cadr mem))
+         (slots (vector-length values)))
+    (let loop ((s 0) (acc 0.0))
+      (if (< s slots)
+          (loop (+ s 1) (+ acc (* (vector-ref w s) (vector-ref values s))))
+          acc))))
+
+;; ─────────────────────────── backend selection ───────────────────────────────
+;;; MEMORY-BACKEND-BEGIN
+;;; The runner replaces this whole region, verbatim and as a block, once its
+;;; capability probe shows the engine under test answers the deterministic
+;;; cognitive memory builtins. Keeping the swap textual means this file always
+;;; compiles under the bytecode VM, and the richer backend turns itself on the
+;;; moment the surface lands rather than needing this controller to change.
+(define memory-backend "pure-associative")
+(define (memory-make slots width) (pure-memory-make slots width))
+(define (memory-write mem index key value) (pure-memory-write mem index key value))
+(define (memory-read mem index key) (pure-memory-read mem index key))
+;;; MEMORY-BACKEND-END
+
+;; ─────────────────────────── input accessors ─────────────────────────────────
+
+(define (field name default)
+  (let ((hit (assq name fuzz-round-input)))
+    (if (pair? hit) (cdr hit) default)))
+
+(define (field-list name)
+  (let ((hit (assq name fuzz-round-input)))
+    (if (pair? hit) (cdr hit) '())))
+
+(define round-index (field 'round 1))
+(define decay (clamp (exact->inexact (field 'decay 0.7)) 0.0 1.0))
+(define share-floor (clamp (exact->inexact (field 'floor 0.02)) 0.0 0.5))
+(define exploration (clamp (exact->inexact (field 'exploration 0.15)) 0.0 1.0))
+(define family-records (field-list 'families))
+
+(define (rec-name r) (car r))
+(define (rec-weight r) (exact->inexact (list-ref r 1)))
+(define (rec-novelty r) (list-ref r 2))
+(define (rec-new-surface r) (list-ref r 3))
+(define (rec-divergences r) (list-ref r 4))
+(define (rec-timeouts r) (list-ref r 5))
+(define (rec-programs r) (list-ref r 6))
+(define (rec-icc r) (exact->inexact (list-ref r 7)))
+
+;; ─────────────────────────── the reward signal ───────────────────────────────
+;;
+;; Every term is a RATE per program executed, so a family that happened to get
+;; more of the previous round's budget is not rewarded merely for its size.
+;; The coefficients encode the suite's priorities: an oracle disagreement is
+;; the most valuable outcome, new surface next, raw execution novelty least,
+;; and the external weakness map enters as a standing prior rather than an
+;; observation.
+
+(define reward-novelty 1.0)
+(define reward-new-surface 2.0)
+(define reward-divergence 4.0)
+(define reward-timeout 0.5)
+(define reward-icc 1.5)
+
+(define (family-reward r)
+  (let ((n (rec-programs r)))
+    (+ (* reward-novelty (safe-rate (rec-novelty r) n))
+       (* reward-new-surface (safe-rate (rec-new-surface r) n))
+       (* reward-divergence (safe-rate (rec-divergences r) n))
+       (* reward-timeout (safe-rate (rec-timeouts r) n))
+       (* reward-icc (clamp (rec-icc r) 0.0 1.0)))))
+
+;; ─────────────────────────── the adaptive update ─────────────────────────────
+
+(define memory (memory-make memory-slots 1))
+
+;; Seed the memory with the weights the previous round actually used, so the
+;; trace is continuous across rounds even though each round is a fresh process.
+(define (seed-memory!)
+  (let loop ((rs family-records) (i 0))
+    (if (pair? rs)
+        (begin (memory-write memory i (family-key i) (rec-weight (car rs)))
+               (loop (cdr rs) (+ i 1)))
+        #t)))
+
+(define (traces)
+  (let loop ((rs family-records) (i 0) (acc '()))
+    (if (pair? rs)
+        (let* ((r (car rs))
+               (prior (memory-read memory i (family-key i)))
+               (reward (family-reward r))
+               (trace (+ (* decay prior) (* (- 1.0 decay) reward))))
+          (memory-write memory i (family-key i) trace)
+          (loop (cdr rs) (+ i 1) (cons (list (rec-name r) reward trace) acc)))
+        (reverse acc))))
+
+(define (sum-scores rows)
+  (let loop ((rs rows) (acc 0.0))
+    (if (pair? rs) (loop (cdr rs) (+ acc (max 0.0 (caddr (car rs))))) acc)))
+
+;; A share is the exploitation term (the family's trace, normalised) blended
+;; with a uniform exploration term, then floored. Flooring after the blend
+;; guarantees no family is ever cut below `floor`, which is what keeps the
+;; corpus a WHOLE-language corpus however lopsided the rewards get.
+(define (shares rows)
+  (let* ((n (length rows))
+         (total (sum-scores rows))
+         (uniform (if (> n 0) (/ 1.0 (exact->inexact n)) 0.0)))
+    (let loop ((rs rows) (acc '()))
+      (if (pair? rs)
+          (let* ((row (car rs))
+                 (score (max 0.0 (caddr row)))
+                 (exploit (if (> total 0.0) (/ score total) uniform))
+                 (blend (+ (* (- 1.0 exploration) exploit) (* exploration uniform))))
+            (loop (cdr rs) (cons (max share-floor blend) acc)))
+          (reverse acc)))))
+
+(define (renormalize xs)
+  (let loop ((ys xs) (total 0.0))
+    (if (pair? ys)
+        (loop (cdr ys) (+ total (car ys)))
+        (if (<= total 0.0)
+            xs
+            (let scale ((ys xs) (acc '()))
+              (if (pair? ys)
+                  (scale (cdr ys) (cons (/ (car ys) total) acc))
+                  (reverse acc)))))))
+
+;; ─────────────────────────── reporting ───────────────────────────────────────
+
+(define (emit-family row weight)
+  (display "SDNC-FAMILY ") (display (car row))
+  (display " reward ") (display (fixed6 (cadr row)))
+  (display " trace ") (display (fixed6 (caddr row)))
+  (display " weight ") (display (fixed6 weight))
+  (newline))
+
+(define (emit-json rows weights)
+  (display "SDNC-WEIGHTS-JSON {")
+  (let loop ((rs rows) (ws weights) (first #t))
+    (if (pair? rs)
+        (begin
+          (if (not first) (display ", ") #t)
+          (display "\"") (display (car (car rs))) (display "\": ")
+          (display (fixed6 (car ws)))
+          (loop (cdr rs) (cdr ws) #f))
+        #t))
+  (display "}")
+  (newline))
+
+(define (run-controller)
+  (display "SDNC-ROUND ") (display round-index)
+  (display " backend ") (display memory-backend)
+  (display " families ") (display (length family-records))
+  (newline)
+  (seed-memory!)
+  (let* ((rows (traces))
+         (weights (renormalize (shares rows))))
+    (let loop ((rs rows) (ws weights))
+      (if (pair? rs)
+          (begin (emit-family (car rs) (car ws)) (loop (cdr rs) (cdr ws)))
+          #t))
+    (emit-json rows weights)
+    ;; A self-check the runner reads back: the emitted distribution must sum to
+    ;; one. If an engine ever prints a distribution that does not, that is a
+    ;; finding about the engine, not about the policy.
+    (display "SDNC-SUM ")
+    (display (fixed6 (let loop ((ws weights) (acc 0.0))
+                       (if (pair? ws) (loop (cdr ws) (+ acc (car ws))) acc))))
+    (newline)))
+
+(run-controller)

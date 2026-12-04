@@ -1,0 +1,4 @@
+; A quoted arithmetic expression evaluates to its value on both engines.
+(define result (eval (quote (+ 1 2))))
+(if (equal? result 3) (display result) (error "eval of quoted sum must yield 3"))
+(newline)

@@ -212,10 +212,16 @@ void Level::normalize() {
         if (c <= k) { c = 0; break; }
 }
 
+static constexpr uint32_t kMaxUniverseLevel = 1u << 20;
+
 Level Level::suc() const {
+    if (c >= kMaxUniverseLevel) throw KernelError("universe level overflow");
     Level l;
     l.c = c + 1;
-    for (auto& [v, k] : vars) l.vars[v] = k + 1;
+    for (auto& [v, k] : vars) {
+        if (k >= kMaxUniverseLevel) throw KernelError("universe level overflow");
+        l.vars[v] = k + 1;
+    }
     l.normalize();
     return l;
 }

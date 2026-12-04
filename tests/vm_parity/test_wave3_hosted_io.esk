@@ -1,0 +1,75 @@
+;;; Run from an isolated test directory. The child directory must be new.
+(define (check name answer)
+  (if answer #t (error name)))
+
+(define directory "wave3-hosted-io")
+(define text-path (string-append directory "/text"))
+(define binary-path (string-append directory "/binary"))
+(define kb-path (string-append directory "/knowledge"))
+(define onnx-path (string-append directory "/tensor.onnx"))
+
+(check "make-directory" (make-directory directory))
+(check "directory-exists?" (directory-exists? directory))
+(check "write-file" (write-file text-path "abc"))
+(check "append-file" (append-file text-path "de"))
+(check "read-file" (string=? (read-file text-path) "abcde"))
+(check "file-readable?" (file-readable? text-path))
+(check "file-writable?" (file-writable? text-path))
+(check "directory-list includes the file" (member "text" (directory-list directory)))
+
+(define append-port (open-output-file-append text-path))
+(check "append port is textual" (textual-port? append-port))
+(check "call-with-port returns the callback value"
+       (= (call-with-port append-port (lambda (port) (write-line "fg" port) 71)) 71))
+(check "call-with-port closes the port" (not (output-port-open? append-port)))
+(check "file append keeps its prefix" (string=? (read-file text-path) "abcdefg\n"))
+
+(check "call-with-output-file returns the callback value"
+       (= (call-with-output-file text-path
+            (lambda (port) (write-line "hi" port) 72)) 72))
+(check "call-with-input-file passes an open port"
+       (string=? (call-with-input-file text-path (lambda (port) (read-string 2 port))) "hi"))
+(with-output-to-file text-path (lambda () (display "redirected")))
+(check "with-input-from-file restores and uses current input"
+       (= (with-input-from-file text-path (lambda () (char->integer (read-char)))) 114))
+
+(define binary-out (open-binary-output-file binary-path))
+(check "binary output port" (binary-port? binary-out))
+(write-u8 65 binary-out)
+(write-u8 66 binary-out)
+(close-output-port binary-out)
+(define binary-in (open-binary-input-file binary-path))
+(check "binary input port" (binary-port? binary-in))
+(check "binary port is not textual" (not (textual-port? binary-in)))
+(check "binary input ready" (u8-ready? binary-in))
+(check "binary byte remains unread" (= (peek-u8 binary-in) 65))
+(define bytes (make-bytevector 4 0))
+(check "read-bytevector! returns a short count" (= (read-bytevector! bytes binary-in 1 4) 2))
+(check "read-bytevector! mutates only the selected range"
+       (and (= (bytevector-u8-ref bytes 0) 0) (= (bytevector-u8-ref bytes 1) 65)
+            (= (bytevector-u8-ref bytes 2) 66) (= (bytevector-u8-ref bytes 3) 0)))
+(check "read-bytevector! reaches EOF" (eof-object? (read-bytevector! bytes binary-in)))
+(check "read-bytevector! zero-width range returns zero" (= (read-bytevector! bytes binary-in 1 1) 0))
+(close-input-port binary-in)
+
+(define kb (make-kb))
+(kb-assert! kb (make-fact "edge" "a" 3))
+(kb-assert! kb (make-fact "edge" "a" 4 "extra"))
+(check "save portable knowledge base" (kb-save kb-path kb))
+(define loaded (kb-load kb-path))
+(check "load portable knowledge base" (kb? loaded))
+(check "loaded prefix includes both facts"
+       (= (length (kb-query-prefix loaded (make-fact "edge" "a" ?x))) 2))
+
+(check "ONNX export" (onnx-export-tensor onnx-path (tensor 1.0 2.0)))
+(check "ONNX file is readable" (file-readable? onnx-path))
+(check "time returns the expression value" (= (time (+ 20 22)) 42))
+
+(check "delete file" (file-delete text-path))
+(check "delete binary file" (file-delete binary-path))
+(check "delete knowledge base file" (file-delete kb-path))
+(check "delete tensor file" (file-delete onnx-path))
+(check "delete-directory" (delete-directory directory))
+
+(display "Wave 3 hosted operations passed")
+(newline)
