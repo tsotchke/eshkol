@@ -440,6 +440,9 @@ jobs:
               --openssl-version "$openssl_version" \
               --llvm-version "$llvm_version" \
               --zstd-version "$zstd_version"
+            for macho in "$pkg_dir/bin/"* "$pkg_dir/lib/eshkol/runtime-deps/"*.dylib; do
+              [[ -f "$macho" ]] && codesign --force --sign - "$macho"
+            done
           fi
 
           python3 scripts/stage_third_party_licenses.py \
