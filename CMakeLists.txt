@@ -326,31 +326,16 @@ if(ESHKOL_QUANTUM_ENABLED)
     set(QSIM_ENABLE_METAL OFF CACHE BOOL "Enable Moonlab Metal as an Eshkol dependency" FORCE)
     set(QSIM_ENABLE_TLS OFF CACHE BOOL "Enable Moonlab TLS as an Eshkol dependency" FORCE)
     set(QSIM_ENABLE_LTO OFF CACHE BOOL "Enable Moonlab LTO as an Eshkol dependency" FORCE)
+    set(QSIM_NATIVE_ARCH OFF CACHE BOOL "Disable -march=native in Moonlab for portable Eshkol builds" FORCE)
     set(QSIM_WERROR OFF CACHE BOOL "Treat Moonlab warnings as errors as an Eshkol dependency" FORCE)
 
     FetchContent_Declare(moonlab
         GIT_REPOSITORY "${ESHKOL_MOONLAB_REPO}"
-        # Moonlab v1.2.0 (the real tagged release, 2026-07-30 -- the previous
-        # comment here calling e441957b "v1.2.0" was written ahead of any actual
-        # Moonlab tag; no Moonlab tag ever pointed at e441957b). 84 commits ahead
-        # of the prior pin: exact analytic QGT for all three ansatz types
-        # (hardware-efficient/UCCSD/symmetry-preserving, replacing central-
-        # difference state derivatives), a UCCSD particle-number-preserving
-        # double-excitation fix + corrected LiH Hartree-Fock reference,
-        # additive-only vqe_optimizer_t hyperparameters (beta1/beta2/epsilon/
-        # qng_regularization) and pauli_hamiltonian_t hf_reference fields, ELF
-        # NODELETE shared-library residency, and POVM/entropy-pool hardening.
-        # None of it touches the signatures Eshkol links: vqe_compute_qgt,
-        # vqe_compute_energy, vqe_solver_create, vqe_gradient_at_parameters,
-        # vqe_exact_ground_state_energy, vqe_solve, moonlab_vqe_gradient,
-        # moonlab_qrng_bytes/moonlab_next_u64, or the ML-KEM (crypto/mlkem/*)
-        # entry points -- none of the ML-KEM sources changed in this range.
-        # Pinned by the tag's peeled commit SHA (the v1.2.0 *tag object* itself
-        # is f8e552759b19dc459b093b9ff4abaacaa22befbb; git peels it to this
-        # commit automatically, but this repo's convention -- and FetchContent's
-        # own ref-cache comparison -- wants the resolved commit, not the tag
-        # object). ABI additive-only per the Moonlab release note.
-        GIT_TAG 4bf83a6c47e7f1c53db14fcb2a61053499fd82df
+        # Moonlab v1.4.0 (published 2026-12-03, 265 commits ahead of v1.2.0).
+        # Pinned by the tag's peeled commit SHA (the v1.4.0 *tag object* itself
+        # is 79dc49550aeab70bfcad3a015e1cff80015b5b5c; git peels it to this
+        # commit automatically, matching FetchContent's ref-cache comparison).
+        GIT_TAG 5e98cb10b7d3971bbebb512ba6cd6a993914bcc4
         GIT_SHALLOW FALSE
     )
     FetchContent_MakeAvailable(moonlab)
