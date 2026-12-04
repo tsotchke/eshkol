@@ -289,6 +289,12 @@ jobs:
           BUILD_DIR: ${{ matrix.build_dir }}
         run: |
           set -euxo pipefail
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            openssl_prefix="$(brew --prefix openssl@3 2>/dev/null || brew --prefix openssl)"
+            mkdir -p "$PWD/lib/eshkol/runtime-deps"
+            cp -f "$openssl_prefix/lib/libssl.a" "$openssl_prefix/lib/libcrypto.a" "$PWD/lib/eshkol/runtime-deps/"
+            trap 'rm -rf "$PWD/lib/eshkol"' EXIT
+          fi
           export ESHKOL_HTTP_SERVER_SMOKE_TIMEOUT="${ESHKOL_HTTP_SERVER_SMOKE_TIMEOUT:-600}"
           export ESHKOL_REPL_MACHINE_READY_TIMEOUT="${ESHKOL_REPL_MACHINE_READY_TIMEOUT:-600}"
           export ESHKOL_REPL_MACHINE_DONE_TIMEOUT="${ESHKOL_REPL_MACHINE_DONE_TIMEOUT:-180}"
