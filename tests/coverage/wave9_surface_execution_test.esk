@@ -398,6 +398,57 @@
          (= (sum-tag sl) 0)
          (= (sum-value sl) 42))))
 
+;; 11. v1.4.0 hardware layouts, low-level intrinsics, and binary read-bytevector!
+(define-layout cov-hw-reg
+  :repr-c :side-effect-free-read
+  (tag   u16)
+  (flags u8 :bits 4)
+  (mode  u8 :bits 4)
+  (val   u32))
+
+(static-assert (= (sizeof cov-hw-reg) 8) "cov-hw-reg size")
+(static-assert (= (alignof cov-hw-reg) 4) "cov-hw-reg align")
+(static-assert (= (offsetof cov-hw-reg val) 4) "cov-hw-reg val offset")
+(static-assert (= (bit-offset cov-hw-reg mode) 4) "cov-hw-reg mode bit-offset")
+
+(extern ptr calloc u64 u64)
+(extern void free ptr)
+
+(define (cov-hal-barrier) : null
+  (begin
+    (target-intrinsic null "eshkol.cpu.pause")
+    (unsafe-asm null " " "~~{memory}"))
+  :arch-hal)
+
+(define (cov-layout-roundtrip (p : ptr)) : i64
+  (begin
+    (field-set! cov-hw-reg p tag 4660)
+    (volatile-field-set! cov-hw-reg p flags 5)
+    (volatile-field-set! cov-hw-reg p mode 10)
+    (field-set! cov-hw-reg p val 305419896)
+    (let ((val-ptr (field-addr cov-hw-reg p val))
+          (t (field-ref cov-hw-reg p tag))
+          (f (volatile-field-ref cov-hw-reg p flags))
+          (m (volatile-field-ref cov-hw-reg p mode))
+          (v (field-ref cov-hw-reg p val)))
+      (if (and (not (= (ptr->usize val-ptr) 0))
+               (= t 4660)
+               (= f 5)
+               (= m 10)
+               (= v 305419896))
+          1
+          0))))
+
+(let ((p (calloc 1 8)))
+  (cov-hal-barrier)
+  (check "layout metrics"
+    (and (= (sizeof cov-hw-reg) 8)
+         (= (alignof cov-hw-reg) 4)
+         (= (offsetof cov-hw-reg val) 4)
+         (= (bit-offset cov-hw-reg mode) 4)))
+  (check "layout field & volatile roundtrip" (= (cov-layout-roundtrip p) 1))
+  (free p))
+
 (if (= failures 0)
     (begin
       (display "PASS: wave9_surface_execution_test")
