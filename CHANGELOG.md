@@ -148,6 +148,8 @@ SHIPPED. Release date: Friday, December 4, 2026.
 
 ### Changed
 
+- The compiler-assurance verifier checks recorded dispatch results against the selected source checkout with --verify-source. (#986)
+
 - Speed up normal-order `blc-eval` with lexical environments while preserving
   the public contraction limit and the `core.blc` interface. (#942)
 
