@@ -11,8 +11,11 @@ const begin = html.indexOf('// ─── Bytecode VM for browser REPL');
 const end = html.indexOf('// ─── REPL keyboard handler', begin);
 assert(begin >= 0 && end > begin, 'page VM bootstrap must be present');
 let loading;
-const context = {window: {}, runtime: {}, TextDecoder, Uint8Array,
-  console: {log() {}, warn() {}},
+const context = {
+  window: {EshkolWebGPU: {openVm(options) { loading = factory(options); return loading; }}},
+  document: {addEventListener() {}, querySelector() { return null; }, getElementById() { return null; }},
+  runtime: {}, TextDecoder, Uint8Array,
+  console: {log() {}, info() {}, warn() {}},
   EshkolVM(options) { loading = factory(options); return loading; }};
 vm.createContext(context);
 vm.runInContext(html.slice(begin, end), context);
