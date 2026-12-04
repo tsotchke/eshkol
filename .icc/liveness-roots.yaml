@@ -1,0 +1,22 @@
+# Declared liveness roots for ICC dead-code analysis (codebase_find_dead_code).
+# Covers runtime symbols resolved dynamically by name (LLVM getOrInsertFunction,
+# dlsym, Metal newFunctionWithName:, CUDA kernel launches).
+schema_version: "1.0"
+entry_points:
+  - symbol: eshkol_init_stack_size
+    reason: "Runtime stack initializer invoked from generated program entrypoints."
+  - symbol: eshkol_qrng_range
+    reason: "Quantum RNG builtin resolved by name via LLVM getOrInsertFunction in llvm_codegen.cpp."
+  - symbol: qllm_forward_cached
+    reason: "qLLM forward bridge symbol resolved dynamically by LLVM codegen and JIT."
+  - symbol: qllm_backward
+    reason: "qLLM backward bridge symbol resolved dynamically by LLVM codegen and JIT."
+  - symbol: eshkol_dnc_read_grad_tagged
+    reason: "DNC tagged gradient hook resolved dynamically by LLVM codegen."
+  - symbol: eshkol_sdnc_improve_tagged
+    reason: "SDNC tagged improvement hook resolved dynamically by LLVM codegen."
+path_globs:
+  - glob: "lib/backend/gpu/metal_softfloat.h"
+    reason: "Embedded Metal Shading Language (MSL) GPU kernels dispatched by string name via newFunctionWithName: in gpu_memory.mm."
+  - glob: "lib/backend/gpu/gpu_cuda_kernels.cu"
+    reason: "CUDA __global__ GPU kernels launched via device kernel dispatch."

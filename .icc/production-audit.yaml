@@ -61,6 +61,19 @@ profiles:
       warn_on:
         low: 0
 
+  # v1.5 foundation gate — enforces zero high/medium shell-hardening findings
+  # and tracks the Sequent Core / join-point / modularization roadmap.
+  - name: v1.5-foundation
+    targets: [v1.5-foundation, v1.5, sequent-foundation]
+    required_artifacts: [index, memory, architecture, git-history]
+    presets: [shell-hardening]
+    verdict:
+      fail_on:
+        high: 0
+        medium: 0
+      warn_on:
+        low: 0
+
   # Per-PR sanity gate — only fails on highs. Lets in-flight medium-severity
   # findings through during the development loop.
   - name: no-regression
