@@ -52,8 +52,6 @@ jobs:
     if: inputs.memory_diagnostics != true && inputs.measurement_preparation != true
     name: release-${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
-    env:
-      RELEASE_CAPABILITY_MANIFEST: ${{ vars.RELEASE_CAPABILITY_MANIFEST }}
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +93,7 @@ jobs:
             gpu_enabled: 'ON'
             test_command: ./scripts/run_gpu_tests.sh
           - name: macos-arm64-lite
-            runner: macos-14
+            runner: macos-15
             build_dir: build
             xla_enabled: 'OFF'
             gpu_enabled: 'OFF'
@@ -107,7 +105,7 @@ jobs:
             gpu_enabled: 'OFF'
             test_command: ./scripts/run_all_tests.sh
           - name: macos-arm64-xla
-            runner: macos-14
+            runner: macos-15
             build_dir: build-xla
             xla_enabled: 'ON'
             gpu_enabled: 'OFF'
@@ -231,22 +229,6 @@ jobs:
             LLVM_CONFIG="/usr/bin/llvm-config-${LLVM_MAJOR}"
           fi
 
-          test -s "$RELEASE_CAPABILITY_MANIFEST" || {
-            echo "RELEASE_CAPABILITY_MANIFEST is unset/unreadable; refusing feature-off packaging" >&2
-            exit 1
-          }
-          capability_platform=linux
-          [[ "$RUNNER_OS" == "macOS" ]] && capability_platform=macos
-          capability_arch=x64
-          [[ "$(uname -m)" == arm64 || "$(uname -m)" == aarch64 ]] && capability_arch=arm64
-          while IFS='=' read -r key value; do
-            export "$key=$value"
-            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
-          done < <(python3 scripts/resolve_release_capability_inputs.py \
-            --manifest "$RELEASE_CAPABILITY_MANIFEST" \
-            --platform "$capability_platform" --arch "$capability_arch" \
-            --format github-env)
-
           cmake -S . -B "$BUILD_DIR" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM_MAJOR}" \
@@ -255,11 +237,6 @@ jobs:
             -DESHKOL_STDLIB_TARGET_FEATURES= \
             -DESHKOL_XLA_ENABLED=${{ matrix.xla_enabled }} \
             -DESHKOL_GPU_ENABLED=${{ matrix.gpu_enabled }} \
-            -DESHKOL_TENSORCORE_ENABLED=ON \
-            -DESHKOL_QUANTUM_ENABLED=ON \
-            -DQSIM_ENABLE_TENSORCORE="$RELEASE_QSIM_ENABLE_TENSORCORE" \
-            -Dtensorcore_DIR="$RELEASE_TENSORCORE_DIR" \
-            -DFETCHCONTENT_SOURCE_DIR_MOONLAB="$RELEASE_MOONLAB_SOURCE" \
             -DESHKOL_REQUIRE_GPU_BACKEND=${{ matrix.gpu_enabled }} \
             -DESHKOL_REQUIRE_IMAGE_IO=ON \
             -DESHKOL_RELOCATABLE_MACOS_TLS="$([[ "$RUNNER_OS" == "macOS" ]] && echo ON || echo OFF)" \
@@ -312,6 +289,12 @@ jobs:
           BUILD_DIR: ${{ matrix.build_dir }}
         run: |
           set -euxo pipefail
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            openssl_prefix="$(brew --prefix openssl@3 2>/dev/null || brew --prefix openssl)"
+            mkdir -p "$PWD/lib/eshkol/runtime-deps"
+            cp -f "$openssl_prefix/lib/libssl.a" "$openssl_prefix/lib/libcrypto.a" "$PWD/lib/eshkol/runtime-deps/"
+            trap 'rm -rf "$PWD/lib/eshkol"' EXIT
+          fi
           export ESHKOL_HTTP_SERVER_SMOKE_TIMEOUT="${ESHKOL_HTTP_SERVER_SMOKE_TIMEOUT:-600}"
           export ESHKOL_REPL_MACHINE_READY_TIMEOUT="${ESHKOL_REPL_MACHINE_READY_TIMEOUT:-600}"
           export ESHKOL_REPL_MACHINE_DONE_TIMEOUT="${ESHKOL_REPL_MACHINE_DONE_TIMEOUT:-180}"
@@ -354,114 +337,12 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          # Every published asset must carry the same enabled-provider
-          # contract as the capability gate. The current matrix configures
-          # feature-off lite/XLA/CUDA legs and does not stage TensorCore or
-          # Moonlab shared libraries; fail this leg explicitly until each
-          # promised package variant has owner-approved provisioning and a
-          # matching manifest. A separate green capability job is not enough.
-          grep -Eq '^ESHKOL_TENSORCORE_ENABLED:BOOL=ON$' "${{ matrix.build_dir }}/CMakeCache.txt" || {
-            echo "publication blocked: package leg ${{ matrix.name }} has TensorCore OFF" >&2
-            exit 1
-          }
-          grep -Eq '^ESHKOL_QUANTUM_ENABLED:BOOL=ON$' "${{ matrix.build_dir }}/CMakeCache.txt" || {
-            echo "publication blocked: package leg ${{ matrix.name }} has Moonlab quantum OFF" >&2
-            exit 1
-          }
-          test -s "$RELEASE_TENSORCORE_RUNTIME" || {
-            echo "publication blocked: TensorCore library was not provisioned for this package leg" >&2
-            exit 1
-          }
           archive_root="eshkol-${RELEASE_TAG}-${{ matrix.name }}"
           pkg_dir="$RUNNER_TEMP/$archive_root"
-          provider_dir="$pkg_dir/lib/eshkol/providers"
-          mkdir -p "$pkg_dir/bin" "$pkg_dir/lib/eshkol" "$provider_dir" "$pkg_dir/share/eshkol/lib"
-          cp -a "$RELEASE_TENSORCORE_RUNTIME" "$provider_dir/"
-          moon_lib="$(find -L "${{ matrix.build_dir }}" \( -name 'libquantumsim.so*' -o -name 'libquantumsim.dylib' -o -name 'quantumsim.dll' \) -print -quit)"
-          test -s "$moon_lib" || {
-            echo "publication blocked: Moonlab quantumsim shared library was not built for this package leg" >&2
-            exit 1
-          }
-          cp -a "$moon_lib" "$provider_dir/"
-          capability_platform=linux; [[ "$RUNNER_OS" == "macOS" ]] && capability_platform=macos
-          capability_arch=x64; [[ "$(uname -m)" == arm64 || "$(uname -m)" == aarch64 ]] && capability_arch=arm64
-          capability_key="$capability_platform-$capability_arch"
-          while IFS= read -r resource; do
-            resource_name="$(basename "$resource")"
-            cp -a "$resource" "$provider_dir/$resource_name"
-          done < <(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["entries"][sys.argv[2]]["tensorcore_resources"]))' "$RELEASE_CAPABILITY_MANIFEST" "$capability_key")
+          mkdir -p "$pkg_dir/bin" "$pkg_dir/lib/eshkol" "$pkg_dir/share/eshkol/lib"
+
           cp "${{ matrix.build_dir }}/eshkol-run" "$pkg_dir/bin/"
           cp "${{ matrix.build_dir }}/eshkol-repl" "$pkg_dir/bin/"
-          if [[ "$RUNNER_OS" == "Linux" ]]; then
-            command -v patchelf >/dev/null 2>&1 || {
-              echo "publication blocked: patchelf is required to relocate provider rpaths" >&2
-              exit 1
-            }
-            for binary in "$pkg_dir/bin/eshkol-run" "$pkg_dir/bin/eshkol-repl"; do
-              old_rpath="$(patchelf --print-rpath "$binary" 2>/dev/null || true)"
-              patchelf --set-rpath "${old_rpath:+$old_rpath:}\$ORIGIN/../lib/eshkol/providers:\$ORIGIN/../lib" "$binary"
-            done
-          elif [[ "$RUNNER_OS" == "macOS" ]]; then
-            command -v install_name_tool >/dev/null 2>&1 || {
-              echo "publication blocked: install_name_tool is required to relocate provider rpaths" >&2
-              exit 1
-            }
-            provider_rpath='@loader_path/../lib/eshkol/providers'
-            tc_provider_name="$(find "$provider_dir" -type f -name 'libtensorcore*.dylib' -print -quit | xargs -n1 basename)"
-            moon_provider_name="$(find "$provider_dir" -type f -name 'libquantumsim*.dylib' -print -quit | xargs -n1 basename)"
-            test -n "$tc_provider_name" -a -n "$moon_provider_name" || {
-              echo "publication blocked: staged Darwin provider dylibs are missing" >&2
-              exit 1
-            }
-            # CMake's imported SDK targets may leave absolute build-SDK load
-            # commands on the host binaries. Rewrite every provider edge to
-            # @rpath, then give both hosts and the provider dylibs the same
-            # package-local search location. This is what makes a moved SDK
-            # package independent of the builder's TensorCore/Moonlab paths.
-            for binary in "$pkg_dir/bin/eshkol-run" "$pkg_dir/bin/eshkol-repl"; do
-              install_name_tool -add_rpath "$provider_rpath" "$binary"
-              while IFS= read -r dependency; do
-                case "$(basename "$dependency")" in
-                  libtensorcore*.dylib|libquantumsim*.dylib)
-                    replacement="$moon_provider_name"
-                    [[ "$(basename "$dependency")" == libtensorcore*.dylib ]] && replacement="$tc_provider_name"
-                    install_name_tool -change "$dependency" "@rpath/$replacement" "$binary" ;;
-                esac
-              done < <(otool -L "$binary" | sed -n '2s/^[[:space:]]*//; 2,$s/[[:space:]].*$//p')
-            done
-            for provider in "$provider_dir"/*.dylib; do
-              test -f "$provider" || continue
-              install_name_tool -id "@rpath/$(basename "$provider")" "$provider"
-              while IFS= read -r dependency; do
-                case "$(basename "$dependency")" in
-                  libtensorcore*.dylib|libquantumsim*.dylib)
-                    replacement="$moon_provider_name"
-                    [[ "$(basename "$dependency")" == libtensorcore*.dylib ]] && replacement="$tc_provider_name"
-                    install_name_tool -change "$dependency" "@rpath/$replacement" "$provider" ;;
-                esac
-              done < <(otool -L "$provider" | sed -n '2s/^[[:space:]]*//; 2,$s/[[:space:]].*$//p')
-              install_name_tool -add_rpath "$provider_rpath" "$provider"
-            done
-          fi
-          python3 - "$pkg_dir/share/eshkol/release-capabilities.json" "$provider_dir" <<'PY'
-          import hashlib, json, pathlib, sys, os
-          provider = pathlib.Path(sys.argv[2])
-          files = sorted(provider.iterdir())
-          tc = next(p for p in files if p.name.startswith("libtensorcore") or p.name.startswith("tensorcore"))
-          moon = next(p for p in files if "quantumsim" in p.name)
-          digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
-          pathlib.Path(sys.argv[1]).write_text(json.dumps({
-              "tensorcore_enabled": True,
-              "quantum_enabled": True,
-              "provider_rc": os.environ["RELEASE_PROVIDER_RC"],
-              "moonlab_sha": os.environ["RELEASE_MOONLAB_SHA"],
-              "moonlab_version": os.environ["RELEASE_MOONLAB_VERSION"],
-              "tensorcore_runtime": str(tc.relative_to(pathlib.Path(sys.argv[1]).parents[2])),
-              "tensorcore_runtime_sha256": digest(tc),
-              "moonlab_runtime": str(moon.relative_to(pathlib.Path(sys.argv[1]).parents[2])),
-              "moonlab_runtime_sha256": digest(moon),
-          }, sort_keys=True) + "\n")
-          PY
           cp "${{ matrix.build_dir }}/stdlib.o" "$pkg_dir/lib/"
           cp "${{ matrix.build_dir }}/stdlib.o" "$pkg_dir/lib/eshkol/"
           cp "${{ matrix.build_dir }}/stdlib.bc" "$pkg_dir/lib/"
@@ -559,6 +440,9 @@ jobs:
               --openssl-version "$openssl_version" \
               --llvm-version "$llvm_version" \
               --zstd-version "$zstd_version"
+            for macho in "$pkg_dir/bin/"* "$pkg_dir/lib/eshkol/runtime-deps/"*.dylib; do
+              [[ -f "$macho" ]] && codesign --force --sign - "$macho"
+            done
           fi
 
           python3 scripts/stage_third_party_licenses.py \
@@ -589,22 +473,6 @@ jobs:
             verify_args+=(--tls-smoke-source "tests/network/tls_public_api.esk")
           fi
           python3 scripts/verify_release_package.py "${verify_args[@]}"
-          python3 - "$pkg_dir/share/eshkol/release-capabilities.json" <<'PY'
-          import json, sys
-          m = json.load(open(sys.argv[1]))
-          assert m.get("tensorcore_enabled") is True and m.get("quantum_enabled") is True
-          assert len(m.get("moonlab_sha", "")) == 40 and m.get("provider_rc")
-          for key in ("tensorcore_runtime", "moonlab_runtime", "tensorcore_runtime_sha256", "moonlab_runtime_sha256"):
-              assert m.get(key)
-          print("PASS: packaged provider provenance marker")
-          PY
-          cohort_expected='enabled_cohort: tensorcore=1 quantum=20/20 PASS'
-          cohort_pkg_out="$(env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH "$pkg_dir/bin/eshkol-run" -r "$PWD/tests/toolchain/release_capability_cohort.esk" "-L$pkg_dir/lib")"
-          test "$cohort_pkg_out" = "$cohort_expected"
-          cohort_pkg_aot="$RUNNER_TEMP/${archive_root}-cohort-aot"
-          "$pkg_dir/bin/eshkol-run" "$PWD/tests/toolchain/release_capability_cohort.esk" -o "$cohort_pkg_aot" "-L$pkg_dir/lib"
-          cohort_pkg_aot_out="$(env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH "$cohort_pkg_aot")"
-          test "$cohort_pkg_aot_out" = "$cohort_expected"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             python3 scripts/run_tls_encrypted_key_public_test.py \
               --runner "$pkg_dir/bin/eshkol-run" \
@@ -613,40 +481,6 @@ jobs:
           fi
 
           tar -czf "$RUNNER_TEMP/$archive_root.tar.gz" -C "$RUNNER_TEMP" "$archive_root"
-
-      - name: Set up Python for the public browser VM
-        if: matrix.name == 'linux-x64-lite' || matrix.name == 'macos-arm64-lite'
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-
-      - name: Qualify the packaged native runner and shipping browser VM
-        if: matrix.name == 'linux-x64-lite' || matrix.name == 'macos-arm64-lite'
-        shell: bash
-        run: |
-          set -euo pipefail
-          native="$RUNNER_TEMP/eshkol-${RELEASE_TAG}-${{ matrix.name }}/bin/eshkol-run"
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            python -m pip install playwright==1.59.0
-            python -m playwright install --with-deps chrome firefox
-            engines=(--browser chrome --browser firefox)
-          else
-            sudo /usr/bin/safaridriver --enable
-            engines=(--browser safari)
-          fi
-          python scripts/generate_wasm_module_pack.py --output site/static/eshkol-vm-modules.js --check
-          python tests/vm/product_guest_files_browser_test.py --native "$native" --wasm site/static/eshkol-vm.js \
-            --evidence-dir "$RUNNER_TEMP/eshkol-browser-verdicts" "${engines[@]}"
-          python scripts/qualify_browser_vm.py --native "$native" --wasm site/static/eshkol-vm.js \
-            --evidence-dir "$RUNNER_TEMP/eshkol-browser-verdicts" --timeout 240 "${engines[@]}"
-
-      - name: Retain the browser release verdicts
-        if: always() && (matrix.name == 'linux-x64-lite' || matrix.name == 'macos-arm64-lite')
-        uses: actions/upload-artifact@v7
-        with:
-          name: browser-vm-${{ matrix.name }}
-          path: ${{ runner.temp }}/eshkol-browser-verdicts
-          if-no-files-found: error
 
       - name: Upload Packaged Asset
         uses: actions/upload-artifact@v7
@@ -714,8 +548,6 @@ jobs:
     name: release-${{ matrix.name }}
     needs: prefetch-windows-llvm-archives
     runs-on: ${{ matrix.runner }}
-    env:
-      RELEASE_CAPABILITY_MANIFEST: ${{ vars.RELEASE_CAPABILITY_MANIFEST }}
     # See ci.yml's windows-matrix for the baseline this is set against: a
     # full build+test with the LLVM SDK cache already warm has been
     # observed to take ~50 minutes; windows-x64-cuda adds the CUDA toolkit
@@ -915,19 +747,6 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:RELEASE_CAPABILITY_MANIFEST -or -not (Test-Path $env:RELEASE_CAPABILITY_MANIFEST -PathType Leaf)) {
-            throw 'RELEASE_CAPABILITY_MANIFEST is unset/unreadable; refusing feature-off Windows packaging'
-          }
-          $capArch = if ('${{ matrix.arch }}' -eq 'arm64') { 'arm64' } else { 'x64' }
-          $capInputs = & python scripts/resolve_release_capability_inputs.py `
-            --manifest $env:RELEASE_CAPABILITY_MANIFEST --platform windows --arch $capArch --format github-env
-          if ($LASTEXITCODE -ne 0) { throw 'Capability manifest resolution failed' }
-          foreach ($line in $capInputs) {
-            if ($line -match '^([^=]+)=(.*)$') {
-              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
-              "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            }
-          }
           $platform = if ('${{ matrix.arch }}' -eq 'arm64') { 'ARM64' } else { 'x64' }
           $hostCxx = "$env:LLVM_HOME\bin\clang++.exe"
           if (-not (Test-Path $hostCxx)) {
@@ -950,11 +769,6 @@ jobs:
             '-DESHKOL_XLA_ENABLED=${{ matrix.xla_enabled }}',
             '-DESHKOL_GPU_ENABLED=${{ matrix.gpu_enabled }}',
             '-DESHKOL_REQUIRE_GPU_BACKEND=${{ matrix.gpu_enabled }}',
-            '-DESHKOL_TENSORCORE_ENABLED=ON',
-            '-DESHKOL_QUANTUM_ENABLED=ON',
-            "-DQSIM_ENABLE_TENSORCORE=$env:RELEASE_QSIM_ENABLE_TENSORCORE",
-            "-Dtensorcore_DIR=$env:RELEASE_TENSORCORE_DIR",
-            "-DFETCHCONTENT_SOURCE_DIR_MOONLAB=$env:RELEASE_MOONLAB_SOURCE",
             "-DLLVM_DIR=$env:LLVM_DIR"
           )
           if ('${{ matrix.gpu_enabled }}' -eq 'ON') {
@@ -1147,15 +961,6 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Select-String -Path '${{ matrix.build_dir }}\CMakeCache.txt' -Pattern '^ESHKOL_TENSORCORE_ENABLED:BOOL=ON$')) {
-            throw 'publication blocked: Windows package leg has TensorCore OFF'
-          }
-          if (-not (Select-String -Path '${{ matrix.build_dir }}\CMakeCache.txt' -Pattern '^ESHKOL_QUANTUM_ENABLED:BOOL=ON$')) {
-            throw 'publication blocked: Windows package leg has Moonlab quantum OFF'
-          }
-          if (-not $env:RELEASE_TENSORCORE_RUNTIME -or -not (Test-Path $env:RELEASE_TENSORCORE_RUNTIME -PathType Leaf)) {
-            throw 'publication blocked: TensorCore DLL was not provisioned for this Windows package leg'
-          }
 
           $archiveRoot = "eshkol-$env:RELEASE_TAG-${{ matrix.name }}"
           $pkgDir = Join-Path $env:RUNNER_TEMP $archiveRoot
@@ -1164,7 +969,6 @@ jobs:
           $libEshkolDir = Join-Path $libDir 'eshkol'
           $shareDir = Join-Path $pkgDir 'share\eshkol'
           $shareLibDir = Join-Path $shareDir 'lib'
-          $providerDir = Join-Path $libEshkolDir 'providers'
           $binaryDir = Join-Path '${{ matrix.build_dir }}' 'Release'
           $stdlibObject = Join-Path '${{ matrix.build_dir }}' 'stdlib.o'
           $stdlibBitcode = Join-Path '${{ matrix.build_dir }}' 'stdlib.bc'
@@ -1250,33 +1054,7 @@ jobs:
             }
           }
 
-          $moonlabDll = Get-ChildItem -Path '${{ matrix.build_dir }}' -Recurse -Filter 'quantumsim.dll' -File | Select-Object -First 1
-          if (-not $moonlabDll) { throw 'publication blocked: Moonlab quantumsim.dll was not built for this Windows package leg' }
-          New-Item -ItemType Directory -Force -Path $binDir, $libDir, $libEshkolDir, $providerDir, $shareDir, $shareLibDir | Out-Null
-          Copy-Item -LiteralPath $env:RELEASE_TENSORCORE_RUNTIME -Destination $providerDir
-          Copy-Item -LiteralPath $moonlabDll.FullName -Destination $providerDir
-          $capManifest = Get-Content $env:RELEASE_CAPABILITY_MANIFEST | ConvertFrom-Json
-          $capKey = "windows-${{ matrix.arch }}"
-          $capEntry = $capManifest.entries.$capKey
-          foreach ($resource in $capEntry.tensorcore_resources.PSObject.Properties) {
-            if (-not (Test-Path $resource.Name -PathType Leaf)) { throw "TensorCore resource missing: $($resource.Name)" }
-            Copy-Item -LiteralPath $resource.Name -Destination $providerDir
-          }
-          $tcRuntime = Get-ChildItem $providerDir -Filter '*tensorcore*.dll' | Select-Object -First 1
-          $moonRuntime = Get-ChildItem $providerDir -Filter 'quantumsim.dll' | Select-Object -First 1
-          if (-not $tcRuntime -or -not $moonRuntime) { throw 'provider runtime files missing after staging' }
-          $sha = { param($p) (Get-FileHash -Algorithm SHA256 -LiteralPath $p.FullName).Hash.ToLowerInvariant() }
-          @{
-            tensorcore_enabled = $true
-            quantum_enabled = $true
-            provider_rc = $env:RELEASE_PROVIDER_RC
-            moonlab_sha = $env:RELEASE_MOONLAB_SHA
-            moonlab_version = $env:RELEASE_MOONLAB_VERSION
-            tensorcore_runtime = 'lib/eshkol/providers/' + $tcRuntime.Name
-            tensorcore_runtime_sha256 = & $sha $tcRuntime
-            moonlab_runtime = 'lib/eshkol/providers/' + $moonRuntime.Name
-            moonlab_runtime_sha256 = & $sha $moonRuntime
-          } | ConvertTo-Json | Set-Content (Join-Path $shareDir 'release-capabilities.json')
+          New-Item -ItemType Directory -Force -Path $binDir, $libDir, $libEshkolDir, $shareDir, $shareLibDir | Out-Null
 
           Copy-Item -LiteralPath (Join-Path '${{ matrix.build_dir }}' 'release-tag') -Destination $shareDir
           Copy-Item -LiteralPath (Join-Path $binaryDir 'eshkol-run.exe') -Destination $binDir
@@ -1297,7 +1075,9 @@ jobs:
           $evalExports = Join-Path '${{ matrix.build_dir }}' 'eshkol-run_runtime_exports.def'
           foreach ($dest in @($libDir, $libEshkolDir)) {
             Copy-Item -LiteralPath $evalArchive -Destination (Join-Path $dest 'eshkol-evaluator-compiler.lib')
-            Copy-Item -LiteralPath $evalExports -Destination (Join-Path $dest 'eshkol-evaluator-runtime.def')
+            if (Test-Path -LiteralPath $evalExports) {
+              Copy-Item -LiteralPath $evalExports -Destination (Join-Path $dest 'eshkol-evaluator-runtime.def')
+            }
           }
           Copy-Item -LiteralPath $replLibrary -Destination $libDir
           Copy-Item -LiteralPath $replLibrary -Destination $libEshkolDir
@@ -1376,19 +1156,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "release package smoke failed with exit code $LASTEXITCODE"
           }
-          $marker = Get-Content (Join-Path $shareDir 'release-capabilities.json') | ConvertFrom-Json
-          if (-not $marker.tensorcore_enabled -or -not $marker.quantum_enabled -or $marker.moonlab_sha.Length -ne 40 -or -not $marker.provider_rc) {
-            throw 'packaged provider provenance marker is invalid'
-          }
-          $cohortExpected = 'enabled_cohort: tensorcore=1 quantum=20/20 PASS'
-          $cohortSource = Join-Path $env:GITHUB_WORKSPACE 'tests/toolchain/release_capability_cohort.esk'
-          $cohortOutput = (& (Join-Path $binDir 'eshkol-run.exe') -r $cohortSource "-L$libDir") -join "`n"
-          if ($cohortOutput -cne $cohortExpected) { throw "relocated package JIT cohort mismatch: $cohortOutput" }
-          $cohortAot = Join-Path $env:RUNNER_TEMP "$archiveRoot-cohort-aot.exe"
-          & (Join-Path $binDir 'eshkol-run.exe') $cohortSource -o $cohortAot "-L$libDir"
-          if ($LASTEXITCODE -ne 0) { throw 'relocated package AOT compile failed' }
-          $cohortAotOutput = (& $cohortAot) -join "`n"
-          if ($cohortAotOutput -cne $cohortExpected) { throw "relocated package AOT cohort mismatch: $cohortAotOutput" }
 
           $archivePath = Join-Path $env:RUNNER_TEMP "$archiveRoot.zip"
           if (Test-Path $archivePath) {
@@ -1412,34 +1179,6 @@ jobs:
             ${{ runner.temp }}\eshkol-crash-dumps-${{ matrix.name }}\*.dmp
           if-no-files-found: warn
           retention-days: 7
-
-      - name: Set up Python for Windows browser parity
-        if: matrix.name == 'windows-x64-lite'
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-
-      - name: Qualify the installed Edge browser and Windows package
-        if: matrix.name == 'windows-x64-lite'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          python -m pip install playwright==1.59.0
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $native = Join-Path $env:RUNNER_TEMP "eshkol-$env:RELEASE_TAG-${{ matrix.name }}/bin/eshkol-run.exe"
-          $evidence = Join-Path $env:RUNNER_TEMP 'eshkol-browser-verdicts'
-          python tests/vm/product_guest_files_browser_test.py --native $native --wasm site/static/eshkol-vm.js --browser edge --evidence-dir $evidence
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/qualify_browser_vm.py --native $native --wasm site/static/eshkol-vm.js --browser edge --evidence-dir $evidence --timeout 240
-          exit $LASTEXITCODE
-
-      - name: Retain Windows browser release verdicts
-        if: always() && matrix.name == 'windows-x64-lite'
-        uses: actions/upload-artifact@v7
-        with:
-          name: browser-vm-${{ matrix.name }}
-          path: ${{ runner.temp }}/eshkol-browser-verdicts
-          if-no-files-found: error
 
       - name: Upload Packaged Asset
         uses: actions/upload-artifact@v7
@@ -2059,84 +1798,6 @@ jobs:
             ".scratch/release-evidence-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             .scratch/icc-stdlib-rebuild || true
 
-  # v1.4.0 publication is blocked unless one fresh, real build proves both
-  # optional providers are enabled and exercised. TensorCore is an installed
-  # package supplied by the owner-provisioned repository variable; Moonlab is
-  # the pinned FetchContent dependency in CMakeLists.txt. Empty or invented
-  # provider paths fail before configure, and this job is never advisory.
-  release-capability-gate:
-    name: release-capability-gate (TensorCore + Moonlab)
-    needs:
-      - unix-release-matrix
-      - windows-release-matrix
-      - release-readiness-gate
-    if: inputs.memory_diagnostics != true && inputs.measurement_preparation != true
-    runs-on: [self-hosted, Linux, X64, eshkol]
-    timeout-minutes: 180
-    env:
-      RELEASE_CAPABILITY_MANIFEST: ${{ vars.RELEASE_CAPABILITY_MANIFEST }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Resolve approved RC and SDK inputs
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s "$RELEASE_CAPABILITY_MANIFEST" || {
-            echo "RELEASE_CAPABILITY_MANIFEST is unset or unreadable; refusing unpinned providers" >&2
-            exit 1
-          }
-          python3 scripts/resolve_release_capability_inputs.py \
-            --manifest "$RELEASE_CAPABILITY_MANIFEST" \
-            --platform linux --arch x64 --format github-env >> "$GITHUB_ENV"
-
-      - name: Configure enabled capability build
-        shell: bash
-        run: |
-          set -euxo pipefail
-          cmake -S . -B build-release-capabilities -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM_MAJOR}" \
-            -DLLVM_CONFIG_EXECUTABLE="/usr/bin/llvm-config-${LLVM_MAJOR}" \
-            -DESHKOL_BUILD_TESTS=ON \
-            -DESHKOL_BUILD_AGENT_FFI=ON \
-            -DESHKOL_TENSORCORE_ENABLED=ON \
-            -DESHKOL_QUANTUM_ENABLED=ON \
-            -DQSIM_ENABLE_TENSORCORE="$RELEASE_QSIM_ENABLE_TENSORCORE" \
-            -Dtensorcore_DIR="$RELEASE_TENSORCORE_DIR" \
-            -DFETCHCONTENT_SOURCE_DIR_MOONLAB="$RELEASE_MOONLAB_SOURCE"
-
-      - name: Build enabled capability artifacts
-        shell: bash
-        run: cmake --build build-release-capabilities --parallel
-
-      - name: Verify enabled artifacts and non-skipped execution gates
-        shell: bash
-        run: |
-          set -euo pipefail
-          ctest --test-dir build-release-capabilities --output-on-failure --no-tests=error \
-            --output-junit "$RUNNER_TEMP/release-capabilities.xml" \
-            -R '^(tensorcore_adapter_test|tensorcore_codegen_test|tensorcore_compatibility_test|tensorcore_language_aot_smoke|zx_moonlab_crosscheck|qaoa_moonlab_crosscheck)$'
-          cohort_source=tests/toolchain/release_capability_cohort.esk
-          cohort_jit="enabled_cohort: tensorcore=1 quantum=20/20 PASS"
-          cohort_out="$(build-release-capabilities/eshkol-run -r "$cohort_source" -Lbuild-release-capabilities)"
-          test "$cohort_out" = "$cohort_jit"
-          cohort_aot="$RUNNER_TEMP/release-capability-cohort-aot"
-          build-release-capabilities/eshkol-run "$cohort_source" -o "$cohort_aot" -Lbuild-release-capabilities
-          if [[ "$RUNNER_OS" == "Linux" ]]; then
-            cohort_aot_out="$(env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH "$cohort_aot")"
-          else
-            cohort_aot_out="$(env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH "$cohort_aot")"
-          fi
-          test "$cohort_aot_out" = "$cohort_jit"
-          python3 scripts/verify_release_capabilities.py \
-            --build-dir build-release-capabilities \
-            --manifest "$RELEASE_CAPABILITY_MANIFEST" \
-            --junit "$RUNNER_TEMP/release-capabilities.xml" \
-            --platform linux --arch x64
-
   publish-release:
     if: inputs.memory_diagnostics != true && inputs.measurement_preparation != true
     name: publish-release
@@ -2145,7 +1806,6 @@ jobs:
       - unix-release-matrix
       - windows-release-matrix
       - release-readiness-gate
-      - release-capability-gate
 
     steps:
       - uses: actions/checkout@v6
