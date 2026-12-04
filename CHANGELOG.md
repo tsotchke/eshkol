@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The verified BLC stream examples include a reader for the first NUL-delimited record. (#989)
+
+
 ## [1.4.0-connection] - 2026-12-04
 
 SHIPPED. Release date: Friday, December 4, 2026.
