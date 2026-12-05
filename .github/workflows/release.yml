@@ -1429,7 +1429,7 @@ jobs:
           set -euo pipefail
           python_env="$RUNNER_TEMP/eshkol-release-python"
           python3 -m venv "$python_env"
-          "$python_env/bin/python" -m pip install --disable-pip-version-check pybind11==3.1.0 numpy==2.5.3 pyyaml==6.0.3
+          "$python_env/bin/python" -m pip install --disable-pip-version-check pybind11==3.1.0 numpy==2.5.3 pyyaml==6.0.3 sympy==1.14.0
           # Use bindings for the same LLVM major as the native library; do not
           # install PyPI libclang's unrelated bundled compiler library.
           test "$LLVM_MAJOR" = 21
@@ -1450,6 +1450,7 @@ jobs:
           test -f "$pybind11_dir/pybind11Config.cmake"
           {
             echo "ESHKOL_TEST_PYTHON=$python_env/bin/python"
+            echo "ESHKOL_SYMPY_PYTHON=$python_env/bin/python"
             echo "ESHKOL_PYBIND11_DIR=$pybind11_dir"
           } >> "$GITHUB_ENV"
 

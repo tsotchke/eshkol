@@ -11239,8 +11239,12 @@ option(ESHKOL_BUILD_EMBEDDED_RUNTIME
 if(NOT WIN32 AND ESHKOL_BUILD_EMBEDDED_RUNTIME)
     find_program(ESHKOL_EMBEDDED_CLANG NAMES clang
         HINTS "${ESHKOL_LLVM_ROOT}/bin" "${LLVM_TOOLS_BINARY_DIR}" NO_DEFAULT_PATH)
+    find_program(ESHKOL_EMBEDDED_LLVM_AR NAMES llvm-ar
+        HINTS "${ESHKOL_LLVM_ROOT}/bin" "${LLVM_TOOLS_BINARY_DIR}" NO_DEFAULT_PATH)
+    find_program(ESHKOL_EMBEDDED_LLD NAMES ld.lld
+        HINTS "${ESHKOL_LLVM_ROOT}/bin" "${LLVM_TOOLS_BINARY_DIR}" NO_DEFAULT_PATH)
     find_program(ESHKOL_EMBEDDED_BASH NAMES bash)
-    if(ESHKOL_EMBEDDED_CLANG AND ESHKOL_EMBEDDED_BASH)
+    if(ESHKOL_EMBEDDED_CLANG AND ESHKOL_EMBEDDED_LLVM_AR AND ESHKOL_EMBEDDED_LLD AND ESHKOL_EMBEDDED_BASH)
         get_filename_component(ESHKOL_EMBEDDED_LLVM_BIN "${ESHKOL_EMBEDDED_CLANG}" DIRECTORY)
         add_custom_target(eshkol-embedded-runtime
             COMMAND ${CMAKE_COMMAND} -E env "ESHKOL_EMBEDDED_LLVM_BIN=${ESHKOL_EMBEDDED_LLVM_BIN}"
@@ -11254,15 +11258,22 @@ if(NOT WIN32 AND ESHKOL_BUILD_EMBEDDED_RUNTIME)
                     "${ESHKOL_EMBEDDED_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/embedded/embedded_targets.sh"
                     check $<TARGET_FILE:eshkol-run> "${CMAKE_CURRENT_SOURCE_DIR}"
                     "${CMAKE_CURRENT_BINARY_DIR}/embedded-check")
-            add_test(NAME embedded_targets_qemu
-                COMMAND ${CMAKE_COMMAND} -E env "ESHKOL_EMBEDDED_LLVM_BIN=${ESHKOL_EMBEDDED_LLVM_BIN}"
-                    "${ESHKOL_EMBEDDED_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/embedded/embedded_targets.sh"
-                    check $<TARGET_FILE:eshkol-run> "${CMAKE_CURRENT_SOURCE_DIR}"
-                    "${CMAKE_CURRENT_BINARY_DIR}/embedded-qemu" qemu)
-            set_tests_properties(embedded_targets_objects embedded_targets_qemu PROPERTIES
+            set_tests_properties(embedded_targets_objects PROPERTIES
                 LABELS "toolchain;embedded"
                 SKIP_RETURN_CODE 77
                 TIMEOUT 600)
+            find_program(ESHKOL_EMBEDDED_QEMU NAMES qemu-system-arm qemu-system-aarch64 qemu-system-riscv64)
+            if(ESHKOL_EMBEDDED_QEMU)
+                add_test(NAME embedded_targets_qemu
+                    COMMAND ${CMAKE_COMMAND} -E env "ESHKOL_EMBEDDED_LLVM_BIN=${ESHKOL_EMBEDDED_LLVM_BIN}"
+                        "${ESHKOL_EMBEDDED_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/embedded/embedded_targets.sh"
+                        check $<TARGET_FILE:eshkol-run> "${CMAKE_CURRENT_SOURCE_DIR}"
+                        "${CMAKE_CURRENT_BINARY_DIR}/embedded-qemu" qemu)
+                set_tests_properties(embedded_targets_qemu PROPERTIES
+                    LABELS "toolchain;embedded"
+                    SKIP_RETURN_CODE 77
+                    TIMEOUT 600)
+            endif()
         endif()
     else()
         message(STATUS "Embedded runtime: clang from the LLVM toolchain not found; bare-metal target tests skipped")
@@ -11875,17 +11886,25 @@ if(ESHKOL_BUILD_TESTS AND ESHKOL_VULKAN_COMPUTE_ENABLED)
         ENVIRONMENT "ESHKOL_GPU_BACKEND=vulkan"
         SKIP_RETURN_CODE 77 TIMEOUT 300)
 
-    add_test(NAME gpu_vulkan_abi_layout
-        COMMAND ${CMAKE_COMMAND} -E env
-            "CC=${CMAKE_C_COMPILER}"
-            "ESHKOL_VK_ABI_WORKDIR=${CMAKE_CURRENT_BINARY_DIR}/vulkan-abi-check"
-            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_vulkan_abi.sh)
-    add_test(NAME gpu_vulkan_spirv_current
-        COMMAND ${CMAKE_COMMAND} -E env
-            "ESHKOL_VK_SPIRV_WORKDIR=${CMAKE_CURRENT_BINARY_DIR}/vulkan-spirv-check"
-            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_vulkan_spirv.sh --check)
-    set_tests_properties(gpu_vulkan_abi_layout gpu_vulkan_spirv_current PROPERTIES
-        SKIP_RETURN_CODE 77 TIMEOUT 120)
+    find_path(ESHKOL_VULKAN_HEADER vulkan/vulkan.h)
+    if(ESHKOL_VULKAN_HEADER)
+        add_test(NAME gpu_vulkan_abi_layout
+            COMMAND ${CMAKE_COMMAND} -E env
+                "CC=${CMAKE_C_COMPILER}"
+                "ESHKOL_VK_ABI_WORKDIR=${CMAKE_CURRENT_BINARY_DIR}/vulkan-abi-check"
+                ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_vulkan_abi.sh)
+        set_tests_properties(gpu_vulkan_abi_layout PROPERTIES
+            SKIP_RETURN_CODE 77 TIMEOUT 120)
+    endif()
+    find_program(ESHKOL_GLSLC NAMES glslc glslangValidator)
+    if(ESHKOL_GLSLC)
+        add_test(NAME gpu_vulkan_spirv_current
+            COMMAND ${CMAKE_COMMAND} -E env
+                "ESHKOL_VK_SPIRV_WORKDIR=${CMAKE_CURRENT_BINARY_DIR}/vulkan-spirv-check"
+                ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_vulkan_spirv.sh --check)
+        set_tests_properties(gpu_vulkan_spirv_current PROPERTIES
+            SKIP_RETURN_CODE 77 TIMEOUT 120)
+    endif()
 endif()
 
 if(ESHKOL_BUILD_TESTS)
