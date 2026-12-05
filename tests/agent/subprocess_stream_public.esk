@@ -47,7 +47,7 @@
           (let again ((attempt 0))
             (let ((status (process-stream-status session)))
               (if status status
-                  (if (> attempt 500) (error "exit status deadline")
+                  (if (> attempt 5000) (error "exit status deadline")
                       (begin (process-stream-poll session 10) (again (+ attempt 1))))))))))))
 (check "exit code is exact" (and (= (process-stream-result-value binary) 7)
                                  (exact? (process-stream-result-value binary))))

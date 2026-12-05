@@ -124,9 +124,38 @@ bool write_text(const fs::path& path, const std::string& content) {
 }
 
 std::string find_tool(const std::string& llvm_dis, const std::string& name) {
+    std::string suffix;
     if (!llvm_dis.empty()) {
-        fs::path sibling = fs::path(llvm_dis).parent_path() / name;
+        const std::string base = fs::path(llvm_dis).filename().string();
+        const std::size_t dash = base.rfind('-');
+        if (dash != std::string::npos && dash + 1 < base.size() &&
+            std::isdigit(static_cast<unsigned char>(base[dash + 1]))) {
+            suffix = base.substr(dash);
+        }
+        const fs::path dir = fs::path(llvm_dis).parent_path();
+        if (!suffix.empty()) {
+            const fs::path versioned = dir / (name + suffix);
+            if (fs::exists(versioned)) return versioned.string();
+        }
+        const fs::path sibling = dir / name;
         if (fs::exists(sibling)) return sibling.string();
+    }
+    if (const char* path_env = std::getenv("PATH")) {
+        std::vector<std::string> cands;
+        if (!suffix.empty()) cands.push_back(name + suffix);
+        cands.push_back(name);
+        for (const char* v : {"-21", "-20", "-19", "-18"}) cands.push_back(name + v);
+        if (name == "llvm-nm") cands.push_back("nm");
+        if (name == "llvm-readelf") cands.push_back("readelf");
+        std::istringstream pss(path_env);
+        std::string entry;
+        while (std::getline(pss, entry, ':')) {
+            if (entry.empty()) continue;
+            for (const auto& cand : cands) {
+                const fs::path full = fs::path(entry) / cand;
+                if (fs::exists(full) && ::access(full.c_str(), X_OK) == 0) return full.string();
+            }
+        }
     }
     return name;
 }
