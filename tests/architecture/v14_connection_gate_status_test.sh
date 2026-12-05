@@ -25,9 +25,9 @@ assert_event() {
 # happen only after the producer finishes writing the captured output file.
 probe_run producer_pass 'successful producer' 'printf "PASS: fixture\\n"' '^PASS: fixture$'
 assert_event producer_pass PASS 'successful producer: OK'
-probe_run producer_exit7 'nonzero producer' "bash -c 'printf \"PASS: fixture\\\\n\"; exit 7'" '^PASS: fixture$'
+probe_run producer_exit7 'nonzero producer' "bash -c 'printf \"PASS: fixture\\\\n\"; exit 7'" '^PASS: fixture$' >/dev/null
 assert_event producer_exit7 FAIL 'PASS: fixture'
-probe_run missing_marker 'missing marker' 'printf "different output\\n"' '^PASS: fixture$'
+probe_run missing_marker 'missing marker' 'printf "different output\\n"' '^PASS: fixture$' >/dev/null
 assert_event missing_marker FAIL 'different output'
 completion_marker="$work/producer-completed"
 probe_run producer_complete 'large successful producer' \
@@ -37,11 +37,11 @@ assert_event producer_complete PASS 'large successful producer: OK'
 [ -f "$completion_marker" ] || { echo 'FAIL: producer did not finish after emitting its marker' >&2; exit 1; }
 probe_run skip_large 'large SKIP output' \
     "python3 -c 'import sys; print(\"SKIP: fixture\"); sys.stdout.write(\"x\" * 2000000); print()'" \
-    'SKIP: fixture'
+    'SKIP: fixture' >/dev/null
 assert_event skip_large FAIL ''
 probe_run unverified_large 'large UNVERIFIED output' \
     "python3 -c 'import sys; print(\"UNVERIFIED: fixture\"); sys.stdout.write(\"x\" * 2000000); print()'" \
-    'UNVERIFIED: fixture'
+    'UNVERIFIED: fixture' >/dev/null
 assert_event unverified_large FAIL ''
 
 [ "$PROBE_TOTAL" -eq 6 ] && [ "$PROBE_FAILURES" -eq 4 ] || {

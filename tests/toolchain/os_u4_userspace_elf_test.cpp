@@ -130,6 +130,31 @@ std::string find_tool(const std::string& llvm_dis, const std::string& name) {
     }
     return name;
 }
+std::string find_clang_binary(const std::string& llvm_dis) {
+    if (const char* env_c = std::getenv("ESHKOL_CLANG_EXECUTABLE")) {
+        if (env_c[0] != '\0' && fs::exists(env_c)) return env_c;
+    }
+    if (!llvm_dis.empty()) {
+        fs::path dir = fs::path(llvm_dis).parent_path();
+        for (const char* cand : {"clang", "clang-21", "clang-20", "clang-19", "clang-18"}) {
+            fs::path sibling = dir / cand;
+            if (fs::exists(sibling)) return sibling.string();
+        }
+    }
+    if (const char* path_env = std::getenv("PATH")) {
+        std::istringstream pss(path_env);
+        std::string entry;
+        while (std::getline(pss, entry, ':')) {
+            if (entry.empty()) continue;
+            for (const char* cand : {"clang", "clang-21", "clang-20", "clang-19", "clang-18"}) {
+                fs::path full = fs::path(entry) / cand;
+                if (fs::exists(full) && ::access(full.c_str(), X_OK) == 0) return full.string();
+            }
+        }
+    }
+    return "";
+}
+
 
 bool is_allowed_userspace_symbol(const std::string& sym) {
     return sym == "eshkol_os_syscall6";
@@ -527,8 +552,10 @@ int main(void) {
             return fail("failed to write syscall_abi_oracle.c");
         }
         const fs::path oracle_bin = work_dir / "syscall_abi_oracle";
+        std::string host_cc = find_clang_binary(llvm_dis);
+        if (host_cc.empty()) host_cc = "cc";
         auto link = run_process(
-            {"clang", "-std=c11", "-Wall", "-Werror", "-Wextra", "-Wpedantic",
+            {host_cc, "-std=c11", "-Wall", "-Werror", "-Wextra", "-Wpedantic",
              "-I" + inc_dir, c_oracle.string(), host_obj.string(),
              "-o", oracle_bin.string()},
             work_dir);

@@ -233,6 +233,31 @@ std::string find_tool(const std::string& llvm_dis, const std::string& name) {
     }
     return name;
 }
+std::string find_clang_binary(const std::string& llvm_dis) {
+    if (const char* env_c = std::getenv("ESHKOL_CLANG_EXECUTABLE")) {
+        if (env_c[0] != '\0' && fs::exists(env_c)) return env_c;
+    }
+    if (!llvm_dis.empty()) {
+        fs::path dir = fs::path(llvm_dis).parent_path();
+        for (const char* cand : {"clang", "clang-21", "clang-20", "clang-19", "clang-18"}) {
+            fs::path sibling = dir / cand;
+            if (fs::exists(sibling)) return sibling.string();
+        }
+    }
+    if (const char* path_env = std::getenv("PATH")) {
+        std::istringstream pss(path_env);
+        std::string entry;
+        while (std::getline(pss, entry, ':')) {
+            if (entry.empty()) continue;
+            for (const char* cand : {"clang", "clang-21", "clang-20", "clang-19", "clang-18"}) {
+                fs::path full = fs::path(entry) / cand;
+                if (fs::exists(full) && ::access(full.c_str(), X_OK) == 0) return full.string();
+            }
+        }
+    }
+    return "";
+}
+
 
 std::string parse_nm_undef_sym(const std::string& line) {
     std::istringstream iss(line);
@@ -849,10 +874,15 @@ int main(int argc, char** argv) {
         {"aarch64", "aarch64-unknown-none", {}},
         {"rv64gc", "riscv64-unknown-none-elf", {"-march=rv64gc", "-mabi=lp64d"}},
     };
+    const std::string clang_bin = find_clang_binary(llvm_dis);
+    if (clang_bin.empty()) {
+        std::cout << "NOTE: clang unavailable; skipping multi-target freestanding cross-compile of os_k5_k6_services.c" << std::endl;
+    }
     for (const auto& t : targets) {
+        if (clang_bin.empty()) break;
         const fs::path obj = work_dir / ("os_k5_k6_services_" + t.label + ".o");
         std::vector<std::string> cmd = {
-            "clang", "--target=" + t.triple, "-std=c11", "-ffreestanding", "-fno-builtin",
+            clang_bin, "--target=" + t.triple, "-std=c11", "-ffreestanding", "-fno-builtin",
             "-fno-stack-protector", "-O2", "-Wall", "-Wextra", "-Werror",
             "-I" + inc_dir.string()
         };

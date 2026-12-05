@@ -188,7 +188,12 @@ raise SystemExit(3 if mode=='nonzero' else 0)
     result = {"status": "PASS_RUNNER_ORACLE_CONTROLS", "controls": len(rows), "rows": rows,
               "product_executions": 0, "work": str(work)}
     (work / "RESULT.json").write_text(json.dumps(result, indent=2) + "\n")
-    print(json.dumps(result))
+    print(json.dumps({
+        "status": result["status"],
+        "controls": result["controls"],
+        "product_executions": result["product_executions"],
+        "work": result["work"],
+    }))
 
 
 if __name__ == "__main__":
