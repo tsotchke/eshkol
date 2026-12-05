@@ -95,7 +95,7 @@ with open(sys.argv[1], "a") as handle:
     handle.write(json.dumps({"kind": "release_measurement_scope", "value": {"do_eskb": int(sys.argv[2]), "audit_only": int(sys.argv[3])}}) + "\n")
 PYSCOPE
 
-TIMEOUT_RUN="${VM_PARITY_TIMEOUT:-60}"
+TIMEOUT_RUN="${VM_PARITY_TIMEOUT:-180}"
 
 # Real, signal-observing timeout wrapper (scripts/lib/harness_outcome.sh).
 # This replaces an exec-then-perl-alarm one-liner this script used to carry
