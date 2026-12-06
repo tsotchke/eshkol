@@ -402,7 +402,7 @@ def measurement_facts(root, producer):
             stem = filename[:-4]
             names = {f"corpus_{stem}_vmsrc", f"corpus_{stem}_vmeskb"} if category == "corpus" else {f"fatal_{stem}_native", f"fatal_{stem}_vm"} if category == "fatal" else {f"{category}_{stem}"}
             required_names.update(names)
-    reports = [e for e in events if e.get("kind") == "vm_parity" and e.get("name") not in {"vm_parity_gate", "vm_dispatch_native"}]
+    reports = [e for e in events if e.get("kind") == "vm_parity" and e.get("name") not in {"vm_parity_gate", "vm_dispatch_native", "vm_parity_strict_full"}]
     names = [e.get("name") for e in reports]
     if len(set(names)) != len(names) or set(names) != required_names:
         raise ContractError("parity configured inventory does not match executed source/serialized stages")
