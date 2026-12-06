@@ -2986,8 +2986,27 @@ static int vm_extern_is_socket_lease(const Node* form) {
             strncmp(real_name->symbol, "eshkol_tls_", 11) == 0);
 }
 
+static int vm_extern_is_thread_primitive(const Node* form) {
+    if (!form || form->type != N_LIST || form->n_children < 5) return 0;
+    Node* real_name = form->children[form->n_children - 1];
+    return real_name && real_name->type == N_SYMBOL &&
+           (strncmp(real_name->symbol, "eshkol_mutex_", 13) == 0 ||
+            strncmp(real_name->symbol, "eshkol_condvar_", 15) == 0);
+}
+
 static int vm_compile_typed_extern_binding(FuncChunk* c, Node* form) {
     const VmTypedExternSpec* spec = vm_typed_extern_spec(form);
+    if (!spec && vm_extern_is_thread_primitive(form)) {
+        const char* tname = form->children[2]->symbol;
+        if (resolve_local(c, tname) < 0) {
+            if (add_local(c, tname) < 0) {
+                vm_compile_error("unable to allocate thread extern binding", tname);
+                return 0;
+            }
+            chunk_emit(c, OP_NIL, 0);
+        }
+        return 1;
+    }
     if (!spec && vm_extern_is_socket_lease(form)) {
         vm_compile_error("core.net and core.tls are not supported by the bytecode VM",
                          "TCP/UDP/TLS sockets run on the native JIT and AOT engines");
@@ -5472,11 +5491,15 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
          * in a bytecode loop compiled into the SAME chunk — a `do` body, whose
          * statements are followed by exactly one OP_POP each — it accumulated
          * once per iteration until the operand stack overflowed. */
+        compile_expr(c, node->children[2], 0); /* evaluate RHS at clean stack height */
+        int val_slot = add_local(c, "__set_val");
         chunk_emit(c, OP_GET_LOCAL, slot);  /* push box (vector) */
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0))); /* index 0 */
-        compile_expr(c, node->children[2], 0); /* compile new value */
+        chunk_emit(c, OP_GET_LOCAL, val_slot); /* push evaluated RHS */
         chunk_emit(c, OP_VEC_SET, 0);       /* box[0] = value */
         chunk_emit(c, OP_POP, 0);           /* discard VEC_SET's NIL */
+        chunk_emit(c, OP_POP, 0);           /* pop __set_val */
+        c->n_locals--;
     } else if (slot >= 0) {
         /* Unboxed local: direct SET_LOCAL */
         compile_expr(c, node->children[2], 0);
@@ -5540,11 +5563,15 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
                         /* Boxed upvalue: GET_UPVALUE(box), CONST 0, value,
                          * VEC_SET — then discard VEC_SET's NIL, for the same
                          * reason as the boxed-local path above. */
+                        compile_expr(c, node->children[2], 0);
+                        int val_slot = add_local(c, "__set_uv_val");
                         chunk_emit(c, OP_GET_UPVALUE, final_uv);
                         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
-                        compile_expr(c, node->children[2], 0);
+                        chunk_emit(c, OP_GET_LOCAL, val_slot);
                         chunk_emit(c, OP_VEC_SET, 0);
                         chunk_emit(c, OP_POP, 0);
+                        chunk_emit(c, OP_POP, 0);
+                        c->n_locals--;
                     } else {
                         compile_expr(c, node->children[2], 0);
                         chunk_emit(c, OP_SET_UPVALUE, final_uv);

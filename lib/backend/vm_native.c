@@ -20873,7 +20873,18 @@ tensor_inverse_done:
             VmString* ds = (VmString*)vm->heap.objects[dst_val.as.ptr]->opaque.ptr;
             if (ss && ds) {
                 FILE* fin = fopen(ss->data, "rb");
-                FILE* fout = fin ? fopen(ds->data, "wb") : NULL;
+                FILE* fout = NULL;
+                if (fin) {
+#ifndef _WIN32
+                    int out_fd = open(ds->data, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+                    if (out_fd >= 0) {
+                        fout = fdopen(out_fd, "wb");
+                        if (!fout) close(out_fd);
+                    }
+#else
+                    fout = fopen(ds->data, "wb");
+#endif
+                }
                 if (fin && fout) {
                     char cbuf[8192];
                     size_t n;
@@ -21862,6 +21873,7 @@ tensor_inverse_done:
      * misused handle observes identical output on both substrates.
      * See tests/vm_parity/PARITY.tsv. */
     case 2210: { /* _region-open(name-or-#f, size-or-#f) -> handle token */
+        vm_region_reclaim_notice();
         Value size_val = vm_pop(vm), name_val = vm_pop(vm);
         const char* name = NULL;
         uint64_t size_hint = 0;

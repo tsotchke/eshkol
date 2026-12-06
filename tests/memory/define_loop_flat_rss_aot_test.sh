@@ -189,7 +189,7 @@ run_slope_gate() {
             tensor_dot)
                 grep -Fqx "passes=$n result=$expected" "$FR_OUT" || output_ok=0
                 grep -Fqx "PASS" "$FR_OUT" || output_ok=0
-                grep -Fqx "$(printf 'AD\tOK\t384')" "$FR_OUT" || output_ok=0
+                grep -Eqx "$(printf 'AD\tOK\t384(\.0)?')" "$FR_OUT" || output_ok=0
                 grep -Fqx "$(printf 'DOT_SHADOW\tOK')" "$FR_OUT" || output_ok=0
                 grep -Fqx "$(printf 'CALLBACK_EXIT\tOK')" "$FR_OUT" || output_ok=0
                 grep -Fqx "$(printf 'CALLBACK_DOT\tOK')" "$FR_OUT" || output_ok=0

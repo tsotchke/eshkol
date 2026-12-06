@@ -75,7 +75,7 @@ static int vm_eval_object(VM* vm, Value v, int type) {
         vm->heap.objects[v.as.ptr] && (int)vm->heap.objects[v.as.ptr]->type == type;
 }
 
-enum { VM_EVAL_DATUM_LIMIT = 65536, VM_EVAL_DEPTH_LIMIT = 256 };
+enum { VM_EVAL_DATUM_LIMIT = 131072, VM_EVAL_DEPTH_LIMIT = 256 };
 
 /* Build reader nodes directly. A symbol or string never becomes source text. */
 static Node* vm_eval_datum(VM* vm, Value v, unsigned depth, unsigned* remaining) {

@@ -113,7 +113,7 @@ class ManifestControls(unittest.TestCase):
     def test_truncated_manifest_is_rejected(self):
         rows = api.read_manifest(ROOT / "docs/api/public_surface.tsv", 5)[:-1]
         errors = api.check_manifest(rows, api.EXPECTED_HEADER_COUNT, ROOT, ROOT / "docs/api/INDEX.md", "docs/api/public_surface.md")
-        self.assertTrue(any("expected 132" in error for error in errors))
+        self.assertTrue(any(f"expected {api.EXPECTED_HEADER_COUNT}" in error for error in errors))
 
 
 if __name__ == "__main__":
