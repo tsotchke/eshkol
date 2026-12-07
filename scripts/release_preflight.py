@@ -43,6 +43,14 @@ def check_static(tag: str, role: str) -> list[str]:
         if re.match(r"^(probe_unverified|probe_external_ci_evidence)\s+", line):
             errors.append(f"scripts/run_v14_connection_gate.sh:{lineno}: unconditional failing {line.split()[0]} call")
 
+    # 4. Five-way surface agreement check (catches clean-checkout baseline drift in <1s)
+    fw = subprocess.run(
+        [sys.executable, "-B", str(ROOT / "scripts/p8/five_way_surface.py"), "--report"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if fw.returncode != 0:
+        errors.append(f"five_way_surface.py failed:\n{(fw.stdout + fw.stderr).strip()}")
+
     return errors
 
 
