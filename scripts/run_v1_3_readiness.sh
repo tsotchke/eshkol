@@ -24,8 +24,7 @@ case "$PHASE" in
     *) echo "unknown release readiness phase: $PHASE" >&2; exit 2 ;;
 esac
 
-ICC_BIN="${ICC_BIN:-icc}"
-ICC_REPO="${ICC_REPO:-eshkol_lang}"
+. "$REPO_ROOT/scripts/lib/release_env.sh"
 if eshkol_durable_enabled; then
     READINESS_WORK="$(eshkol_durable_prepare_dir v1-3-readiness)" || exit $?
     TRACE_DIR="${TRACE_DIR:-$READINESS_WORK/traces}"
@@ -182,12 +181,21 @@ run_final_evidence_phase() {
     "$ICC_BIN" reindex --repo "$ICC_REPO" --full
     scripts/run_v1_3_release_producers.sh
     # CTest and smoke already contributed their events in the preceding phases.
+    failed_producers=()
     for producer in ad_exact_taylor ad_exact_coefficients ad_numerics symbolic_fields \
         sympy_exact_ad_oracle ad_nested signed_curvature v14_connection sblc sheaf \
         topos ring transcript simplicial effective category monoidal groebner theory; do
-        bash "scripts/run_${producer}_gate.sh"
+        if ! bash "scripts/run_${producer}_gate.sh"; then
+            failed_producers+=("$producer")
+        fi
     done
-    bash scripts/run_nlab_conformance.sh
+    if ! bash scripts/run_nlab_conformance.sh; then
+        failed_producers+=("nlab_conformance")
+    fi
+    if [ "${#failed_producers[@]}" -gt 0 ]; then
+        echo "ERROR: final-evidence producers failed: ${failed_producers[*]}" >&2
+        return 1
+    fi
     python3 scripts/check_release_build_cohort.py verify --build-dir "$BUILD_DIR" --manifest "$COHORT_MANIFEST" --trace "$TRACE_DIR/release-build-cohort.jsonl"
     python3 scripts/verify_v1_3_release_evidence.py --target "$RELEASE_TARGET" --trace-dir "$TRACE_DIR"
     "$ICC_BIN" architecture-verify --repo "$ICC_REPO" --model "$ARCH_MODEL" --trace-dir "$TRACE_DIR" --emit-trace --format markdown

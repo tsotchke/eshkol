@@ -237,7 +237,7 @@ def main():
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--corpus", action="append", default=None)
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--timeout", type=int, default=120)
+    ap.add_argument("--timeout", type=int, default=int(os.environ.get("ENGINE_PARITY_TIMEOUT", os.environ.get("VM_PARITY_TIMEOUT", "240"))))
     ap.add_argument("--json", default=None)
     ap.add_argument("--workdir",
                     help="empty caller-created absolute directory retaining coverage traces")

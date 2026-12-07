@@ -33,6 +33,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   LLVM_MAJOR: '21'
@@ -1235,6 +1236,15 @@ jobs:
       - name: Validate release identity
         run: python3 scripts/release_target.py --tag "$RELEASE_TAG" --target "$RELEASE_TARGET"
 
+      - name: Release preflight (static contract & fail-fast)
+        if: env.MEMORY_DIAGNOSTICS != 'true' && env.MEASUREMENT_PREPARATION != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          role="candidate-proof"
+          if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then role="tag-publication"; fi
+          python3 scripts/release_preflight.py --tag "$RELEASE_TAG" --role "$role"
+
       # Resolve ICC FIRST so a runner without it decides fast, before spending
       # ~20 min on a build it could never certify. On a real tag push, absence
       # of the oracle is a blocked release, never a green one.
@@ -1492,6 +1502,9 @@ jobs:
             -DPython_EXECUTABLE="$ESHKOL_TEST_PYTHON" \
             -DPython3_EXECUTABLE="$ESHKOL_TEST_PYTHON" \
             -Dpybind11_DIR="$ESHKOL_PYBIND11_DIR"
+          role="candidate-proof"
+          if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then role="tag-publication"; fi
+          python3 scripts/release_preflight.py --tag "$RELEASE_TAG" --role "$role" --build-dir build
           # Full build: run_vm_parity.sh needs the VM standalone binary, and it
           # is the canonical test_result emitter the dispatch-table invariant
           # consumes — without it architecture-verify false-FAILs.
@@ -1632,6 +1645,7 @@ jobs:
           TRACE_DIR: ${{ github.workspace }}/scripts/icc_traces
           ESHKOL_DURABLE_WORK_ROOT: ${{ github.workspace }}/.scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/final-evidence
           QUANTUM_BUILD_DIR: build-quantum
+          GH_TOKEN: ${{ github.token }}
         run: mkdir -p "$ESHKOL_DURABLE_WORK_ROOT" && TMPDIR="$RUNNER_TEMP" xvfb-run -a scripts/run_v1_3_readiness.sh --phase final-evidence
 
       # The canonical recipe owns every required producer, refreshes one trace

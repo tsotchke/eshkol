@@ -2815,6 +2815,20 @@ endif()
 # This is an offline loader contract test. Its fixture libraries export either
 # no PJRT entry point or an intentionally incompatible API major version; no
 # plugin discovery, device, or model is needed.
+if(ESHKOL_BUILD_TESTS AND UNIX)
+    add_executable(pjrt_cpu_execution_smoke
+        tests/xla/pjrt_cpu_execution_smoke.cpp
+        lib/backend/xla/pjrt_client.cpp
+        lib/core/capability_policy.cpp
+    )
+    target_include_directories(pjrt_cpu_execution_smoke PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${CMAKE_CURRENT_SOURCE_DIR}/deps/pjrt
+    )
+    target_compile_features(pjrt_cpu_execution_smoke PRIVATE cxx_std_17)
+    target_link_libraries(pjrt_cpu_execution_smoke PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 if(ESHKOL_XLA_ENABLED AND ESHKOL_BUILD_TESTS AND UNIX)
     add_executable(pjrt_loader_test
         tests/xla/pjrt_loader_test.cpp
@@ -2827,6 +2841,7 @@ if(ESHKOL_XLA_ENABLED AND ESHKOL_BUILD_TESTS AND UNIX)
     )
     target_compile_features(pjrt_loader_test PRIVATE cxx_std_17)
     target_link_libraries(pjrt_loader_test PRIVATE ${CMAKE_DL_LIBS})
+
 
     add_library(pjrt_test_nonplugin MODULE tests/xla/pjrt_test_nonplugin.cpp)
     add_library(pjrt_test_incompatible MODULE tests/xla/pjrt_test_incompatible.cpp)

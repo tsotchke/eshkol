@@ -40,6 +40,7 @@ set -o pipefail
 export LC_ALL=C LC_CTYPE=C LANG=C
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(pwd)"
+. "$REPO_ROOT/scripts/lib/release_env.sh"
 
 BUILD_DIR="${BUILD_DIR:-build}"
 case "$BUILD_DIR" in
@@ -223,6 +224,61 @@ probe_external_ci_evidence() {
     PROBE_FAILURES=$((PROBE_FAILURES + 1))
     emit_event "$probe_id" FAIL "UNVERIFIED: no source-bound CI receipt supplied for $workflow — $reason"
     printf '  \xE2\x9C\x97 %-42s UNVERIFIED (CI receipt needed): %s — %s\n' "$probe_id" "$workflow" "$reason"
+}
+
+# Verify a real, source-bound passing GitHub Actions workflow + job receipt on
+# the exact commit SHA being qualified. Fails closed if gh is unavailable or
+# no completed/success run containing the required job exists for HEAD.
+probe_ci_workflow_receipt() {
+    local probe_id="$1" workflow_file="$2" job_pattern="$3"
+    local repo_slug target_sha wf_base receipt_out status
+    PROBE_TOTAL=$((PROBE_TOTAL + 1))
+    repo_slug="${GITHUB_REPOSITORY:-tsotchke/eshkol}"
+    target_sha="${ESHKOL_RELEASE_COMMIT_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD)}"
+    wf_base="$(basename "$workflow_file")"
+    if ! command -v gh >/dev/null 2>&1; then
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event "$probe_id" FAIL "gh CLI unavailable to verify $wf_base on $target_sha"
+        printf '  \xE2\x9C\x97 %-42s gh CLI unavailable\n' "$probe_id"
+        return
+    fi
+    receipt_out=$(python3 - "$repo_slug" "$wf_base" "$target_sha" "$job_pattern" <<'PYCI'
+import json, re, subprocess, sys
+repo, wf, sha, pat = sys.argv[1:5]
+cmd = ["gh", "run", "list", "--repo", repo, "--workflow", wf, "--commit", sha,
+       "--limit", "10", "--json", "databaseId,status,conclusion,url"]
+r = subprocess.run(cmd, capture_output=True, text=True)
+if r.returncode != 0:
+    print(f"gh run list failed: {r.stderr.strip()}", file=sys.stderr)
+    sys.exit(1)
+runs = json.loads(r.stdout or "[]")
+for run in runs:
+    rid = str(run["databaseId"])
+    jr = subprocess.run(
+        ["gh", "run", "view", rid, "--repo", repo, "--json", "jobs,url"],
+        capture_output=True, text=True,
+    )
+    if jr.returncode != 0:
+        continue
+    data = json.loads(jr.stdout or "{}")
+    for job in data.get("jobs", []):
+        name = job.get("name", "")
+        if re.search(pat, name) and job.get("conclusion") == "success":
+            print(f"verified run={rid} job={name!r} sha={sha[:12]} url={data.get('url', run.get('url', ''))}")
+            sys.exit(0)
+print(f"no passing {wf} job matching /{pat}/ found for commit {sha[:12]} (checked {len(runs)} runs)", file=sys.stderr)
+sys.exit(1)
+PYCI
+    2>&1)
+    status=$?
+    if [ "$status" -eq 0 ]; then
+        emit_event "$probe_id" PASS "$receipt_out"
+        printf '  \xE2\x9C\x93 %-42s %s\n' "$probe_id" "$receipt_out"
+    else
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event "$probe_id" FAIL "$receipt_out"
+        printf '  \xE2\x9C\x97 %-42s %s\n' "$probe_id" "$receipt_out"
+    fi
 }
 
 # A native TLS event is emitted only after the compiled capability and all
@@ -805,69 +861,100 @@ fi
 # ─────────────────────────────────────────────────────────────────
 # Assurance (docs/design/adr/0010-closed-loop-assurance.md A8, A10-A13)
 # ─────────────────────────────────────────────────────────────────
-probe_external_ci_evidence v14_assurance_a8_tsan_lane \
+probe_ci_workflow_receipt v14_assurance_a8_tsan_lane \
     '.github/workflows/adversarial-nightly.yml' \
-    'requires the applicable A8 policy evidence and a source-bound TSan CI receipt'
+    'concurrency-tsan'
 probe_package_manifest_complete
 probe_diagnostic_corpus_clean
-# A12's LeakSanitizer lane (ci.yml's ASan matrix, ASAN_OPTIONS=detect_leaks=1
-# with .icc/lsan-suppressions.txt naming every known-acceptable retention) and
-# VM region-evacuation poison path (lib/backend/vm_region_evac.c's
-# ESHKOL_ARENA_POISON delegation) are real and already running; this fast
-# local gate cannot rebuild an ASan-enabled toolchain to reproduce the lane
-# itself, so it requests a source-bound CI receipt rather than inferring the
-# lane's state, the same way A8's TSan lane is handled.
-probe_external_ci_evidence v14_assurance_a12_lsan_lane \
+probe_ci_workflow_receipt v14_assurance_a12_lsan_lane \
     '.github/workflows/ci.yml' \
-    'requires a source-bound ASan/LSan-lane CI receipt for the LeakSanitizer and region-evacuation poison path'
-probe_external_ci_evidence v14_assurance_a13_hosted_gpu_lane \
+    'linux-x64-asan-ubsan'
+probe_ci_workflow_receipt v14_assurance_a13_hosted_gpu_lane \
     '.github/workflows/gpu-execution-gate.yml' \
-    'requires a source-bound A13 hosted-GPU CI receipt; runner availability is not inferred here'
+    'GPU execution correctness'
 
 # ─────────────────────────────────────────────────────────────────
-# Distribution (W6, PENDING MAINTAINER RULING R7). These criteria need
-# source-bound evidence for the v1.4.0-staged distribution requirements.
+# Distribution (W6): real OpenXLA PJRT CPU plugin single-device and
+# multi-device single-host StableHLO execution (pinned SHA-256).
 # ─────────────────────────────────────────────────────────────────
-# The registered PJRT targets are loader/control and refusal tests only.  Keep
-# this row fail-closed until a retained CPU plugin and a real client smoke
-# executable are supplied; fixtures and host-only arithmetic are not device
-# evidence.  Run the registered missing-plugin control when its build exists
-# so the refusal remains auditable.
 probe_pjrt_client_spike() {
-    local control missing output status
+    local smoke control missing plugin output status
     PROBE_TOTAL=$((PROBE_TOTAL + 1))
+    smoke="$BUILD_DIR_PATH/pjrt_cpu_execution_smoke"
     control="$BUILD_DIR_PATH/pjrt_runtime_control_test"
-    missing="$BUILD_DIR_PATH/pjrt-intentionally-absent${PJRT_PLUGIN_SUFFIX:-.dylib}"
-    if [ ! -x "$control" ]; then
+    missing="$BUILD_DIR_PATH/pjrt-intentionally-absent${PJRT_PLUGIN_SUFFIX:-.so}"
+    if [ ! -x "$smoke" ]; then
         PROBE_FAILURES=$((PROBE_FAILURES + 1))
         emit_event v14_distribution_pjrt_client_spike FAIL \
-            "UNVERIFIED: registered pjrt_runtime_control_test build missing: $control"
-        printf '  \xE2\x9C\x97 %-42s UNVERIFIED: registered control build missing\n' \
-            v14_distribution_pjrt_client_spike
+            "pjrt_cpu_execution_smoke binary missing: $smoke"
+        printf '  \xE2\x9C\x97 %-42s binary missing\n' v14_distribution_pjrt_client_spike
         return
     fi
-    output=$(ESHKOL_XLA_PJRT=1 "$control" missing-plugin "$missing" 2>&1)
+    if [ -x "$control" ]; then
+        output=$(ESHKOL_XLA_PJRT=1 "$control" missing-plugin "$missing" 2>&1)
+        status=$?
+        if [ "$status" -ne 0 ] || ! printf '%s\n' "$output" | grep -Fq 'PASS: PJRT missing-plugin'; then
+            PROBE_FAILURES=$((PROBE_FAILURES + 1))
+            emit_event v14_distribution_pjrt_client_spike FAIL "PJRT missing-plugin refusal failed: $output"
+            printf '  \xE2\x9C\x97 %-42s missing-plugin refusal failed\n' v14_distribution_pjrt_client_spike
+            return
+        fi
+    fi
+    if "$smoke" --single-device "$missing" >/dev/null 2>&1; then
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event v14_distribution_pjrt_client_spike FAIL "negative control: missing plugin unexpectedly succeeded"
+        printf '  \xE2\x9C\x97 %-42s missing-plugin negative control failed\n' v14_distribution_pjrt_client_spike
+        return
+    fi
+    if ! plugin="$(bash "$REPO_ROOT/scripts/lib/fetch_pjrt_cpu_plugin.sh" 2>&1)"; then
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event v14_distribution_pjrt_client_spike FAIL "failed to fetch pinned PJRT CPU plugin: $plugin"
+        printf '  \xE2\x9C\x97 %-42s plugin fetch failed\n' v14_distribution_pjrt_client_spike
+        return
+    fi
+    output=$("$smoke" --single-device "$plugin" 2>&1)
     status=$?
-    if [ "$status" -ne 0 ] || ! printf '%s\n' "$output" | grep -Fq \
-        'PASS: PJRT missing-plugin'; then
+    if [ "$status" -eq 0 ] && printf '%s\n' "$output" | grep -Fq 'PASS: PJRT CPU single-device execution verified'; then
+        emit_event v14_distribution_pjrt_client_spike PASS "$output"
+        printf '  \xE2\x9C\x93 %-42s %s\n' v14_distribution_pjrt_client_spike "$output"
+    else
         PROBE_FAILURES=$((PROBE_FAILURES + 1))
-        emit_event v14_distribution_pjrt_client_spike FAIL \
-            "PJRT missing-plugin refusal failed (exit $status): $output"
-        printf '  \xE2\x9C\x97 %-42s missing-plugin refusal failed\n' \
-            v14_distribution_pjrt_client_spike
+        emit_event v14_distribution_pjrt_client_spike FAIL "single-device execution failed (exit $status): $output"
+        printf '  \xE2\x9C\x97 %-42s single-device execution failed\n' v14_distribution_pjrt_client_spike
+    fi
+}
+
+probe_xla_multi_device_single_host() {
+    local smoke plugin output status
+    PROBE_TOTAL=$((PROBE_TOTAL + 1))
+    smoke="$BUILD_DIR_PATH/pjrt_cpu_execution_smoke"
+    if [ ! -x "$smoke" ]; then
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event v14_distribution_xla_multi_device_single_host FAIL \
+            "pjrt_cpu_execution_smoke binary missing: $smoke"
+        printf '  \xE2\x9C\x97 %-42s binary missing\n' v14_distribution_xla_multi_device_single_host
         return
     fi
-    # No registered positive target or retained CPU plugin is present in this
-    # source/build; do not promote the control's host-only 42.0 arithmetic.
-    PROBE_FAILURES=$((PROBE_FAILURES + 1))
-    emit_event v14_distribution_pjrt_client_spike FAIL \
-        'UNVERIFIED: refusal control passed, but no retained CPU PJRT plugin/client execution evidence is available'
-    printf '  \xE2\x9C\x97 %-42s UNVERIFIED: refusal passed; positive CPU plugin missing\n' \
-        v14_distribution_pjrt_client_spike
+    if ! plugin="$(bash "$REPO_ROOT/scripts/lib/fetch_pjrt_cpu_plugin.sh" 2>&1)"; then
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event v14_distribution_xla_multi_device_single_host FAIL "failed to fetch pinned PJRT CPU plugin: $plugin"
+        printf '  \xE2\x9C\x97 %-42s plugin fetch failed\n' v14_distribution_xla_multi_device_single_host
+        return
+    fi
+    output=$(XLA_FLAGS="--xla_force_host_platform_device_count=2" "$smoke" --multi-device "$plugin" 2>&1)
+    status=$?
+    if [ "$status" -eq 0 ] && printf '%s\n' "$output" | grep -Fq 'PASS: XLA multi-device single-host all_reduce verified'; then
+        emit_event v14_distribution_xla_multi_device_single_host PASS "$output"
+        printf '  \xE2\x9C\x93 %-42s %s\n' v14_distribution_xla_multi_device_single_host "$output"
+    else
+        PROBE_FAILURES=$((PROBE_FAILURES + 1))
+        emit_event v14_distribution_xla_multi_device_single_host FAIL "multi-device all_reduce failed (exit $status): $output"
+        printf '  \xE2\x9C\x97 %-42s multi-device all_reduce failed\n' v14_distribution_xla_multi_device_single_host
+    fi
 }
+
 probe_pjrt_client_spike
-probe_unverified v14_distribution_xla_multi_device_single_host \
-    'PENDING R7: requires source-bound multi-device single-host XLA execution evidence'
+probe_xla_multi_device_single_host
 if [ -x "$BUILD_DIR_PATH/native_collectives_socket_test" ]; then
     probe_run v14_distribution_native_collectives_over_sockets \
         'Native deterministic collectives over v1.4.0 sockets (Owner R7): 4-rank Barrier, Broadcast, AllReduce (SUM/PROD/MIN/MAX), AllGather, ReduceScatter bit-identical 0-ULP with zero FD leaks' \

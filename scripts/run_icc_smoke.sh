@@ -1143,10 +1143,11 @@ EOF
      out=$("$vmbin" "$tmp" 2>&1); rc=$?; rm -f "$tmp";
      if [ $rc -ne 0 ]; then printf "%s" "$out" | tail -c 300; exit 1; fi;
      flat=$(printf "%s" "$out" | tr -d "\n");
-     case "$flat" in
-       *"CURL=#(0 0 0)|DIV=0|FD=0"*|*"CURL=#(0.0 0.0 0.0)|DIV=0.0|FD=0"*) exit 0 ;;
-       *) printf "%s" "$flat" | grep -o "CURL=.*FD=[0-9]*"; exit 1 ;;
-     esac'
+     if printf "%s\n" "$flat" | grep -Eq "CURL=#\((0 0 0|0\.0 0\.0 0\.0)\)\|DIV=(0|0\.0)\|FD=0([^0-9]|$)"; then
+       exit 0
+     else
+       printf "%s" "$flat" | grep -o "CURL=.*FD=[0-9]*"; exit 1
+     fi'
 
 # ───────────────────────────────────────────────────────────────────
 # Navier-Stokes residual mechanization family. One probe per program

@@ -1329,16 +1329,25 @@ static int vm_parthunk_settle_failed(VM* vm, VmParThunkTask* tasks, int n) {
  *         run failed, evaluate the thunk here and memoize the value.
  * @return 1 with *@p out set, 0 when the thunk left an unhandled error. */
 static int vm_future_force_on_caller(VM* vm, VmFuture* fut, Value* out) {
-    if (fut && !fut->ready && fut->deferred) {
-        Value result = fut->thunk_or_value;
-        if (fut->thunk_or_value.type == VAL_CLOSURE) {
-            if (!vm_parallel_settle_call(vm, fut->thunk_or_value, NULL, 0, &result))
-                return 0;
+    if (fut) {
+        pthread_mutex_lock(&fut->mutex);
+        int run_deferred = (!fut->ready && fut->deferred);
+        if (run_deferred) fut->deferred = 0;
+        pthread_mutex_unlock(&fut->mutex);
+        if (run_deferred) {
+            Value result = fut->thunk_or_value;
+            if (fut->thunk_or_value.type == VAL_CLOSURE) {
+                if (!vm_parallel_settle_call(vm, fut->thunk_or_value, NULL, 0, &result)) {
+                    pthread_mutex_lock(&fut->mutex);
+                    fut->deferred = 1;
+                    pthread_mutex_unlock(&fut->mutex);
+                    return 0;
+                }
+            }
+            vm_future_mark_ready(fut, result, 0);
+            *out = result;
+            return 1;
         }
-        fut->deferred = 0;
-        vm_future_mark_ready(fut, result, 0);
-        *out = result;
-        return 1;
     }
     Value result = vm_future_force(fut);
     if (!fut || !fut->failed) { *out = result; return 1; }

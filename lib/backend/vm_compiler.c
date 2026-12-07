@@ -6757,8 +6757,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * three arities are deterministic and match native. */
     if (is_sym(head, "arange") && node->n_children >= 2 && node->n_children <= 4) {
         if (node->n_children == 2) {
+            int __opnd_s = c->n_locals;  /* SW-189: pushed operands are tracked locals */
             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));   /* start */
+            add_operand_local(c);
             compile_expr(c, node->children[1], 0);                     /* stop  */
+            c->n_locals = __opnd_s;
             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(1)));   /* step  */
         } else if (node->n_children == 3) {
             int __opnd_s = c->n_locals;  /* SW-189: pushed operands are tracked locals */
@@ -7568,9 +7571,12 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * If result is a vector (from multi-value `values`), unpack it.
      * Otherwise, call consumer with the single result. */
     if (is_sym(head, "call-with-values") && node->n_children == 3) {
+        int __opnd_s = c->n_locals;
         compile_expr(c, node->children[1], 0); /* push producer */
         chunk_emit(c, OP_CALL, 0);              /* call producer() → result */
+        add_operand_local(c);                   /* result is live on stack */
         compile_expr(c, node->children[2], 0); /* push consumer */
+        c->n_locals = __opnd_s;
         /* Stack: [result, consumer]. Use apply to unpack. */
         /* Native 251: call-with-values-apply(result, consumer) */
         chunk_emit(c, OP_NATIVE_CALL, 251);
