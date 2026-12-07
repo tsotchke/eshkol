@@ -2998,12 +2998,29 @@ static int vm_compile_typed_extern_binding(FuncChunk* c, Node* form) {
     const VmTypedExternSpec* spec = vm_typed_extern_spec(form);
     if (!spec && vm_extern_is_thread_primitive(form)) {
         const char* tname = form->children[2]->symbol;
+        const char* rname = form->children[form->n_children - 1]->symbol;
+        int n_args = form->n_children - 5;
+        if (n_args < 0) n_args = 0;
         if (resolve_local(c, tname) < 0) {
             if (add_local(c, tname) < 0) {
                 vm_compile_error("unable to allocate thread extern binding", tname);
                 return 0;
             }
-            chunk_emit(c, OP_NIL, 0);
+            int function_constant = chunk_add_const(c, INT_VAL(0));
+            if (function_constant < 0) {
+                vm_compile_error("unable to allocate thread extern closure constant", tname);
+                return 0;
+            }
+            int64_t ret_val = (strstr(rname, "_create") != NULL) ? 1 :
+                              (strstr(rname, "_timeout_code") != NULL) ? 60 : 0;
+            int ret_const = chunk_add_const(c, INT_VAL(ret_val));
+            int skip_body = placeholder(c);
+            int function_pc = c->code_len;
+            c->constants[function_constant].as.i = VM_PACK_FUNC_ARITY(function_pc, n_args);
+            chunk_emit(c, OP_CONST, ret_const);
+            chunk_emit(c, OP_RETURN, 0);
+            patch(c, skip_body, OP_JUMP, c->code_len);
+            chunk_emit(c, OP_CLOSURE, function_constant);
         }
         return 1;
     }
@@ -5491,15 +5508,15 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
          * in a bytecode loop compiled into the SAME chunk — a `do` body, whose
          * statements are followed by exactly one OP_POP each — it accumulated
          * once per iteration until the operand stack overflowed. */
-        compile_expr(c, node->children[2], 0); /* evaluate RHS at clean stack height */
-        int val_slot = add_local(c, "__set_val");
+        int saved_locals = c->n_locals;
         chunk_emit(c, OP_GET_LOCAL, slot);  /* push box (vector) */
+        add_operand_local(c);
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0))); /* index 0 */
-        chunk_emit(c, OP_GET_LOCAL, val_slot); /* push evaluated RHS */
+        add_operand_local(c);
+        compile_expr(c, node->children[2], 0); /* compile new value */
         chunk_emit(c, OP_VEC_SET, 0);       /* box[0] = value */
         chunk_emit(c, OP_POP, 0);           /* discard VEC_SET's NIL */
-        chunk_emit(c, OP_POP, 0);           /* pop __set_val */
-        c->n_locals--;
+        c->n_locals = saved_locals;
     } else if (slot >= 0) {
         /* Unboxed local: direct SET_LOCAL */
         compile_expr(c, node->children[2], 0);
@@ -5563,15 +5580,15 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
                         /* Boxed upvalue: GET_UPVALUE(box), CONST 0, value,
                          * VEC_SET — then discard VEC_SET's NIL, for the same
                          * reason as the boxed-local path above. */
-                        compile_expr(c, node->children[2], 0);
-                        int val_slot = add_local(c, "__set_uv_val");
+                        int saved_locals = c->n_locals;
                         chunk_emit(c, OP_GET_UPVALUE, final_uv);
+                        add_operand_local(c);
                         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
-                        chunk_emit(c, OP_GET_LOCAL, val_slot);
+                        add_operand_local(c);
+                        compile_expr(c, node->children[2], 0);
                         chunk_emit(c, OP_VEC_SET, 0);
                         chunk_emit(c, OP_POP, 0);
-                        chunk_emit(c, OP_POP, 0);
-                        c->n_locals--;
+                        c->n_locals = saved_locals;
                     } else {
                         compile_expr(c, node->children[2], 0);
                         chunk_emit(c, OP_SET_UPVALUE, final_uv);

@@ -17794,10 +17794,14 @@ tensor_inverse_done:
                 vm_push(vm, fut_value);
                 break;
             }
-            Value result = thunk_or_value;
-            if (thunk_or_value.type == VAL_CLOSURE)
-                result = vm_call_closure_from_native(vm, thunk_or_value, NULL, 0);
-            vm_future_mark_ready(fut, result, 0);
+            if (thunk_or_value.type == VAL_CLOSURE) {
+                /* Defer non-worker-safe thunks until force so future-ready?
+                 * stays #f until forced and side effects run on demand. */
+                fut->deferred = 1;
+                vm_push(vm, fut_value);
+                break;
+            }
+            vm_future_mark_ready(fut, thunk_or_value, 0);
             vm_push(vm, fut_value);
             break;
         }
