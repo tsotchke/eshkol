@@ -357,6 +357,9 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
             }
             eshkol_ast_t null_ast;
             eshkol_ast_make_null(&null_ast);
+            null_ast.node_id = current.node_id;
+            null_ast.line = current.line;
+            null_ast.column = current.column;
             co_return null_ast;
         }
 
@@ -1298,6 +1301,11 @@ eshkol_ast_t MacroExpander::tryExpandMacroCall(const eshkol_ast_t& call) {
     if (parsed.type == ESHKOL_INVALID) {
         eshkol_error("macro '%s' expanded to syntax that does not parse", macro_name.c_str());
         return call;
+    }
+    if (parsed.node_id == 0 && call.node_id != 0) {
+        parsed.node_id = call.node_id;
+        parsed.line = call.line;
+        parsed.column = call.column;
     }
     return parsed;
 }

@@ -51,6 +51,22 @@ def check_static(tag: str, role: str) -> list[str]:
     if fw.returncode != 0:
         errors.append(f"five_way_surface.py failed:\n{(fw.stdout + fw.stderr).strip()}")
 
+    # 5. Build-free Step 23 release checks (catch changelog/doc/oracle drift in seconds)
+    for script_args in (
+        ["scripts/check_changelog_completeness.py"],
+        ["scripts/check_ledger_integrity.py"],
+        ["scripts/check_oracle_schema.py"],
+        ["scripts/check_ps1_encoding.py"],
+        ["scripts/check_public_api_docs.py"],
+        ["scripts/check_required_context_consistency.py", "--offline"],
+    ):
+        r = subprocess.run(
+            [sys.executable, str(ROOT / script_args[0]), *script_args[1:]],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        if r.returncode != 0:
+            errors.append(f"{script_args[0]} failed:\n{(r.stdout + r.stderr).strip()[:500]}")
+
     return errors
 
 
