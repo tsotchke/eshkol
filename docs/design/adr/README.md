@@ -88,6 +88,7 @@ documentation hub lists the same records in
 | [0064](0064-architectural-vm-parity-unification.md) | Architectural VM Parity Unification (Zero-Gap Single-Source Runtime) | Accepted | 2026-11-26 | `scripts/check_wasm_size_budget.py`, 4-wave VM parity unification (`PARITY.tsv` 322 → 0 gaps) |
 | [0065](0065-native-observation.md) | Native observation and execution evidence | Proposed | 2026-12-02 | — |
 | [0066](0066-ideal-invariance-certificates.md) | Ideal-invariance certificates, subject identity and inconclusive verdicts | Proposed — implemented in `core.ideal_invariance` and `tools/certcheck` | 2026-12-08 | `lib/core/ideal_invariance.esk`, `tools/certcheck/eshkol_certcheck.py`; suites `tests/stdlib/ideal_invariance_test.esk`, `tests/certificates/run_ideal_invariance_*.py` |
+| [0067](0067-polynomial-map-invariance-certificates.md) | Polynomial-map invariance certificates: an observable unchanged by a finite polynomial map | Proposed — implemented in `core.polynomial_map_invariance` and `tools/certcheck` | 2026-12-09 | `lib/core/polynomial_map_invariance.esk`, `lib/core/canonical_polynomial.esk`, `tools/certcheck/eshkol_certcheck.py`; suites `tests/stdlib/polynomial_map_invariance_test.esk`, `tests/certificates/run_polynomial_map_invariance_*.py` |
 
 ## Numbering
 

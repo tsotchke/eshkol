@@ -17,8 +17,8 @@ Usage:
     eshkol_certcheck.py --strict ...      conditional claims count as failures
     eshkol_certcheck.py --trusted-base    print the trusted-base statement
     eshkol_certcheck.py --expect-subject sha256:HEX ...
-                                          every ideal_invariance claim must be
-                                          about exactly this subject
+                                          every claim of a kind that has a
+                                          subject must be about exactly this one
     eshkol_certcheck.py --memory-limit-mib N ...
                                           cap the process address space
 
@@ -30,7 +30,7 @@ ran out of a stated resource limit: nothing is asserted about the claim);
 
 Every document is also subject to document limits (encoded size, number of
 claims, length of a JSON integer literal, and the aggregate work and term
-products of its ideal_invariance claims); a document beyond one of them is
+products of its ideal_invariance and polynomial_map_invariance claims); a document beyond one of them is
 INCONCLUSIVE with an identifier resource.document-* or
 resource.json-integer-digits. Malformed JSON is REJECTED.
 """
@@ -96,11 +96,17 @@ Per kind (theorem relied on):
   cocycle                 D z = 0 by direct product.
   cohomology_class        z = D w (coboundary); or U D V = diag(d) with U, V
                           invertible over Z and (U z)_i not divisible by d_i
-                          (d_i = 0 past the rank), impossible for z in D Z^n.  ideal_invariance        Leibniz: X(g f) = X(g) f + g X(f) for a derivation X
+                          (d_i = 0 past the rank), impossible for z in D Z^n.
+  ideal_invariance        Leibniz: X(g f) = X(g) f + g X(f) for a derivation X
                           of Q[x1..xn]; so X(f_i) = sum_j C_ij f_j for every
                           generator gives X(I) inside I = <f_1..f_s>. The
                           checker differentiates the generators itself. It
                           says nothing about flows, varieties or finite steps.
+  polynomial_map_invariance
+                          Substitution x -> T(x) is a ring homomorphism of
+                          Q[x1..xn]. The checker forms every g o T itself and
+                          requires g o T - g = 0. It says nothing about
+                          ideals, vector fields or maps with denominators.
 """
 
 
@@ -779,6 +785,14 @@ def ii_canonical_int(text, what, budget):
 
 
 def ii_coefficient(v, budget):
+    c = ii_rational(v, budget)
+    if c == 0:
+        ii_reject("invalid.noncanonical", "a zero coefficient; the zero polynomial is the empty list")
+    return c
+
+
+def ii_rational(v, budget):
+    """A canonical exact rational, zero included: {"t":"z","v"} or {"t":"q","n","d"} in lowest terms."""
     if not (isinstance(v, dict) and v.get("t") in ("z", "q")):
         ii_reject("unsupported.number", "a coefficient is not an exact rational (tags z and q only)")
     if v["t"] == "z":
@@ -794,8 +808,6 @@ def ii_coefficient(v, budget):
         budget.charge(num.bit_length() * den.bit_length() // 64)
         if math.gcd(num, den) != 1:
             ii_reject("invalid.noncanonical", "a rational coefficient is not in lowest terms")
-    if num == 0:
-        ii_reject("invalid.noncanonical", "a zero coefficient; the zero polynomial is the empty list")
     if max(abs(num).bit_length(), den.bit_length()) > II_LIMITS["input-coefficient-bits"]:
         ii_stop("input-coefficient-bits", "an input coefficient is too long")
     return Fraction(num, den)
@@ -939,6 +951,125 @@ def ii_check(inp, out, wit, budget):
             f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
 
 
+# ---------------------------------------------------------------------------
+# polynomial_map_invariance: g_i(T(x)) = g_i(x) in Q[x_1..x_n]
+#
+# Subject (inputs): schema, ring, observables, map. The witness is empty: the
+# checker forms every composition g_i o T itself and requires g_i o T - g_i to
+# have no terms. A claim has no field in which a composition could be supplied.
+# The limits, accounting and identifier classes are those of ideal_invariance,
+# with one added limit for the composition. The powers of the map's components
+# are held for the whole composition and count toward estimated residence.
+# ---------------------------------------------------------------------------
+
+PMI_SCHEMA = "polynomial_map_invariance.v1"
+II_LIMITS["composition-degree"] = 64          # degree of an observable times degree of the map
+
+
+def ii_degree(p):
+    return max((sum(e) for e in p), default=0)
+
+
+def ii_ring(ring, extra=()):
+    """The variable names of a ring object {coefficients, [parameters,] variables}; parameters first."""
+    keys = ["coefficients", *extra, "variables"]
+    if not (isinstance(ring, dict) and list(ring.keys()) == keys):
+        ii_reject("invalid.shape", "ring must be exactly " + ", ".join(keys))
+    if ring["coefficients"] != "Q":
+        ii_reject("unsupported.coefficient-ring", "version 1 admits the rationals only")
+    groups = [ring[k] for k in keys[1:]]
+    names = [v for g in groups if isinstance(g, list) for v in g]
+    if not (all(isinstance(g, list) for g in groups) and ring["variables"]
+            and all(isinstance(v, str) and v for v in names) and len(set(names)) == len(names)):
+        ii_reject("invalid.shape", "ring names must be lists of distinct non-empty names, with at least one variable")
+    if len(names) > II_LIMITS["variables"]:
+        ii_stop("variables", f"{len(names)} variables")
+    return groups
+
+
+def ii_compose(g, images, n, budget):
+    """g(images[0], .., images[n-1]) as {exponent tuple: Fraction}; every multiplication is charged.
+    images[k] is None where variable k is mapped to itself."""
+    one = {(0,) * n: Fraction(1)}
+    degree = max((ii_degree(t) for t in images if t is not None), default=1)
+    if ii_degree(g) * max(degree, 1) > II_LIMITS["composition-degree"]:
+        ii_stop("composition-degree", f"an observable of degree {ii_degree(g)} composed with a map of degree {degree}")
+    powers = {}     # (k, m) -> images[k] ** m
+
+    def unit(k, m):
+        return {tuple(m if i == k else 0 for i in range(n)): Fraction(1)}
+
+    def power(k, m):
+        if images[k] is None:
+            return unit(k, m)
+        if m == 1:
+            return images[k]
+        if (k, m) not in powers:
+            acc = {}
+            ii_addmul(acc, power(k, m - 1), images[k], 1, n, budget)
+            powers[(k, m)] = acc       # its residence stays held until the composition is complete
+        return powers[(k, m)]
+
+    out = {}
+    for e, c in g.items():
+        term, owned = {(0,) * n: c}, 0
+        for k in range(n):
+            if e[k]:
+                product = {}
+                ii_addmul(product, term, power(k, e[k]), 1, n, budget)
+                budget.release(owned)
+                term, owned = product, ii_poly_bytes(product, n)
+        ii_addmul(out, term, one, 1, n, budget)
+        budget.release(owned)
+    budget.release(sum(ii_poly_bytes(p, n) for p in powers.values()))
+    return out
+
+
+def pmi_inputs(inp, budget):
+    """Shape and canonical form of a polynomial_map_invariance proposition -> (names, observables, map)."""
+    if not (isinstance(inp, dict) and list(inp.keys()) == ["schema", "ring", "observables", "map"]):
+        ii_reject("invalid.shape", "inputs must be exactly schema, ring, observables, map, in this order")
+    if inp["schema"] != PMI_SCHEMA:
+        ii_reject("unsupported.schema", f"schema must be {PMI_SCHEMA}")
+    (names,) = ii_ring(inp["ring"])
+    n = len(names)
+    obs, tmap = inp["observables"], inp["map"]
+    if not (isinstance(obs, list) and obs):
+        ii_reject("invalid.shape", "at least one observable is required")
+    if len(obs) > II_LIMITS["generators"]:
+        ii_stop("generators", f"{len(obs)} observables")
+    if not (isinstance(tmap, list) and len(tmap) == n):
+        ii_reject("invalid.shape", f"the map needs one component per variable ({n})")
+    for k, t in enumerate(tmap):
+        if isinstance(t, dict):
+            ii_reject("unsupported.rational-map", f"map component {k} is not a polynomial term list")
+    G = [ii_polynomial(g, n, f"observable {i}", budget) for i, g in enumerate(obs)]
+    T = [ii_polynomial(t, n, f"map component {k}", budget) for k, t in enumerate(tmap)]
+    return names, G, T
+
+
+def k_polynomial_map_invariance(inp, out, wit, document=None):
+    budget = IIBudget(document)
+    try:
+        if wit != {}:
+            ii_reject("invalid.shape", "the witness of a map-invariance claim is empty; no composition is supplied")
+        if out != {"t": "bool", "v": True}:
+            ii_reject("invalid.output", "the output of an invariance claim is the constant true")
+        names, G, T = pmi_inputs(inp, budget)
+        n = len(names)
+        for i, g in enumerate(G):
+            acc = ii_compose(g, T, n, budget)
+            ii_addmul(acc, g, {(0,) * n: Fraction(1)}, -1, n, budget)
+            if acc:
+                ii_reject("invalid.invariance-remainder", f"g_{i} o T - g_{i} has {len(acc)} remaining term(s)")
+            budget.release(0)
+        return (f"g o T = g for {len(G)} observable(s) in {n} variable(s); "
+                f"subject={ii_subject_id('polynomial_map_invariance', inp)} "
+                f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
+    except (MemoryError, RecursionError, OverflowError) as e:
+        raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
+
+
 KINDS = {
     "rank": k_rank,
     "determinant": k_determinant,
@@ -955,7 +1086,16 @@ KINDS = {
     "cocycle": k_cocycle,
     "cohomology_class": k_cohomology_class,
     "ideal_invariance": k_ideal_invariance,
+    "polynomial_map_invariance": k_polynomial_map_invariance,
 }
+
+# Kinds with stated limits, stable failure identifiers and a subject identifier.
+ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance")
+
+
+def subject_of(claim):
+    """The subject identifier of an accepted claim of an accounted kind: which proposition it establishes."""
+    return ii_subject_id(claim["kind"], claim["inputs"])
 
 # The premises a kind may carry: fixed here, never taken from the claim.
 PREMISES = {"taylor_model_range": ["remainder_bound"]}
@@ -997,13 +1137,13 @@ def check_claim(claim, document=None):
         need(claim["hash"] == claim_hash(claim), "hash does not match the content")
         kind = claim["kind"]
         need(kind in KINDS, f"unknown kind {kind!r}")
-        if kind == "ideal_invariance" and len(canonical(claim).encode("utf-8")) > II_LIMITS["claim-bytes"]:
+        if kind in ACCOUNTED_KINDS and len(canonical(claim).encode("utf-8")) > II_LIMITS["claim-bytes"]:
             ii_stop("claim-bytes", "the encoded claim is too large")
         names = [p.get("name") for p in claim["premises"]] if isinstance(claim["premises"], list) else None
         need(names == PREMISES.get(kind, []), "premises differ from the kind's fixed premises")
         need(isinstance(claim["inputs"], dict) and isinstance(claim["witness"], dict), "inputs/witness")
-        if kind == "ideal_invariance":
-            detail = k_ideal_invariance(claim["inputs"], claim["output"], claim["witness"], document)
+        if kind in ACCOUNTED_KINDS:
+            detail = KINDS[kind](claim["inputs"], claim["output"], claim["witness"], document)
         else:
             detail = KINDS[kind](claim["inputs"], claim["output"], claim["witness"])
         return ("CONDITIONAL" if names else "ACCEPTED", detail)
@@ -1016,8 +1156,8 @@ def check_claim(claim, document=None):
 
 
 def ii_classified(claim, detail):
-    """Every rejection of an ideal_invariance claim carries a stable identifier."""
-    if not (isinstance(claim, dict) and claim.get("kind") == "ideal_invariance"):
+    """Every rejection of a claim of an accounted kind carries a stable identifier."""
+    if not (isinstance(claim, dict) and claim.get("kind") in ACCOUNTED_KINDS):
         return detail
     return detail if detail.startswith(("invalid.", "unsupported.")) else f"invalid.malformed: {detail}"
 
@@ -1071,8 +1211,8 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
         verdict, detail = check_claim(claim, budget)
         kind = claim.get("kind", "?") if isinstance(claim, dict) else "?"
         label = claim.get("label", f"#{i}") if isinstance(claim, dict) else f"#{i}"
-        if expect_subject is not None and kind == "ideal_invariance" and verdict == "ACCEPTED":
-            subject = ii_subject_id(kind, claim["inputs"])
+        if expect_subject is not None and kind in ACCOUNTED_KINDS and verdict == "ACCEPTED":
+            subject = subject_of(claim)
             if subject == expect_subject:
                 tally["subject_established"] = True
             else:
@@ -1095,7 +1235,7 @@ def main(argv=None):
     ap.add_argument("--strict", action="store_true", help="count CONDITIONAL claims as failures")
     ap.add_argument("--trusted-base", action="store_true", help="print the trusted-base statement")
     ap.add_argument("--expect-subject", metavar="sha256:HEX",
-                    help="require every ideal_invariance claim to be about this subject, and at least one to establish it")
+                    help="require every claim of a kind that has a subject to be about this one, and at least one to establish it")
     ap.add_argument("--memory-limit-mib", type=int, metavar="N",
                     help="cap the address space of this process (POSIX); exhaustion is INCONCLUSIVE")
     args = ap.parse_args(argv)
@@ -1146,7 +1286,7 @@ def main(argv=None):
         ok = check_document(doc, str(f), args.strict, expect_subject=expect, tally=tally) and ok
     if expect is not None and not tally.get("subject_established"):
         # Fail closed: an expectation that no accepted claim meets is a failure.
-        print(f"  SUBJECT-MISMATCH subject.unestablished: no accepted ideal_invariance claim is about {expect}")
+        print(f"  SUBJECT-MISMATCH subject.unestablished: no accepted claim is about {expect}")
         ok = False
         tally["rejected"] = True
     if ok:

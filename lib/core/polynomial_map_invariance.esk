@@ -1,0 +1,70 @@
+;;; core.polynomial_map_invariance -- producer of polynomial_map_invariance certificates (ADR-0067).
+;;;
+;;; Purpose: state, for a polynomial map T and observables g_1..g_m over Q,
+;;; that g_i(T(x)) = g_i(x), as a claim the independent checker
+;;; (tools/certcheck/eshkol_certcheck.py, kind polynomial_map_invariance) decides.
+;;; Hidden decision: how the composition is computed here (the evaluation
+;;; homomorphism of core.ring). The claim carries no composition; the checker
+;;; forms its own.
+;;; Invariant: a claim is written only when this module has found every
+;;; difference g_i o T - g_i to be zero.
+;;;
+;;; (certify-polynomial-map-invariance variables map observables [label])
+;;;   variables: distinct symbols, at least one; map: one expression per
+;;;   variable, the image of that variable; observables: at least one expression.
+;;;   Returns a certificate whose value is #t.
+;;;   Failure: "polynomial-map-invariance: invalid-map-invariance-certificate"
+;;;   with the observable index and the number of remaining terms; no claim exists.
+;;; (polynomial-map-invariance-subject-id certificate)
+;;;   The identifier of the proposition (ring, ordered variables, ordered
+;;;   observables, map). The checker's --expect-subject takes it.
+;;; (polynomial-map-invariance-inputs variables map-elements observable-elements)
+;;;   The inputs object of a claim, from ring elements; for producers of other
+;;;   evidence of the same proposition.
+
+(require stdlib)
+(require core.ring)
+(require core.certificate)
+(require core.transcript)
+(require core.canonical_polynomial)
+
+(provide certify-polynomial-map-invariance polynomial-map-invariance-subject-id polynomial-map-invariance-inputs)
+
+(define pmi-who "polynomial-map-invariance")
+(define (pmi-fail what . irritants) (apply error (cons (string-append pmi-who ": " what) irritants)))
+
+(define (polynomial-map-invariance-inputs variables map-elements observable-elements)
+  (list (cons "schema" "polynomial_map_invariance.v1")
+        (cons "ring" (list (cons "coefficients" "Q")
+                           (cons "variables" (list->vector (map symbol->string variables)))))
+        (cons "observables" (list->vector (map canonical-polynomial-terms observable-elements)))
+        (cons "map" (list->vector (map canonical-polynomial-terms map-elements)))))
+
+(define (certify-polynomial-map-invariance variables images observables . opt)
+  (canonical-names! variables pmi-who)
+  (if (null? variables) (pmi-fail "at least one variable is required"))
+  (if (not (and (list? images) (= (length images) (length variables))))
+      (pmi-fail "the map needs one component per variable" (length variables)))
+  (if (not (and (list? observables) (pair? observables))) (pmi-fail "at least one observable is required"))
+  (let* ((label (if (null? opt) "polynomial_map_invariance" (car opt)))
+         (P (canonical-polynomial-ring variables))
+         (T (map (lambda (e) (canonical-polynomial-element P e pmi-who)) images))
+         (G (map (lambda (e) (canonical-polynomial-element P e pmi-who)) observables))
+         (substitution (ring-poly-evaluation P P T)))
+    (let check ((i 0) (gs G))
+      (if (pair? gs)
+          (let ((rest (r- P (ring-map-apply substitution (car gs)) (car gs))))
+            (if (not (r-zero? P rest))
+                (pmi-fail "invalid-map-invariance-certificate" i (length (ring-poly-terms rest))))
+            (check (+ i 1) (cdr gs)))))
+    (make-certificate "polynomial_map_invariance" label
+      (polynomial-map-invariance-inputs variables T G)
+      (tv-bool #t)
+      (make-hash-table)   ; the empty JSON object; '() would be written as null
+      '() #t)))
+
+(define (polynomial-map-invariance-subject-id certificate)
+  (let* ((claim (certificate-claim certificate)) (kind (cdr (assoc "kind" claim))))
+    (if (not (equal? kind "polynomial_map_invariance"))
+        (pmi-fail "not a polynomial_map_invariance certificate" kind))
+    (canonical-subject-id "polynomial_map_invariance" (assoc "inputs" claim))))
