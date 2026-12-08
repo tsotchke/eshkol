@@ -3281,11 +3281,13 @@ static ParserTask<hott_type_expr_t*> parseTypeExpression(SchemeTokenizer& tokeni
  * `(cons a (cons b c))`.
  */
 static eshkol_ast_t make_cons_call(eshkol_ast_t car_ast, eshkol_ast_t cdr_ast) {
-    eshkol_ast_t ast;
+    eshkol_ast_t ast = {};
     ast.type = ESHKOL_OP;
+    stamp_node(ast, car_ast.line, car_ast.column);
     ast.operation.op = ESHKOL_CALL_OP;
-    ast.operation.call_op.func = new eshkol_ast_t;
+    ast.operation.call_op.func = new eshkol_ast_t{};
     ast.operation.call_op.func->type = ESHKOL_VAR;
+    stamp_node(*ast.operation.call_op.func, car_ast.line, car_ast.column);
     ast.operation.call_op.func->variable.id = eshkol_ast_strdup("cons");
     ast.operation.call_op.func->variable.data = nullptr;
     ast.operation.call_op.num_vars = 2;
@@ -3359,8 +3361,7 @@ static ParserTask<eshkol_ast_t> parse_quoted_data_with_token(SchemeTokenizer& to
         }
         eshkol_ast_t ast = {};
         ast.type = ESHKOL_OP;
-        ast.line = token.line;
-        ast.column = token.column;
+        stamp_node(ast, token.line, token.column);
         ast.operation.op = ESHKOL_TENSOR_OP;
         ast.operation.tensor_op.num_dimensions = 1;
         ast.operation.tensor_op.dimensions = new uint64_t[1];
@@ -3385,8 +3386,7 @@ static ParserTask<eshkol_ast_t> parse_quoted_data_with_token(SchemeTokenizer& to
         if (inner.type == ESHKOL_INVALID) co_return inner;
         eshkol_ast_t ast = {};
         ast.type = ESHKOL_OP;
-        ast.line = token.line;
-        ast.column = token.column;
+        stamp_node(ast, token.line, token.column);
         ast.operation.op =
             token.type == TOKEN_QUOTE     ? ESHKOL_QUOTE_OP :
             token.type == TOKEN_BACKQUOTE ? ESHKOL_QUASIQUOTE_OP :
@@ -3464,11 +3464,15 @@ static ParserTask<eshkol_ast_t> parse_quoted_list_internal(SchemeTokenizer& toke
     }
 
     // Proper list — build as (list e0 e1 ... eN)
-    eshkol_ast_t ast;
+    const uint32_t list_line = elements.empty() ? 0 : elements[0].line;
+    const uint32_t list_col = elements.empty() ? 0 : elements[0].column;
+    eshkol_ast_t ast = {};
     ast.type = ESHKOL_OP;
+    stamp_node(ast, list_line, list_col);
     ast.operation.op = ESHKOL_CALL_OP;
-    ast.operation.call_op.func = new eshkol_ast_t;
+    ast.operation.call_op.func = new eshkol_ast_t{};
     ast.operation.call_op.func->type = ESHKOL_VAR;
+    stamp_node(*ast.operation.call_op.func, list_line, list_col);
     ast.operation.call_op.func->variable.id = eshkol_ast_strdup("list");
     ast.operation.call_op.func->variable.data = nullptr;
     ast.operation.call_op.num_vars = elements.size();
@@ -3543,6 +3547,7 @@ static ParserTask<eshkol_ast_t> parse_quasiquoted_data_with_token(SchemeTokenize
         }
         eshkol_ast_t ast = {};
         ast.type = ESHKOL_OP;
+        stamp_node(ast, token.line, token.column);
         ast.operation.op = ESHKOL_TENSOR_OP;
         ast.operation.tensor_op.num_dimensions = 1;
         ast.operation.tensor_op.dimensions = new uint64_t[1];
@@ -3591,8 +3596,9 @@ static ParserTask<eshkol_ast_t> parse_quasiquoted_data_with_token(SchemeTokenize
     } else if (token.type == TOKEN_QUOTE) {
         // Nested quote inside quasiquote
         eshkol_ast_t quoted = (co_await parse_quoted_data(tokenizer));
-        eshkol_ast_t ast;
+        eshkol_ast_t ast = {};
         ast.type = ESHKOL_OP;
+        stamp_node(ast, token.line, token.column);
         ast.operation.op = ESHKOL_QUOTE_OP;
         ast.operation.call_op.func = nullptr;
         ast.operation.call_op.num_vars = 1;
@@ -3602,8 +3608,9 @@ static ParserTask<eshkol_ast_t> parse_quasiquoted_data_with_token(SchemeTokenize
     } else if (token.type == TOKEN_BACKQUOTE) {
         // Nested quasiquote
         eshkol_ast_t inner = (co_await parse_quasiquoted_data(tokenizer));
-        eshkol_ast_t ast;
+        eshkol_ast_t ast = {};
         ast.type = ESHKOL_OP;
+        stamp_node(ast, token.line, token.column);
         ast.operation.op = ESHKOL_QUASIQUOTE_OP;
         ast.operation.call_op.func = nullptr;
         ast.operation.call_op.num_vars = 1;
