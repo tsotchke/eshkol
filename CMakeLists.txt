@@ -257,7 +257,7 @@ option(ESHKOL_TENSORCORE_ENABLED
        "Enable the canonical Eshkol adapter against an installed TensorCore package" OFF)
 set(ESHKOL_TENSORCORE_MIN_VERSION "0.1.22" CACHE STRING
     "Oldest TensorCore public ABI supported by Eshkol's adapter")
-set(ESHKOL_TENSORCORE_MAX_TESTED_VERSION "0.1.23" CACHE STRING
+set(ESHKOL_TENSORCORE_MAX_TESTED_VERSION "0.2.0" CACHE STRING
     "Newest TensorCore public ABI covered by Eshkol release gates")
 
 # The qLLM tensor backend is opt-in, matching docs/SDNC.md §13: the default
@@ -566,9 +566,14 @@ if(ESHKOL_TENSORCORE_ENABLED)
     endif()
     list(GET _eshkol_tc_version_parts 0 _eshkol_tc_major)
     list(GET _eshkol_tc_version_parts 1 _eshkol_tc_minor)
-    if(NOT _eshkol_tc_major STREQUAL "0" OR NOT _eshkol_tc_minor STREQUAL "1")
+    if(DEFINED tensorcore_ABI_EPOCH AND NOT "${tensorcore_ABI_EPOCH}" STREQUAL "")
+        if(NOT tensorcore_ABI_EPOCH STREQUAL "1")
+            message(FATAL_ERROR
+                "TensorCore ${tensorcore_VERSION} publishes ABI epoch ${tensorcore_ABI_EPOCH}; Eshkol requires ABI epoch 1")
+        endif()
+    elseif(NOT _eshkol_tc_major STREQUAL "0" OR NOT _eshkol_tc_minor MATCHES "^(1|2)$")
         message(FATAL_ERROR
-            "TensorCore ${tensorcore_VERSION} is outside Eshkol's supported 0.1.x ABI window")
+            "TensorCore ${tensorcore_VERSION} is outside Eshkol's supported 0.1.x-0.2.x ABI epoch 1 window")
     endif()
     if(tensorcore_VERSION VERSION_GREATER ESHKOL_TENSORCORE_MAX_TESTED_VERSION)
         message(WARNING
