@@ -5365,6 +5365,60 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     endif()
 endif()
 
+# core.ideal_invariance (ADR-0066): the claim kind ideal_invariance, that a
+# polynomial vector field maps a polynomial ideal into itself, with cofactors
+# as the witness. ideal_invariance_jit/_aot run the producer's tests.
+# ideal_invariance_roundtrip_* produce the document, check it with
+# eshkol_certcheck.py, and require a true claim about a substituted subject to
+# be refused under --expect-subject. ideal_invariance_corpus replays the stored
+# cases whose verdicts an independent oracle decided; it needs only python3.
+# ideal_invariance_qualification recomputes those verdicts with sympy and adds
+# the limit, accounting, subject and exit-status cases; sympy is required by
+# that one test only, which is reported as skipped where sympy is absent.
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    add_test(NAME ideal_invariance_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/ideal_invariance_test.esk")
+    add_test(NAME ideal_invariance_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/ideal_invariance_test.esk"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/ideal_invariance_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set_tests_properties(ideal_invariance_jit ideal_invariance_aot PROPERTIES
+        TIMEOUT 900
+        ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
+        PASS_REGULAR_EXPRESSION "PASS: ideal_invariance_test"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME ideal_invariance_roundtrip_jit
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/certificates/run_ideal_invariance_roundtrip.py"
+                $<TARGET_FILE:eshkol-run> "${CMAKE_CURRENT_BINARY_DIR}/test-work/ideal-invariance-roundtrip-jit")
+        add_test(NAME ideal_invariance_roundtrip_aot
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/certificates/run_ideal_invariance_roundtrip.py"
+                $<TARGET_FILE:eshkol-run> "${CMAKE_CURRENT_BINARY_DIR}/test-work/ideal-invariance-roundtrip-aot"
+                --aot "${CMAKE_CURRENT_BINARY_DIR}/test-work/ideal-invariance-roundtrip-aot/ideal_invariance_test${CMAKE_EXECUTABLE_SUFFIX}"
+                "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(ideal_invariance_roundtrip_jit ideal_invariance_roundtrip_aot PROPERTIES
+            TIMEOUT 1500
+            PASS_REGULAR_EXPRESSION "RESULT: ALL PASS"
+            FAIL_REGULAR_EXPRESSION "RESULT: FAIL|Traceback")
+    endif()
+endif()
+if(ESHKOL_BUILD_TESTS)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME ideal_invariance_corpus
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/certificates/run_ideal_invariance_corpus.py")
+        set_tests_properties(ideal_invariance_corpus PROPERTIES TIMEOUT 300
+            PASS_REGULAR_EXPRESSION "RESULT: ALL PASS" FAIL_REGULAR_EXPRESSION "RESULT: FAILED|Traceback")
+        add_test(NAME ideal_invariance_qualification
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/certificates/run_ideal_invariance_qualification.py")
+        set_tests_properties(ideal_invariance_qualification PROPERTIES TIMEOUT 1800
+            SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "RESULT: FAILED|Traceback")
+    endif()
+endif()
+
 # Static admission never executes submitted lambda programs.
 if(ESHKOL_BUILD_TESTS)
     find_package(Python3 COMPONENTS Interpreter QUIET)

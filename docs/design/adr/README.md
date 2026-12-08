@@ -87,6 +87,7 @@ documentation hub lists the same records in
 | [0063](0063-hodge-theory-algebraic-groups-integrable-systems.md) | Computable Hodge theory, diffeomorphic algebraic groups, and exact integrable systems | Accepted — implemented in `core.hodge`, `core.alg_group`, `core.integrable` | 2026-11-25 | `lib/core/hodge.esk`, `lib/core/alg_group.esk`, `lib/core/integrable.esk`; suites `hodge_cycles_periods_test.esk`, `alg_group_diffeo_git_test.esk`, `integrable_lax_hitchin_qybe_test.esk`, `hodge_hitchin_lean4_test.esk` |
 | [0064](0064-architectural-vm-parity-unification.md) | Architectural VM Parity Unification (Zero-Gap Single-Source Runtime) | Accepted | 2026-11-26 | `scripts/check_wasm_size_budget.py`, 4-wave VM parity unification (`PARITY.tsv` 322 → 0 gaps) |
 | [0065](0065-native-observation.md) | Native observation and execution evidence | Proposed | 2026-12-02 | — |
+| [0066](0066-ideal-invariance-certificates.md) | Ideal-invariance certificates, subject identity and inconclusive verdicts | Proposed — implemented in `core.ideal_invariance` and `tools/certcheck` | 2026-12-08 | `lib/core/ideal_invariance.esk`, `tools/certcheck/eshkol_certcheck.py`; suites `tests/stdlib/ideal_invariance_test.esk`, `tests/certificates/run_ideal_invariance_*.py` |
 
 ## Numbering
 

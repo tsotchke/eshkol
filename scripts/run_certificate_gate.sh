@@ -12,6 +12,12 @@
 #   certificate_check_fixtures                   checker on the committed documents
 #   certificate_tamper_fixtures                  every altered fixture claim rejected
 #   certificate_lean_export_current              committed Lean files match the fixtures
+#   ideal_invariance_jit / _aot                  tests/stdlib/ideal_invariance_test.esk (ADR-0066)
+#   ideal_invariance_roundtrip_jit / _aot        produce -> check -> expected-subject admission -> substitution
+#   ideal_invariance_corpus                      stored oracle-decided cases, python3 only
+# ideal_invariance_qualification (the same cases decided again by sympy, with
+# the limit cases) is registered with CTest but is not an entry of this gate:
+# it needs sympy, and this gate counts a test that did not pass as a failure.
 #   transcript_jit / transcript_aot / transcript_replay_check   (core.transcript, extended)
 #   polynomial_exact_jit / _aot, ring_jit / _aot, multimodular_jit / _aot,
 #   exact_psd_jit / _aot, certified_solve_jit / _aot   (libraries that gained a witness)
@@ -53,8 +59,8 @@ WORK="$BUILD_DIR_PATH/test-work/certificate-gate"
 mkdir -p "$WORK"
 export ESHKOL_PATH="$REPO_ROOT/lib${ESHKOL_PATH:+:$ESHKOL_PATH}"
 
-TESTS='^(certify_form_jit|certify_form_aot|certify_form_direct_vm|certificate_jit|certificate_aot|certificate_roundtrip_jit|certificate_roundtrip_aot|certificate_check_fixtures|certificate_tamper_fixtures|certificate_lean_export_current|transcript_jit|transcript_aot|transcript_replay_check|polynomial_exact_jit|polynomial_exact_aot|ring_jit|ring_aot|multimodular_jit|multimodular_aot|exact_psd_jit|exact_psd_aot|certified_solve_jit|certified_solve_aot)$'
-EXPECTED=23
+TESTS='^(certify_form_jit|certify_form_aot|certify_form_direct_vm|certificate_jit|certificate_aot|certificate_roundtrip_jit|certificate_roundtrip_aot|certificate_check_fixtures|certificate_tamper_fixtures|certificate_lean_export_current|ideal_invariance_jit|ideal_invariance_aot|ideal_invariance_roundtrip_jit|ideal_invariance_roundtrip_aot|ideal_invariance_corpus|transcript_jit|transcript_aot|transcript_replay_check|polynomial_exact_jit|polynomial_exact_aot|ring_jit|ring_aot|multimodular_jit|multimodular_aot|exact_psd_jit|exact_psd_aot|certified_solve_jit|certified_solve_aot)$'
+EXPECTED=28
 
 emit_event() { # PASS|FAIL snippet
     python3 - "$TRACE_FILE" "$1" "$2" <<'PY'
