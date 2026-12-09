@@ -466,8 +466,8 @@ EshkolWgslStatus eshkol_sym_parse_esk_define(
         }
         if (lex_next_tok(&lx, tok, sizeof(tok)) != 1 || strcmp(tok, ")") != 0) return EWGSL_ERR_INVALID_ARG;
 
-        /* Verify formal parameter signature matches var_names positionally (Audit #10a) */
-        if (ctx.sig_param_count < var_count) return EWGSL_ERR_INVALID_ARG;
+        /* Verify formal parameter signature matches var_names positionally & exactly (Audit #10a, #11) */
+        if (ctx.sig_param_count != var_count) return EWGSL_ERR_INVALID_ARG;
         for (size_t i = 0; i < var_count; ++i) {
             if (strcmp(ctx.sig_params[i], var_names[i]) != 0) return EWGSL_ERR_INVALID_ARG;
         }
@@ -496,6 +496,33 @@ EshkolWgslStatus eshkol_sym_parse_esk_define(
     return EWGSL_ERR_INVALID_ARG;
 }
 
+/* Lexer-based top-level `(define (name ...))` detector (skips comments & strings; Audit #11).
+ * Returns 1 if present, 0 if absent, -1 on lexer error. */
+static int esk_has_define(const char* esk_source, const char* define_name) {
+    if (!esk_source || !define_name) return 0;
+    EskLexer lx = { esk_source, 0, strlen(esk_source), 0 };
+    char tok[128];
+    while (lex_peek(&lx) != 0 && !lx.err) {
+        if (lex_peek(&lx) != '(') {
+            lex_next_tok(&lx, tok, sizeof(tok));
+            continue;
+        }
+        size_t form_start = lx.pos;
+        lex_next_tok(&lx, tok, sizeof(tok)); /* '(' */
+        if (lex_next_tok(&lx, tok, sizeof(tok)) != 1) break;
+        if (strcmp(tok, "define") == 0 && lex_peek(&lx) == '(') {
+            lex_next_tok(&lx, tok, sizeof(tok)); /* '(' */
+            char fn_name[128];
+            if (lex_next_tok(&lx, fn_name, sizeof(fn_name)) == 1 && strcmp(fn_name, define_name) == 0) {
+                return 1;
+            }
+        }
+        lx.pos = form_start;
+        lex_skip_form(&lx);
+    }
+    return lx.err ? -1 : 0;
+}
+
 EshkolWgslStatus eshkol_mpm_spec_from_esk(
     EshkolSymArena* arena,
     const char* esk_source,
@@ -521,23 +548,31 @@ EshkolWgslStatus eshkol_mpm_spec_from_esk(
         st = eshkol_sym_parse_esk_define(arena, esk_source, "neohookean-iso-pressure", iso_vars, 2, &iso_p);
         if (st != EWGSL_OK) return st;
 
-        /* Optional laws: if present in .esk source, parse fail-closed on forbidden GPU ops & signatures */
-        if (strstr(esk_source, "(define (tait-eos-pressure") != NULL) {
+        /* Optional laws: lexer-scanned so comments/strings never trigger false positives and whitespace variations always match */
+        int has_tait = esk_has_define(esk_source, "tait-eos-pressure");
+        if (has_tait < 0) return EWGSL_ERR_INVALID_ARG;
+        if (has_tait > 0) {
             const char* tait_vars[3] = { "j_val", "stiffnessPa", "gamma" };
             st = eshkol_sym_parse_esk_define(arena, esk_source, "tait-eos-pressure", tait_vars, 3, &tait_p);
             if (st != EWGSL_OK) return st;
         }
-        if (strstr(esk_source, "(define (stefan-melt-fraction") != NULL) {
+        int has_stefan = esk_has_define(esk_source, "stefan-melt-fraction");
+        if (has_stefan < 0) return EWGSL_ERR_INVALID_ARG;
+        if (has_stefan > 0) {
             const char* sm_vars[3] = { "h_spec", "h_sol", "dh_fus" };
             st = eshkol_sym_parse_esk_define(arena, esk_source, "stefan-melt-fraction", sm_vars, 3, &stefan_mf);
             if (st != EWGSL_OK) return st;
         }
-        if (strstr(esk_source, "(define (fourier-cond-alpha") != NULL) {
+        int has_fourier = esk_has_define(esk_source, "fourier-cond-alpha");
+        if (has_fourier < 0) return EWGSL_ERR_INVALID_ARG;
+        if (has_fourier > 0) {
             const char* fa_vars[5] = { "k_th", "rho0", "cp_mat", "dt", "dx_min" };
             st = eshkol_sym_parse_esk_define(arena, esk_source, "fourier-cond-alpha", fa_vars, 5, &fourier_a);
             if (st != EWGSL_OK) return st;
         }
-        if (strstr(esk_source, "(define (representative-mass-scale") != NULL) {
+        int has_rep = esk_has_define(esk_source, "representative-mass-scale");
+        if (has_rep < 0) return EWGSL_ERR_INVALID_ARG;
+        if (has_rep > 0) {
             const char* rm_vars[2] = { "mass_phys", "rep_count" };
             st = eshkol_sym_parse_esk_define(arena, esk_source, "representative-mass-scale", rm_vars, 2, &rep_m);
             if (st != EWGSL_OK) return st;
@@ -1418,7 +1453,8 @@ EshkolWgslStatus eshkol_emit_mpm_wgsl(const EshkolMpmKernelSpec* spec, EshkolWgs
         "          let vol0 = max(1.0e-7, vel_v0.w);\n"
         "          let F = mat3x3<f32>(p_soa[3u * cap + pi].xyz, p_soa[4u * cap + pi].xyz, p_soa[5u * cap + pi].xyz);\n"
         "          let C = mat3x3<f32>(p_soa[6u * cap + pi].xyz, p_soa[7u * cap + pi].xyz, p_soa[8u * cap + pi].xyz);\n"
-        "          let J = clamp(mat3_det(F), 0.35, 3.0);\n"
+        "          let det_f = mat3_det(F);\n"
+        "          let J = select(0.35, clamp(det_f, 0.35, 3.0), det_f > 0.05);\n"
         "          let intact_tens = (1.0 - melt_f) * (1.0 - dmg) * (1.0 - dmg);\n"
         "          let k_vol = select(k_num * intact_tens, k_num * mix(1.0, 0.45, melt_f), J < 1.0);\n"
         "          let p_iso = eshkol_iso_pressure(J, k_vol);\n"
@@ -1480,7 +1516,7 @@ EshkolWgslStatus eshkol_emit_mpm_wgsl(const EshkolMpmKernelSpec* spec, EshkolWgs
     }
 
     mbuf_cat(out,
-        "        if (a0_m.w > 1.0e-12) { let wm = w * a0_m.w; eth_acc = eth_acc + wm * v_dt.w; mcp_acc = mcp_acc + wm; }\n"
+        "        if (a0_m.w > 0.0) { let wm = w * a0_m.w; eth_acc = eth_acc + wm * v_dt.w; mcp_acc = mcp_acc + wm; }\n"
         "        if (is_center && a1_p.w > 0.5) { pinned_any = 1.0; }\n"
         "      }\n"
         "    }\n"
@@ -1613,7 +1649,7 @@ EshkolWgslStatus eshkol_emit_mpm_wgsl(const EshkolMpmKernelSpec* spec, EshkolWgs
     mbuf_cat(out,
         "  if (!(abs(v.x) < 1.0e6 && abs(v.y) < 1.0e6 && abs(v.z) < 1.0e6)) { v = vec3<f32>(0.0); }\n"
         "  var t_node = mp.fsi1.w; var has_t = 0.0;\n"
-        "  if (mcp_acc > 1.0e-12) { t_node = clamp(300.0 + (eth_acc / mcp_acc), 1.9, 10000.0); has_t = 1.0; }\n"
+        "  if (mcp_acc > 1.0e-30) { t_node = clamp(300.0 + (eth_acc / mcp_acc), 1.9, 10000.0); has_t = 1.0; }\n"
         "  if (is_pinned) {\n"
         "    grid_out[n_idx] = vec4<f32>(0.0, 0.0, 0.0, m);\n"
         "    grid_out[n_total + n_idx] = vec4<f32>(t_node, has_t, 1.0, 0.0);\n"
@@ -1738,7 +1774,7 @@ EshkolWgslStatus eshkol_emit_mpm_wgsl(const EshkolMpmKernelSpec* spec, EshkolWgs
         "  let I_dtC = mat3x3<f32>(eye[0] + dt * c0, eye[1] + dt * c1, eye[2] + dt * c2);\n"
         "  var F_new = I_dtC * F_old;\n"
         "  let det_trial = mat3_det(F_new);\n"
-        "  let J_new = clamp(det_trial, 0.35, 3.0);\n"
+        "  let J_new = select(0.35, clamp(det_trial, 0.35, 3.0), det_trial > 0.05);\n"
         "  if (melt_f >= 0.65 || !(det_trial > 0.05)) {\n"
         "    let s_iso = pow(J_new, 1.0 / 3.0);\n"
         "    F_new = mat3x3<f32>(vec3<f32>(s_iso, 0.0, 0.0), vec3<f32>(0.0, s_iso, 0.0), vec3<f32>(0.0, 0.0, s_iso));\n"
@@ -2319,7 +2355,7 @@ EshkolWgslStatus eshkol_emit_mpm_metal(const EshkolMpmKernelSpec* spec, EshkolWg
         "          float melt_f = clamp(sth.x, 0.0f, 1.0f), dmg = clamp(sth.y, 0.0f, 1.0f), vol0 = max(1e-7f, vel_v0.w);\n"
         "          float3x3 F(p_soa[3u*cap+pi].xyz, p_soa[4u*cap+pi].xyz, p_soa[5u*cap+pi].xyz);\n"
         "          float3x3 C(p_soa[6u*cap+pi].xyz, p_soa[7u*cap+pi].xyz, p_soa[8u*cap+pi].xyz);\n"
-        "          float J = clamp(mat3_det(F), 0.35f, 3.0f);\n"
+        "          float det_f = mat3_det(F); float J = (det_f > 0.05f) ? clamp(det_f, 0.35f, 3.0f) : 0.35f;\n"
         "          float intact_tens = (1.0f - melt_f) * (1.0f - dmg) * (1.0f - dmg);\n"
         "          float k_vol = (J < 1.0f) ? (k_num * mix(1.0f, 0.45f, melt_f)) : (k_num * intact_tens);\n"
         "          float p_iso = eshkol_iso_pressure(J, k_vol);\n"
@@ -2372,7 +2408,7 @@ EshkolWgslStatus eshkol_emit_mpm_metal(const EshkolMpmKernelSpec* spec, EshkolWg
         mbuf_cat(out, "        m_acc += w * mass; p_acc += w * aff;\n");
     }
     mbuf_cat(out,
-        "        if (a0_m.w > 1e-12f) { float wm = w * a0_m.w; eth_acc += wm * v_dt.w; mcp_acc += wm; }\n"
+        "        if (a0_m.w > 0.0f) { float wm = w * a0_m.w; eth_acc += wm * v_dt.w; mcp_acc += wm; }\n"
         "        if (is_center && a1_p.w > 0.5f) pinned_any = 1.0f;\n"
         "      }\n"
         "    }\n"
@@ -2547,7 +2583,7 @@ EshkolWgslStatus eshkol_emit_mpm_metal(const EshkolMpmKernelSpec* spec, EshkolWg
         "  float3x3 F_old(p_soa[3u*cap+pi].xyz, p_soa[4u*cap+pi].xyz, p_soa[5u*cap+pi].xyz);\n"
         "  float3x3 I_dtC(float3(1,0,0)+dt*c0, float3(0,1,0)+dt*c1, float3(0,0,1)+dt*c2);\n"
         "  float3x3 F_new = I_dtC * F_old;\n"
-        "  float det_trial = mat3_det(F_new), J_new = clamp(det_trial, 0.35f, 3.0f);\n"
+        "  float det_trial = mat3_det(F_new), J_new = (det_trial > 0.05f) ? clamp(det_trial, 0.35f, 3.0f) : 0.35f;\n"
         "  if (melt_f >= 0.65f || !(det_trial > 0.05f)) {\n"
         "    float s_iso = pow(J_new, 1.0f / 3.0f);\n"
         "    F_new = float3x3(float3(s_iso,0,0), float3(0,s_iso,0), float3(0,0,s_iso));\n"
@@ -2666,6 +2702,15 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
     mbuf_cat(out,
         "fn ss_signed_order_u32(v: i32) -> u32 { return bitcast<u32>(v) ^ 0x80000000u; }\n"
         "fn ss_unsign_order_i32(u: u32) -> i32 { return bitcast<i32>(u ^ 0x80000000u); }\n"
+        "fn ss_dir_header_ok(magic: u32, ver: u32, status: u32) -> bool {\n"
+        "  return (magic == SS_DIR_MAGIC_U32) && (ver == 1u || ver == 2u) && ((status & 3u) == 3u) && ((status & 28u) == 0u);\n"
+        "}\n"
+        "fn ss_dir_aux_safe(dir_len: u32, w32: u32, w17: u32) -> u32 {\n"
+        "  if (dir_len < 48u || w32 > dir_len || w17 > dir_len - w32) { return SS_DIR_INVALID_CELL; }\n"
+        "  let aux = w32 + w17;\n"
+        "  if (aux > dir_len || dir_len - aux < 16u) { return SS_DIR_INVALID_CELL; }\n"
+        "  return aux;\n"
+        "}\n"
         "fn bspline_w(f: f32) -> vec3<f32> {\n"
         "  let a = 1.5 - f; let b = f - 1.0; let c = f - 0.5;\n"
         "  return vec3<f32>(0.5 * a * a, 0.75 - b * b, 0.5 * c * c);\n"
@@ -2785,7 +2830,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "}\n\n"
     );
 
-    /* Module 1: Validate canonical SSE1 header & populate indirect dispatch args (2 storage bufs) */
+    /* Module 1: Validate canonical SSE1/SST1 header & populate indirect dispatch args (2 storage bufs) */
     mbuf_cat(out,
         "// === MODULE: sse1_prep_indirect ===\n"
         "@group(0) @binding(0) var<uniform> mp: MpmParams;\n"
@@ -2794,13 +2839,14 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "@compute @workgroup_size(64)\n"
         "fn mpm_sse1_prep_indirect(@builtin(local_invocation_id) lid: vec3<u32>) {\n"
         "  if (lid.x != 0u) { return; }\n"
+        "  let dir_len = arrayLength(&ss_dir);\n"
         "  var n_cells = 0u;\n"
-        "  if (arrayLength(&ss_dir) >= 48u) {\n"
-        "    let magic = ss_dir[0u];\n"
-        "    let ver = ss_dir[1u];\n"
-        "    let status = ss_dir[2u];\n"
-        "    let ok = (magic == SS_DIR_MAGIC_U32) && (ver == 1u || ver == 2u) && ((status & 3u) == 3u) && ((status & 28u) == 0u);\n"
-        "    if (ok) { n_cells = min(ss_dir[18u], min(mp.grid_dims.w, mp.counts.x)); }\n"
+        "  if (dir_len >= 48u && ss_dir_header_ok(ss_dir[0u], ss_dir[1u], ss_dir[2u])) {\n"
+        "    let aux = ss_dir_aux_safe(dir_len, ss_dir[32u], ss_dir[17u]);\n"
+        "    if (aux != SS_DIR_INVALID_CELL && ss_dir[aux] == SS_TILE_AUX_MAGIC_U32) {\n"
+        "      let tile_cells = (mp.grid_dims.x - 2u) * (mp.grid_dims.y - 2u) * (mp.grid_dims.z - 2u);\n"
+        "      n_cells = min(ss_dir[18u], min(tile_cells, mp.counts.x));\n"
+        "    }\n"
         "  }\n"
         "  active_meta[0u] = n_cells;\n"
         "  active_meta[1u] = 1u;\n"
@@ -2816,17 +2862,22 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "@group(0) @binding(1) var<storage, read_write> ss_dir: array<u32>;\n\n"
         "@compute @workgroup_size(64)\n"
         "fn mpm_sse1_cell_sort(@builtin(global_invocation_id) gid: vec3<u32>) {\n"
-        "  if (arrayLength(&ss_dir) < 48u || ss_dir[0u] != SS_DIR_MAGIC_U32) { return; }\n"
+        "  let dir_len = arrayLength(&ss_dir);\n"
+        "  if (dir_len < 48u || !ss_dir_header_ok(ss_dir[0u], ss_dir[1u], ss_dir[2u])) { return; }\n"
+        "  let aux = ss_dir_aux_safe(dir_len, ss_dir[32u], ss_dir[17u]);\n"
+        "  if (aux == SS_DIR_INVALID_CELL || ss_dir[aux] != SS_TILE_AUX_MAGIC_U32) { return; }\n"
         "  let aid = gid.x;\n"
-        "  let n_cells = ss_dir[18u];\n"
+        "  let tile_cells = (mp.grid_dims.x - 2u) * (mp.grid_dims.y - 2u) * (mp.grid_dims.z - 2u);\n"
+        "  let n_cells = min(ss_dir[18u], min(tile_cells, mp.counts.x));\n"
         "  if (aid >= n_cells) { return; }\n"
         "  let off_base = ss_dir[30u];\n"
         "  let mem_base = ss_dir[31u];\n"
+        "  if (off_base > dir_len || aid + 1u >= dir_len - off_base) { return; }\n"
         "  let start = ss_dir[off_base + aid];\n"
         "  let end_i = ss_dir[off_base + aid + 1u];\n"
         "  if (end_i <= start + 1u) { return; }\n"
         "  let cnt = end_i - start;\n"
-        "  if (mem_base + end_i > arrayLength(&ss_dir)) { return; }\n"
+        "  if (mem_base > dir_len || end_i > dir_len - mem_base) { return; }\n"
     );
     if (do_sort) {
         mbuf_cat(out,
@@ -2879,19 +2930,33 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         ") {\n"
         "  let aid = wgid.x; let tid = lid.x;\n"
         "  if (tid == 0u) {\n"
-        "    let keys_off = ss_dir[29u];\n"
-        "    let off_base = ss_dir[30u];\n"
-        "    let mem_base = ss_dir[31u];\n"
-        "    let start = ss_dir[off_base + aid];\n"
-        "    let end_i = ss_dir[off_base + aid + 1u];\n"
-        "    let cnt = select(0u, end_i - start, end_i > start);\n"
-        "    let kb = keys_off + aid * 5u;\n"
-        "    sh_cell_info = vec4<u32>(start, cnt, mem_base, 0u);\n"
-        "    sh_cell_xyz = vec4<i32>(\n"
-        "      ss_unsign_order_i32(ss_dir[kb + 2u]),\n"
-        "      ss_unsign_order_i32(ss_dir[kb + 3u]),\n"
-        "      ss_unsign_order_i32(ss_dir[kb + 4u]), 0\n"
-        "    );\n"
+        "    let dir_len0 = arrayLength(&ss_dir);\n"
+        "    var start0 = 0u; var cnt0 = 0u; var mem0 = 0u;\n"
+        "    var cx0 = 0; var cy0 = 0; var cz0 = 0;\n"
+        "    if (dir_len0 >= 48u && ss_dir_header_ok(ss_dir[0u], ss_dir[1u], ss_dir[2u])) {\n"
+        "      let aux0 = ss_dir_aux_safe(dir_len0, ss_dir[32u], ss_dir[17u]);\n"
+        "      if (aux0 != SS_DIR_INVALID_CELL && ss_dir[aux0] == SS_TILE_AUX_MAGIC_U32) {\n"
+        "        let keys_off = ss_dir[29u];\n"
+        "        let off_base = ss_dir[30u];\n"
+        "        let mem_base = ss_dir[31u];\n"
+        "        let k_rel = aid * 5u;\n"
+        "        if (off_base <= dir_len0 && aid + 1u < dir_len0 - off_base &&\n"
+        "            keys_off <= dir_len0 && k_rel + 4u < dir_len0 - keys_off &&\n"
+        "            mem_base <= dir_len0) {\n"
+        "          let s_i = ss_dir[off_base + aid];\n"
+        "          let e_i = ss_dir[off_base + aid + 1u];\n"
+        "          if (e_i > s_i && e_i <= dir_len0 - mem_base) {\n"
+        "            let kb = keys_off + k_rel;\n"
+        "            start0 = s_i; cnt0 = e_i - s_i; mem0 = mem_base;\n"
+        "            cx0 = ss_unsign_order_i32(ss_dir[kb + 2u]);\n"
+        "            cy0 = ss_unsign_order_i32(ss_dir[kb + 3u]);\n"
+        "            cz0 = ss_unsign_order_i32(ss_dir[kb + 4u]);\n"
+        "          }\n"
+        "        }\n"
+        "      }\n"
+        "    }\n"
+        "    sh_cell_info = vec4<u32>(start0, cnt0, mem0, 0u);\n"
+        "    sh_cell_xyz = vec4<i32>(cx0, cy0, cz0, 0);\n"
         "  }\n"
         "  let info = workgroupUniformLoad(&sh_cell_info);\n"
         "  let cxyz = workgroupUniformLoad(&sh_cell_xyz);\n"
@@ -2931,9 +2996,9 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "          let vel_v0 = p_soa[cap + pi];\n"
         "          let sth = p_soa[2u * cap + pi];\n"
         "          let f2_rep = p_soa[5u * cap + pi];\n"
-        "          let rep_w = max(1.0, f2_rep.w);\n"
+        "          let rep_w = max(f2_rep.w, max(1.0, mp.interact0.x));\n"
         "          let mass = eshkol_rep_mass_scale(mass_raw, rep_w);\n"
-        "          let vol0 = eshkol_rep_mass_scale(max(1.0e-9, vel_v0.w), rep_w);\n"
+        "          let vol0 = max(1.0e-9, vel_v0.w) * (mass / mass_raw);\n"
         "          let mt = mpm_meta[pi];\n"
         "          let mat = materials[min(mt.mat_id, n_mats - 1u)];\n"
         "          let rho0 = max(100.0, mat.mech.x);\n"
@@ -2948,7 +3013,8 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "          let melt_f = clamp(sth.x, 0.0, 1.0); let dmg = clamp(sth.y, 0.0, 1.0);\n"
         "          let F = mat3x3<f32>(p_soa[3u * cap + pi].xyz, p_soa[4u * cap + pi].xyz, f2_rep.xyz);\n"
         "          let C = mat3x3<f32>(p_soa[6u * cap + pi].xyz, p_soa[7u * cap + pi].xyz, p_soa[8u * cap + pi].xyz);\n"
-        "          let J = clamp(mat3_det(F), 0.35, 3.0);\n"
+        "          let det_f = mat3_det(F);\n"
+        "          let J = select(0.35, clamp(det_f, 0.35, 3.0), det_f > 0.05);\n"
         "          let intact_tens = (1.0 - melt_f) * (1.0 - dmg) * (1.0 - dmg);\n"
         "          let k_vol = select(k_num * intact_tens, k_num * mix(1.0, 0.45, melt_f), J < 1.0);\n"
         "          let p_solid = eshkol_iso_pressure(J, k_vol);\n"
@@ -3013,7 +3079,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         );
     }
     mbuf_cat(out,
-        "        if (a0_m.w > 1.0e-12) { let wm = w * a0_m.w; eth_acc = eth_acc + wm * v_dt.w; mcp_acc = mcp_acc + wm; }\n"
+        "        if (a0_m.w > 0.0) { let wm = w * a0_m.w; eth_acc = eth_acc + wm * v_dt.w; mcp_acc = mcp_acc + wm; }\n"
         "        if (is_center && a1_p.w > 0.5) { pinned_any = 1.0; }\n"
         "      }\n"
         "    }\n"
@@ -3024,9 +3090,11 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         mbuf_cat(out,
             "  if (tid < 27u) {\n"
             "    let out_i = (aid * 27u + tid) * 3u;\n"
-            "    cell_corners[out_i] = vec4<u32>(px_acc.x, px_acc.y, py_acc.x, py_acc.y);\n"
-            "    cell_corners[out_i + 1u] = vec4<u32>(pz_acc.x, pz_acc.y, m_acc.x, m_acc.y);\n"
-            "    cell_corners[out_i + 2u] = vec4<u32>(bitcast<u32>(eth_acc), bitcast<u32>(mcp_acc), bitcast<u32>(pinned_any), 0u);\n"
+            "    if (out_i + 2u < arrayLength(&cell_corners)) {\n"
+            "      cell_corners[out_i] = vec4<u32>(px_acc.x, px_acc.y, py_acc.x, py_acc.y);\n"
+            "      cell_corners[out_i + 1u] = vec4<u32>(pz_acc.x, pz_acc.y, m_acc.x, m_acc.y);\n"
+            "      cell_corners[out_i + 2u] = vec4<u32>(bitcast<u32>(eth_acc), bitcast<u32>(mcp_acc), bitcast<u32>(pinned_any), 0u);\n"
+            "    }\n"
             "  }\n"
             "}\n\n"
         );
@@ -3034,8 +3102,10 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         mbuf_cat(out,
             "  if (tid < 27u) {\n"
             "    let out_i = (aid * 27u + tid) * 2u;\n"
-            "    cell_corners[out_i] = vec4<f32>(p_acc, m_acc);\n"
-            "    cell_corners[out_i + 1u] = vec4<f32>(eth_acc, mcp_acc, pinned_any, 0.0);\n"
+            "    if (out_i + 1u < arrayLength(&cell_corners)) {\n"
+            "      cell_corners[out_i] = vec4<f32>(p_acc, m_acc);\n"
+            "      cell_corners[out_i + 1u] = vec4<f32>(eth_acc, mcp_acc, pinned_any, 0.0);\n"
+            "    }\n"
             "  }\n"
             "}\n\n"
         );
@@ -3054,12 +3124,13 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
     }
     mbuf_cat(out,
         "@group(0) @binding(3) var<storage, read_write> grid_out: array<vec4<f32>>;\n\n"
-        "fn ss_dir_lookup_o1(c: vec3<i32>, aux: u32, tmin: vec3<i32>, tdims: vec3<i32>, lut_off: u32) -> u32 {\n"
+        "fn ss_dir_lookup_o1(c: vec3<i32>, dir_len: u32, tmin: vec3<i32>, tdims: vec3<i32>, lut_off: u32) -> u32 {\n"
         "  let rel = c - tmin;\n"
         "  if (rel.x < 0 || rel.y < 0 || rel.z < 0 || rel.x >= tdims.x || rel.y >= tdims.y || rel.z >= tdims.z) {\n"
         "    return SS_DIR_INVALID_CELL;\n"
         "  }\n"
         "  let lut_idx = (u32(rel.x) * u32(tdims.y) + u32(rel.y)) * u32(tdims.z) + u32(rel.z);\n"
+        "  if (lut_off > dir_len || lut_idx >= dir_len - lut_off) { return SS_DIR_INVALID_CELL; }\n"
         "  return ss_dir[lut_off + lut_idx];\n"
         "}\n\n"
         "@compute @workgroup_size(4, 4, 4)\n"
@@ -3069,8 +3140,12 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "  if (ix >= nx || iy >= ny || iz >= nz) { return; }\n"
         "  let n_idx = (iz * ny + iy) * nx + ix;\n"
         "  let n_total = mp.grid_dims.w;\n"
-        "  let aux = ss_dir[32u] + ss_dir[17u];\n"
-        "  if (aux + 16u > arrayLength(&ss_dir) || ss_dir[aux] != SS_TILE_AUX_MAGIC_U32) {\n"
+        "  let dir_len = arrayLength(&ss_dir);\n"
+        "  var aux = SS_DIR_INVALID_CELL;\n"
+        "  if (dir_len >= 48u && ss_dir_header_ok(ss_dir[0u], ss_dir[1u], ss_dir[2u])) {\n"
+        "    aux = ss_dir_aux_safe(dir_len, ss_dir[32u], ss_dir[17u]);\n"
+        "  }\n"
+        "  if (aux == SS_DIR_INVALID_CELL || ss_dir[aux] != SS_TILE_AUX_MAGIC_U32) {\n"
         "    grid_out[n_idx] = vec4<f32>(0.0);\n"
         "    grid_out[n_total + n_idx] = vec4<f32>(mp.fsi1.w, 0.0, 0.0, 0.0);\n"
         "    return;\n"
@@ -3079,6 +3154,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "  let tdims = vec3<i32>(i32(ss_dir[aux + 2u]), i32(ss_dir[aux + 3u]), i32(ss_dir[aux + 4u]));\n"
         "  let tmin = vec3<i32>(bitcast<i32>(ss_dir[aux + 5u]), bitcast<i32>(ss_dir[aux + 6u]), bitcast<i32>(ss_dir[aux + 7u]));\n"
         "  let dx = mp.spacing_g.x; let dy = mp.spacing_g.y; let dz = mp.spacing_g.z;\n"
+        "  let cc_len = arrayLength(&cell_corners);\n"
     );
     if (use_sf64) {
         mbuf_cat(out,
@@ -3098,7 +3174,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "    for (var by = by_min; by <= by_max; by = by + 1) {\n"
         "      let b_off = u32(i32(iy) - by);\n"
         "      for (var bx = bx_min; bx <= bx_max; bx = bx + 1) {\n"
-        "        let aid = ss_dir_lookup_o1(vec3<i32>(bx, by, bz), aux, tmin, tdims, lut_off);\n"
+        "        let aid = ss_dir_lookup_o1(vec3<i32>(bx, by, bz), dir_len, tmin, tdims, lut_off);\n"
         "        if (aid == SS_DIR_INVALID_CELL) { continue; }\n"
         "        let a_off = u32(i32(ix) - bx);\n"
         "        let corner = (c_off * 3u + b_off) * 3u + a_off;\n"
@@ -3106,6 +3182,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
     if (use_sf64) {
         mbuf_cat(out,
             "        let ci = (aid * 27u + corner) * 3u;\n"
+            "        if (ci + 2u >= cc_len) { continue; }\n"
             "        let c0 = cell_corners[ci]; let c1 = cell_corners[ci + 1u]; let c2 = cell_corners[ci + 2u];\n"
             "        px_acc = f64_add(px_acc, c0.xy); py_acc = f64_add(py_acc, c0.zw);\n"
             "        pz_acc = f64_add(pz_acc, c1.xy); m_acc = f64_add(m_acc, c1.zw);\n"
@@ -3115,6 +3192,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
     } else {
         mbuf_cat(out,
             "        let ci = (aid * 27u + corner) * 2u;\n"
+            "        if (ci + 1u >= cc_len) { continue; }\n"
             "        let pm = cell_corners[ci]; let th = cell_corners[ci + 1u];\n"
             "        m_acc = m_acc + pm.w; p_acc = p_acc + pm.xyz;\n"
             "        eth_acc = eth_acc + th.x; mcp_acc = mcp_acc + th.y;\n"
@@ -3146,7 +3224,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
     mbuf_cat(out,
         "  if (!(abs(v.x) < 1.0e6 && abs(v.y) < 1.0e6 && abs(v.z) < 1.0e6)) { v = vec3<f32>(0.0); }\n"
         "  var t_node = mp.fsi1.w; var has_t = 0.0;\n"
-        "  if (mcp_acc > 1.0e-12) { t_node = clamp(300.0 + (eth_acc / mcp_acc), 1.9, 10000.0); has_t = 1.0; }\n"
+        "  if (mcp_acc > 1.0e-30) { t_node = clamp(300.0 + (eth_acc / mcp_acc), 1.9, 10000.0); has_t = 1.0; }\n"
         "  if (is_pinned) {\n"
         "    grid_out[n_idx] = vec4<f32>(0.0, 0.0, 0.0, m);\n"
         "    grid_out[n_total + n_idx] = vec4<f32>(t_node, has_t, 1.0, 0.0);\n"
@@ -3188,13 +3266,15 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "@compute @workgroup_size(64)\n"
         "fn mpm_sse1_g2p_svd(@builtin(global_invocation_id) gid: vec3<u32>) {\n"
         "  let si = gid.x; let cap = mp.counts.x;\n"
-        "  if (si >= cap || arrayLength(&ss_dir) < 48u) { return; }\n"
-        "  let aux = ss_dir[32u] + ss_dir[17u];\n"
+        "  let dir_len = arrayLength(&ss_dir);\n"
+        "  if (si >= cap || dir_len < 48u || !ss_dir_header_ok(ss_dir[0u], ss_dir[1u], ss_dir[2u])) { return; }\n"
+        "  let aux = ss_dir_aux_safe(dir_len, ss_dir[32u], ss_dir[17u]);\n"
+        "  if (aux == SS_DIR_INVALID_CELL || ss_dir[aux] != SS_TILE_AUX_MAGIC_U32) { return; }\n"
         "  let n_members = ss_dir[aux + 15u];\n"
         "  if (si >= n_members) { return; }\n"
-        "  let mpos = ss_dir[31u] + si;\n"
-        "  if (mpos >= arrayLength(&ss_dir)) { return; }\n"
-        "  let pi = ss_dir[mpos];\n"
+        "  let mem_base = ss_dir[31u];\n"
+        "  if (mem_base > dir_len || si >= dir_len - mem_base) { return; }\n"
+        "  let pi = ss_dir[mem_base + si];\n"
         "  if (pi >= cap) { return; }\n"
         "  let pos_m = p_soa[pi]; let mass = pos_m.w;\n"
         "  if (mass <= 0.0) { return; }\n"
@@ -3241,28 +3321,36 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "  }\n"
         "  var melt_f = clamp(sth.x, 0.0, 1.0); var dmg = clamp(sth.y, 0.0, 1.0);\n"
         "  var eq_pl = max(0.0, sth.z); var t_p = max(1.9, sth.w);\n"
-        "  let h_sol = cp_mat * t_melt; let h_liq = h_sol + dh_fus;\n"
-        "  var h_cur = cp_mat * t_p + melt_f * dh_fus;\n"
+        "  let dh_vap = max(0.0, mat.phase.y);\n"
+        "  var vap_f = clamp(p_soa[6u * cap + pi].w, 0.0, 1.0);\n"
+        "  let h_sol = cp_mat * t_melt;\n"
+        "  let h_boil = cp_mat * t_boil + dh_fus;\n"
+        "  var h_cur = cp_mat * t_p + melt_f * dh_fus + vap_f * dh_vap;\n"
         "  if (t_w_sum > 1.0e-4) {\n"
         "    let cond_frac = eshkol_fourier_cond_alpha(k_th, rho0, cp_mat, dt, dx_min);\n"
         "    h_cur = max(cp_mat * 1.9, h_cur + cp_mat * ((t_grid_sum / t_w_sum) - t_p) * cond_frac);\n"
         "  }\n"
-        "  melt_f = eshkol_stefan_melt_fraction(h_cur, h_sol, dh_fus);\n"
-        "  if (h_cur <= h_sol) { t_p = h_cur / cp_mat; }\n"
-        "  else if (h_cur >= h_liq) { t_p = t_melt + (h_cur - h_liq) / cp_mat; }\n"
-        "  else { t_p = t_melt; }\n"
-        "  /* Buoyant steam rise when fluid exceeds boiling point (iron-ice-quench vapor plume) */\n"
-        "  if (t_p > t_boil && melt_f > 0.9) { v_new.y = v_new.y + min(12.0, (t_p - t_boil) * 0.08) * dt; }\n"
+        "  melt_f = clamp(eshkol_stefan_melt_fraction(h_cur, h_sol, dh_fus), 0.0, 1.0);\n"
+        "  if (dh_vap > 0.0 && h_cur > h_boil) {\n"
+        "    vap_f = clamp((h_cur - h_boil) / dh_vap, 0.0, 1.0);\n"
+        "  } else {\n"
+        "    vap_f = 0.0;\n"
+        "  }\n"
+        "  t_p = clamp((h_cur - melt_f * dh_fus - vap_f * dh_vap) / cp_mat, 1.9, 10000.0);\n"
+        "  /* Default-OFF explicit buoyancy gate (mp.interact0.y == 0.0 preserves strict momentum conservation) */\n"
+        "  if (mp.interact0.y > 0.0 && t_p > t_boil && melt_f > 0.9) {\n"
+        "    v_new.y = v_new.y + min(12.0, (t_p - t_boil) * mp.interact0.y) * dt;\n"
+        "  }\n"
         "  let eye = mat3x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));\n"
         "  let is_pinned = ((mt.flags & 1u) != 0u) && (melt_f < 0.55);\n"
-        "  let rep_w = max(1.0, p_soa[5u * cap + pi].w);\n"
+        "  let rep_w = max(p_soa[5u * cap + pi].w, max(1.0, mp.interact0.x));\n"
         "  if (is_pinned) {\n"
         "    p_soa[cap + pi] = vec4<f32>(0.0, 0.0, 0.0, vel_v0.w);\n"
         "    p_soa[2u * cap + pi] = vec4<f32>(melt_f, dmg, eq_pl, t_p);\n"
         "    p_soa[3u * cap + pi] = vec4<f32>(1.0, 0.0, 0.0, 1.0);\n"
         "    p_soa[4u * cap + pi] = vec4<f32>(0.0, 1.0, 0.0, p_soa[4u * cap + pi].w);\n"
         "    p_soa[5u * cap + pi] = vec4<f32>(0.0, 0.0, 1.0, rep_w);\n"
-        "    p_soa[6u * cap + pi] = vec4<f32>(0.0); p_soa[7u * cap + pi] = vec4<f32>(0.0); p_soa[8u * cap + pi] = vec4<f32>(0.0);\n"
+        "    p_soa[6u * cap + pi] = vec4<f32>(0.0, 0.0, 0.0, vap_f); p_soa[7u * cap + pi] = vec4<f32>(0.0); p_soa[8u * cap + pi] = vec4<f32>(0.0);\n"
         "    return;\n"
         "  }\n"
         "  var pos_new = pos_m.xyz + v_new * dt;\n"
@@ -3279,7 +3367,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "  let I_dtC = mat3x3<f32>(eye[0] + dt * c0, eye[1] + dt * c1, eye[2] + dt * c2);\n"
         "  var F_new = I_dtC * F_old;\n"
         "  let det_trial = mat3_det(F_new);\n"
-        "  let J_new = clamp(det_trial, 0.35, 3.0);\n"
+        "  let J_new = select(0.35, clamp(det_trial, 0.35, 3.0), det_trial > 0.05);\n"
         "  if (melt_f >= 0.65 || !(det_trial > 0.05)) {\n"
         "    let s_iso = pow(J_new, 1.0 / 3.0);\n"
         "    F_new = mat3x3<f32>(vec3<f32>(s_iso, 0.0, 0.0), vec3<f32>(0.0, s_iso, 0.0), vec3<f32>(0.0, 0.0, s_iso));\n"
@@ -3313,25 +3401,25 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "  p_soa[3u * cap + pi] = vec4<f32>(F_new[0], J_new);\n"
         "  p_soa[4u * cap + pi] = vec4<f32>(F_new[1], p_soa[4u * cap + pi].w);\n"
         "  p_soa[5u * cap + pi] = vec4<f32>(F_new[2], rep_w);\n"
-        "  p_soa[6u * cap + pi] = vec4<f32>(c0, 0.0);\n"
+        "  p_soa[6u * cap + pi] = vec4<f32>(c0, vap_f);\n"
         "  p_soa[7u * cap + pi] = vec4<f32>(c1, 0.0);\n"
         "  p_soa[8u * cap + pi] = vec4<f32>(c2, 0.0);\n"
         "}\n\n"
     );
 
-    /* Module 6: Direct Sparse-Brick Atlas Emitter for webgpu-marching-cubes (ZERO atomics, <= 4 storage bufs!) */
+    /* Module 6: Direct Sparse-Brick Atlas Emitter for webgpu-marching-cubes (race-free atomicStore, 26-neighbor, non-mult-of-8 safe, <= 4 storage bufs!) */
     mbuf_cat(out,
         "// === MODULE: sparse_brick_clear ===\n"
         "@group(0) @binding(0) var<uniform> mp: MpmParams;\n"
-        "@group(0) @binding(1) var<storage, read_write> brick_dir: array<u32>;\n\n"
+        "@group(0) @binding(1) var<storage, read_write> brick_dir: array<atomic<u32>>;\n\n"
         "@compute @workgroup_size(64)\n"
         "fn mpm_brick_clear(@builtin(global_invocation_id) gid: vec3<u32>) {\n"
-        "  if (gid.x < arrayLength(&brick_dir)) { brick_dir[gid.x] = 0u; }\n"
+        "  if (gid.x < arrayLength(&brick_dir)) { atomicStore(&brick_dir[gid.x], 0u); }\n"
         "}\n\n"
         "// === MODULE: sparse_brick_mark ===\n"
         "@group(0) @binding(0) var<uniform> mp: MpmParams;\n"
         "@group(0) @binding(1) var<storage, read> grid_out: array<vec4<f32>>;\n"
-        "@group(0) @binding(2) var<storage, read_write> brick_dir: array<u32>;\n\n"
+        "@group(0) @binding(2) var<storage, read_write> brick_dir: array<atomic<u32>>;\n\n"
         "@compute @workgroup_size(4, 4, 4)\n"
         "fn mpm_brick_mark(@builtin(global_invocation_id) gid: vec3<u32>) {\n"
         "  let nx = mp.grid_dims.x; let ny = mp.grid_dims.y; let nz = mp.grid_dims.z;\n"
@@ -3340,15 +3428,26 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "  if (!(grid_out[n_idx].w > 1.0e-7)) { return; }\n"
         "  let bcx = (nx + 7u) / 8u; let bcy = (ny + 7u) / 8u; let bcz = (nz + 7u) / 8u;\n"
         "  let bx = gid.x / 8u; let by = gid.y / 8u; let bz = gid.z / 8u;\n"
-        "  let bidx = bx + bcx * (by + bcy * bz);\n"
-        "  if (bidx < arrayLength(&brick_dir)) { brick_dir[bidx] = 1u; }\n"
-        "  /* Mark 1-voxel boundary neighbor bricks so marching-cubes gradients never clip */\n"
-        "  if ((gid.x % 8u) == 0u && bx > 0u) { brick_dir[(bx - 1u) + bcx * (by + bcy * bz)] = 1u; }\n"
-        "  if ((gid.y % 8u) == 0u && by > 0u) { brick_dir[bx + bcx * ((by - 1u) + bcy * bz)] = 1u; }\n"
-        "  if ((gid.z % 8u) == 0u && bz > 0u) { brick_dir[bx + bcx * (by + bcy * (bz - 1u))] = 1u; }\n"
-        "  if ((gid.x % 8u) == 7u && bx + 1u < bcx) { brick_dir[(bx + 1u) + bcx * (by + bcy * bz)] = 1u; }\n"
-        "  if ((gid.y % 8u) == 7u && by + 1u < bcy) { brick_dir[bx + bcx * ((by + 1u) + bcy * bz)] = 1u; }\n"
-        "  if ((gid.z % 8u) == 7u && bz + 1u < bcz) { brick_dir[bx + bcx * (by + bcy * (bz + 1u))] = 1u; }\n"
+        "  let lx = gid.x % 8u; let ly = gid.y % 8u; let lz = gid.z % 8u;\n"
+        "  let dx_lo = select(0, -1, lx == 0u && bx > 0u);\n"
+        "  let dx_hi = select(0, 1, lx == 7u && bx + 1u < bcx);\n"
+        "  let dy_lo = select(0, -1, ly == 0u && by > 0u);\n"
+        "  let dy_hi = select(0, 1, ly == 7u && by + 1u < bcy);\n"
+        "  let dz_lo = select(0, -1, lz == 0u && bz > 0u);\n"
+        "  let dz_hi = select(0, 1, lz == 7u && bz + 1u < bcz);\n"
+        "  let dir_len = arrayLength(&brick_dir);\n"
+        "  /* Mark brick + full 26-neighbor face/edge/corner boundary bricks atomically */\n"
+        "  for (var oz = dz_lo; oz <= dz_hi; oz = oz + 1) {\n"
+        "    let nbz = u32(i32(bz) + oz);\n"
+        "    for (var oy = dy_lo; oy <= dy_hi; oy = oy + 1) {\n"
+        "      let nby = u32(i32(by) + oy);\n"
+        "      for (var ox = dx_lo; ox <= dx_hi; ox = ox + 1) {\n"
+        "        let nbx = u32(i32(bx) + ox);\n"
+        "        let nbidx = nbx + bcx * (nby + bcy * nbz);\n"
+        "        if (nbidx < dir_len) { atomicStore(&brick_dir[nbidx], 1u); }\n"
+        "      }\n"
+        "    }\n"
+        "  }\n"
         "}\n\n"
         "// === MODULE: sparse_brick_alloc ===\n"
         "@group(0) @binding(0) var<uniform> mp: MpmParams;\n"
@@ -3405,8 +3504,8 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "@compute @workgroup_size(4, 4, 4)\n"
         "fn mpm_brick_pack(@builtin(global_invocation_id) gid: vec3<u32>) {\n"
         "  let nx = mp.grid_dims.x; let ny = mp.grid_dims.y; let nz = mp.grid_dims.z;\n"
-        "  if (gid.x >= nx || gid.y >= ny || gid.z >= nz) { return; }\n"
-        "  let bcx = (nx + 7u) / 8u; let bcy = (ny + 7u) / 8u;\n"
+        "  let bcx = (nx + 7u) / 8u; let bcy = (ny + 7u) / 8u; let bcz = (nz + 7u) / 8u;\n"
+        "  if (gid.x >= bcx * 8u || gid.y >= bcy * 8u || gid.z >= bcz * 8u) { return; }\n"
         "  let bx = gid.x / 8u; let by = gid.y / 8u; let bz = gid.z / 8u;\n"
         "  let bidx = bx + bcx * (by + bcy * bz);\n"
         "  if (bidx >= arrayLength(&brick_dir)) { return; }\n"
@@ -3415,12 +3514,17 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "  let lx = gid.x % 8u; let ly = gid.y % 8u; let lz = gid.z % 8u;\n"
         "  let local_cell = lx + 8u * (ly + 8u * lz);\n"
         "  let atlas_cell = ab * 512u + local_cell;\n"
-        "  let n_idx = (gid.z * ny + gid.y) * nx + gid.x;\n"
-        "  let mass_ref = max(1.0e-6, mp.scale_fric.x);\n"
-        "  let scalar_v = clamp(grid_out[n_idx].w / mass_ref, 0.0, 8.0);\n"
+        "  let in_bounds = (gid.x < nx) && (gid.y < ny) && (gid.z < nz);\n"
+        "  var scalar_v = 0.0;\n"
+        "  if (in_bounds) {\n"
+        "    let n_idx = (gid.z * ny + gid.y) * nx + gid.x;\n"
+        "    let rep_scale = max(1.0, mp.interact0.x);\n"
+        "    let mass_ref = max(1.0e-6, mp.scale_fric.x * rep_scale);\n"
+        "    scalar_v = clamp(grid_out[n_idx].w / mass_ref, 0.0, 8.0);\n"
+        "  }\n"
         "  if (atlas_cell * 8u < arrayLength(&atlas)) { atlas[atlas_cell * 8u] = scalar_v; }\n"
         "  if (atlas_cell < arrayLength(&cand_voxels)) {\n"
-        "    if (gid.x + 1u < nx && gid.y + 1u < ny && gid.z + 1u < nz) {\n"
+        "    if (in_bounds && gid.x + 1u < nx && gid.y + 1u < ny && gid.z + 1u < nz) {\n"
         "      cand_voxels[atlas_cell] = gid.x + (nx - 1u) * (gid.y + (ny - 1u) * gid.z);\n"
         "    } else {\n"
         "      cand_voxels[atlas_cell] = 0xffffffffu;\n"
@@ -3446,7 +3550,7 @@ EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(const EshkolMpmKernelSpec* spec, Eshk
         "    let pm = p_soa[pi];\n"
         "    if (pm.w > 0.0) {\n"
         "      let vv = p_soa[cap + pi]; let sth = p_soa[2u * cap + pi];\n"
-        "      let rep_w = max(1.0, p_soa[5u * cap + pi].w);\n"
+        "      let rep_w = max(p_soa[5u * cap + pi].w, max(1.0, mp.interact0.x));\n"
         "      let m_eff = eshkol_rep_mass_scale(pm.w, rep_w);\n"
         "      let mf = clamp(sth.x, 0.0, 1.0); let dm = clamp(sth.y, 0.0, 1.0);\n"
         "      va = vec4<f32>(1.0, m_eff, 0.5 * m_eff * dot(vv.xyz, vv.xyz), sth.w);\n"

@@ -76,13 +76,27 @@ int main(int argc, char** argv) {
         assert(eshkol_sym_parse_esk_define(&arena, "(define (f x) (let* ((a (+ x 1)) (b (+ a 2))) (* a b)))", "f", v, 1, &n)
                == EWGSL_OK && n != NULL);
     }
-    /* 5. Fail-closed optional law forbidden op */
+    /* 5. Fail-closed optional law forbidden op + Audit #11 exact arity & comment/whitespace safety */
     {
         EshkolMpmKernelSpec sp;
         const char* bad_esk =
             "(define (neohookean-iso-pressure J k_vol) (* k_vol (- J 1.0)))\n"
             "(define (stefan-melt-fraction h_spec h_sol dh_fus) (lambda (z) z))\n";
         assert(eshkol_mpm_spec_from_esk(&arena, bad_esk, EMPM_PREC_F32, &sp) == EWGSL_ERR_FORBIDDEN_GPU_OP);
+
+        EshkolSymNode* extra_bad = NULL;
+        const char* v2[2] = { "J", "k_vol" };
+        assert(eshkol_sym_parse_esk_define(
+            &arena, "(define (neohookean-iso-pressure J k_vol extra) (* k_vol (- J 1.0)))",
+            "neohookean-iso-pressure", v2, 2, &extra_bad
+        ) == EWGSL_ERR_INVALID_ARG);
+
+        const char* commented_esk =
+            ";; (define (stefan-melt-fraction h_spec h_sol dh_fus) (lambda (z) z))\n"
+            "(define (neohookean-iso-pressure J k_vol) (* k_vol (- J 1.0) J))\n"
+            "(define   (tait-eos-pressure j_val stiffnessPa gamma)\n"
+            "  (* 1.25 stiffnessPa (- (expt (/ 1.0 j_val) gamma) 1.0)))\n";
+        assert(eshkol_mpm_spec_from_esk(&arena, commented_esk, EMPM_PREC_F32, &sp) == EWGSL_OK);
     }
     /* 6. Guaranteed C99 float literals */
     {
@@ -124,6 +138,8 @@ int main(int argc, char** argv) {
     eshkol_wgsl_buf_init(&buf);
     assert(eshkol_emit_mpm_sse1_wgsl(&sp_f32, &buf) == EWGSL_OK && strstr(buf.data, "0x53534531u") != NULL);
     assert(strstr(buf.data, "workgroup_size(1)") == NULL); /* Zero serial WG(1)! */
+    assert(strstr(buf.data, "ss_dir_aux_safe") != NULL);
+    assert(strstr(buf.data, "atomicStore(&brick_dir") != NULL);
     eshkol_wgsl_buf_free(&buf);
 
     eshkol_wgsl_buf_init(&buf);
