@@ -617,7 +617,7 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
             ok = check(records)
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
 
-            for bad_value in ({"status": "FAIL"}, {"other": "PASS"}, "FAIL"):
+            for bad_value in ({"status": "FAIL"}, {"other": "PASS"}, {"status": "PASS", "passed": False}, "FAIL"):
                 with self.subTest(bad_value=bad_value):
                     mutated = [
                         ({**r, "value": bad_value} if r.get("name") == "v14_http_server_roundtrip" else r)
@@ -626,6 +626,102 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
                     bad = check(mutated)
                     self.assertNotEqual(bad.returncode, 0)
                     self.assertIn("v14_http_server_roundtrip", bad.stdout)
+
+            # Top-level status disagreeing with value.status must fail closed.
+            mismatched_outer = [
+                ({**r, "status": "FAIL"} if r.get("name") == "v14_http_server_roundtrip" else r)
+                for r in records
+            ]
+            bad_outer = check(mismatched_outer)
+            self.assertNotEqual(bad_outer.returncode, 0)
+            self.assertIn("v14_http_server_roundtrip", bad_outer.stdout)
+
+    def test_test_result_emitters_stamp_value_git_head(self):
+        import re
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        self.assertRegex(head, r"^[0-9a-f]{40}$")
+
+        with tempfile.TemporaryDirectory(dir=ROOT / ".scratch") as temp:
+            root = Path(temp)
+
+            # 1. scripts/lib/harness_outcome.sh: eshkol_outcome_emit_test_result
+            harness_trace = root / "harness.jsonl"
+            res = subprocess.run(
+                ["bash", "-c",
+                 '. "$REPO_ROOT/scripts/lib/harness_outcome.sh"; '
+                 'eshkol_outcome_emit_test_result "$TRACE" sample_pass PASS "ok"; '
+                 'eshkol_outcome_emit_test_result "$TRACE" sample_fail FAIL "bad"'],
+                cwd=ROOT,
+                env={**os.environ, "REPO_ROOT": str(ROOT), "TRACE": str(harness_trace)},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            harness_rows = [json.loads(line) for line in harness_trace.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(harness_rows), 2)
+            for row in harness_rows:
+                self.assertEqual(row["kind"], "test_result")
+                self.assertEqual(row["value"]["git_head"], head)
+
+            # 2. scripts/record_release_ctest_evidence.py
+            junit = root / "required.junit.xml"
+            rec_trace = root / "required.jsonl"
+            suite = ET.Element("testsuite", tests="5", failures="0", errors="0")
+            for name in verifier.TEST_ACTIONS.values():
+                if name.startswith("ctest::"):
+                    ET.SubElement(suite, "testcase", name=name.removeprefix("ctest::"))
+            ET.ElementTree(suite).write(junit, encoding="utf-8", xml_declaration=True)
+            res2 = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/record_release_ctest_evidence.py"),
+                 "--junit", str(junit), "--trace", str(rec_trace), "--ctest-exit-code", "0"],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
+            rec_rows = [json.loads(line) for line in rec_trace.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rec_rows), 5)
+            for row in rec_rows:
+                self.assertEqual(row["kind"], "test_result")
+                self.assertEqual(row["value"]["git_head"], head)
+
+            # 3. scripts/run_ctest_gate.sh: PYEMIT + emit_test_result
+            ctest_src = (ROOT / "scripts/run_ctest_gate.sh").read_text(encoding="utf-8")
+            m_pyemit = re.search(r"<<'PYEMIT' \|\| exit 1\n(.*?)\nPYEMIT\n", ctest_src, re.S)
+            self.assertIsNotNone(m_pyemit)
+            results_tsv = root / "results.tsv"
+            ctest_trace = root / "ctest.jsonl"
+            counts_tsv = root / "counts.tsv"
+            results_tsv.write_text(
+                "pass_one\tPASS\tpassed\n"
+                "fail_one\tFAIL\tfailed\n"
+                "skip_one\tSKIP\toptional\n"
+                "infra_one\tINFRA\ttimeout\n",
+                encoding="utf-8",
+            )
+            res3 = subprocess.run(
+                [sys.executable, "-c", m_pyemit.group(1),
+                 str(results_tsv), str(ctest_trace), str(counts_tsv), head],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(res3.returncode, 0, res3.stderr)
+            emitted = [json.loads(line) for line in ctest_trace.read_text(encoding="utf-8").splitlines()]
+            tr_rows = [r for r in emitted if r["kind"] == "test_result"]
+            self.assertEqual([r["name"] for r in tr_rows], ["ctest-full::pass_one", "ctest-full::fail_one"])
+            for r in tr_rows:
+                self.assertEqual(r["value"]["git_head"], head)
+
+            m_emit_fn = re.search(r"(emit_test_result\(\) \{.*?\n\})", ctest_src, re.S)
+            self.assertIsNotNone(m_emit_fn)
+            fn_trace = root / "emit_fn.jsonl"
+            res4 = subprocess.run(
+                ["bash", "-c",
+                 f'TRACE_FILE="{fn_trace}"; GIT_HEAD="{head}"\n'
+                 + m_emit_fn.group(1)
+                 + '\nemit_test_result "ctest-group::v14_merkle_domain_separation" PASS "2 measured PASS"\n'],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(res4.returncode, 0, res4.stderr)
+            fn_row = json.loads(fn_trace.read_text(encoding="utf-8").strip())
+            self.assertEqual(fn_row["kind"], "test_result")
+            self.assertEqual(fn_row["value"]["git_head"], head)
 
     def test_v14_ctest_group_actions_match_ctest_gate_groups(self):
         import re
@@ -701,7 +797,9 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
                     page = int(qs.get("page", ["1"])[0])
                     if mode["current"] == "pass":
                         if page == 1:
-                            jobs = [{"name": f"other-job-{i}", "conclusion": "success"} for i in range(100)]
+                            jobs = [{"name": None, "conclusion": "success"}] + [
+                                {"name": f"other-job-{i}", "conclusion": "success"} for i in range(99)
+                            ]
                         else:
                             jobs = [{"name": "linux-asan-lsan", "conclusion": "success"}]
                     else:

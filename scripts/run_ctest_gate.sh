@@ -114,6 +114,7 @@ GROUPS
 # ── trace emission ───────────────────────────────────────────────────────
 : "${TRACE_FILE:?}"
 : > "$TRACE_FILE"
+GIT_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
 
 emit_event() { # name PASS|FAIL snippet
     python3 -c '
@@ -127,11 +128,13 @@ print(json.dumps({"kind": "ctest", "name": sys.argv[1], "value": sys.argv[2],
 emit_test_result() { # name PASS|FAIL summary
     python3 -c '
 import json, sys, time
+val = {"passed": sys.argv[2] == "PASS", "summary": sys.argv[3]}
+if sys.argv[4]:
+    val["git_head"] = sys.argv[4]
 print(json.dumps({"kind": "test_result", "name": sys.argv[1],
-                  "value": {"passed": sys.argv[2] == "PASS",
-                            "summary": sys.argv[3]},
+                  "value": val,
                   "timestamp": int(time.time())}, ensure_ascii=False))
-' "$1" "$2" "$3" >> "${TRACE_FILE:?}"
+' "$1" "$2" "$3" "$GIT_HEAD" >> "${TRACE_FILE:?}"
 }
 
 # ── run ──────────────────────────────────────────────────────────────────
@@ -236,10 +239,10 @@ fi
 
 COUNTS_FILE="$RUN_DIR/ctest-counts.tsv"
 eshkol_require_output_file_path "$COUNTS_FILE"
-python3 - "$RESULTS" "$TRACE_FILE" "$COUNTS_FILE" <<'PYEMIT' || exit 1
+python3 - "$RESULTS" "$TRACE_FILE" "$COUNTS_FILE" "$GIT_HEAD" <<'PYEMIT' || exit 1
 import json, sys, time
 
-results_path, trace_path, counts_path = sys.argv[1:4]
+results_path, trace_path, counts_path, git_head = sys.argv[1:5]
 total = passed = failed = infra = required_skips = 0
 out_lines = []
 
@@ -257,10 +260,13 @@ with open(results_path, "r", encoding="utf-8", errors="replace") as results_fh, 
         if verdict == "PASS":
             passed += 1
             out_lines.append(f"PASSED ctest::{name}")
+            val = {"passed": True, "summary": detail}
+            if git_head:
+                val["git_head"] = git_head
             trace_fh.write(json.dumps({
                 "kind": "test_result",
                 "name": f"ctest-full::{name}",
-                "value": {"passed": True, "summary": detail},
+                "value": val,
                 "timestamp": int(time.time()),
             }, ensure_ascii=False) + "\n")
         elif verdict == "SKIP":
@@ -282,10 +288,13 @@ with open(results_path, "r", encoding="utf-8", errors="replace") as results_fh, 
         else:
             failed += 1
             out_lines.append(f"FAILED ctest::{name} \u2014 {detail}")
+            val = {"passed": False, "summary": detail}
+            if git_head:
+                val["git_head"] = git_head
             trace_fh.write(json.dumps({
                 "kind": "test_result",
                 "name": f"ctest-full::{name}",
-                "value": {"passed": False, "summary": detail},
+                "value": val,
                 "timestamp": int(time.time()),
             }, ensure_ascii=False) + "\n")
         trace_fh.write(json.dumps({

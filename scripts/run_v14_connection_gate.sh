@@ -301,7 +301,7 @@ if token:
             for job in page_jobs:
                 if not isinstance(job, dict):
                     continue
-                name = job.get("name", "")
+                name = str(job.get("name") or "")
                 if re.search(pat, name) and job.get("conclusion") == "success":
                     print(f"verified run={rid} job={name!r} sha={sha[:12]} url={run_url}")
                     sys.exit(0)
@@ -331,7 +331,7 @@ for run in runs:
         continue
     data = json.loads(jr.stdout or "{}")
     for job in data.get("jobs", []):
-        name = job.get("name", "")
+        name = str(job.get("name") or "")
         if re.search(pat, name) and job.get("conclusion") == "success":
             print(f"verified run={rid} job={name!r} sha={sha[:12]} url={data.get('url', run.get('url', ''))}")
             sys.exit(0)

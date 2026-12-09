@@ -241,17 +241,25 @@ eshkol_outcome_emit_test_result() { # trace_file name outcome snippet
     esac
     local passed=false
     [ "$outcome" = "PASS" ] && passed=true
+    local git_head="${ESHKOL_TEST_RESULT_GIT_HEAD:-}"
+    if [ -z "$git_head" ]; then
+        local repo_dir="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd || pwd)}"
+        git_head="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null || git rev-parse HEAD 2>/dev/null || true)"
+    fi
     python3 -c '
 import json, sys, time
-trace_file, name, passed, snippet = sys.argv[1:5]
+trace_file, name, passed, snippet, git_head = sys.argv[1:6]
+val = {"passed": passed == "true", "summary": snippet}
+if git_head:
+    val["git_head"] = git_head
 with open(trace_file, "a") as fh:
     fh.write(json.dumps({
         "kind": "test_result", "name": name,
-        "value": {"passed": passed == "true", "summary": snippet},
+        "value": val,
         "timestamp": time.time(),
     }, ensure_ascii=False))
     fh.write("\n")
-' "$trace_file" "$name" "$passed" "$snippet"
+' "$trace_file" "$name" "$passed" "$snippet" "$git_head"
 }
 
 # ── eshkol_outcome_retry_guarded ─────────────────────────────────────────

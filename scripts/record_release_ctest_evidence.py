@@ -5,9 +5,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _resolve_git_head(repo_root: Path) -> str:
+    try:
+        return subprocess.check_output(
+            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
 
 
 REQUIRED = (
@@ -39,6 +53,7 @@ def main() -> int:
             if name in cases:
                 cases[name].append(case)
 
+    git_head = _resolve_git_head(REPO_ROOT)
     records = []
     for name in REQUIRED:
         matches = cases[name]
@@ -63,19 +78,25 @@ def main() -> int:
                 summary += ": " + ("; ".join(reasons) if reasons else "failure marker present")
         if not passed:
             errors.append(f"{name}: {summary}")
+        value: dict[str, object] = {"passed": passed, "summary": summary}
+        if git_head:
+            value["git_head"] = git_head
         records.append({
             "kind": "test_result",
             "name": f"ctest::{name}",
-            "value": {"passed": passed, "summary": summary},
+            "value": value,
             "timestamp": int(time.time()),
         })
 
     if args.ctest_exit_code != 0:
         errors.append(f"ctest exited {args.ctest_exit_code}")
+        suite_value: dict[str, object] = {"passed": False, "summary": f"ctest exited {args.ctest_exit_code}"}
+        if git_head:
+            suite_value["git_head"] = git_head
         records.append({
             "kind": "test_result",
             "name": "ctest::v1_3_required_suite",
-            "value": {"passed": False, "summary": f"ctest exited {args.ctest_exit_code}"},
+            "value": suite_value,
             "timestamp": int(time.time()),
         })
     args.trace.parent.mkdir(parents=True, exist_ok=True)

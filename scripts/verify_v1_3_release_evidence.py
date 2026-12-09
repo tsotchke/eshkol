@@ -117,9 +117,20 @@ def main() -> int:
                 if len(matched) != 1:
                     errors.append(f"criterion {index} {name}: expected one current producer event, found {len(matched)}")
                 else:
-                    raw_value = matched[0].get("value")
-                    comparable = raw_value.get("status") if isinstance(raw_value, dict) else raw_value
-                    if comparable not in values:
+                    record = matched[0]
+                    raw_value = record.get("value")
+                    if isinstance(raw_value, dict):
+                        inner_status = raw_value.get("status")
+                        outer_status = record.get("status")
+                        if raw_value.get("passed") is False:
+                            errors.append(f"criterion {index} {name}: producer value has passed=False ({raw_value!r})")
+                        elif outer_status is not None and outer_status != inner_status:
+                            errors.append(
+                                f"criterion {index} {name}: top-level status {outer_status!r} disagrees with value.status {inner_status!r}"
+                            )
+                        elif inner_status not in values:
+                            errors.append(f"criterion {index} {name}: producer value is {raw_value!r}, expected one of {values}")
+                    elif raw_value not in values:
                         errors.append(f"criterion {index} {name}: producer value is {raw_value!r}, expected one of {values}")
                 checked_runtime += 1
         elif "test_evidence" in criterion:
