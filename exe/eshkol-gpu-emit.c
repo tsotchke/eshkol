@@ -7,7 +7,9 @@
  *                   [--emit-metal P] [--emit-cuda P] [--emit-vulkan P]
  *                   [--emit-spirv P] [--emit-c99-law P] <input.esk>
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "eshkol/backend/gpu_law_emitter.h"
 #include "eshkol/backend/spirv_word_emitter.h"
@@ -16,17 +18,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <sys/types.h>
+#endif
 
 #define ESHKOL_GPU_EMIT_MAX_BYTES (64u * 1024u * 1024u)
 
 static char* read_all(const char* path) {
     FILE* f = fopen(path, "rb");
     if (!f) return NULL;
+#ifdef _WIN32
+    struct __stat64 st;
+    if (_fstat64(_fileno(f), &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG) {
+        (void)fclose(f);
+        return NULL;
+    }
+#else
     struct stat st;
     if (fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode)) {
         (void)fclose(f);
         return NULL;
     }
+#endif
     if (st.st_size <= 0 || (uint64_t)st.st_size > (uint64_t)ESHKOL_GPU_EMIT_MAX_BYTES) {
         (void)fclose(f);
         return NULL;

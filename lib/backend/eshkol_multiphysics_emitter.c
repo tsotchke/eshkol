@@ -76,6 +76,7 @@ static void mp_cat(EshkolWgslBuf* buf, const char* s) {
 }
 
 static void mp_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
+    if (!buf || buf->oom) return;
     va_list ap;
     va_start(ap, fmt);
     va_list ap_copy;
@@ -83,6 +84,7 @@ static void mp_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
     int needed = vsnprintf(NULL, 0, fmt, ap);
     va_end(ap);
     if (needed < 0) {
+        buf->oom = 1;
         va_end(ap_copy);
         return;
     }
@@ -90,9 +92,13 @@ static void mp_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
         va_end(ap_copy);
         return;
     }
-    vsnprintf(buf->data + buf->len, (size_t)needed + 1u, fmt, ap_copy);
-    buf->len += (size_t)needed;
+    int written = vsnprintf(buf->data + buf->len, (size_t)needed + 1u, fmt, ap_copy);
     va_end(ap_copy);
+    if (written < 0) {
+        buf->oom = 1;
+        return;
+    }
+    buf->len += (size_t)needed;
 }
 
 /* ============================================================================
@@ -465,6 +471,10 @@ EshkolWgslStatus eshkol_mp_parse_esk_define(
     EshkolSymNode** out_expr
 ) {
     if (!arena || !esk_source || !define_name || !out_expr) return EWGSL_ERR_INVALID_ARG;
+    if (var_count > 0 && !var_names) return EWGSL_ERR_INVALID_ARG;
+    for (size_t i = 0; i < var_count; ++i) {
+        if (!var_names[i] || var_names[i][0] == '\0') return EWGSL_ERR_INVALID_ARG;
+    }
     *out_expr = NULL;
 
     MpEskLexer lx = { esk_source, 0, strlen(esk_source), 0 };
@@ -539,7 +549,9 @@ EshkolWgslStatus eshkol_mp_parse_esk_define(
         if (mp_lex_next_tok(&lx, tok, sizeof(tok)) != 1 || strcmp(tok, ")") != 0) {
             return EWGSL_ERR_INVALID_ARG;
         }
-        *out_expr = eshkol_sym_simplify(arena, body);
+        EshkolSymNode* simp = eshkol_sym_simplify(arena, body);
+        if (!simp) return EWGSL_ERR_ALLOC;
+        *out_expr = simp;
         return EWGSL_OK;
     }
     return EWGSL_ERR_INVALID_ARG;
@@ -568,7 +580,7 @@ static int mp_esk_has_define(const char* esk_source, const char* define_name) {
         lx.pos = start;
         mp_lex_skip_form(&lx);
     }
-    return 0;
+    return lx.err ? -1 : 0;
 }
 
 /* ============================================================================
@@ -638,23 +650,31 @@ EshkolWgslStatus eshkol_mp_pressure_spec_from_esk(
     if (st != EWGSL_OK) return st;
     out_spec->flux_step_expr = n;
 
-    if (mp_esk_has_define(src, "mms-analytic-pressure")) {
-        st = eshkol_mp_parse_esk_define(arena, src, "mms-analytic-pressure", v_xyz, 3, &n);
-        if (st != EWGSL_OK) return st;
-        out_spec->mms_pressure_expr = n;
-    } else {
-        st = eshkol_mp_parse_esk_define(arena, DEFAULT_PRESSURE_ESK, "mms-analytic-pressure", v_xyz, 3, &n);
-        if (st != EWGSL_OK) return st;
-        out_spec->mms_pressure_expr = n;
+    {
+        int has_p = mp_esk_has_define(src, "mms-analytic-pressure");
+        if (has_p < 0) return EWGSL_ERR_INVALID_ARG;
+        if (has_p > 0) {
+            st = eshkol_mp_parse_esk_define(arena, src, "mms-analytic-pressure", v_xyz, 3, &n);
+            if (st != EWGSL_OK) return st;
+            out_spec->mms_pressure_expr = n;
+        } else {
+            st = eshkol_mp_parse_esk_define(arena, DEFAULT_PRESSURE_ESK, "mms-analytic-pressure", v_xyz, 3, &n);
+            if (st != EWGSL_OK) return st;
+            out_spec->mms_pressure_expr = n;
+        }
     }
-    if (mp_esk_has_define(src, "mms-analytic-rhs")) {
-        st = eshkol_mp_parse_esk_define(arena, src, "mms-analytic-rhs", v_xyz, 3, &n);
-        if (st != EWGSL_OK) return st;
-        out_spec->mms_rhs_expr = n;
-    } else {
-        st = eshkol_mp_parse_esk_define(arena, DEFAULT_PRESSURE_ESK, "mms-analytic-rhs", v_xyz, 3, &n);
-        if (st != EWGSL_OK) return st;
-        out_spec->mms_rhs_expr = n;
+    {
+        int has_rhs = mp_esk_has_define(src, "mms-analytic-rhs");
+        if (has_rhs < 0) return EWGSL_ERR_INVALID_ARG;
+        if (has_rhs > 0) {
+            st = eshkol_mp_parse_esk_define(arena, src, "mms-analytic-rhs", v_xyz, 3, &n);
+            if (st != EWGSL_OK) return st;
+            out_spec->mms_rhs_expr = n;
+        } else {
+            st = eshkol_mp_parse_esk_define(arena, DEFAULT_PRESSURE_ESK, "mms-analytic-rhs", v_xyz, 3, &n);
+            if (st != EWGSL_OK) return st;
+            out_spec->mms_rhs_expr = n;
+        }
     }
     return EWGSL_OK;
 }
@@ -735,42 +755,56 @@ EshkolWgslStatus eshkol_mp_dec_spec_from_esk(
     if (st != EWGSL_OK) return st;
     out_spec->biot_savart_g_expr = n;
 
-    if (mp_esk_has_define(src, "maxwell-magnetic-pressure")) {
-        st = eshkol_mp_parse_esk_define(arena, src, "maxwell-magnetic-pressure", v_mp, 2, &n);
-        if (st != EWGSL_OK) return st;
-        out_spec->maxwell_mag_p_expr = n;
-    } else {
-        st = eshkol_mp_parse_esk_define(arena, DEFAULT_DEC_ESK, "maxwell-magnetic-pressure", v_mp, 2, &n);
-        if (st != EWGSL_OK) return st;
-        out_spec->maxwell_mag_p_expr = n;
+    {
+        int has_mp = mp_esk_has_define(src, "maxwell-magnetic-pressure");
+        if (has_mp < 0) return EWGSL_ERR_INVALID_ARG;
+        if (has_mp > 0) {
+            st = eshkol_mp_parse_esk_define(arena, src, "maxwell-magnetic-pressure", v_mp, 2, &n);
+            if (st != EWGSL_OK) return st;
+            out_spec->maxwell_mag_p_expr = n;
+        } else {
+            st = eshkol_mp_parse_esk_define(arena, DEFAULT_DEC_ESK, "maxwell-magnetic-pressure", v_mp, 2, &n);
+            if (st != EWGSL_OK) return st;
+            out_spec->maxwell_mag_p_expr = n;
+        }
     }
 
-    if (mp_esk_has_define(src, "harmonic-face-sigma")) {
-        st = eshkol_mp_parse_esk_define(arena, src, "harmonic-face-sigma", v_hs, 2, &n);
-        if (st != EWGSL_OK) return st;
-        out_spec->harmonic_sigma_expr = n;
-    } else {
-        st = eshkol_mp_parse_esk_define(arena, DEFAULT_DEC_ESK, "harmonic-face-sigma", v_hs, 2, &n);
-        if (st != EWGSL_OK) return st;
-        out_spec->harmonic_sigma_expr = n;
+    {
+        int has_hs = mp_esk_has_define(src, "harmonic-face-sigma");
+        if (has_hs < 0) return EWGSL_ERR_INVALID_ARG;
+        if (has_hs > 0) {
+            st = eshkol_mp_parse_esk_define(arena, src, "harmonic-face-sigma", v_hs, 2, &n);
+            if (st != EWGSL_OK) return st;
+            out_spec->harmonic_sigma_expr = n;
+        } else {
+            st = eshkol_mp_parse_esk_define(arena, DEFAULT_DEC_ESK, "harmonic-face-sigma", v_hs, 2, &n);
+            if (st != EWGSL_OK) return st;
+            out_spec->harmonic_sigma_expr = n;
+        }
     }
 
     return EWGSL_OK;
 }
 
-static int mp_eval_const_unit_expr(const EshkolSymNode* n, double* out) {
-    if (!n) return 0;
+#define MP_EMIT_MAX_DEPTH 256
+
+static int mp_eval_const_unit_expr_depth(const EshkolSymNode* n, double* out, int depth) {
+    if (!n || depth > MP_EMIT_MAX_DEPTH) return 0;
     double l = 0.0, r = 0.0;
     switch (n->op) {
     case ESYM_CONST: *out = n->const_val; return 1;
     case ESYM_VAR:   *out = 1.0; return 1;
-    case ESYM_NEG:   if (!mp_eval_const_unit_expr(n->left, &l)) return 0; *out = -l; return 1;
-    case ESYM_ADD:   if (!mp_eval_const_unit_expr(n->left, &l) || !mp_eval_const_unit_expr(n->right, &r)) return 0; *out = l + r; return 1;
-    case ESYM_SUB:   if (!mp_eval_const_unit_expr(n->left, &l) || !mp_eval_const_unit_expr(n->right, &r)) return 0; *out = l - r; return 1;
-    case ESYM_MUL:   if (!mp_eval_const_unit_expr(n->left, &l) || !mp_eval_const_unit_expr(n->right, &r)) return 0; *out = l * r; return 1;
-    case ESYM_DIV:   if (!mp_eval_const_unit_expr(n->left, &l) || !mp_eval_const_unit_expr(n->right, &r) || r == 0.0) return 0; *out = l / r; return 1;
+    case ESYM_NEG:   if (!mp_eval_const_unit_expr_depth(n->left, &l, depth + 1)) return 0; *out = -l; return 1;
+    case ESYM_ADD:   if (!mp_eval_const_unit_expr_depth(n->left, &l, depth + 1) || !mp_eval_const_unit_expr_depth(n->right, &r, depth + 1)) return 0; *out = l + r; return 1;
+    case ESYM_SUB:   if (!mp_eval_const_unit_expr_depth(n->left, &l, depth + 1) || !mp_eval_const_unit_expr_depth(n->right, &r, depth + 1)) return 0; *out = l - r; return 1;
+    case ESYM_MUL:   if (!mp_eval_const_unit_expr_depth(n->left, &l, depth + 1) || !mp_eval_const_unit_expr_depth(n->right, &r, depth + 1)) return 0; *out = l * r; return 1;
+    case ESYM_DIV:   if (!mp_eval_const_unit_expr_depth(n->left, &l, depth + 1) || !mp_eval_const_unit_expr_depth(n->right, &r, depth + 1) || r == 0.0) return 0; *out = l / r; return 1;
     default: return 0;
     }
+}
+
+static int mp_eval_const_unit_expr(const EshkolSymNode* n, double* out) {
+    return mp_eval_const_unit_expr_depth(n, out, 0);
 }
 
 EshkolWgslStatus eshkol_mp_ledger_spec_from_esk(
@@ -866,8 +900,9 @@ EshkolWgslStatus eshkol_mp_dirac_dft_spec_from_esk(
  * Portable C99 FP64 Expression Emitter Helper
  * ========================================================================== */
 
-static EshkolWgslStatus mp_emit_c99_expr(const EshkolSymNode* expr, EshkolWgslBuf* out) {
+static EshkolWgslStatus mp_emit_c99_expr_depth(const EshkolSymNode* expr, EshkolWgslBuf* out, int depth) {
     if (!expr || !out) return EWGSL_ERR_NULL;
+    if (depth > MP_EMIT_MAX_DEPTH) return EWGSL_ERR_INVALID_ARG;
     switch (expr->op) {
     case ESYM_CONST: {
         if (!isfinite(expr->const_val)) return EWGSL_ERR_NON_FINITE_CONST;
@@ -879,12 +914,13 @@ static EshkolWgslStatus mp_emit_c99_expr(const EshkolSymNode* expr, EshkolWgslBu
     }
     case ESYM_VAR:
     case ESYM_PARAM:
+        if (!expr->name || !expr->name[0]) return EWGSL_ERR_INVALID_ARG;
         mp_cat(out, expr->name);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_NEG:
         mp_cat(out, "(-(");
         {
-            EshkolWgslStatus s = mp_emit_c99_expr(expr->left, out);
+            EshkolWgslStatus s = mp_emit_c99_expr_depth(expr->left, out, depth + 1);
             if (s != EWGSL_OK) return s;
         }
         mp_cat(out, "))");
@@ -897,10 +933,10 @@ static EshkolWgslStatus mp_emit_c99_expr(const EshkolSymNode* expr, EshkolWgslBu
                         : expr->op == ESYM_SUB ? " - "
                         : expr->op == ESYM_MUL ? " * " : " / ";
         mp_cat(out, "(");
-        EshkolWgslStatus s = mp_emit_c99_expr(expr->left, out);
+        EshkolWgslStatus s = mp_emit_c99_expr_depth(expr->left, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mp_cat(out, sym);
-        s = mp_emit_c99_expr(expr->right, out);
+        s = mp_emit_c99_expr_depth(expr->right, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mp_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -911,10 +947,10 @@ static EshkolWgslStatus mp_emit_c99_expr(const EshkolSymNode* expr, EshkolWgslBu
         const char* fn = expr->op == ESYM_POW ? "pow("
                        : expr->op == ESYM_MIN ? "fmin(" : "fmax(";
         mp_cat(out, fn);
-        EshkolWgslStatus s = mp_emit_c99_expr(expr->left, out);
+        EshkolWgslStatus s = mp_emit_c99_expr_depth(expr->left, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mp_cat(out, ", ");
-        s = mp_emit_c99_expr(expr->right, out);
+        s = mp_emit_c99_expr_depth(expr->right, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mp_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -931,7 +967,7 @@ static EshkolWgslStatus mp_emit_c99_expr(const EshkolSymNode* expr, EshkolWgslBu
                        : expr->op == ESYM_EXP  ? "exp("
                        : expr->op == ESYM_LOG  ? "log(" : "fabs(";
         mp_cat(out, fn);
-        EshkolWgslStatus s = mp_emit_c99_expr(expr->left, out);
+        EshkolWgslStatus s = mp_emit_c99_expr_depth(expr->left, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mp_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -939,6 +975,10 @@ static EshkolWgslStatus mp_emit_c99_expr(const EshkolSymNode* expr, EshkolWgslBu
     default:
         return EWGSL_ERR_FORBIDDEN_GPU_OP;
     }
+}
+
+static EshkolWgslStatus mp_emit_c99_expr(const EshkolSymNode* expr, EshkolWgslBuf* out) {
+    return mp_emit_c99_expr_depth(expr, out, 0);
 }
 
 /* ============================================================================

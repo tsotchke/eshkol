@@ -31,6 +31,11 @@
 #include "eshkol/backend/gpu_law_emitter.h"
 #include "eshkol/backend/spirv_word_emitter.h"
 
+#ifndef VK_API_VERSION_1_1
+#define VK_API_VERSION_1_1 ((1u << 22u) | (1u << 12u))
+#endif
+typedef VkResult (VKAPI_PTR *EshkolPfnVkEnumerateInstanceVersion)(uint32_t*);
+
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -123,9 +128,15 @@ typedef struct {
 enum { PIPE_ELEMENTWISE = 0, PIPE_REDUCE, PIPE_MATMUL_F64, PIPE_MATMUL_F32, PIPE_COUNT };
 
 typedef struct {
+    VkShaderModule module;
+    VkPipeline pipeline;
+} VkLawPipelineEntry;
+
+typedef struct {
     void* lib;
     VkFns f;
     VkInstance instance;
+    uint32_t api_version;       /* negotiated instance API version (1.0 or 1.1) */
     int instance_ready;
 
     int device_ready;
@@ -144,6 +155,9 @@ typedef struct {
     VkPipelineLayout pipe_layout;
     VkShaderModule modules[PIPE_COUNT];
     VkPipeline pipes[PIPE_COUNT];
+    VkLawPipelineEntry* law_pipes;
+    size_t law_pipe_count;
+    size_t law_pipe_cap;
     VkDescriptorPool desc_pool;
     VkCommandPool cmd_pool;
     VkCommandBuffer cmd;
@@ -239,17 +253,34 @@ static int vk_open_instance(void) {
         vk_status("vkCreateInstance unavailable");
         return 0;
     }
+    uint32_t req_api_version = VK_API_VERSION_1_0;
+    {
+        EshkolPfnVkEnumerateInstanceVersion enum_ver =
+            (EshkolPfnVkEnumerateInstanceVersion)g.f.vkGetInstanceProcAddr(
+                NULL, "vkEnumerateInstanceVersion");
+        if (enum_ver) {
+            uint32_t loader_ver = 0u;
+            if (enum_ver(&loader_ver) == VK_SUCCESS && loader_ver >= VK_API_VERSION_1_1) {
+                req_api_version = VK_API_VERSION_1_1;
+            }
+        }
+    }
     VkApplicationInfo app;
     memset(&app, 0, sizeof(app));
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "eshkol";
     app.pEngineName = "eshkol-gpu";
-    app.apiVersion = VK_API_VERSION_1_0;
+    app.apiVersion = req_api_version;
     VkInstanceCreateInfo ci;
     memset(&ci, 0, sizeof(ci));
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ci.pApplicationInfo = &app;
     VkResult r = g.f.vkCreateInstance(&ci, NULL, &g.instance);
+    if (r != VK_SUCCESS && req_api_version != VK_API_VERSION_1_0) {
+        req_api_version = VK_API_VERSION_1_0;
+        app.apiVersion = VK_API_VERSION_1_0;
+        r = g.f.vkCreateInstance(&ci, NULL, &g.instance);
+    }
     if (r != VK_SUCCESS) {
         vk_status("vkCreateInstance failed (%d)", (int)r);
         return 0;
@@ -262,8 +293,10 @@ static int vk_open_instance(void) {
         vk_status("Vulkan instance entry points missing");
         if (g.f.vkDestroyInstance) g.f.vkDestroyInstance(g.instance, NULL);
         g.instance = NULL;
+        g.api_version = 0u;
         return 0;
     }
+    g.api_version = req_api_version;
     g.instance_ready = 1;
     return 1;
 }
@@ -321,11 +354,28 @@ static int vk_find_memory(uint32_t type_bits, VkMemoryPropertyFlags want,
 /* ===================================================================== */
 
 static void vk_destroy_device_locked(void) {
-    if (!g.device) { g.device_ready = 0; return; }
+    if (!g.device) {
+        free(g.law_pipes);
+        g.law_pipes = NULL;
+        g.law_pipe_count = 0u;
+        g.law_pipe_cap = 0u;
+        g.device_ready = 0;
+        return;
+    }
     if (g.f.vkDeviceWaitIdle) g.f.vkDeviceWaitIdle(g.device);
     if (g.fence) g.f.vkDestroyFence(g.device, g.fence, NULL);
     if (g.cmd_pool) g.f.vkDestroyCommandPool(g.device, g.cmd_pool, NULL);
     if (g.desc_pool) g.f.vkDestroyDescriptorPool(g.device, g.desc_pool, NULL);
+    for (size_t i = 0; i < g.law_pipe_count; i++) {
+        if (g.law_pipes[i].pipeline && g.f.vkDestroyPipeline)
+            g.f.vkDestroyPipeline(g.device, g.law_pipes[i].pipeline, NULL);
+        if (g.law_pipes[i].module && g.f.vkDestroyShaderModule)
+            g.f.vkDestroyShaderModule(g.device, g.law_pipes[i].module, NULL);
+    }
+    free(g.law_pipes);
+    g.law_pipes = NULL;
+    g.law_pipe_count = 0u;
+    g.law_pipe_cap = 0u;
     for (int i = 0; i < PIPE_COUNT; i++) {
         if (g.pipes[i]) g.f.vkDestroyPipeline(g.device, g.pipes[i], NULL);
         if (g.modules[i]) g.f.vkDestroyShaderModule(g.device, g.modules[i], NULL);
@@ -1267,6 +1317,7 @@ void eshkol_vk_shutdown(void) {
     vk_destroy_device_locked();
     if (g.instance_ready && g.f.vkDestroyInstance) g.f.vkDestroyInstance(g.instance, NULL);
     g.instance = NULL;
+    g.api_version = 0u;
     g.instance_ready = 0;
     /* The loader stays mapped: unloading ICDs mid-process is not safe on every driver. */
     vk_unlock();
@@ -1522,6 +1573,12 @@ int eshkol_vk_create_law_pipeline_from_esk(
         eshkol_spirv_free(words);
         return ESHKOL_VK_UNSUPPORTED;
     }
+    /* SPIR-V 1.3 (0x00010300) requires Vulkan 1.1+ at both instance and device level. */
+    if (g.api_version < VK_API_VERSION_1_1 || g.props.apiVersion < VK_API_VERSION_1_1) {
+        vk_unlock();
+        eshkol_spirv_free(words);
+        return ESHKOL_VK_UNSUPPORTED;
+    }
 
     VkShaderModuleCreateInfo smci;
     memset(&smci, 0, sizeof(smci));
@@ -1553,6 +1610,29 @@ int eshkol_vk_create_law_pipeline_from_esk(
         return ESHKOL_VK_DEVICE_ERROR;
     }
 
+    if (g.law_pipe_count == g.law_pipe_cap) {
+        size_t next_cap = g.law_pipe_cap ? g.law_pipe_cap * 2u : 16u;
+        if (next_cap < g.law_pipe_cap || next_cap > SIZE_MAX / sizeof(VkLawPipelineEntry)) {
+            g.f.vkDestroyPipeline(g.device, pipe, NULL);
+            g.f.vkDestroyShaderModule(g.device, mod, NULL);
+            vk_unlock();
+            return ESHKOL_VK_DEVICE_ERROR;
+        }
+        VkLawPipelineEntry* next = (VkLawPipelineEntry*)realloc(
+            g.law_pipes, next_cap * sizeof(VkLawPipelineEntry));
+        if (!next) {
+            g.f.vkDestroyPipeline(g.device, pipe, NULL);
+            g.f.vkDestroyShaderModule(g.device, mod, NULL);
+            vk_unlock();
+            return ESHKOL_VK_DEVICE_ERROR;
+        }
+        g.law_pipes = next;
+        g.law_pipe_cap = next_cap;
+    }
+    g.law_pipes[g.law_pipe_count].module = mod;
+    g.law_pipes[g.law_pipe_count].pipeline = pipe;
+    g.law_pipe_count++;
+
     *out_module_handle = (uint64_t)(uintptr_t)mod;
     *out_pipeline_handle = (uint64_t)(uintptr_t)pipe;
     vk_unlock();
@@ -1561,12 +1641,22 @@ int eshkol_vk_create_law_pipeline_from_esk(
 
 void eshkol_vk_destroy_law_pipeline(uint64_t module_handle, uint64_t pipeline_handle) {
     vk_lock();
-    if (g.device) {
-        if (pipeline_handle && g.f.vkDestroyPipeline) {
-            g.f.vkDestroyPipeline(g.device, (VkPipeline)(uintptr_t)pipeline_handle, NULL);
-        }
-        if (module_handle && g.f.vkDestroyShaderModule) {
-            g.f.vkDestroyShaderModule(g.device, (VkShaderModule)(uintptr_t)module_handle, NULL);
+    if (g.device && module_handle && pipeline_handle) {
+        for (size_t i = 0; i < g.law_pipe_count; i++) {
+            if ((uint64_t)(uintptr_t)g.law_pipes[i].module == module_handle &&
+                (uint64_t)(uintptr_t)g.law_pipes[i].pipeline == pipeline_handle) {
+                VkPipeline pipe = g.law_pipes[i].pipeline;
+                VkShaderModule mod = g.law_pipes[i].module;
+                g.law_pipes[i] = g.law_pipes[g.law_pipe_count - 1u];
+                g.law_pipe_count--;
+                if (pipe && g.f.vkDestroyPipeline) {
+                    g.f.vkDestroyPipeline(g.device, pipe, NULL);
+                }
+                if (mod && g.f.vkDestroyShaderModule) {
+                    g.f.vkDestroyShaderModule(g.device, mod, NULL);
+                }
+                break;
+            }
         }
     }
     vk_unlock();

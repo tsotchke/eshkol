@@ -129,10 +129,15 @@ int main(int argc, char** argv) {
     eshkol_wgsl_buf_free(&nan_out);
 
     /* 6. Multi-slab arena stress (> 600 nodes crossing 256-node slab boundaries):
-     *    proves zero pointer invalidation across slab allocations. */
+     *    proves zero pointer invalidation across slab allocations while staying
+     *    within the bounded 256-level AST recursion cap. */
     EshkolSymNode* sum = eshkol_sym_var(&arena, "j_val");
-    for (int k = 0; k < 320; ++k) {
-        sum = eshkol_sym_binop(&arena, ESYM_ADD, sum, eshkol_sym_const(&arena, 1.0));
+    for (int grp = 0; grp < 8; ++grp) {
+        EshkolSymNode* chunk = eshkol_sym_const(&arena, 0.0);
+        for (int k = 0; k < 40; ++k) {
+            chunk = eshkol_sym_binop(&arena, ESYM_ADD, chunk, eshkol_sym_const(&arena, 1.0));
+        }
+        sum = eshkol_sym_binop(&arena, ESYM_ADD, sum, chunk);
     }
     assert(arena.total_nodes > 640);
     assert(fabs(eval_sym(sum, 2.5, B, gamma) - 322.5) < 1e-12);
@@ -141,6 +146,46 @@ int main(int argc, char** argv) {
     assert(fabs(eval_sym(dsum, 2.5, B, gamma) - 1.0) < 1e-12);
     /* Original Tait EOS node allocated in slab 0 remains valid and uncorrupted */
     assert(fabs(eval_sym(p, 0.9, B, gamma) - B * (pow(1.0 / 0.9, gamma) - 1.0)) < 1e-3);
+
+    /* 7. Hardening negative controls: NULL param_names, non-finite envelope bounds,
+     *    and deep AST (> 256 depth) failing closed without stack overflow. */
+    {
+        EshkolWgslBuf neg_out;
+        eshkol_wgsl_buf_init(&neg_out);
+        assert(eshkol_wgsl_emit_scalar_ad_kernel("k", "j_val", NULL, 1, p, dp_dj, NULL, &neg_out)
+               == EWGSL_ERR_INVALID_ARG);
+        const char* null_entry[2] = { "stiffnessPa", NULL };
+        assert(eshkol_wgsl_emit_scalar_ad_kernel("k", "j_val", null_entry, 2, p, dp_dj, NULL, &neg_out)
+               == EWGSL_ERR_INVALID_ARG);
+        const char* empty_entry[1] = { "" };
+        assert(eshkol_wgsl_emit_scalar_ad_kernel("k", "j_val", empty_entry, 1, p, dp_dj, NULL, &neg_out)
+               == EWGSL_ERR_INVALID_ARG);
+
+        EshkolLawEnvelope nan_env = { "j_val", NAN, 4.0, 1 };
+        assert(eshkol_wgsl_emit_scalar_ad_kernel("k", "j_val", params, 2, p, dp_dj, &nan_env, &neg_out)
+               == EWGSL_ERR_NON_FINITE_CONST);
+        EshkolLawEnvelope inf_env = { "j_val", 0.25, INFINITY, 1 };
+        assert(eshkol_wgsl_emit_scalar_ad_kernel("k", "j_val", params, 2, p, dp_dj, &inf_env, &neg_out)
+               == EWGSL_ERR_NON_FINITE_CONST);
+        EshkolLawEnvelope ninf_env = { "j_val", -INFINITY, 4.0, 1 };
+        assert(eshkol_wgsl_emit_scalar_ad_kernel("k", "j_val", params, 2, p, dp_dj, &ninf_env, &neg_out)
+               == EWGSL_ERR_NON_FINITE_CONST);
+
+        /* Deep AST (>256 depth) must fail closed across validation, emission, AD, and simplify */
+        EshkolSymNode* deep = eshkol_sym_var(&arena, "j_val");
+        for (int d = 0; d < 300; ++d) {
+            deep = eshkol_sym_binop(&arena, ESYM_ADD, deep, eshkol_sym_const(&arena, 1.0));
+        }
+        assert(eshkol_wgsl_emit_expr(deep, "law_params", &neg_out) == EWGSL_ERR_INVALID_ARG);
+        assert(eshkol_wgsl_emit_expr_json(deep, &neg_out) == EWGSL_ERR_INVALID_ARG);
+        assert(eshkol_wgsl_emit_scalar_ad_kernel("k", "j_val", params, 2, deep, NULL, NULL, &neg_out)
+               == EWGSL_ERR_INVALID_ARG);
+        EshkolWgslStatus deep_st = EWGSL_OK;
+        assert(eshkol_sym_diff(&arena, deep, "j_val", &deep_st) == NULL);
+        assert(deep_st == EWGSL_ERR_INVALID_ARG);
+        assert(eshkol_sym_simplify(&arena, deep) == NULL);
+        eshkol_wgsl_buf_free(&neg_out);
+    }
 
     eshkol_sym_arena_free(&arena);
     printf("PASS: test_wgsl_emitter (Tait EOS symbolic AD + WGSL + ULG Law-IR JSON + fail-closed GPU guards + multi-slab arena)\n");

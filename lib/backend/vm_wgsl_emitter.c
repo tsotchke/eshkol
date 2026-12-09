@@ -115,12 +115,24 @@ void eshkol_wgsl_buf_free(EshkolWgslBuf* buf) {
     buf->oom = 0;
 }
 
+#define ESHKOL_SYM_MAX_DEPTH 256
+
 static int buf_reserve(EshkolWgslBuf* buf, size_t extra) {
     if (!buf || buf->oom) return 0;
-    size_t needed = buf->len + extra + 1;
+    if (buf->len >= SIZE_MAX || extra > SIZE_MAX - buf->len - 1u) {
+        buf->oom = 1;
+        return 0;
+    }
+    size_t needed = buf->len + extra + 1u;
     if (needed <= buf->cap) return 1;
-    size_t next_cap = buf->cap ? buf->cap : 512;
-    while (next_cap < needed) next_cap *= 2;
+    size_t next_cap = buf->cap ? buf->cap : 512u;
+    while (next_cap < needed) {
+        if (next_cap > SIZE_MAX / 2u) {
+            buf->oom = 1;
+            return 0;
+        }
+        next_cap *= 2u;
+    }
     char* next = (char*)realloc(buf->data, next_cap);
     if (!next) {
         buf->oom = 1;
@@ -141,6 +153,7 @@ static void buf_append_str(EshkolWgslBuf* buf, const char* s) {
 }
 
 static void buf_append_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
+    if (!buf || buf->oom) return;
     va_list ap;
     va_start(ap, fmt);
     va_list ap_copy;
@@ -148,6 +161,7 @@ static void buf_append_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
     int needed = vsnprintf(NULL, 0, fmt, ap);
     va_end(ap);
     if (needed < 0) {
+        buf->oom = 1;
         va_end(ap_copy);
         return;
     }
@@ -155,9 +169,13 @@ static void buf_append_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
         va_end(ap_copy);
         return;
     }
-    vsnprintf(buf->data + buf->len, (size_t)needed + 1, fmt, ap_copy);
-    buf->len += (size_t)needed;
+    int written = vsnprintf(buf->data + buf->len, (size_t)needed + 1u, fmt, ap_copy);
     va_end(ap_copy);
+    if (written < 0) {
+        buf->oom = 1;
+        return;
+    }
+    buf->len += (size_t)needed;
 }
 
 static void buf_append_f32_lit(EshkolWgslBuf* buf, double v) {
@@ -181,8 +199,9 @@ static int sym_is_forbidden(EshkolSymOp op) {
     return op == ESYM_CLOSURE || op == ESYM_HEAP_ALLOC || op == ESYM_RECURSE;
 }
 
-static EshkolWgslStatus sym_validate_gpu_safe(const EshkolSymNode* expr) {
+static EshkolWgslStatus sym_validate_gpu_safe_depth(const EshkolSymNode* expr, int depth) {
     if (!expr) return EWGSL_ERR_NULL;
+    if (depth > ESHKOL_SYM_MAX_DEPTH) return EWGSL_ERR_INVALID_ARG;
     if (sym_is_forbidden(expr->op)) return EWGSL_ERR_FORBIDDEN_GPU_OP;
     if (expr->op == ESYM_CONST) {
         if (!isfinite(expr->const_val)) return EWGSL_ERR_NON_FINITE_CONST;
@@ -192,39 +211,75 @@ static EshkolWgslStatus sym_validate_gpu_safe(const EshkolSymNode* expr) {
         return (expr->name && expr->name[0] != '\0') ? EWGSL_OK : EWGSL_ERR_INVALID_ARG;
     }
     if (expr->left) {
-        EshkolWgslStatus st = sym_validate_gpu_safe(expr->left);
+        EshkolWgslStatus st = sym_validate_gpu_safe_depth(expr->left, depth + 1);
         if (st != EWGSL_OK) return st;
     }
     if (expr->right) {
-        EshkolWgslStatus st = sym_validate_gpu_safe(expr->right);
+        EshkolWgslStatus st = sym_validate_gpu_safe_depth(expr->right, depth + 1);
         if (st != EWGSL_OK) return st;
     }
     return EWGSL_OK;
 }
 
-static int sym_depends_on_var(const EshkolSymNode* expr, const char* wrt_var) {
-    if (!expr || !wrt_var) return 0;
-    if (expr->op == ESYM_VAR) return expr->name && strcmp(expr->name, wrt_var) == 0;
-    if (expr->op == ESYM_CONST || expr->op == ESYM_PARAM) return 0;
-    return sym_depends_on_var(expr->left, wrt_var) || sym_depends_on_var(expr->right, wrt_var);
+static EshkolWgslStatus sym_validate_gpu_safe(const EshkolSymNode* expr) {
+    return sym_validate_gpu_safe_depth(expr, 0);
 }
 
-static EshkolSymNode* sym_clone(EshkolSymArena* arena, const EshkolSymNode* n) {
-    if (!n) return NULL;
+static int sym_depends_on_var_depth(const EshkolSymNode* expr, const char* wrt_var, int depth) {
+    if (!expr || !wrt_var || depth > ESHKOL_SYM_MAX_DEPTH) return 0;
+    if (expr->op == ESYM_VAR) return expr->name && strcmp(expr->name, wrt_var) == 0;
+    if (expr->op == ESYM_CONST || expr->op == ESYM_PARAM) return 0;
+    return sym_depends_on_var_depth(expr->left, wrt_var, depth + 1) ||
+           sym_depends_on_var_depth(expr->right, wrt_var, depth + 1);
+}
+
+static int sym_depends_on_var(const EshkolSymNode* expr, const char* wrt_var) {
+    return sym_depends_on_var_depth(expr, wrt_var, 0);
+}
+
+static EshkolSymNode* sym_clone_depth(EshkolSymArena* arena, const EshkolSymNode* n, int depth) {
+    if (!n || depth > ESHKOL_SYM_MAX_DEPTH) return NULL;
     EshkolSymNode* copy = sym_alloc_node(arena);
     if (!copy) return NULL;
     copy->op = n->op;
     copy->const_val = n->const_val;
     copy->name = n->name;
-    copy->left = sym_clone(arena, n->left);
-    copy->right = sym_clone(arena, n->right);
+    if (n->left) {
+        copy->left = sym_clone_depth(arena, n->left, depth + 1);
+        if (!copy->left) return NULL;
+    }
+    if (n->right) {
+        copy->right = sym_clone_depth(arena, n->right, depth + 1);
+        if (!copy->right) return NULL;
+    }
     return copy;
 }
 
-EshkolSymNode* eshkol_sym_simplify(EshkolSymArena* arena, EshkolSymNode* expr) {
+static EshkolSymNode* sym_clone(EshkolSymArena* arena, const EshkolSymNode* n) {
+    return sym_clone_depth(arena, n, 0);
+}
+
+static EshkolSymNode* sym_simplify_depth(
+    EshkolSymArena* arena,
+    EshkolSymNode* expr,
+    int depth,
+    EshkolWgslStatus* st
+) {
     if (!expr) return NULL;
-    if (expr->left) expr->left = eshkol_sym_simplify(arena, expr->left);
-    if (expr->right) expr->right = eshkol_sym_simplify(arena, expr->right);
+    if (depth > ESHKOL_SYM_MAX_DEPTH) {
+        if (st) *st = EWGSL_ERR_INVALID_ARG;
+        return NULL;
+    }
+    if (expr->left) {
+        EshkolSymNode* sl = sym_simplify_depth(arena, expr->left, depth + 1, st);
+        if (!sl) return NULL;
+        expr->left = sl;
+    }
+    if (expr->right) {
+        EshkolSymNode* sr = sym_simplify_depth(arena, expr->right, depth + 1, st);
+        if (!sr) return NULL;
+        expr->right = sr;
+    }
 
     EshkolSymNode* l = expr->left;
     EshkolSymNode* r = expr->right;
@@ -233,40 +288,76 @@ EshkolSymNode* eshkol_sym_simplify(EshkolSymArena* arena, EshkolSymNode* expr) {
     case ESYM_ADD:
         if (l && l->op == ESYM_CONST && l->const_val == 0.0) return r;
         if (r && r->op == ESYM_CONST && r->const_val == 0.0) return l;
-        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST)
-            return eshkol_sym_const(arena, l->const_val + r->const_val);
+        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST) {
+            EshkolSymNode* c = eshkol_sym_const(arena, l->const_val + r->const_val);
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         break;
     case ESYM_SUB:
         if (r && r->op == ESYM_CONST && r->const_val == 0.0) return l;
-        if (l && l->op == ESYM_CONST && l->const_val == 0.0)
-            return eshkol_sym_simplify(arena, eshkol_sym_unop(arena, ESYM_NEG, r));
-        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST)
-            return eshkol_sym_const(arena, l->const_val - r->const_val);
+        if (l && l->op == ESYM_CONST && l->const_val == 0.0) {
+            EshkolSymNode* neg = eshkol_sym_unop(arena, ESYM_NEG, r);
+            if (!neg) {
+                if (st) *st = EWGSL_ERR_ALLOC;
+                return NULL;
+            }
+            return sym_simplify_depth(arena, neg, depth + 1, st);
+        }
+        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST) {
+            EshkolSymNode* c = eshkol_sym_const(arena, l->const_val - r->const_val);
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         break;
     case ESYM_MUL:
         if ((l && l->op == ESYM_CONST && l->const_val == 0.0) ||
-            (r && r->op == ESYM_CONST && r->const_val == 0.0))
-            return eshkol_sym_const(arena, 0.0);
+            (r && r->op == ESYM_CONST && r->const_val == 0.0)) {
+            EshkolSymNode* c = eshkol_sym_const(arena, 0.0);
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         if (l && l->op == ESYM_CONST && l->const_val == 1.0) return r;
         if (r && r->op == ESYM_CONST && r->const_val == 1.0) return l;
-        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST)
-            return eshkol_sym_const(arena, l->const_val * r->const_val);
+        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST) {
+            EshkolSymNode* c = eshkol_sym_const(arena, l->const_val * r->const_val);
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         break;
     case ESYM_DIV:
-        if (l && l->op == ESYM_CONST && l->const_val == 0.0) return eshkol_sym_const(arena, 0.0);
+        if (l && l->op == ESYM_CONST && l->const_val == 0.0) {
+            EshkolSymNode* c = eshkol_sym_const(arena, 0.0);
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         if (r && r->op == ESYM_CONST && r->const_val == 1.0) return l;
-        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST && r->const_val != 0.0)
-            return eshkol_sym_const(arena, l->const_val / r->const_val);
+        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST && r->const_val != 0.0) {
+            EshkolSymNode* c = eshkol_sym_const(arena, l->const_val / r->const_val);
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         break;
     case ESYM_NEG:
-        if (l && l->op == ESYM_CONST) return eshkol_sym_const(arena, -l->const_val);
+        if (l && l->op == ESYM_CONST) {
+            EshkolSymNode* c = eshkol_sym_const(arena, -l->const_val);
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         if (l && l->op == ESYM_NEG) return l->left;
         break;
     case ESYM_POW:
-        if (r && r->op == ESYM_CONST && r->const_val == 0.0) return eshkol_sym_const(arena, 1.0);
+        if (r && r->op == ESYM_CONST && r->const_val == 0.0) {
+            EshkolSymNode* c = eshkol_sym_const(arena, 1.0);
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         if (r && r->op == ESYM_CONST && r->const_val == 1.0) return l;
-        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST)
-            return eshkol_sym_const(arena, pow(l->const_val, r->const_val));
+        if (l && r && l->op == ESYM_CONST && r->op == ESYM_CONST) {
+            EshkolSymNode* c = eshkol_sym_const(arena, pow(l->const_val, r->const_val));
+            if (!c && st) *st = EWGSL_ERR_ALLOC;
+            return c;
+        }
         break;
     default:
         break;
@@ -274,13 +365,22 @@ EshkolSymNode* eshkol_sym_simplify(EshkolSymArena* arena, EshkolSymNode* expr) {
     return expr;
 }
 
+EshkolSymNode* eshkol_sym_simplify(EshkolSymArena* arena, EshkolSymNode* expr) {
+    return sym_simplify_depth(arena, expr, 0, NULL);
+}
+
 static EshkolSymNode* sym_diff_inner(
     EshkolSymArena* arena,
     const EshkolSymNode* expr,
     const char* wrt_var,
+    int depth,
     EshkolWgslStatus* st
 ) {
     if (*st != EWGSL_OK || !expr) return NULL;
+    if (depth > ESHKOL_SYM_MAX_DEPTH) {
+        *st = EWGSL_ERR_INVALID_ARG;
+        return NULL;
+    }
     if (sym_is_forbidden(expr->op)) {
         *st = EWGSL_ERR_FORBIDDEN_GPU_OP;
         return NULL;
@@ -292,109 +392,119 @@ static EshkolSymNode* sym_diff_inner(
         return eshkol_sym_const(arena, 0.0);
     case ESYM_VAR:
         return eshkol_sym_const(arena, (expr->name && strcmp(expr->name, wrt_var) == 0) ? 1.0 : 0.0);
-    case ESYM_NEG:
-        return eshkol_sym_unop(arena, ESYM_NEG, sym_diff_inner(arena, expr->left, wrt_var, st));
-    case ESYM_ADD:
-        return eshkol_sym_binop(
-            arena, ESYM_ADD,
-            sym_diff_inner(arena, expr->left, wrt_var, st),
-            sym_diff_inner(arena, expr->right, wrt_var, st)
-        );
-    case ESYM_SUB:
-        return eshkol_sym_binop(
-            arena, ESYM_SUB,
-            sym_diff_inner(arena, expr->left, wrt_var, st),
-            sym_diff_inner(arena, expr->right, wrt_var, st)
-        );
+    case ESYM_NEG: {
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        if (!df) return NULL;
+        return eshkol_sym_unop(arena, ESYM_NEG, df);
+    }
+    case ESYM_ADD: {
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* dg = sym_diff_inner(arena, expr->right, wrt_var, depth + 1, st);
+        if (!df || !dg) return NULL;
+        return eshkol_sym_binop(arena, ESYM_ADD, df, dg);
+    }
+    case ESYM_SUB: {
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* dg = sym_diff_inner(arena, expr->right, wrt_var, depth + 1, st);
+        if (!df || !dg) return NULL;
+        return eshkol_sym_binop(arena, ESYM_SUB, df, dg);
+    }
     case ESYM_MUL: {
-        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, st);
-        EshkolSymNode* dg = sym_diff_inner(arena, expr->right, wrt_var, st);
-        return eshkol_sym_binop(
-            arena, ESYM_ADD,
-            eshkol_sym_binop(arena, ESYM_MUL, df, sym_clone(arena, expr->right)),
-            eshkol_sym_binop(arena, ESYM_MUL, sym_clone(arena, expr->left), dg)
-        );
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* dg = sym_diff_inner(arena, expr->right, wrt_var, depth + 1, st);
+        EshkolSymNode* rc = sym_clone(arena, expr->right);
+        EshkolSymNode* lc = sym_clone(arena, expr->left);
+        if (!df || !dg || !rc || !lc) return NULL;
+        EshkolSymNode* t1 = eshkol_sym_binop(arena, ESYM_MUL, df, rc);
+        EshkolSymNode* t2 = eshkol_sym_binop(arena, ESYM_MUL, lc, dg);
+        if (!t1 || !t2) return NULL;
+        return eshkol_sym_binop(arena, ESYM_ADD, t1, t2);
     }
     case ESYM_DIV: {
-        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, st);
-        EshkolSymNode* dg = sym_diff_inner(arena, expr->right, wrt_var, st);
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* dg = sym_diff_inner(arena, expr->right, wrt_var, depth + 1, st);
         EshkolSymNode* g1 = sym_clone(arena, expr->right);
         EshkolSymNode* g2 = sym_clone(arena, expr->right);
         EshkolSymNode* g3 = sym_clone(arena, expr->right);
-        return eshkol_sym_binop(
-            arena, ESYM_DIV,
-            eshkol_sym_binop(
-                arena, ESYM_SUB,
-                eshkol_sym_binop(arena, ESYM_MUL, df, g1),
-                eshkol_sym_binop(arena, ESYM_MUL, sym_clone(arena, expr->left), dg)
-            ),
-            eshkol_sym_binop(arena, ESYM_MUL, g2, g3)
-        );
+        EshkolSymNode* lc = sym_clone(arena, expr->left);
+        if (!df || !dg || !g1 || !g2 || !g3 || !lc) return NULL;
+        EshkolSymNode* n1 = eshkol_sym_binop(arena, ESYM_MUL, df, g1);
+        EshkolSymNode* n2 = eshkol_sym_binop(arena, ESYM_MUL, lc, dg);
+        EshkolSymNode* num = (n1 && n2) ? eshkol_sym_binop(arena, ESYM_SUB, n1, n2) : NULL;
+        EshkolSymNode* den = eshkol_sym_binop(arena, ESYM_MUL, g2, g3);
+        if (!num || !den) return NULL;
+        return eshkol_sym_binop(arena, ESYM_DIV, num, den);
     }
     case ESYM_POW: {
-        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, st);
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        if (!df) return NULL;
         if (!sym_depends_on_var(expr->right, wrt_var)) {
             /* Power rule for constant or uniform-parameter exponent g:
                d/dx(f^g) = g * f^(g - 1) * f' */
-            EshkolSymNode* g_minus_1 = eshkol_sym_binop(
-                arena, ESYM_SUB, sym_clone(arena, expr->right), eshkol_sym_const(arena, 1.0)
-            );
-            return eshkol_sym_binop(
-                arena, ESYM_MUL,
-                eshkol_sym_binop(
-                    arena, ESYM_MUL,
-                    sym_clone(arena, expr->right),
-                    eshkol_sym_binop(arena, ESYM_POW, sym_clone(arena, expr->left), g_minus_1)
-                ),
-                df
-            );
+            EshkolSymNode* rc1 = sym_clone(arena, expr->right);
+            EshkolSymNode* rc2 = sym_clone(arena, expr->right);
+            EshkolSymNode* lc = sym_clone(arena, expr->left);
+            EshkolSymNode* one = eshkol_sym_const(arena, 1.0);
+            if (!rc1 || !rc2 || !lc || !one) return NULL;
+            EshkolSymNode* g_minus_1 = eshkol_sym_binop(arena, ESYM_SUB, rc1, one);
+            EshkolSymNode* p = g_minus_1 ? eshkol_sym_binop(arena, ESYM_POW, lc, g_minus_1) : NULL;
+            EshkolSymNode* m = p ? eshkol_sym_binop(arena, ESYM_MUL, rc2, p) : NULL;
+            if (!m) return NULL;
+            return eshkol_sym_binop(arena, ESYM_MUL, m, df);
         }
         /* Generalized f^g: f^g * (g' * log(f) + g * f' / f) */
-        EshkolSymNode* dg = sym_diff_inner(arena, expr->right, wrt_var, st);
-        return eshkol_sym_binop(
-            arena, ESYM_MUL,
-            sym_clone(arena, expr),
-            eshkol_sym_binop(
-                arena, ESYM_ADD,
-                eshkol_sym_binop(arena, ESYM_MUL, dg, eshkol_sym_unop(arena, ESYM_LOG, sym_clone(arena, expr->left))),
-                eshkol_sym_binop(
-                    arena, ESYM_DIV,
-                    eshkol_sym_binop(arena, ESYM_MUL, sym_clone(arena, expr->right), df),
-                    sym_clone(arena, expr->left)
-                )
-            )
-        );
+        EshkolSymNode* dg = sym_diff_inner(arena, expr->right, wrt_var, depth + 1, st);
+        EshkolSymNode* ec = sym_clone(arena, expr);
+        EshkolSymNode* lc1 = sym_clone(arena, expr->left);
+        EshkolSymNode* lc2 = sym_clone(arena, expr->left);
+        EshkolSymNode* rc = sym_clone(arena, expr->right);
+        if (!dg || !ec || !lc1 || !lc2 || !rc) return NULL;
+        EshkolSymNode* log_f = eshkol_sym_unop(arena, ESYM_LOG, lc1);
+        EshkolSymNode* t1 = log_f ? eshkol_sym_binop(arena, ESYM_MUL, dg, log_f) : NULL;
+        EshkolSymNode* t2m = eshkol_sym_binop(arena, ESYM_MUL, rc, df);
+        EshkolSymNode* t2 = t2m ? eshkol_sym_binop(arena, ESYM_DIV, t2m, lc2) : NULL;
+        EshkolSymNode* sum = (t1 && t2) ? eshkol_sym_binop(arena, ESYM_ADD, t1, t2) : NULL;
+        if (!sum) return NULL;
+        return eshkol_sym_binop(arena, ESYM_MUL, ec, sum);
     }
-    case ESYM_SQRT:
-        return eshkol_sym_binop(
-            arena, ESYM_DIV,
-            sym_diff_inner(arena, expr->left, wrt_var, st),
-            eshkol_sym_binop(arena, ESYM_MUL, eshkol_sym_const(arena, 2.0), sym_clone(arena, expr))
-        );
-    case ESYM_SIN:
-        return eshkol_sym_binop(
-            arena, ESYM_MUL,
-            eshkol_sym_unop(arena, ESYM_COS, sym_clone(arena, expr->left)),
-            sym_diff_inner(arena, expr->left, wrt_var, st)
-        );
-    case ESYM_COS:
-        return eshkol_sym_binop(
-            arena, ESYM_MUL,
-            eshkol_sym_unop(arena, ESYM_NEG, eshkol_sym_unop(arena, ESYM_SIN, sym_clone(arena, expr->left))),
-            sym_diff_inner(arena, expr->left, wrt_var, st)
-        );
-    case ESYM_EXP:
-        return eshkol_sym_binop(
-            arena, ESYM_MUL,
-            sym_clone(arena, expr),
-            sym_diff_inner(arena, expr->left, wrt_var, st)
-        );
-    case ESYM_LOG:
-        return eshkol_sym_binop(
-            arena, ESYM_DIV,
-            sym_diff_inner(arena, expr->left, wrt_var, st),
-            sym_clone(arena, expr->left)
-        );
+    case ESYM_SQRT: {
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* ec = sym_clone(arena, expr);
+        EshkolSymNode* two = eshkol_sym_const(arena, 2.0);
+        if (!df || !ec || !two) return NULL;
+        EshkolSymNode* den = eshkol_sym_binop(arena, ESYM_MUL, two, ec);
+        if (!den) return NULL;
+        return eshkol_sym_binop(arena, ESYM_DIV, df, den);
+    }
+    case ESYM_SIN: {
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* lc = sym_clone(arena, expr->left);
+        if (!df || !lc) return NULL;
+        EshkolSymNode* c = eshkol_sym_unop(arena, ESYM_COS, lc);
+        if (!c) return NULL;
+        return eshkol_sym_binop(arena, ESYM_MUL, c, df);
+    }
+    case ESYM_COS: {
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* lc = sym_clone(arena, expr->left);
+        if (!df || !lc) return NULL;
+        EshkolSymNode* s = eshkol_sym_unop(arena, ESYM_SIN, lc);
+        EshkolSymNode* ns = s ? eshkol_sym_unop(arena, ESYM_NEG, s) : NULL;
+        if (!ns) return NULL;
+        return eshkol_sym_binop(arena, ESYM_MUL, ns, df);
+    }
+    case ESYM_EXP: {
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* ec = sym_clone(arena, expr);
+        if (!df || !ec) return NULL;
+        return eshkol_sym_binop(arena, ESYM_MUL, ec, df);
+    }
+    case ESYM_LOG: {
+        EshkolSymNode* df = sym_diff_inner(arena, expr->left, wrt_var, depth + 1, st);
+        EshkolSymNode* lc = sym_clone(arena, expr->left);
+        if (!df || !lc) return NULL;
+        return eshkol_sym_binop(arena, ESYM_DIV, df, lc);
+    }
     default:
         *st = EWGSL_ERR_UNSUPPORTED_DIFF;
         return NULL;
@@ -413,12 +523,16 @@ EshkolSymNode* eshkol_sym_diff(
         if (out_status) *out_status = local_st;
         return NULL;
     }
-    EshkolSymNode* raw = sym_diff_inner(arena, expr, wrt_var, &local_st);
+    EshkolSymNode* raw = sym_diff_inner(arena, expr, wrt_var, 0, &local_st);
     if (local_st != EWGSL_OK || !raw) {
         if (out_status) *out_status = local_st != EWGSL_OK ? local_st : EWGSL_ERR_ALLOC;
         return NULL;
     }
-    EshkolSymNode* simp = eshkol_sym_simplify(arena, raw);
+    EshkolSymNode* simp = sym_simplify_depth(arena, raw, 0, &local_st);
+    if (local_st != EWGSL_OK || !simp) {
+        if (out_status) *out_status = local_st != EWGSL_OK ? local_st : EWGSL_ERR_ALLOC;
+        return NULL;
+    }
     if (out_status) *out_status = EWGSL_OK;
     return simp;
 }
@@ -430,9 +544,11 @@ EshkolSymNode* eshkol_sym_diff(
 static EshkolWgslStatus emit_wgsl_expr_inner(
     const EshkolSymNode* expr,
     const char* param_struct,
-    EshkolWgslBuf* out
+    EshkolWgslBuf* out,
+    int depth
 ) {
     if (!expr) return EWGSL_ERR_NULL;
+    if (depth > ESHKOL_SYM_MAX_DEPTH) return EWGSL_ERR_INVALID_ARG;
     if (sym_is_forbidden(expr->op)) return EWGSL_ERR_FORBIDDEN_GPU_OP;
 
     switch (expr->op) {
@@ -449,7 +565,7 @@ static EshkolWgslStatus emit_wgsl_expr_inner(
     case ESYM_NEG:
         buf_append_str(out, "(-(");
         {
-            EshkolWgslStatus s = emit_wgsl_expr_inner(expr->left, param_struct, out);
+            EshkolWgslStatus s = emit_wgsl_expr_inner(expr->left, param_struct, out, depth + 1);
             if (s != EWGSL_OK) return s;
         }
         buf_append_str(out, "))");
@@ -462,10 +578,10 @@ static EshkolWgslStatus emit_wgsl_expr_inner(
                         : expr->op == ESYM_SUB ? " - "
                         : expr->op == ESYM_MUL ? " * " : " / ";
         buf_append_str(out, "(");
-        EshkolWgslStatus s = emit_wgsl_expr_inner(expr->left, param_struct, out);
+        EshkolWgslStatus s = emit_wgsl_expr_inner(expr->left, param_struct, out, depth + 1);
         if (s != EWGSL_OK) return s;
         buf_append_str(out, sym);
-        s = emit_wgsl_expr_inner(expr->right, param_struct, out);
+        s = emit_wgsl_expr_inner(expr->right, param_struct, out, depth + 1);
         if (s != EWGSL_OK) return s;
         buf_append_str(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -476,10 +592,10 @@ static EshkolWgslStatus emit_wgsl_expr_inner(
         const char* fn = expr->op == ESYM_POW ? "pow("
                        : expr->op == ESYM_MIN ? "min(" : "max(";
         buf_append_str(out, fn);
-        EshkolWgslStatus s = emit_wgsl_expr_inner(expr->left, param_struct, out);
+        EshkolWgslStatus s = emit_wgsl_expr_inner(expr->left, param_struct, out, depth + 1);
         if (s != EWGSL_OK) return s;
         buf_append_str(out, ", ");
-        s = emit_wgsl_expr_inner(expr->right, param_struct, out);
+        s = emit_wgsl_expr_inner(expr->right, param_struct, out, depth + 1);
         if (s != EWGSL_OK) return s;
         buf_append_str(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -496,7 +612,7 @@ static EshkolWgslStatus emit_wgsl_expr_inner(
                        : expr->op == ESYM_EXP  ? "exp("
                        : expr->op == ESYM_LOG  ? "log(" : "abs(";
         buf_append_str(out, fn);
-        EshkolWgslStatus s = emit_wgsl_expr_inner(expr->left, param_struct, out);
+        EshkolWgslStatus s = emit_wgsl_expr_inner(expr->left, param_struct, out, depth + 1);
         if (s != EWGSL_OK) return s;
         buf_append_str(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -514,15 +630,16 @@ EshkolWgslStatus eshkol_wgsl_emit_expr(
     if (!out) return EWGSL_ERR_NULL;
     EshkolWgslStatus st = sym_validate_gpu_safe(expr);
     if (st != EWGSL_OK) return st;
-    return emit_wgsl_expr_inner(expr, param_struct_name, out);
+    return emit_wgsl_expr_inner(expr, param_struct_name, out, 0);
 }
 
 /* ============================================================================
  * ULG `peercompute.ulg.law-ir.v1` JSON AST Emission
  * ========================================================================== */
 
-static EshkolWgslStatus emit_json_expr_inner(const EshkolSymNode* expr, EshkolWgslBuf* out) {
+static EshkolWgslStatus emit_json_expr_inner(const EshkolSymNode* expr, EshkolWgslBuf* out, int depth) {
     if (!expr) return EWGSL_ERR_NULL;
+    if (depth > ESHKOL_SYM_MAX_DEPTH) return EWGSL_ERR_INVALID_ARG;
     if (sym_is_forbidden(expr->op)) return EWGSL_ERR_FORBIDDEN_GPU_OP;
 
     switch (expr->op) {
@@ -550,7 +667,7 @@ static EshkolWgslStatus emit_json_expr_inner(const EshkolSymNode* expr, EshkolWg
                             : expr->op == ESYM_EXP  ? "exp"
                             : expr->op == ESYM_LOG  ? "log" : "abs";
         buf_append_fmt(out, "{\"op\":\"%s\",\"arg\":", op_name);
-        EshkolWgslStatus s = emit_json_expr_inner(expr->left, out);
+        EshkolWgslStatus s = emit_json_expr_inner(expr->left, out, depth + 1);
         if (s != EWGSL_OK) return s;
         buf_append_str(out, "}");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -569,10 +686,10 @@ static EshkolWgslStatus emit_json_expr_inner(const EshkolSymNode* expr, EshkolWg
                             : expr->op == ESYM_POW ? "pow"
                             : expr->op == ESYM_MIN ? "min" : "max";
         buf_append_fmt(out, "{\"op\":\"%s\",\"left\":", op_name);
-        EshkolWgslStatus s = emit_json_expr_inner(expr->left, out);
+        EshkolWgslStatus s = emit_json_expr_inner(expr->left, out, depth + 1);
         if (s != EWGSL_OK) return s;
         buf_append_str(out, ",\"right\":");
-        s = emit_json_expr_inner(expr->right, out);
+        s = emit_json_expr_inner(expr->right, out, depth + 1);
         if (s != EWGSL_OK) return s;
         buf_append_str(out, "}");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -586,7 +703,7 @@ EshkolWgslStatus eshkol_wgsl_emit_expr_json(const EshkolSymNode* expr, EshkolWgs
     if (!out) return EWGSL_ERR_NULL;
     EshkolWgslStatus st = sym_validate_gpu_safe(expr);
     if (st != EWGSL_OK) return st;
-    return emit_json_expr_inner(expr, out);
+    return emit_json_expr_inner(expr, out, 0);
 }
 
 EshkolWgslStatus eshkol_wgsl_emit_tait_eos_law_ir_json(
@@ -646,10 +763,10 @@ EshkolWgslStatus eshkol_wgsl_emit_tait_eos_law_ir_json(
           "{\"op\":\"let\",\"name\":\"p_raw\",\"expr\":",
         j_min, j_max, j_min, j_max
     );
-    st = emit_json_expr_inner(p_raw, out);
+    st = emit_json_expr_inner(p_raw, out, 0);
     if (st == EWGSL_OK) {
         buf_append_str(out, "},{\"op\":\"let\",\"name\":\"dp_dj\",\"expr\":");
-        st = emit_json_expr_inner(dp_dj, out);
+        st = emit_json_expr_inner(dp_dj, out, 0);
     }
     if (st == EWGSL_OK) {
         buf_append_str(
@@ -682,7 +799,22 @@ EshkolWgslStatus eshkol_wgsl_emit_scalar_ad_kernel(
     const EshkolLawEnvelope* envelope,
     EshkolWgslBuf* out
 ) {
-    if (!entry_point || !input_var || !expr || !out) return EWGSL_ERR_INVALID_ARG;
+    if (!entry_point || entry_point[0] == '\0' || !input_var || input_var[0] == '\0' || !expr || !out) {
+        return EWGSL_ERR_INVALID_ARG;
+    }
+    if (param_count > 0 && !param_names) {
+        return EWGSL_ERR_INVALID_ARG;
+    }
+    for (size_t i = 0; i < param_count; ++i) {
+        if (!param_names[i] || param_names[i][0] == '\0') {
+            return EWGSL_ERR_INVALID_ARG;
+        }
+    }
+    if (envelope) {
+        if (!isfinite(envelope->min_val) || !isfinite(envelope->max_val)) {
+            return EWGSL_ERR_NON_FINITE_CONST;
+        }
+    }
     EshkolWgslStatus st = sym_validate_gpu_safe(expr);
     if (st != EWGSL_OK) return st;
     if (deriv_expr) {
@@ -731,11 +863,11 @@ EshkolWgslStatus eshkol_wgsl_emit_scalar_ad_kernel(
     }
 
     buf_append_str(out, "  let value: f32 = ");
-    st = emit_wgsl_expr_inner(expr, "law_params", out);
+    st = emit_wgsl_expr_inner(expr, "law_params", out, 0);
     if (st != EWGSL_OK) return st;
     buf_append_str(out, ";\n  let deriv: f32 = ");
     if (deriv_expr) {
-        st = emit_wgsl_expr_inner(deriv_expr, "law_params", out);
+        st = emit_wgsl_expr_inner(deriv_expr, "law_params", out, 0);
         if (st != EWGSL_OK) return st;
     } else {
         buf_append_str(out, "0.0");

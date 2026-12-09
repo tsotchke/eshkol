@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3301/8281 public symbols documented (39.9%), 4980 undocumented.
+**Coverage:** 3305/8363 public symbols documented (39.5%), 5058 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -16,7 +16,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### (root headers)
 
-486/1076 symbols documented.
+486/1079 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -45,11 +45,11 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`strict_source_identity.h`](strict_source_identity.md) | 2 | 0 |
 | [`tensor_cross_entropy.h`](tensor_cross_entropy.md) | 5 | 0 |
 | [`tensor_validation.h`](tensor_validation.md) | 4 | 0 |
-| [`tensorcore_adapter.h`](tensorcore_adapter.md) | 37 | 0 |
+| [`tensorcore_adapter.h`](tensorcore_adapter.md) | 40 | 0 |
 
 ### `backend/`
 
-1368/3427 symbols documented.
+1372/3506 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -69,9 +69,12 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/cpu_features.h`](backend/cpu_features.md) | 49 | 22 |
 | [`backend/debug_artifact.h`](backend/debug_artifact.md) | 2 | 0 |
 | [`backend/differential_form_core.h`](backend/differential_form_core.md) | 17 | 12 |
+| [`backend/eshkol_facilities_emitter.h`](backend/eshkol_facilities_emitter.md) | 13 | 0 |
+| [`backend/eshkol_multiphysics_emitter.h`](backend/eshkol_multiphysics_emitter.md) | 21 | 0 |
 | [`backend/frechet_mean_core.h`](backend/frechet_mean_core.md) | 8 | 4 |
 | [`backend/function_cache.h`](backend/function_cache.md) | 30 | 11 |
 | [`backend/function_codegen.h`](backend/function_codegen.md) | 19 | 7 |
+| [`backend/gpu_law_emitter.h`](backend/gpu_law_emitter.md) | 16 | 0 |
 | [`backend/hash_codegen.h`](backend/hash_codegen.md) | 39 | 9 |
 | [`backend/homoiconic_codegen.h`](backend/homoiconic_codegen.md) | 16 | 11 |
 | [`backend/ir_builder.h`](backend/ir_builder.md) | 10 | 0 |
@@ -87,6 +90,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/parallel_codegen.h`](backend/parallel_codegen.md) | 62 | 19 |
 | [`backend/qllm_backward.h`](backend/qllm_backward.md) | 10 | 0 |
 | [`backend/riemannian_core.h`](backend/riemannian_core.md) | 115 | 50 |
+| [`backend/spirv_word_emitter.h`](backend/spirv_word_emitter.md) | 5 | 4 |
 | [`backend/static_callee_binding.h`](backend/static_callee_binding.md) | 13 | 7 |
 | [`backend/string_io_codegen.h`](backend/string_io_codegen.md) | 76 | 57 |
 | [`backend/system_codegen.h`](backend/system_codegen.md) | 290 | 275 |
@@ -101,6 +105,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/vm.h`](backend/vm.md) | 72 | 1 |
 | [`backend/vm_host_ops.h`](backend/vm_host_ops.md) | 25 | 0 |
 | [`backend/vm_limits.h`](backend/vm_limits.md) | 25 | 0 |
+| [`backend/wgsl_emitter.h`](backend/wgsl_emitter.md) | 24 | 0 |
 | [`backend/work_stealing_deque.h`](backend/work_stealing_deque.md) | 76 | 37 |
 
 ### `backend/gpu/`

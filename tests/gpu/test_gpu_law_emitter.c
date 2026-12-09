@@ -17,6 +17,8 @@
  */
 
 #include "eshkol/backend/gpu_law_emitter.h"
+#include "eshkol/backend/eshkol_multiphysics_emitter.h"
+#include "eshkol/backend/eshkol_facilities_emitter.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -246,6 +248,76 @@ int main(int argc, char** argv) {
         assert(s2 != NULL && strstr(s2, "f64_add") != NULL);
         free(s1);
         free(s2);
+    }
+
+    /* 9. Hardening negative controls: NULL/empty var_names, shared arena slab
+     *    zero-init, lexer error propagation, and >256 AST depth cap fail-closed. */
+    {
+        EshkolSymArena local_a;
+        eshkol_sym_arena_init(&local_a);
+        EshkolSymNode* out_n = NULL;
+
+        /* NULL var_names / NULL entry / empty entry in both parsers */
+        assert(eshkol_sym_parse_esk_define(&local_a, "(define (f x) x)", "f", NULL, 1, &out_n)
+               == EWGSL_ERR_INVALID_ARG);
+        assert(eshkol_mp_parse_esk_define(&local_a, "(define (f x) x)", "f", NULL, 1, &out_n)
+               == EWGSL_ERR_INVALID_ARG);
+        const char* null_v[2] = { "x", NULL };
+        assert(eshkol_sym_parse_esk_define(&local_a, "(define (f x y) (+ x y))", "f", null_v, 2, &out_n)
+               == EWGSL_ERR_INVALID_ARG);
+        assert(eshkol_mp_parse_esk_define(&local_a, "(define (f x y) (+ x y))", "f", null_v, 2, &out_n)
+               == EWGSL_ERR_INVALID_ARG);
+        const char* empty_v[1] = { "" };
+        assert(eshkol_sym_parse_esk_define(&local_a, "(define (f x) x)", "f", empty_v, 1, &out_n)
+               == EWGSL_ERR_INVALID_ARG);
+        assert(eshkol_mp_parse_esk_define(&local_a, "(define (f x) x)", "f", empty_v, 1, &out_n)
+               == EWGSL_ERR_INVALID_ARG);
+
+        /* Shared EshkolSymArena across gpu_law_emitter and multiphysics_emitter:
+         * must not read uninitialized slab.nodes[0].name under ASan/UBSan. */
+        const char* v_jk[2] = { "J", "k_vol" };
+        assert(eshkol_sym_parse_esk_define(
+            &local_a, "(define (p J k_vol) (* k_vol (- J 1.0)))", "p", v_jk, 2, &out_n) == EWGSL_OK);
+        const char* v_ab[2] = { "a", "b" };
+        assert(eshkol_mp_parse_esk_define(
+            &local_a, "(define (q a b) (+ a b))", "q", v_ab, 2, &out_n) == EWGSL_OK);
+
+        /* Unterminated string literal lexer error must fail closed in mp_esk_has_define */
+        EshkolPressureMgSpec pspec;
+        const char* bad_lex_pressure =
+            "(define (face-mobility inv_rho_a inv_rho_b) (/ (* 2.0 (* inv_rho_a inv_rho_b)) (+ inv_rho_a inv_rho_b)))\n"
+            "(define (helmholtz-diag inv_h2 mob_sum sigma) (+ (* inv_h2 mob_sum) sigma))\n"
+            "(define (pressure-flux-step inv_rho_face dp dt inv_h) (* (* dt inv_rho_face) (* dp inv_h)))\n"
+            "\"unterminated_string_literal\n";
+        assert(eshkol_mp_pressure_spec_from_esk(&local_a, bad_lex_pressure, &pspec) == EWGSL_ERR_INVALID_ARG);
+
+        /* Deep AST (>256 depth) fails closed across C99 / GLSL / sf64 / facilities emitters */
+        EshkolSymNode* deep = eshkol_sym_var(&local_a, "J");
+        for (int d = 0; d < 300; ++d) {
+            deep = eshkol_sym_binop(&local_a, ESYM_ADD, deep, eshkol_sym_const(&local_a, 1.0));
+        }
+        EshkolMpmKernelSpec deep_mpm;
+        memset(&deep_mpm, 0, sizeof(deep_mpm));
+        deep_mpm.iso_pressure_expr = deep;
+        deep_mpm.iso_stiffness_expr = eshkol_sym_const(&local_a, 1.0);
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_mpm_c99(&deep_mpm, &buf) == EWGSL_ERR_INVALID_ARG);
+        eshkol_wgsl_buf_free(&buf);
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_mpm_vulkan_glsl(&deep_mpm, &buf) == EWGSL_ERR_INVALID_ARG);
+        eshkol_wgsl_buf_free(&buf);
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_sf64_verify_wgsl(deep, NULL, &buf) == EWGSL_ERR_INVALID_ARG);
+        eshkol_wgsl_buf_free(&buf);
+
+        EshkolFacilitiesSpec deep_fac;
+        assert(eshkol_fac_spec_from_esk(&local_a, NULL, &deep_fac) == EWGSL_OK);
+        deep_fac.fvm_ideal_p_expr = deep;
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_facilities_c99(&deep_fac, &buf) == EWGSL_ERR_INVALID_ARG);
+        eshkol_wgsl_buf_free(&buf);
+
+        eshkol_sym_arena_free(&local_a);
     }
 
     eshkol_sym_arena_free(&arena);

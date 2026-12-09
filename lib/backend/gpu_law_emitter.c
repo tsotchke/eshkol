@@ -65,6 +65,7 @@ static void mbuf_cat(EshkolWgslBuf* buf, const char* s) {
 }
 
 static void mbuf_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
+    if (!buf || buf->oom) return;
     va_list ap;
     va_start(ap, fmt);
     va_list ap_copy;
@@ -72,6 +73,7 @@ static void mbuf_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
     int needed = vsnprintf(NULL, 0, fmt, ap);
     va_end(ap);
     if (needed < 0) {
+        buf->oom = 1;
         va_end(ap_copy);
         return;
     }
@@ -79,9 +81,13 @@ static void mbuf_fmt(EshkolWgslBuf* buf, const char* fmt, ...) {
         va_end(ap_copy);
         return;
     }
-    vsnprintf(buf->data + buf->len, (size_t)needed + 1u, fmt, ap_copy);
-    buf->len += (size_t)needed;
+    int written = vsnprintf(buf->data + buf->len, (size_t)needed + 1u, fmt, ap_copy);
     va_end(ap_copy);
+    if (written < 0) {
+        buf->oom = 1;
+        return;
+    }
+    buf->len += (size_t)needed;
 }
 
 /* ============================================================================
@@ -144,6 +150,7 @@ static const char* arena_intern_ident(EskParseCtx* ctx, const char* tok) {
     if (!ctx->str_slab || ctx->str_slab->used + need > ctx->str_slab->cap) {
         EskArenaStrSlab* s = (EskArenaStrSlab*)malloc(sizeof(EskArenaStrSlab));
         if (!s) return NULL;
+        memset(&s->slab, 0, sizeof(s->slab));
         s->slab.len = ESHKOL_SYM_SLAB_CAP;
         s->used = 0u;
         s->cap = ESK_STR_SLAB_BYTES;
@@ -446,6 +453,10 @@ EshkolWgslStatus eshkol_sym_parse_esk_define(
     EshkolSymNode** out_expr
 ) {
     if (!arena || !esk_source || !define_name || !out_expr) return EWGSL_ERR_INVALID_ARG;
+    if (var_count > 0 && !var_names) return EWGSL_ERR_INVALID_ARG;
+    for (size_t i = 0; i < var_count; ++i) {
+        if (!var_names[i] || var_names[i][0] == '\0') return EWGSL_ERR_INVALID_ARG;
+    }
     *out_expr = NULL;
 
     EskLexer lx = { esk_source, 0, strlen(esk_source), 0 };
@@ -704,29 +715,35 @@ static void append_float_lit(EshkolWgslBuf* out, double v, int is_f32) {
     if (is_f32) mbuf_cat(out, "f");
 }
 
-static EshkolWgslStatus emit_c_style_expr(
+#define MPM_EMIT_MAX_DEPTH 256
+
+static EshkolWgslStatus emit_c_style_expr_depth(
     const EshkolSymNode* expr,
     const char* param_prefix,
     int is_f32,
-    EshkolWgslBuf* out
+    EshkolWgslBuf* out,
+    int depth
 ) {
     if (!expr) return EWGSL_ERR_NULL;
+    if (depth > MPM_EMIT_MAX_DEPTH) return EWGSL_ERR_INVALID_ARG;
     switch (expr->op) {
     case ESYM_CONST:
         if (!isfinite(expr->const_val)) return EWGSL_ERR_NON_FINITE_CONST;
         append_float_lit(out, expr->const_val, is_f32);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_VAR:
+        if (!expr->name || !expr->name[0]) return EWGSL_ERR_INVALID_ARG;
         mbuf_cat(out, expr->name);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_PARAM:
         if (!param_prefix) return EWGSL_ERR_FORBIDDEN_GPU_OP;
+        if (!expr->name || !expr->name[0]) return EWGSL_ERR_INVALID_ARG;
         if (param_prefix[0]) mbuf_fmt(out, "%s%s", param_prefix, expr->name);
         else mbuf_cat(out, expr->name);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_NEG:
         mbuf_cat(out, "(-(");
-        { EshkolWgslStatus s = emit_c_style_expr(expr->left, param_prefix, is_f32, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_c_style_expr_depth(expr->left, param_prefix, is_f32, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, "))");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_ADD:
@@ -735,10 +752,10 @@ static EshkolWgslStatus emit_c_style_expr(
     case ESYM_DIV: {
         const char* sym = expr->op == ESYM_ADD ? " + " : expr->op == ESYM_SUB ? " - " : expr->op == ESYM_MUL ? " * " : " / ";
         mbuf_cat(out, "(");
-        EshkolWgslStatus s = emit_c_style_expr(expr->left, param_prefix, is_f32, out);
+        EshkolWgslStatus s = emit_c_style_expr_depth(expr->left, param_prefix, is_f32, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, sym);
-        s = emit_c_style_expr(expr->right, param_prefix, is_f32, out);
+        s = emit_c_style_expr_depth(expr->right, param_prefix, is_f32, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -750,10 +767,10 @@ static EshkolWgslStatus emit_c_style_expr(
                        : expr->op == ESYM_MIN ? (is_f32 ? "min(" : "fmin(")
                        : (is_f32 ? "max(" : "fmax(");
         mbuf_cat(out, fn);
-        EshkolWgslStatus s = emit_c_style_expr(expr->left, param_prefix, is_f32, out);
+        EshkolWgslStatus s = emit_c_style_expr_depth(expr->left, param_prefix, is_f32, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ", ");
-        s = emit_c_style_expr(expr->right, param_prefix, is_f32, out);
+        s = emit_c_style_expr_depth(expr->right, param_prefix, is_f32, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -768,7 +785,7 @@ static EshkolWgslStatus emit_c_style_expr(
                          expr->op == ESYM_COS ? "cos(" : expr->op == ESYM_EXP ? "exp(" :
                          expr->op == ESYM_LOG ? "log(" : "fabs(";
         mbuf_cat(out, fn);
-        EshkolWgslStatus s = emit_c_style_expr(expr->left, param_prefix, is_f32, out);
+        EshkolWgslStatus s = emit_c_style_expr_depth(expr->left, param_prefix, is_f32, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -776,6 +793,15 @@ static EshkolWgslStatus emit_c_style_expr(
     default:
         return EWGSL_ERR_FORBIDDEN_GPU_OP;
     }
+}
+
+static EshkolWgslStatus emit_c_style_expr(
+    const EshkolSymNode* expr,
+    const char* param_prefix,
+    int is_f32,
+    EshkolWgslBuf* out
+) {
+    return emit_c_style_expr_depth(expr, param_prefix, is_f32, out, 0);
 }
 
 static void append_glsl_float_lit(EshkolWgslBuf* out, double v, int is_f64) {
@@ -789,18 +815,21 @@ static void append_glsl_float_lit(EshkolWgslBuf* out, double v, int is_f64) {
     if (is_f64) mbuf_cat(out, "lf");
 }
 
-static EshkolWgslStatus emit_glsl_expr(
+static EshkolWgslStatus emit_glsl_expr_depth(
     const EshkolSymNode* expr,
     int is_f64,
-    EshkolWgslBuf* out
+    EshkolWgslBuf* out,
+    int depth
 ) {
     if (!expr) return EWGSL_ERR_NULL;
+    if (depth > MPM_EMIT_MAX_DEPTH) return EWGSL_ERR_INVALID_ARG;
     switch (expr->op) {
     case ESYM_CONST:
         if (!isfinite(expr->const_val)) return EWGSL_ERR_NON_FINITE_CONST;
         append_glsl_float_lit(out, expr->const_val, is_f64);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_VAR:
+        if (!expr->name || !expr->name[0]) return EWGSL_ERR_INVALID_ARG;
         mbuf_cat(out, expr->name);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_PARAM:
@@ -808,7 +837,7 @@ static EshkolWgslStatus emit_glsl_expr(
         return EWGSL_ERR_FORBIDDEN_GPU_OP;
     case ESYM_NEG:
         mbuf_cat(out, "(-(");
-        { EshkolWgslStatus s = emit_glsl_expr(expr->left, is_f64, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_glsl_expr_depth(expr->left, is_f64, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, "))");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_ADD:
@@ -817,10 +846,10 @@ static EshkolWgslStatus emit_glsl_expr(
     case ESYM_DIV: {
         const char* sym = expr->op == ESYM_ADD ? " + " : expr->op == ESYM_SUB ? " - " : expr->op == ESYM_MUL ? " * " : " / ";
         mbuf_cat(out, "(");
-        EshkolWgslStatus s = emit_glsl_expr(expr->left, is_f64, out);
+        EshkolWgslStatus s = emit_glsl_expr_depth(expr->left, is_f64, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, sym);
-        s = emit_glsl_expr(expr->right, is_f64, out);
+        s = emit_glsl_expr_depth(expr->right, is_f64, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -832,10 +861,10 @@ static EshkolWgslStatus emit_glsl_expr(
                        : expr->op == ESYM_MIN ? "min("
                        : "max(";
         mbuf_cat(out, fn);
-        EshkolWgslStatus s = emit_glsl_expr(expr->left, is_f64, out);
+        EshkolWgslStatus s = emit_glsl_expr_depth(expr->left, is_f64, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ", ");
-        s = emit_glsl_expr(expr->right, is_f64, out);
+        s = emit_glsl_expr_depth(expr->right, is_f64, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -853,7 +882,7 @@ static EshkolWgslStatus emit_glsl_expr(
                        : expr->op == ESYM_EXP  ? (is_f64 ? "ulg_exp_f64(" : "exp(")
                        : (is_f64 ? "ulg_log_f64(" : "log(");
         mbuf_cat(out, fn);
-        EshkolWgslStatus s = emit_glsl_expr(expr->left, is_f64, out);
+        EshkolWgslStatus s = emit_glsl_expr_depth(expr->left, is_f64, out, depth + 1);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -863,64 +892,78 @@ static EshkolWgslStatus emit_glsl_expr(
     }
 }
 
+static EshkolWgslStatus emit_glsl_expr(
+    const EshkolSymNode* expr,
+    int is_f64,
+    EshkolWgslBuf* out
+) {
+    return emit_glsl_expr_depth(expr, is_f64, out, 0);
+}
+
 static void emit_sf64_const_wgsl(EshkolWgslBuf* out, double v) {
     uint64_t bits = 0;
     memcpy(&bits, &v, sizeof(bits));
     mbuf_fmt(out, "vec2<u32>(0x%08xu, 0x%08xu)", (uint32_t)(bits & 0xffffffffu), (uint32_t)(bits >> 32));
 }
 
-static EshkolWgslStatus emit_sf64_wgsl_expr(const EshkolSymNode* expr, EshkolWgslBuf* out) {
+static EshkolWgslStatus emit_sf64_wgsl_expr_depth(const EshkolSymNode* expr, EshkolWgslBuf* out, int depth) {
     if (!expr) return EWGSL_ERR_NULL;
+    if (depth > MPM_EMIT_MAX_DEPTH) return EWGSL_ERR_INVALID_ARG;
     switch (expr->op) {
     case ESYM_CONST:
         if (!isfinite(expr->const_val)) return EWGSL_ERR_NON_FINITE_CONST;
         emit_sf64_const_wgsl(out, expr->const_val);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_VAR:
+        if (!expr->name || !expr->name[0]) return EWGSL_ERR_INVALID_ARG;
         mbuf_cat(out, expr->name);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_NEG:
         mbuf_cat(out, "f64_neg(");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->left, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->left, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_ABS:
         mbuf_cat(out, "f64_abs(");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->left, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->left, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_ADD:
         mbuf_cat(out, "f64_add(");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->left, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->left, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ", ");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->right, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->right, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_SUB:
         mbuf_cat(out, "f64_add(");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->left, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->left, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ", f64_neg(");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->right, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->right, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, "))");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_MUL:
         mbuf_cat(out, "f64_mul(");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->left, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->left, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ", ");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->right, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->right, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_DIV:
         mbuf_cat(out, "f64_div(");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->left, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->left, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ", ");
-        { EshkolWgslStatus s = emit_sf64_wgsl_expr(expr->right, out); if (s != EWGSL_OK) return s; }
+        { EshkolWgslStatus s = emit_sf64_wgsl_expr_depth(expr->right, out, depth + 1); if (s != EWGSL_OK) return s; }
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     default:
         /* Fail closed on unbound ESYM_PARAM or unsupported transcendentals */
         return EWGSL_ERR_FORBIDDEN_GPU_OP;
     }
+}
+
+static EshkolWgslStatus emit_sf64_wgsl_expr(const EshkolSymNode* expr, EshkolWgslBuf* out) {
+    return emit_sf64_wgsl_expr_depth(expr, out, 0);
 }
 
 /* ============================================================================
