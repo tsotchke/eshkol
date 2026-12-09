@@ -16,7 +16,9 @@
 #   ideal_invariance_roundtrip_jit / _aot        produce -> check -> expected-subject admission -> substitution
 #   ideal_invariance_corpus                      stored oracle-decided cases, python3 only
 #   polynomial_map_invariance_jit / _aot, _roundtrip_jit / _aot, _corpus   the same five for ADR-0067
-# ideal_invariance_qualification and polynomial_map_invariance_qualification
+#   parametric_map_invariance_jit / _aot, _roundtrip_jit / _aot, _corpus   the same five for ADR-0068
+# ideal_invariance_qualification, polynomial_map_invariance_qualification and
+# parametric_map_invariance_qualification
 # (the same cases decided again by sympy, with
 # the limit cases) are registered with CTest but are not entries of this gate:
 # they need sympy, and this gate counts a test that did not pass as a failure.
@@ -61,8 +63,8 @@ WORK="$BUILD_DIR_PATH/test-work/certificate-gate"
 mkdir -p "$WORK"
 export ESHKOL_PATH="$REPO_ROOT/lib${ESHKOL_PATH:+:$ESHKOL_PATH}"
 
-TESTS='^(certify_form_jit|certify_form_aot|certify_form_direct_vm|certificate_jit|certificate_aot|certificate_roundtrip_jit|certificate_roundtrip_aot|certificate_check_fixtures|certificate_tamper_fixtures|certificate_lean_export_current|ideal_invariance_jit|ideal_invariance_aot|ideal_invariance_roundtrip_jit|ideal_invariance_roundtrip_aot|ideal_invariance_corpus|polynomial_map_invariance_jit|polynomial_map_invariance_aot|polynomial_map_invariance_roundtrip_jit|polynomial_map_invariance_roundtrip_aot|polynomial_map_invariance_corpus|transcript_jit|transcript_aot|transcript_replay_check|polynomial_exact_jit|polynomial_exact_aot|ring_jit|ring_aot|multimodular_jit|multimodular_aot|exact_psd_jit|exact_psd_aot|certified_solve_jit|certified_solve_aot)$'
-EXPECTED=33
+TESTS='^(certify_form_jit|certify_form_aot|certify_form_direct_vm|certificate_jit|certificate_aot|certificate_roundtrip_jit|certificate_roundtrip_aot|certificate_check_fixtures|certificate_tamper_fixtures|certificate_lean_export_current|ideal_invariance_jit|ideal_invariance_aot|ideal_invariance_roundtrip_jit|ideal_invariance_roundtrip_aot|ideal_invariance_corpus|polynomial_map_invariance_jit|polynomial_map_invariance_aot|polynomial_map_invariance_roundtrip_jit|polynomial_map_invariance_roundtrip_aot|polynomial_map_invariance_corpus|parametric_map_invariance_jit|parametric_map_invariance_aot|parametric_map_invariance_roundtrip_jit|parametric_map_invariance_roundtrip_aot|parametric_map_invariance_corpus|transcript_jit|transcript_aot|transcript_replay_check|polynomial_exact_jit|polynomial_exact_aot|ring_jit|ring_aot|multimodular_jit|multimodular_aot|exact_psd_jit|exact_psd_aot|certified_solve_jit|certified_solve_aot)$'
+EXPECTED=38
 
 emit_event() { # PASS|FAIL snippet
     python3 - "$TRACE_FILE" "$1" "$2" <<'PY'

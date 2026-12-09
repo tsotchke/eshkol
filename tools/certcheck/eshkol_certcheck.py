@@ -30,7 +30,7 @@ ran out of a stated resource limit: nothing is asserted about the claim);
 
 Every document is also subject to document limits (encoded size, number of
 claims, length of a JSON integer literal, and the aggregate work and term
-products of its ideal_invariance and polynomial_map_invariance claims); a document beyond one of them is
+products of its claims of the kinds that have a work counter); a document beyond one of them is
 INCONCLUSIVE with an identifier resource.document-* or
 resource.json-integer-digits. Malformed JSON is REJECTED.
 """
@@ -107,6 +107,18 @@ Per kind (theorem relied on):
                           Q[x1..xn]. The checker forms every g o T itself and
                           requires g o T - g = 0. It says nothing about
                           ideals, vector fields or maps with denominators.
+  parametric_map_invariance
+                          The same, in Q[theta, x]: g o T_theta - g =
+                          sum_k M_k h_k with h_k in the parameters only. It
+                          holds for all theta; it says g o T = g only where
+                          every h_k vanishes.
+  polynomial_map_invariance_instance
+                          Evaluation at rational parameter values is a ring
+                          homomorphism Q[theta, x] -> Q[x]. From a parent this
+                          run accepted, values at which every h_k is zero, and
+                          the checker's own instantiation of the parent's map,
+                          g o T = g for the instantiated map. A parent is
+                          trusted only because this run checked it.
 """
 
 
@@ -1070,6 +1082,224 @@ def k_polynomial_map_invariance(inp, out, wit, document=None):
         raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
 
 
+# ---------------------------------------------------------------------------
+# parametric_map_invariance and polynomial_map_invariance_instance (ADR-0068)
+#
+# Parent: in Q[theta_1..theta_p, x_1..x_n],
+#     g_i(T_theta(x)) - g_i(x) = sum_k M_ik(theta, x) h_k(theta),
+# with assumptions h_k in the parameters only and cofactors M as witness.
+# Instance: a concrete polynomial_map_invariance proposition, a reference to a
+# parent this run has already accepted, and one rational per parameter. The
+# checker evaluates every assumption at the substitution, instantiates the
+# parent's map itself and compares the result with the stated proposition.
+# The subject of an instance is the subject of the direct claim about the same
+# proposition: how a proposition was established is not part of its identity.
+# ---------------------------------------------------------------------------
+
+PAR_KIND, INST_KIND = "parametric_map_invariance", "polynomial_map_invariance_instance"
+PAR_SCHEMA = "parametric_map_invariance.v1"
+INST_SCHEMA = "polynomial_map_invariance_instance.v1"
+INST_PARENT_SCHEMAS = (PAR_SCHEMA,)           # the parent schema versions instance v1 admits
+II_LIMITS["registry-entries"] = 256           # parametric claims recorded in one run
+II_LIMITS["registry-residence"] = 64 << 20    # estimated bytes of the accepted parents held in one run
+
+
+class ParentRegistry:
+    """The parametric claims checked so far in this run, by evidence id, with their outcomes.
+
+    An entry is written only by this checker having checked the claim. An
+    accepted entry is never replaced. Nothing is read from or written to
+    storage: validity does not outlive the run."""
+
+    def __init__(self):
+        self.entries = {}
+        self.residence = 0
+        self.pending = None      # parsed content of the parametric claim being checked
+
+    def record(self, claim, verdict, detail):
+        evidence, parsed, self.pending = claim.get("id"), self.pending, None
+        if not isinstance(evidence, str):
+            return verdict, detail
+        known = self.entries.get(evidence)
+        if known is not None and known["verdict"] == "ACCEPTED":
+            return verdict, detail
+        entry = {"verdict": verdict, "subject": None, "parsed": None}
+        if verdict == "ACCEPTED":
+            params, names, H, G, T = parsed
+            nbytes = sum(ii_poly_bytes(q, len(params) + len(names)) for q in (*H, *G, *T))
+            if known is None and len(self.entries) >= II_LIMITS["registry-entries"]:
+                verdict, detail = "INCONCLUSIVE", f"resource.registry-entries: too many parametric claims in one run (limit {II_LIMITS['registry-entries']})"
+            elif self.residence + nbytes > II_LIMITS["registry-residence"]:
+                verdict, detail = "INCONCLUSIVE", f"resource.registry-residence: the accepted parents of this run are too large (limit {II_LIMITS['registry-residence']})"
+            else:
+                self.residence += nbytes
+                entry = {"verdict": verdict, "subject": ii_subject_id(PAR_KIND, claim["inputs"]), "parsed": parsed}
+            entry["verdict"] = verdict
+        if known is not None or len(self.entries) < II_LIMITS["registry-entries"]:
+            self.entries[evidence] = entry
+        return verdict, detail
+
+
+def par_inputs(inp, budget):
+    """Shape and canonical form of a parametric proposition -> (parameters, variables, H, G, T)."""
+    if not (isinstance(inp, dict) and list(inp.keys()) == ["schema", "ring", "assumptions", "observables", "map"]):
+        ii_reject("invalid.shape", "inputs must be exactly schema, ring, assumptions, observables, map, in this order")
+    if inp["schema"] != PAR_SCHEMA:
+        ii_reject("unsupported.schema", f"schema must be {PAR_SCHEMA}")
+    params, names = ii_ring(inp["ring"], extra=("parameters",))
+    p, n = len(params), len(names)
+    total = p + n
+    assumptions, obs, tmap = inp["assumptions"], inp["observables"], inp["map"]
+    if not isinstance(assumptions, list):
+        ii_reject("invalid.shape", "assumptions must be a list")
+    if not (isinstance(obs, list) and obs):
+        ii_reject("invalid.shape", "at least one observable is required")
+    if len(obs) + len(assumptions) > II_LIMITS["generators"]:
+        ii_stop("generators", f"{len(obs)} observables and {len(assumptions)} assumptions")
+    if not (isinstance(tmap, list) and len(tmap) == n):
+        ii_reject("invalid.shape", f"the map needs one component per variable ({n})")
+    for k, h in enumerate(assumptions):
+        if not isinstance(h, list):
+            ii_reject("unsupported.assumption", f"assumption {k} is not a polynomial equality (a term list meaning h = 0)")
+    for k, t in enumerate(tmap):
+        if isinstance(t, dict):
+            ii_reject("unsupported.rational-map", f"map component {k} is not a polynomial term list")
+    H = [ii_polynomial(h, total, f"assumption {k}", budget) for k, h in enumerate(assumptions)]
+    G = [ii_polynomial(g, total, f"observable {i}", budget) for i, g in enumerate(obs)]
+    T = [ii_polynomial(t, total, f"map component {k}", budget) for k, t in enumerate(tmap)]
+    for k, h in enumerate(H):
+        if any(any(e[p:]) for e in h):
+            ii_reject("unsupported.assumption", f"assumption {k} involves a variable; assumptions are equalities in the parameters only")
+    for i, g in enumerate(G):
+        if any(any(e[:p]) for e in g):
+            ii_reject("unsupported.parametric-observable", f"observable {i} involves a parameter")
+    return params, names, H, G, T
+
+
+def par_check(inp, out, wit, document=None):
+    """-> (detail, parsed proposition). Raises Reject or Inconclusive."""
+    budget = IIBudget(document)
+    try:
+        if not (isinstance(wit, dict) and list(wit.keys()) == ["cofactors"]):
+            ii_reject("invalid.shape", "witness must be exactly cofactors")
+        if out != {"t": "bool", "v": True}:
+            ii_reject("invalid.output", "the output of an invariance claim is the constant true")
+        params, names, H, G, T = par_inputs(inp, budget)
+        total = len(params) + len(names)
+        rows = wit["cofactors"]
+        if not (isinstance(rows, list) and len(rows) == len(G)
+                and all(isinstance(r, list) and len(r) == len(H) for r in rows)):
+            ii_reject("invalid.shape", f"cofactors must be {len(G)} rows of {len(H)} term lists")
+        M = [[ii_polynomial(c, total, f"cofactor ({i},{k})", budget) for k, c in enumerate(r)] for i, r in enumerate(rows)]
+        images = [None] * len(params) + T          # a parameter is mapped to itself
+        one = {(0,) * total: Fraction(1)}
+        for i, g in enumerate(G):
+            acc = ii_compose(g, images, total, budget)
+            ii_addmul(acc, g, one, -1, total, budget)
+            for k, h in enumerate(H):
+                ii_addmul(acc, M[i][k], h, -1, total, budget)
+            if acc:
+                ii_reject("invalid.identity-remainder",
+                          f"g_{i} o T - g_{i} - sum_k M_{i}k h_k has {len(acc)} remaining term(s)")
+        detail = (f"g o T_theta - g = sum_k M_k h_k for {len(G)} observable(s), {len(params)} parameter(s), "
+                  f"{len(H)} assumption(s); subject={ii_subject_id(PAR_KIND, inp)} "
+                  f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
+        return detail, (params, names, H, G, T)
+    except (MemoryError, RecursionError, OverflowError) as e:
+        raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
+
+
+def k_parametric_map_invariance(inp, out, wit, document=None):
+    return par_check(inp, out, wit, document)[0]
+
+
+def inst_evaluate(poly, values, p, budget):
+    """poly(values, x) as {variable exponents: Fraction}: the parameters replaced by rationals, every product charged."""
+    cap = II_LIMITS["intermediate-coefficient-bits"]
+    out = {}
+    for e, c in poly.items():
+        value = c
+        for j in range(p):
+            if e[j]:
+                length = ii_bits(values[j]) * e[j]
+                if length > cap:
+                    ii_stop("intermediate-coefficient-bits", "a power of a substituted value is too long")
+                budget.charge(16 + (length * length) // 64 + (ii_bits(value) * length) // 64)
+                value = value * values[j] ** e[j]
+        if max(value.numerator.bit_length(), value.denominator.bit_length()) > cap:
+            ii_stop("intermediate-coefficient-bits", "an instantiated coefficient is too long")
+        m = e[p:]
+        old = out.get(m)
+        budget.charge(16 + len(m) + ((ii_bits(value) + (ii_bits(old) if old is not None else 0)) ** 2) // 4096)
+        total = value if old is None else old + value
+        if total == 0:
+            out.pop(m, None)
+        else:
+            out[m] = total
+    return out
+
+
+def inst_check(inp, out, wit, document=None, registry=None):
+    budget = IIBudget(document)
+    try:
+        if not (isinstance(inp, dict) and list(inp.keys()) == ["schema", "proposition"]):
+            ii_reject("invalid.shape", "inputs must be exactly schema, proposition")
+        if inp["schema"] != INST_SCHEMA:
+            ii_reject("unsupported.schema", f"schema must be {INST_SCHEMA}")
+        if out != {"t": "bool", "v": True}:
+            ii_reject("invalid.output", "the output of an invariance claim is the constant true")
+        if not (isinstance(wit, dict) and list(wit.keys()) == ["parent", "substitution"]):
+            ii_reject("invalid.shape", "witness must be exactly parent, substitution")
+        parent = wit["parent"]
+        if not (isinstance(parent, dict) and list(parent.keys()) == ["evidence", "subject", "schema"]
+                and all(isinstance(v, str) for v in parent.values())):
+            ii_reject("invalid.shape", "parent must be exactly evidence, subject, schema, all strings")
+        names, G, T = pmi_inputs(inp["proposition"], budget)
+        if parent["schema"] not in INST_PARENT_SCHEMAS:
+            ii_reject("unsupported.parent-schema", f"instance v1 admits parents of {', '.join(INST_PARENT_SCHEMAS)} only")
+        entry = registry.entries.get(parent["evidence"]) if registry is not None else None
+        if entry is None:
+            ii_reject("dependency.missing", "no parametric claim with this evidence id was checked earlier in this run; "
+                                            "an identifier names evidence and does not establish it")
+        if entry["verdict"] == "INCONCLUSIVE":
+            raise Inconclusive("dependency.inconclusive: the check of the parent stopped at a limit")
+        if entry["verdict"] != "ACCEPTED":
+            ii_reject("dependency.rejected", "the parent was presented in this run and was not accepted")
+        if entry["subject"] != parent["subject"]:
+            ii_reject("dependency.subject-mismatch", "the accepted parent is about another subject than the one named")
+        params, pnames, H, PG, PT = entry["parsed"]
+        p = len(params)
+        sub = wit["substitution"]
+        if not (isinstance(sub, list) and len(sub) == p):
+            ii_reject("invalid.substitution", f"the substitution needs one value per parent parameter ({p})")
+        try:
+            values = [ii_rational(v, budget) for v in sub]
+        except Reject as e:
+            ii_reject("invalid.substitution", str(e))
+        for k, h in enumerate(H):
+            if inst_evaluate(h, values, p, budget):
+                ii_reject("invalid.assumption-undischarged", f"assumption {k} of the parent is not zero at the substitution")
+        if pnames != names:
+            ii_reject("invalid.instantiation-mismatch", "the variables of the proposition are not the parent's variables")
+        if len(G) != len(PG):
+            ii_reject("invalid.instantiation-mismatch", f"the parent has {len(PG)} observable(s), the proposition {len(G)}")
+        for i, g in enumerate(PG):
+            if {e[p:]: c for e, c in g.items()} != G[i]:
+                ii_reject("invalid.instantiation-mismatch", f"observable {i} of the proposition is not the parent's")
+        for k, t in enumerate(PT):
+            if inst_evaluate(t, values, p, budget) != T[k]:
+                ii_reject("invalid.instantiation-mismatch", f"map component {k} of the proposition is not the instantiated parent map")
+        return (f"instance of {parent['evidence']} at {p} parameter value(s); "
+                f"subject={ii_subject_id('polynomial_map_invariance', inp['proposition'])} "
+                f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
+    except (MemoryError, RecursionError, OverflowError) as e:
+        raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
+
+
+def k_polynomial_map_invariance_instance(inp, out, wit, document=None):
+    return inst_check(inp, out, wit, document, None)
+
+
 KINDS = {
     "rank": k_rank,
     "determinant": k_determinant,
@@ -1087,14 +1317,21 @@ KINDS = {
     "cohomology_class": k_cohomology_class,
     "ideal_invariance": k_ideal_invariance,
     "polynomial_map_invariance": k_polynomial_map_invariance,
+    PAR_KIND: k_parametric_map_invariance,
+    INST_KIND: k_polynomial_map_invariance_instance,
 }
 
 # Kinds with stated limits, stable failure identifiers and a subject identifier.
-ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance")
+ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance", PAR_KIND, INST_KIND)
+# Kinds that establish a concrete proposition and are therefore held to --expect-subject. A parametric
+# claim is supporting evidence: it is exempt, and it never establishes the expected subject.
+SUBJECT_KINDS = ("ideal_invariance", "polynomial_map_invariance", INST_KIND)
 
 
 def subject_of(claim):
     """The subject identifier of an accepted claim of an accounted kind: which proposition it establishes."""
+    if claim["kind"] == INST_KIND:
+        return ii_subject_id("polynomial_map_invariance", claim["inputs"]["proposition"])
     return ii_subject_id(claim["kind"], claim["inputs"])
 
 # The premises a kind may carry: fixed here, never taken from the claim.
@@ -1127,10 +1364,20 @@ def claim_hash(claim):
     return fnv1a_64(canonical({k: claim[k] for k in FIELDS[:7]}))
 
 
-def check_claim(claim, document=None):
+def check_claim(claim, document=None, registry=None):
     """Returns (verdict, detail); verdict is ACCEPTED, CONDITIONAL, REJECTED or,
     for a kind with stated resource limits, INCONCLUSIVE. @p document, when
-    given, is the DocumentBudget the claim's work is also charged to."""
+    given, is the DocumentBudget the claim's work is also charged to.
+    @p registry, when given, is the ParentRegistry of the run: a parametric
+    claim is recorded in it and an instance resolves its parent in it. Without
+    one, no instance has a parent."""
+    verdict, detail = check_claim_alone(claim, document, registry)
+    if registry is not None and isinstance(claim, dict) and claim.get("kind") == PAR_KIND:
+        verdict, detail = registry.record(claim, verdict, detail)
+    return verdict, detail
+
+
+def check_claim_alone(claim, document, registry):
     try:
         need(isinstance(claim, dict) and list(claim.keys()) == FIELDS, "claim fields or their order")
         need(claim["id"] == claim_id(claim), "id does not match the content")
@@ -1142,7 +1389,13 @@ def check_claim(claim, document=None):
         names = [p.get("name") for p in claim["premises"]] if isinstance(claim["premises"], list) else None
         need(names == PREMISES.get(kind, []), "premises differ from the kind's fixed premises")
         need(isinstance(claim["inputs"], dict) and isinstance(claim["witness"], dict), "inputs/witness")
-        if kind in ACCOUNTED_KINDS:
+        if kind == PAR_KIND:
+            detail, parsed = par_check(claim["inputs"], claim["output"], claim["witness"], document)
+            if registry is not None:
+                registry.pending = parsed
+        elif kind == INST_KIND:
+            detail = inst_check(claim["inputs"], claim["output"], claim["witness"], document, registry)
+        elif kind in ACCOUNTED_KINDS:
             detail = KINDS[kind](claim["inputs"], claim["output"], claim["witness"], document)
         else:
             detail = KINDS[kind](claim["inputs"], claim["output"], claim["witness"])
@@ -1159,7 +1412,7 @@ def ii_classified(claim, detail):
     """Every rejection of a claim of an accounted kind carries a stable identifier."""
     if not (isinstance(claim, dict) and claim.get("kind") in ACCOUNTED_KINDS):
         return detail
-    return detail if detail.startswith(("invalid.", "unsupported.")) else f"invalid.malformed: {detail}"
+    return detail if detail.startswith(("invalid.", "unsupported.", "dependency.")) else f"invalid.malformed: {detail}"
 
 
 def no_duplicate_keys(pairs):
@@ -1207,11 +1460,12 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
     if not claims:
         print("  REJECTED: a certificate document with no claims", file=out)
         tally["rejected"] = True
+    registry = tally.setdefault("registry", ParentRegistry())
     for i, claim in enumerate(claims):
-        verdict, detail = check_claim(claim, budget)
+        verdict, detail = check_claim(claim, budget, registry)
         kind = claim.get("kind", "?") if isinstance(claim, dict) else "?"
         label = claim.get("label", f"#{i}") if isinstance(claim, dict) else f"#{i}"
-        if expect_subject is not None and kind in ACCOUNTED_KINDS and verdict == "ACCEPTED":
+        if expect_subject is not None and kind in SUBJECT_KINDS and verdict == "ACCEPTED":
             subject = subject_of(claim)
             if subject == expect_subject:
                 tally["subject_established"] = True

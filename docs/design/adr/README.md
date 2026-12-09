@@ -89,6 +89,7 @@ documentation hub lists the same records in
 | [0065](0065-native-observation.md) | Native observation and execution evidence | Proposed | 2026-12-02 | — |
 | [0066](0066-ideal-invariance-certificates.md) | Ideal-invariance certificates, subject identity and inconclusive verdicts | Proposed — implemented in `core.ideal_invariance` and `tools/certcheck` | 2026-12-08 | `lib/core/ideal_invariance.esk`, `tools/certcheck/eshkol_certcheck.py`; suites `tests/stdlib/ideal_invariance_test.esk`, `tests/certificates/run_ideal_invariance_*.py` |
 | [0067](0067-polynomial-map-invariance-certificates.md) | Polynomial-map invariance certificates: an observable unchanged by a finite polynomial map | Proposed — implemented in `core.polynomial_map_invariance` and `tools/certcheck` | 2026-12-09 | `lib/core/polynomial_map_invariance.esk`, `lib/core/canonical_polynomial.esk`, `tools/certcheck/eshkol_certcheck.py`; suites `tests/stdlib/polynomial_map_invariance_test.esk`, `tests/certificates/run_polynomial_map_invariance_*.py` |
+| [0068](0068-parametric-map-invariance-and-instances.md) | Parametric map invariance and certified instances: one subject by two forms of evidence; dependency outcomes | Proposed — implemented in `core.parametric_map_invariance` and `tools/certcheck` | 2026-12-09 | `lib/core/parametric_map_invariance.esk`, `tools/certcheck/eshkol_certcheck.py`; suites `tests/stdlib/parametric_map_invariance_test.esk`, `tests/certificates/run_parametric_map_invariance_*.py` |
 
 ## Numbering
 
