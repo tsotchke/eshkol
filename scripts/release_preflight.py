@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,12 +55,17 @@ def check_static(tag: str, role: str) -> list[str]:
 
     # 5. Build-free Step 23 release checks (catch changelog/doc/oracle drift in seconds)
     for script_args in (
-        ["scripts/check_changelog_completeness.py"],
-        ["scripts/check_ledger_integrity.py"],
-        ["scripts/check_oracle_schema.py"],
-        ["scripts/check_ps1_encoding.py"],
-        ["scripts/check_public_api_docs.py"],
-        ["scripts/check_required_context_consistency.py", "--offline"],
+        ["scripts/check_changelog_completeness.py", "--no-trace"],
+        ["scripts/check_ledger_integrity.py", "--no-trace"],
+        ["scripts/check_oracle_schema.py", "--no-trace"],
+        ["scripts/check_ps1_encoding.py", "--no-trace"],
+        ["scripts/check_public_api_docs.py", "--no-trace"],
+        ["scripts/check_required_context_consistency.py", "--offline", "--no-trace"],
+        ["scripts/check_doc_front_matter.py", "--no-trace"],
+        ["scripts/audit_oracle_false_green.py", "--no-trace"],
+        ["scripts/gen_api_docs.py", "--check", "--no-trace"],
+        ["scripts/check_test_coverage.py"],
+        ["scripts/check_self_verdicts.py", "--self-test"],
     ):
         r = subprocess.run(
             [sys.executable, str(ROOT / script_args[0]), *script_args[1:]],
@@ -84,17 +91,71 @@ def check_ctest_count(build_dir: Path) -> list[str]:
     return errors
 
 
+POST_BUILD_SMOKE_CTEST_REGEX = (
+    r"^(node_identity_test|semantic_identity_test|platform_x11|"
+    r"v1_3_jit_cache_runtime_smoke|qubit_linearity_engine_parity_gate|"
+    r"closure_upvalue_capacity_overflow_gate|abi_layout_pin_test)$"
+)
+
+
+def check_post_build(post_build_dir: Path) -> list[str]:
+    errors: list[str] = []
+    resolved_dir = post_build_dir.resolve()
+    eshkol_run = resolved_dir / "eshkol-run"
+    if not eshkol_run.is_file() or not os.access(eshkol_run, os.X_OK):
+        return [f"post-build eshkol-run missing or not executable: {eshkol_run}"]
+
+    with tempfile.TemporaryDirectory(prefix="eshkol-post-build-preflight-") as tmpdir:
+        env = dict(os.environ)
+        env["BUILD_DIR"] = str(resolved_dir)
+        env["TRACE_DIR"] = tmpdir
+        env["ESH0103_TRACE_DIR"] = tmpdir
+
+        checks = [
+            (
+                "scripts/run_node_identity_gate.py",
+                [sys.executable, str(ROOT / "scripts/run_node_identity_gate.py")],
+            ),
+            (
+                "tests/perf/nested_expr_compile_time_test.sh",
+                ["bash", str(ROOT / "tests/perf/nested_expr_compile_time_test.sh"), str(eshkol_run)],
+            ),
+            (
+                "post-build critical smoke CTests",
+                [
+                    "ctest",
+                    "--test-dir",
+                    str(resolved_dir),
+                    "--output-on-failure",
+                    "-R",
+                    POST_BUILD_SMOKE_CTEST_REGEX,
+                ],
+            ),
+        ]
+
+        for label, cmd in checks:
+            r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+            combined = (r.stdout + r.stderr).strip()
+            if r.returncode != 0 or (label == "post-build critical smoke CTests" and "No tests were found" in combined):
+                errors.append(f"{label} failed (rc={r.returncode}):\n{combined[-1500:]}")
+
+    return errors
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Fail-fast Eshkol release preflight")
     ap.add_argument("--tag", required=True)
     ap.add_argument("--role", default="tag-publication",
                     choices=["preparation", "candidate-proof", "tag-publication"])
     ap.add_argument("--build-dir", default=None)
+    ap.add_argument("--post-build-dir", default=None)
     args = ap.parse_args()
 
     errors = check_static(args.tag, args.role)
     if args.build_dir:
         errors.extend(check_ctest_count(Path(args.build_dir)))
+    if args.post_build_dir:
+        errors.extend(check_post_build(Path(args.post_build_dir)))
 
     if errors:
         print("FAIL: release preflight detected blocking defects:", file=sys.stderr)

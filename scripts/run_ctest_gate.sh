@@ -230,38 +230,76 @@ else
     ' "$RUN_LOG" > "$RESULTS"
 fi
 
-TOTAL=0; PASSED=0; FAILED=0; INFRA=0; REQUIRED_SKIPS=0
-while IFS="$(printf '\t')" read -r name verdict detail; do
-    [ -n "$name" ] || continue
-    TOTAL=$((TOTAL + 1))
-    case "$verdict" in
-        PASS)
-            PASSED=$((PASSED + 1))
-            echo "PASSED ctest::$name"
-            emit_test_result "ctest-full::$name" "$verdict" "$detail"
-            ;;
-        SKIP)
-            if [ "$detail" != optional ]; then REQUIRED_SKIPS=$((REQUIRED_SKIPS + 1)); fi
-            echo "SKIP ctest::$name — $detail"
-            ;;
-        INFRA)
-            INFRA=$((INFRA + 1))
-            echo "INFRA  ctest::$name — $detail (no verdict obtained; not counted as a failure)"
-            # Deliberately no emit_test_result call: INFRA must never
+COUNTS_FILE="$RUN_DIR/ctest-counts.tsv"
+eshkol_require_output_file_path "$COUNTS_FILE"
+python3 - "$RESULTS" "$TRACE_FILE" "$COUNTS_FILE" <<'PYEMIT' || exit 1
+import json, sys, time
+
+results_path, trace_path, counts_path = sys.argv[1:4]
+total = passed = failed = infra = required_skips = 0
+out_lines = []
+
+with open(results_path, "r", encoding="utf-8", errors="replace") as results_fh, \
+     open(trace_path, "a", encoding="utf-8") as trace_fh:
+    for raw_line in results_fh:
+        line = raw_line.rstrip("\n")
+        parts = line.split("\t", 2)
+        name = parts[0] if len(parts) > 0 else ""
+        if not name:
+            continue
+        verdict = parts[1] if len(parts) > 1 else ""
+        detail = parts[2] if len(parts) > 2 else ""
+        total += 1
+        if verdict == "PASS":
+            passed += 1
+            out_lines.append(f"PASSED ctest::{name}")
+            trace_fh.write(json.dumps({
+                "kind": "test_result",
+                "name": f"ctest-full::{name}",
+                "value": {"passed": True, "summary": detail},
+                "timestamp": int(time.time()),
+            }, ensure_ascii=False) + "\n")
+        elif verdict == "SKIP":
+            if detail != "optional":
+                required_skips += 1
+            out_lines.append(f"SKIP ctest::{name} \u2014 {detail}")
+        elif verdict == "INFRA":
+            infra += 1
+            out_lines.append(
+                f"INFRA  ctest::{name} \u2014 {detail} "
+                "(no verdict obtained; not counted as a failure)"
+            )
+            # Deliberately no test_result record: INFRA must never
             # publish a passed:false test_result record. See
             # scripts/lib/harness_outcome.sh, "WHY INFRA EMITS NO
             # test_result" — writing nothing leaves any prior PASS/FAIL on
             # file (within its freshness window) standing instead of
             # overwriting it with an environment-caused false red.
-            ;;
-        *)
-            FAILED=$((FAILED + 1))
-            echo "FAILED ctest::$name — $detail"
-            emit_test_result "ctest-full::$name" "$verdict" "$detail"
-            ;;
-    esac
-    emit_event "ctest_$name" "$verdict" "$detail"
-done < "$RESULTS"
+        else:
+            failed += 1
+            out_lines.append(f"FAILED ctest::{name} \u2014 {detail}")
+            trace_fh.write(json.dumps({
+                "kind": "test_result",
+                "name": f"ctest-full::{name}",
+                "value": {"passed": False, "summary": detail},
+                "timestamp": int(time.time()),
+            }, ensure_ascii=False) + "\n")
+        trace_fh.write(json.dumps({
+            "kind": "ctest",
+            "name": f"ctest_{name}",
+            "value": verdict,
+            "snippet": detail,
+            "confidence": 0.95,
+        }, ensure_ascii=False) + "\n")
+
+if out_lines:
+    sys.stdout.buffer.write(("\n".join(out_lines) + "\n").encode("utf-8"))
+    sys.stdout.buffer.flush()
+
+with open(counts_path, "w", encoding="utf-8") as counts_fh:
+    counts_fh.write(f"{total}\t{passed}\t{failed}\t{infra}\t{required_skips}\n")
+PYEMIT
+IFS="$(printf '\t')" read -r TOTAL PASSED FAILED INFRA REQUIRED_SKIPS < "$COUNTS_FILE"
 
 if [ "$TOTAL" -eq 0 ]; then
     emit_event "ctest_suite_green" FAIL "ctest produced no parseable test verdicts"

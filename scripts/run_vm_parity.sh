@@ -96,6 +96,17 @@ with open(sys.argv[1], "a") as handle:
 PYSCOPE
 
 TIMEOUT_RUN="${VM_PARITY_TIMEOUT:-180}"
+VM_PARITY_JOBS="${ESHKOL_VM_PARITY_JOBS:-1}"
+case "$VM_PARITY_JOBS" in
+    ''|*[!0-9]*)
+        echo "run_vm_parity.sh: ESHKOL_VM_PARITY_JOBS must be a positive integer (got '$VM_PARITY_JOBS')" >&2
+        exit 2
+        ;;
+esac
+if [ "$VM_PARITY_JOBS" -lt 1 ]; then
+    echo "run_vm_parity.sh: ESHKOL_VM_PARITY_JOBS must be >= 1 (got '$VM_PARITY_JOBS')" >&2
+    exit 2
+fi
 
 # Real, signal-observing timeout wrapper (scripts/lib/harness_outcome.sh).
 # This replaces an exec-then-perl-alarm one-liner this script used to carry
@@ -134,6 +145,7 @@ emit_test_result() { # name PASS|FAIL snippet
 }
 
 pass=0; fail=0; infra=0
+found_stale=0; found_checked=0; found_infra=0
 report() { # PASS|FAIL|INFRA nodeid event_name snippet
     case "$1" in
         PASS)  pass=$((pass+1));  echo "PASSED $2" ;;
@@ -270,20 +282,130 @@ vm_stderr_clean() { # errfile -> 0 if no ERROR/abort markers
     ! grep -qE "ERROR|OVERFLOW|unhandled native call|Assertion|Segmentation|abort" "$1"
 }
 
-# ── stage 2: corpus differential ────────────────────────────────────────
-echo
-echo "== stage 2: corpus differential (native -r vs vm-src$([ $DO_ESKB -eq 1 ] && printf ' vs vm-eskb')) =="
-CORPUS="$REPO_ROOT/tests/vm_parity/corpus"
-shopt -s nullglob
-corpus_files=("$CORPUS"/*.esk)
-if [ "${#corpus_files[@]}" -eq 0 ]; then
-    echo "run_vm_parity.sh: no corpus files in $CORPUS" >&2
-    exit 2
-fi
+# ── per-case worker isolation and bounded parallel pool ─────────────────
+# Workers never write concurrently to $TRACE_FILE or $SELF_VERDICT_MANIFEST.
+# Each case writes $d/stdout.log, $d/events.jsonl, $d/self_verdict.tsv, and
+# atomically publishes $d/outcome; the parent replays and accumulates in exact
+# sorted file order after each stage completes.
+case_report() { # dir PASS|FAIL|INFRA nodeid event_name snippet
+    local dir="$1" verdict="$2" nodeid="$3" event_name="$4" snippet="$5"
+    case "$verdict" in
+        PASS)  w_pass=$((w_pass+1));   printf 'PASSED %s\n' "$nodeid" >> "$dir/stdout.log" ;;
+        INFRA) w_infra=$((w_infra+1)); printf 'INFRA  %s — %s (no verdict obtained; not counted as a parity defect)\n' "$nodeid" "$snippet" >> "$dir/stdout.log" ;;
+        *)     w_fail=$((w_fail+1));   printf 'FAILED %s — %s\n' "$nodeid" "$snippet" >> "$dir/stdout.log" ;;
+    esac
+    printf '{"kind":"vm_parity","name":"%s","value":"%s","snippet":"%s","confidence":0.95}\n' \
+        "$(json_escape "$event_name")" "$(json_escape "$verdict")" "$(json_escape "$snippet")" >> "$dir/events.jsonl"
+}
 
-for f in "${corpus_files[@]}"; do
+case_record_self_verdict() { # dir verdict path label
+    printf '%s\t%s\t%s\n' "$2" "$3" "$4" >> "$1/self_verdict.tsv"
+}
+
+case_write_outcome() { # dir pass fail infra found_checked found_stale found_infra
+    local dir="$1"
+    printf '%d\t%d\t%d\t%d\t%d\t%d\n' "$2" "$3" "$4" "$5" "$6" "$7" > "$dir/outcome.tmp"
+    mv "$dir/outcome.tmp" "$dir/outcome"
+}
+
+collect_case_dir() { # dir
+    local dir="$1"
+    local c_pass=0 c_fail=0 c_infra=0 c_fc=0 c_fs=0 c_fi=0
+    if [ -s "$dir/stdout.log" ]; then
+        cat "$dir/stdout.log"
+    fi
+    if [ -s "$dir/events.jsonl" ]; then
+        cat "$dir/events.jsonl" >> "$TRACE_FILE"
+    fi
+    if [ -s "$dir/self_verdict.tsv" ]; then
+        cat "$dir/self_verdict.tsv" >> "$SELF_VERDICT_MANIFEST"
+    fi
+    if [ -f "$dir/outcome" ]; then
+        IFS="$(printf '\t')" read -r c_pass c_fail c_infra c_fc c_fs c_fi < "$dir/outcome"
+        pass=$((pass + c_pass))
+        fail=$((fail + c_fail))
+        infra=$((infra + c_infra))
+        found_checked=$((found_checked + c_fc))
+        found_stale=$((found_stale + c_fs))
+        found_infra=$((found_infra + c_fi))
+    else
+        # Fail closed if a worker exited abnormally before publishing outcome.
+        fail=$((fail + 1))
+        echo "FAILED ${dir}::worker-crashed — worker exited without writing outcome"
+    fi
+}
+
+VM_ACTIVE_PIDS=()
+VM_ACTIVE_DONE=()
+
+# Portable bounded worker pool (macOS Bash 3.2 and Linux Bash 5; no `wait -n`).
+vm_wait_slot() {
+    local max_jobs="$1"
+    local jobs_file="$WORK/.active-jobs"
+    local i pid done_file running_pids
+    local -a next_pids next_done
+
+    while [ "${#VM_ACTIVE_PIDS[@]}" -ge "$max_jobs" ]; do
+        jobs >/dev/null 2>&1 || true
+        jobs -pr > "$jobs_file" 2>/dev/null || true
+        running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null) "
+        next_pids=()
+        next_done=()
+        i=0
+        while [ "$i" -lt "${#VM_ACTIVE_PIDS[@]}" ]; do
+            pid="${VM_ACTIVE_PIDS[$i]}"
+            done_file="${VM_ACTIVE_DONE[$i]}"
+            if [ -f "$done_file" ]; then
+                wait "$pid" 2>/dev/null || true
+            else
+                case "$running_pids" in
+                    *" $pid "*)
+                        next_pids+=("$pid")
+                        next_done+=("$done_file")
+                        ;;
+                    *)
+                        wait "$pid" 2>/dev/null || true
+                        ;;
+                esac
+            fi
+            i=$((i + 1))
+        done
+        if [ "${#next_pids[@]}" -eq 0 ]; then
+            VM_ACTIVE_PIDS=()
+            VM_ACTIVE_DONE=()
+        else
+            VM_ACTIVE_PIDS=("${next_pids[@]}")
+            VM_ACTIVE_DONE=("${next_done[@]}")
+        fi
+        if [ "${#VM_ACTIVE_PIDS[@]}" -ge "$max_jobs" ]; then
+            sleep 0.05 2>/dev/null || sleep 1
+        fi
+    done
+}
+
+vm_wait_all() {
+    local i=0 pid
+    while [ "$i" -lt "${#VM_ACTIVE_PIDS[@]}" ]; do
+        pid="${VM_ACTIVE_PIDS[$i]}"
+        wait "$pid" 2>/dev/null || true
+        i=$((i + 1))
+    done
+    VM_ACTIVE_PIDS=()
+    VM_ACTIVE_DONE=()
+}
+
+run_corpus_case() {
+    local f="$1" d="$2"
+    local base nodeid nrc nclass detail vrc vclass eskb erc eclass brc bclass
+    local -a native_args
+    local w_pass=0 w_fail=0 w_infra=0
+
     base=$(basename "$f" .esk)
-    d="$WORK/$base"; mkdir -p "$d"
+    mkdir -p "$d"
+    : > "$d/stdout.log"
+    : > "$d/events.jsonl"
+    : > "$d/self_verdict.tsv"
+    rm -f "$d/outcome" "$d/outcome.tmp"
 
     native_args=(-r "$f")
     case "$base" in
@@ -316,11 +438,12 @@ for f in "${corpus_files[@]}"; do
         # empty output from a failed run cannot establish agreement or drift.
         nclass=$(eshkol_outcome_classify_exit "$nrc")
         detail="native -r exited $nrc; no native comparison value"
-        report "$nclass" "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" "$detail"
+        case_report "$d" "$nclass" "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" "$detail"
         if [ "$DO_ESKB" -eq 1 ]; then
-            report "$nclass" "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" "$detail"
+            case_report "$d" "$nclass" "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" "$detail"
         fi
-        continue
+        case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
+        return 0
     fi
 
     ESHKOL_VM_NO_DISASM=1 eshkol_outcome_retry_guarded "$TIMEOUT_RUN" "$d/vmsrc.raw" "$d/vmsrc.err" \
@@ -330,21 +453,21 @@ for f in "${corpus_files[@]}"; do
 
     vclass=$(eshkol_outcome_classify_exit "$vrc")
     if [ "$vclass" = INFRA ]; then
-        report INFRA "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
+        case_report "$d" INFRA "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
             "vm-src timed out/infra after retry (rc=$vrc) — no parity verdict obtained"
     elif [ $vrc -ne 0 ] || ! vm_stderr_clean "$d/vmsrc.err"; then
-        report FAIL "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
+        case_report "$d" FAIL "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
             "vm-src errored (rc=$vrc, stderr: $(head -c 1600 "$d/vmsrc.err"))"
     elif ! cmp -s "$d/native.out" "$d/vmsrc.out"; then
-        report FAIL "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
+        case_report "$d" FAIL "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
             "output diverges: native=<$(head -c 120 "$d/native.out")> vm=<$(head -c 120 "$d/vmsrc.out")>"
     else
-        report PASS "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
+        case_report "$d" PASS "$nodeid::native-vs-vm-src" "corpus_${base}_vmsrc" \
             "identical newline-normalized output"
         # Agreement is not correctness: two engines can print the SAME
         # self-reported failure line and still cmp -s equal. Hand this
         # PASS-by-agreement output to the self-verdict scanner.
-        record_self_verdict PASS "$d/native.out" "$nodeid::native-vs-vm-src"
+        case_record_self_verdict "$d" PASS "$d/native.out" "$nodeid::native-vs-vm-src"
     fi
 
     if [ $DO_ESKB -eq 1 ]; then
@@ -354,14 +477,16 @@ for f in "${corpus_files[@]}"; do
         erc=$?
         eclass=$(eshkol_outcome_classify_exit "$erc")
         if [ "$eclass" = INFRA ]; then
-            report INFRA "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
+            case_report "$d" INFRA "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
                 "eskb emit timed out/infra after retry (rc=$erc) — no parity verdict obtained"
-            continue
+            case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
+            return 0
         fi
         if [ $erc -ne 0 ] || [ ! -f "$eskb" ]; then
-            report FAIL "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
+            case_report "$d" FAIL "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
                 "eskb emit failed rc=$erc"
-            continue
+            case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
+            return 0
         fi
         ESHKOL_VM_NO_DISASM=1 eshkol_outcome_retry_guarded "$TIMEOUT_RUN" "$d/vmeskb.raw" "$d/vmeskb.err" \
             "$VM_BIN" "$eskb"
@@ -369,21 +494,183 @@ for f in "${corpus_files[@]}"; do
         bclass=$(eshkol_outcome_classify_exit "$brc")
         normalize "$d/vmeskb.raw" "$d/vmeskb.out"
         if [ "$bclass" = INFRA ]; then
-            report INFRA "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
+            case_report "$d" INFRA "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
                 "vm-eskb timed out/infra after retry (rc=$brc) — no parity verdict obtained"
         elif [ $brc -ne 0 ] || ! vm_stderr_clean "$d/vmeskb.err"; then
-            report FAIL "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
+            case_report "$d" FAIL "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
                 "vm-eskb errored (rc=$brc, stderr: $(head -c 1600 "$d/vmeskb.err"))"
         elif ! cmp -s "$d/native.out" "$d/vmeskb.out"; then
-            report FAIL "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
+            case_report "$d" FAIL "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
                 "output diverges: native=<$(head -c 120 "$d/native.out")> vm-eskb=<$(head -c 120 "$d/vmeskb.out")>"
         else
-            report PASS "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
+            case_report "$d" PASS "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
                 "identical newline-normalized output"
-            record_self_verdict PASS "$d/native.out" "$nodeid::native-vs-vm-eskb"
+            case_record_self_verdict "$d" PASS "$d/native.out" "$nodeid::native-vs-vm-eskb"
         fi
     fi
-done
+
+    case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
+}
+
+run_found_case() {
+    local f="$1" d="$2"
+    local base nodeid nrc vrc nclass vclass
+    local w_pass=0 w_fail=0 w_infra=0
+    local w_found_checked=0 w_found_stale=0 w_found_infra=0
+
+    base=$(basename "$f" .esk)
+    mkdir -p "$d"
+    : > "$d/stdout.log"
+    : > "$d/events.jsonl"
+    : > "$d/self_verdict.tsv"
+    rm -f "$d/outcome" "$d/outcome.tmp"
+
+    run_guarded "$TIMEOUT_RUN" "$ESHKOL_RUN" -r "$f" >"$d/native.raw" 2>"$d/native.err"
+    nrc=$?
+    ESHKOL_VM_NO_DISASM=1 run_guarded "$TIMEOUT_RUN" "$VM_BIN" "$f" >"$d/vm.raw" 2>"$d/vm.err"
+    vrc=$?
+    nclass=$(eshkol_outcome_classify_exit "$nrc")
+    vclass=$(eshkol_outcome_classify_exit "$vrc")
+    nodeid="tests/vm_parity/found/$base.esk"
+    if [ "$nclass" = INFRA ] || [ "$vclass" = INFRA ]; then
+        w_found_infra=$((w_found_infra+1))
+        case_report "$d" INFRA "$nodeid::freshness" "found_${base}" \
+            "reproducer recheck timed out/infra — no stale classification obtained"
+        case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" "$w_found_checked" "$w_found_stale" "$w_found_infra"
+        return 0
+    fi
+    w_found_checked=$((w_found_checked+1))
+    if grep -qE '^;{1,2}[[:space:]]*CONTROL' "$f"; then
+        case_report "$d" PASS "$nodeid::freshness" "found_${base}" \
+            "control fixture retained; it is not a filed defect"
+        case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" "$w_found_checked" "$w_found_stale" "$w_found_infra"
+        return 0
+    fi
+    normalize "$d/native.raw" "$d/native.out"
+    normalize "$d/vm.raw" "$d/vm.out"
+    if [ "$base" = "display_newline_per_call" ] && \
+            [ "$nrc" -eq 0 ] && [ "$vrc" -eq 0 ] && \
+            cmp -s "$d/native.out" "$d/vm.out"; then
+        case_report "$d" PASS "$nodeid::freshness" "found_${base}" \
+            "documented display-newline divergence remains; normalized values agree"
+    elif [ "$nrc" -eq 0 ] && [ "$vrc" -eq 0 ] && \
+            cmp -s "$d/native.out" "$d/vm.out"; then
+        w_found_stale=$((w_found_stale+1))
+        case_report "$d" FAIL "$nodeid::freshness" "found_${base}" \
+            "native and VM now agree; reclassify this file under tests/vm_parity/resolved/ or corpus/"
+    else
+        case_report "$d" PASS "$nodeid::freshness" "found_${base}" \
+            "filed divergence still reproduces or remains a loud failure"
+    fi
+    case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" "$w_found_checked" "$w_found_stale" "$w_found_infra"
+}
+
+run_oos_case() {
+    local f="$1" d="$2"
+    local base nodeid
+    local w_pass=0 w_fail=0 w_infra=0
+
+    base=$(basename "$f" .esk)
+    mkdir -p "$d"
+    : > "$d/stdout.log"
+    : > "$d/events.jsonl"
+    : > "$d/self_verdict.tsv"
+    rm -f "$d/outcome" "$d/outcome.tmp"
+
+    ESHKOL_VM_NO_DISASM=1 run_guarded "$TIMEOUT_RUN" "$VM_BIN" "$f" >"$d/vm.raw" 2>"$d/vm.err"
+    normalize "$d/vm.raw" "$d/vm.out"
+    nodeid="tests/vm_parity/oos/$base.esk"
+    # Clean failure = a clear diagnostic on stderr AND no fabricated value
+    # on stdout.  Exit status is asserted separately, in stage 4.
+    if ! grep -qE "ERROR|undefined variable" "$d/vm.err"; then
+        case_report "$d" FAIL "$nodeid::fails-cleanly" "oos_${base}" \
+            "no diagnostic on stderr; VM may have silently mis-executed an unsupported feature"
+    elif [ -s "$d/vm.out" ] && ! grep -qE '^\(\)$' "$d/vm.out"; then
+        case_report "$d" FAIL "$nodeid::fails-cleanly" "oos_${base}" \
+            "fabricated stdout despite unsupported feature: <$(head -c 120 "$d/vm.out")>"
+    else
+        case_report "$d" PASS "$nodeid::fails-cleanly" "oos_${base}" \
+            "clear diagnostic, no fabricated value"
+    fi
+    case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
+}
+
+run_fatal_case() {
+    local f="$1" d="$2"
+    local base nodeid nrc vrc
+    local w_pass=0 w_fail=0 w_infra=0
+
+    base=$(basename "$f" .esk)
+    mkdir -p "$d"
+    : > "$d/stdout.log"
+    : > "$d/events.jsonl"
+    : > "$d/self_verdict.tsv"
+    rm -f "$d/outcome" "$d/outcome.tmp"
+
+    nodeid="tests/vm_parity/fatal/$base.esk"
+
+    run_guarded "$TIMEOUT_RUN" "$ESHKOL_RUN" -n -r "$f" >"$d/native.raw" 2>"$d/native.err"
+    nrc=$?
+    ESHKOL_VM_NO_DISASM=1 run_guarded "$TIMEOUT_RUN" "$VM_BIN" "$f" >"$d/vm.raw" 2>"$d/vm.err"
+    vrc=$?
+
+    if [ $nrc -eq 0 ]; then
+        case_report "$d" FAIL "$nodeid::native-exits-nonzero" "fatal_${base}_native" \
+            "native -r exited 0 on a fatal error"
+    else
+        case_report "$d" PASS "$nodeid::native-exits-nonzero" "fatal_${base}_native" \
+            "native exited $nrc"
+    fi
+
+    if [ $vrc -eq 0 ]; then
+        case_report "$d" FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
+            "VM exited 0 on a fatal error (fail-open regression)"
+    elif ! grep -qE "ERROR|OVERFLOW|BY ZERO" "$d/vm.err"; then
+        case_report "$d" FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
+            "VM exited $vrc but printed no diagnostic on stderr"
+    elif grep -qE "MUST-NOT-PRINT|UNREACHABLE" "$d/vm.raw"; then
+        case_report "$d" FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
+            "VM continued past the fatal form"
+    else
+        case_report "$d" PASS "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
+            "VM exited $vrc with a diagnostic and stopped at the fatal form"
+    fi
+    case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
+}
+
+# ── stage 2: corpus differential ────────────────────────────────────────
+echo
+echo "== stage 2: corpus differential (native -r vs vm-src$([ $DO_ESKB -eq 1 ] && printf ' vs vm-eskb')) =="
+CORPUS="$REPO_ROOT/tests/vm_parity/corpus"
+shopt -s nullglob
+corpus_files=("$CORPUS"/*.esk)
+if [ "${#corpus_files[@]}" -eq 0 ]; then
+    echo "run_vm_parity.sh: no corpus files in $CORPUS" >&2
+    exit 2
+fi
+
+if [ "$VM_PARITY_JOBS" -le 1 ]; then
+    for f in "${corpus_files[@]}"; do
+        base=$(basename "$f" .esk)
+        d="$WORK/corpus_$base"
+        run_corpus_case "$f" "$d"
+        collect_case_dir "$d"
+    done
+else
+    for f in "${corpus_files[@]}"; do
+        base=$(basename "$f" .esk)
+        d="$WORK/corpus_$base"
+        vm_wait_slot "$VM_PARITY_JOBS"
+        ( run_corpus_case "$f" "$d" ) &
+        VM_ACTIVE_PIDS+=("$!")
+        VM_ACTIVE_DONE+=("$d/outcome")
+    done
+    vm_wait_all
+    for f in "${corpus_files[@]}"; do
+        base=$(basename "$f" .esk)
+        collect_case_dir "$WORK/corpus_$base"
+    done
+fi
 
 # ── stage 2b: filed-reproducer freshness and classification ─────────────
 # `found/` is evidence, not a second hidden baseline. Every filed program is
@@ -397,46 +684,33 @@ found_stale=0
 found_checked=0
 found_infra=0
 found_files=("$FOUND"/*.esk)
-for f in "${found_files[@]}"; do
-    [ -f "$f" ] || continue
-    base=$(basename "$f" .esk)
-    d="$WORK/found_$base"; mkdir -p "$d"
-    run_guarded "$TIMEOUT_RUN" "$ESHKOL_RUN" -r "$f" >"$d/native.raw" 2>"$d/native.err"
-    nrc=$?
-    ESHKOL_VM_NO_DISASM=1 run_guarded "$TIMEOUT_RUN" "$VM_BIN" "$f" >"$d/vm.raw" 2>"$d/vm.err"
-    vrc=$?
-    nclass=$(eshkol_outcome_classify_exit "$nrc")
-    vclass=$(eshkol_outcome_classify_exit "$vrc")
-    nodeid="tests/vm_parity/found/$base.esk"
-    if [ "$nclass" = INFRA ] || [ "$vclass" = INFRA ]; then
-        found_infra=$((found_infra+1))
-        report INFRA "$nodeid::freshness" "found_${base}" \
-            "reproducer recheck timed out/infra — no stale classification obtained"
-        continue
-    fi
-    found_checked=$((found_checked+1))
-    if grep -qE '^;{1,2}[[:space:]]*CONTROL' "$f"; then
-        report PASS "$nodeid::freshness" "found_${base}" \
-            "control fixture retained; it is not a filed defect"
-        continue
-    fi
-    normalize "$d/native.raw" "$d/native.out"
-    normalize "$d/vm.raw" "$d/vm.out"
-    if [ "$base" = "display_newline_per_call" ] && \
-            [ "$nrc" -eq 0 ] && [ "$vrc" -eq 0 ] && \
-            cmp -s "$d/native.out" "$d/vm.out"; then
-        report PASS "$nodeid::freshness" "found_${base}" \
-            "documented display-newline divergence remains; normalized values agree"
-    elif [ "$nrc" -eq 0 ] && [ "$vrc" -eq 0 ] && \
-            cmp -s "$d/native.out" "$d/vm.out"; then
-        found_stale=$((found_stale+1))
-        report FAIL "$nodeid::freshness" "found_${base}" \
-            "native and VM now agree; reclassify this file under tests/vm_parity/resolved/ or corpus/"
+if [ "${#found_files[@]}" -gt 0 ]; then
+    if [ "$VM_PARITY_JOBS" -le 1 ]; then
+        for f in "${found_files[@]}"; do
+            [ -f "$f" ] || continue
+            base=$(basename "$f" .esk)
+            d="$WORK/found_$base"
+            run_found_case "$f" "$d"
+            collect_case_dir "$d"
+        done
     else
-        report PASS "$nodeid::freshness" "found_${base}" \
-            "filed divergence still reproduces or remains a loud failure"
+        for f in "${found_files[@]}"; do
+            [ -f "$f" ] || continue
+            base=$(basename "$f" .esk)
+            d="$WORK/found_$base"
+            vm_wait_slot "$VM_PARITY_JOBS"
+            ( run_found_case "$f" "$d" ) &
+            VM_ACTIVE_PIDS+=("$!")
+            VM_ACTIVE_DONE+=("$d/outcome")
+        done
+        vm_wait_all
+        for f in "${found_files[@]}"; do
+            [ -f "$f" ] || continue
+            base=$(basename "$f" .esk)
+            collect_case_dir "$WORK/found_$base"
+        done
     fi
-done
+fi
 if [ "$found_infra" -gt 0 ]; then
     echo "WARNING: $found_infra filed reproducer(s) had no freshness verdict." >&2
 fi
@@ -462,25 +736,30 @@ echo
 echo "== stage 3: out-of-subset probes (clean VM error, no fabricated value) =="
 OOS="$REPO_ROOT/tests/vm_parity/oos"
 oos_files=("$OOS"/*.esk)
-for f in "${oos_files[@]}"; do
-    base=$(basename "$f" .esk)
-    d="$WORK/$base"; mkdir -p "$d"
-    ESHKOL_VM_NO_DISASM=1 run_guarded "$TIMEOUT_RUN" "$VM_BIN" "$f" >"$d/vm.raw" 2>"$d/vm.err"
-    normalize "$d/vm.raw" "$d/vm.out"
-    nodeid="tests/vm_parity/oos/$base.esk"
-    # Clean failure = a clear diagnostic on stderr AND no fabricated value
-    # on stdout.  Exit status is asserted separately, in stage 4.
-    if ! grep -qE "ERROR|undefined variable" "$d/vm.err"; then
-        report FAIL "$nodeid::fails-cleanly" "oos_${base}" \
-            "no diagnostic on stderr; VM may have silently mis-executed an unsupported feature"
-    elif [ -s "$d/vm.out" ] && ! grep -qE '^\(\)$' "$d/vm.out"; then
-        report FAIL "$nodeid::fails-cleanly" "oos_${base}" \
-            "fabricated stdout despite unsupported feature: <$(head -c 120 "$d/vm.out")>"
+if [ "${#oos_files[@]}" -gt 0 ]; then
+    if [ "$VM_PARITY_JOBS" -le 1 ]; then
+        for f in "${oos_files[@]}"; do
+            base=$(basename "$f" .esk)
+            d="$WORK/oos_$base"
+            run_oos_case "$f" "$d"
+            collect_case_dir "$d"
+        done
     else
-        report PASS "$nodeid::fails-cleanly" "oos_${base}" \
-            "clear diagnostic, no fabricated value"
+        for f in "${oos_files[@]}"; do
+            base=$(basename "$f" .esk)
+            d="$WORK/oos_$base"
+            vm_wait_slot "$VM_PARITY_JOBS"
+            ( run_oos_case "$f" "$d" ) &
+            VM_ACTIVE_PIDS+=("$!")
+            VM_ACTIVE_DONE+=("$d/outcome")
+        done
+        vm_wait_all
+        for f in "${oos_files[@]}"; do
+            base=$(basename "$f" .esk)
+            collect_case_dir "$WORK/oos_$base"
+        done
     fi
-done
+fi
 
 # ── stage 4: fatal errors must FAIL CLOSED ──────────────────────────────
 #
@@ -495,38 +774,30 @@ echo
 echo "== stage 4: fatal-error exit status (fail closed, both substrates) =="
 FATAL="$REPO_ROOT/tests/vm_parity/fatal"
 fatal_files=("$FATAL"/*.esk)
-for f in "${fatal_files[@]}"; do
-    base=$(basename "$f" .esk)
-    d="$WORK/fatal_$base"; mkdir -p "$d"
-    nodeid="tests/vm_parity/fatal/$base.esk"
-
-    run_guarded "$TIMEOUT_RUN" "$ESHKOL_RUN" -n -r "$f" >"$d/native.raw" 2>"$d/native.err"
-    nrc=$?
-    ESHKOL_VM_NO_DISASM=1 run_guarded "$TIMEOUT_RUN" "$VM_BIN" "$f" >"$d/vm.raw" 2>"$d/vm.err"
-    vrc=$?
-
-    if [ $nrc -eq 0 ]; then
-        report FAIL "$nodeid::native-exits-nonzero" "fatal_${base}_native" \
-            "native -r exited 0 on a fatal error"
+if [ "${#fatal_files[@]}" -gt 0 ]; then
+    if [ "$VM_PARITY_JOBS" -le 1 ]; then
+        for f in "${fatal_files[@]}"; do
+            base=$(basename "$f" .esk)
+            d="$WORK/fatal_$base"
+            run_fatal_case "$f" "$d"
+            collect_case_dir "$d"
+        done
     else
-        report PASS "$nodeid::native-exits-nonzero" "fatal_${base}_native" \
-            "native exited $nrc"
+        for f in "${fatal_files[@]}"; do
+            base=$(basename "$f" .esk)
+            d="$WORK/fatal_$base"
+            vm_wait_slot "$VM_PARITY_JOBS"
+            ( run_fatal_case "$f" "$d" ) &
+            VM_ACTIVE_PIDS+=("$!")
+            VM_ACTIVE_DONE+=("$d/outcome")
+        done
+        vm_wait_all
+        for f in "${fatal_files[@]}"; do
+            base=$(basename "$f" .esk)
+            collect_case_dir "$WORK/fatal_$base"
+        done
     fi
-
-    if [ $vrc -eq 0 ]; then
-        report FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
-            "VM exited 0 on a fatal error (fail-open regression)"
-    elif ! grep -qE "ERROR|OVERFLOW|BY ZERO" "$d/vm.err"; then
-        report FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
-            "VM exited $vrc but printed no diagnostic on stderr"
-    elif grep -qE "MUST-NOT-PRINT|UNREACHABLE" "$d/vm.raw"; then
-        report FAIL "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
-            "VM continued past the fatal form"
-    else
-        report PASS "$nodeid::vm-exits-nonzero" "fatal_${base}_vm" \
-            "VM exited $vrc with a diagnostic and stopped at the fatal form"
-    fi
-done
+fi
 
 # ── gate ─────────────────────────────────────────────────────────────────
 #

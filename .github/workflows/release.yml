@@ -1218,7 +1218,9 @@ jobs:
     # already provisioned (see the toolchain preflight step further down).
     runs-on: [self-hosted, Linux, X64, eshkol]
     env:
-      CTEST_PARALLEL_LEVEL: '4'
+      CTEST_PARALLEL_LEVEL: '6'
+      ESHKOL_ALL_TESTS_JOBS: '4'
+      ESHKOL_VM_PARITY_JOBS: '4'
       # Name intentionally distinct from ICC_BIN: the resolved binary path is
       # published to $GITHUB_ENV as ICC_BIN by the resolve step below, and a
       # job-level env of the same name would shadow that write in later steps.
@@ -1509,6 +1511,7 @@ jobs:
           # is the canonical test_result emitter the dispatch-table invariant
           # consumes — without it architecture-verify false-FAILs.
           cmake --build build --parallel 4
+          python3 scripts/release_preflight.py --tag "$RELEASE_TAG" --role "$role" --post-build-dir build
 
       - name: Configure and build fuzz tree (readiness evidence)
         if: env.ICC_AVAILABLE == 'true' && env.MEMORY_DIAGNOSTICS != 'true' && env.MEASUREMENT_PREPARATION != 'true'

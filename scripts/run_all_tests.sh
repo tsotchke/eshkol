@@ -186,7 +186,24 @@ require_regular_executable "eshkol-run" "$BUILD_DIR/eshkol-run"
 # at the end, and if they moved, say so instead of printing a verdict.
 eshkol_test_toolchain_snapshot "$BUILD_DIR"
 
-echo "Running all test suites..."
+# Bounded parallel execution across TEST_SCRIPTS (default 1 = serial).
+ALL_TESTS_JOBS="${ESHKOL_ALL_TESTS_JOBS:-1}"
+case "$ALL_TESTS_JOBS" in
+    ''|*[!0-9]*)
+        echo -e "${RED}Error: ESHKOL_ALL_TESTS_JOBS must be a positive integer (got '$ALL_TESTS_JOBS')${NC}" >&2
+        exit 2
+        ;;
+esac
+if [ "$ALL_TESTS_JOBS" -lt 1 ]; then
+    echo -e "${RED}Error: ESHKOL_ALL_TESTS_JOBS must be >= 1 (got '$ALL_TESTS_JOBS')${NC}" >&2
+    exit 2
+fi
+
+if [ "$ALL_TESTS_JOBS" -gt 1 ]; then
+    echo "Running all test suites (parallel jobs: $ALL_TESTS_JOBS)..."
+else
+    echo "Running all test suites..."
+fi
 echo ""
 
 # Extract individual test failures from captured suite output
@@ -237,49 +254,24 @@ extract_failures() {
     TOTAL_TESTS_FAIL=$(( TOTAL_TESTS_FAIL + suite_failed ))
 }
 
-# Run each test suite
-for script in "${TEST_SCRIPTS[@]}"; do
-    script_path="$SCRIPT_DIR/$script"
-    suite_name="${script%.sh}"
-    suite_name="${suite_name#run_}"
-    suite_name="${suite_name%_tests}"
-
-    validate_suite_script "$script_path"
-    suite_script_status=$?
-    if [ "$suite_script_status" -eq 1 ]; then
-        echo -e "${YELLOW}-- Skipping $script (not found)${NC}"
-        SKIPPED_SUITES+=("$suite_name")
-        ((SUITES_SKIP++)) || true
-        continue
-    fi
-    if [ "$suite_script_status" -ne 0 ]; then
-        FAILED_SUITES+=("$suite_name")
-        ((SUITES_FAIL++)) || true
-        continue
-    fi
-
-    echo -e "${BLUE}─────────────────────────────────────────${NC}"
-    echo -e "${BLUE}Running: $suite_name tests${NC}"
-    echo -e "${BLUE}─────────────────────────────────────────${NC}"
-
-    # Capture output while still displaying it
-    output_file="$TMPDIR_TESTS/${suite_name}.log"
-    run_suite_script "$script_path" 2>&1 | tee "$output_file"
-    suite_exit=${PIPESTATUS[0]}
+record_suite_result() {
+    local suite_name="$1"
+    local output_file="$2"
+    local suite_exit="$3"
 
     # Absence of output is not a pass. Every suite prints a banner, so an empty
     # log means the script died before it produced any evidence — and a suite
     # that reported nothing must not be scored as one that reported success.
-    if [ $suite_exit -eq 0 ] && eshkol_test_output_is_silent "$output_file"; then
+    if [ "$suite_exit" -eq 0 ] && eshkol_test_output_is_silent "$output_file"; then
         echo -e "${RED}>>> $suite_name: FAILED (exited 0 but produced no output)${NC}"
         FAILED_SUITES+=("$suite_name")
         ALL_FAILURES+=("$suite_name: <no output> (SILENT SUITE)")
         ((SUITES_FAIL++)) || true
         echo ""
-        continue
+        return 0
     fi
 
-    if [ $suite_exit -eq 0 ]; then
+    if [ "$suite_exit" -eq 0 ]; then
         echo -e "${GREEN}>>> $suite_name: PASSED${NC}"
         PASSED_SUITES+=("$suite_name")
         ((SUITES_PASS++)) || true
@@ -292,7 +284,176 @@ for script in "${TEST_SCRIPTS[@]}"; do
     # Always extract — captures individual test results and counts for ALL suites
     extract_failures "$suite_name" "$output_file"
     echo ""
-done
+}
+
+ACTIVE_SUITE_PIDS=()
+ACTIVE_SUITE_DONE=()
+
+# Portable bounded worker pool (compatible with macOS Bash 3.2 and Linux Bash 5;
+# does not depend on `wait -n`).
+wait_for_suite_slot() {
+    local max_jobs="$1"
+    local jobs_file="$TMPDIR_TESTS/.active-jobs"
+    local i pid done_file running_pids rc
+    local -a next_pids next_done
+
+    while [ "${#ACTIVE_SUITE_PIDS[@]}" -ge "$max_jobs" ]; do
+        jobs >/dev/null 2>&1 || true
+        jobs -pr > "$jobs_file" 2>/dev/null || true
+        running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null) "
+        next_pids=()
+        next_done=()
+        i=0
+        while [ "$i" -lt "${#ACTIVE_SUITE_PIDS[@]}" ]; do
+            pid="${ACTIVE_SUITE_PIDS[$i]}"
+            done_file="${ACTIVE_SUITE_DONE[$i]}"
+            if [ -f "$done_file" ]; then
+                wait "$pid" 2>/dev/null || true
+            else
+                case "$running_pids" in
+                    *" $pid "*)
+                        next_pids+=("$pid")
+                        next_done+=("$done_file")
+                        ;;
+                    *)
+                        rc=0
+                        wait "$pid" 2>/dev/null || rc=$?
+                        if [ ! -f "$done_file" ]; then
+                            printf '%s\n' "$rc" > "$done_file"
+                        fi
+                        ;;
+                esac
+            fi
+            i=$((i + 1))
+        done
+        if [ "${#next_pids[@]}" -eq 0 ]; then
+            ACTIVE_SUITE_PIDS=()
+            ACTIVE_SUITE_DONE=()
+        else
+            ACTIVE_SUITE_PIDS=("${next_pids[@]}")
+            ACTIVE_SUITE_DONE=("${next_done[@]}")
+        fi
+        if [ "${#ACTIVE_SUITE_PIDS[@]}" -ge "$max_jobs" ]; then
+            sleep 0.1 2>/dev/null || sleep 1
+        fi
+    done
+}
+
+wait_all_suite_workers() {
+    local i=0 pid done_file rc
+    while [ "$i" -lt "${#ACTIVE_SUITE_PIDS[@]}" ]; do
+        pid="${ACTIVE_SUITE_PIDS[$i]}"
+        done_file="${ACTIVE_SUITE_DONE[$i]}"
+        rc=0
+        wait "$pid" 2>/dev/null || rc=$?
+        if [ ! -f "$done_file" ]; then
+            printf '%s\n' "$rc" > "$done_file"
+        fi
+        i=$((i + 1))
+    done
+    ACTIVE_SUITE_PIDS=()
+    ACTIVE_SUITE_DONE=()
+}
+
+if [ "$ALL_TESTS_JOBS" -le 1 ]; then
+    # Serial mode (default)
+    for script in "${TEST_SCRIPTS[@]}"; do
+        script_path="$SCRIPT_DIR/$script"
+        suite_name="${script%.sh}"
+        suite_name="${suite_name#run_}"
+        suite_name="${suite_name%_tests}"
+
+        validate_suite_script "$script_path"
+        suite_script_status=$?
+        if [ "$suite_script_status" -eq 1 ]; then
+            echo -e "${YELLOW}-- Skipping $script (not found)${NC}"
+            SKIPPED_SUITES+=("$suite_name")
+            ((SUITES_SKIP++)) || true
+            continue
+        fi
+        if [ "$suite_script_status" -ne 0 ]; then
+            FAILED_SUITES+=("$suite_name")
+            ((SUITES_FAIL++)) || true
+            continue
+        fi
+
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo -e "${BLUE}Running: $suite_name tests${NC}"
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+
+        # Capture output while still displaying it
+        output_file="$TMPDIR_TESTS/${suite_name}.log"
+        run_suite_script "$script_path" 2>&1 | tee "$output_file"
+        suite_exit=${PIPESTATUS[0]}
+
+        record_suite_result "$suite_name" "$output_file" "$suite_exit"
+    done
+else
+    # Parallel mode: run valid suites in a bounded worker pool, then replay and
+    # aggregate in the exact original TEST_SCRIPTS order.
+    for script in "${TEST_SCRIPTS[@]}"; do
+        script_path="$SCRIPT_DIR/$script"
+        suite_name="${script%.sh}"
+        suite_name="${suite_name#run_}"
+        suite_name="${suite_name%_tests}"
+
+        validate_suite_script "$script_path" >/dev/null 2>&1
+        if [ "$?" -ne 0 ]; then
+            continue
+        fi
+
+        output_file="$TMPDIR_TESTS/${suite_name}.log"
+        rc_file="$TMPDIR_TESTS/${suite_name}.rc"
+        wait_for_suite_slot "$ALL_TESTS_JOBS"
+        (
+            run_suite_script "$script_path" >"$output_file" 2>&1
+            worker_rc=$?
+            printf '%s\n' "$worker_rc" > "${rc_file}.tmp"
+            mv "${rc_file}.tmp" "$rc_file"
+        ) &
+        ACTIVE_SUITE_PIDS+=("$!")
+        ACTIVE_SUITE_DONE+=("$rc_file")
+    done
+    wait_all_suite_workers
+
+    for script in "${TEST_SCRIPTS[@]}"; do
+        script_path="$SCRIPT_DIR/$script"
+        suite_name="${script%.sh}"
+        suite_name="${suite_name#run_}"
+        suite_name="${suite_name%_tests}"
+
+        validate_suite_script "$script_path"
+        suite_script_status=$?
+        if [ "$suite_script_status" -eq 1 ]; then
+            echo -e "${YELLOW}-- Skipping $script (not found)${NC}"
+            SKIPPED_SUITES+=("$suite_name")
+            ((SUITES_SKIP++)) || true
+            continue
+        fi
+        if [ "$suite_script_status" -ne 0 ]; then
+            FAILED_SUITES+=("$suite_name")
+            ((SUITES_FAIL++)) || true
+            continue
+        fi
+
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo -e "${BLUE}Running: $suite_name tests${NC}"
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+
+        output_file="$TMPDIR_TESTS/${suite_name}.log"
+        rc_file="$TMPDIR_TESTS/${suite_name}.rc"
+        if [ -f "$output_file" ]; then
+            cat "$output_file"
+        fi
+        if [ -f "$rc_file" ]; then
+            suite_exit="$(cat "$rc_file")"
+        else
+            suite_exit=1
+        fi
+
+        record_suite_result "$suite_name" "$output_file" "$suite_exit"
+    done
+fi
 
 # Deduplicate ALL_FAILURES (a suite may repeat a named failure in its result
 # line and its summary list)

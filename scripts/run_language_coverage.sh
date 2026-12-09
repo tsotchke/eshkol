@@ -188,22 +188,157 @@ if [ -z "$RUNTIME_TRACE_DIRS" ]; then
     fi
 
     echo "== Fresh quantum/PQC execution evidence =="
+    QUANTUM_JOBS="${ESHKOL_ALL_TESTS_JOBS:-1}"
+    case "$QUANTUM_JOBS" in
+        ''|*[!0-9]*)
+            echo "run_language_coverage: ESHKOL_ALL_TESTS_JOBS must be a positive integer (got '$QUANTUM_JOBS')" >&2
+            exit 2
+            ;;
+    esac
+    if [ "$QUANTUM_JOBS" -lt 1 ]; then
+        echo "run_language_coverage: ESHKOL_ALL_TESTS_JOBS must be >= 1 (got '$QUANTUM_JOBS')" >&2
+        exit 2
+    fi
+
+    QUANTUM_TESTS=()
+    while IFS= read -r q_test; do
+        [ -n "$q_test" ] && QUANTUM_TESTS+=("$q_test")
+    done < <(for q_candidate in "$REPO_ROOT"/tests/quantum/*.esk; do
+                 [ -e "$q_candidate" ] && printf '%s\n' "$q_candidate"
+             done | LC_ALL=C sort)
+
     quantum_issues=0
-    for test in "$REPO_ROOT"/tests/quantum/*.esk; do
-        echo "== ${test#"$REPO_ROOT"/} =="
-        q_rc=0
-        ESHKOL_LANGUAGE_COVERAGE_TRACE_DIR="$QUANTUM_TRACE" \
-            "$QUANTUM_RUN" -r "$test" "-L$QUANTUM_BUILD_DIR_PATH" || q_rc=$?
-        if [ "$q_rc" -ne 0 ]; then
-            q_class=$(eshkol_outcome_classify_exit "$q_rc")
-            quantum_issues=$((quantum_issues + 1))
-            echo "run_language_coverage: ${test#"$REPO_ROOT"/} exited $q_rc" \
-                 "(classified $q_class) — continuing; other quantum probes still" \
-                 "contribute their own execution evidence." >&2
-            eshkol_outcome_emit_event "$PREREQ_TRACE" language_coverage_prereq \
-                "quantum_${test##*/}" "$q_class" "exited $q_rc"
+    if [ "$QUANTUM_JOBS" -le 1 ]; then
+        if [ "${#QUANTUM_TESTS[@]}" -gt 0 ]; then
+            for test in "${QUANTUM_TESTS[@]}"; do
+                echo "== ${test#"$REPO_ROOT"/} =="
+                q_rc=0
+                ESHKOL_LANGUAGE_COVERAGE_TRACE_DIR="$QUANTUM_TRACE" \
+                    "$QUANTUM_RUN" -r "$test" "-L$QUANTUM_BUILD_DIR_PATH" || q_rc=$?
+                if [ "$q_rc" -ne 0 ]; then
+                    q_class=$(eshkol_outcome_classify_exit "$q_rc")
+                    quantum_issues=$((quantum_issues + 1))
+                    echo "run_language_coverage: ${test#"$REPO_ROOT"/} exited $q_rc" \
+                         "(classified $q_class) — continuing; other quantum probes still" \
+                         "contribute their own execution evidence." >&2
+                    eshkol_outcome_emit_event "$PREREQ_TRACE" language_coverage_prereq \
+                        "quantum_${test##*/}" "$q_class" "exited $q_rc"
+                fi
+            done
         fi
-    done
+    else
+        QUANTUM_LOG_DIR="$ESHKOL_TEST_TMPDIR/quantum-logs"
+        mkdir -p "$QUANTUM_LOG_DIR"
+        Q_ACTIVE_PIDS=()
+        Q_ACTIVE_DONE=()
+        q_wait_slot() {
+            local max_jobs="$1"
+            local jobs_file="$QUANTUM_LOG_DIR/.active-jobs"
+            local i pid done_file running_pids rc
+            local -a next_pids next_done
+            while [ "${#Q_ACTIVE_PIDS[@]}" -ge "$max_jobs" ]; do
+                jobs >/dev/null 2>&1 || true
+                jobs -pr > "$jobs_file" 2>/dev/null || true
+                running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null) "
+                next_pids=()
+                next_done=()
+                i=0
+                while [ "$i" -lt "${#Q_ACTIVE_PIDS[@]}" ]; do
+                    pid="${Q_ACTIVE_PIDS[$i]}"
+                    done_file="${Q_ACTIVE_DONE[$i]}"
+                    if [ -f "$done_file" ]; then
+                        wait "$pid" 2>/dev/null || true
+                    else
+                        case "$running_pids" in
+                            *" $pid "*)
+                                next_pids+=("$pid")
+                                next_done+=("$done_file")
+                                ;;
+                            *)
+                                rc=0
+                                wait "$pid" 2>/dev/null || rc=$?
+                                if [ ! -f "$done_file" ]; then
+                                    printf '%s\n' "$rc" > "$done_file"
+                                fi
+                                ;;
+                        esac
+                    fi
+                    i=$((i + 1))
+                done
+                if [ "${#next_pids[@]}" -eq 0 ]; then
+                    Q_ACTIVE_PIDS=()
+                    Q_ACTIVE_DONE=()
+                else
+                    Q_ACTIVE_PIDS=("${next_pids[@]}")
+                    Q_ACTIVE_DONE=("${next_done[@]}")
+                fi
+                if [ "${#Q_ACTIVE_PIDS[@]}" -ge "$max_jobs" ]; then
+                    sleep 0.1 2>/dev/null || sleep 1
+                fi
+            done
+        }
+        q_wait_all() {
+            local i=0 pid done_file rc
+            while [ "$i" -lt "${#Q_ACTIVE_PIDS[@]}" ]; do
+                pid="${Q_ACTIVE_PIDS[$i]}"
+                done_file="${Q_ACTIVE_DONE[$i]}"
+                rc=0
+                wait "$pid" 2>/dev/null || rc=$?
+                if [ ! -f "$done_file" ]; then
+                    printf '%s\n' "$rc" > "$done_file"
+                fi
+                i=$((i + 1))
+            done
+            Q_ACTIVE_PIDS=()
+            Q_ACTIVE_DONE=()
+        }
+
+        if [ "${#QUANTUM_TESTS[@]}" -gt 0 ]; then
+            for test in "${QUANTUM_TESTS[@]}"; do
+                q_name="${test##*/}"
+                q_log="$QUANTUM_LOG_DIR/${q_name}.log"
+                q_rc_file="$QUANTUM_LOG_DIR/${q_name}.rc"
+                q_wait_slot "$QUANTUM_JOBS"
+                (
+                    set +e
+                    ESHKOL_LANGUAGE_COVERAGE_TRACE_DIR="$QUANTUM_TRACE" \
+                        "$QUANTUM_RUN" -r "$test" "-L$QUANTUM_BUILD_DIR_PATH" \
+                        >"$q_log" 2>&1
+                    w_rc=$?
+                    printf '%s\n' "$w_rc" > "${q_rc_file}.tmp"
+                    mv "${q_rc_file}.tmp" "$q_rc_file"
+                    exit 0
+                ) &
+                Q_ACTIVE_PIDS+=("$!")
+                Q_ACTIVE_DONE+=("$q_rc_file")
+            done
+            q_wait_all
+
+            for test in "${QUANTUM_TESTS[@]}"; do
+                q_name="${test##*/}"
+                q_log="$QUANTUM_LOG_DIR/${q_name}.log"
+                q_rc_file="$QUANTUM_LOG_DIR/${q_name}.rc"
+                echo "== ${test#"$REPO_ROOT"/} =="
+                if [ -f "$q_log" ]; then
+                    cat "$q_log"
+                fi
+                if [ -f "$q_rc_file" ]; then
+                    q_rc="$(cat "$q_rc_file")"
+                else
+                    q_rc=1
+                fi
+                if [ "$q_rc" -ne 0 ]; then
+                    q_class=$(eshkol_outcome_classify_exit "$q_rc")
+                    quantum_issues=$((quantum_issues + 1))
+                    echo "run_language_coverage: ${test#"$REPO_ROOT"/} exited $q_rc" \
+                         "(classified $q_class) — continuing; other quantum probes still" \
+                         "contribute their own execution evidence." >&2
+                    eshkol_outcome_emit_event "$PREREQ_TRACE" language_coverage_prereq \
+                        "quantum_${test##*/}" "$q_class" "exited $q_rc"
+                fi
+            done
+        fi
+    fi
     if [ "$quantum_issues" -eq 0 ]; then
         eshkol_outcome_emit_event "$PREREQ_TRACE" language_coverage_prereq quantum_suite PASS \
             "all quantum probes exited 0"
