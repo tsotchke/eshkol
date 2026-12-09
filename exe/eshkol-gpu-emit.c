@@ -5,11 +5,12 @@
  * Usage:
  *   eshkol-gpu-emit [--gpu-sf64] [--emit-wgsl P] [--emit-sse1-wgsl P]
  *                   [--emit-metal P] [--emit-cuda P] [--emit-vulkan P]
- *                   [--emit-c99-law P] <input.esk>
+ *                   [--emit-spirv P] [--emit-c99-law P] <input.esk>
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include "eshkol/backend/gpu_law_emitter.h"
+#include "eshkol/backend/spirv_word_emitter.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,17 +77,54 @@ static int emit_target(const EshkolMpmKernelSpec* spec, const char* path,
     return 1;
 }
 
+static int emit_spirv_target(const EshkolMpmKernelSpec* spec, const char* path) {
+    if (!path) return 1;
+    uint32_t* words = NULL;
+    size_t word_count = 0u;
+    static const char* const kIsoVars[2] = { "J", "k_vol" };
+    EshkolWgslStatus st = spec->iso_pressure_expr
+        ? eshkol_spirv_emit_law_kernel_f64(spec->iso_pressure_expr, kIsoVars, 2u, &words, &word_count)
+        : eshkol_spirv_emit_elementwise_f64(&words, &word_count);
+    if (st != EWGSL_OK || !words || word_count < 5u) {
+        fprintf(stderr, "eshkol-gpu-emit: SPIR-V emission failed for %s (status=%d)\n", path, (int)st);
+        eshkol_spirv_free(words);
+        return 0;
+    }
+    char err_msg[256];
+    if (!eshkol_spirv_validate_words(words, word_count, err_msg, sizeof(err_msg))) {
+        fprintf(stderr, "eshkol-gpu-emit: emitted SPIR-V failed validation: %s\n", err_msg);
+        eshkol_spirv_free(words);
+        return 0;
+    }
+    FILE* f = fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "eshkol-gpu-emit: cannot write %s\n", path);
+        eshkol_spirv_free(words);
+        return 0;
+    }
+    size_t n = fwrite(words, sizeof(uint32_t), word_count, f);
+    int write_err = ferror(f);
+    int close_rc = fclose(f);
+    eshkol_spirv_free(words);
+    if (write_err || close_rc != 0 || n != word_count) {
+        fprintf(stderr, "eshkol-gpu-emit: failed writing SPIR-V %s\n", path);
+        return 0;
+    }
+    return 1;
+}
+
 static int is_emit_opt(const char* arg) {
     return strcmp(arg, "--emit-wgsl") == 0 ||
            strcmp(arg, "--emit-sse1-wgsl") == 0 ||
            strcmp(arg, "--emit-metal") == 0 ||
            strcmp(arg, "--emit-cuda") == 0 ||
            strcmp(arg, "--emit-vulkan") == 0 ||
+           strcmp(arg, "--emit-spirv") == 0 ||
            strcmp(arg, "--emit-c99-law") == 0;
 }
 
 int main(int argc, char** argv) {
-    const char *in_path = NULL, *wgsl = NULL, *sse1 = NULL, *metal = NULL, *cuda = NULL, *vk = NULL, *c99 = NULL;
+    const char *in_path = NULL, *wgsl = NULL, *sse1 = NULL, *metal = NULL, *cuda = NULL, *vk = NULL, *spirv = NULL, *c99 = NULL;
     int use_sf64 = 0;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--gpu-sf64") == 0) {
@@ -103,6 +141,7 @@ int main(int argc, char** argv) {
             else if (strcmp(opt, "--emit-metal") == 0) metal = val;
             else if (strcmp(opt, "--emit-cuda") == 0) cuda = val;
             else if (strcmp(opt, "--emit-vulkan") == 0) vk = val;
+            else if (strcmp(opt, "--emit-spirv") == 0) spirv = val;
             else if (strcmp(opt, "--emit-c99-law") == 0) c99 = val;
         } else if (argv[i][0] != '-') {
             if (in_path) {
@@ -116,7 +155,7 @@ int main(int argc, char** argv) {
         }
     }
     if (!in_path) {
-        fprintf(stderr, "Usage: %s [--gpu-sf64] [--emit-wgsl|--emit-sse1-wgsl|--emit-metal|--emit-cuda|--emit-vulkan|--emit-c99-law PATH] <input.esk>\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--gpu-sf64] [--emit-wgsl|--emit-sse1-wgsl|--emit-metal|--emit-cuda|--emit-vulkan|--emit-spirv|--emit-c99-law PATH] <input.esk>\n", argv[0]);
         return 2;
     }
     char* src = read_all(in_path);
@@ -136,6 +175,7 @@ int main(int argc, char** argv) {
           && emit_target(&spec, metal, eshkol_emit_mpm_metal)
           && emit_target(&spec, cuda, eshkol_emit_mpm_cuda)
           && emit_target(&spec, vk, eshkol_emit_mpm_vulkan_glsl)
+          && emit_spirv_target(&spec, spirv)
           && emit_target(&spec, c99, eshkol_emit_mpm_c99);
     eshkol_sym_arena_free(&arena);
     return ok ? 0 : 1;

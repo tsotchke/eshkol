@@ -3571,6 +3571,8 @@ add_library(eshkol-gpu-law-emitter STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/vm_wgsl_emitter.c
     ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu_law_emitter.c
     ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/eshkol_multiphysics_emitter.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/eshkol_facilities_emitter.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/spirv_word_emitter.c
 )
 target_include_directories(eshkol-gpu-law-emitter PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/inc
@@ -10880,6 +10882,16 @@ if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_wgs
     target_link_libraries(test_gpu_law_emitter PRIVATE eshkol-gpu-law-emitter)
     set_target_properties(test_gpu_law_emitter PROPERTIES C_STANDARD 99)
     add_test(NAME gpu_law_emitter_test COMMAND test_gpu_law_emitter)
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_spirv_word_emitter.c")
+        add_executable(test_spirv_word_emitter ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_spirv_word_emitter.c)
+        target_link_libraries(test_spirv_word_emitter PRIVATE eshkol-gpu-law-emitter)
+        set_target_properties(test_spirv_word_emitter PROPERTIES C_STANDARD 99)
+        if(NOT MSVC)
+            target_compile_options(test_spirv_word_emitter PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+        endif()
+        add_test(NAME spirv_word_emitter_test COMMAND test_spirv_word_emitter)
+    endif()
 endif()
 
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/numeric/tensor_division_parity_test.py")
@@ -11925,7 +11937,7 @@ if(ESHKOL_BUILD_TESTS AND ESHKOL_VULKAN_COMPUTE_ENABLED)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(vulkan_compute_test PRIVATE -ffp-contract=off)
     endif()
-    target_link_libraries(vulkan_compute_test PRIVATE ${CMAKE_DL_LIBS} Threads::Threads m)
+    target_link_libraries(vulkan_compute_test PRIVATE eshkol-gpu-law-emitter ${CMAKE_DL_LIBS} Threads::Threads m)
     add_test(NAME gpu_vulkan_compute_crosscheck COMMAND vulkan_compute_test)
     set_tests_properties(gpu_vulkan_compute_crosscheck PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 600)
@@ -11939,7 +11951,7 @@ if(ESHKOL_BUILD_TESTS AND ESHKOL_VULKAN_COMPUTE_ENABLED)
         target_compile_options(vulkan_dispatch_test PRIVATE -ffp-contract=off)
     endif()
     target_link_libraries(vulkan_dispatch_test PRIVATE
-        eshkol-runtime ${ESHKOL_EXTRA_LINK_LIBS} Threads::Threads ${CMAKE_DL_LIBS})
+        eshkol-runtime eshkol-gpu-law-emitter ${ESHKOL_EXTRA_LINK_LIBS} Threads::Threads ${CMAKE_DL_LIBS})
     add_test(NAME gpu_vulkan_dispatch COMMAND vulkan_dispatch_test)
     set_tests_properties(gpu_vulkan_dispatch PROPERTIES
         ENVIRONMENT "ESHKOL_GPU_BACKEND=vulkan"

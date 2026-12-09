@@ -39,13 +39,12 @@ function testPrecisionContracts() {
         assert.equal(tier.supportsF64(), false);
         assert.equal(tier.supportsOperation('matmul'), true);
         for (const op of [G.ELEM.ADD, G.ELEM.SUB, G.ELEM.MUL, G.ELEM.DIV, G.ELEM.NEG,
-                          G.ELEM.ABS, G.ELEM.RELU, G.ELEM.RECIPROCAL]) {
+                          G.ELEM.ABS, G.ELEM.EXP, G.ELEM.LOG, G.ELEM.SIN, G.ELEM.COS,
+                          G.ELEM.TANH, G.ELEM.RELU, G.ELEM.SIGMOID, G.ELEM.SQRT,
+                          G.ELEM.RECIPROCAL]) {
             assert.equal(tier.supportsOperation('elementwise', op), true, 'sf64 op ' + op);
         }
-        for (const op of [G.ELEM.EXP, G.ELEM.LOG, G.ELEM.SIN, G.ELEM.COS, G.ELEM.TANH,
-                          G.ELEM.SIGMOID, G.ELEM.SQRT]) {
-            assert.equal(tier.supportsOperation('elementwise', op), false, 'no sf64 kernel ' + op);
-        }
+        assert.equal(tier.supportsOperation('elementwise', 99), false, 'unknown op 99');
         for (const op of Object.values(G.REDUCE)) {
             assert.equal(tier.supportsOperation('reduce', op), true);
         }
@@ -230,9 +229,9 @@ async function testVmBridgeContracts() {
         assert.equal(bridge.threshold(), 1);
         assert.equal(bridge.hasFp64(), 1);
         /* A refused op answers DECLINED (2), counted and explained once. */
-        assert.equal(await bridge.elementwise(0, 0, 0, 4, G.ELEM.EXP), 2);
+        assert.equal(await bridge.elementwise(0, 0, 0, 4, 99), 2);
         assert.equal(backend.fallbackCount, 1);
-        assert.match(backend.diagnostics.join('\n'), /elementwise op 6 has no WebGPU kernel/);
+        assert.match(backend.diagnostics.join('\n'), /elementwise op 99 has no WebGPU kernel/);
         bridge.noteFallback('softmax');
         assert.equal(backend.fallbackCount, 2);
         assert.equal(backend.lastPath, 'cpu:softmax');

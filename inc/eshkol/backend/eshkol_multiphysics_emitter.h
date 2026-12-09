@@ -55,6 +55,8 @@ typedef struct EshkolDecMaxwellSpec {
     const EshkolSymNode* faraday_expr;         /* faraday-edge-update(b_old, dt, curl_e) */
     const EshkolSymNode* ampere_expr;          /* ampere-face-update(e_old, dt, inv_eps, curl_h, j_curr) */
     const EshkolSymNode* biot_savart_g_expr;   /* biot-savart-greens(mu0, k2) */
+    const EshkolSymNode* maxwell_mag_p_expr;   /* maxwell-magnetic-pressure(b2, inv_mu0) */
+    const EshkolSymNode* harmonic_sigma_expr;  /* harmonic-face-sigma(sigma_a, sigma_b) */
 } EshkolDecMaxwellSpec;
 
 typedef struct EshkolExactLedgerSpec {

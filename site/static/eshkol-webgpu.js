@@ -21,9 +21,9 @@
  *   fast  : plain f32, ~24 bits, admitted only with an explicit gate
  *           tolerance >= 1e-6.
  *
- * Operations without a kernel for the active tier (transcendentals on sf64)
- * are refused by supportsOperation(); the dispatch then runs the CPU path and
- * records the fallback in diagnostics/fallbackCount.
+ * All 15 elementwise operations (including exp/log/sin/cos/tanh/sigmoid/sqrt)
+ * are served by sf64 kernels on exact/high tiers. Operations without a kernel
+ * for the active tier are refused by supportsOperation() and fall back to CPU.
  *
  * ASYNC. WebGPU readback is unavoidably asynchronous (mapAsync). Eshkol's
  * runtime is synchronous C compiled to wasm32. The bridge is JSPI
@@ -143,10 +143,11 @@ fn mul64(a: vec2<u32>, b: vec2<u32>) -> U128 {
     return U128(vec2<u32>(w2, p3.y + c2), vec2<u32>(p0.x, w1));
 }
 
-fn f64_exp(a: vec2<u32>) -> u32 { return (a.y >> 20u) & 0x7FFu; }
+fn f64_exp_bits(a: vec2<u32>) -> u32 { return (a.y >> 20u) & 0x7FFu; }
 fn f64_frac(a: vec2<u32>) -> vec2<u32> { return vec2<u32>(a.x, a.y & 0xFFFFFu); }
 fn f64_neg_bit(a: vec2<u32>) -> bool { return (a.y >> 31u) != 0u; }
-fn f64_is_nan(a: vec2<u32>) -> bool { return f64_exp(a) == 0x7FFu && !u64_zero(f64_frac(a)); }
+fn f64_is_nan(a: vec2<u32>) -> bool { return f64_exp_bits(a) == 0x7FFu && !u64_zero(f64_frac(a)); }
+fn f64_is_inf(a: vec2<u32>) -> bool { return f64_exp_bits(a) == 0x7FFu && u64_zero(f64_frac(a)); }
 fn f64_is_zero(a: vec2<u32>) -> bool { return a.x == 0u && (a.y & 0x7FFFFFFFu) == 0u; }
 fn f64_nan(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
     if (f64_is_nan(a)) { return vec2<u32>(a.x, a.y | 0x80000u); }
@@ -182,7 +183,7 @@ fn f64_round_pack(neg: bool, exp_in: i32, sig_in: vec2<u32>) -> vec2<u32> {
 
 fn f64_add(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
     let na = f64_neg_bit(a); let nb = f64_neg_bit(b);
-    let ea = f64_exp(a); let eb = f64_exp(b);
+    let ea = f64_exp_bits(a); let eb = f64_exp_bits(b);
     if (f64_is_nan(a) || f64_is_nan(b)) { return f64_nan(a, b); }
     if (ea == 0x7FFu) {
         if (eb == 0x7FFu && na != nb) { return f64_qnan(); }
@@ -221,7 +222,7 @@ fn f64_add(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
  * bit 52, and the matching (possibly < 1) biased exponent. */
 struct Norm { sig: vec2<u32>, e: i32 };
 fn f64_norm(a: vec2<u32>) -> Norm {
-    let ea = f64_exp(a);
+    let ea = f64_exp_bits(a);
     var f = f64_frac(a);
     if (ea == 0u) {
         let s = u64_clz(f) - 11u;
@@ -234,11 +235,11 @@ fn f64_norm(a: vec2<u32>) -> Norm {
 fn f64_mul(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
     let nz = f64_neg_bit(a) != f64_neg_bit(b);
     if (f64_is_nan(a) || f64_is_nan(b)) { return f64_nan(a, b); }
-    if (f64_exp(a) == 0x7FFu) {
+    if (f64_exp_bits(a) == 0x7FFu) {
         if (f64_is_zero(b)) { return f64_qnan(); }
         return f64_signed(nz, 0x7FF00000u);
     }
-    if (f64_exp(b) == 0x7FFu) {
+    if (f64_exp_bits(b) == 0x7FFu) {
         if (f64_is_zero(a)) { return f64_qnan(); }
         return f64_signed(nz, 0x7FF00000u);
     }
@@ -255,11 +256,11 @@ fn f64_mul(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
 fn f64_div(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
     let nz = f64_neg_bit(a) != f64_neg_bit(b);
     if (f64_is_nan(a) || f64_is_nan(b)) { return f64_nan(a, b); }
-    if (f64_exp(a) == 0x7FFu) {
-        if (f64_exp(b) == 0x7FFu) { return f64_qnan(); }
+    if (f64_exp_bits(a) == 0x7FFu) {
+        if (f64_exp_bits(b) == 0x7FFu) { return f64_qnan(); }
         return f64_signed(nz, 0x7FF00000u);
     }
-    if (f64_exp(b) == 0x7FFu) { return f64_signed(nz, 0u); }
+    if (f64_exp_bits(b) == 0x7FFu) { return f64_signed(nz, 0u); }
     if (f64_is_zero(b)) {
         if (f64_is_zero(a)) { return f64_qnan(); }
         return f64_signed(nz, 0x7FF00000u);
@@ -287,6 +288,578 @@ fn f64_lt(a: vec2<u32>, b: vec2<u32>) -> bool {
     if (na != nb) { return na; }
     if (na) { return u64_lt(f64_abs(b), f64_abs(a)); }
     return u64_lt(f64_abs(a), f64_abs(b));
+}
+fn f64_gt(a: vec2<u32>, b: vec2<u32>) -> bool { return f64_lt(b, a); }
+fn f64_ge(a: vec2<u32>, b: vec2<u32>) -> bool {
+    if (f64_is_nan(a) || f64_is_nan(b)) { return false; }
+    return !f64_lt(a, b);
+}
+fn f64_le(a: vec2<u32>, b: vec2<u32>) -> bool {
+    if (f64_is_nan(a) || f64_is_nan(b)) { return false; }
+    return !f64_lt(b, a);
+}
+fn f64_sub(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> { return f64_add(a, f64_neg(b)); }
+fn f64_nan3(a: vec2<u32>, b: vec2<u32>, c: vec2<u32>) -> vec2<u32> {
+    if (f64_is_nan(a)) { return vec2<u32>(a.x, a.y | 0x80000u); }
+    if (f64_is_nan(b)) { return vec2<u32>(b.x, b.y | 0x80000u); }
+    return vec2<u32>(c.x, c.y | 0x80000u);
+}
+
+/* 128-bit unsigned helpers for exact IEEE-754 FMA. */
+fn u128_zero(a: U128) -> bool { return u64_zero(a.hi) && u64_zero(a.lo); }
+fn u128_lt(a: U128, b: U128) -> bool {
+    if (a.hi.y != b.hi.y) { return a.hi.y < b.hi.y; }
+    if (a.hi.x != b.hi.x) { return a.hi.x < b.hi.x; }
+    if (a.lo.y != b.lo.y) { return a.lo.y < b.lo.y; }
+    return a.lo.x < b.lo.x;
+}
+fn u128_eq(a: U128, b: U128) -> bool {
+    return a.hi.y == b.hi.y && a.hi.x == b.hi.x && a.lo.y == b.lo.y && a.lo.x == b.lo.x;
+}
+fn u128_add(a: U128, b: U128) -> U128 {
+    let lo = u64_add(a.lo, b.lo);
+    let carry = select(0u, 1u, u64_lt(lo, a.lo));
+    let hi = u64_add(u64_add(a.hi, b.hi), vec2<u32>(carry, 0u));
+    return U128(hi, lo);
+}
+fn u128_sub(a: U128, b: U128) -> U128 {
+    let lo = u64_sub(a.lo, b.lo);
+    let borrow = select(0u, 1u, u64_lt(a.lo, b.lo));
+    let hi = u64_sub(u64_sub(a.hi, b.hi), vec2<u32>(borrow, 0u));
+    return U128(hi, lo);
+}
+fn u128_clz(a: U128) -> u32 {
+    if (!u64_zero(a.hi)) { return u64_clz(a.hi); }
+    return 64u + u64_clz(a.lo);
+}
+fn u128_shl(a: U128, n: u32) -> U128 {
+    if (n == 0u) { return a; }
+    if (n >= 128u) { return U128(vec2<u32>(0u, 0u), vec2<u32>(0u, 0u)); }
+    if (n >= 64u) { return U128(u64_shl(a.lo, n - 64u), vec2<u32>(0u, 0u)); }
+    let hi_part = u64_shl(a.hi, n);
+    let lo_spill = u64_shr(a.lo, 64u - n);
+    return U128(vec2<u32>(hi_part.x | lo_spill.x, hi_part.y | lo_spill.y), u64_shl(a.lo, n));
+}
+fn u128_shr_jam(a: U128, n: u32) -> U128 {
+    if (n == 0u) { return a; }
+    if (n >= 128u) {
+        return U128(vec2<u32>(0u, 0u), vec2<u32>(select(0u, 1u, !u128_zero(a)), 0u));
+    }
+    if (n >= 64u) {
+        var lo = u64_shr_jam(a.hi, n - 64u);
+        if (!u64_zero(a.lo)) { lo.x = lo.x | 1u; }
+        return U128(vec2<u32>(0u, 0u), lo);
+    }
+    let hi = u64_shr(a.hi, n);
+    let hi_spill = u64_shl(a.hi, 64u - n);
+    let lo_shifted = u64_shr_jam(a.lo, n);
+    return U128(hi, vec2<u32>(lo_shifted.x | hi_spill.x, lo_shifted.y | hi_spill.y));
+}
+
+/* Correctly rounded IEEE-754 fused multiply-add: a * b + c (0 ULP). */
+fn f64_fma(a: vec2<u32>, b: vec2<u32>, c: vec2<u32>) -> vec2<u32> {
+    if (f64_is_nan(a) || f64_is_nan(b) || f64_is_nan(c)) { return f64_nan3(a, b, c); }
+    let na = f64_neg_bit(a);
+    let nb = f64_neg_bit(b);
+    let nc = f64_neg_bit(c);
+    let np = na != nb;
+    let ea = f64_exp_bits(a);
+    let eb = f64_exp_bits(b);
+    let ec = f64_exp_bits(c);
+    if (ea == 0x7FFu) {
+        if (f64_is_zero(b)) { return f64_qnan(); }
+        if (ec == 0x7FFu && np != nc) { return f64_qnan(); }
+        return f64_signed(np, 0x7FF00000u);
+    }
+    if (eb == 0x7FFu) {
+        if (f64_is_zero(a)) { return f64_qnan(); }
+        if (ec == 0x7FFu && np != nc) { return f64_qnan(); }
+        return f64_signed(np, 0x7FF00000u);
+    }
+    if (ec == 0x7FFu) { return c; }
+    if (f64_is_zero(a) || f64_is_zero(b)) {
+        if (f64_is_zero(c)) { return f64_signed(np && nc, 0u); }
+        return c;
+    }
+    if (f64_is_zero(c)) { return f64_mul(a, b); }
+
+    let ma = f64_norm(a);
+    let mb = f64_norm(b);
+    let mc = f64_norm(c);
+    var expP = ma.e + mb.e - 0x3FF;
+    var P = mul64(u64_shl(ma.sig, 11u), u64_shl(mb.sig, 11u));
+    if ((P.hi.y & 0x80000000u) != 0u) {
+        P = u128_shr_jam(P, 1u);
+        expP = expP + 1;
+    }
+    var C = U128(u64_shl(mc.sig, 10u), vec2<u32>(0u, 0u));
+    let diff = expP - mc.e;
+    var expZ = expP;
+    if (diff > 0) {
+        C = u128_shr_jam(C, u32(min(diff, 128)));
+    } else if (diff < 0) {
+        P = u128_shr_jam(P, u32(min(-diff, 128)));
+        expZ = mc.e;
+    }
+    var R: U128;
+    var nz = np;
+    if (np == nc) {
+        R = u128_add(P, C);
+        if ((R.hi.y & 0x80000000u) != 0u) {
+            R = u128_shr_jam(R, 1u);
+            expZ = expZ + 1;
+        }
+    } else {
+        if (u128_eq(P, C)) { return vec2<u32>(0u, 0u); }
+        if (u128_lt(C, P)) {
+            nz = np;
+            R = u128_sub(P, C);
+        } else {
+            nz = nc;
+            R = u128_sub(C, P);
+        }
+        let clz = u128_clz(R);
+        if (clz > 1u) {
+            let sh = clz - 1u;
+            R = u128_shl(R, sh);
+            expZ = expZ - i32(sh);
+        }
+    }
+    var fz = R.hi;
+    if (!u64_zero(R.lo)) { fz.x = fz.x | 1u; }
+    return f64_round_pack(nz, expZ - 1, fz);
+}
+
+/* Exact conversion from signed 32-bit integer to little-endian sf64. */
+fn f64_from_i32(val: i32) -> vec2<u32> {
+    if (val == 0) { return vec2<u32>(0u, 0u); }
+    let neg = val < 0;
+    let abs_val = select(u32(val), 0u - u32(val), neg);
+    let msb_pos = 31u - countLeadingZeros(abs_val);
+    let exp_raw = 1023u + msb_pos;
+    let sig = u64_shl(vec2<u32>(abs_val, 0u), 52u - msb_pos);
+    let hi = select(0u, 0x80000000u, neg) | (exp_raw << 20u) | (sig.y & 0x000FFFFFu);
+    return vec2<u32>(sig.x, hi);
+}
+
+/* Round |x| < 2^30 to nearest integer (ties away from zero). */
+fn f64_round_i32(x: vec2<u32>) -> i32 {
+    let neg = f64_neg_bit(x);
+    let shifted = f64_add(f64_abs(x), vec2<u32>(0x00000000u, 0x3FE00000u));
+    let eb = f64_exp_bits(shifted);
+    if (eb < 1023u) { return 0; }
+    let e = eb - 1023u;
+    if (e >= 30u) { return select(1073741823, -1073741823, neg); }
+    var sig = f64_frac(shifted);
+    sig.y = sig.y | 0x00100000u;
+    let iv = u64_shr(sig, 52u - e).x;
+    return select(i32(iv), -i32(iv), neg);
+}
+
+/* Scale a positive normal f64 by 2^n, handling overflow and subnormal outputs. */
+fn f64_scale_pow2(x: vec2<u32>, n: i32) -> vec2<u32> {
+    let e = i32(f64_exp_bits(x)) + n;
+    if (e >= 2047) { return vec2<u32>(0u, 0x7FF00000u); }
+    if (e >= 1) { return vec2<u32>(x.x, (u32(e) << 20u) | (x.y & 0x800FFFFFu)); }
+    if (e < -54) { return vec2<u32>(0u, 0u); }
+    var sig = f64_frac(x);
+    sig.y = sig.y | 0x00100000u;
+    return f64_round_pack(f64_neg_bit(x), e - 1, u64_shl(sig, 10u));
+}
+
+/* IEEE-754 correctly rounded square root (0 ULP):
+ * normalized range reduction + 5 Newton-Raphson iterations + Tuckerman rounding. */
+fn f64_sqrt(x: vec2<u32>) -> vec2<u32> {
+    if (f64_is_nan(x)) { return vec2<u32>(x.x, x.y | 0x80000u); }
+    if (f64_is_zero(x)) { return x; }
+    if (f64_neg_bit(x)) { return f64_qnan(); }
+    if (f64_is_inf(x)) { return x; }
+
+    let nx = f64_norm(x);
+    let e_unbiased = nx.e - 1023;
+    let k = e_unbiased >> 1u;
+    let odd = (e_unbiased & 1) != 0;
+    let m_exp = select(1023u, 1024u, odd);
+    let m = vec2<u32>(nx.sig.x, (m_exp << 20u) | (nx.sig.y & 0x000FFFFFu));
+
+    let SF64_HALF = vec2<u32>(0x00000000u, 0x3FE00000u);
+    let SF64_ONE  = vec2<u32>(0x00000000u, 0x3FF00000u);
+    let SF64_TWO  = vec2<u32>(0x00000000u, 0x40000000u);
+    let SF64_QTR  = vec2<u32>(0x00000000u, 0x3FD00000u);
+    var y = select(f64_fma(m, SF64_HALF, SF64_HALF), f64_fma(m, SF64_QTR, SF64_ONE), odd);
+
+    for (var i = 0u; i < 5u; i = i + 1u) {
+        y = f64_mul(f64_add(y, f64_div(m, y)), SF64_HALF);
+    }
+
+    /* Tuckerman exact rounding test: since m is an exact 53-bit float in [1, 4),
+     * (y - 0.5 ulp)^2 > m iff y*(y - ulp) - m >= 0, and
+     * (y + 0.5 ulp)^2 < m iff y*(y + ulp) - m < 0. */
+    let neg_m = f64_neg(m);
+    let zero = vec2<u32>(0u, 0u);
+    if (u64_lt(SF64_ONE, y)) {
+        let y_lo = u64_sub(y, vec2<u32>(1u, 0u));
+        if (f64_ge(f64_fma(y, y_lo, neg_m), zero)) { y = y_lo; }
+    }
+    if (u64_lt(y, SF64_TWO)) {
+        let y_hi = u64_add(y, vec2<u32>(1u, 0u));
+        if (f64_lt(f64_fma(y, y_hi, neg_m), zero)) { y = y_hi; }
+    }
+
+    let out_exp = u32(i32(f64_exp_bits(y)) + k);
+    return vec2<u32>(y.x, (out_exp << 20u) | (y.y & 0x000FFFFFu));
+}
+
+/* Shared 13-term Horner polynomial for exp(r) - 1 on |r| <= ln(2)/2. */
+fn f64_expm1_poly(r: vec2<u32>) -> vec2<u32> {
+    let c2  = vec2<u32>(0x00000000u, 0x3FE00000u); /* 1/2!  */
+    let c3  = vec2<u32>(0x55555555u, 0x3FC55555u); /* 1/3!  */
+    let c4  = vec2<u32>(0x55555555u, 0x3FA55555u); /* 1/4!  */
+    let c5  = vec2<u32>(0x11111111u, 0x3F811111u); /* 1/5!  */
+    let c6  = vec2<u32>(0x16C16C17u, 0x3F56C16Cu); /* 1/6!  */
+    let c7  = vec2<u32>(0x1A01A01Au, 0x3F2A01A0u); /* 1/7!  */
+    let c8  = vec2<u32>(0x1A01A01Au, 0x3EFA01A0u); /* 1/8!  */
+    let c9  = vec2<u32>(0xA556C734u, 0x3EC71DE3u); /* 1/9!  */
+    let c10 = vec2<u32>(0xB7789F5Cu, 0x3E927E4Fu); /* 1/10! */
+    let c11 = vec2<u32>(0x67F544E4u, 0x3E5AE645u); /* 1/11! */
+    let c12 = vec2<u32>(0xEFF8D898u, 0x3E21EED8u); /* 1/12! */
+    let c13 = vec2<u32>(0x13A86D09u, 0x3DE61246u); /* 1/13! */
+    var p = c13;
+    p = f64_fma(p, r, c12);
+    p = f64_fma(p, r, c11);
+    p = f64_fma(p, r, c10);
+    p = f64_fma(p, r, c9);
+    p = f64_fma(p, r, c8);
+    p = f64_fma(p, r, c7);
+    p = f64_fma(p, r, c6);
+    p = f64_fma(p, r, c5);
+    p = f64_fma(p, r, c4);
+    p = f64_fma(p, r, c3);
+    p = f64_fma(p, r, c2);
+    return f64_fma(r, f64_mul(r, p), r);
+}
+
+/* Natural exponential e^x: Cody-Waite ln2 reduction + 13-term Horner via f64_fma. */
+fn f64_exp(x: vec2<u32>) -> vec2<u32> {
+    let SF64_ONE = vec2<u32>(0x00000000u, 0x3FF00000u);
+    if (f64_is_nan(x)) { return vec2<u32>(x.x, x.y | 0x80000u); }
+    if (f64_is_zero(x)) { return SF64_ONE; }
+    let max_val = vec2<u32>(0xFEFA39EFu, 0x40862E42u); /*  709.782712893384  */
+    let min_val = vec2<u32>(0xD52D3052u, 0xC0874910u); /* -745.1332191019412 */
+    if (f64_gt(x, max_val)) { return vec2<u32>(0u, 0x7FF00000u); }
+    if (f64_lt(x, min_val)) { return vec2<u32>(0u, 0u); }
+
+    let inv_ln2 = vec2<u32>(0x652B82FEu, 0x3FF71547u);
+    let ln2_hi  = vec2<u32>(0xFEFA39EFu, 0x3FE62E42u);
+    let ln2_lo  = vec2<u32>(0x3B39803Fu, 0x3C7ABC9Eu);
+    let n_int = f64_round_i32(f64_mul(x, inv_ln2));
+    let neg_n = f64_from_i32(-n_int);
+    var r = f64_fma(neg_n, ln2_hi, x);
+    r = f64_fma(neg_n, ln2_lo, r);
+
+    let exp_r = f64_add(SF64_ONE, f64_expm1_poly(r));
+    if (n_int == 0) { return exp_r; }
+    return f64_scale_pow2(exp_r, n_int);
+}
+
+/* Natural logarithm ln(x): [sqrt(2)/2, sqrt(2)] reduction + odd-power poly via f64_fma. */
+fn f64_log(x: vec2<u32>) -> vec2<u32> {
+    if (f64_is_nan(x)) { return vec2<u32>(x.x, x.y | 0x80000u); }
+    if (f64_is_zero(x)) { return vec2<u32>(0u, 0xFFF00000u); }
+    if (f64_neg_bit(x)) { return f64_qnan(); }
+    if (f64_is_inf(x)) { return vec2<u32>(0u, 0x7FF00000u); }
+
+    let SF64_HALF  = vec2<u32>(0x00000000u, 0x3FE00000u);
+    let SF64_ONE   = vec2<u32>(0x00000000u, 0x3FF00000u);
+    let SF64_TWO   = vec2<u32>(0x00000000u, 0x40000000u);
+    let SF64_SQRT2 = vec2<u32>(0x667F3BCDu, 0x3FF6A09Eu);
+    let ln2_hi     = vec2<u32>(0xFEFA39EFu, 0x3FE62E42u);
+    let ln2_lo     = vec2<u32>(0x3B39803Fu, 0x3C7ABC9Eu);
+
+    let nx = f64_norm(x);
+    var n = nx.e - 1023;
+    var f = vec2<u32>(nx.sig.x, 0x3FF00000u | (nx.sig.y & 0x000FFFFFu));
+    if (f64_gt(f, SF64_SQRT2)) {
+        f = f64_mul(f, SF64_HALF);
+        n = n + 1;
+    }
+
+    let s = f64_div(f64_sub(f, SF64_ONE), f64_add(f, SF64_ONE));
+    let s2 = f64_mul(s, s);
+    let c1  = vec2<u32>(0x55555555u, 0x3FE55555u); /* 2/3  */
+    let c2  = vec2<u32>(0x9999999Au, 0x3FD99999u); /* 2/5  */
+    let c3  = vec2<u32>(0x92492492u, 0x3FD24924u); /* 2/7  */
+    let c4  = vec2<u32>(0x1C71C71Cu, 0x3FCC71C7u); /* 2/9  */
+    let c5  = vec2<u32>(0x745D1746u, 0x3FC745D1u); /* 2/11 */
+    let c6  = vec2<u32>(0x13B13B14u, 0x3FC3B13Bu); /* 2/13 */
+    let c7  = vec2<u32>(0x11111111u, 0x3FC11111u); /* 2/15 */
+    let c8  = vec2<u32>(0x1E1E1E1Eu, 0x3FBE1E1Eu); /* 2/17 */
+    let c9  = vec2<u32>(0xBCA1AF28u, 0x3FBAF286u); /* 2/19 */
+    let c10 = vec2<u32>(0x18618618u, 0x3FB86186u); /* 2/21 */
+
+    var p = c10;
+    p = f64_fma(p, s2, c9);
+    p = f64_fma(p, s2, c8);
+    p = f64_fma(p, s2, c7);
+    p = f64_fma(p, s2, c6);
+    p = f64_fma(p, s2, c5);
+    p = f64_fma(p, s2, c4);
+    p = f64_fma(p, s2, c3);
+    p = f64_fma(p, s2, c2);
+    p = f64_fma(p, s2, c1);
+    let log_f = f64_fma(s, f64_mul(s2, p), f64_mul(SF64_TWO, s));
+    if (n == 0) { return log_f; }
+    let n_sf = f64_from_i32(n);
+    return f64_fma(n_sf, ln2_hi, f64_fma(n_sf, ln2_lo, log_f));
+}
+
+/* 1248-bit (39x32-bit fractional + 1 leading zero word) table of 2/pi for
+ * exact Payne-Hanek range reduction across the entire IEEE-754 binary64 range. */
+var<private> SF64_TWO_OVER_PI_W: array<u32, 40> = array<u32, 40>(
+    0x00000000u, 0xA2F9836Eu, 0x4E441529u, 0xFC2757D1u,
+    0xF534DDC0u, 0xDB629599u, 0x3C439041u, 0xFE5163ABu,
+    0xDEBBC561u, 0xB7246E3Au, 0x424DD2E0u, 0x06492EEAu,
+    0x09D1921Cu, 0xFE1DEB1Cu, 0xB129A73Eu, 0xE88235F5u,
+    0x2EBB4484u, 0xE99C7026u, 0xB45F7E41u, 0x3991D639u,
+    0x835339F4u, 0x9C845F8Bu, 0xBDF9283Bu, 0x1FF897FFu,
+    0xDE05980Fu, 0xEF2F118Bu, 0x5A0A6D1Fu, 0x6D367ECFu,
+    0x27CB09B7u, 0x4F463F66u, 0x9E5FEA2Du, 0x7527BAC7u,
+    0xEBE5F17Bu, 0x3D0739F7u, 0x8A5292EAu, 0x6BFB5FB1u,
+    0x1F8D5D08u, 0x56033046u, 0xFC7B6BABu, 0xF0CFBC20u
+);
+
+/* Trigonometric range reduction to [-pi/4, pi/4] + quadrant (0..3).
+ * Uses 3-term Cody-Waite for |x| < 2^27 and exact 192-bit Payne-Hanek
+ * multi-word 2/pi reduction for |x| >= 2^27 (<= 1 ULP up to Number.MAX_VALUE). */
+struct Sf64TrigRed { r: vec2<u32>, q: u32 };
+
+fn f64_trig_reduce_payne_hanek(x: vec2<u32>) -> Sf64TrigRed {
+    let neg = f64_neg_bit(x);
+    let e = i32(f64_exp_bits(x)) - 1023;
+    let m_lo = x.x;
+    let m_hi = (x.y & 0xFFFFFu) | 0x100000u;
+    let p = e - 52;
+    let s = u32(p + 30);
+    let w0 = s >> 5u;
+    let sh = s & 31u;
+
+    var c: array<u32, 6>;
+    if (sh == 0u) {
+        for (var i: u32 = 0u; i < 6u; i = i + 1u) {
+            c[i] = SF64_TWO_OVER_PI_W[w0 + i];
+        }
+    } else {
+        let rsh = 32u - sh;
+        for (var i: u32 = 0u; i < 6u; i = i + 1u) {
+            c[i] = (SF64_TWO_OVER_PI_W[w0 + i] << sh) | (SF64_TWO_OVER_PI_W[w0 + i + 1u] >> rsh);
+        }
+    }
+
+    /* Exact 53x192 -> 192-bit multiply mod 2^192 (bits >= 192 are multiples of 4) */
+    var prod: array<u32, 6>;
+    var carry: u32 = 0u;
+    for (var idx: i32 = 5; idx >= 0; idx = idx - 1) {
+        let i = u32(idx);
+        let m = mul32(c[i], m_lo);
+        let lo = m.x + carry;
+        let c_lo = select(0u, 1u, lo < m.x);
+        prod[i] = lo;
+        carry = m.y + c_lo;
+    }
+    carry = 0u;
+    for (var idx: i32 = 4; idx >= 0; idx = idx - 1) {
+        let i = u32(idx);
+        let m = mul32(c[i + 1u], m_hi);
+        let s1 = prod[i] + m.x;
+        let c1 = select(0u, 1u, s1 < prod[i]);
+        let s2 = s1 + carry;
+        let c2 = select(0u, 1u, s2 < s1);
+        prod[i] = s2;
+        carry = m.y + c1 + c2;
+    }
+
+    var q = prod[0] >> 30u;
+    var frac_neg = false;
+    if ((prod[0] & 0x20000000u) != 0u) {
+        q = (q + 1u) & 3u;
+        frac_neg = true;
+        var ncarry: u32 = 1u;
+        for (var idx: i32 = 5; idx >= 1; idx = idx - 1) {
+            let i = u32(idx);
+            let inv = ~prod[i];
+            let sm = inv + ncarry;
+            ncarry = select(0u, 1u, sm < inv);
+            prod[i] = sm;
+        }
+        prod[0] = ((~prod[0]) + ncarry) & 0x3FFFFFFFu;
+    } else {
+        prod[0] = prod[0] & 0x3FFFFFFFu;
+    }
+
+    var nz: u32 = 6u;
+    for (var i: u32 = 0u; i < 6u; i = i + 1u) {
+        if (prod[i] != 0u) {
+            nz = i;
+            break;
+        }
+    }
+    let r_neg = (neg != frac_neg);
+    let q_final = select(q, (4u - q) & 3u, neg);
+    if (nz == 6u) {
+        return Sf64TrigRed(f64_signed(r_neg, 0u), q_final);
+    }
+
+    let w_nz = prod[nz];
+    let w_nz1 = select(0u, prod[nz + 1u], nz + 1u < 6u);
+    let w_nz2 = select(0u, prod[nz + 2u], nz + 2u < 6u);
+    let lz = countLeadingZeros(w_nz);
+    let lead = 32u * nz + lz;
+    var h0 = w_nz;
+    var h1 = w_nz1;
+    if (lz != 0u) {
+        let rlz = 32u - lz;
+        h0 = (w_nz << lz) | (w_nz1 >> rlz);
+        h1 = (w_nz1 << lz) | (w_nz2 >> rlz);
+    }
+    let f_sig = vec2<u32>(h1, h0);
+    /* Multiply 64-bit normalized |frac| by 64-bit rounded (pi/2) * 2^63 */
+    let PIO2_U64 = vec2<u32>(0x2168C235u, 0xC90FDAA2u);
+    let full = mul64(f_sig, PIO2_U64);
+    let lo_nz = (full.lo.x | full.lo.y) != 0u;
+    var sig62: vec2<u32>;
+    var exp_in: i32;
+    if ((full.hi.y & 0x80000000u) != 0u) {
+        let sticky = select(0u, 1u, lo_nz || ((full.hi.x & 1u) != 0u));
+        let shifted = u64_shr(full.hi, 1u);
+        sig62 = vec2<u32>(shifted.x | sticky, shifted.y);
+        exp_in = 1024 - i32(lead);
+    } else {
+        let sticky = select(0u, 1u, lo_nz);
+        sig62 = vec2<u32>(full.hi.x | sticky, full.hi.y);
+        exp_in = 1023 - i32(lead);
+    }
+    return Sf64TrigRed(f64_round_pack(r_neg, exp_in, sig62), q_final);
+}
+
+fn f64_trig_reduce(x: vec2<u32>) -> Sf64TrigRed {
+    if (f64_exp_bits(x) >= 1050u) {
+        return f64_trig_reduce_payne_hanek(x);
+    }
+    let two_over_pi = vec2<u32>(0x6DC9C883u, 0x3FE45F30u);
+    let pio2_1 = vec2<u32>(0x54442D18u, 0x3FF921FBu);
+    let pio2_2 = vec2<u32>(0x33145C07u, 0x3C91A626u);
+    let pio2_3 = vec2<u32>(0xB7ED8FBCu, 0xB91F1976u);
+
+    let k = f64_round_i32(f64_mul(x, two_over_pi));
+    let neg_k = f64_from_i32(-k);
+    var r = f64_fma(neg_k, pio2_1, x);
+    r = f64_fma(neg_k, pio2_2, r);
+    r = f64_fma(neg_k, pio2_3, r);
+    return Sf64TrigRed(r, u32(k & 3));
+}
+
+fn f64_sin_poly(r: vec2<u32>) -> vec2<u32> {
+    let r2 = f64_mul(r, r);
+    let s3  = vec2<u32>(0x55555555u, 0xBFC55555u);
+    let s5  = vec2<u32>(0x11111111u, 0x3F811111u);
+    let s7  = vec2<u32>(0x1A01A01Au, 0xBF2A01A0u);
+    let s9  = vec2<u32>(0xA556C734u, 0x3EC71DE3u);
+    let s11 = vec2<u32>(0x67F544E4u, 0xBE5AE645u);
+    let s13 = vec2<u32>(0x13A86D09u, 0x3DE61246u);
+    let s15 = vec2<u32>(0xE733B81Fu, 0xBD6AE7F3u);
+    let s17 = vec2<u32>(0x7030AD4Au, 0x3CE952C7u);
+    var p = s17;
+    p = f64_fma(p, r2, s15);
+    p = f64_fma(p, r2, s13);
+    p = f64_fma(p, r2, s11);
+    p = f64_fma(p, r2, s9);
+    p = f64_fma(p, r2, s7);
+    p = f64_fma(p, r2, s5);
+    p = f64_fma(p, r2, s3);
+    return f64_fma(r, f64_mul(r2, p), r);
+}
+
+fn f64_cos_poly(r: vec2<u32>) -> vec2<u32> {
+    let SF64_ONE = vec2<u32>(0x00000000u, 0x3FF00000u);
+    let r2 = f64_mul(r, r);
+    let c2  = vec2<u32>(0x00000000u, 0xBFE00000u);
+    let c4  = vec2<u32>(0x55555555u, 0x3FA55555u);
+    let c6  = vec2<u32>(0x16C16C17u, 0xBF56C16Cu);
+    let c8  = vec2<u32>(0x1A01A01Au, 0x3EFA01A0u);
+    let c10 = vec2<u32>(0xB7789F5Cu, 0xBE927E4Fu);
+    let c12 = vec2<u32>(0xEFF8D898u, 0x3E21EED8u);
+    let c14 = vec2<u32>(0xA8C07C9Du, 0xBDA93974u);
+    let c16 = vec2<u32>(0xE733B81Fu, 0x3D2AE7F3u);
+    var p = c16;
+    p = f64_fma(p, r2, c14);
+    p = f64_fma(p, r2, c12);
+    p = f64_fma(p, r2, c10);
+    p = f64_fma(p, r2, c8);
+    p = f64_fma(p, r2, c6);
+    p = f64_fma(p, r2, c4);
+    p = f64_fma(p, r2, c2);
+    return f64_fma(r2, p, SF64_ONE);
+}
+
+fn f64_sin(x: vec2<u32>) -> vec2<u32> {
+    if (f64_is_nan(x) || f64_is_inf(x)) { return f64_qnan(); }
+    if (f64_is_zero(x)) { return x; }
+    let red = f64_trig_reduce(x);
+    switch (red.q) {
+        case 0u: { return f64_sin_poly(red.r); }
+        case 1u: { return f64_cos_poly(red.r); }
+        case 2u: { return f64_neg(f64_sin_poly(red.r)); }
+        default: { return f64_neg(f64_cos_poly(red.r)); }
+    }
+}
+
+fn f64_cos(x: vec2<u32>) -> vec2<u32> {
+    if (f64_is_nan(x) || f64_is_inf(x)) { return f64_qnan(); }
+    if (f64_is_zero(x)) { return vec2<u32>(0u, 0x3FF00000u); }
+    let red = f64_trig_reduce(x);
+    switch (red.q) {
+        case 0u: { return f64_cos_poly(red.r); }
+        case 1u: { return f64_neg(f64_sin_poly(red.r)); }
+        case 2u: { return f64_neg(f64_cos_poly(red.r)); }
+        default: { return f64_sin_poly(red.r); }
+    }
+}
+
+/* Hyperbolic tangent: |x| >= 20 saturation, odd symmetry,
+ * small-|x| cancellation-free expm1 branch, (e^(2|x|)-1)/(e^(2|x|)+1). */
+fn f64_tanh(x: vec2<u32>) -> vec2<u32> {
+    if (f64_is_nan(x)) { return vec2<u32>(x.x, x.y | 0x80000u); }
+    if (f64_is_zero(x)) { return x; }
+    let neg = f64_neg_bit(x);
+    let ax = f64_abs(x);
+    let SF64_ONE = vec2<u32>(0x00000000u, 0x3FF00000u);
+    let SF64_TWO = vec2<u32>(0x00000000u, 0x40000000u);
+    let SF64_TWENTY = vec2<u32>(0x00000000u, 0x40340000u);
+    if (f64_ge(ax, SF64_TWENTY)) {
+        return select(SF64_ONE, vec2<u32>(0u, 0xBFF00000u), neg);
+    }
+    let small_thresh = vec2<u32>(0x00000000u, 0x3FC60000u); /* 0.171875 < ln(2)/4 */
+    var res: vec2<u32>;
+    if (f64_lt(ax, small_thresh)) {
+        let t = f64_expm1_poly(f64_mul(SF64_TWO, ax));
+        res = f64_div(t, f64_add(t, SF64_TWO));
+    } else {
+        let e2x = f64_exp(f64_mul(SF64_TWO, ax));
+        res = f64_div(f64_sub(e2x, SF64_ONE), f64_add(e2x, SF64_ONE));
+    }
+    return select(res, f64_neg(res), neg);
+}
+
+/* Logistic sigmoid 1 / (1 + exp(-x)) with overflow-free branch for x < 0 vs x >= 0. */
+fn f64_sigmoid(x: vec2<u32>) -> vec2<u32> {
+    if (f64_is_nan(x)) { return vec2<u32>(x.x, x.y | 0x80000u); }
+    let SF64_ONE = vec2<u32>(0x00000000u, 0x3FF00000u);
+    if (f64_neg_bit(x) && !f64_is_zero(x)) {
+        let ex = f64_exp(x);
+        return f64_div(ex, f64_add(SF64_ONE, ex));
+    }
+    let enx = f64_exp(f64_neg(x));
+    return f64_div(SF64_ONE, f64_add(SF64_ONE, enx));
 }
 `;
 
@@ -378,11 +951,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 `;
 
-    /* sf64 elementwise covers the correctly-rounded IEEE operations:
-     * add/sub/mul/div/neg/abs/relu/reciprocal. The transcendentals have no
-     * sf64 kernel, so supportsOperation() refuses them and the dispatch runs
-     * the CPU path and records that it did. */
-    const SF64_ELEM_OPS = [0, 1, 2, 3, 4, 5, 11, 14];
+    /* sf64 elementwise covers all 15 EshkolElementwiseOp operations:
+     * correctly-rounded IEEE arithmetic (add/sub/mul/div/neg/abs/relu/sqrt/reciprocal)
+     * plus full-precision f64 transcendentals (exp/log/sin/cos/tanh/sigmoid). */
+    const SF64_ELEM_OPS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
     const WGSL_ELEM_SF64 = `
 struct Params { n: u32, op: u32, pad0: u32, pad1: u32 };
 @group(0) @binding(0) var<storage, read> A: array<vec2<u32>>;
@@ -404,7 +976,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         case 3u:  { r = f64_div(a, b); }
         case 4u:  { r = f64_neg(a); }
         case 5u:  { r = f64_abs(a); }
+        case 6u:  { r = f64_exp(a); }
+        case 7u:  { r = f64_log(a); }
+        case 8u:  { r = f64_sin(a); }
+        case 9u:  { r = f64_cos(a); }
+        case 10u: { r = f64_tanh(a); }
         case 11u: { if (f64_lt(vec2<u32>(0u, 0u), a)) { r = a; } else { r = vec2<u32>(0u, 0u); } }
+        case 12u: { r = f64_sigmoid(a); }
+        case 13u: { r = f64_sqrt(a); }
         case 14u: { r = f64_div(vec2<u32>(0u, 0x3FF00000u), a); }
         default:  { r = f64_qnan(); }
     }
@@ -1354,6 +1933,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         jspiAvailable,
         cpu,
         ELEM,
+        SF64_ELEM_OPS,
+        WGSL_SF64,
+        WGSL_ELEM_SF64,
         REDUCE,
         DEFAULT_THRESHOLD,
         GPU_GATE_TOL,

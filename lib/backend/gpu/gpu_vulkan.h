@@ -86,6 +86,20 @@ int eshkol_vk_matmul_f64(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBuffer
 int eshkol_vk_matmul_f32(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBuffer* C,
                          uint64_t M, uint64_t K, uint64_t N);
 
+/* Dependency-free direct SPIR-V 1.3 constitutive-law pipeline creation:
+ * parses `define_name` from `esk_source`, lowers to binary SPIR-V 1.3 via
+ * `eshkol_spirv_emit_law_kernel_f64`, and builds a Vulkan compute pipeline
+ * compatible with the 3-buffer + 24B PushElementwise descriptor layout. */
+int eshkol_vk_create_law_pipeline_from_esk(
+    const char* esk_source,
+    const char* define_name,
+    const char* const* var_names,
+    size_t var_count,
+    uint64_t* out_module_handle,
+    uint64_t* out_pipeline_handle
+);
+void eshkol_vk_destroy_law_pipeline(uint64_t module_handle, uint64_t pipeline_handle);
+
 #ifdef __cplusplus
 }
 #endif

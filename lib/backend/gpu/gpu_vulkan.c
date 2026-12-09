@@ -28,6 +28,8 @@
 #  include "vulkan_abi.h"
 #endif
 #include "vulkan_spirv.h"
+#include "eshkol/backend/gpu_law_emitter.h"
+#include "eshkol/backend/spirv_word_emitter.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -1270,12 +1272,37 @@ void eshkol_vk_shutdown(void) {
     vk_unlock();
 }
 
-int eshkol_vk_available(void) { return g.device_ready; }
+int eshkol_vk_available(void) {
+    vk_lock();
+    int r = g.device_ready;
+    vk_unlock();
+    return r;
+}
 const char* eshkol_vk_status(void) { return g.status[0] ? g.status : "Vulkan not initialised"; }
-const char* eshkol_vk_device_name(void) { return g.device_ready ? g.props.deviceName : ""; }
-int eshkol_vk_device_type(void) { return g.device_ready ? (int)g.props.deviceType : -1; }
-int eshkol_vk_device_index(void) { return g.device_ready ? g.device_index : -1; }
-int eshkol_vk_supports_f64(void) { return g.device_ready; }
+const char* eshkol_vk_device_name(void) {
+    vk_lock();
+    const char* name = g.device_ready ? g.props.deviceName : "";
+    vk_unlock();
+    return name;
+}
+int eshkol_vk_device_type(void) {
+    vk_lock();
+    int t = g.device_ready ? (int)g.props.deviceType : -1;
+    vk_unlock();
+    return t;
+}
+int eshkol_vk_device_index(void) {
+    vk_lock();
+    int idx = g.device_ready ? g.device_index : -1;
+    vk_unlock();
+    return idx;
+}
+int eshkol_vk_supports_f64(void) {
+    vk_lock();
+    int r = g.device_ready;
+    vk_unlock();
+    return r;
+}
 
 int eshkol_vk_device_count(void) {
     VkPhysicalDevice* list = NULL;
@@ -1309,13 +1336,22 @@ int eshkol_vk_device_describe(int index, char* name, size_t name_cap, int* devic
 }
 
 int eshkol_vk_elementwise_admitted(EshkolElementwiseOp op) {
-    return g.device_ready && (unsigned)op < 32u && (g.elementwise_admitted >> (unsigned)op) & 1u;
+    vk_lock();
+    int r = g.device_ready && (unsigned)op < 32u && ((g.elementwise_admitted >> (unsigned)op) & 1u);
+    vk_unlock();
+    return r;
 }
 int eshkol_vk_reduce_admitted(EshkolReduceOp op) {
-    return g.device_ready && (unsigned)op < 32u && (g.reduce_admitted >> (unsigned)op) & 1u;
+    vk_lock();
+    int r = g.device_ready && (unsigned)op < 32u && ((g.reduce_admitted >> (unsigned)op) & 1u);
+    vk_unlock();
+    return r;
 }
 int eshkol_vk_matmul_admitted(int single_precision) {
-    return g.device_ready && (single_precision ? g.matmul_f32_admitted : g.matmul_f64_admitted);
+    vk_lock();
+    int r = g.device_ready && (single_precision ? g.matmul_f32_admitted : g.matmul_f64_admitted);
+    vk_unlock();
+    return r;
 }
 
 static int vk_new_buffer(void* host_ptr, size_t size_bytes, EshkolGPUBuffer* out, int wrapped) {
@@ -1438,4 +1474,100 @@ int eshkol_vk_matmul_f32(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBuffer
              : ESHKOL_VK_UNSUPPORTED;
     vk_unlock();
     return rc;
+}
+
+int eshkol_vk_create_law_pipeline_from_esk(
+    const char* esk_source,
+    const char* define_name,
+    const char* const* var_names,
+    size_t var_count,
+    uint64_t* out_module_handle,
+    uint64_t* out_pipeline_handle
+) {
+    if (!esk_source || !define_name || !var_names || var_count == 0 ||
+        !out_module_handle || !out_pipeline_handle) {
+        return ESHKOL_VK_INVALID;
+    }
+    *out_module_handle = 0u;
+    *out_pipeline_handle = 0u;
+
+    EshkolSymArena arena;
+    eshkol_sym_arena_init(&arena);
+    EshkolSymNode* expr = NULL;
+    EshkolWgslStatus pst = eshkol_sym_parse_esk_define(
+        &arena, esk_source, define_name, var_names, var_count, &expr
+    );
+    if (pst != EWGSL_OK || !expr) {
+        eshkol_sym_arena_free(&arena);
+        return ESHKOL_VK_INVALID;
+    }
+
+    uint32_t* words = NULL;
+    size_t word_count = 0u;
+    EshkolWgslStatus est = eshkol_spirv_emit_law_kernel_f64(expr, var_names, var_count, &words, &word_count);
+    eshkol_sym_arena_free(&arena);
+    if (est != EWGSL_OK || !words || word_count < 5u) {
+        eshkol_spirv_free(words);
+        return ESHKOL_VK_INVALID;
+    }
+
+    if (!eshkol_spirv_validate_words(words, word_count, NULL, 0u)) {
+        eshkol_spirv_free(words);
+        return ESHKOL_VK_INVALID;
+    }
+
+    vk_lock();
+    if (!g.device_ready) {
+        vk_unlock();
+        eshkol_spirv_free(words);
+        return ESHKOL_VK_UNSUPPORTED;
+    }
+
+    VkShaderModuleCreateInfo smci;
+    memset(&smci, 0, sizeof(smci));
+    smci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    smci.codeSize = word_count * sizeof(uint32_t);
+    smci.pCode = words;
+    VkShaderModule mod = VK_NULL_HANDLE;
+    VkResult mr = g.f.vkCreateShaderModule(g.device, &smci, NULL, &mod);
+    eshkol_spirv_free(words);
+    if (mr != VK_SUCCESS) {
+        vk_unlock();
+        return ESHKOL_VK_DEVICE_ERROR;
+    }
+
+    VkComputePipelineCreateInfo pci;
+    memset(&pci, 0, sizeof(pci));
+    pci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    pci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    pci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    pci.stage.module = mod;
+    pci.stage.pName = "main";
+    pci.layout = g.pipe_layout;
+    pci.basePipelineIndex = -1;
+    VkPipeline pipe = VK_NULL_HANDLE;
+    VkResult pr = g.f.vkCreateComputePipelines(g.device, VK_NULL_HANDLE, 1, &pci, NULL, &pipe);
+    if (pr != VK_SUCCESS) {
+        g.f.vkDestroyShaderModule(g.device, mod, NULL);
+        vk_unlock();
+        return ESHKOL_VK_DEVICE_ERROR;
+    }
+
+    *out_module_handle = (uint64_t)(uintptr_t)mod;
+    *out_pipeline_handle = (uint64_t)(uintptr_t)pipe;
+    vk_unlock();
+    return ESHKOL_VK_OK;
+}
+
+void eshkol_vk_destroy_law_pipeline(uint64_t module_handle, uint64_t pipeline_handle) {
+    vk_lock();
+    if (g.device) {
+        if (pipeline_handle && g.f.vkDestroyPipeline) {
+            g.f.vkDestroyPipeline(g.device, (VkPipeline)(uintptr_t)pipeline_handle, NULL);
+        }
+        if (module_handle && g.f.vkDestroyShaderModule) {
+            g.f.vkDestroyShaderModule(g.device, (VkShaderModule)(uintptr_t)module_handle, NULL);
+        }
+    }
+    vk_unlock();
 }
