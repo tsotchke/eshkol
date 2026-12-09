@@ -106,6 +106,19 @@ typedef struct {
     EshkolSymNode* node;
 } EskBinding;
 
+#define ESK_STR_SLAB_BYTES 1024u
+
+/* Arena-owned identifier string slab linked into EshkolSymArena->head so
+ * interned identifiers are freed cleanly by eshkol_sym_arena_free() with
+ * zero process-global mutable state and zero pool exhaustion across repeated
+ * or concurrent parses. */
+typedef struct {
+    EshkolSymSlab slab; /* slab.len = ESHKOL_SYM_SLAB_CAP so sym_alloc_node skips it */
+    size_t used;
+    size_t cap;
+    char data[ESK_STR_SLAB_BYTES];
+} EskArenaStrSlab;
+
 typedef struct {
     EshkolSymArena* arena;
     char sig_params[ESK_MAX_PARAMS][64];
@@ -114,20 +127,42 @@ typedef struct {
     size_t var_count;
     EskBinding env[ESK_MAX_BINDINGS];
     size_t env_count;
+    EskArenaStrSlab* str_slab;
+    const char* interns[ESK_MAX_PARAMS];
+    size_t intern_count;
     int depth;
     EshkolWgslStatus err;
 } EskParseCtx;
 
-/* Static intern pool of bounded identifier strings so EshkolSymNode.name never dangles */
-static const char* intern_ident(const char* tok) {
-    static char pool[128][64];
-    static size_t pool_count = 0;
-    for (size_t i = 0; i < pool_count; ++i) {
-        if (strcmp(pool[i], tok) == 0) return pool[i];
+static const char* arena_intern_ident(EskParseCtx* ctx, const char* tok) {
+    if (!ctx || !ctx->arena || !tok) return NULL;
+    for (size_t i = 0; i < ctx->intern_count; ++i) {
+        if (strcmp(ctx->interns[i], tok) == 0) return ctx->interns[i];
     }
-    if (pool_count >= 128) return NULL;
-    snprintf(pool[pool_count], sizeof(pool[0]), "%s", tok);
-    return pool[pool_count++];
+    size_t need = strlen(tok) + 1u;
+    if (need > ESK_STR_SLAB_BYTES) return NULL;
+    if (!ctx->str_slab || ctx->str_slab->used + need > ctx->str_slab->cap) {
+        EskArenaStrSlab* s = (EskArenaStrSlab*)malloc(sizeof(EskArenaStrSlab));
+        if (!s) return NULL;
+        s->slab.len = ESHKOL_SYM_SLAB_CAP;
+        s->used = 0u;
+        s->cap = ESK_STR_SLAB_BYTES;
+        if (ctx->arena->head) {
+            s->slab.next = ctx->arena->head->next;
+            ctx->arena->head->next = &s->slab;
+        } else {
+            s->slab.next = NULL;
+            ctx->arena->head = &s->slab;
+        }
+        ctx->str_slab = s;
+    }
+    char* dst = ctx->str_slab->data + ctx->str_slab->used;
+    memcpy(dst, tok, need);
+    ctx->str_slab->used += need;
+    if (ctx->intern_count < ESK_MAX_PARAMS) {
+        ctx->interns[ctx->intern_count++] = dst;
+    }
+    return dst;
 }
 
 static void lex_skip_ws(EskLexer* lx) {
@@ -392,7 +427,7 @@ static EshkolSymNode* parse_expr(EskParseCtx* ctx, EskLexer* lx) {
         ctx->err = EWGSL_ERR_INVALID_ARG;
         return NULL;
     }
-    const char* interned = intern_ident(tok);
+    const char* interned = arena_intern_ident(ctx, tok);
     if (!interned) { ctx->err = EWGSL_ERR_ALLOC; return NULL; }
     for (size_t i = 0; i < ctx->var_count; ++i) {
         if (strcmp(ctx->var_names[i], tok) == 0) {
@@ -685,7 +720,8 @@ static EshkolWgslStatus emit_c_style_expr(
         mbuf_cat(out, expr->name);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_PARAM:
-        if (param_prefix && param_prefix[0]) mbuf_fmt(out, "%s%s", param_prefix, expr->name);
+        if (!param_prefix) return EWGSL_ERR_FORBIDDEN_GPU_OP;
+        if (param_prefix[0]) mbuf_fmt(out, "%s%s", param_prefix, expr->name);
         else mbuf_cat(out, expr->name);
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
     case ESYM_NEG:
@@ -733,6 +769,91 @@ static EshkolWgslStatus emit_c_style_expr(
                          expr->op == ESYM_LOG ? "log(" : "fabs(";
         mbuf_cat(out, fn);
         EshkolWgslStatus s = emit_c_style_expr(expr->left, param_prefix, is_f32, out);
+        if (s != EWGSL_OK) return s;
+        mbuf_cat(out, ")");
+        return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+    }
+    default:
+        return EWGSL_ERR_FORBIDDEN_GPU_OP;
+    }
+}
+
+static void append_glsl_float_lit(EshkolWgslBuf* out, double v, int is_f64) {
+    char tmp[64];
+    if (is_f64) snprintf(tmp, sizeof(tmp), "%.17g", v);
+    else snprintf(tmp, sizeof(tmp), "%.9g", v);
+    mbuf_cat(out, tmp);
+    if (!strchr(tmp, '.') && !strchr(tmp, 'e') && !strchr(tmp, 'E')) {
+        mbuf_cat(out, ".0");
+    }
+    if (is_f64) mbuf_cat(out, "lf");
+}
+
+static EshkolWgslStatus emit_glsl_expr(
+    const EshkolSymNode* expr,
+    int is_f64,
+    EshkolWgslBuf* out
+) {
+    if (!expr) return EWGSL_ERR_NULL;
+    switch (expr->op) {
+    case ESYM_CONST:
+        if (!isfinite(expr->const_val)) return EWGSL_ERR_NON_FINITE_CONST;
+        append_glsl_float_lit(out, expr->const_val, is_f64);
+        return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+    case ESYM_VAR:
+        mbuf_cat(out, expr->name);
+        return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+    case ESYM_PARAM:
+        /* Fail closed: GLSL kernels pass all scalar law inputs as explicit parameters */
+        return EWGSL_ERR_FORBIDDEN_GPU_OP;
+    case ESYM_NEG:
+        mbuf_cat(out, "(-(");
+        { EshkolWgslStatus s = emit_glsl_expr(expr->left, is_f64, out); if (s != EWGSL_OK) return s; }
+        mbuf_cat(out, "))");
+        return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+    case ESYM_ADD:
+    case ESYM_SUB:
+    case ESYM_MUL:
+    case ESYM_DIV: {
+        const char* sym = expr->op == ESYM_ADD ? " + " : expr->op == ESYM_SUB ? " - " : expr->op == ESYM_MUL ? " * " : " / ";
+        mbuf_cat(out, "(");
+        EshkolWgslStatus s = emit_glsl_expr(expr->left, is_f64, out);
+        if (s != EWGSL_OK) return s;
+        mbuf_cat(out, sym);
+        s = emit_glsl_expr(expr->right, is_f64, out);
+        if (s != EWGSL_OK) return s;
+        mbuf_cat(out, ")");
+        return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+    }
+    case ESYM_POW:
+    case ESYM_MIN:
+    case ESYM_MAX: {
+        const char* fn = expr->op == ESYM_POW ? (is_f64 ? "ulg_pow_f64(" : "pow(")
+                       : expr->op == ESYM_MIN ? "min("
+                       : "max(";
+        mbuf_cat(out, fn);
+        EshkolWgslStatus s = emit_glsl_expr(expr->left, is_f64, out);
+        if (s != EWGSL_OK) return s;
+        mbuf_cat(out, ", ");
+        s = emit_glsl_expr(expr->right, is_f64, out);
+        if (s != EWGSL_OK) return s;
+        mbuf_cat(out, ")");
+        return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+    }
+    case ESYM_SQRT:
+    case ESYM_SIN:
+    case ESYM_COS:
+    case ESYM_EXP:
+    case ESYM_LOG:
+    case ESYM_ABS: {
+        const char* fn = expr->op == ESYM_SQRT ? "sqrt("
+                       : expr->op == ESYM_ABS  ? "abs("
+                       : expr->op == ESYM_SIN  ? (is_f64 ? "ulg_sin_f64(" : "sin(")
+                       : expr->op == ESYM_COS  ? (is_f64 ? "ulg_cos_f64(" : "cos(")
+                       : expr->op == ESYM_EXP  ? (is_f64 ? "ulg_exp_f64(" : "exp(")
+                       : (is_f64 ? "ulg_log_f64(" : "log(");
+        mbuf_cat(out, fn);
+        EshkolWgslStatus s = emit_glsl_expr(expr->left, is_f64, out);
         if (s != EWGSL_OK) return s;
         mbuf_cat(out, ")");
         return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
@@ -3644,6 +3765,1790 @@ EshkolWgslStatus eshkol_emit_mpm_c99(const EshkolMpmKernelSpec* spec, EshkolWgsl
     return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
 }
 
+/* ============================================================================
+ * Target 4: Native NVIDIA CUDA (.cu) — Complete 14-Kernel MLS-MPM Pipeline
+ *           f32 fast + native hardware IEEE-754 FP64 (constitutive + P2G + reduce)
+ * ========================================================================== */
+
+EshkolWgslStatus eshkol_emit_mpm_cuda(const EshkolMpmKernelSpec* spec, EshkolWgslBuf* out) {
+    if (!spec || !spec->iso_pressure_expr || !out) return EWGSL_ERR_INVALID_ARG;
+    const int use_f64 = (spec->precision == EMPM_PREC_SF64);
+    const int do_sort = spec->enable_cell_sort ? 1 : 0;
+
+    mbuf_cat(out,
+        "// ============================================================================\n"
+        "// ULG 2.0 Eshkol Multi-Target GPU Law Emitter — NVIDIA CUDA (.cu)\n"
+        "// Complete 14-Kernel Self-Contained MLS-MPM Pipeline + 5 Dynamic .esk Laws\n"
+        "// Native hardware IEEE-754 binary64 (double) laws & accumulation when SF64.\n"
+        "// ============================================================================\n"
+        "#include <stdint.h>\n"
+        "#include <math.h>\n\n"
+        "static __device__ __forceinline__ float ulg_minf(float a, float b) { return fminf(a, b); }\n"
+        "static __device__ __forceinline__ float ulg_maxf(float a, float b) { return fmaxf(a, b); }\n"
+        "static __device__ __forceinline__ float ulg_clampf(float x, float lo, float hi) { return fminf(hi, fmaxf(lo, x)); }\n"
+        "static __device__ __forceinline__ float ulg_mixf(float a, float b, float t) { return a + (b - a) * t; }\n"
+        "static __device__ __forceinline__ float ulg_smoothstep(float e0, float e1, float x) {\n"
+        "  float t = ulg_clampf((x - e0) / (e1 - e0), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t);\n"
+        "}\n"
+        "static __device__ __forceinline__ uint32_t ulg_pad_idx(uint32_t i) { return i + (i >> 5u); }\n\n"
+        "struct __align__(16) UlgMpmParamsCuda {\n"
+        "  uint4 grid_dims, counts;\n"
+        "  float4 origin_dt, spacing_g, scale_fric, fsi0, fsi1, heat0, heat1;\n"
+        "  uint4 spawn_cfg; float4 obs0; uint4 melt_cfg; float4 interact0, interact1;\n"
+        "};\n"
+        "struct __align__(16) UlgUnifiedMatRowCuda {\n"
+        "  float4 mech, thermo, phase, em, nuc, nuc2, pbr0, pbr1;\n"
+        "};\n"
+        "struct __align__(16) UlgUnifiedMpmMetaCuda {\n"
+        "  uint32_t mat_id, body_id, flags, source_elem_idx;\n"
+        "};\n"
+        "struct __align__(16) UlgUnifiedMpmParticleAoSCuda {\n"
+        "  float4 pos_m, vel_v0, f0_j, f1_ep, f2_r, c0_mf, c1_dm, c2_t;\n"
+        "};\n"
+        "struct __align__(16) UlgMat3Cuda { float3 c0, c1, c2; };\n\n"
+        "static __device__ __forceinline__ float3 ulg_add3(float3 a, float3 b) { return make_float3(a.x+b.x, a.y+b.y, a.z+b.z); }\n"
+        "static __device__ __forceinline__ float3 ulg_sub3(float3 a, float3 b) { return make_float3(a.x-b.x, a.y-b.y, a.z-b.z); }\n"
+        "static __device__ __forceinline__ float3 ulg_mul3(float3 a, float s) { return make_float3(a.x*s, a.y*s, a.z*s); }\n"
+        "static __device__ __forceinline__ float ulg_dot3(float3 a, float3 b) { return a.x*b.x + a.y*b.y + a.z*b.z; }\n"
+        "static __device__ __forceinline__ float3 ulg_cross3(float3 a, float3 b) {\n"
+        "  return make_float3(a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x);\n"
+        "}\n"
+        "static __device__ __forceinline__ float ulg_len3(float3 a) { return sqrtf(ulg_dot3(a, a)); }\n"
+        "static __device__ __forceinline__ float ulg_mat3_det(UlgMat3Cuda m) { return ulg_dot3(m.c0, ulg_cross3(m.c1, m.c2)); }\n"
+        "static __device__ __forceinline__ float3 ulg_mat3_mv(UlgMat3Cuda m, float3 v) {\n"
+        "  return ulg_add3(ulg_add3(ulg_mul3(m.c0, v.x), ulg_mul3(m.c1, v.y)), ulg_mul3(m.c2, v.z));\n"
+        "}\n"
+        "static __device__ __forceinline__ UlgMat3Cuda ulg_mat3_mul(UlgMat3Cuda a, UlgMat3Cuda b) {\n"
+        "  UlgMat3Cuda r; r.c0 = ulg_mat3_mv(a, b.c0); r.c1 = ulg_mat3_mv(a, b.c1); r.c2 = ulg_mat3_mv(a, b.c2); return r;\n"
+        "}\n"
+        "static __device__ __forceinline__ UlgMat3Cuda ulg_mat3_T(UlgMat3Cuda m) {\n"
+        "  UlgMat3Cuda t; t.c0 = make_float3(m.c0.x, m.c1.x, m.c2.x);\n"
+        "  t.c1 = make_float3(m.c0.y, m.c1.y, m.c2.y); t.c2 = make_float3(m.c0.z, m.c1.z, m.c2.z); return t;\n"
+        "}\n"
+        "static __device__ __forceinline__ float3 ulg_bspline_w(float f) {\n"
+        "  float a = 1.5f - f, b = f - 1.0f, c = f - 0.5f;\n"
+        "  return make_float3(0.5f * a * a, 0.75f - b * b, 0.5f * c * c);\n"
+        "}\n\n"
+    );
+
+    EshkolWgslStatus st = EWGSL_OK;
+    if (use_f64) {
+        /* Promote constitutive laws (Neo-Hookean & Tait EOS) to native hardware FP64 (double) */
+        mbuf_cat(out, "static __device__ __forceinline__ double eshkol_iso_pressure(double J, double k_vol) {\n  return ");
+        st = emit_c_style_expr(spec->iso_pressure_expr, NULL, 0, out);
+        if (st != EWGSL_OK) return st;
+        mbuf_cat(out, ";\n}\nstatic __device__ __forceinline__ double eshkol_tait_pressure(double j_val, double stiffnessPa, double gamma) {\n  return ");
+        if (spec->tait_pressure_expr) {
+            st = emit_c_style_expr(spec->tait_pressure_expr, NULL, 0, out);
+            if (st != EWGSL_OK) return st;
+        } else {
+            mbuf_cat(out, "stiffnessPa * (pow(1.0 / j_val, gamma) - 1.0)");
+        }
+        mbuf_cat(out, ";\n}\n#define min(a, b) ulg_minf((a), (b))\n#define max(a, b) ulg_maxf((a), (b))\n");
+    } else {
+        mbuf_cat(out, "#define min(a, b) ulg_minf((a), (b))\n#define max(a, b) ulg_maxf((a), (b))\n");
+        mbuf_cat(out, "static __device__ __forceinline__ float eshkol_iso_pressure(float J, float k_vol) {\n  return ");
+        st = emit_c_style_expr(spec->iso_pressure_expr, NULL, 1, out);
+        if (st != EWGSL_OK) return st;
+        mbuf_cat(out, ";\n}\nstatic __device__ __forceinline__ float eshkol_tait_pressure(float j_val, float stiffnessPa, float gamma) {\n  return ");
+        if (spec->tait_pressure_expr) {
+            st = emit_c_style_expr(spec->tait_pressure_expr, NULL, 1, out);
+            if (st != EWGSL_OK) return st;
+        } else {
+            mbuf_cat(out, "stiffnessPa * (powf(1.0f / j_val, gamma) - 1.0f)");
+        }
+        mbuf_cat(out, ";\n}\n");
+    }
+
+    mbuf_cat(out, "static __device__ __forceinline__ float eshkol_stefan_melt_fraction(float h_spec, float h_sol, float dh_fus) {\n  return ");
+    if (spec->stefan_melt_expr) {
+        st = emit_c_style_expr(spec->stefan_melt_expr, NULL, 1, out);
+        if (st != EWGSL_OK) return st;
+    } else {
+        mbuf_cat(out, "ulg_clampf((h_spec - h_sol) / dh_fus, 0.0f, 1.0f)");
+    }
+    mbuf_cat(out, ";\n}\nstatic __device__ __forceinline__ float eshkol_fourier_cond_alpha(float k_th, float rho0, float cp_mat, float dt, float dx_min) {\n  return ");
+    if (spec->fourier_alpha_expr) {
+        st = emit_c_style_expr(spec->fourier_alpha_expr, NULL, 1, out);
+        if (st != EWGSL_OK) return st;
+    } else {
+        mbuf_cat(out, "ulg_clampf(2.0f * ((k_th / (rho0 * cp_mat)) * dt) / (dx_min * dx_min), 0.0f, 0.20f)");
+    }
+    mbuf_cat(out, ";\n}\nstatic __device__ __forceinline__ float eshkol_rep_mass_scale(float mass_phys, float rep_count) {\n  return ");
+    if (spec->rep_mass_expr) {
+        st = emit_c_style_expr(spec->rep_mass_expr, NULL, 1, out);
+        if (st != EWGSL_OK) return st;
+    } else {
+        mbuf_cat(out, "mass_phys * ulg_maxf(1.0f, rep_count)");
+    }
+    mbuf_cat(out, ";\n}\n#undef min\n#undef max\n\n");
+
+    mbuf_cat(out,
+        "static __device__ __forceinline__ UlgMat3Cuda ulg_svd3x3_polar_rot(UlgMat3Cuda F) {\n"
+        "  UlgMat3Cuda eye = { make_float3(1.0f,0.0f,0.0f), make_float3(0.0f,1.0f,0.0f), make_float3(0.0f,0.0f,1.0f) };\n"
+        "  float s00 = ulg_dot3(F.c0, F.c0), s11 = ulg_dot3(F.c1, F.c1), s22 = ulg_dot3(F.c2, F.c2);\n"
+        "  float s01 = ulg_dot3(F.c0, F.c1), s02 = ulg_dot3(F.c0, F.c2), s12 = ulg_dot3(F.c1, F.c2);\n"
+        "  float tr_s = s00 + s11 + s22;\n"
+        "  if (!(tr_s > 1.0e-12f)) return eye;\n"
+        "  float3 v0 = make_float3(1.0f,0.0f,0.0f), v1 = make_float3(0.0f,1.0f,0.0f), v2 = make_float3(0.0f,0.0f,1.0f);\n"
+        "  for (int sw = 0; sw < 6; ++sw) {\n"
+        "    if (fabsf(s01) > 1.0e-7f * (s00 + s11)) {\n"
+        "      float tau = (s11 - s00) / (2.0f * s01);\n"
+        "      float t = (tau >= 0.0f) ? (1.0f / (tau + sqrtf(1.0f + tau*tau))) : (-1.0f / (-tau + sqrtf(1.0f + tau*tau)));\n"
+        "      float c = rsqrtf(1.0f + t*t), s = t * c;\n"
+        "      float ns00 = c*c*s00 - 2.0f*s*c*s01 + s*s*s11, ns11 = s*s*s00 + 2.0f*s*c*s01 + c*c*s11;\n"
+        "      float ns02 = c*s02 - s*s12, ns12 = s*s02 + c*s12;\n"
+        "      s00 = ns00; s11 = ns11; s01 = 0.0f; s02 = ns02; s12 = ns12;\n"
+        "      float3 nv0 = ulg_sub3(ulg_mul3(v0, c), ulg_mul3(v1, s)), nv1 = ulg_add3(ulg_mul3(v0, s), ulg_mul3(v1, c));\n"
+        "      v0 = nv0; v1 = nv1;\n"
+        "    }\n"
+        "    if (fabsf(s02) > 1.0e-7f * (s00 + s22)) {\n"
+        "      float tau = (s22 - s00) / (2.0f * s02);\n"
+        "      float t = (tau >= 0.0f) ? (1.0f / (tau + sqrtf(1.0f + tau*tau))) : (-1.0f / (-tau + sqrtf(1.0f + tau*tau)));\n"
+        "      float c = rsqrtf(1.0f + t*t), s = t * c;\n"
+        "      float ns00 = c*c*s00 - 2.0f*s*c*s02 + s*s*s22, ns22 = s*s*s00 + 2.0f*s*c*s02 + c*c*s22;\n"
+        "      float ns01 = c*s01 - s*s12, ns12 = s*s01 + c*s12;\n"
+        "      s00 = ns00; s22 = ns22; s02 = 0.0f; s01 = ns01; s12 = ns12;\n"
+        "      float3 nv0 = ulg_sub3(ulg_mul3(v0, c), ulg_mul3(v2, s)), nv2 = ulg_add3(ulg_mul3(v0, s), ulg_mul3(v2, c));\n"
+        "      v0 = nv0; v2 = nv2;\n"
+        "    }\n"
+        "    if (fabsf(s12) > 1.0e-7f * (s11 + s22)) {\n"
+        "      float tau = (s22 - s11) / (2.0f * s12);\n"
+        "      float t = (tau >= 0.0f) ? (1.0f / (tau + sqrtf(1.0f + tau*tau))) : (-1.0f / (-tau + sqrtf(1.0f + tau*tau)));\n"
+        "      float c = rsqrtf(1.0f + t*t), s = t * c;\n"
+        "      float ns11 = c*c*s11 - 2.0f*s*c*s12 + s*s*s22, ns22 = s*s*s11 + 2.0f*s*c*s12 + c*c*s22;\n"
+        "      float ns01 = c*s01 - s*s02, ns02 = s*s01 + c*s02;\n"
+        "      s11 = ns11; s22 = ns22; s12 = 0.0f; s01 = ns01; s02 = ns02;\n"
+        "      float3 nv1 = ulg_sub3(ulg_mul3(v1, c), ulg_mul3(v2, s)), nv2 = ulg_add3(ulg_mul3(v1, s), ulg_mul3(v2, c));\n"
+        "      v1 = nv1; v2 = nv2;\n"
+        "    }\n"
+        "  }\n"
+        "  UlgMat3Cuda V = { v0, v1, v2 };\n"
+        "  if (ulg_mat3_det(V) < 0.0f) V.c2 = ulg_mul3(V.c2, -1.0f);\n"
+        "  float3 b0 = ulg_mat3_mv(F, V.c0), b1 = ulg_mat3_mv(F, V.c1), b2 = ulg_mat3_mv(F, V.c2);\n"
+        "  float n0 = ulg_len3(b0), n1 = ulg_len3(b1), n2 = ulg_len3(b2);\n"
+        "  float n_ref = ulg_maxf(1.0e-6f, 1.0e-5f * sqrtf(tr_s));\n"
+        "  bool g0 = n0 > n_ref, g1 = n1 > n_ref, g2 = n2 > n_ref;\n"
+        "  float3 u0 = eye.c0, u1 = eye.c1, u2 = eye.c2;\n"
+        "  if (g0 && g1 && g2) {\n"
+        "    u0 = ulg_mul3(b0, 1.0f / n0);\n"
+        "    float3 o1 = ulg_sub3(b1, ulg_mul3(u0, ulg_dot3(b1, u0))); u1 = ulg_mul3(o1, 1.0f / ulg_maxf(1.0e-8f, ulg_len3(o1)));\n"
+        "    float3 o2 = ulg_sub3(ulg_sub3(b2, ulg_mul3(u0, ulg_dot3(b2, u0))), ulg_mul3(u1, ulg_dot3(b2, u1)));\n"
+        "    u2 = ulg_mul3(o2, 1.0f / ulg_maxf(1.0e-8f, ulg_len3(o2)));\n"
+        "  } else if (g0 && g1) {\n"
+        "    u0 = ulg_mul3(b0, 1.0f / n0);\n"
+        "    float3 o1 = ulg_sub3(b1, ulg_mul3(u0, ulg_dot3(b1, u0))); u1 = ulg_mul3(o1, 1.0f / ulg_maxf(1.0e-8f, ulg_len3(o1)));\n"
+        "    u2 = ulg_cross3(u0, u1);\n"
+        "  } else if (g0 && g2) {\n"
+        "    u0 = ulg_mul3(b0, 1.0f / n0);\n"
+        "    float3 o2 = ulg_sub3(b2, ulg_mul3(u0, ulg_dot3(b2, u0))); u2 = ulg_mul3(o2, 1.0f / ulg_maxf(1.0e-8f, ulg_len3(o2)));\n"
+        "    u1 = ulg_cross3(u2, u0);\n"
+        "  } else if (g1 && g2) {\n"
+        "    u1 = ulg_mul3(b1, 1.0f / n1);\n"
+        "    float3 o2 = ulg_sub3(b2, ulg_mul3(u1, ulg_dot3(b2, u1))); u2 = ulg_mul3(o2, 1.0f / ulg_maxf(1.0e-8f, ulg_len3(o2)));\n"
+        "    u0 = ulg_cross3(u1, u2);\n"
+        "  } else if (g0) {\n"
+        "    u0 = ulg_mul3(b0, 1.0f / n0);\n"
+        "    float3 rv = (fabsf(u0.x) < 0.9f) ? make_float3(1.0f,0.0f,0.0f) : make_float3(0.0f,1.0f,0.0f);\n"
+        "    float3 cr = ulg_cross3(u0, rv); u1 = ulg_mul3(cr, 1.0f / ulg_maxf(1.0e-8f, ulg_len3(cr))); u2 = ulg_cross3(u0, u1);\n"
+        "  } else if (g1) {\n"
+        "    u1 = ulg_mul3(b1, 1.0f / n1);\n"
+        "    float3 rv = (fabsf(u1.x) < 0.9f) ? make_float3(1.0f,0.0f,0.0f) : make_float3(0.0f,0.0f,1.0f);\n"
+        "    float3 cr = ulg_cross3(u1, rv); u2 = ulg_mul3(cr, 1.0f / ulg_maxf(1.0e-8f, ulg_len3(cr))); u0 = ulg_cross3(u1, u2);\n"
+        "  } else if (g2) {\n"
+        "    u2 = ulg_mul3(b2, 1.0f / n2);\n"
+        "    float3 rv = (fabsf(u2.x) < 0.9f) ? make_float3(1.0f,0.0f,0.0f) : make_float3(0.0f,1.0f,0.0f);\n"
+        "    float3 cr = ulg_cross3(u2, rv); u0 = ulg_mul3(cr, 1.0f / ulg_maxf(1.0e-8f, ulg_len3(cr))); u1 = ulg_cross3(u2, u0);\n"
+        "  } else { return eye; }\n"
+        "  UlgMat3Cuda U = { u0, u1, u2 };\n"
+        "  if (ulg_mat3_det(U) < 0.0f) {\n"
+        "    if (n0 <= n1 && n0 <= n2) U.c0 = ulg_mul3(U.c0, -1.0f);\n"
+        "    else if (n1 <= n0 && n1 <= n2) U.c1 = ulg_mul3(U.c1, -1.0f);\n"
+        "    else U.c2 = ulg_mul3(U.c2, -1.0f);\n"
+        "  }\n"
+        "  return ulg_mat3_mul(U, ulg_mat3_T(V));\n"
+        "}\n\n"
+    );
+
+    if (use_f64) {
+        mbuf_cat(out,
+            "struct __align__(16) UlgCellCornerCuda { double px, py, pz, m; float eth, mcp, pin, pad; };\n\n"
+        );
+    } else {
+        mbuf_cat(out,
+            "struct __align__(16) UlgCellCornerCuda { float px, py, pz, m; float eth, mcp, pin, pad; };\n\n"
+        );
+    }
+
+    /* Stage 1 & 2: AoS <-> Flat SoA Arena */
+    mbuf_cat(out,
+        "extern \"C\" __global__ void mpm_aos_to_soa_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const UlgUnifiedMpmParticleAoSCuda* __restrict__ aos_in,\n"
+        "    float4* __restrict__ p_soa) {\n"
+        "  uint32_t pi = blockIdx.x * blockDim.x + threadIdx.x, cap = mp.counts.x;\n"
+        "  if (pi >= cap) return;\n"
+        "  UlgUnifiedMpmParticleAoSCuda p = aos_in[pi];\n"
+        "  float rep_w = ulg_maxf(1.0f, mp.interact0.x);\n"
+        "  p_soa[pi] = p.pos_m;\n"
+        "  p_soa[cap + pi] = p.vel_v0;\n"
+        "  p_soa[2u * cap + pi] = make_float4(p.c0_mf.w, p.c1_dm.w, p.f1_ep.w, p.c2_t.w);\n"
+        "  p_soa[3u * cap + pi] = p.f0_j;\n"
+        "  p_soa[4u * cap + pi] = make_float4(p.f1_ep.x, p.f1_ep.y, p.f1_ep.z, p.f2_r.w);\n"
+        "  p_soa[5u * cap + pi] = make_float4(p.f2_r.x, p.f2_r.y, p.f2_r.z, rep_w);\n"
+        "  p_soa[6u * cap + pi] = make_float4(p.c0_mf.x, p.c0_mf.y, p.c0_mf.z, 0.0f);\n"
+        "  p_soa[7u * cap + pi] = make_float4(p.c1_dm.x, p.c1_dm.y, p.c1_dm.z, 0.0f);\n"
+        "  p_soa[8u * cap + pi] = make_float4(p.c2_t.x, p.c2_t.y, p.c2_t.z, 0.0f);\n"
+        "}\n\n"
+        "extern \"C\" __global__ void mpm_soa_to_aos_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const float4* __restrict__ p_soa,\n"
+        "    UlgUnifiedMpmParticleAoSCuda* __restrict__ aos_out) {\n"
+        "  uint32_t pi = blockIdx.x * blockDim.x + threadIdx.x, cap = mp.counts.x;\n"
+        "  if (pi >= cap) return;\n"
+        "  float4 pos_m = p_soa[pi], vel_v0 = p_soa[cap + pi], sth = p_soa[2u * cap + pi];\n"
+        "  float4 f0_j = p_soa[3u * cap + pi], f1_r = p_soa[4u * cap + pi], f2_p = p_soa[5u * cap + pi];\n"
+        "  float4 c0 = p_soa[6u * cap + pi], c1 = p_soa[7u * cap + pi], c2 = p_soa[8u * cap + pi];\n"
+        "  UlgUnifiedMpmParticleAoSCuda out_p;\n"
+        "  out_p.pos_m = pos_m;\n"
+        "  out_p.vel_v0 = vel_v0;\n"
+        "  out_p.f0_j = f0_j;\n"
+        "  out_p.f1_ep = make_float4(f1_r.x, f1_r.y, f1_r.z, sth.z);\n"
+        "  out_p.f2_r = make_float4(f2_p.x, f2_p.y, f2_p.z, f1_r.w);\n"
+        "  out_p.c0_mf = make_float4(c0.x, c0.y, c0.z, sth.x);\n"
+        "  out_p.c1_dm = make_float4(c1.x, c1.y, c1.z, sth.y);\n"
+        "  out_p.c2_t = make_float4(c2.x, c2.y, c2.z, sth.w);\n"
+        "  aos_out[pi] = out_p;\n"
+        "}\n\n"
+    );
+
+    /* Stage 3 & 4: Bin Clear & Active-Cell Count */
+    mbuf_cat(out,
+        "extern \"C\" __global__ void mpm_bin_clear_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    uint32_t* __restrict__ cell_counts,\n"
+        "    uint32_t* __restrict__ sorted_pidx,\n"
+        "    uint32_t* __restrict__ active_meta,\n"
+        "    uint32_t* __restrict__ cell_active_id) {\n"
+        "  uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;\n"
+        "  if (i == 0u) {\n"
+        "    active_meta[0u] = 0u;\n"
+        "    active_meta[1u] = 1u;\n"
+        "    active_meta[2u] = 1u;\n"
+        "  }\n"
+        "  if (i < mp.grid_dims.w) {\n"
+        "    cell_counts[i] = 0u;\n"
+        "    cell_active_id[i] = 0xffffffffu;\n"
+        "  }\n"
+        "  if (i < mp.counts.x) {\n"
+        "    sorted_pidx[i] = 0xffffffffu;\n"
+        "  }\n"
+        "}\n\n"
+        "extern \"C\" __global__ void mpm_bin_count_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const float4* __restrict__ p_soa,\n"
+        "    uint32_t* __restrict__ cell_counts,\n"
+        "    uint32_t* __restrict__ active_meta,\n"
+        "    uint32_t* __restrict__ active_cids,\n"
+        "    uint32_t active_cids_cap,\n"
+        "    uint32_t* __restrict__ cell_active_id) {\n"
+        "  uint32_t pi = blockIdx.x * blockDim.x + threadIdx.x;\n"
+        "  if (pi >= mp.counts.x) return;\n"
+        "  float4 pm = p_soa[pi];\n"
+        "  if (pm.w <= 0.0f) return;\n"
+        "  uint32_t nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z;\n"
+        "  float gx = ulg_clampf((pm.x - mp.origin_dt.x) / mp.spacing_g.x, 1.1f, float(nx) - 2.1f);\n"
+        "  float gy = ulg_clampf((pm.y - mp.origin_dt.y) / mp.spacing_g.y, 1.1f, float(ny) - 2.1f);\n"
+        "  float gz = ulg_clampf((pm.z - mp.origin_dt.z) / mp.spacing_g.z, 1.1f, float(nz) - 2.1f);\n"
+        "  int ibx = int(floorf(gx - 0.5f)); ibx = (ibx < 0) ? 0 : ((ibx > int(nx) - 3) ? (int(nx) - 3) : ibx);\n"
+        "  int iby = int(floorf(gy - 0.5f)); iby = (iby < 0) ? 0 : ((iby > int(ny) - 3) ? (int(ny) - 3) : iby);\n"
+        "  int ibz = int(floorf(gz - 0.5f)); ibz = (ibz < 0) ? 0 : ((ibz > int(nz) - 3) ? (int(nz) - 3) : ibz);\n"
+        "  uint32_t cid = (uint32_t(ibz) * ny + uint32_t(iby)) * nx + uint32_t(ibx);\n"
+        "  uint32_t prev = atomicAdd(&cell_counts[cid], 1u);\n"
+        "  if (prev == 0u) {\n"
+        "    uint32_t aid = atomicAdd(&active_meta[0u], 1u);\n"
+        "    if (aid < active_cids_cap) {\n"
+        "      active_cids[aid] = cid;\n"
+        "      cell_active_id[cid] = aid;\n"
+        "    }\n"
+        "  }\n"
+        "}\n\n"
+    );
+
+    /* Stage 5, 6, 7: Bank-Conflict-Free 2-Level Blelloch Exclusive Prefix Scan */
+    mbuf_cat(out,
+        "extern \"C\" __global__ void mpm_scan_blocks_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const uint32_t* __restrict__ cell_counts,\n"
+        "    uint32_t* __restrict__ cell_offsets,\n"
+        "    uint32_t* __restrict__ block_sums) {\n"
+        "  __shared__ uint32_t scan_sh[528];\n"
+        "  uint32_t tid = threadIdx.x, base = blockIdx.x * 512u, n = mp.grid_dims.w;\n"
+        "  uint32_t i0 = base + tid, i1 = base + tid + 256u;\n"
+        "  scan_sh[ulg_pad_idx(tid)] = (i0 < n) ? cell_counts[i0] : 0u;\n"
+        "  scan_sh[ulg_pad_idx(tid + 256u)] = (i1 < n) ? cell_counts[i1] : 0u;\n"
+        "  uint32_t off = 1u;\n"
+        "  for (uint32_t d = 256u; d > 0u; d >>= 1u) {\n"
+        "    __syncthreads();\n"
+        "    if (tid < d) {\n"
+        "      uint32_t ai = ulg_pad_idx(off * (2u * tid + 1u) - 1u);\n"
+        "      uint32_t bi = ulg_pad_idx(off * (2u * tid + 2u) - 1u);\n"
+        "      scan_sh[bi] += scan_sh[ai];\n"
+        "    }\n"
+        "    off <<= 1u;\n"
+        "  }\n"
+        "  if (tid == 0u) {\n"
+        "    block_sums[blockIdx.x] = scan_sh[ulg_pad_idx(511u)];\n"
+        "    scan_sh[ulg_pad_idx(511u)] = 0u;\n"
+        "  }\n"
+        "  for (uint32_t d = 1u; d < 512u; d <<= 1u) {\n"
+        "    off >>= 1u;\n"
+        "    __syncthreads();\n"
+        "    if (tid < d) {\n"
+        "      uint32_t ai = ulg_pad_idx(off * (2u * tid + 1u) - 1u);\n"
+        "      uint32_t bi = ulg_pad_idx(off * (2u * tid + 2u) - 1u);\n"
+        "      uint32_t t = scan_sh[ai]; scan_sh[ai] = scan_sh[bi]; scan_sh[bi] += t;\n"
+        "    }\n"
+        "  }\n"
+        "  __syncthreads();\n"
+        "  if (i0 < n) cell_offsets[i0] = scan_sh[ulg_pad_idx(tid)];\n"
+        "  if (i1 < n) cell_offsets[i1] = scan_sh[ulg_pad_idx(tid + 256u)];\n"
+        "}\n\n"
+        "extern \"C\" __global__ void mpm_scan_block_sums_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    uint32_t* __restrict__ block_sums) {\n"
+        "  __shared__ uint32_t scan_sh[528];\n"
+        "  uint32_t tid = threadIdx.x, nb = (mp.grid_dims.w + 511u) / 512u;\n"
+        "  scan_sh[ulg_pad_idx(tid)] = (tid < nb) ? block_sums[tid] : 0u;\n"
+        "  scan_sh[ulg_pad_idx(tid + 256u)] = ((tid + 256u) < nb) ? block_sums[tid + 256u] : 0u;\n"
+        "  uint32_t off = 1u;\n"
+        "  for (uint32_t d = 256u; d > 0u; d >>= 1u) {\n"
+        "    __syncthreads();\n"
+        "    if (tid < d) {\n"
+        "      uint32_t ai = ulg_pad_idx(off * (2u * tid + 1u) - 1u);\n"
+        "      uint32_t bi = ulg_pad_idx(off * (2u * tid + 2u) - 1u);\n"
+        "      scan_sh[bi] += scan_sh[ai];\n"
+        "    }\n"
+        "    off <<= 1u;\n"
+        "  }\n"
+        "  if (tid == 0u) scan_sh[ulg_pad_idx(511u)] = 0u;\n"
+        "  for (uint32_t d = 1u; d < 512u; d <<= 1u) {\n"
+        "    off >>= 1u;\n"
+        "    __syncthreads();\n"
+        "    if (tid < d) {\n"
+        "      uint32_t ai = ulg_pad_idx(off * (2u * tid + 1u) - 1u);\n"
+        "      uint32_t bi = ulg_pad_idx(off * (2u * tid + 2u) - 1u);\n"
+        "      uint32_t t = scan_sh[ai]; scan_sh[ai] = scan_sh[bi]; scan_sh[bi] += t;\n"
+        "    }\n"
+        "  }\n"
+        "  __syncthreads();\n"
+        "  if (tid < nb) block_sums[tid] = scan_sh[ulg_pad_idx(tid)];\n"
+        "  if ((tid + 256u) < nb) block_sums[tid + 256u] = scan_sh[ulg_pad_idx(tid + 256u)];\n"
+        "}\n\n"
+        "extern \"C\" __global__ void mpm_scan_add_offsets_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const uint32_t* __restrict__ cell_counts,\n"
+        "    const uint32_t* __restrict__ block_sums,\n"
+        "    uint32_t* __restrict__ cell_offsets,\n"
+        "    uint32_t* __restrict__ cell_cursors,\n"
+        "    uint2* __restrict__ cell_span) {\n"
+        "  uint32_t tid = threadIdx.x, base = blockIdx.x * 512u, n = mp.grid_dims.w;\n"
+        "  uint32_t add = block_sums[blockIdx.x];\n"
+        "  uint32_t i0 = base + tid, i1 = base + tid + 256u;\n"
+        "  if (i0 < n) {\n"
+        "    uint32_t v = cell_offsets[i0] + add;\n"
+        "    cell_offsets[i0] = v; cell_cursors[i0] = v;\n"
+        "    cell_span[i0] = make_uint2(v, cell_counts[i0]);\n"
+        "  }\n"
+        "  if (i1 < n) {\n"
+        "    uint32_t v = cell_offsets[i1] + add;\n"
+        "    cell_offsets[i1] = v; cell_cursors[i1] = v;\n"
+        "    cell_span[i1] = make_uint2(v, cell_counts[i1]);\n"
+        "  }\n"
+        "}\n\n"
+    );
+
+    /* Stage 8 & 9: Bin Scatter & Deterministic Active-Cell Sort */
+    mbuf_cat(out,
+        "extern \"C\" __global__ void mpm_bin_scatter_idx_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const float4* __restrict__ p_soa,\n"
+        "    uint32_t* __restrict__ cell_cursors,\n"
+        "    uint32_t* __restrict__ sorted_pidx) {\n"
+        "  uint32_t pi = blockIdx.x * blockDim.x + threadIdx.x;\n"
+        "  if (pi >= mp.counts.x) return;\n"
+        "  float4 pm = p_soa[pi];\n"
+        "  if (pm.w <= 0.0f) return;\n"
+        "  uint32_t nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z;\n"
+        "  float gx = ulg_clampf((pm.x - mp.origin_dt.x) / mp.spacing_g.x, 1.1f, float(nx) - 2.1f);\n"
+        "  float gy = ulg_clampf((pm.y - mp.origin_dt.y) / mp.spacing_g.y, 1.1f, float(ny) - 2.1f);\n"
+        "  float gz = ulg_clampf((pm.z - mp.origin_dt.z) / mp.spacing_g.z, 1.1f, float(nz) - 2.1f);\n"
+        "  int ibx = int(floorf(gx - 0.5f)); ibx = (ibx < 0) ? 0 : ((ibx > int(nx) - 3) ? (int(nx) - 3) : ibx);\n"
+        "  int iby = int(floorf(gy - 0.5f)); iby = (iby < 0) ? 0 : ((iby > int(ny) - 3) ? (int(ny) - 3) : iby);\n"
+        "  int ibz = int(floorf(gz - 0.5f)); ibz = (ibz < 0) ? 0 : ((ibz > int(nz) - 3) ? (int(nz) - 3) : ibz);\n"
+        "  uint32_t cid = (uint32_t(ibz) * ny + uint32_t(iby)) * nx + uint32_t(ibx);\n"
+        "  uint32_t slot = atomicAdd(&cell_cursors[cid], 1u);\n"
+        "  if (slot < mp.counts.x) sorted_pidx[slot] = pi;\n"
+        "}\n\n"
+        "extern \"C\" __global__ void mpm_cell_sort_idx_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const uint32_t* __restrict__ active_meta,\n"
+        "    const uint32_t* __restrict__ active_cids,\n"
+        "    const uint2* __restrict__ cell_span,\n"
+        "    uint32_t* __restrict__ sorted_pidx) {\n"
+        "  uint32_t aid = blockIdx.x * blockDim.x + threadIdx.x;\n"
+        "  if (aid >= active_meta[0u]) return;\n"
+        "  uint32_t cid = active_cids[aid];\n"
+        "  uint2 sp = cell_span[cid];\n"
+        "  uint32_t start = sp.x, cnt = sp.y;\n"
+        "  if (cnt <= 1u || start > mp.counts.x || cnt > mp.counts.x - start) return;\n"
+    );
+    if (do_sort) {
+        mbuf_cat(out,
+            "  uint32_t gap = 1u;\n"
+            "  while (gap < cnt / 3u) gap = gap * 3u + 1u;\n"
+            "  while (gap >= 1u) {\n"
+            "    for (uint32_t i = gap; i < cnt; ++i) {\n"
+            "      uint32_t key = sorted_pidx[start + i];\n"
+            "      uint32_t j = i;\n"
+            "      while (j >= gap && sorted_pidx[start + j - gap] > key) {\n"
+            "        sorted_pidx[start + j] = sorted_pidx[start + j - gap];\n"
+            "        j -= gap;\n"
+            "      }\n"
+            "      sorted_pidx[start + j] = key;\n"
+            "    }\n"
+            "    gap /= 3u;\n"
+            "  }\n"
+        );
+    } else {
+        mbuf_cat(out, "  sorted_pidx[start] = sorted_pidx[start];\n");
+    }
+    mbuf_cat(out, "}\n\n");
+
+    /* Stage 10: 2.5 KiB Shared-Memory Cell-Reduced P2G */
+    mbuf_cat(out,
+        "extern \"C\" __global__ void mpm_cell_reduce_p2g_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const UlgUnifiedMatRowCuda* __restrict__ materials,\n"
+        "    uint32_t n_mats,\n"
+        "    const UlgUnifiedMpmMetaCuda* __restrict__ mpm_meta,\n"
+        "    const uint32_t* __restrict__ active_cids,\n"
+        "    const uint2* __restrict__ cell_span,\n"
+        "    const uint32_t* __restrict__ sorted_pidx,\n"
+        "    const float4* __restrict__ p_soa,\n"
+        "    UlgCellCornerCuda* __restrict__ cell_corners) {\n"
+        "  __shared__ uint32_t sh_cid, sh_start, sh_cnt;\n"
+        "  __shared__ float4 sh_fpos_m[32], sh_v_dt[32], sh_a0_mcp[32], sh_a1_pin[32], sh_a2_pad[32];\n"
+        "  uint32_t aid = blockIdx.x, tid = threadIdx.x;\n"
+        "  if (tid == 0u) {\n"
+        "    uint32_t cid0 = active_cids[aid];\n"
+        "    uint2 sp0 = cell_span[cid0];\n"
+        "    sh_cid = cid0; sh_start = sp0.x; sh_cnt = sp0.y;\n"
+        "  }\n"
+        "  __syncthreads();\n"
+        "  uint32_t cid = sh_cid, start = sh_start, cnt = sh_cnt;\n"
+        "  if (cnt == 0u) return;\n"
+        "  uint32_t nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z, cap = mp.counts.x;\n"
+        "  uint32_t bx = cid % nx, by = (cid / nx) % ny, bz = cid / (nx * ny);\n"
+        "  float dx = mp.spacing_g.x, dy = mp.spacing_g.y, dz = mp.spacing_g.z;\n"
+        "  float dx_min = ulg_minf(dx, ulg_minf(dy, dz)), dt = mp.origin_dt.w;\n"
+        "  const uint32_t safe_mats = (n_mats > 0u) ? n_mats : 1u;\n"
+        "  int a_off = int(tid % 3u), b_off = int((tid / 3u) % 3u), c_off = int(tid / 9u);\n"
+    );
+    if (use_f64) {
+        mbuf_cat(out, "  double m_acc = 0.0, px_acc = 0.0, py_acc = 0.0, pz_acc = 0.0;\n");
+    } else {
+        mbuf_cat(out, "  float m_acc = 0.0f, px_acc = 0.0f, py_acc = 0.0f, pz_acc = 0.0f;\n");
+    }
+    mbuf_cat(out,
+        "  float eth_acc = 0.0f, mcp_acc = 0.0f, pinned_any = 0.0f;\n"
+        "  for (uint32_t base = 0u; base < cnt; base += 32u) {\n"
+        "    uint32_t chunk = (cnt - base < 32u) ? (cnt - base) : 32u;\n"
+        "    if (tid < chunk) {\n"
+        "      uint32_t si = start + base + tid;\n"
+        "      uint32_t pi = (si < cap) ? sorted_pidx[si] : cap;\n"
+        "      if (pi < cap) {\n"
+        "        float4 pos_m = p_soa[pi]; float mass_raw = pos_m.w;\n"
+        "        if (mass_raw > 0.0f) {\n"
+        "          float4 vel_v0 = p_soa[cap + pi], sth = p_soa[2u * cap + pi], f2_rep = p_soa[5u * cap + pi];\n"
+        "          float rep_w = ulg_maxf(f2_rep.w, ulg_maxf(1.0f, mp.interact0.x));\n"
+        "          float mass = eshkol_rep_mass_scale(mass_raw, rep_w);\n"
+        "          float vol0 = ulg_maxf(1.0e-9f, vel_v0.w) * (mass / mass_raw);\n"
+        "          UlgUnifiedMpmMetaCuda mt = mpm_meta[pi];\n"
+        "          const uint32_t mid = (mt.mat_id < safe_mats) ? mt.mat_id : (safe_mats - 1u);\n"
+        "          UlgUnifiedMatRowCuda mat = materials[mid];\n"
+        "          float rho0 = ulg_maxf(100.0f, mat.mech.x), k_mat = ulg_maxf(1.0e8f, mat.mech.y), g_mat = ulg_maxf(0.0f, mat.mech.z);\n"
+        "          float cp_mat = ulg_maxf(120.0f, mat.thermo.z), k_th = ulg_maxf(0.1f, mat.thermo.w);\n"
+        "          float cfl_r = dx_min / ulg_maxf(1.0e-5f, dt);\n"
+        "          float stiff_scale = ulg_minf(1.0f, (0.14f * rho0 * cfl_r * cfl_r) / ulg_maxf(1.0e5f, k_mat + 1.3333333f * g_mat));\n"
+        "          float k_num = k_mat * stiff_scale, g_num = g_mat * stiff_scale;\n"
+        "          float melt_f = ulg_clampf(sth.x, 0.0f, 1.0f), dmg = ulg_clampf(sth.y, 0.0f, 1.0f);\n"
+        "          float4 f0 = p_soa[3u * cap + pi], f1 = p_soa[4u * cap + pi];\n"
+        "          UlgMat3Cuda F = { make_float3(f0.x,f0.y,f0.z), make_float3(f1.x,f1.y,f1.z), make_float3(f2_rep.x,f2_rep.y,f2_rep.z) };\n"
+        "          float4 c0v = p_soa[6u * cap + pi], c1v = p_soa[7u * cap + pi], c2v = p_soa[8u * cap + pi];\n"
+        "          float3 C0 = make_float3(c0v.x,c0v.y,c0v.z), C1 = make_float3(c1v.x,c1v.y,c1v.z), C2 = make_float3(c2v.x,c2v.y,c2v.z);\n"
+        "          float det_f = ulg_mat3_det(F); float J = (det_f > 0.05f) ? ulg_clampf(det_f, 0.35f, 3.0f) : 0.35f;\n"
+        "          float intact_tens = (1.0f - melt_f) * (1.0f - dmg) * (1.0f - dmg);\n"
+        "          float k_vol = (J < 1.0f) ? (k_num * ulg_mixf(1.0f, 0.45f, melt_f)) : (k_num * intact_tens);\n"
+    );
+    if (use_f64) {
+        mbuf_cat(out,
+            "          double p_solid_d = eshkol_iso_pressure(double(J), double(k_vol));\n"
+            "          double p_liq_d = -eshkol_tait_pressure(double(ulg_clampf(J, 0.5f, 2.0f)), double(k_num) * 0.08, 7.0);\n"
+            "          double p_blend_d = double(ulg_smoothstep(0.45f, 0.85f, melt_f));\n"
+            "          float p_iso = float(p_solid_d + (p_liq_d - p_solid_d) * p_blend_d);\n"
+        );
+    } else {
+        mbuf_cat(out,
+            "          float p_iso = ulg_mixf(eshkol_iso_pressure(J, k_vol), -eshkol_tait_pressure(ulg_clampf(J, 0.5f, 2.0f), k_num * 0.08f, 7.0f), ulg_smoothstep(0.45f, 0.85f, melt_f));\n"
+        );
+    }
+    mbuf_cat(out,
+        "          float g_eff = g_num * intact_tens;\n"
+        "          UlgMat3Cuda B = ulg_mat3_mul(F, ulg_mat3_T(F));\n"
+        "          float j_m23 = powf(J, -2.0f / 3.0f);\n"
+        "          float iso_diag = (B.c0.x + B.c1.y + B.c2.z) * j_m23 * (1.0f / 3.0f);\n"
+        "          float mu_visc = melt_f * ulg_minf(k_num * dt * 0.25f, 2.5e3f);\n"
+        "          float3 tau0 = make_float3(p_iso + g_eff*(B.c0.x*j_m23 - iso_diag) + mu_visc*2.0f*C0.x, g_eff*B.c0.y*j_m23 + mu_visc*(C0.y+C1.x), g_eff*B.c0.z*j_m23 + mu_visc*(C0.z+C2.x));\n"
+        "          float3 tau1 = make_float3(g_eff*B.c1.x*j_m23 + mu_visc*(C1.x+C0.y), p_iso + g_eff*(B.c1.y*j_m23 - iso_diag) + mu_visc*2.0f*C1.y, g_eff*B.c1.z*j_m23 + mu_visc*(C1.z+C2.y));\n"
+        "          float3 tau2 = make_float3(g_eff*B.c2.x*j_m23 + mu_visc*(C2.x+C0.z), g_eff*B.c2.y*j_m23 + mu_visc*(C2.y+C1.z), p_iso + g_eff*(B.c2.z*j_m23 - iso_diag) + mu_visc*2.0f*C2.z);\n"
+        "          float3 A0 = ulg_add3(ulg_mul3(C0, mass), ulg_mul3(tau0, -(dt * vol0) * (4.0f / (dx * dx))));\n"
+        "          float3 A1 = ulg_add3(ulg_mul3(C1, mass), ulg_mul3(tau1, -(dt * vol0) * (4.0f / (dy * dy))));\n"
+        "          float3 A2 = ulg_add3(ulg_mul3(C2, mass), ulg_mul3(tau2, -(dt * vol0) * (4.0f / (dz * dz))));\n"
+        "          float gx = ulg_clampf((pos_m.x - mp.origin_dt.x) / dx, 1.1f, float(nx) - 2.1f);\n"
+        "          float gy = ulg_clampf((pos_m.y - mp.origin_dt.y) / dy, 1.1f, float(ny) - 2.1f);\n"
+        "          float gz = ulg_clampf((pos_m.z - mp.origin_dt.z) / dz, 1.1f, float(nz) - 2.1f);\n"
+        "          float cond_frac = eshkol_fourier_cond_alpha(k_th, rho0, cp_mat, dt, dx_min);\n"
+        "          sh_fpos_m[tid] = make_float4(gx - float(bx), gy - float(by), gz - float(bz), mass);\n"
+        "          sh_v_dt[tid] = make_float4(vel_v0.x, vel_v0.y, vel_v0.z, ulg_clampf(sth.w - 300.0f, -299.0f, 9500.0f));\n"
+        "          sh_a0_mcp[tid] = make_float4(A0.x, A0.y, A0.z, mass * cp_mat * cond_frac);\n"
+        "          sh_a1_pin[tid] = make_float4(A1.x, A1.y, A1.z, (((mt.flags & 1u) != 0u) && (melt_f < 0.55f)) ? 1.0f : 0.0f);\n"
+        "          sh_a2_pad[tid] = make_float4(A2.x, A2.y, A2.z, 0.0f);\n"
+        "        } else { sh_fpos_m[tid] = make_float4(0.0f, 0.0f, 0.0f, 0.0f); }\n"
+        "      } else { sh_fpos_m[tid] = make_float4(0.0f, 0.0f, 0.0f, 0.0f); }\n"
+        "    }\n"
+        "    __syncthreads();\n"
+        "    if (tid < 27u) {\n"
+        "      for (uint32_t k = 0u; k < chunk; ++k) {\n"
+        "        float4 fm = sh_fpos_m[k]; float mass = fm.w;\n"
+        "        if (mass <= 0.0f) continue;\n"
+        "        float3 wx = ulg_bspline_w(fm.x), wy = ulg_bspline_w(fm.y), wz = ulg_bspline_w(fm.z);\n"
+        "        float wa = (a_off == 0) ? wx.x : ((a_off == 1) ? wx.y : wx.z);\n"
+        "        float wb = (b_off == 0) ? wy.x : ((b_off == 1) ? wy.y : wy.z);\n"
+        "        float wc = (c_off == 0) ? wz.x : ((c_off == 1) ? wz.y : wz.z);\n"
+        "        float w = wa * wb * wc; if (w <= 0.0f) continue;\n"
+        "        float4 v_dt = sh_v_dt[k], a0_m = sh_a0_mcp[k], a1_p = sh_a1_pin[k], a2 = sh_a2_pad[k];\n"
+        "        float dpx = (float(a_off) - fm.x) * dx, dpy = (float(b_off) - fm.y) * dy, dpz = (float(c_off) - fm.z) * dz;\n"
+        "        float affx = mass * v_dt.x + a0_m.x * dpx + a1_p.x * dpy + a2.x * dpz;\n"
+        "        float affy = mass * v_dt.y + a0_m.y * dpx + a1_p.y * dpy + a2.y * dpz;\n"
+        "        float affz = mass * v_dt.z + a0_m.z * dpx + a1_p.z * dpy + a2.z * dpz;\n"
+    );
+    if (use_f64) {
+        mbuf_cat(out,
+            "        double wd = double(w);\n"
+            "        m_acc += wd * double(mass); px_acc += wd * double(affx); py_acc += wd * double(affy); pz_acc += wd * double(affz);\n"
+        );
+    } else {
+        mbuf_cat(out,
+            "        m_acc += w * mass; px_acc += w * affx; py_acc += w * affy; pz_acc += w * affz;\n"
+        );
+    }
+    mbuf_cat(out,
+        "        if (a0_m.w > 0.0f) { float wm = w * a0_m.w; eth_acc += wm * v_dt.w; mcp_acc += wm; }\n"
+        "        if (tid == 13u && a1_p.w > 0.5f) pinned_any = 1.0f;\n"
+        "      }\n"
+        "    }\n"
+        "    __syncthreads();\n"
+        "  }\n"
+        "  if (tid < 27u) {\n"
+        "    UlgCellCornerCuda out_c = { px_acc, py_acc, pz_acc, m_acc, eth_acc, mcp_acc, pinned_any, 0.0f };\n"
+        "    cell_corners[aid * 27u + tid] = out_c;\n"
+        "  }\n"
+        "}\n\n"
+        /* Stage 11: Node Collect + Grid Update */
+        "extern \"C\" __global__ void mpm_node_collect_update_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const uint32_t* __restrict__ cell_active_id,\n"
+        "    const UlgCellCornerCuda* __restrict__ cell_corners,\n"
+        "    float4* __restrict__ grid_out) {\n"
+        "  uint32_t ix = blockIdx.x * blockDim.x + threadIdx.x;\n"
+        "  uint32_t iy = blockIdx.y * blockDim.y + threadIdx.y;\n"
+        "  uint32_t iz = blockIdx.z * blockDim.z + threadIdx.z;\n"
+        "  uint32_t nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z;\n"
+        "  if (ix >= nx || iy >= ny || iz >= nz) return;\n"
+        "  uint32_t n_idx = (iz * ny + iy) * nx + ix, n_total = mp.grid_dims.w;\n"
+        "  float dx = mp.spacing_g.x, dy = mp.spacing_g.y, dz = mp.spacing_g.z;\n"
+    );
+    if (use_f64) {
+        mbuf_cat(out, "  double m_acc = 0.0, px_acc = 0.0, py_acc = 0.0, pz_acc = 0.0;\n");
+    } else {
+        mbuf_cat(out, "  float m_acc = 0.0f, px_acc = 0.0f, py_acc = 0.0f, pz_acc = 0.0f;\n");
+    }
+    mbuf_cat(out,
+        "  float eth_acc = 0.0f, mcp_acc = 0.0f; bool is_pinned = false;\n"
+        "  int bx0 = (int(ix) > 2) ? (int(ix) - 2) : 0, bx1 = (int(ix) < int(nx) - 3) ? int(ix) : (int(nx) - 3);\n"
+        "  int by0 = (int(iy) > 2) ? (int(iy) - 2) : 0, by1 = (int(iy) < int(ny) - 3) ? int(iy) : (int(ny) - 3);\n"
+        "  int bz0 = (int(iz) > 2) ? (int(iz) - 2) : 0, bz1 = (int(iz) < int(nz) - 3) ? int(iz) : (int(nz) - 3);\n"
+        "  for (int bz = bz0; bz <= bz1; ++bz) {\n"
+        "    uint32_t c_off = uint32_t(int(iz) - bz);\n"
+        "    for (int by = by0; by <= by1; ++by) {\n"
+        "      uint32_t b_off = uint32_t(int(iy) - by);\n"
+        "      for (int bx = bx0; bx <= bx1; ++bx) {\n"
+        "        uint32_t aid = cell_active_id[(uint32_t(bz) * ny + uint32_t(by)) * nx + uint32_t(bx)];\n"
+        "        if (aid == 0xffffffffu) continue;\n"
+        "        uint32_t corner = (c_off * 3u + b_off) * 3u + uint32_t(int(ix) - bx);\n"
+        "        UlgCellCornerCuda cc = cell_corners[aid * 27u + corner];\n"
+        "        m_acc += cc.m; px_acc += cc.px; py_acc += cc.py; pz_acc += cc.pz;\n"
+        "        eth_acc += cc.eth; mcp_acc += cc.mcp; if (cc.pin > 0.5f) is_pinned = true;\n"
+        "      }\n"
+        "    }\n"
+        "  }\n"
+        "  float m = float(m_acc);\n"
+        "  if (!(m > 1.0e-12f)) {\n"
+        "    grid_out[n_idx] = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+        "    grid_out[n_total + n_idx] = make_float4(mp.fsi1.w, 0.0f, 0.0f, 0.0f);\n"
+        "    return;\n"
+        "  }\n"
+        "  float3 v = make_float3(float(px_acc / m_acc), float(py_acc / m_acc), float(pz_acc / m_acc));\n"
+        "  if (!(fabsf(v.x) < 1.0e6f && fabsf(v.y) < 1.0e6f && fabsf(v.z) < 1.0e6f)) v = make_float3(0.0f, 0.0f, 0.0f);\n"
+        "  float t_node = mp.fsi1.w, has_t = 0.0f;\n"
+        "  if (mcp_acc > 1.0e-30f) { t_node = ulg_clampf(300.0f + (eth_acc / mcp_acc), 1.9f, 10000.0f); has_t = 1.0f; }\n"
+        "  if (is_pinned) {\n"
+        "    grid_out[n_idx] = make_float4(0.0f, 0.0f, 0.0f, m);\n"
+        "    grid_out[n_total + n_idx] = make_float4(t_node, has_t, 1.0f, 0.0f); return;\n"
+        "  }\n"
+        "  float dt = mp.origin_dt.w;\n"
+        "  v.y += mp.spacing_g.w * dt;\n"
+        "  v = ulg_mul3(v, expf(-ulg_maxf(0.0f, mp.scale_fric.w) * dt));\n"
+        "  float y_world = mp.origin_dt.y + float(iy) * dy, mu = ulg_maxf(0.0f, mp.scale_fric.z);\n"
+        "  if ((iy <= 1u || y_world <= mp.scale_fric.y) && v.y < 0.0f) {\n"
+        "    float dv_n = -v.y; v.y = 0.0f;\n"
+        "    float vt_len = sqrtf(v.x * v.x + v.z * v.z);\n"
+        "    if (vt_len > 1.0e-5f) { float sc = ulg_maxf(0.0f, 1.0f - mu * dv_n / vt_len); v.x *= sc; v.z *= sc; }\n"
+        "  }\n"
+        "  if (iy >= ny - 2u && v.y > 0.0f) v.y = 0.0f;\n"
+        "  if (ix <= 1u && v.x < 0.0f) v.x = 0.0f; if (ix >= nx - 2u && v.x > 0.0f) v.x = 0.0f;\n"
+        "  if (iz <= 1u && v.z < 0.0f) v.z = 0.0f; if (iz >= nz - 2u && v.z > 0.0f) v.z = 0.0f;\n"
+        "  float dx_min = ulg_minf(dx, ulg_minf(dy, dz));\n"
+        "  float v_cap = ulg_minf(65.0f, 0.45f * dx_min / ulg_maxf(1.0e-6f, dt)), spd = ulg_len3(v);\n"
+        "  if (spd > v_cap) v = ulg_mul3(v, v_cap / spd);\n"
+        "  grid_out[n_idx] = make_float4(v.x, v.y, v.z, m);\n"
+        "  grid_out[n_total + n_idx] = make_float4(t_node, has_t, 0.0f, 0.0f);\n"
+        "}\n\n"
+        /* Stage 12: Cache-Coherent G2P + Stefan Phase Change + Jacobi SVD */
+        "extern \"C\" __global__ void mpm_g2p_svd_cuda(\n"
+        "    UlgMpmParamsCuda mp,\n"
+        "    const UlgUnifiedMatRowCuda* __restrict__ materials,\n"
+        "    uint32_t n_mats,\n"
+        "    const UlgUnifiedMpmMetaCuda* __restrict__ mpm_meta,\n"
+        "    const uint32_t* __restrict__ sorted_pidx,\n"
+        "    const float4* __restrict__ grid_out,\n"
+        "    float4* __restrict__ p_soa) {\n"
+        "  uint32_t si = blockIdx.x * blockDim.x + threadIdx.x, cap = mp.counts.x;\n"
+        "  if (si >= cap) return;\n"
+        "  uint32_t pi = sorted_pidx[si]; if (pi >= cap) return;\n"
+        "  float4 pos_m = p_soa[pi]; float mass = pos_m.w; if (mass <= 0.0f) return;\n"
+        "  float4 vel_v0 = p_soa[cap + pi], sth = p_soa[2u * cap + pi];\n"
+        "  UlgUnifiedMpmMetaCuda mt = mpm_meta[pi];\n"
+        "  const uint32_t safe_mats = (n_mats > 0u) ? n_mats : 1u;\n"
+        "  const uint32_t mid = (mt.mat_id < safe_mats) ? mt.mat_id : (safe_mats - 1u);\n"
+        "  UlgUnifiedMatRowCuda mat = materials[mid];\n"
+        "  float rho0 = ulg_maxf(100.0f, mat.mech.x), k_mat = ulg_maxf(1.0e8f, mat.mech.y), g_mat = ulg_maxf(0.0f, mat.mech.z), sig_y0 = ulg_maxf(1.0e5f, mat.mech.w);\n"
+        "  float t_melt = ulg_maxf(250.0f, mat.thermo.x), t_boil = ulg_maxf(t_melt + 50.0f, mat.thermo.y);\n"
+        "  float cp_mat = ulg_maxf(120.0f, mat.thermo.z), k_th = ulg_maxf(0.1f, mat.thermo.w);\n"
+        "  float dh_fus = ulg_maxf(2.0e4f, mat.phase.x), dh_vap = ulg_maxf(0.0f, mat.phase.y);\n"
+        "  float dt = mp.origin_dt.w, dx = mp.spacing_g.x, dy = mp.spacing_g.y, dz = mp.spacing_g.z, dx_min = ulg_minf(dx, ulg_minf(dy, dz));\n"
+        "  uint32_t nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z, n_total = mp.grid_dims.w;\n"
+        "  float gx = ulg_clampf((pos_m.x - mp.origin_dt.x) / dx, 1.1f, float(nx) - 2.1f);\n"
+        "  float gy = ulg_clampf((pos_m.y - mp.origin_dt.y) / dy, 1.1f, float(ny) - 2.1f);\n"
+        "  float gz = ulg_clampf((pos_m.z - mp.origin_dt.z) / dz, 1.1f, float(nz) - 2.1f);\n"
+        "  int bx = int(floorf(gx - 0.5f)); bx = (bx < 0) ? 0 : ((bx > int(nx) - 3) ? (int(nx) - 3) : bx);\n"
+        "  int by = int(floorf(gy - 0.5f)); by = (by < 0) ? 0 : ((by > int(ny) - 3) ? (int(ny) - 3) : by);\n"
+        "  int bz = int(floorf(gz - 0.5f)); bz = (bz < 0) ? 0 : ((bz > int(nz) - 3) ? (int(nz) - 3) : bz);\n"
+        "  float fx = gx - float(bx), fy = gy - float(by), fz = gz - float(bz);\n"
+        "  float3 wx = ulg_bspline_w(fx), wy = ulg_bspline_w(fy), wz = ulg_bspline_w(fz);\n"
+        "  float3 v_new = make_float3(0.0f,0.0f,0.0f), c0 = make_float3(0.0f,0.0f,0.0f), c1 = make_float3(0.0f,0.0f,0.0f), c2 = make_float3(0.0f,0.0f,0.0f);\n"
+        "  float t_grid_sum = 0.0f, t_w_sum = 0.0f;\n"
+        "  for (int a = 0; a < 3; ++a) {\n"
+        "    float wa = (a==0)?wx.x:((a==1)?wx.y:wx.z);\n"
+        "    for (int b = 0; b < 3; ++b) {\n"
+        "      float wab = wa * ((b==0)?wy.x:((b==1)?wy.y:wy.z));\n"
+        "      for (int c = 0; c < 3; ++c) {\n"
+        "        float w = wab * ((c==0)?wz.x:((c==1)?wz.y:wz.z)); if (w <= 0.0f) continue;\n"
+        "        uint32_t n_idx = (uint32_t(bz + c) * ny + uint32_t(by + b)) * nx + uint32_t(bx + a);\n"
+        "        float4 gv = grid_out[n_idx], gth = grid_out[n_total + n_idx];\n"
+        "        float3 vn = make_float3(gv.x, gv.y, gv.z);\n"
+        "        v_new = ulg_add3(v_new, ulg_mul3(vn, w));\n"
+        "        c0 = ulg_add3(c0, ulg_mul3(vn, (float(a)-fx)*dx*(4.0f/(dx*dx))*w));\n"
+        "        c1 = ulg_add3(c1, ulg_mul3(vn, (float(b)-fy)*dy*(4.0f/(dy*dy))*w));\n"
+        "        c2 = ulg_add3(c2, ulg_mul3(vn, (float(c)-fz)*dz*(4.0f/(dz*dz))*w));\n"
+        "        if (gth.y > 0.5f) { t_grid_sum += w * gth.x; t_w_sum += w; }\n"
+        "      }\n"
+        "    }\n"
+        "  }\n"
+        "  float melt_f = ulg_clampf(sth.x, 0.0f, 1.0f), dmg = ulg_clampf(sth.y, 0.0f, 1.0f), eq_pl = ulg_maxf(0.0f, sth.z), t_p = ulg_maxf(1.9f, sth.w);\n"
+        "  float vap_f = ulg_clampf(p_soa[6u * cap + pi].w, 0.0f, 1.0f);\n"
+        "  float h_sol = cp_mat * t_melt, h_boil = cp_mat * t_boil + dh_fus;\n"
+        "  float h_cur = cp_mat * t_p + melt_f * dh_fus + vap_f * dh_vap;\n"
+        "  if (t_w_sum > 1.0e-4f) {\n"
+        "    float cond_frac = eshkol_fourier_cond_alpha(k_th, rho0, cp_mat, dt, dx_min);\n"
+        "    h_cur = ulg_maxf(cp_mat * 1.9f, h_cur + cp_mat * ((t_grid_sum / t_w_sum) - t_p) * cond_frac);\n"
+        "  }\n"
+        "  melt_f = ulg_clampf(eshkol_stefan_melt_fraction(h_cur, h_sol, dh_fus), 0.0f, 1.0f);\n"
+        "  vap_f = (dh_vap > 0.0f && h_cur > h_boil) ? ulg_clampf((h_cur - h_boil) / dh_vap, 0.0f, 1.0f) : 0.0f;\n"
+        "  t_p = ulg_clampf((h_cur - melt_f * dh_fus - vap_f * dh_vap) / cp_mat, 1.9f, 10000.0f);\n"
+        "  float rep_w = ulg_maxf(p_soa[5u * cap + pi].w, ulg_maxf(1.0f, mp.interact0.x));\n"
+        "  if (((mt.flags & 1u) != 0u) && (melt_f < 0.55f)) {\n"
+        "    p_soa[cap + pi] = make_float4(0.0f, 0.0f, 0.0f, vel_v0.w);\n"
+        "    p_soa[2u * cap + pi] = make_float4(melt_f, dmg, eq_pl, t_p);\n"
+        "    p_soa[3u * cap + pi] = make_float4(1.0f, 0.0f, 0.0f, 1.0f);\n"
+        "    p_soa[4u * cap + pi] = make_float4(0.0f, 1.0f, 0.0f, p_soa[4u * cap + pi].w);\n"
+        "    p_soa[5u * cap + pi] = make_float4(0.0f, 0.0f, 1.0f, rep_w);\n"
+        "    p_soa[6u * cap + pi] = make_float4(0.0f, 0.0f, 0.0f, vap_f);\n"
+        "    p_soa[7u * cap + pi] = make_float4(0.0f, 0.0f, 0.0f, 0.0f); p_soa[8u * cap + pi] = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+        "    return;\n"
+        "  }\n"
+        "  float3 pos_new = ulg_add3(make_float3(pos_m.x, pos_m.y, pos_m.z), ulg_mul3(v_new, dt));\n"
+        "  float xmin = mp.origin_dt.x + 1.15f*dx, xmax = mp.origin_dt.x + (float(nx)-2.15f)*dx;\n"
+        "  float ymin = ulg_maxf(mp.scale_fric.y, mp.origin_dt.y + 1.15f*dy), ymax = mp.origin_dt.y + (float(ny)-2.15f)*dy;\n"
+        "  float zmin = mp.origin_dt.z + 1.15f*dz, zmax = mp.origin_dt.z + (float(nz)-2.15f)*dz;\n"
+        "  if (pos_new.x < xmin) { pos_new.x = xmin; v_new.x = ulg_maxf(0.0f, v_new.x); } else if (pos_new.x > xmax) { pos_new.x = xmax; v_new.x = ulg_minf(0.0f, v_new.x); }\n"
+        "  if (pos_new.y < ymin) { pos_new.y = ymin; v_new.y = ulg_maxf(0.0f, v_new.y); } else if (pos_new.y > ymax) { pos_new.y = ymax; v_new.y = ulg_minf(0.0f, v_new.y); }\n"
+        "  if (pos_new.z < zmin) { pos_new.z = zmin; v_new.z = ulg_maxf(0.0f, v_new.z); } else if (pos_new.z > zmax) { pos_new.z = zmax; v_new.z = ulg_minf(0.0f, v_new.z); }\n"
+        "  float4 f0o = p_soa[3u*cap+pi], f1o = p_soa[4u*cap+pi], f2o = p_soa[5u*cap+pi];\n"
+        "  UlgMat3Cuda F_old = { make_float3(f0o.x,f0o.y,f0o.z), make_float3(f1o.x,f1o.y,f1o.z), make_float3(f2o.x,f2o.y,f2o.z) };\n"
+        "  UlgMat3Cuda I_dtC = { make_float3(1.0f+dt*c0.x, dt*c0.y, dt*c0.z), make_float3(dt*c1.x, 1.0f+dt*c1.y, dt*c1.z), make_float3(dt*c2.x, dt*c2.y, 1.0f+dt*c2.z) };\n"
+        "  UlgMat3Cuda F_new = ulg_mat3_mul(I_dtC, F_old);\n"
+        "  float det_trial = ulg_mat3_det(F_new), J_new = (det_trial > 0.05f) ? ulg_clampf(det_trial, 0.35f, 3.0f) : 0.35f;\n"
+        "  if (melt_f >= 0.65f || !(det_trial > 0.05f)) {\n"
+        "    float s_iso = powf(J_new, 1.0f / 3.0f);\n"
+        "    F_new.c0 = make_float3(s_iso,0.0f,0.0f); F_new.c1 = make_float3(0.0f,s_iso,0.0f); F_new.c2 = make_float3(0.0f,0.0f,s_iso);\n"
+        "  } else if (g_mat > 0.0f) {\n"
+        "    float cfl_r = dx_min / ulg_maxf(1.0e-5f, dt);\n"
+        "    float g_num = g_mat * ulg_minf(1.0f, (0.14f * rho0 * cfl_r * cfl_r) / ulg_maxf(1.0e5f, k_mat + 1.3333333f * g_mat));\n"
+        "    UlgMat3Cuda R = ulg_svd3x3_polar_rot(F_new), U_sym = ulg_mat3_mul(ulg_mat3_T(R), F_new);\n"
+        "    float tr_e = (U_sym.c0.x + U_sym.c1.y + U_sym.c2.z - 3.0f) * (1.0f / 3.0f);\n"
+        "    float3 d0 = make_float3(U_sym.c0.x-1.0f-tr_e, U_sym.c0.y, U_sym.c0.z);\n"
+        "    float3 d1 = make_float3(U_sym.c1.x, U_sym.c1.y-1.0f-tr_e, U_sym.c1.z);\n"
+        "    float3 d2 = make_float3(U_sym.c2.x, U_sym.c2.y, U_sym.c2.z-1.0f-tr_e);\n"
+        "    float dev_norm = sqrtf(ulg_maxf(0.0f, ulg_dot3(d0,d0) + ulg_dot3(d1,d1) + ulg_dot3(d2,d2)));\n"
+        "    float eps_y = sig_y0 / ulg_maxf(1.0e5f, 2.0f * ulg_maxf(1.0e5f, g_num));\n"
+        "    if (dev_norm > eps_y && dev_norm > 1.0e-6f) {\n"
+        "      float sk = eps_y / dev_norm; eq_pl += (dev_norm - eps_y);\n"
+        "      UlgMat3Cuda U_ret = {\n"
+        "        make_float3(1.0f+tr_e+d0.x*sk, d0.y*sk, d0.z*sk),\n"
+        "        make_float3(d1.x*sk, 1.0f+tr_e+d1.y*sk, d1.z*sk),\n"
+        "        make_float3(d2.x*sk, d2.y*sk, 1.0f+tr_e+d2.z*sk)\n"
+        "      };\n"
+        "      F_new = ulg_mat3_mul(R, U_ret);\n"
+        "    }\n"
+        "  }\n"
+        "  p_soa[pi] = make_float4(pos_new.x, pos_new.y, pos_new.z, mass);\n"
+        "  p_soa[cap + pi] = make_float4(v_new.x, v_new.y, v_new.z, vel_v0.w);\n"
+        "  p_soa[2u * cap + pi] = make_float4(melt_f, dmg, eq_pl, t_p);\n"
+        "  p_soa[3u * cap + pi] = make_float4(F_new.c0.x, F_new.c0.y, F_new.c0.z, J_new);\n"
+        "  p_soa[4u * cap + pi] = make_float4(F_new.c1.x, F_new.c1.y, F_new.c1.z, f1o.w);\n"
+        "  p_soa[5u * cap + pi] = make_float4(F_new.c2.x, F_new.c2.y, F_new.c2.z, rep_w);\n"
+        "  p_soa[6u * cap + pi] = make_float4(c0.x, c0.y, c0.z, vap_f);\n"
+        "  p_soa[7u * cap + pi] = make_float4(c1.x, c1.y, c1.z, 0.0f); p_soa[8u * cap + pi] = make_float4(c2.x, c2.y, c2.z, 0.0f);\n"
+        "}\n\n"
+    );
+
+    /* Stage 13 & 14: Two-Stage Parallel Telemetry & Conservation Reduction (128 threads/block) */
+    if (use_f64) {
+        mbuf_cat(out,
+            "extern \"C\" __global__ void mpm_reduce_metrics_stage1_cuda(\n"
+            "    UlgMpmParamsCuda mp,\n"
+            "    const float4* __restrict__ p_soa,\n"
+            "    float4* __restrict__ partials) {\n"
+            "  __shared__ double r_act[128], r_m[128], r_ke[128], r_px[128], r_py[128], r_pz[128], r_mm[128];\n"
+            "  __shared__ float r_maxt[128];\n"
+            "  __shared__ float4 r_c[128];\n"
+            "  uint32_t tid = threadIdx.x, pi = blockIdx.x * 128u + tid, cap = mp.counts.x;\n"
+            "  double act = 0.0, m_eff = 0.0, ke = 0.0, px = 0.0, py = 0.0, pz = 0.0, mm = 0.0;\n"
+            "  float max_t = 0.0f;\n"
+            "  float4 vc = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "  if (pi < cap) {\n"
+            "    float4 pm = p_soa[pi];\n"
+            "    if (pm.w > 0.0f) {\n"
+            "      float4 vv = p_soa[cap + pi], sth = p_soa[2u * cap + pi];\n"
+            "      float rep_w = ulg_maxf(p_soa[5u * cap + pi].w, ulg_maxf(1.0f, mp.interact0.x));\n"
+            "      double md = double(eshkol_rep_mass_scale(pm.w, rep_w));\n"
+            "      double vx = double(vv.x), vy = double(vv.y), vz = double(vv.z);\n"
+            "      float mf = ulg_clampf(sth.x, 0.0f, 1.0f), dm = ulg_clampf(sth.y, 0.0f, 1.0f);\n"
+            "      act = 1.0; m_eff = md; ke = 0.5 * md * (vx*vx + vy*vy + vz*vz); max_t = sth.w;\n"
+            "      px = md * vx; py = md * vy; pz = md * vz; mm = md * double(mf);\n"
+            "      vc = make_float4((mf >= 0.5f) ? 1.0f : 0.0f, rep_w, dm, sth.z);\n"
+            "    }\n"
+            "  }\n"
+            "  r_act[tid] = act; r_m[tid] = m_eff; r_ke[tid] = ke; r_maxt[tid] = max_t;\n"
+            "  r_px[tid] = px; r_py[tid] = py; r_pz[tid] = pz; r_mm[tid] = mm; r_c[tid] = vc;\n"
+            "  for (uint32_t s = 64u; s > 0u; s >>= 1u) {\n"
+            "    __syncthreads();\n"
+            "    if (tid < s) {\n"
+            "      r_act[tid] += r_act[tid + s]; r_m[tid] += r_m[tid + s]; r_ke[tid] += r_ke[tid + s];\n"
+            "      r_maxt[tid] = ulg_maxf(r_maxt[tid], r_maxt[tid + s]);\n"
+            "      r_px[tid] += r_px[tid + s]; r_py[tid] += r_py[tid + s]; r_pz[tid] += r_pz[tid + s]; r_mm[tid] += r_mm[tid + s];\n"
+            "      float4 oc = r_c[tid + s];\n"
+            "      r_c[tid] = make_float4(r_c[tid].x + oc.x, r_c[tid].y + oc.y, ulg_maxf(r_c[tid].z, oc.z), ulg_maxf(r_c[tid].w, oc.w));\n"
+            "    }\n"
+            "  }\n"
+            "  if (tid == 0u) {\n"
+            "    partials[blockIdx.x * 3u] = make_float4(float(r_act[0]), float(r_m[0]), float(r_ke[0]), r_maxt[0]);\n"
+            "    partials[blockIdx.x * 3u + 1u] = make_float4(float(r_px[0]), float(r_py[0]), float(r_pz[0]), float(r_mm[0]));\n"
+            "    partials[blockIdx.x * 3u + 2u] = r_c[0];\n"
+            "  }\n"
+            "}\n\n"
+            "extern \"C\" __global__ void mpm_reduce_metrics_stage2_cuda(\n"
+            "    UlgMpmParamsCuda mp,\n"
+            "    const float4* __restrict__ partials,\n"
+            "    float4* __restrict__ metrics_out) {\n"
+            "  __shared__ double r_act[128], r_m[128], r_ke[128], r_px[128], r_py[128], r_pz[128], r_mm[128];\n"
+            "  __shared__ float r_maxt[128];\n"
+            "  __shared__ float4 r_c[128];\n"
+            "  uint32_t tid = threadIdx.x, n_wg = (mp.counts.x + 127u) / 128u;\n"
+            "  double act = 0.0, m_eff = 0.0, ke = 0.0, px = 0.0, py = 0.0, pz = 0.0, mm = 0.0;\n"
+            "  float max_t = 0.0f;\n"
+            "  float4 vc = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "  for (uint32_t i = tid; i < n_wg; i += 128u) {\n"
+            "    float4 pa = partials[i * 3u], pb = partials[i * 3u + 1u], pc = partials[i * 3u + 2u];\n"
+            "    act += double(pa.x); m_eff += double(pa.y); ke += double(pa.z); max_t = ulg_maxf(max_t, pa.w);\n"
+            "    px += double(pb.x); py += double(pb.y); pz += double(pb.z); mm += double(pb.w);\n"
+            "    vc = make_float4(vc.x + pc.x, vc.y + pc.y, ulg_maxf(vc.z, pc.z), ulg_maxf(vc.w, pc.w));\n"
+            "  }\n"
+            "  r_act[tid] = act; r_m[tid] = m_eff; r_ke[tid] = ke; r_maxt[tid] = max_t;\n"
+            "  r_px[tid] = px; r_py[tid] = py; r_pz[tid] = pz; r_mm[tid] = mm; r_c[tid] = vc;\n"
+            "  for (uint32_t s = 64u; s > 0u; s >>= 1u) {\n"
+            "    __syncthreads();\n"
+            "    if (tid < s) {\n"
+            "      r_act[tid] += r_act[tid + s]; r_m[tid] += r_m[tid + s]; r_ke[tid] += r_ke[tid + s];\n"
+            "      r_maxt[tid] = ulg_maxf(r_maxt[tid], r_maxt[tid + s]);\n"
+            "      r_px[tid] += r_px[tid + s]; r_py[tid] += r_py[tid + s]; r_pz[tid] += r_pz[tid + s]; r_mm[tid] += r_mm[tid + s];\n"
+            "      float4 oc = r_c[tid + s];\n"
+            "      r_c[tid] = make_float4(r_c[tid].x + oc.x, r_c[tid].y + oc.y, ulg_maxf(r_c[tid].z, oc.z), ulg_maxf(r_c[tid].w, oc.w));\n"
+            "    }\n"
+            "  }\n"
+            "  if (tid == 0u) {\n"
+            "    metrics_out[0u] = make_float4(float(r_act[0]), float(r_m[0]), float(r_ke[0]), r_maxt[0]);\n"
+            "    metrics_out[1u] = make_float4(float(r_px[0]), float(r_py[0]), float(r_pz[0]), float(r_mm[0]));\n"
+            "    metrics_out[2u] = r_c[0];\n"
+            "  }\n"
+            "}\n"
+        );
+    } else {
+        mbuf_cat(out,
+            "extern \"C\" __global__ void mpm_reduce_metrics_stage1_cuda(\n"
+            "    UlgMpmParamsCuda mp,\n"
+            "    const float4* __restrict__ p_soa,\n"
+            "    float4* __restrict__ partials) {\n"
+            "  __shared__ float4 red_a[128], red_b[128], red_c[128];\n"
+            "  uint32_t tid = threadIdx.x, pi = blockIdx.x * 128u + tid, cap = mp.counts.x;\n"
+            "  float4 va = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "  float4 vb = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "  float4 vc = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "  if (pi < cap) {\n"
+            "    float4 pm = p_soa[pi];\n"
+            "    if (pm.w > 0.0f) {\n"
+            "      float4 vv = p_soa[cap + pi], sth = p_soa[2u * cap + pi];\n"
+            "      float rep_w = ulg_maxf(p_soa[5u * cap + pi].w, ulg_maxf(1.0f, mp.interact0.x));\n"
+            "      float m_eff = eshkol_rep_mass_scale(pm.w, rep_w);\n"
+            "      float mf = ulg_clampf(sth.x, 0.0f, 1.0f), dm = ulg_clampf(sth.y, 0.0f, 1.0f);\n"
+            "      va = make_float4(1.0f, m_eff, 0.5f * m_eff * (vv.x*vv.x + vv.y*vv.y + vv.z*vv.z), sth.w);\n"
+            "      vb = make_float4(m_eff * vv.x, m_eff * vv.y, m_eff * vv.z, m_eff * mf);\n"
+            "      vc = make_float4((mf >= 0.5f) ? 1.0f : 0.0f, rep_w, dm, sth.z);\n"
+            "    }\n"
+            "  }\n"
+            "  red_a[tid] = va; red_b[tid] = vb; red_c[tid] = vc;\n"
+            "  for (uint32_t s = 64u; s > 0u; s >>= 1u) {\n"
+            "    __syncthreads();\n"
+            "    if (tid < s) {\n"
+            "      float4 oa = red_a[tid + s], ob = red_b[tid + s], oc = red_c[tid + s];\n"
+            "      red_a[tid] = make_float4(red_a[tid].x + oa.x, red_a[tid].y + oa.y, red_a[tid].z + oa.z, ulg_maxf(red_a[tid].w, oa.w));\n"
+            "      red_b[tid] = make_float4(red_b[tid].x + ob.x, red_b[tid].y + ob.y, red_b[tid].z + ob.z, red_b[tid].w + ob.w);\n"
+            "      red_c[tid] = make_float4(red_c[tid].x + oc.x, red_c[tid].y + oc.y, ulg_maxf(red_c[tid].z, oc.z), ulg_maxf(red_c[tid].w, oc.w));\n"
+            "    }\n"
+            "  }\n"
+            "  if (tid == 0u) {\n"
+            "    partials[blockIdx.x * 3u] = red_a[0];\n"
+            "    partials[blockIdx.x * 3u + 1u] = red_b[0];\n"
+            "    partials[blockIdx.x * 3u + 2u] = red_c[0];\n"
+            "  }\n"
+            "}\n\n"
+            "extern \"C\" __global__ void mpm_reduce_metrics_stage2_cuda(\n"
+            "    UlgMpmParamsCuda mp,\n"
+            "    const float4* __restrict__ partials,\n"
+            "    float4* __restrict__ metrics_out) {\n"
+            "  __shared__ float4 r2_a[128], r2_b[128], r2_c[128];\n"
+            "  uint32_t tid = threadIdx.x, n_wg = (mp.counts.x + 127u) / 128u;\n"
+            "  float4 va = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "  float4 vb = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "  float4 vc = make_float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "  for (uint32_t i = tid; i < n_wg; i += 128u) {\n"
+            "    float4 pa = partials[i * 3u], pb = partials[i * 3u + 1u], pc = partials[i * 3u + 2u];\n"
+            "    va = make_float4(va.x + pa.x, va.y + pa.y, va.z + pa.z, ulg_maxf(va.w, pa.w));\n"
+            "    vb = make_float4(vb.x + pb.x, vb.y + pb.y, vb.z + pb.z, vb.w + pb.w);\n"
+            "    vc = make_float4(vc.x + pc.x, vc.y + pc.y, ulg_maxf(vc.z, pc.z), ulg_maxf(vc.w, pc.w));\n"
+            "  }\n"
+            "  r2_a[tid] = va; r2_b[tid] = vb; r2_c[tid] = vc;\n"
+            "  for (uint32_t s = 64u; s > 0u; s >>= 1u) {\n"
+            "    __syncthreads();\n"
+            "    if (tid < s) {\n"
+            "      float4 oa = r2_a[tid + s], ob = r2_b[tid + s], oc = r2_c[tid + s];\n"
+            "      r2_a[tid] = make_float4(r2_a[tid].x + oa.x, r2_a[tid].y + oa.y, r2_a[tid].z + oa.z, ulg_maxf(r2_a[tid].w, oa.w));\n"
+            "      r2_b[tid] = make_float4(r2_b[tid].x + ob.x, r2_b[tid].y + ob.y, r2_b[tid].z + ob.z, r2_b[tid].w + ob.w);\n"
+            "      r2_c[tid] = make_float4(r2_c[tid].x + oc.x, r2_c[tid].y + oc.y, ulg_maxf(r2_c[tid].z, oc.z), ulg_maxf(r2_c[tid].w, oc.w));\n"
+            "    }\n"
+            "  }\n"
+            "  if (tid == 0u) {\n"
+            "    metrics_out[0u] = r2_a[0];\n"
+            "    metrics_out[1u] = r2_b[0];\n"
+            "    metrics_out[2u] = r2_c[0];\n"
+            "  }\n"
+            "}\n"
+        );
+    }
+    return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+}
+
+/* ============================================================================
+ * Target 5: Vulkan GLSL 450 (SPIR-V) — Complete 14-Stage Self-Contained Pipeline
+ *           f32 fast + native GL_ARB_gpu_shader_fp64 (48 B std430 Corner + FP64 laws)
+ * ========================================================================== */
+
+static void emit_glsl_module_preamble(EshkolWgslBuf* out, int use_f64) {
+    mbuf_cat(out, "#version 450\n");
+    if (use_f64) mbuf_cat(out, "#extension GL_ARB_gpu_shader_fp64 : enable\n");
+    mbuf_cat(out,
+        "layout(std140, set = 0, binding = 0) uniform MpmParams {\n"
+        "  uvec4 grid_dims; uvec4 counts;\n"
+        "  vec4 origin_dt; vec4 spacing_g; vec4 scale_fric;\n"
+        "  vec4 fsi0; vec4 fsi1; vec4 heat0; vec4 heat1;\n"
+        "  uvec4 spawn_cfg; vec4 obs0; uvec4 melt_cfg; vec4 interact0; vec4 interact1;\n"
+        "} mp;\n"
+    );
+}
+
+static void emit_glsl_fp64_math(EshkolWgslBuf* out) {
+    mbuf_cat(out,
+        "double ulg_exp_f64(double x) {\n"
+        "  double xc = clamp(x, -700.0lf, 700.0lf);\n"
+        "  double kf = floor(xc * 1.4426950408889634lf + 0.5lf);\n"
+        "  double r = (xc - kf * 0.6931471805599453lf) - kf * 2.3190468138462996e-17lf;\n"
+        "  double p = 1.0lf + r * (1.0lf + r * (0.5lf + r * (0.16666666666666666lf +\n"
+        "             r * (0.041666666666666664lf + r * (0.008333333333333333lf +\n"
+        "             r * (0.001388888888888889lf + r * (0.0001984126984126984lf +\n"
+        "             r * (2.48015873015873e-5lf + r * (2.7557319223985893e-6lf +\n"
+        "             r * (2.755731922398589e-7lf + r * 2.505210838544172e-8lf))))))))));\n"
+        "  int ki = int(kf);\n"
+        "  double sc = packDouble2x32(uvec2(0u, uint(clamp(ki + 1023, 1, 2046)) << 20u));\n"
+        "  return p * sc;\n"
+        "}\n"
+        "double ulg_log_f64(double x) {\n"
+        "  if (!(x > 0.0lf)) return -1.0e300lf;\n"
+        "  uvec2 bits = unpackDouble2x32(x);\n"
+        "  int e = int((bits.y >> 20u) & 0x7FFu) - 1023;\n"
+        "  double m = packDouble2x32(uvec2(bits.x, (bits.y & 0x000FFFFFu) | 0x3FF00000u));\n"
+        "  if (m > 1.4142135623730951lf) { m *= 0.5lf; e += 1; }\n"
+        "  double t = (m - 1.0lf) / (m + 1.0lf); double t2 = t * t;\n"
+        "  double poly = 2.0lf * t * (1.0lf + t2 * (0.3333333333333333lf + t2 * (0.2lf +\n"
+        "                t2 * (0.14285714285714285lf + t2 * (0.1111111111111111lf +\n"
+        "                t2 * (0.09090909090909091lf + t2 * 0.07692307692307693lf))))));\n"
+        "  return poly + double(e) * 0.6931471805599453lf;\n"
+        "}\n"
+        "double ulg_pow_f64(double x, double y) {\n"
+        "  if (y == 0.0lf) return 1.0lf;\n"
+        "  if (y == trunc(y) && abs(y) <= 64.0lf) {\n"
+        "    int n = int(abs(y)); double b = (y < 0.0lf) ? (1.0lf / x) : x; double r = 1.0lf;\n"
+        "    for (int i = 0; i < 7; ++i) { if ((n & 1) != 0) r *= b; n >>= 1; if (n == 0) break; b *= b; }\n"
+        "    return r;\n"
+        "  }\n"
+        "  return ulg_exp_f64(y * ulg_log_f64(x));\n"
+        "}\n"
+        "double ulg_sin_f64(double x) {\n"
+        "  double k = floor(x * 0.15915494309189535lf + 0.5lf);\n"
+        "  double r = x - k * 6.283185307179586lf; double r2 = r * r;\n"
+        "  return r * (1.0lf - r2 * (0.16666666666666666lf - r2 * (0.008333333333333333lf -\n"
+        "         r2 * (0.0001984126984126984lf - r2 * (2.7557319223985893e-6lf - r2 * 2.505210838544172e-8lf)))));\n"
+        "}\n"
+        "double ulg_cos_f64(double x) {\n"
+        "  double k = floor(x * 0.15915494309189535lf + 0.5lf);\n"
+        "  double r = x - k * 6.283185307179586lf; double r2 = r * r;\n"
+        "  return 1.0lf - r2 * (0.5lf - r2 * (0.041666666666666664lf -\n"
+        "         r2 * (0.001388888888888889lf - r2 * (2.48015873015873e-5lf - r2 * 2.755731922398589e-7lf))));\n"
+        "}\n"
+    );
+}
+
+static EshkolWgslStatus emit_glsl_law_funcs(const EshkolMpmKernelSpec* spec, EshkolWgslBuf* out, int use_f64) {
+    EshkolWgslStatus st = EWGSL_OK;
+    if (use_f64) {
+        emit_glsl_fp64_math(out);
+        mbuf_cat(out, "double eshkol_iso_pressure(double J, double k_vol) { return ");
+        st = emit_glsl_expr(spec->iso_pressure_expr, 1, out);
+        if (st != EWGSL_OK) return st;
+        mbuf_cat(out, "; }\ndouble eshkol_tait_pressure(double j_val, double stiffnessPa, double gamma) { return ");
+        if (spec->tait_pressure_expr) {
+            st = emit_glsl_expr(spec->tait_pressure_expr, 1, out);
+            if (st != EWGSL_OK) return st;
+        } else {
+            mbuf_cat(out, "stiffnessPa * (ulg_pow_f64(1.0lf / j_val, gamma) - 1.0lf)");
+        }
+        mbuf_cat(out, "; }\n");
+    } else {
+        mbuf_cat(out, "float eshkol_iso_pressure(float J, float k_vol) { return ");
+        st = emit_glsl_expr(spec->iso_pressure_expr, 0, out);
+        if (st != EWGSL_OK) return st;
+        mbuf_cat(out, "; }\nfloat eshkol_tait_pressure(float j_val, float stiffnessPa, float gamma) { return ");
+        if (spec->tait_pressure_expr) {
+            st = emit_glsl_expr(spec->tait_pressure_expr, 0, out);
+            if (st != EWGSL_OK) return st;
+        } else {
+            mbuf_cat(out, "stiffnessPa * (pow(1.0 / j_val, gamma) - 1.0)");
+        }
+        mbuf_cat(out, "; }\n");
+    }
+    mbuf_cat(out, "float eshkol_stefan_melt_fraction(float h_spec, float h_sol, float dh_fus) { return ");
+    if (spec->stefan_melt_expr) {
+        st = emit_glsl_expr(spec->stefan_melt_expr, 0, out);
+        if (st != EWGSL_OK) return st;
+    } else {
+        mbuf_cat(out, "clamp((h_spec - h_sol) / dh_fus, 0.0, 1.0)");
+    }
+    mbuf_cat(out, "; }\nfloat eshkol_fourier_cond_alpha(float k_th, float rho0, float cp_mat, float dt, float dx_min) { return ");
+    if (spec->fourier_alpha_expr) {
+        st = emit_glsl_expr(spec->fourier_alpha_expr, 0, out);
+        if (st != EWGSL_OK) return st;
+    } else {
+        mbuf_cat(out, "clamp(2.0 * ((k_th / (rho0 * cp_mat)) * dt) / (dx_min * dx_min), 0.0, 0.20)");
+    }
+    mbuf_cat(out, "; }\nfloat eshkol_rep_mass_scale(float mass_phys, float rep_count) { return ");
+    if (spec->rep_mass_expr) {
+        st = emit_glsl_expr(spec->rep_mass_expr, 0, out);
+        if (st != EWGSL_OK) return st;
+    } else {
+        mbuf_cat(out, "mass_phys * max(1.0, rep_count)");
+    }
+    mbuf_cat(out, "; }\n");
+    return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+}
+
+static void emit_glsl_corner_struct(EshkolWgslBuf* out, int use_f64) {
+    /* Scalar fields keep exact 48 B std430 stride in SF64 (matching CUDA & WebGPU) and 32 B in F32 */
+    if (use_f64) {
+        mbuf_cat(out, "struct Corner { double px; double py; double pz; double m; float t_num; float t_den; float p2; float p3; };\n");
+    } else {
+        mbuf_cat(out, "struct Corner { float px; float py; float pz; float m; float t_num; float t_den; float p2; float p3; };\n");
+    }
+}
+
+EshkolWgslStatus eshkol_emit_mpm_vulkan_glsl(const EshkolMpmKernelSpec* spec, EshkolWgslBuf* out) {
+    if (!spec || !spec->iso_pressure_expr || !out) return EWGSL_ERR_INVALID_ARG;
+    const int use_f64 = (spec->precision == EMPM_PREC_SF64);
+    const int do_sort = spec->enable_cell_sort ? 1 : 0;
+    EshkolWgslStatus st = EWGSL_OK;
+
+    /* Module 1: AoS -> SoA */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_aos_to_soa ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
+        "struct UnifiedMpmParticleAoS { vec4 pos_m, vel_v0, f0_j, f1_ep, f2_r, c0_mf, c1_dm, c2_t; };\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer AosInBuf { UnifiedMpmParticleAoS aos_in[]; };\n"
+        "layout(std430, set = 0, binding = 2) writeonly buffer SoaOutBuf { vec4 p_soa[]; };\n"
+        "void main() {\n"
+        "  uint pi = gl_GlobalInvocationID.x, cap = mp.counts.x;\n"
+        "  if (pi >= cap) return;\n"
+        "  UnifiedMpmParticleAoS p = aos_in[pi];\n"
+        "  float rep_w = max(1.0, mp.interact0.x);\n"
+        "  p_soa[pi] = p.pos_m;\n"
+        "  p_soa[cap + pi] = p.vel_v0;\n"
+        "  p_soa[2u * cap + pi] = vec4(p.c0_mf.w, p.c1_dm.w, p.f1_ep.w, p.c2_t.w);\n"
+        "  p_soa[3u * cap + pi] = p.f0_j;\n"
+        "  p_soa[4u * cap + pi] = vec4(p.f1_ep.xyz, p.f2_r.w);\n"
+        "  p_soa[5u * cap + pi] = vec4(p.f2_r.xyz, rep_w);\n"
+        "  p_soa[6u * cap + pi] = vec4(p.c0_mf.xyz, 0.0);\n"
+        "  p_soa[7u * cap + pi] = vec4(p.c1_dm.xyz, 0.0);\n"
+        "  p_soa[8u * cap + pi] = vec4(p.c2_t.xyz, 0.0);\n"
+        "}\n\n"
+    );
+
+    /* Module 2: SoA -> AoS */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_soa_to_aos ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
+        "struct UnifiedMpmParticleAoS { vec4 pos_m, vel_v0, f0_j, f1_ep, f2_r, c0_mf, c1_dm, c2_t; };\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer SoaInBuf { vec4 p_soa[]; };\n"
+        "layout(std430, set = 0, binding = 2) writeonly buffer AosOutBuf { UnifiedMpmParticleAoS aos_out[]; };\n"
+        "void main() {\n"
+        "  uint pi = gl_GlobalInvocationID.x, cap = mp.counts.x;\n"
+        "  if (pi >= cap) return;\n"
+        "  vec4 pos_m = p_soa[pi], vel_v0 = p_soa[cap + pi], sth = p_soa[2u * cap + pi];\n"
+        "  vec4 f0_j = p_soa[3u * cap + pi], f1_r = p_soa[4u * cap + pi], f2_p = p_soa[5u * cap + pi];\n"
+        "  vec4 c0 = p_soa[6u * cap + pi], c1 = p_soa[7u * cap + pi], c2 = p_soa[8u * cap + pi];\n"
+        "  aos_out[pi] = UnifiedMpmParticleAoS(\n"
+        "    pos_m, vel_v0, f0_j,\n"
+        "    vec4(f1_r.xyz, sth.z), vec4(f2_p.xyz, f1_r.w),\n"
+        "    vec4(c0.xyz, sth.x), vec4(c1.xyz, sth.y), vec4(c2.xyz, sth.w)\n"
+        "  );\n"
+        "}\n\n"
+    );
+
+    /* Module 3: Bin Clear */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_bin_clear ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) writeonly buffer CountBuf { uint cell_counts[]; };\n"
+        "layout(std430, set = 0, binding = 2) writeonly buffer PidxBuf { uint sorted_pidx[]; };\n"
+        "layout(std430, set = 0, binding = 3) writeonly buffer MetaBuf { uint active_meta[]; };\n"
+        "layout(std430, set = 0, binding = 4) writeonly buffer AidBuf { uint cell_active_id[]; };\n"
+        "void main() {\n"
+        "  uint i = gl_GlobalInvocationID.x;\n"
+        "  if (i == 0u) {\n"
+        "    active_meta[0u] = 0u;\n"
+        "    active_meta[1u] = 1u;\n"
+        "    active_meta[2u] = 1u;\n"
+        "  }\n"
+        "  if (i < mp.grid_dims.w) {\n"
+        "    cell_counts[i] = 0u;\n"
+        "    cell_active_id[i] = 0xffffffffu;\n"
+        "  }\n"
+        "  if (i < mp.counts.x) {\n"
+        "    sorted_pidx[i] = 0xffffffffu;\n"
+        "  }\n"
+        "}\n\n"
+    );
+
+    /* Module 4: Bin Count + Active-Cell Compaction */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_bin_count ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer SoaBuf { vec4 p_soa[]; };\n"
+        "layout(std430, set = 0, binding = 2) buffer CountBuf { uint cell_counts[]; };\n"
+        "layout(std430, set = 0, binding = 3) buffer MetaBuf { uint active_meta[]; };\n"
+        "layout(std430, set = 0, binding = 4) writeonly buffer ActiveBuf { uint active_cids[]; };\n"
+        "layout(std430, set = 0, binding = 5) writeonly buffer AidBuf { uint cell_active_id[]; };\n"
+        "void main() {\n"
+        "  uint pi = gl_GlobalInvocationID.x;\n"
+        "  if (pi >= mp.counts.x) return;\n"
+        "  vec4 pm = p_soa[pi];\n"
+        "  if (pm.w <= 0.0) return;\n"
+        "  uint nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z;\n"
+        "  vec3 gp = clamp((pm.xyz - mp.origin_dt.xyz) / mp.spacing_g.xyz, vec3(1.1), vec3(nx, ny, nz) - vec3(2.1));\n"
+        "  uvec3 b = uvec3(clamp(ivec3(floor(gp - vec3(0.5))), ivec3(0), ivec3(nx, ny, nz) - ivec3(3)));\n"
+        "  uint cid = (b.z * ny + b.y) * nx + b.x;\n"
+        "  uint prev = atomicAdd(cell_counts[cid], 1u);\n"
+        "  if (prev == 0u) {\n"
+        "    uint aid = atomicAdd(active_meta[0u], 1u);\n"
+        "    if (aid < uint(active_cids.length())) {\n"
+        "      active_cids[aid] = cid;\n"
+        "      cell_active_id[cid] = aid;\n"
+        "    }\n"
+        "  }\n"
+        "}\n\n"
+    );
+
+    /* Module 5: Blelloch Scan Blocks (Level 1) */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_scan_blocks ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer CountBuf { uint cell_counts[]; };\n"
+        "layout(std430, set = 0, binding = 2) writeonly buffer OffsetBuf { uint cell_offsets[]; };\n"
+        "layout(std430, set = 0, binding = 3) writeonly buffer SumBuf { uint block_sums[]; };\n"
+        "shared uint scan_sh[528];\n"
+        "uint pad_idx(uint i) { return i + (i >> 5u); }\n"
+        "void main() {\n"
+        "  uint tid = gl_LocalInvocationID.x, base = gl_WorkGroupID.x * 512u, n = mp.grid_dims.w;\n"
+        "  uint i0 = base + tid, i1 = base + tid + 256u;\n"
+        "  scan_sh[pad_idx(tid)] = (i0 < n) ? cell_counts[i0] : 0u;\n"
+        "  scan_sh[pad_idx(tid + 256u)] = (i1 < n) ? cell_counts[i1] : 0u;\n"
+        "  uint off = 1u;\n"
+        "  for (uint d = 256u; d > 0u; d >>= 1u) {\n"
+        "    memoryBarrierShared(); barrier();\n"
+        "    if (tid < d) {\n"
+        "      uint ai = pad_idx(off * (2u * tid + 1u) - 1u);\n"
+        "      uint bi = pad_idx(off * (2u * tid + 2u) - 1u);\n"
+        "      scan_sh[bi] += scan_sh[ai];\n"
+        "    }\n"
+        "    off <<= 1u;\n"
+        "  }\n"
+        "  if (tid == 0u) {\n"
+        "    block_sums[gl_WorkGroupID.x] = scan_sh[pad_idx(511u)];\n"
+        "    scan_sh[pad_idx(511u)] = 0u;\n"
+        "  }\n"
+        "  for (uint d = 1u; d < 512u; d <<= 1u) {\n"
+        "    off >>= 1u;\n"
+        "    memoryBarrierShared(); barrier();\n"
+        "    if (tid < d) {\n"
+        "      uint ai = pad_idx(off * (2u * tid + 1u) - 1u);\n"
+        "      uint bi = pad_idx(off * (2u * tid + 2u) - 1u);\n"
+        "      uint t = scan_sh[ai]; scan_sh[ai] = scan_sh[bi]; scan_sh[bi] += t;\n"
+        "    }\n"
+        "  }\n"
+        "  memoryBarrierShared(); barrier();\n"
+        "  if (i0 < n) cell_offsets[i0] = scan_sh[pad_idx(tid)];\n"
+        "  if (i1 < n) cell_offsets[i1] = scan_sh[pad_idx(tid + 256u)];\n"
+        "}\n\n"
+    );
+
+    /* Module 6: Blelloch Scan Block Sums (Level 2) */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_scan_block_sums ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) buffer SumBuf { uint block_sums[]; };\n"
+        "shared uint scan_sh[528];\n"
+        "uint pad_idx(uint i) { return i + (i >> 5u); }\n"
+        "void main() {\n"
+        "  uint tid = gl_LocalInvocationID.x, nb = (mp.grid_dims.w + 511u) / 512u;\n"
+        "  scan_sh[pad_idx(tid)] = (tid < nb) ? block_sums[tid] : 0u;\n"
+        "  scan_sh[pad_idx(tid + 256u)] = ((tid + 256u) < nb) ? block_sums[tid + 256u] : 0u;\n"
+        "  uint off = 1u;\n"
+        "  for (uint d = 256u; d > 0u; d >>= 1u) {\n"
+        "    memoryBarrierShared(); barrier();\n"
+        "    if (tid < d) {\n"
+        "      uint ai = pad_idx(off * (2u * tid + 1u) - 1u);\n"
+        "      uint bi = pad_idx(off * (2u * tid + 2u) - 1u);\n"
+        "      scan_sh[bi] += scan_sh[ai];\n"
+        "    }\n"
+        "    off <<= 1u;\n"
+        "  }\n"
+        "  if (tid == 0u) scan_sh[pad_idx(511u)] = 0u;\n"
+        "  for (uint d = 1u; d < 512u; d <<= 1u) {\n"
+        "    off >>= 1u;\n"
+        "    memoryBarrierShared(); barrier();\n"
+        "    if (tid < d) {\n"
+        "      uint ai = pad_idx(off * (2u * tid + 1u) - 1u);\n"
+        "      uint bi = pad_idx(off * (2u * tid + 2u) - 1u);\n"
+        "      uint t = scan_sh[ai]; scan_sh[ai] = scan_sh[bi]; scan_sh[bi] += t;\n"
+        "    }\n"
+        "  }\n"
+        "  memoryBarrierShared(); barrier();\n"
+        "  if (tid < nb) block_sums[tid] = scan_sh[pad_idx(tid)];\n"
+        "  if ((tid + 256u) < nb) block_sums[tid + 256u] = scan_sh[pad_idx(tid + 256u)];\n"
+        "}\n\n"
+    );
+
+    /* Module 7: Blelloch Scan Add Block Offsets */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_scan_add_offsets ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer CountBuf { uint cell_counts[]; };\n"
+        "layout(std430, set = 0, binding = 2) readonly buffer SumBuf { uint block_sums[]; };\n"
+        "layout(std430, set = 0, binding = 3) buffer OffsetBuf { uint cell_offsets[]; };\n"
+        "layout(std430, set = 0, binding = 4) writeonly buffer CursorBuf { uint cell_cursors[]; };\n"
+        "layout(std430, set = 0, binding = 5) writeonly buffer SpanBuf { uvec2 cell_span[]; };\n"
+        "void main() {\n"
+        "  uint tid = gl_LocalInvocationID.x, base = gl_WorkGroupID.x * 512u, n = mp.grid_dims.w;\n"
+        "  uint add = block_sums[gl_WorkGroupID.x];\n"
+        "  uint i0 = base + tid, i1 = base + tid + 256u;\n"
+        "  if (i0 < n) { uint v = cell_offsets[i0] + add; cell_offsets[i0] = v; cell_cursors[i0] = v; cell_span[i0] = uvec2(v, cell_counts[i0]); }\n"
+        "  if (i1 < n) { uint v = cell_offsets[i1] + add; cell_offsets[i1] = v; cell_cursors[i1] = v; cell_span[i1] = uvec2(v, cell_counts[i1]); }\n"
+        "}\n\n"
+    );
+
+    /* Module 8: Bin Scatter Particle Indices */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_bin_scatter_idx ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer SoaBuf { vec4 p_soa[]; };\n"
+        "layout(std430, set = 0, binding = 2) buffer CursorBuf { uint cell_cursors[]; };\n"
+        "layout(std430, set = 0, binding = 3) writeonly buffer PidxBuf { uint sorted_pidx[]; };\n"
+        "void main() {\n"
+        "  uint pi = gl_GlobalInvocationID.x;\n"
+        "  if (pi >= mp.counts.x) return;\n"
+        "  vec4 pm = p_soa[pi];\n"
+        "  if (pm.w <= 0.0) return;\n"
+        "  uint nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z;\n"
+        "  vec3 gp = clamp((pm.xyz - mp.origin_dt.xyz) / mp.spacing_g.xyz, vec3(1.1), vec3(nx, ny, nz) - vec3(2.1));\n"
+        "  uvec3 b = uvec3(clamp(ivec3(floor(gp - vec3(0.5))), ivec3(0), ivec3(nx, ny, nz) - ivec3(3)));\n"
+        "  uint cid = (b.z * ny + b.y) * nx + b.x;\n"
+        "  uint slot = atomicAdd(cell_cursors[cid], 1u);\n"
+        "  if (slot < mp.counts.x) sorted_pidx[slot] = pi;\n"
+        "}\n\n"
+    );
+
+    /* Module 9: Deterministic Active-Cell Sort */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_cell_sort_idx ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer MetaBuf { uint active_meta[]; };\n"
+        "layout(std430, set = 0, binding = 2) readonly buffer ActiveBuf { uint active_cids[]; };\n"
+        "layout(std430, set = 0, binding = 3) readonly buffer SpanBuf { uvec2 cell_span[]; };\n"
+        "layout(std430, set = 0, binding = 4) buffer PidxBuf { uint sorted_pidx[]; };\n"
+        "void main() {\n"
+        "  uint aid = gl_GlobalInvocationID.x;\n"
+        "  if (aid >= active_meta[0u]) return;\n"
+        "  uint cid = active_cids[aid];\n"
+        "  uvec2 sp = cell_span[cid];\n"
+        "  uint start = sp.x, cnt = sp.y;\n"
+        "  if (cnt <= 1u || start > mp.counts.x || cnt > mp.counts.x - start) return;\n"
+    );
+    if (do_sort) {
+        mbuf_cat(out,
+            "  uint gap = 1u;\n"
+            "  while (gap < cnt / 3u) gap = gap * 3u + 1u;\n"
+            "  while (gap >= 1u) {\n"
+            "    for (uint i = gap; i < cnt; ++i) {\n"
+            "      uint key = sorted_pidx[start + i];\n"
+            "      uint j = i;\n"
+            "      while (j >= gap && sorted_pidx[start + j - gap] > key) {\n"
+            "        sorted_pidx[start + j] = sorted_pidx[start + j - gap];\n"
+            "        j -= gap;\n"
+            "      }\n"
+            "      sorted_pidx[start + j] = key;\n"
+            "    }\n"
+            "    gap /= 3u;\n"
+            "  }\n"
+        );
+    } else {
+        mbuf_cat(out, "  sorted_pidx[start] = sorted_pidx[start];\n");
+    }
+    mbuf_cat(out, "}\n\n");
+
+    /* Module 10: 2.5 KiB Workgroup-SRAM Cell-Reduced P2G */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_cell_reduce_p2g ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "struct UnifiedMatRow { vec4 mech, thermo, phase, em, nuc, nuc2, pbr0, pbr1; };\n"
+        "struct UnifiedMpmMeta { uint mat_id, body_id, flags, source_elem_idx; };\n"
+        "vec3 bspline_w(float f) { float a = 1.5 - f; float b = f - 1.0; float c = f - 0.5; return vec3(0.5*a*a, 0.75-b*b, 0.5*c*c); }\n"
+        "float mat3_det(mat3 m) { return dot(m[0], cross(m[1], m[2])); }\n"
+    );
+    st = emit_glsl_law_funcs(spec, out, use_f64);
+    if (st != EWGSL_OK) return st;
+    mbuf_cat(out,
+        "layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer MatBuf { UnifiedMatRow materials[]; };\n"
+        "layout(std430, set = 0, binding = 2) readonly buffer MetaBuf { UnifiedMpmMeta mpm_meta[]; };\n"
+        "layout(std430, set = 0, binding = 3) readonly buffer ActiveBuf { uint active_cids[]; };\n"
+        "layout(std430, set = 0, binding = 4) readonly buffer SpanBuf { uvec2 cell_span[]; };\n"
+        "layout(std430, set = 0, binding = 5) readonly buffer PidxBuf { uint sorted_pidx[]; };\n"
+        "layout(std430, set = 0, binding = 6) readonly buffer SoaBuf { vec4 p_soa[]; };\n"
+    );
+    emit_glsl_corner_struct(out, use_f64);
+    mbuf_cat(out,
+        "layout(std430, set = 0, binding = 7) writeonly buffer CornerBuf { Corner cell_corners[]; };\n"
+        "shared uvec3 sh_info;\n"
+        "shared vec4 sh_fpos_m[32], sh_v_dt[32], sh_a0_mcp[32], sh_a1_pin[32], sh_a2_pad[32];\n"
+        "void main() {\n"
+        "  uint aid = gl_WorkGroupID.x, tid = gl_LocalInvocationID.x;\n"
+        "  if (tid == 0u) { uint cid0 = active_cids[aid]; uvec2 sp0 = cell_span[cid0]; sh_info = uvec3(cid0, sp0.x, sp0.y); }\n"
+        "  memoryBarrierShared(); barrier();\n"
+        "  uint cid = sh_info.x, start = sh_info.y, cnt = sh_info.z; if (cnt == 0u) return;\n"
+        "  uint nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z, cap = mp.counts.x;\n"
+        "  uint bx = cid % nx, by = (cid / nx) % ny, bz = cid / (nx * ny);\n"
+        "  float dx = mp.spacing_g.x, dy = mp.spacing_g.y, dz = mp.spacing_g.z, dx_min = min(dx, min(dy, dz)), dt = mp.origin_dt.w;\n"
+        "  uint n_mats = max(1u, uint(materials.length()));\n"
+        "  int a_off = int(tid % 3u), b_off = int((tid / 3u) % 3u), c_off = int(tid / 9u);\n"
+    );
+    if (use_f64) mbuf_cat(out, "  double px_acc = 0.0lf, py_acc = 0.0lf, pz_acc = 0.0lf, m_acc = 0.0lf;\n");
+    else         mbuf_cat(out, "  float px_acc = 0.0, py_acc = 0.0, pz_acc = 0.0, m_acc = 0.0;\n");
+    mbuf_cat(out,
+        "  float eth_acc = 0.0, mcp_acc = 0.0, pinned_any = 0.0;\n"
+        "  for (uint base = 0u; base < cnt; base += 32u) {\n"
+        "    uint chunk = min(32u, cnt - base);\n"
+        "    if (tid < chunk) {\n"
+        "      uint si = start + base + tid; uint pi = (si < cap) ? sorted_pidx[si] : cap;\n"
+        "      if (pi < cap && p_soa[pi].w > 0.0) {\n"
+        "        vec4 pos_m = p_soa[pi], vel_v0 = p_soa[cap+pi], sth = p_soa[2u*cap+pi], f2_rep = p_soa[5u*cap+pi];\n"
+        "        float mass_raw = pos_m.w, rep_w = max(f2_rep.w, max(1.0, mp.interact0.x));\n"
+        "        float mass = eshkol_rep_mass_scale(mass_raw, rep_w), vol0 = max(1.0e-9, vel_v0.w) * (mass / mass_raw);\n"
+        "        UnifiedMpmMeta mt = mpm_meta[pi]; UnifiedMatRow mat = materials[min(mt.mat_id, n_mats - 1u)];\n"
+        "        float rho0 = max(100.0, mat.mech.x), k_mat = max(1.0e8, mat.mech.y), g_mat = max(0.0, mat.mech.z);\n"
+        "        float cp_mat = max(120.0, mat.thermo.z), k_th = max(0.1, mat.thermo.w);\n"
+        "        float cfl_r = dx_min / max(1.0e-5, dt), ss = min(1.0, (0.14*rho0*cfl_r*cfl_r) / max(1.0e5, k_mat + 1.3333333*g_mat));\n"
+        "        float k_num = k_mat * ss, g_num = g_mat * ss, melt_f = clamp(sth.x, 0.0, 1.0), dmg = clamp(sth.y, 0.0, 1.0);\n"
+        "        mat3 F = mat3(p_soa[3u*cap+pi].xyz, p_soa[4u*cap+pi].xyz, f2_rep.xyz);\n"
+        "        mat3 C = mat3(p_soa[6u*cap+pi].xyz, p_soa[7u*cap+pi].xyz, p_soa[8u*cap+pi].xyz);\n"
+        "        float det_f = mat3_det(F); float J = (det_f > 0.05) ? clamp(det_f, 0.35, 3.0) : 0.35;\n"
+        "        float intact_tens = (1.0 - melt_f) * (1.0 - dmg) * (1.0 - dmg);\n"
+        "        float k_vol = (J < 1.0) ? (k_num * mix(1.0, 0.45, melt_f)) : (k_num * intact_tens);\n"
+    );
+    if (use_f64) {
+        mbuf_cat(out,
+            "        double p_solid_d = eshkol_iso_pressure(double(J), double(k_vol));\n"
+            "        double p_liq_d = -eshkol_tait_pressure(double(clamp(J, 0.5, 2.0)), double(k_num) * 0.08lf, 7.0lf);\n"
+            "        float p_iso = float(mix(p_solid_d, p_liq_d, double(smoothstep(0.45, 0.85, melt_f))));\n"
+        );
+    } else {
+        mbuf_cat(out,
+            "        float p_iso = mix(eshkol_iso_pressure(J, k_vol), -eshkol_tait_pressure(clamp(J, 0.5, 2.0), k_num * 0.08, 7.0), smoothstep(0.45, 0.85, melt_f));\n"
+        );
+    }
+    mbuf_cat(out,
+        "        float g_eff = g_num * intact_tens; mat3 B = F * transpose(F); float jm = pow(J, -2.0/3.0);\n"
+        "        float id = (B[0].x + B[1].y + B[2].z) * jm * (1.0/3.0); float mv = melt_f * min(k_num * dt * 0.25, 2.5e3);\n"
+        "        vec3 tau0 = vec3(p_iso + g_eff*(B[0].x*jm - id) + mv*2.0*C[0].x, g_eff*B[0].y*jm + mv*(C[0].y+C[1].x), g_eff*B[0].z*jm + mv*(C[0].z+C[2].x));\n"
+        "        vec3 tau1 = vec3(g_eff*B[1].x*jm + mv*(C[1].x+C[0].y), p_iso + g_eff*(B[1].y*jm - id) + mv*2.0*C[1].y, g_eff*B[1].z*jm + mv*(C[1].z+C[2].y));\n"
+        "        vec3 tau2 = vec3(g_eff*B[2].x*jm + mv*(C[2].x+C[0].z), g_eff*B[2].y*jm + mv*(C[2].y+C[1].z), p_iso + g_eff*(B[2].z*jm - id) + mv*2.0*C[2].z);\n"
+        "        vec3 A0 = mass*C[0] + tau0*(-(dt*vol0)*(4.0/(dx*dx)));\n"
+        "        vec3 A1 = mass*C[1] + tau1*(-(dt*vol0)*(4.0/(dy*dy)));\n"
+        "        vec3 A2 = mass*C[2] + tau2*(-(dt*vol0)*(4.0/(dz*dz)));\n"
+        "        vec3 gp = clamp((pos_m.xyz - mp.origin_dt.xyz) / vec3(dx,dy,dz), vec3(1.1), vec3(nx,ny,nz) - vec3(2.1));\n"
+        "        float cf = eshkol_fourier_cond_alpha(k_th, rho0, cp_mat, dt, dx_min);\n"
+        "        sh_fpos_m[tid] = vec4(gp - vec3(bx,by,bz), mass);\n"
+        "        sh_v_dt[tid] = vec4(vel_v0.xyz, clamp(sth.w - 300.0, -299.0, 9500.0));\n"
+        "        sh_a0_mcp[tid] = vec4(A0, mass * cp_mat * cf);\n"
+        "        sh_a1_pin[tid] = vec4(A1, (((mt.flags & 1u) != 0u) && (melt_f < 0.55)) ? 1.0 : 0.0);\n"
+        "        sh_a2_pad[tid] = vec4(A2, 0.0);\n"
+        "      } else { sh_fpos_m[tid] = vec4(0.0); }\n"
+        "    }\n"
+        "    memoryBarrierShared(); barrier();\n"
+        "    if (tid < 27u) {\n"
+        "      for (uint k = 0u; k < chunk; ++k) {\n"
+        "        vec4 fm = sh_fpos_m[k]; if (fm.w <= 0.0) continue;\n"
+        "        vec3 wx = bspline_w(fm.x), wy = bspline_w(fm.y), wz = bspline_w(fm.z);\n"
+        "        float w = wx[a_off] * wy[b_off] * wz[c_off]; if (w <= 0.0) continue;\n"
+        "        vec4 vd = sh_v_dt[k], a0m = sh_a0_mcp[k], a1p = sh_a1_pin[k], a2 = sh_a2_pad[k];\n"
+        "        vec3 dpos = (vec3(a_off, b_off, c_off) - fm.xyz) * vec3(dx, dy, dz);\n"
+        "        vec3 aff = fm.w * vd.xyz + a0m.xyz * dpos.x + a1p.xyz * dpos.y + a2.xyz * dpos.z;\n"
+    );
+    if (use_f64) {
+        mbuf_cat(out,
+            "        double wd = double(w);\n"
+            "        px_acc += wd * double(aff.x); py_acc += wd * double(aff.y); pz_acc += wd * double(aff.z); m_acc += wd * double(fm.w);\n"
+        );
+    } else {
+        mbuf_cat(out,
+            "        px_acc += w * aff.x; py_acc += w * aff.y; pz_acc += w * aff.z; m_acc += w * fm.w;\n"
+        );
+    }
+    mbuf_cat(out,
+        "        if (a0m.w > 0.0) { float wm = w * a0m.w; eth_acc += wm * vd.w; mcp_acc += wm; }\n"
+        "        if (tid == 13u && a1p.w > 0.5) pinned_any = 1.0;\n"
+        "      }\n"
+        "    }\n"
+        "    memoryBarrierShared(); barrier();\n"
+        "  }\n"
+        "  if (tid < 27u) { cell_corners[aid * 27u + tid] = Corner(px_acc, py_acc, pz_acc, m_acc, eth_acc, mcp_acc, pinned_any, 0.0); }\n"
+        "}\n\n"
+    );
+
+    /* Module 11: Node Collect + Grid Update */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_node_collect_update ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer AidBuf { uint cell_active_id[]; };\n"
+    );
+    emit_glsl_corner_struct(out, use_f64);
+    mbuf_cat(out,
+        "layout(std430, set = 0, binding = 2) readonly buffer CornerBuf { Corner cell_corners[]; };\n"
+        "layout(std430, set = 0, binding = 3) writeonly buffer GridBuf { vec4 grid_out[]; };\n"
+        "void main() {\n"
+        "  uvec3 gid = gl_GlobalInvocationID; uint nx = mp.grid_dims.x, ny = mp.grid_dims.y, nz = mp.grid_dims.z;\n"
+        "  if (gid.x >= nx || gid.y >= ny || gid.z >= nz) return;\n"
+        "  uint n_idx = (gid.z * ny + gid.y) * nx + gid.x, n_total = mp.grid_dims.w;\n"
+        "  float dx = mp.spacing_g.x, dy = mp.spacing_g.y, dz = mp.spacing_g.z;\n"
+    );
+    if (use_f64) mbuf_cat(out, "  double px_acc = 0.0lf, py_acc = 0.0lf, pz_acc = 0.0lf, m_acc = 0.0lf;\n");
+    else         mbuf_cat(out, "  float px_acc = 0.0, py_acc = 0.0, pz_acc = 0.0, m_acc = 0.0;\n");
+    mbuf_cat(out,
+        "  float eth_acc = 0.0, mcp_acc = 0.0; bool is_pinned = false;\n"
+        "  ivec3 b0 = max(ivec3(0), ivec3(gid) - ivec3(2)), b1 = min(ivec3(nx,ny,nz) - ivec3(3), ivec3(gid));\n"
+        "  for (int bz = b0.z; bz <= b1.z; ++bz)\n"
+        "    for (int by = b0.y; by <= b1.y; ++by)\n"
+        "      for (int bx = b0.x; bx <= b1.x; ++bx) {\n"
+        "        uint aid = cell_active_id[(uint(bz)*ny + uint(by))*nx + uint(bx)];\n"
+        "        if (aid == 0xffffffffu) continue;\n"
+        "        uint corner = (uint(int(gid.z)-bz)*3u + uint(int(gid.y)-by))*3u + uint(int(gid.x)-bx);\n"
+        "        Corner cc = cell_corners[aid * 27u + corner];\n"
+        "        px_acc += cc.px; py_acc += cc.py; pz_acc += cc.pz; m_acc += cc.m;\n"
+        "        eth_acc += cc.t_num; mcp_acc += cc.t_den; if (cc.p2 > 0.5) is_pinned = true;\n"
+        "      }\n"
+        "  float m = float(m_acc);\n"
+        "  if (!(m > 1.0e-12)) { grid_out[n_idx] = vec4(0.0); grid_out[n_total+n_idx] = vec4(mp.fsi1.w,0.0,0.0,0.0); return; }\n"
+        "  vec3 v = vec3(float(px_acc / m_acc), float(py_acc / m_acc), float(pz_acc / m_acc));\n"
+        "  if (!(abs(v.x) < 1.0e6 && abs(v.y) < 1.0e6 && abs(v.z) < 1.0e6)) v = vec3(0.0);\n"
+        "  float t_node = mp.fsi1.w, has_t = 0.0;\n"
+        "  if (mcp_acc > 1.0e-30) { t_node = clamp(300.0 + eth_acc / mcp_acc, 1.9, 10000.0); has_t = 1.0; }\n"
+        "  if (is_pinned) { grid_out[n_idx] = vec4(0.0,0.0,0.0,m); grid_out[n_total+n_idx] = vec4(t_node,has_t,1.0,0.0); return; }\n"
+        "  float dt = mp.origin_dt.w; v.y += mp.spacing_g.w * dt; v *= exp(-max(0.0, mp.scale_fric.w) * dt);\n"
+        "  float y_world = mp.origin_dt.y + float(gid.y)*dy, mu = max(0.0, mp.scale_fric.z);\n"
+        "  if ((gid.y <= 1u || y_world <= mp.scale_fric.y) && v.y < 0.0) {\n"
+        "    float dvn = -v.y; v.y = 0.0; float vtl = length(v.xz);\n"
+        "    if (vtl > 1.0e-5) { float sc = max(0.0, 1.0 - mu*dvn/vtl); v.xz *= sc; }\n"
+        "  }\n"
+        "  if (gid.y >= ny - 2u && v.y > 0.0) v.y = 0.0;\n"
+        "  if (gid.x <= 1u && v.x < 0.0) v.x = 0.0; if (gid.x >= nx - 2u && v.x > 0.0) v.x = 0.0;\n"
+        "  if (gid.z <= 1u && v.z < 0.0) v.z = 0.0; if (gid.z >= nz - 2u && v.z > 0.0) v.z = 0.0;\n"
+        "  float vcap = min(65.0, 0.45 * min(dx, min(dy, dz)) / max(1.0e-6, dt)), spd = length(v);\n"
+        "  if (spd > vcap) v *= (vcap / spd);\n"
+        "  grid_out[n_idx] = vec4(v, m); grid_out[n_total + n_idx] = vec4(t_node, has_t, 0.0, 0.0);\n"
+        "}\n\n"
+    );
+
+    /* Module 12: Cache-Coherent G2P + Stefan Phase Change + Jacobi SVD */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_g2p_svd ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "struct UnifiedMatRow { vec4 mech, thermo, phase, em, nuc, nuc2, pbr0, pbr1; };\n"
+        "struct UnifiedMpmMeta { uint mat_id, body_id, flags, source_elem_idx; };\n"
+        "vec3 bspline_w(float f) { float a = 1.5 - f; float b = f - 1.0; float c = f - 0.5; return vec3(0.5*a*a, 0.75-b*b, 0.5*c*c); }\n"
+        "float mat3_det(mat3 m) { return dot(m[0], cross(m[1], m[2])); }\n"
+    );
+    st = emit_glsl_law_funcs(spec, out, use_f64);
+    if (st != EWGSL_OK) return st;
+    mbuf_cat(out,
+        "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer MatBuf { UnifiedMatRow materials[]; };\n"
+        "layout(std430, set = 0, binding = 2) readonly buffer MetaBuf { UnifiedMpmMeta mpm_meta[]; };\n"
+        "layout(std430, set = 0, binding = 3) readonly buffer PidxBuf { uint sorted_pidx[]; };\n"
+        "layout(std430, set = 0, binding = 4) readonly buffer GridBuf { vec4 grid_out[]; };\n"
+        "layout(std430, set = 0, binding = 5) buffer SoaBuf { vec4 p_soa[]; };\n"
+        "mat3 svd3x3_polar_rot(mat3 F) {\n"
+        "  mat3 eye = mat3(1.0);\n"
+        "  float s00=dot(F[0],F[0]), s11=dot(F[1],F[1]), s22=dot(F[2],F[2]);\n"
+        "  float s01=dot(F[0],F[1]), s02=dot(F[0],F[2]), s12=dot(F[1],F[2]), trs=s00+s11+s22;\n"
+        "  if (!(trs > 1.0e-12)) return eye;\n"
+        "  vec3 v0=vec3(1,0,0), v1=vec3(0,1,0), v2=vec3(0,0,1);\n"
+        "  for (int sw = 0; sw < 6; ++sw) {\n"
+        "    if (abs(s01) > 1.0e-7*(s00+s11)) { float tau=(s11-s00)/(2.0*s01); float t=(tau>=0.0)?1.0/(tau+sqrt(1.0+tau*tau)):-1.0/(-tau+sqrt(1.0+tau*tau)); float c=inversesqrt(1.0+t*t), s=t*c; float ns00=c*c*s00-2.0*s*c*s01+s*s*s11, ns11=s*s*s00+2.0*s*c*s01+c*c*s11, ns02=c*s02-s*s12, ns12=s*s02+c*s12; s00=ns00; s11=ns11; s01=0.0; s02=ns02; s12=ns12; vec3 nv0=c*v0-s*v1, nv1=s*v0+c*v1; v0=nv0; v1=nv1; }\n"
+        "    if (abs(s02) > 1.0e-7*(s00+s22)) { float tau=(s22-s00)/(2.0*s02); float t=(tau>=0.0)?1.0/(tau+sqrt(1.0+tau*tau)):-1.0/(-tau+sqrt(1.0+tau*tau)); float c=inversesqrt(1.0+t*t), s=t*c; float ns00=c*c*s00-2.0*s*c*s02+s*s*s22, ns22=s*s*s00+2.0*s*c*s02+c*c*s22, ns01=c*s01-s*s12, ns12=s*s01+c*s12; s00=ns00; s22=ns22; s02=0.0; s01=ns01; s12=ns12; vec3 nv0=c*v0-s*v2, nv2=s*v0+c*v2; v0=nv0; v2=nv2; }\n"
+        "    if (abs(s12) > 1.0e-7*(s11+s22)) { float tau=(s22-s11)/(2.0*s12); float t=(tau>=0.0)?1.0/(tau+sqrt(1.0+tau*tau)):-1.0/(-tau+sqrt(1.0+tau*tau)); float c=inversesqrt(1.0+t*t), s=t*c; float ns11=c*c*s11-2.0*s*c*s12+s*s*s22, ns22=s*s*s11+2.0*s*c*s12+c*c*s22, ns01=c*s01-s*s02, ns02=s*s01+c*s02; s11=ns11; s22=ns22; s12=0.0; s01=ns01; s02=ns02; vec3 nv1=c*v1-s*v2, nv2=s*v1+c*v2; v1=nv1; v2=nv2; }\n"
+        "  }\n"
+        "  mat3 V = mat3(v0, v1, v2); if (mat3_det(V) < 0.0) V[2] = -V[2];\n"
+        "  vec3 b0 = F*V[0], b1 = F*V[1], b2 = F*V[2]; float n0=length(b0), n1=length(b1), n2=length(b2), nref=max(1.0e-6, 1.0e-5*sqrt(trs));\n"
+        "  bool g0=n0>nref, g1=n1>nref, g2=n2>nref; vec3 u0=vec3(1,0,0), u1=vec3(0,1,0), u2=vec3(0,0,1);\n"
+        "  if (g0&&g1&&g2) { u0=b0/n0; vec3 o1=b1-dot(b1,u0)*u0; u1=o1/max(1.0e-8,length(o1)); vec3 o2=b2-dot(b2,u0)*u0-dot(b2,u1)*u1; u2=o2/max(1.0e-8,length(o2)); }\n"
+        "  else if (g0&&g1) { u0=b0/n0; vec3 o1=b1-dot(b1,u0)*u0; u1=o1/max(1.0e-8,length(o1)); u2=cross(u0,u1); }\n"
+        "  else if (g0&&g2) { u0=b0/n0; vec3 o2=b2-dot(b2,u0)*u0; u2=o2/max(1.0e-8,length(o2)); u1=cross(u2,u0); }\n"
+        "  else if (g1&&g2) { u1=b1/n1; vec3 o2=b2-dot(b2,u1)*u1; u2=o2/max(1.0e-8,length(o2)); u0=cross(u1,u2); }\n"
+        "  else if (g0) { u0=b0/n0; vec3 rv=(abs(u0.x)<0.9)?vec3(1,0,0):vec3(0,1,0); u1=normalize(cross(u0,rv)); u2=cross(u0,u1); }\n"
+        "  else if (g1) { u1=b1/n1; vec3 rv=(abs(u1.x)<0.9)?vec3(1,0,0):vec3(0,0,1); u2=normalize(cross(u1,rv)); u0=cross(u1,u2); }\n"
+        "  else if (g2) { u2=b2/n2; vec3 rv=(abs(u2.x)<0.9)?vec3(1,0,0):vec3(0,1,0); u0=normalize(cross(u2,rv)); u1=cross(u2,u0); }\n"
+        "  else return eye;\n"
+        "  mat3 U = mat3(u0, u1, u2);\n"
+        "  if (mat3_det(U) < 0.0) { if (n0<=n1&&n0<=n2) U[0]=-U[0]; else if (n1<=n0&&n1<=n2) U[1]=-U[1]; else U[2]=-U[2]; }\n"
+        "  return U * transpose(V);\n"
+        "}\n"
+        "void main() {\n"
+        "  uint si = gl_GlobalInvocationID.x, cap = mp.counts.x; if (si >= cap) return;\n"
+        "  uint pi = sorted_pidx[si]; if (pi >= cap) return;\n"
+        "  vec4 pos_m = p_soa[pi]; float mass = pos_m.w; if (mass <= 0.0) return;\n"
+        "  vec4 vel_v0 = p_soa[cap+pi], sth = p_soa[2u*cap+pi];\n"
+        "  UnifiedMpmMeta mt = mpm_meta[pi]; UnifiedMatRow mat = materials[min(mt.mat_id, max(1u, uint(materials.length())) - 1u)];\n"
+        "  float rho0=max(100.0,mat.mech.x), k_mat=max(1.0e8,mat.mech.y), g_mat=max(0.0,mat.mech.z), sig_y0=max(1.0e5,mat.mech.w);\n"
+        "  float t_melt=max(250.0,mat.thermo.x), t_boil=max(t_melt+50.0,mat.thermo.y), cp_mat=max(120.0,mat.thermo.z), k_th=max(0.1,mat.thermo.w);\n"
+        "  float dh_fus=max(2.0e4,mat.phase.x), dh_vap=max(0.0,mat.phase.y), dt=mp.origin_dt.w;\n"
+        "  float dx=mp.spacing_g.x, dy=mp.spacing_g.y, dz=mp.spacing_g.z, dx_min=min(dx,min(dy,dz));\n"
+        "  uint nx=mp.grid_dims.x, ny=mp.grid_dims.y, nz=mp.grid_dims.z, n_total=mp.grid_dims.w;\n"
+        "  vec3 gp = clamp((pos_m.xyz - mp.origin_dt.xyz)/vec3(dx,dy,dz), vec3(1.1), vec3(nx,ny,nz)-vec3(2.1));\n"
+        "  ivec3 b = clamp(ivec3(floor(gp - vec3(0.5))), ivec3(0), ivec3(nx,ny,nz)-ivec3(3));\n"
+        "  vec3 f = gp - vec3(b); vec3 wx=bspline_w(f.x), wy=bspline_w(f.y), wz=bspline_w(f.z);\n"
+        "  vec3 inv_ds = vec3(4.0/(dx*dx), 4.0/(dy*dy), 4.0/(dz*dz));\n"
+        "  vec3 v_new=vec3(0.0), c0=vec3(0.0), c1=vec3(0.0), c2=vec3(0.0); float tgs=0.0, tws=0.0;\n"
+        "  for (int a=0; a<3; ++a) for (int bi=0; bi<3; ++bi) for (int c=0; c<3; ++c) {\n"
+        "    float w = wx[a]*wy[bi]*wz[c]; if (w <= 0.0) continue;\n"
+        "    uint ni = (uint(b.z+c)*ny + uint(b.y+bi))*nx + uint(b.x+a);\n"
+        "    vec3 vn = grid_out[ni].xyz; vec4 gth = grid_out[n_total+ni];\n"
+        "    v_new += w * vn; vec3 dd = (vec3(a,bi,c) - f)*vec3(dx,dy,dz)*inv_ds*w;\n"
+        "    c0 += vn*dd.x; c1 += vn*dd.y; c2 += vn*dd.z;\n"
+        "    if (gth.y > 0.5) { tgs += w*gth.x; tws += w; }\n"
+        "  }\n"
+        "  float melt_f=clamp(sth.x,0.0,1.0), dmg=clamp(sth.y,0.0,1.0), eq_pl=max(0.0,sth.z), t_p=max(1.9,sth.w);\n"
+        "  float vap_f = clamp(p_soa[6u*cap+pi].w, 0.0, 1.0);\n"
+        "  float h_sol=cp_mat*t_melt, h_boil=cp_mat*t_boil+dh_fus, h_cur=cp_mat*t_p + melt_f*dh_fus + vap_f*dh_vap;\n"
+        "  if (tws > 1.0e-4) { h_cur = max(cp_mat*1.9, h_cur + cp_mat*((tgs/tws)-t_p)*eshkol_fourier_cond_alpha(k_th,rho0,cp_mat,dt,dx_min)); }\n"
+        "  melt_f = clamp(eshkol_stefan_melt_fraction(h_cur, h_sol, dh_fus), 0.0, 1.0);\n"
+        "  vap_f = (dh_vap > 0.0 && h_cur > h_boil) ? clamp((h_cur - h_boil)/dh_vap, 0.0, 1.0) : 0.0;\n"
+        "  t_p = clamp((h_cur - melt_f*dh_fus - vap_f*dh_vap)/cp_mat, 1.9, 10000.0);\n"
+        "  float rep_w = max(p_soa[5u*cap+pi].w, max(1.0, mp.interact0.x));\n"
+        "  if (((mt.flags & 1u) != 0u) && (melt_f < 0.55)) {\n"
+        "    p_soa[cap+pi]=vec4(0,0,0,vel_v0.w); p_soa[2u*cap+pi]=vec4(melt_f,dmg,eq_pl,t_p);\n"
+        "    p_soa[3u*cap+pi]=vec4(1,0,0,1); p_soa[4u*cap+pi]=vec4(0,1,0,p_soa[4u*cap+pi].w); p_soa[5u*cap+pi]=vec4(0,0,1,rep_w);\n"
+        "    p_soa[6u*cap+pi]=vec4(0,0,0,vap_f); p_soa[7u*cap+pi]=vec4(0); p_soa[8u*cap+pi]=vec4(0); return;\n"
+        "  }\n"
+        "  vec3 pn = pos_m.xyz + v_new * dt;\n"
+        "  vec3 lo = vec3(mp.origin_dt.x+1.15*dx, max(mp.scale_fric.y, mp.origin_dt.y+1.15*dy), mp.origin_dt.z+1.15*dz);\n"
+        "  vec3 hi = mp.origin_dt.xyz + (vec3(nx,ny,nz)-vec3(2.15))*vec3(dx,dy,dz);\n"
+        "  if (pn.x < lo.x) { pn.x=lo.x; v_new.x=max(0.0,v_new.x); } else if (pn.x > hi.x) { pn.x=hi.x; v_new.x=min(0.0,v_new.x); }\n"
+        "  if (pn.y < lo.y) { pn.y=lo.y; v_new.y=max(0.0,v_new.y); } else if (pn.y > hi.y) { pn.y=hi.y; v_new.y=min(0.0,v_new.y); }\n"
+        "  if (pn.z < lo.z) { pn.z=lo.z; v_new.z=max(0.0,v_new.z); } else if (pn.z > hi.z) { pn.z=hi.z; v_new.z=min(0.0,v_new.z); }\n"
+        "  mat3 F_old = mat3(p_soa[3u*cap+pi].xyz, p_soa[4u*cap+pi].xyz, p_soa[5u*cap+pi].xyz);\n"
+        "  mat3 F_new = (mat3(1.0) + dt * mat3(c0, c1, c2)) * F_old;\n"
+        "  float dtrial = mat3_det(F_new); float J_new = (dtrial > 0.05) ? clamp(dtrial, 0.35, 3.0) : 0.35;\n"
+        "  if (melt_f >= 0.65 || !(dtrial > 0.05)) { float si3 = pow(J_new, 1.0/3.0); F_new = mat3(si3); }\n"
+        "  else if (g_mat > 0.0) {\n"
+        "    float cfl_r = dx_min/max(1.0e-5,dt), g_num = g_mat * min(1.0, (0.14*rho0*cfl_r*cfl_r)/max(1.0e5, k_mat+1.3333333*g_mat));\n"
+        "    mat3 R = svd3x3_polar_rot(F_new), Us = transpose(R) * F_new;\n"
+        "    float te = (Us[0].x+Us[1].y+Us[2].z-3.0)*(1.0/3.0);\n"
+        "    vec3 d0=vec3(Us[0].x-1.0-te,Us[0].y,Us[0].z), d1=vec3(Us[1].x,Us[1].y-1.0-te,Us[1].z), d2=vec3(Us[2].x,Us[2].y,Us[2].z-1.0-te);\n"
+        "    float dn = sqrt(max(0.0, dot(d0,d0)+dot(d1,d1)+dot(d2,d2))), ey = sig_y0/max(1.0e5, 2.0*max(1.0e5,g_num));\n"
+        "    if (dn > ey && dn > 1.0e-6) { float sk = ey/dn; eq_pl += (dn-ey); F_new = R * mat3(vec3(1.0+te+d0.x*sk,d0.y*sk,d0.z*sk), vec3(d1.x*sk,1.0+te+d1.y*sk,d1.z*sk), vec3(d2.x*sk,d2.y*sk,1.0+te+d2.z*sk)); }\n"
+        "  }\n"
+        "  p_soa[pi]=vec4(pn,mass); p_soa[cap+pi]=vec4(v_new,vel_v0.w); p_soa[2u*cap+pi]=vec4(melt_f,dmg,eq_pl,t_p);\n"
+        "  p_soa[3u*cap+pi]=vec4(F_new[0],J_new); p_soa[4u*cap+pi]=vec4(F_new[1],p_soa[4u*cap+pi].w); p_soa[5u*cap+pi]=vec4(F_new[2],rep_w);\n"
+        "  p_soa[6u*cap+pi]=vec4(c0,vap_f); p_soa[7u*cap+pi]=vec4(c1,0.0); p_soa[8u*cap+pi]=vec4(c2,0.0);\n"
+        "}\n\n"
+    );
+
+    /* Module 13: Parallel Metrics Reduction Stage 1 (local_size_x=128 -> <= 10 KiB SRAM even in FP64) */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_reduce_metrics_stage1 ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    st = emit_glsl_law_funcs(spec, out, use_f64);
+    if (st != EWGSL_OK) return st;
+    mbuf_cat(out,
+        "layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer SoaBuf { vec4 p_soa[]; };\n"
+        "layout(std430, set = 0, binding = 2) writeonly buffer PartialBuf { vec4 partials[]; };\n"
+    );
+    if (use_f64) {
+        mbuf_cat(out,
+            "shared double r_act[128], r_m[128], r_ke[128], r_px[128], r_py[128], r_pz[128], r_mm[128];\n"
+            "shared float r_maxt[128];\n"
+            "shared vec4 r_c[128];\n"
+            "void main() {\n"
+            "  uint tid = gl_LocalInvocationID.x, pi = gl_WorkGroupID.x * 128u + tid, cap = mp.counts.x;\n"
+            "  double act = 0.0lf, m_eff = 0.0lf, ke = 0.0lf, px = 0.0lf, py = 0.0lf, pz = 0.0lf, mm = 0.0lf;\n"
+            "  float max_t = 0.0; vec4 vc = vec4(0.0);\n"
+            "  if (pi < cap) {\n"
+            "    vec4 pm = p_soa[pi];\n"
+            "    if (pm.w > 0.0) {\n"
+            "      vec4 vv = p_soa[cap + pi], sth = p_soa[2u * cap + pi];\n"
+            "      float rep_w = max(p_soa[5u * cap + pi].w, max(1.0, mp.interact0.x));\n"
+            "      double md = double(eshkol_rep_mass_scale(pm.w, rep_w));\n"
+            "      dvec3 vd = dvec3(vv.xyz);\n"
+            "      float mf = clamp(sth.x, 0.0, 1.0), dm = clamp(sth.y, 0.0, 1.0);\n"
+            "      act = 1.0lf; m_eff = md; ke = 0.5lf * md * dot(vd, vd); max_t = sth.w;\n"
+            "      px = md * vd.x; py = md * vd.y; pz = md * vd.z; mm = md * double(mf);\n"
+            "      vc = vec4((mf >= 0.5) ? 1.0 : 0.0, rep_w, dm, sth.z);\n"
+            "    }\n"
+            "  }\n"
+            "  r_act[tid] = act; r_m[tid] = m_eff; r_ke[tid] = ke; r_maxt[tid] = max_t;\n"
+            "  r_px[tid] = px; r_py[tid] = py; r_pz[tid] = pz; r_mm[tid] = mm; r_c[tid] = vc;\n"
+            "  for (uint s = 64u; s > 0u; s >>= 1u) {\n"
+            "    memoryBarrierShared(); barrier();\n"
+            "    if (tid < s) {\n"
+            "      r_act[tid] += r_act[tid + s]; r_m[tid] += r_m[tid + s]; r_ke[tid] += r_ke[tid + s];\n"
+            "      r_maxt[tid] = max(r_maxt[tid], r_maxt[tid + s]);\n"
+            "      r_px[tid] += r_px[tid + s]; r_py[tid] += r_py[tid + s]; r_pz[tid] += r_pz[tid + s]; r_mm[tid] += r_mm[tid + s];\n"
+            "      vec4 oc = r_c[tid + s];\n"
+            "      r_c[tid] = vec4(r_c[tid].x + oc.x, r_c[tid].y + oc.y, max(r_c[tid].z, oc.z), max(r_c[tid].w, oc.w));\n"
+            "    }\n"
+            "  }\n"
+            "  if (tid == 0u) {\n"
+            "    partials[gl_WorkGroupID.x * 3u] = vec4(float(r_act[0]), float(r_m[0]), float(r_ke[0]), r_maxt[0]);\n"
+            "    partials[gl_WorkGroupID.x * 3u + 1u] = vec4(float(r_px[0]), float(r_py[0]), float(r_pz[0]), float(r_mm[0]));\n"
+            "    partials[gl_WorkGroupID.x * 3u + 2u] = r_c[0];\n"
+            "  }\n"
+            "}\n\n"
+        );
+    } else {
+        mbuf_cat(out,
+            "shared vec4 red_a[128], red_b[128], red_c[128];\n"
+            "void main() {\n"
+            "  uint tid = gl_LocalInvocationID.x, pi = gl_WorkGroupID.x * 128u + tid, cap = mp.counts.x;\n"
+            "  vec4 va = vec4(0.0), vb = vec4(0.0), vc = vec4(0.0);\n"
+            "  if (pi < cap) {\n"
+            "    vec4 pm = p_soa[pi];\n"
+            "    if (pm.w > 0.0) {\n"
+            "      vec4 vv = p_soa[cap + pi], sth = p_soa[2u * cap + pi];\n"
+            "      float rep_w = max(p_soa[5u * cap + pi].w, max(1.0, mp.interact0.x));\n"
+            "      float m_eff = eshkol_rep_mass_scale(pm.w, rep_w);\n"
+            "      float mf = clamp(sth.x, 0.0, 1.0), dm = clamp(sth.y, 0.0, 1.0);\n"
+            "      va = vec4(1.0, m_eff, 0.5 * m_eff * dot(vv.xyz, vv.xyz), sth.w);\n"
+            "      vb = vec4(m_eff * vv.x, m_eff * vv.y, m_eff * vv.z, m_eff * mf);\n"
+            "      vc = vec4((mf >= 0.5) ? 1.0 : 0.0, rep_w, dm, sth.z);\n"
+            "    }\n"
+            "  }\n"
+            "  red_a[tid] = va; red_b[tid] = vb; red_c[tid] = vc;\n"
+            "  for (uint s = 64u; s > 0u; s >>= 1u) {\n"
+            "    memoryBarrierShared(); barrier();\n"
+            "    if (tid < s) {\n"
+            "      vec4 oa = red_a[tid + s], oc = red_c[tid + s];\n"
+            "      red_a[tid] = vec4(red_a[tid].x + oa.x, red_a[tid].y + oa.y, red_a[tid].z + oa.z, max(red_a[tid].w, oa.w));\n"
+            "      red_b[tid] = red_b[tid] + red_b[tid + s];\n"
+            "      red_c[tid] = vec4(red_c[tid].x + oc.x, red_c[tid].y + oc.y, max(red_c[tid].z, oc.z), max(red_c[tid].w, oc.w));\n"
+            "    }\n"
+            "  }\n"
+            "  if (tid == 0u) {\n"
+            "    partials[gl_WorkGroupID.x * 3u] = red_a[0];\n"
+            "    partials[gl_WorkGroupID.x * 3u + 1u] = red_b[0];\n"
+            "    partials[gl_WorkGroupID.x * 3u + 2u] = red_c[0];\n"
+            "  }\n"
+            "}\n\n"
+        );
+    }
+
+    /* Module 14: Parallel Metrics Reduction Stage 2 */
+    mbuf_cat(out, "// === MODULE: vulkan_mpm_reduce_metrics_stage2 ===\n");
+    emit_glsl_module_preamble(out, use_f64);
+    mbuf_cat(out,
+        "layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;\n"
+        "layout(std430, set = 0, binding = 1) readonly buffer PartialBuf { vec4 partials[]; };\n"
+        "layout(std430, set = 0, binding = 2) writeonly buffer MetricBuf { vec4 metrics_out[]; };\n"
+    );
+    if (use_f64) {
+        mbuf_cat(out,
+            "shared double r_act[128], r_m[128], r_ke[128], r_px[128], r_py[128], r_pz[128], r_mm[128];\n"
+            "shared float r_maxt[128];\n"
+            "shared vec4 r_c[128];\n"
+            "void main() {\n"
+            "  uint tid = gl_LocalInvocationID.x, n_wg = (mp.counts.x + 127u) / 128u;\n"
+            "  double act = 0.0lf, m_eff = 0.0lf, ke = 0.0lf, px = 0.0lf, py = 0.0lf, pz = 0.0lf, mm = 0.0lf;\n"
+            "  float max_t = 0.0; vec4 vc = vec4(0.0);\n"
+            "  for (uint i = tid; i < n_wg; i += 128u) {\n"
+            "    vec4 pa = partials[i * 3u], pb = partials[i * 3u + 1u], pc = partials[i * 3u + 2u];\n"
+            "    act += double(pa.x); m_eff += double(pa.y); ke += double(pa.z); max_t = max(max_t, pa.w);\n"
+            "    px += double(pb.x); py += double(pb.y); pz += double(pb.z); mm += double(pb.w);\n"
+            "    vc = vec4(vc.x + pc.x, vc.y + pc.y, max(vc.z, pc.z), max(vc.w, pc.w));\n"
+            "  }\n"
+            "  r_act[tid] = act; r_m[tid] = m_eff; r_ke[tid] = ke; r_maxt[tid] = max_t;\n"
+            "  r_px[tid] = px; r_py[tid] = py; r_pz[tid] = pz; r_mm[tid] = mm; r_c[tid] = vc;\n"
+            "  for (uint s = 64u; s > 0u; s >>= 1u) {\n"
+            "    memoryBarrierShared(); barrier();\n"
+            "    if (tid < s) {\n"
+            "      r_act[tid] += r_act[tid + s]; r_m[tid] += r_m[tid + s]; r_ke[tid] += r_ke[tid + s];\n"
+            "      r_maxt[tid] = max(r_maxt[tid], r_maxt[tid + s]);\n"
+            "      r_px[tid] += r_px[tid + s]; r_py[tid] += r_py[tid + s]; r_pz[tid] += r_pz[tid + s]; r_mm[tid] += r_mm[tid + s];\n"
+            "      vec4 oc = r_c[tid + s];\n"
+            "      r_c[tid] = vec4(r_c[tid].x + oc.x, r_c[tid].y + oc.y, max(r_c[tid].z, oc.z), max(r_c[tid].w, oc.w));\n"
+            "    }\n"
+            "  }\n"
+            "  if (tid == 0u) {\n"
+            "    metrics_out[0u] = vec4(float(r_act[0]), float(r_m[0]), float(r_ke[0]), r_maxt[0]);\n"
+            "    metrics_out[1u] = vec4(float(r_px[0]), float(r_py[0]), float(r_pz[0]), float(r_mm[0]));\n"
+            "    metrics_out[2u] = r_c[0];\n"
+            "  }\n"
+            "}\n"
+        );
+    } else {
+        mbuf_cat(out,
+            "shared vec4 r2_a[128], r2_b[128], r2_c[128];\n"
+            "void main() {\n"
+            "  uint tid = gl_LocalInvocationID.x, n_wg = (mp.counts.x + 127u) / 128u;\n"
+            "  vec4 va = vec4(0.0), vb = vec4(0.0), vc = vec4(0.0);\n"
+            "  for (uint i = tid; i < n_wg; i += 128u) {\n"
+            "    vec4 pa = partials[i * 3u], pb = partials[i * 3u + 1u], pc = partials[i * 3u + 2u];\n"
+            "    va = vec4(va.x + pa.x, va.y + pa.y, va.z + pa.z, max(va.w, pa.w));\n"
+            "    vb = vb + pb;\n"
+            "    vc = vec4(vc.x + pc.x, vc.y + pc.y, max(vc.z, pc.z), max(vc.w, pc.w));\n"
+            "  }\n"
+            "  r2_a[tid] = va; r2_b[tid] = vb; r2_c[tid] = vc;\n"
+            "  for (uint s = 64u; s > 0u; s >>= 1u) {\n"
+            "    memoryBarrierShared(); barrier();\n"
+            "    if (tid < s) {\n"
+            "      vec4 oa = r2_a[tid + s], oc = r2_c[tid + s];\n"
+            "      r2_a[tid] = vec4(r2_a[tid].x + oa.x, r2_a[tid].y + oa.y, r2_a[tid].z + oa.z, max(r2_a[tid].w, oa.w));\n"
+            "      r2_b[tid] = r2_b[tid] + r2_b[tid + s];\n"
+            "      r2_c[tid] = vec4(r2_c[tid].x + oc.x, r2_c[tid].y + oc.y, max(r2_c[tid].z, oc.z), max(r2_c[tid].w, oc.w));\n"
+            "    }\n"
+            "  }\n"
+            "  if (tid == 0u) { metrics_out[0u] = r2_a[0]; metrics_out[1u] = r2_b[0]; metrics_out[2u] = r2_c[0]; }\n"
+            "}\n"
+        );
+    }
+    return out->oom ? EWGSL_ERR_ALLOC : EWGSL_OK;
+}
+
 char* eshkol_mpm_compile_esk_to_wgsl_alloc(const char* esk_source, int use_sf64) {
     EshkolSymArena arena;
     eshkol_sym_arena_init(&arena);
@@ -3681,6 +5586,34 @@ char* eshkol_mpm_compile_esk_to_metal_alloc(const char* esk_source, int use_sf64
     EshkolWgslBuf out;
     eshkol_wgsl_buf_init(&out);
     st = eshkol_emit_mpm_metal(&spec, &out);
+    eshkol_sym_arena_free(&arena);
+    if (st != EWGSL_OK) { eshkol_wgsl_buf_free(&out); return NULL; }
+    return out.data;
+}
+
+char* eshkol_mpm_compile_esk_to_cuda_alloc(const char* esk_source, int use_sf64) {
+    EshkolSymArena arena;
+    eshkol_sym_arena_init(&arena);
+    EshkolMpmKernelSpec spec;
+    EshkolWgslStatus st = eshkol_mpm_spec_from_esk(&arena, esk_source, use_sf64 ? EMPM_PREC_SF64 : EMPM_PREC_F32, &spec);
+    if (st != EWGSL_OK) { eshkol_sym_arena_free(&arena); return NULL; }
+    EshkolWgslBuf out;
+    eshkol_wgsl_buf_init(&out);
+    st = eshkol_emit_mpm_cuda(&spec, &out);
+    eshkol_sym_arena_free(&arena);
+    if (st != EWGSL_OK) { eshkol_wgsl_buf_free(&out); return NULL; }
+    return out.data;
+}
+
+char* eshkol_mpm_compile_esk_to_vulkan_glsl_alloc(const char* esk_source, int use_sf64) {
+    EshkolSymArena arena;
+    eshkol_sym_arena_init(&arena);
+    EshkolMpmKernelSpec spec;
+    EshkolWgslStatus st = eshkol_mpm_spec_from_esk(&arena, esk_source, use_sf64 ? EMPM_PREC_SF64 : EMPM_PREC_F32, &spec);
+    if (st != EWGSL_OK) { eshkol_sym_arena_free(&arena); return NULL; }
+    EshkolWgslBuf out;
+    eshkol_wgsl_buf_init(&out);
+    st = eshkol_emit_mpm_vulkan_glsl(&spec, &out);
     eshkol_sym_arena_free(&arena);
     if (st != EWGSL_OK) { eshkol_wgsl_buf_free(&out); return NULL; }
     return out.data;

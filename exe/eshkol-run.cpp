@@ -23,6 +23,7 @@
 #include <eshkol/core/execution_profile.h>
 #include <eshkol/core/stdlib_partition.h>
 #include <eshkol/backend/vm.h>
+#include <eshkol/backend/gpu_law_emitter.h>
 #include <eshkol/build_config.h>
 #include <eshkol/platform_runtime.h>
 #include <eshkol/module_resolver.h>
@@ -1420,6 +1421,13 @@ static struct option long_options[] = {
     {"max-source-bytes", required_argument, nullptr, 270},
     {"specialize-known-procs", no_argument, nullptr, 272},
     {"max-pass-depth", required_argument, nullptr, 271},
+    {"emit-wgsl", required_argument, nullptr, 273},
+    {"emit-sse1-wgsl", required_argument, nullptr, 274},
+    {"emit-metal", required_argument, nullptr, 275},
+    {"emit-cuda", required_argument, nullptr, 276},
+    {"emit-vulkan", required_argument, nullptr, 277},
+    {"emit-c99-law", required_argument, nullptr, 278},
+    {"gpu-sf64", no_argument, nullptr, 279},
     {0, 0, 0, 0}
 };
 
@@ -2296,6 +2304,13 @@ static void print_help(int x = 0)
         "\t--target TRIPLE = Set the LLVM target triple.\n"
         "\t--emit-eskb:[-B] PATH = Emit a bytecode-VM ESKB module to PATH\n"
         "\t    instead of a native artifact.\n"
+        "\t--emit-wgsl PATH = Emit zero-LLVM WebGPU WGSL MLS-MPM law kernels to PATH.\n"
+        "\t--emit-sse1-wgsl PATH = Emit ADR-0003 SSE1/SST1-native WebGPU WGSL kernels to PATH.\n"
+        "\t--emit-metal PATH = Emit Apple Metal MSL 3.0 MLS-MPM law kernels to PATH.\n"
+        "\t--emit-cuda PATH = Emit NVIDIA CUDA (.cu) MLS-MPM law kernels to PATH.\n"
+        "\t--emit-vulkan PATH = Emit Vulkan GLSL 450 compute shader modules to PATH.\n"
+        "\t--emit-c99-law PATH = Emit portable C99 (-ffp-contract=off) reference law header to PATH.\n"
+        "\t--gpu-sf64 = Enable 53-bit IEEE-754 binary64 (sf64/fp64) mode for --emit-* GPU targets.\n"
         "\t--require-vm-entry NAME = Require a named VM entry in emitted ESKB.\n"
         "\t--require-vm-entry-zero-arg NAME = Require a named zero-argument VM entry in emitted ESKB.\n"
         "\t--lib:[-l] = Links a shared library to the resulting executable.\n"
@@ -4565,6 +4580,13 @@ static int eshkol_run_main(int argc, char **argv)
     std::vector<std::string> required_zero_arg_vm_entries;
     const char* depfile_path = nullptr;  // --emit-depfile PATH (ESH-0215)
     const char* stdlib_identity_symbol = nullptr;
+    const char* emit_wgsl_path = nullptr;
+    const char* emit_sse1_wgsl_path = nullptr;
+    const char* emit_metal_path = nullptr;
+    const char* emit_cuda_path = nullptr;
+    const char* emit_vulkan_path = nullptr;
+    const char* emit_c99_law_path = nullptr;
+    bool gpu_law_sf64 = false;
 
     if (argc == 1) print_help(1);
 
@@ -4745,7 +4767,7 @@ static int eshkol_run_main(int argc, char **argv)
              * Storage is f64 bit patterns; dtype records logical precision and
              * tensor-cast applies precision reduction. Deploys can gate on
              * e.g. 'tensor-dtypes=.*f16'. */
-            printf("tensor-dtypes=f64,f32,f16,bf16,i8\n");
+            printf("tensor-dtypes=f64,sf64,df64,f32,f16,bf16,i8\n");
             return 0;
         }
         case 259:
@@ -4794,6 +4816,13 @@ static int eshkol_run_main(int argc, char **argv)
             }
             required_zero_arg_vm_entries.emplace_back(optarg);
             break;
+        case 273: emit_wgsl_path = optarg; break;
+        case 274: emit_sse1_wgsl_path = optarg; break;
+        case 275: emit_metal_path = optarg; break;
+        case 276: emit_cuda_path = optarg; break;
+        case 277: emit_vulkan_path = optarg; break;
+        case 278: emit_c99_law_path = optarg; break;
+        case 279: gpu_law_sf64 = true; break;
         case 265:
             if (!optarg || !*optarg) {
                 fprintf(stderr, "--emit-depfile requires a non-empty path\n");
@@ -4958,6 +4987,73 @@ static int eshkol_run_main(int argc, char **argv)
     // debugger that cannot find the source.  JIT DWARF (ORC
     // registerJITEventListener / GDBRegistrationListener) is tracked as a
     // build item; it is not implemented here.
+
+    // Zero-LLVM multi-target GPU law emission fast-path (--emit-wgsl / --emit-sse1-wgsl / --emit-metal / --emit-cuda / --emit-vulkan / --emit-c99-law)
+    if (emit_wgsl_path || emit_sse1_wgsl_path || emit_metal_path ||
+        emit_cuda_path || emit_vulkan_path || emit_c99_law_path) {
+        if (optind >= argc) {
+            eshkol_error("GPU law emission requires an input .esk file");
+            return 1;
+        }
+        if (argc - optind > 1) {
+            eshkol_error("GPU law emission accepts exactly one input .esk file (got %d)", argc - optind);
+            return 1;
+        }
+        std::error_code fs_ec;
+        if (!std::filesystem::is_regular_file(argv[optind], fs_ec)) {
+            eshkol_error("Input path '%s' is not a regular file", argv[optind]);
+            return 1;
+        }
+        std::ifstream in_f(argv[optind], std::ios::binary);
+        if (!in_f.good()) {
+            eshkol_error("Cannot open .esk source file '%s'", argv[optind]);
+            return 1;
+        }
+        std::string esk_src((std::istreambuf_iterator<char>(in_f)), std::istreambuf_iterator<char>());
+        if (in_f.bad() || (!in_f.eof() && in_f.fail())) {
+            eshkol_error("Failed reading .esk source file '%s'", argv[optind]);
+            return 1;
+        }
+        EshkolSymArena sym_arena;
+        eshkol_sym_arena_init(&sym_arena);
+        EshkolMpmKernelSpec kspec;
+        EshkolWgslStatus kst = eshkol_mpm_spec_from_esk(
+            &sym_arena, esk_src.c_str(), gpu_law_sf64 ? EMPM_PREC_SF64 : EMPM_PREC_F32, &kspec);
+        if (kst != EWGSL_OK) {
+            eshkol_sym_arena_free(&sym_arena);
+            eshkol_error("Fail-closed GPU law parse/validation rejected '%s' (status=%d)", argv[optind], (int)kst);
+            return 1;
+        }
+        auto emit_one = [&](const char* out_path, EshkolWgslStatus (*fn)(const EshkolMpmKernelSpec*, EshkolWgslBuf*)) -> bool {
+            if (!out_path) return true;
+            EshkolWgslBuf buf;
+            eshkol_wgsl_buf_init(&buf);
+            EshkolWgslStatus est = fn(&kspec, &buf);
+            if (est != EWGSL_OK) {
+                eshkol_wgsl_buf_free(&buf);
+                eshkol_error("GPU law emitter failed for '%s' (status=%d)", out_path, (int)est);
+                return false;
+            }
+            std::ofstream out_f(out_path, std::ios::binary);
+            out_f.write(buf.data, static_cast<std::streamsize>(buf.len));
+            out_f.flush();
+            out_f.close();
+            bool ok = static_cast<bool>(out_f);
+            eshkol_wgsl_buf_free(&buf);
+            if (!ok) eshkol_error("Failed writing GPU shader output '%s'", out_path);
+            return ok;
+        };
+        bool all_ok =
+            emit_one(emit_wgsl_path, eshkol_emit_mpm_wgsl) &&
+            emit_one(emit_sse1_wgsl_path, eshkol_emit_mpm_sse1_wgsl) &&
+            emit_one(emit_metal_path, eshkol_emit_mpm_metal) &&
+            emit_one(emit_cuda_path, eshkol_emit_mpm_cuda) &&
+            emit_one(emit_vulkan_path, eshkol_emit_mpm_vulkan_glsl) &&
+            emit_one(emit_c99_law_path, eshkol_emit_mpm_c99);
+        eshkol_sym_arena_free(&sym_arena);
+        return all_ok ? 0 : 1;
+    }
+
     if (debug_info && (run_mode || eval_expr)) {
         eshkol_warn(
             "-g/--debug-info has no effect under %s: the JIT executes in "

@@ -74,6 +74,9 @@ int32_t eshkol_tc_dtype_bf16(void);
 int32_t eshkol_tc_dtype_f32(void);
 int32_t eshkol_tc_dtype_i8(void);
 int32_t eshkol_tc_dtype_i32(void);
+int32_t eshkol_tc_dtype_f64(void);
+int32_t eshkol_tc_dtype_sf64(void);
+int32_t eshkol_tc_dtype_df64(void);
 
 int32_t eshkol_tc_gemm(void* ctx,
                        int32_t dtype,

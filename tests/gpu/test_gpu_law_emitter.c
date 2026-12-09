@@ -164,6 +164,80 @@ int main(int argc, char** argv) {
     assert(eshkol_emit_mpm_c99(&sp_f32, &buf) == EWGSL_OK && strstr(buf.data, "eshkol_stefan_melt_f64") != NULL);
     eshkol_wgsl_buf_free(&buf);
 
+    /* 7b. Verify complete 14-stage NVIDIA CUDA (.cu, f32 + native FP64) & Vulkan GLSL 450 (f32 + fp64) */
+    {
+        static const char* kStages[14] = {
+            "mpm_aos_to_soa", "mpm_soa_to_aos", "mpm_bin_clear", "mpm_bin_count",
+            "mpm_scan_blocks", "mpm_scan_block_sums", "mpm_scan_add_offsets",
+            "mpm_bin_scatter_idx", "mpm_cell_sort_idx", "mpm_cell_reduce_p2g",
+            "mpm_node_collect_update", "mpm_g2p_svd",
+            "mpm_reduce_metrics_stage1", "mpm_reduce_metrics_stage2"
+        };
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_mpm_cuda(&sp_f32, &buf) == EWGSL_OK);
+        for (int i = 0; i < 14; ++i) assert(strstr(buf.data, kStages[i]) != NULL);
+        assert(strstr(buf.data, "safe_mats") != NULL);
+        eshkol_wgsl_buf_free(&buf);
+
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_mpm_cuda(&sp_sf64, &buf) == EWGSL_OK);
+        for (int i = 0; i < 14; ++i) assert(strstr(buf.data, kStages[i]) != NULL);
+        assert(strstr(buf.data, "double m_acc = 0.0") != NULL);
+        assert(strstr(buf.data, "double eshkol_iso_pressure(double J, double k_vol)") != NULL);
+        assert(strstr(buf.data, "double eshkol_tait_pressure(double j_val, double stiffnessPa, double gamma)") != NULL);
+        eshkol_wgsl_buf_free(&buf);
+
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_mpm_vulkan_glsl(&sp_f32, &buf) == EWGSL_OK && strstr(buf.data, "#version 450") != NULL);
+        for (int i = 0; i < 14; ++i) assert(strstr(buf.data, kStages[i]) != NULL);
+        assert(strstr(buf.data, "law_params") == NULL);
+        assert(strstr(buf.data, "memoryBarrierShared(); barrier();") != NULL);
+        eshkol_wgsl_buf_free(&buf);
+
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_mpm_vulkan_glsl(&sp_sf64, &buf) == EWGSL_OK && strstr(buf.data, "GL_ARB_gpu_shader_fp64") != NULL);
+        for (int i = 0; i < 14; ++i) assert(strstr(buf.data, kStages[i]) != NULL);
+        assert(strstr(buf.data, "law_params") == NULL);
+        assert(strstr(buf.data, "struct Corner { double px; double py; double pz; double m; float t_num; float t_den; float p2; float p3; };") != NULL);
+        assert(strstr(buf.data, "double eshkol_iso_pressure(double J, double k_vol)") != NULL);
+        assert(strstr(buf.data, "double eshkol_tait_pressure(double j_val, double stiffnessPa, double gamma)") != NULL);
+        eshkol_wgsl_buf_free(&buf);
+    }
+
+    /* 7c. Verify arena-owned identifier interning never exhausts a static pool (>200 distinct params) */
+    for (int idx = 0; idx < 220; ++idx) {
+        EshkolSymArena local_a;
+        eshkol_sym_arena_init(&local_a);
+        char p0[32], p1[32], fn[32], src_buf[160];
+        snprintf(p0, sizeof(p0), "id_x_%d", idx);
+        snprintf(p1, sizeof(p1), "id_k_%d", idx);
+        snprintf(fn, sizeof(fn), "law_%d", idx);
+        snprintf(src_buf, sizeof(src_buf), "(define (%s %s %s) (* %s (- %s 1.0)))", fn, p0, p1, p1, p0);
+        const char* vs[2] = { p0, p1 };
+        EshkolSymNode* n = NULL;
+        assert(eshkol_sym_parse_esk_define(&local_a, src_buf, fn, vs, 2, &n) == EWGSL_OK && n != NULL);
+        eshkol_sym_arena_free(&local_a);
+    }
+
+    /* 7d. Verify ESYM_PARAM fails closed in Vulkan GLSL & CUDA (zero undeclared law_params.*) */
+    {
+        EshkolSymArena local_a;
+        eshkol_sym_arena_init(&local_a);
+        EshkolMpmKernelSpec bad_sp;
+        memset(&bad_sp, 0, sizeof(bad_sp));
+        bad_sp.precision = EMPM_PREC_SF64;
+        bad_sp.iso_pressure_expr = eshkol_sym_binop(
+            &local_a, ESYM_MUL, eshkol_sym_param(&local_a, "bad_p"), eshkol_sym_var(&local_a, "J")
+        );
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_mpm_vulkan_glsl(&bad_sp, &buf) == EWGSL_ERR_FORBIDDEN_GPU_OP);
+        eshkol_wgsl_buf_free(&buf);
+        eshkol_wgsl_buf_init(&buf);
+        assert(eshkol_emit_mpm_cuda(&bad_sp, &buf) == EWGSL_ERR_FORBIDDEN_GPU_OP);
+        eshkol_wgsl_buf_free(&buf);
+        eshkol_sym_arena_free(&local_a);
+    }
+
     /* 8. Verify C-string Emscripten/WASM entrypoints */
     {
         char* s1 = eshkol_mpm_compile_esk_to_sse1_wgsl_alloc(kFullEskLaws, 1);

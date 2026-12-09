@@ -92,6 +92,20 @@ ESHKOL_WGSL_API EshkolWgslStatus eshkol_emit_mpm_c99(
     EshkolWgslBuf* out
 );
 
+/* Emit complete zero-CAS SoA MLS-MPM NVIDIA CUDA (`.cu`) kernels with native
+ * hardware IEEE-754 binary64 (`double`) accumulation when precision == SF64. */
+ESHKOL_WGSL_API EshkolWgslStatus eshkol_emit_mpm_cuda(
+    const EshkolMpmKernelSpec* spec,
+    EshkolWgslBuf* out
+);
+
+/* Emit complete zero-CAS SoA MLS-MPM Vulkan GLSL 450 (`#version 450`, SPIR-V)
+ * compute shader modules with native `GL_ARB_gpu_shader_fp64` when precision == SF64. */
+ESHKOL_WGSL_API EshkolWgslStatus eshkol_emit_mpm_vulkan_glsl(
+    const EshkolMpmKernelSpec* spec,
+    EshkolWgslBuf* out
+);
+
 /* Emit canonical ADR-0003 SSE1/SST1-native zero-CAS SoA MLS-MPM + Sparse-Brick
  * Marching-Cubes Atlas WGSL module (consumes schroederSpatialDirectoryGpu's
  * single-buffer `0x53534531`/`0x53535431` directory directly; <= 5/8 storage bufs). */
@@ -104,6 +118,8 @@ ESHKOL_WGSL_API EshkolWgslStatus eshkol_emit_mpm_sse1_wgsl(
 ESHKOL_WGSL_API char* eshkol_mpm_compile_esk_to_wgsl_alloc(const char* esk_source, int use_sf64);
 ESHKOL_WGSL_API char* eshkol_mpm_compile_esk_to_sse1_wgsl_alloc(const char* esk_source, int use_sf64);
 ESHKOL_WGSL_API char* eshkol_mpm_compile_esk_to_metal_alloc(const char* esk_source, int use_sf64);
+ESHKOL_WGSL_API char* eshkol_mpm_compile_esk_to_cuda_alloc(const char* esk_source, int use_sf64);
+ESHKOL_WGSL_API char* eshkol_mpm_compile_esk_to_vulkan_glsl_alloc(const char* esk_source, int use_sf64);
 
 #ifdef __cplusplus
 }
