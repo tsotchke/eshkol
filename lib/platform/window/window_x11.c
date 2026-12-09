@@ -119,6 +119,19 @@ static int x11_create(eshkol_window_t* w, const char* title) {
     x11_t* x = (x11_t*)calloc(1, sizeof(*x));
     if (!x) return ESHKOL_PLATFORM_ENOMEM;
     x->dpy = X.XOpenDisplay(NULL);
+    if (!x->dpy) {
+        /* Closing the last X11 client connection triggers an X server generation
+         * reset on servers started without -noreset (including default Xvfb),
+         * briefly refusing the next XOpenDisplay(). Retry for up to 100 ms when
+         * $DISPLAY is set so back-to-back windows do not transiently fail. */
+        const char* disp = getenv("DISPLAY");
+        if (disp && *disp) {
+            for (int attempt = 0; attempt < 10 && !x->dpy; ++attempt) {
+                poll(NULL, 0, 10);
+                x->dpy = X.XOpenDisplay(NULL);
+            }
+        }
+    }
     if (!x->dpy) { free(x); return ESHKOL_PLATFORM_EUNAVAILABLE; }
     int screen = X.XDefaultScreen(x->dpy);
     Visual* vis = X.XDefaultVisual(x->dpy, screen);

@@ -89,7 +89,7 @@ if(ESHKOL_PLATFORM_STAGE STREQUAL "tests" AND ESHKOL_BUILD_TESTS AND ESHKOL_PLAT
     # binary uses $DISPLAY or reports a skip.
     find_program(ESHKOL_XVFB_RUN xvfb-run)
     if(ESHKOL_XVFB_RUN AND NOT APPLE)
-        add_test(NAME platform_x11 COMMAND ${ESHKOL_XVFB_RUN} -a -s "-screen 0 640x480x24"
+        add_test(NAME platform_x11 COMMAND ${ESHKOL_XVFB_RUN} -a -s "-screen 0 640x480x24 -noreset"
             $<TARGET_FILE:platform_test> x11)
     else()
         add_test(NAME platform_x11 COMMAND platform_test x11)
