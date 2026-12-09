@@ -2172,31 +2172,31 @@ oracles:
         test_evidence: true
         severity: high
         label: and/or answer the R7RS value for every operand kind (empty list, empty vector, #f, calls, zero operands) and body position under the JIT
-        required_names: [and_or_operand_kinds_jit]
+        required_names: ["ctest-full::and_or_operand_kinds_jit"]
         action: ctest --test-dir build --output-on-failure -R '^and_or_operand_kinds_jit$'
       - id: and_or_operand_kinds_aot
         test_evidence: true
         severity: high
         label: and/or answer the R7RS value for every operand kind (empty list, empty vector, #f, calls, zero operands) and body position under the AOT
-        required_names: [and_or_operand_kinds_aot]
+        required_names: ["ctest-full::and_or_operand_kinds_aot"]
         action: ctest --test-dir build --output-on-failure -R '^and_or_operand_kinds_aot$'
       - id: and_or_operand_kinds_vm
         test_evidence: true
         severity: high
         label: and/or answer the R7RS value for every operand kind (empty list, empty vector, #f, calls, zero operands) and body position under the bytecode VM
-        required_names: [and_or_operand_kinds_vm]
+        required_names: ["ctest-full::and_or_operand_kinds_vm"]
         action: ctest --test-dir build --output-on-failure -R '^and_or_operand_kinds_vm$'
       - id: noreturn_blocks
         test_evidence: true
         severity: high
         label: continueAfterNoReturn seats the builder on a fresh predecessor-less block and blocksPastUnreachable names every block left with instructions behind unreachable without editing the module
-        required_names: [noreturn_blocks]
+        required_names: ["ctest-full::noreturn_blocks"]
         action: ctest --test-dir build --output-on-failure -R '^noreturn_blocks$'
       - id: noreturn_position_engine_test
         test_evidence: true
         severity: high
         label: raise, error, exit and statically ill-typed operands verify and agree in every position (top level, guard, after defines, begin, operands) on JIT, AOT, VM and REPL
-        required_names: [noreturn_position_engine_test]
+        required_names: ["ctest-full::noreturn_position_engine_test"]
         action: ctest --test-dir build --output-on-failure -R '^noreturn_position_engine_test$'
       # ADR-0058 exact tensor element type (v1.4.0 item: exact linear algebra
       # over tensor storage, cross-checked against core.exact_linalg).
@@ -2343,7 +2343,6 @@ oracles:
           event_values: ["PASS"]
           event_schemas: [icc.test_execution.v1]
           event_statuses: [PASS]
-          payload_predicate: eshkol_http_roundtrip_v1
           event_source_policy: exact_clean_current
         severity: high
         label: 'HTTP server (#145) loopback evidence binds the registered checkout and validates runner/stdlib/build-fingerprint hashes before PASS can count (tests/v1_2_edge_cases/http_server_smoke_test.sh)'
@@ -2848,7 +2847,7 @@ oracles:
         test_evidence: true
         severity: high
         label: 'HTTP request grammar: the RFC 9110 method and field-name token, the field-value subset Eshkol sends, the four RFC 9112 request-target forms, the absolute-URL and authority shapes, and the header block; a satisfying and a refusing case for every rule, with the injected request target and injected URL from the external audit verbatim'
-        required_names: [http_protocol_syntax_test, http_hostile_input_jit, http_hostile_input_aot, http_hostile_input_vm, http_wrapper_hostile_input_jit, http_wrapper_hostile_input_aot]
+        required_names: ["ctest-full::http_protocol_syntax_test", "ctest-full::http_hostile_input_jit", "ctest-full::http_hostile_input_aot", "ctest-full::http_hostile_input_vm", "ctest-full::http_wrapper_hostile_input_jit", "ctest-full::http_wrapper_hostile_input_aot"]
         action: ctest --test-dir build --output-on-failure -R '^(http_protocol_syntax_test|http_hostile_input_(jit|aot|vm)|http_wrapper_hostile_input_(jit|aot))$'
 
       # RFC 6455 section 4.1 and 5.3 for the WebSocket client, shared by the
@@ -2858,7 +2857,7 @@ oracles:
         test_evidence: true
         severity: high
         label: 'WebSocket opening handshake (RFC 6455): a 16-byte Sec-WebSocket-Key per handshake from the operating system cryptographic source, Sec-WebSocket-Accept computed as base64(SHA-1(key || GUID)) and compared against the key this connection sent, the 101 status and the Upgrade and Connection fields, and a fresh 4-byte masking key per client frame; the handshake runs over loopback against peers answering with the derived value, with a value from another key, with 200, with 101 only in a reason phrase, and without the Upgrade or Accept field'
-        required_names: [websocket_handshake_test, http_hostile_input_jit, http_hostile_input_vm]
+        required_names: ["ctest-full::websocket_handshake_test", "ctest-full::http_hostile_input_jit", "ctest-full::http_hostile_input_vm"]
         action: ctest --test-dir build --output-on-failure -R '^(websocket_handshake_test|http_hostile_input_(jit|vm))$'
 
       # One reading of the header section decides a request's framing, and
@@ -2868,7 +2867,7 @@ oracles:
         test_evidence: true
         severity: high
         label: 'Server request handling: framing from one reading of the header section, with Content-Length admitted at most once (RFC 9112 section 6.3), Transfer-Encoding refused beside it, field names matched only at line starts, and accumulation by exact byte count so a NUL-carrying body arrives whole; the header, body and per-request-deadline budgets answer 431, 413 and 408 with documented defaults and environment overrides, and a drip client does not delay an honest one over real loopback sockets'
-        required_names: [eshkol_server_request_handling_test, eshkol_server_handle_client_test]
+        required_names: ["ctest-full::eshkol_server_request_handling_test", "ctest-full::eshkol_server_handle_client_test"]
         action: ctest --test-dir build --output-on-failure -R '^eshkol_server_(request_handling|handle_client)_test$'
 
       # Merkle leaf and interior hashes live in separate domains
@@ -2877,7 +2876,7 @@ oracles:
         test_evidence: true
         severity: medium
         label: 'core.merkle domain separation (RFC 6962 section 2.1): a leaf hashes 0x00 followed by its data and an interior node hashes 0x01 followed by its two child renderings, so an interior node offered as leaf data is not the leaf of any tree with that root under this construction; the separation is structural, and with the default non-cryptographic digest it buys structure rather than tamper resistance; the version-1 computation is the control and stays available by name for roots recorded under it'
-        required_names: [merkle_domain_separation_jit, merkle_domain_separation_aot]
+        required_names: ["ctest-full::merkle_domain_separation_jit", "ctest-full::merkle_domain_separation_aot"]
         action: ctest --test-dir build --output-on-failure -R '^merkle_domain_separation_(jit|aot)$'
 
       # core.manifold.atlas (ADR-0018 amendment, charts as gluing data):

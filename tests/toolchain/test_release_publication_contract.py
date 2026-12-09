@@ -283,6 +283,10 @@ names += ['quantum_circuit_export_aot', 'quantum_circuit_export_driver_selftest'
 names += ['cross_entropy_gradient_harness_selftest']
 names += ['cross_entropy_gradient_' + ce_mode + '_dense' + ce_dense for ce_mode in ('jit', 'aot') for ce_dense in ('0', '1')]
 names += ['tensor_backward_dual_impl_gradcheck', 'qllm_bridge_gradcheck']
+names += ['http_protocol_syntax_test', 'http_hostile_input_jit', 'http_hostile_input_aot', 'http_hostile_input_vm', 'http_wrapper_hostile_input_jit', 'http_wrapper_hostile_input_aot']
+names += ['websocket_handshake_test']
+names += ['eshkol_server_request_handling_test', 'eshkol_server_handle_client_test']
+names += ['merkle_domain_separation_jit', 'merkle_domain_separation_aot']
 if '--show-only=json-v1' in args:
     print(json.dumps({'kind': 'ctestInfo', 'version': {'major': 1, 'minor': 0}, 'tests': [{'name': name} for name in names]})); sys.exit(0)
 if '-N' in args: sys.exit(0)
@@ -294,7 +298,8 @@ path = Path(args[args.index('--output-junit') + 1])
 path.write_text('<testsuite>' + ''.join('<testcase name="' + name + '" status="run">' + (marker if name in unresolved else '') + '</testcase>' for name in names) + '</testsuite>')
 for index, name in enumerate(names, 1):
     print(str(index) + '/' + str(len(names)) + ' Test #' + str(index) + ': ' + name + ' ........ ' + (('***Skipped' if outcome == 'skip' else '***Timeout') if name in unresolved else 'Passed') + ' 0.01 sec')
-print(('84% tests passed, 5 tests failed' if outcome == 'timeout' else '100% tests passed, 0 tests failed') + ' out of ' + str(len(names)))
+timeout_pct = int(100 * (len(names) - len(unresolved)) / len(names))
+print((f'{timeout_pct}% tests passed, {len(unresolved)} tests failed' if outcome == 'timeout' else '100% tests passed, 0 tests failed') + ' out of ' + str(len(names)))
 sys.exit(8 if outcome == "timeout" else 0)
 ''')
             ctest.chmod(0o755)
@@ -321,7 +326,7 @@ sys.exit(8 if outcome == "timeout" else 0)
                     self.assertIsNone(receipt['passed'])
                     self.assertIn('validation_errors', receipt)
                 else:
-                    self.assertEqual(receipt['passed'], 32)  # every fixture test name above
+                    self.assertEqual(receipt['passed'], 43)  # every fixture test name above
 
     def test_metadata_proof_requires_bound_complete_phases_and_runtime_counts(self):
         with tempfile.TemporaryDirectory(dir=ROOT / ".scratch") as directory:

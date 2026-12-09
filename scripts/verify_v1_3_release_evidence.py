@@ -37,10 +37,10 @@ TEST_ACTIONS = {
     "ctest --test-dir build --output-on-failure -R '^and_or_operand_kinds_vm$'": "ctest-full::and_or_operand_kinds_vm",
     "ctest --test-dir build --output-on-failure -R '^noreturn_blocks$'": "ctest-full::noreturn_blocks",
     "ctest --test-dir build --output-on-failure -R '^noreturn_position_engine_test$'": "ctest-full::noreturn_position_engine_test",
-    "ctest --test-dir build --output-on-failure -R '^(http_protocol_syntax_test|http_hostile_input_(jit|aot|vm)|http_wrapper_hostile_input_(jit|aot))$'": "ctest-full::v14_http_request_grammar",
-    "ctest --test-dir build --output-on-failure -R '^(websocket_handshake_test|http_hostile_input_(jit|vm))$'": "ctest-full::v14_websocket_handshake",
-    "ctest --test-dir build --output-on-failure -R '^eshkol_server_(request_handling|handle_client)_test$'": "ctest-full::v14_server_request_limits",
-    "ctest --test-dir build --output-on-failure -R '^merkle_domain_separation_(jit|aot)$'": "ctest-full::v14_merkle_domain_separation",
+    "ctest --test-dir build --output-on-failure -R '^(http_protocol_syntax_test|http_hostile_input_(jit|aot|vm)|http_wrapper_hostile_input_(jit|aot))$'": "ctest-group::v14_http_request_grammar",
+    "ctest --test-dir build --output-on-failure -R '^(websocket_handshake_test|http_hostile_input_(jit|vm))$'": "ctest-group::v14_websocket_handshake",
+    "ctest --test-dir build --output-on-failure -R '^eshkol_server_(request_handling|handle_client)_test$'": "ctest-group::v14_server_request_limits",
+    "ctest --test-dir build --output-on-failure -R '^merkle_domain_separation_(jit|aot)$'": "ctest-group::v14_merkle_domain_separation",
 }
 
 EXPECTED_CRITERION_COUNTS = {
@@ -116,8 +116,11 @@ def main() -> int:
                 matched = [r for r in records if r.get("kind") in kinds and r.get("name") == name]
                 if len(matched) != 1:
                     errors.append(f"criterion {index} {name}: expected one current producer event, found {len(matched)}")
-                elif matched[0].get("value") not in values:
-                    errors.append(f"criterion {index} {name}: producer value is {matched[0].get('value')!r}, expected one of {values}")
+                else:
+                    raw_value = matched[0].get("value")
+                    comparable = raw_value.get("status") if isinstance(raw_value, dict) else raw_value
+                    if comparable not in values:
+                        errors.append(f"criterion {index} {name}: producer value is {raw_value!r}, expected one of {values}")
                 checked_runtime += 1
         elif "test_evidence" in criterion:
             action = criterion.get("action", "")

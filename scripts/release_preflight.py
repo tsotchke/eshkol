@@ -15,9 +15,142 @@ import sys
 import tempfile
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import release_publication_contract as rpc  # noqa: E402
+import release_target  # noqa: E402
+import verify_v1_3_release_evidence as release_verifier  # noqa: E402
+
+SUPPORTED_PAYLOAD_PREDICATES = frozenset({"georefine_canonical_six_gate_v1"})
+
+
+def check_oracle_producer_wiring() -> list[str]:
+    """Validate oracle-to-producer wiring for the active project release target."""
+    errors: list[str] = []
+    _, target = release_target.project_identity()
+
+    oracle_path = ROOT / ".icc/completion-oracles.yaml"
+    data = yaml.safe_load(oracle_path.read_text(encoding="utf-8"))
+    oracle = next(
+        (item for item in data.get("oracles", []) if item.get("name") == target),
+        None,
+    )
+    if oracle is None:
+        return [f"oracle target {target!r} missing from .icc/completion-oracles.yaml"]
+
+    criteria = oracle.get("requires", [])
+
+    # Parse CTEST_GATE_GROUPS from scripts/run_ctest_gate.sh
+    ctest_src = (ROOT / "scripts/run_ctest_gate.sh").read_text(encoding="utf-8")
+    m_groups = re.search(
+        r"CTEST_GATE_GROUPS=\$\(cat <<'GROUPS'\n(.*?)\nGROUPS\n\)",
+        ctest_src,
+        re.S,
+    )
+    defined_ctest_groups: set[str] = set()
+    if not m_groups:
+        errors.append("scripts/run_ctest_gate.sh missing CTEST_GATE_GROUPS block")
+    else:
+        for line in m_groups.group(1).splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            defined_ctest_groups.add(stripped.split("\t", 1)[0])
+
+    # (b) Every ctest-group::<group> value in TEST_ACTIONS must be defined in CTEST_GATE_GROUPS
+    for action, receipt_name in release_verifier.TEST_ACTIONS.items():
+        if receipt_name.startswith("ctest-group::"):
+            group_name = receipt_name.removeprefix("ctest-group::")
+            if group_name not in defined_ctest_groups:
+                errors.append(
+                    f"TEST_ACTIONS maps {action!r} to {receipt_name!r}, "
+                    f"but {group_name!r} is absent from CTEST_GATE_GROUPS in scripts/run_ctest_gate.sh"
+                )
+
+    # Parse final-evidence `for producer in ...; do` loop from scripts/run_v1_3_readiness.sh
+    readiness_src = (ROOT / "scripts/run_v1_3_readiness.sh").read_text(encoding="utf-8")
+    m_loop = re.search(r"for producer in (.*?);\s*do", readiness_src, re.S)
+    readiness_producers: set[str] = set()
+    if not m_loop:
+        errors.append("scripts/run_v1_3_readiness.sh missing `for producer in ...; do` loop")
+    else:
+        cleaned = m_loop.group(1).replace("\\\n", " ")
+        readiness_producers = set(cleaned.split())
+
+    outside_loop_gate_actions = {
+        "./scripts/run_ctest_gate.sh",
+        "scripts/run_ctest_gate.sh",
+        "./scripts/run_vm_parity.sh",
+        "scripts/run_vm_parity.sh",
+        "./scripts/run_nlab_conformance.sh",
+        "scripts/run_nlab_conformance.sh",
+    }
+
+    for idx, criterion in enumerate(criteria, 1):
+        action = (criterion.get("action") or "").strip()
+
+        # (e) Reject unsupported payload_predicate plugins
+        predicates: list[object] = []
+        if "payload_predicate" in criterion and criterion["payload_predicate"] is not None:
+            predicates.append(criterion["payload_predicate"])
+        re_block = criterion.get("runtime_event")
+        if isinstance(re_block, dict) and re_block.get("payload_predicate") is not None:
+            predicates.append(re_block["payload_predicate"])
+        for pred in predicates:
+            if pred not in SUPPORTED_PAYLOAD_PREDICATES:
+                errors.append(
+                    f"oracle {target} criterion #{idx}: unsupported payload_predicate {pred!r} "
+                    f"(supported: {sorted(SUPPORTED_PAYLOAD_PREDICATES)})"
+                )
+
+        if "test_evidence" in criterion:
+            # (a) Every test_evidence criterion action must be mapped in TEST_ACTIONS
+            if action not in release_verifier.TEST_ACTIONS:
+                errors.append(
+                    f"oracle {target} criterion #{idx}: test_evidence action missing from "
+                    f"verify_v1_3_release_evidence.TEST_ACTIONS: {action!r}"
+                )
+            # (c) Every ctest --test-dir build test_evidence criterion must use ctest-full:: on every required_names entry
+            if action.startswith("ctest --test-dir build"):
+                req_names = criterion.get("required_names")
+                if not isinstance(req_names, list) or not req_names:
+                    errors.append(
+                        f"oracle {target} criterion #{idx}: ctest test_evidence must declare non-empty required_names"
+                    )
+                else:
+                    bad_names = [
+                        n for n in req_names
+                        if not isinstance(n, str) or not n.startswith("ctest-full::")
+                    ]
+                    if bad_names:
+                        errors.append(
+                            f"oracle {target} criterion #{idx}: required_names entries must start with "
+                            f"'ctest-full::': {bad_names}"
+                        )
+        elif "runtime_event" in criterion:
+            # (d) Every ./scripts/run_<X>_gate.sh action (outside explicit exclusions) must be in readiness loop
+            if action not in outside_loop_gate_actions:
+                m_gate = re.fullmatch(r"(?:\./)?scripts/run_([A-Za-z0-9_]+)_gate\.sh", action)
+                if m_gate:
+                    producer_name = m_gate.group(1)
+                    if producer_name not in readiness_producers:
+                        errors.append(
+                            f"oracle {target} criterion #{idx}: producer {producer_name!r} "
+                            f"(from {action!r}) is not invoked in scripts/run_v1_3_readiness.sh"
+                        )
+            elif "run_nlab_conformance.sh" in action:
+                if "scripts/run_nlab_conformance.sh" not in readiness_src:
+                    errors.append(
+                        f"oracle {target} criterion #{idx}: scripts/run_nlab_conformance.sh "
+                        "is not invoked in scripts/run_v1_3_readiness.sh"
+                    )
+
+    if "scripts/run_nlab_conformance.sh" not in readiness_src:
+        errors.append("scripts/run_v1_3_readiness.sh does not invoke scripts/run_nlab_conformance.sh")
+
+    return errors
 
 
 def check_static(tag: str, role: str) -> list[str]:
@@ -73,6 +206,9 @@ def check_static(tag: str, role: str) -> list[str]:
         )
         if r.returncode != 0:
             errors.append(f"{script_args[0]} failed:\n{(r.stdout + r.stderr).strip()[:500]}")
+
+    # 6. Oracle-to-producer wiring contract (ctest-full::, CTEST_GATE_GROUPS, readiness loop, payload_predicate)
+    errors.extend(check_oracle_producer_wiring())
 
     return errors
 

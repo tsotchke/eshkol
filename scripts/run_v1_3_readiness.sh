@@ -184,7 +184,8 @@ run_final_evidence_phase() {
     failed_producers=()
     for producer in ad_exact_taylor ad_exact_coefficients ad_numerics symbolic_fields \
         sympy_exact_ad_oracle ad_nested signed_curvature v14_connection sblc sheaf \
-        topos ring transcript simplicial effective category monoidal groebner theory; do
+        topos ring transcript simplicial effective category monoidal groebner theory \
+        capability_policy manifold_atlas; do
         if ! bash "scripts/run_${producer}_gate.sh"; then
             failed_producers+=("$producer")
         fi

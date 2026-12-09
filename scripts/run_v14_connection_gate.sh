@@ -98,8 +98,10 @@ print(json.dumps({"kind": "v1_4_connection", "name": sys.argv[1], "value": sys.a
 # binary produced it.  ICC's test-execution receipt stamps exact-clean-current
 # source identity and hashes the declared executable as measurement input.
 probe_http_server_source_receipt() {
-    local icc_bin repo_name binding_output binding_status command_line jit_cache fingerprint_trace fingerprint_file out status snippet receipt_ok
+    local icc_bin repo_name binding_output binding_status command_line jit_cache fingerprint_trace fingerprint_file receipt_trace out status snippet receipt_ok
     PROBE_TOTAL=$((PROBE_TOTAL + 1))
+    receipt_trace="$TRACE_DIR/v14_http_server_roundtrip.jsonl"
+    rm -f "$receipt_trace"
     if [ -n "${ICC_BIN:-}" ]; then
         icc_bin="$ICC_BIN"
     elif [ -x "$HOME/Desktop/infinite_context_coder/bin/icc" ]; then
@@ -116,7 +118,7 @@ probe_http_server_source_receipt() {
         return
     fi
 
-    repo_name="${ICC_REPO_NAME:-eshkol}"
+    repo_name="${ICC_REPO_NAME:-${ICC_REPO:-eshkol}}"
     binding_output=$(ICC_BIN="$icc_bin" ICC_REPO_NAME="$repo_name" \
         bash "$REPO_ROOT/tests/v1_2_edge_cases/http_server_smoke_test.sh" \
         --verify-icc-checkout-only 2>&1)
@@ -153,7 +155,7 @@ probe_http_server_source_receipt() {
     receipt_ok=1
     if [ "$status" -eq 0 ]; then
         printf '%s' "$out" | python3 -c '
-import json, re, sys
+import json, os, re, sys
 try:
     payload = json.load(sys.stdin)
     record = payload.get("record", {})
@@ -162,7 +164,7 @@ try:
     data = (value.get("provenance", {}).get("data", {})
             if isinstance(value.get("provenance"), dict) else {})
     inputs = data.get("value") if isinstance(data, dict) else None
-    binary, stdlib_object, stdlib_bitcode, fingerprint_path = sys.argv[1:]
+    binary, stdlib_object, stdlib_bitcode, fingerprint_path, receipt_trace = sys.argv[1:]
     binary_rows = [row for row in inputs or []
                    if isinstance(row, dict) and row.get("path") == binary]
     required_paths = {stdlib_object, stdlib_bitcode, fingerprint_path}
@@ -186,10 +188,15 @@ try:
             if isinstance(row, dict) and row.get("path") in required_paths
         )
     )
+    if ok:
+        tmp_trace = receipt_trace + ".tmp"
+        with open(tmp_trace, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        os.replace(tmp_trace, receipt_trace)
 except Exception:
     ok = False
 raise SystemExit(0 if ok else 1)
-' "$ESHKOL_RUN" "$BUILD_DIR_PATH/stdlib.o" "$BUILD_DIR_PATH/stdlib.bc" "$fingerprint_file" || receipt_ok=0
+' "$ESHKOL_RUN" "$BUILD_DIR_PATH/stdlib.o" "$BUILD_DIR_PATH/stdlib.bc" "$fingerprint_file" "$receipt_trace" || receipt_ok=0
     else
         receipt_ok=0
     fi
@@ -227,24 +234,86 @@ probe_external_ci_evidence() {
 }
 
 # Verify a real, source-bound passing GitHub Actions workflow + job receipt on
-# the exact commit SHA being qualified. Fails closed if gh is unavailable or
-# no completed/success run containing the required job exists for HEAD.
+# the exact commit SHA being qualified. Uses the GitHub REST API directly when
+# GH_TOKEN / GITHUB_TOKEN is set (no gh CLI dependency on self-hosted runners),
+# falling back to gh CLI when no token is present, and fails closed if neither
+# is available or no completed/success job exists for HEAD.
 probe_ci_workflow_receipt() {
     local probe_id="$1" workflow_file="$2" job_pattern="$3"
-    local repo_slug target_sha wf_base receipt_out status
+    local repo_slug target_sha wf_base api_token receipt_out status
     PROBE_TOTAL=$((PROBE_TOTAL + 1))
     repo_slug="${GITHUB_REPOSITORY:-tsotchke/eshkol}"
     target_sha="${ESHKOL_RELEASE_COMMIT_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD)}"
     wf_base="$(basename "$workflow_file")"
-    if ! command -v gh >/dev/null 2>&1; then
+    api_token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+    if [ -z "$api_token" ] && ! command -v gh >/dev/null 2>&1; then
         PROBE_FAILURES=$((PROBE_FAILURES + 1))
-        emit_event "$probe_id" FAIL "gh CLI unavailable to verify $wf_base on $target_sha"
-        printf '  \xE2\x9C\x97 %-42s gh CLI unavailable\n' "$probe_id"
+        emit_event "$probe_id" FAIL "neither GH_TOKEN/GITHUB_TOKEN nor gh CLI available to verify $wf_base on $target_sha"
+        printf '  \xE2\x9C\x97 %-42s GitHub API token and gh CLI unavailable\n' "$probe_id"
         return
     fi
-    receipt_out=$(python3 - "$repo_slug" "$wf_base" "$target_sha" "$job_pattern" <<'PYCI'
-import json, re, subprocess, sys
+    receipt_out=$(python3 - "$repo_slug" "$wf_base" "$target_sha" "$job_pattern" 2>&1 <<'PYCI'
+import json, os, re, subprocess, sys, urllib.error, urllib.parse, urllib.request
+
 repo, wf, sha, pat = sys.argv[1:5]
+token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+api_base = (os.environ.get("ESHKOL_GITHUB_API_BASE") or "https://api.github.com").rstrip("/")
+
+if token:
+    def api_get(url):
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "eshkol-release-gate",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, ValueError) as exc:
+            print(f"GitHub REST API request failed ({url}): {exc}", file=sys.stderr)
+            sys.exit(1)
+
+    wf_q = urllib.parse.quote(wf, safe="")
+    sha_q = urllib.parse.quote(sha, safe="")
+    runs_url = f"{api_base}/repos/{repo}/actions/workflows/{wf_q}/runs?head_sha={sha_q}&per_page=20"
+    runs_payload = api_get(runs_url)
+    raw_runs = runs_payload.get("workflow_runs") if isinstance(runs_payload, dict) else None
+    if not isinstance(raw_runs, list):
+        print(f"GitHub REST API returned invalid workflow_runs payload for {wf}", file=sys.stderr)
+        sys.exit(1)
+    matching_runs = [r for r in raw_runs if isinstance(r, dict) and r.get("head_sha") == sha]
+    for run in matching_runs:
+        rid = run.get("id")
+        if rid is None:
+            continue
+        run_url = run.get("html_url", "")
+        for page in range(1, 6):
+            jobs_url = f"{api_base}/repos/{repo}/actions/runs/{rid}/jobs?per_page=100&page={page}"
+            jobs_payload = api_get(jobs_url)
+            page_jobs = jobs_payload.get("jobs") if isinstance(jobs_payload, dict) else None
+            if not isinstance(page_jobs, list):
+                print(f"GitHub REST API returned invalid jobs payload for run {rid}", file=sys.stderr)
+                sys.exit(1)
+            for job in page_jobs:
+                if not isinstance(job, dict):
+                    continue
+                name = job.get("name", "")
+                if re.search(pat, name) and job.get("conclusion") == "success":
+                    print(f"verified run={rid} job={name!r} sha={sha[:12]} url={run_url}")
+                    sys.exit(0)
+            if len(page_jobs) < 100:
+                break
+    print(
+        f"no passing {wf} job matching /{pat}/ found for commit {sha[:12]} "
+        f"(checked {len(matching_runs)} matching runs)",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
 cmd = ["gh", "run", "list", "--repo", repo, "--workflow", wf, "--commit", sha,
        "--limit", "10", "--json", "databaseId,status,conclusion,url"]
 r = subprocess.run(cmd, capture_output=True, text=True)
@@ -269,7 +338,7 @@ for run in runs:
 print(f"no passing {wf} job matching /{pat}/ found for commit {sha[:12]} (checked {len(runs)} runs)", file=sys.stderr)
 sys.exit(1)
 PYCI
-    2>&1)
+    )
     status=$?
     if [ "$status" -eq 0 ]; then
         emit_event "$probe_id" PASS "$receipt_out"

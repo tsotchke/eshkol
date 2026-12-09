@@ -104,6 +104,10 @@ module_load_path_engine_parity_gate	^load_path_engine_parity_test$	-	Relative (l
 squared_distance_exact_gate	^squared_distance_gradcheck$	-	Squared geodesic distance is exact and differentiable THROUGH the diagonal
 v140_codebase_gate	^(image_codecs_test|image_io_language_test|test_native_image_io_contract|runtime_regions_test|doc_truth_ratchet_unit|doc_truth_ratchet_phase1)$	6	v1.4.0 codebase row: built-in image codecs, region units, doc-truth ratchet phase 1
 native_cross_entropy_gradient_gate	^(cross_entropy_gradient_|tensor_backward_dual_impl_gradcheck$|qllm_bridge_gradcheck$)	7	Native CE gradients and explicit unsupported-loss refusals on JIT/AOT and both tensor lowerings
+v14_http_request_grammar	^(http_protocol_syntax_test|http_hostile_input_(jit|aot|vm)|http_wrapper_hostile_input_(jit|aot))$	6	HTTP request grammar and hostile input refusal across JIT/AOT/VM
+v14_websocket_handshake	^(websocket_handshake_test|http_hostile_input_(jit|vm))$	3	WebSocket handshake RFC 6455 key/upgrade validation and hostile input refusal
+v14_server_request_limits	^eshkol_server_(request_handling|handle_client)_test$	2	HTTP server request framing and header/body/deadline limits
+v14_merkle_domain_separation	^merkle_domain_separation_(jit|aot)$	2	core.merkle RFC 6962 leaf/interior domain separation across JIT/AOT
 GROUPS
 )
 

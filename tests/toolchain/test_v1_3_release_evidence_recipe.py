@@ -566,6 +566,220 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(seen.read_text(), str(ROOT / relative / "v1_3_required_ctest.junit.xml"))
 
+    def test_verifier_accepts_structured_runtime_event_status_and_rejects_fail(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / ".scratch") as temp:
+            temp_root = Path(temp)
+            repo = temp_root / "repo"
+            trace = repo / "trace"
+            (repo / ".icc").mkdir(parents=True)
+            trace.mkdir()
+            (repo / ".icc/completion-oracles.yaml").write_bytes((ROOT / ".icc/completion-oracles.yaml").read_bytes())
+            target = next(
+                item for item in yaml.safe_load((repo / ".icc/completion-oracles.yaml").read_text(encoding="utf-8"))["oracles"]
+                if item["name"] == "v1.4-connection"
+            )
+            records = [{"kind": "release_build_cohort", "name": "release_build_cohort_clean", "value": "PASS"}]
+            for criterion in target["requires"]:
+                if "runtime_event" in criterion:
+                    event = criterion["runtime_event"]
+                    for kind in event["event_kinds"]:
+                        for name in event["event_names"]:
+                            if name == "v14_http_server_roundtrip":
+                                records.append({
+                                    "schema": "icc.test_execution.v1",
+                                    "kind": kind,
+                                    "name": name,
+                                    "status": "PASS",
+                                    "value": {"status": "PASS", "source": {"dirty": False}},
+                                })
+                            else:
+                                records.append({"kind": kind, "name": name, "value": "PASS"})
+                elif "test_evidence" in criterion:
+                    records.append({
+                        "kind": "test_result",
+                        "name": verifier.TEST_ACTIONS[criterion["action"]],
+                        "value": {"passed": True, "summary": "fixture"},
+                    })
+            evidence = trace / "evidence.jsonl"
+            verifier_fixture(repo, trace, "v1.4-connection")
+
+            def check(rows):
+                evidence.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+                return subprocess.run(
+                    [sys.executable, str(ROOT / "scripts/verify_v1_3_release_evidence.py"),
+                     "--repo-root", str(repo), "--trace-dir", str(trace), "--target", "v1.4-connection"],
+                    capture_output=True, text=True,
+                    env={**os.environ, "PYTHONPATH": os.pathsep.join(
+                        [str(ROOT / "scripts")] +
+                        [p for p in [os.environ.get("PYTHONPATH", "")] if p])},
+                )
+
+            ok = check(records)
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+            for bad_value in ({"status": "FAIL"}, {"other": "PASS"}, "FAIL"):
+                with self.subTest(bad_value=bad_value):
+                    mutated = [
+                        ({**r, "value": bad_value} if r.get("name") == "v14_http_server_roundtrip" else r)
+                        for r in records
+                    ]
+                    bad = check(mutated)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertIn("v14_http_server_roundtrip", bad.stdout)
+
+    def test_v14_ctest_group_actions_match_ctest_gate_groups(self):
+        import re
+        ctest_src = (ROOT / "scripts/run_ctest_gate.sh").read_text(encoding="utf-8")
+        match = re.search(r"CTEST_GATE_GROUPS=\$\(cat <<'GROUPS'\n(.*?)\nGROUPS\n\)", ctest_src, re.S)
+        self.assertIsNotNone(match)
+        defined = {
+            line.strip().split("\t", 1)[0]
+            for line in match.group(1).splitlines()
+            if line.strip()
+        }
+        expected_v14_groups = {
+            "v14_http_request_grammar",
+            "v14_websocket_handshake",
+            "v14_server_request_limits",
+            "v14_merkle_domain_separation",
+        }
+        self.assertTrue(expected_v14_groups.issubset(defined), defined)
+        mapped_groups = {
+            name.removeprefix("ctest-group::")
+            for name in verifier.TEST_ACTIONS.values()
+            if name.startswith("ctest-group::")
+        }
+        self.assertTrue(expected_v14_groups.issubset(mapped_groups), mapped_groups)
+        self.assertTrue(mapped_groups.issubset(defined), f"undefined ctest-group(s): {mapped_groups - defined}")
+
+    def test_final_evidence_phase_invokes_capability_policy_and_manifold_atlas(self):
+        import re
+        match = re.search(r"for producer in (.*?);\s*do", self.readiness, re.S)
+        self.assertIsNotNone(match)
+        producers = set(match.group(1).replace("\\\n", " ").split())
+        for required in ("capability_policy", "manifold_atlas"):
+            self.assertIn(required, producers)
+            script = ROOT / f"scripts/run_{required}_gate.sh"
+            self.assertTrue(script.is_file() and os.access(script, os.X_OK), script)
+
+    @unittest.skipIf(os.name == "nt", "connection gate probe uses bash")
+    def test_probe_ci_workflow_receipt_uses_rest_api_without_gh_and_fails_closed(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import re
+        import shutil
+        import threading
+        import urllib.parse
+
+        gate_src = (ROOT / "scripts/run_v14_connection_gate.sh").read_text(encoding="utf-8")
+        fn_match = re.search(r"(probe_ci_workflow_receipt\(\) \{.*?\n\})", gate_src, re.S)
+        self.assertIsNotNone(fn_match)
+        fn_src = fn_match.group(1)
+
+        target_sha = "1234567890abcdef1234567890abcdef12345678"
+        wrong_sha = "fedcba0987654321fedcba0987654321fedcba09"
+        mode = {"current": "pass"}
+
+        class MockGitHubHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def do_GET(self):
+                if self.headers.get("Authorization") != "Bearer mock-gh-token":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                parsed = urllib.parse.urlparse(self.path)
+                qs = urllib.parse.parse_qs(parsed.query)
+                if parsed.path == "/repos/tsotchke/eshkol/actions/workflows/ci.yml/runs":
+                    run_sha = wrong_sha if mode["current"] == "wrong_sha" else target_sha
+                    body = {"workflow_runs": [{
+                        "id": 4242,
+                        "head_sha": run_sha,
+                        "html_url": "https://github.com/tsotchke/eshkol/actions/runs/4242",
+                    }]}
+                elif parsed.path == "/repos/tsotchke/eshkol/actions/runs/4242/jobs":
+                    page = int(qs.get("page", ["1"])[0])
+                    if mode["current"] == "pass":
+                        if page == 1:
+                            jobs = [{"name": f"other-job-{i}", "conclusion": "success"} for i in range(100)]
+                        else:
+                            jobs = [{"name": "linux-asan-lsan", "conclusion": "success"}]
+                    else:
+                        jobs = [{"name": "linux-asan-lsan", "conclusion": "failure"}]
+                    body = {"jobs": jobs}
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                raw = json.dumps(body).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), MockGitHubHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            api_base = f"http://127.0.0.1:{server.server_port}"
+            with tempfile.TemporaryDirectory(dir=ROOT / ".scratch") as temp:
+                bash_bin = shutil.which("bash") or "/bin/bash"
+                no_gh_bin = Path(temp) / "bin"
+                no_gh_bin.mkdir()
+                (no_gh_bin / "python3").symlink_to(sys.executable)
+                for tool in ("basename", "git"):
+                    resolved = shutil.which(tool)
+                    if resolved:
+                        (no_gh_bin / tool).symlink_to(resolved)
+
+                def invoke(run_mode, token="mock-gh-token"):
+                    mode["current"] = run_mode
+                    script = (
+                        'PROBE_TOTAL=0; PROBE_FAILURES=0\n'
+                        f'REPO_ROOT="{ROOT}"\n'
+                        'emit_event() { printf "EVENT|%s|%s|%s\\n" "$1" "$2" "$3"; }\n'
+                        + fn_src
+                        + '\nprobe_ci_workflow_receipt test_probe .github/workflows/ci.yml "asan-lsan"\n'
+                        + 'printf "COUNTS|%s|%s\\n" "$PROBE_TOTAL" "$PROBE_FAILURES"\n'
+                    )
+                    env = {
+                        "PATH": str(no_gh_bin),
+                        "GITHUB_REPOSITORY": "tsotchke/eshkol",
+                        "ESHKOL_RELEASE_COMMIT_SHA": target_sha,
+                        "ESHKOL_GITHUB_API_BASE": api_base,
+                    }
+                    if token is not None:
+                        env["GH_TOKEN"] = token
+                    return subprocess.run([bash_bin, "-c", script], capture_output=True, text=True, env=env, timeout=15)
+
+                # 1. Passing job on page 2 with no gh on PATH -> PASS
+                r_pass = invoke("pass")
+                self.assertEqual(r_pass.returncode, 0, r_pass.stderr)
+                self.assertIn("EVENT|test_probe|PASS|verified run=4242 job='linux-asan-lsan'", r_pass.stdout)
+                self.assertIn("COUNTS|1|0", r_pass.stdout)
+
+                # 2. Wrong head_sha -> FAIL
+                r_sha = invoke("wrong_sha")
+                self.assertEqual(r_sha.returncode, 0, r_sha.stderr)
+                self.assertIn("EVENT|test_probe|FAIL|", r_sha.stdout)
+                self.assertIn("COUNTS|1|1", r_sha.stdout)
+
+                # 3. Failed job conclusion -> FAIL
+                r_fail = invoke("fail")
+                self.assertEqual(r_fail.returncode, 0, r_fail.stderr)
+                self.assertIn("EVENT|test_probe|FAIL|", r_fail.stdout)
+                self.assertIn("COUNTS|1|1", r_fail.stdout)
+
+                # 4. Neither token nor gh on PATH -> FAIL closed
+                r_none = invoke("pass", token=None)
+                self.assertEqual(r_none.returncode, 0, r_none.stderr)
+                self.assertIn("EVENT|test_probe|FAIL|neither GH_TOKEN/GITHUB_TOKEN nor gh CLI available", r_none.stdout)
+                self.assertIn("COUNTS|1|1", r_none.stdout)
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     (ROOT / ".scratch").mkdir(exist_ok=True)
