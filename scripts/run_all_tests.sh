@@ -54,10 +54,71 @@ declare -a FAILED_SUITES
 declare -a SKIPPED_SUITES
 declare -a ALL_FAILURES  # "suite: test_name (reason)" entries
 
+ACTIVE_SUITE_PIDS=()
+ACTIVE_SUITE_DONE=()
+_ALL_TESTS_CLEANUP_DONE=0
+
+terminate_pid_tree() {
+    local sig="$1"
+    local root_pid="$2"
+    local child
+    if command -v pgrep >/dev/null 2>&1; then
+        for child in $(pgrep -P "$root_pid" 2>/dev/null || true); do
+            [ -n "$child" ] && [ "$child" != "$root_pid" ] || continue
+            terminate_pid_tree "$sig" "$child"
+        done
+    fi
+    pkill "-$sig" -P "$root_pid" 2>/dev/null || true
+    kill "-$sig" "$root_pid" 2>/dev/null || true
+}
+
+terminate_worker_pids() {
+    local pid
+    if [ "$#" -eq 0 ]; then
+        return 0
+    fi
+    for pid in "$@"; do
+        [ -n "$pid" ] || continue
+        terminate_pid_tree TERM "$pid"
+    done
+    sleep 0.2 2>/dev/null || sleep 1
+    for pid in "$@"; do
+        [ -n "$pid" ] || continue
+        terminate_pid_tree KILL "$pid"
+    done
+    for pid in "$@"; do
+        [ -n "$pid" ] || continue
+        wait "$pid" 2>/dev/null || true
+    done
+}
+
 cleanup_tests_tmpdir() {
+    local rc="${1:-$?}"
+    if [ "${_ALL_TESTS_CLEANUP_DONE:-0}" -ne 0 ]; then
+        return "$rc"
+    fi
+    _ALL_TESTS_CLEANUP_DONE=1
+    if [ "${#ACTIVE_SUITE_PIDS[@]}" -gt 0 ]; then
+        terminate_worker_pids "${ACTIVE_SUITE_PIDS[@]}"
+        ACTIVE_SUITE_PIDS=()
+        ACTIVE_SUITE_DONE=()
+    fi
     # TMPDIR_TESTS lives inside this run's private scratch directory, which the
     # shared helper owns and removes; nothing here reaches outside it.
     eshkol_test_isolation_cleanup
+    return "$rc"
+}
+
+on_all_tests_int() {
+    trap - INT TERM
+    cleanup_tests_tmpdir 130
+    exit 130
+}
+
+on_all_tests_term() {
+    trap - INT TERM
+    cleanup_tests_tmpdir 143
+    exit 143
 }
 
 require_regular_executable() {
@@ -104,6 +165,8 @@ run_suite_script() {
 TMPDIR_TESTS="$ESHKOL_TEST_TMPDIR/suite-logs"
 mkdir -p "$TMPDIR_TESTS"
 trap cleanup_tests_tmpdir EXIT
+trap on_all_tests_int INT
+trap on_all_tests_term TERM
 
 # Test scripts to run (in order)
 TEST_SCRIPTS=(
@@ -286,9 +349,6 @@ record_suite_result() {
     echo ""
 }
 
-ACTIVE_SUITE_PIDS=()
-ACTIVE_SUITE_DONE=()
-
 # Portable bounded worker pool (compatible with macOS Bash 3.2 and Linux Bash 5;
 # does not depend on `wait -n`).
 wait_for_suite_slot() {
@@ -300,7 +360,11 @@ wait_for_suite_slot() {
     while [ "${#ACTIVE_SUITE_PIDS[@]}" -ge "$max_jobs" ]; do
         jobs >/dev/null 2>&1 || true
         jobs -pr > "$jobs_file" 2>/dev/null || true
-        running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null) "
+        if [ -f "$jobs_file" ]; then
+            running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null || true) "
+        else
+            running_pids=" "
+        fi
         next_pids=()
         next_done=()
         i=0
@@ -408,8 +472,8 @@ else
         (
             run_suite_script "$script_path" >"$output_file" 2>&1
             worker_rc=$?
-            printf '%s\n' "$worker_rc" > "${rc_file}.tmp"
-            mv "${rc_file}.tmp" "$rc_file"
+            printf '%s\n' "$worker_rc" > "${rc_file}.tmp" && mv "${rc_file}.tmp" "$rc_file" || exit 1
+            exit 0
         ) &
         ACTIVE_SUITE_PIDS+=("$!")
         ACTIVE_SUITE_DONE+=("$rc_file")
@@ -446,10 +510,13 @@ else
             cat "$output_file"
         fi
         if [ -f "$rc_file" ]; then
-            suite_exit="$(cat "$rc_file")"
+            suite_exit="$(cat "$rc_file" 2>/dev/null || true)"
         else
             suite_exit=1
         fi
+        case "$suite_exit" in
+            ''|*[!0-9]*) suite_exit=1 ;;
+        esac
 
         record_suite_result "$suite_name" "$output_file" "$suite_exit"
     done

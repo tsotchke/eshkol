@@ -215,7 +215,76 @@ else
     WORK="$(mktemp -d "$SCRATCH_DIR/eshkol-vm-parity.XXXXXX")"
 fi
 : "${WORK:?WORK must be set}"
-if ! eshkol_durable_enabled; then trap 'rm -rf "$WORK"' EXIT; fi
+VM_ACTIVE_PIDS=()
+VM_ACTIVE_DONE=()
+_VM_CLEANUP_DONE=0
+
+terminate_pid_tree() {
+    local sig="$1"
+    local root_pid="$2"
+    local child
+    if command -v pgrep >/dev/null 2>&1; then
+        for child in $(pgrep -P "$root_pid" 2>/dev/null || true); do
+            [ -n "$child" ] && [ "$child" != "$root_pid" ] || continue
+            terminate_pid_tree "$sig" "$child"
+        done
+    fi
+    pkill "-$sig" -P "$root_pid" 2>/dev/null || true
+    kill "-$sig" "$root_pid" 2>/dev/null || true
+}
+
+terminate_worker_pids() {
+    local pid
+    if [ "$#" -eq 0 ]; then
+        return 0
+    fi
+    for pid in "$@"; do
+        [ -n "$pid" ] || continue
+        terminate_pid_tree TERM "$pid"
+    done
+    sleep 0.2 2>/dev/null || sleep 1
+    for pid in "$@"; do
+        [ -n "$pid" ] || continue
+        terminate_pid_tree KILL "$pid"
+    done
+    for pid in "$@"; do
+        [ -n "$pid" ] || continue
+        wait "$pid" 2>/dev/null || true
+    done
+}
+
+vm_cleanup() {
+    local rc="${1:-$?}"
+    if [ "${_VM_CLEANUP_DONE:-0}" -ne 0 ]; then
+        return "$rc"
+    fi
+    _VM_CLEANUP_DONE=1
+    if [ "${#VM_ACTIVE_PIDS[@]}" -gt 0 ]; then
+        terminate_worker_pids "${VM_ACTIVE_PIDS[@]}"
+        VM_ACTIVE_PIDS=()
+        VM_ACTIVE_DONE=()
+    fi
+    if ! eshkol_durable_enabled && [ -n "${WORK:-}" ]; then
+        rm -rf "$WORK"
+    fi
+    return "$rc"
+}
+
+vm_on_int() {
+    trap - INT TERM
+    vm_cleanup 130
+    exit 130
+}
+
+vm_on_term() {
+    trap - INT TERM
+    vm_cleanup 143
+    exit 143
+}
+
+trap vm_cleanup EXIT
+trap vm_on_int INT
+trap vm_on_term TERM
 export ESHKOL_JIT_CACHE_DIR="$WORK/jit-cache"
 mkdir -p "$ESHKOL_JIT_CACHE_DIR"
 
@@ -304,13 +373,21 @@ case_record_self_verdict() { # dir verdict path label
 
 case_write_outcome() { # dir pass fail infra found_checked found_stale found_infra
     local dir="$1"
-    printf '%d\t%d\t%d\t%d\t%d\t%d\n' "$2" "$3" "$4" "$5" "$6" "$7" > "$dir/outcome.tmp"
-    mv "$dir/outcome.tmp" "$dir/outcome"
+    printf '%d\t%d\t%d\t%d\t%d\t%d\n' "$2" "$3" "$4" "$5" "$6" "$7" > "$dir/outcome.tmp" \
+        && mv "$dir/outcome.tmp" "$dir/outcome" \
+        || return 1
+}
+
+vm_is_nonneg_int() {
+    case "${1:-}" in
+        ''|*[!0-9]*) return 1 ;;
+        *) return 0 ;;
+    esac
 }
 
 collect_case_dir() { # dir
     local dir="$1"
-    local c_pass=0 c_fail=0 c_infra=0 c_fc=0 c_fs=0 c_fi=0
+    local c_pass="" c_fail="" c_infra="" c_fc="" c_fs="" c_fi=""
     if [ -s "$dir/stdout.log" ]; then
         cat "$dir/stdout.log"
     fi
@@ -320,8 +397,10 @@ collect_case_dir() { # dir
     if [ -s "$dir/self_verdict.tsv" ]; then
         cat "$dir/self_verdict.tsv" >> "$SELF_VERDICT_MANIFEST"
     fi
-    if [ -f "$dir/outcome" ]; then
-        IFS="$(printf '\t')" read -r c_pass c_fail c_infra c_fc c_fs c_fi < "$dir/outcome"
+    if [ -s "$dir/outcome" ] \
+        && IFS="$(printf '\t')" read -r c_pass c_fail c_infra c_fc c_fs c_fi < "$dir/outcome" \
+        && vm_is_nonneg_int "$c_pass" && vm_is_nonneg_int "$c_fail" && vm_is_nonneg_int "$c_infra" \
+        && vm_is_nonneg_int "$c_fc" && vm_is_nonneg_int "$c_fs" && vm_is_nonneg_int "$c_fi"; then
         pass=$((pass + c_pass))
         fail=$((fail + c_fail))
         infra=$((infra + c_infra))
@@ -329,14 +408,11 @@ collect_case_dir() { # dir
         found_stale=$((found_stale + c_fs))
         found_infra=$((found_infra + c_fi))
     else
-        # Fail closed if a worker exited abnormally before publishing outcome.
+        # Fail closed if a worker exited abnormally or wrote an empty/corrupt outcome.
         fail=$((fail + 1))
-        echo "FAILED ${dir}::worker-crashed — worker exited without writing outcome"
+        echo "FAILED ${dir}::worker-crashed — worker exited without a valid outcome"
     fi
 }
-
-VM_ACTIVE_PIDS=()
-VM_ACTIVE_DONE=()
 
 # Portable bounded worker pool (macOS Bash 3.2 and Linux Bash 5; no `wait -n`).
 vm_wait_slot() {
@@ -348,7 +424,11 @@ vm_wait_slot() {
     while [ "${#VM_ACTIVE_PIDS[@]}" -ge "$max_jobs" ]; do
         jobs >/dev/null 2>&1 || true
         jobs -pr > "$jobs_file" 2>/dev/null || true
-        running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null) "
+        if [ -f "$jobs_file" ]; then
+            running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null || true) "
+        else
+            running_pids=" "
+        fi
         next_pids=()
         next_done=()
         i=0
@@ -443,7 +523,7 @@ run_corpus_case() {
             case_report "$d" "$nclass" "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" "$detail"
         fi
         case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
-        return 0
+        return $?
     fi
 
     ESHKOL_VM_NO_DISASM=1 eshkol_outcome_retry_guarded "$TIMEOUT_RUN" "$d/vmsrc.raw" "$d/vmsrc.err" \
@@ -480,13 +560,13 @@ run_corpus_case() {
             case_report "$d" INFRA "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
                 "eskb emit timed out/infra after retry (rc=$erc) — no parity verdict obtained"
             case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
-            return 0
+            return $?
         fi
         if [ $erc -ne 0 ] || [ ! -f "$eskb" ]; then
             case_report "$d" FAIL "$nodeid::native-vs-vm-eskb" "corpus_${base}_vmeskb" \
                 "eskb emit failed rc=$erc"
             case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" 0 0 0
-            return 0
+            return $?
         fi
         ESHKOL_VM_NO_DISASM=1 eshkol_outcome_retry_guarded "$TIMEOUT_RUN" "$d/vmeskb.raw" "$d/vmeskb.err" \
             "$VM_BIN" "$eskb"
@@ -537,14 +617,14 @@ run_found_case() {
         case_report "$d" INFRA "$nodeid::freshness" "found_${base}" \
             "reproducer recheck timed out/infra — no stale classification obtained"
         case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" "$w_found_checked" "$w_found_stale" "$w_found_infra"
-        return 0
+        return $?
     fi
     w_found_checked=$((w_found_checked+1))
     if grep -qE '^;{1,2}[[:space:]]*CONTROL' "$f"; then
         case_report "$d" PASS "$nodeid::freshness" "found_${base}" \
             "control fixture retained; it is not a filed defect"
         case_write_outcome "$d" "$w_pass" "$w_fail" "$w_infra" "$w_found_checked" "$w_found_stale" "$w_found_infra"
-        return 0
+        return $?
     fi
     normalize "$d/native.raw" "$d/native.out"
     normalize "$d/vm.raw" "$d/vm.out"

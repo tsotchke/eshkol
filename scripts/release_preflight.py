@@ -91,11 +91,16 @@ def check_ctest_count(build_dir: Path) -> list[str]:
     return errors
 
 
-POST_BUILD_SMOKE_CTEST_REGEX = (
-    r"^(node_identity_test|semantic_identity_test|platform_x11|"
-    r"v1_3_jit_cache_runtime_smoke|qubit_linearity_engine_parity_gate|"
-    r"closure_upvalue_capacity_overflow_gate|abi_layout_pin_test)$"
+POST_BUILD_SMOKE_CTESTS = (
+    "node_identity_test",
+    "semantic_identity_test",
+    "platform_x11",
+    "v1_3_jit_cache_runtime_smoke",
+    "qubit_linearity_engine_parity_gate",
+    "closure_upvalue_capacity_overflow_gate",
+    "abi_layout_pin_test",
 )
+POST_BUILD_SMOKE_CTEST_REGEX = "^(" + "|".join(POST_BUILD_SMOKE_CTESTS) + ")$"
 
 
 def check_post_build(post_build_dir: Path) -> list[str]:
@@ -107,11 +112,12 @@ def check_post_build(post_build_dir: Path) -> list[str]:
 
     with tempfile.TemporaryDirectory(prefix="eshkol-post-build-preflight-") as tmpdir:
         env = dict(os.environ)
+        env.pop("ESHKOL_DURABLE_WORK_ROOT", None)
         env["BUILD_DIR"] = str(resolved_dir)
         env["TRACE_DIR"] = tmpdir
         env["ESH0103_TRACE_DIR"] = tmpdir
 
-        checks = [
+        for label, cmd in (
             (
                 "scripts/run_node_identity_gate.py",
                 [sys.executable, str(ROOT / "scripts/run_node_identity_gate.py")],
@@ -120,24 +126,66 @@ def check_post_build(post_build_dir: Path) -> list[str]:
                 "tests/perf/nested_expr_compile_time_test.sh",
                 ["bash", str(ROOT / "tests/perf/nested_expr_compile_time_test.sh"), str(eshkol_run)],
             ),
-            (
-                "post-build critical smoke CTests",
-                [
-                    "ctest",
-                    "--test-dir",
-                    str(resolved_dir),
-                    "--output-on-failure",
-                    "-R",
-                    POST_BUILD_SMOKE_CTEST_REGEX,
-                ],
-            ),
-        ]
-
-        for label, cmd in checks:
+        ):
             r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
-            combined = (r.stdout + r.stderr).strip()
-            if r.returncode != 0 or (label == "post-build critical smoke CTests" and "No tests were found" in combined):
+            if r.returncode != 0:
+                combined = (r.stdout + r.stderr).strip()
                 errors.append(f"{label} failed (rc={r.returncode}):\n{combined[-1500:]}")
+
+        junit_path = os.path.join(tmpdir, "post_build_smoke.junit.xml")
+        ctest_cmd = [
+            "ctest",
+            "--test-dir",
+            str(resolved_dir),
+            "--output-on-failure",
+            "--output-junit",
+            junit_path,
+            "-R",
+            POST_BUILD_SMOKE_CTEST_REGEX,
+        ]
+        r = subprocess.run(ctest_cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+        combined = (r.stdout + r.stderr).strip()
+        if r.returncode != 0:
+            errors.append(f"post-build critical smoke CTests failed (rc={r.returncode}):\n{combined[-1500:]}")
+
+        # Inspect JUnit outcomes directly so skipped or partially missing smoke
+        # tests cannot slip past ctest exit 0. On Linux (including the release
+        # runner), all 7 tests including platform_x11 must execute and pass with
+        # 0 skips; on non-Linux hosts without X11/Xlib, platform_x11 may skip
+        # (exit 77) while all other 6 tests remain strictly required.
+        required_tests = set(POST_BUILD_SMOKE_CTESTS)
+        allow_platform_x11_skip = not sys.platform.startswith("linux")
+        if not os.path.isfile(junit_path):
+            if r.returncode == 0:
+                errors.append(
+                    f"post-build critical smoke CTests produced no JUnit report at {junit_path}:\n{combined[-1500:]}"
+                )
+        else:
+            try:
+                outcomes = rpc.junit_outcomes(junit_path)
+            except Exception as exc:
+                errors.append(
+                    f"post-build critical smoke CTests JUnit unreadable ({exc}):\n{combined[-1500:]}"
+                )
+            else:
+                missing = sorted(required_tests - set(outcomes))
+                if missing:
+                    errors.append(
+                        "post-build critical smoke CTests missing required test(s): "
+                        + ", ".join(missing)
+                    )
+                bad = []
+                for name in sorted(required_tests & set(outcomes)):
+                    verdict = outcomes[name]
+                    if verdict == "passed":
+                        continue
+                    if verdict == "skipped" and name == "platform_x11" and allow_platform_x11_skip:
+                        continue
+                    bad.append(f"{name}={verdict}")
+                if bad:
+                    errors.append(
+                        "post-build critical smoke CTests did not pass: " + ", ".join(bad)
+                    )
 
     return errors
 

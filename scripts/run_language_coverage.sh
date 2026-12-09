@@ -107,8 +107,55 @@ if [ -z "$RUNTIME_TRACE_DIRS" ]; then
     else
         GENERATED_TRACE_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/eshkol-language-coverage.XXXXXX")
     fi
+    Q_ACTIVE_PIDS=()
+    Q_ACTIVE_DONE=()
+    _Q_CLEANUP_DONE=0
+
+    terminate_pid_tree() {
+        local sig="$1"
+        local root_pid="$2"
+        local child
+        if command -v pgrep >/dev/null 2>&1; then
+            for child in $(pgrep -P "$root_pid" 2>/dev/null || true); do
+                [ -n "$child" ] && [ "$child" != "$root_pid" ] || continue
+                terminate_pid_tree "$sig" "$child"
+            done
+        fi
+        pkill "-$sig" -P "$root_pid" 2>/dev/null || true
+        kill "-$sig" "$root_pid" 2>/dev/null || true
+    }
+
+    terminate_worker_pids() {
+        local pid
+        if [ "$#" -eq 0 ]; then
+            return 0
+        fi
+        for pid in "$@"; do
+            [ -n "$pid" ] || continue
+            terminate_pid_tree TERM "$pid"
+        done
+        sleep 0.2 2>/dev/null || sleep 1
+        for pid in "$@"; do
+            [ -n "$pid" ] || continue
+            terminate_pid_tree KILL "$pid"
+        done
+        for pid in "$@"; do
+            [ -n "$pid" ] || continue
+            wait "$pid" 2>/dev/null || true
+        done
+    }
+
     cleanup() {
-        local rc=$?
+        local rc="${1:-$?}"
+        if [ "${_Q_CLEANUP_DONE:-0}" -ne 0 ]; then
+            return "$rc"
+        fi
+        _Q_CLEANUP_DONE=1
+        if [ "${#Q_ACTIVE_PIDS[@]}" -gt 0 ]; then
+            terminate_worker_pids "${Q_ACTIVE_PIDS[@]}"
+            Q_ACTIVE_PIDS=()
+            Q_ACTIVE_DONE=()
+        fi
         if eshkol_durable_enabled; then
             echo "Kept durable language-coverage traces: $GENERATED_TRACE_ROOT"
         elif [ "${KEEP_LANGUAGE_COVERAGE_TRACES:-0}" = 1 ] || [ "$rc" -ne 0 ]; then
@@ -119,7 +166,11 @@ if [ -z "$RUNTIME_TRACE_DIRS" ]; then
         eshkol_test_isolation_cleanup
         return "$rc"
     }
+    on_lc_int() { trap - INT TERM; cleanup 130 || true; exit 130; }
+    on_lc_term() { trap - INT TERM; cleanup 143 || true; exit 143; }
     trap cleanup EXIT
+    trap on_lc_int INT
+    trap on_lc_term TERM
     CORE_TRACE="$GENERATED_TRACE_ROOT/core"
     QUANTUM_TRACE="$GENERATED_TRACE_ROOT/quantum"
     mkdir -p "$CORE_TRACE" "$QUANTUM_TRACE"
@@ -239,7 +290,11 @@ if [ -z "$RUNTIME_TRACE_DIRS" ]; then
             while [ "${#Q_ACTIVE_PIDS[@]}" -ge "$max_jobs" ]; do
                 jobs >/dev/null 2>&1 || true
                 jobs -pr > "$jobs_file" 2>/dev/null || true
-                running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null) "
+                if [ -f "$jobs_file" ]; then
+                    running_pids=" $(tr '\n' ' ' < "$jobs_file" 2>/dev/null || true) "
+                else
+                    running_pids=" "
+                fi
                 next_pids=()
                 next_done=()
                 i=0
@@ -305,8 +360,7 @@ if [ -z "$RUNTIME_TRACE_DIRS" ]; then
                         "$QUANTUM_RUN" -r "$test" "-L$QUANTUM_BUILD_DIR_PATH" \
                         >"$q_log" 2>&1
                     w_rc=$?
-                    printf '%s\n' "$w_rc" > "${q_rc_file}.tmp"
-                    mv "${q_rc_file}.tmp" "$q_rc_file"
+                    printf '%s\n' "$w_rc" > "${q_rc_file}.tmp" && mv "${q_rc_file}.tmp" "$q_rc_file" || exit 1
                     exit 0
                 ) &
                 Q_ACTIVE_PIDS+=("$!")
@@ -323,10 +377,13 @@ if [ -z "$RUNTIME_TRACE_DIRS" ]; then
                     cat "$q_log"
                 fi
                 if [ -f "$q_rc_file" ]; then
-                    q_rc="$(cat "$q_rc_file")"
+                    q_rc="$(cat "$q_rc_file" 2>/dev/null || true)"
                 else
                     q_rc=1
                 fi
+                case "$q_rc" in
+                    ''|*[!0-9]*) q_rc=1 ;;
+                esac
                 if [ "$q_rc" -ne 0 ]; then
                     q_class=$(eshkol_outcome_classify_exit "$q_rc")
                     quantum_issues=$((quantum_issues + 1))
