@@ -535,6 +535,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                 head->variable.id = eshkol_ast_string_copy(builtin->second);
                 head->line = result.line;
                 head->column = result.column;
+                head->node_id = result.node_id;
                 op->op = ESHKOL_CALL_OP;
                 op->call_op.func = head;
             }

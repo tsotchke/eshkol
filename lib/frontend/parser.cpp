@@ -49,6 +49,7 @@
 #include <deque>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #if defined(__APPLE__) || defined(__linux__)
 #include <pthread.h>
 #endif
@@ -236,6 +237,341 @@ static inline void stamp_node(eshkol_ast_t& node, uint32_t line, uint32_t column
     node.line = line;
     node.column = column;
     node.node_id = eshkol_node_id_new(g_parse_filename_id, line, column);
+}
+
+/**
+ * @brief Ensure every synthetic/desugared AST node in @p root carries a
+ *        resolvable NodeId without altering any already-stamped node.
+ *
+ * Desugaring lowerings (case-lambda, parameterize, internal-define letrec*,
+ * delay/delay-force, define-values, do/cond, macro-replayed token tapes, ...)
+ * construct synthetic AST subtrees whose birth line/column are populated by
+ * EshkolAstBirthLocationScope while node_id starts at ESHKOL_NODE_ID_NONE.
+ * Walking the completed form iteratively at the parser exit choke points gives
+ * every synthetic node a substrate identity pointing at its originating source
+ * location while preserving every existing NodeId, span, and extent untouched.
+ */
+static void stamp_missing_nodes(eshkol_ast_t* root,
+                                uint32_t fallback_line,
+                                uint32_t fallback_column) {
+    if (!root || root->type == ESHKOL_INVALID) return;
+    struct StampItem {
+        eshkol_ast_t* node;
+        uint32_t line;
+        uint32_t col;
+    };
+    std::vector<StampItem> stack;
+    std::unordered_set<const eshkol_ast_t*> visited;
+    stack.push_back({root, fallback_line, fallback_column});
+
+    auto push_node = [&](eshkol_ast_t* child, uint32_t l, uint32_t c) {
+        if (child) stack.push_back({child, l, c});
+    };
+    auto push_array = [&](eshkol_ast_t* items, uint64_t count, uint32_t l, uint32_t c) {
+        if (!items) return;
+        for (uint64_t i = 0; i < count; ++i) {
+            stack.push_back({&items[i], l, c});
+        }
+    };
+    auto push_pattern = [&](eshkol_pattern_t* pat, uint32_t l, uint32_t c) {
+        if (!pat) return;
+        std::vector<eshkol_pattern_t*> pstack;
+        pstack.push_back(pat);
+        while (!pstack.empty()) {
+            eshkol_pattern_t* cur = pstack.back();
+            pstack.pop_back();
+            if (!cur) continue;
+            switch (cur->type) {
+                case PATTERN_LITERAL:
+                    push_node(cur->literal.value, l, c);
+                    break;
+                case PATTERN_PREDICATE:
+                    push_node(cur->predicate.predicate, l, c);
+                    break;
+                case PATTERN_CONS:
+                    if (cur->cons.car_pattern) pstack.push_back(cur->cons.car_pattern);
+                    if (cur->cons.cdr_pattern) pstack.push_back(cur->cons.cdr_pattern);
+                    break;
+                case PATTERN_LIST:
+                case PATTERN_VECTOR:
+                    if (cur->list.patterns) {
+                        for (uint64_t i = 0; i < cur->list.num_patterns; ++i) {
+                            if (cur->list.patterns[i]) pstack.push_back(cur->list.patterns[i]);
+                        }
+                    }
+                    break;
+                case PATTERN_OR:
+                    if (cur->or_pat.patterns) {
+                        for (uint64_t i = 0; i < cur->or_pat.num_patterns; ++i) {
+                            if (cur->or_pat.patterns[i]) pstack.push_back(cur->or_pat.patterns[i]);
+                        }
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+    };
+
+    while (!stack.empty()) {
+        StampItem item = stack.back();
+        stack.pop_back();
+        eshkol_ast_t* node = item.node;
+        if (!node || !visited.insert(node).second) continue;
+
+        const uint32_t cur_line = (node->line > 0) ? node->line : item.line;
+        const uint32_t cur_col  = (node->line > 0) ? node->column : item.col;
+        if (node->node_id == ESHKOL_NODE_ID_NONE) {
+            stamp_node(*node, cur_line, cur_col);
+        }
+
+        switch (node->type) {
+            case ESHKOL_CONS:
+                push_node(node->cons_cell.car, cur_line, cur_col);
+                push_node(node->cons_cell.cdr, cur_line, cur_col);
+                break;
+            case ESHKOL_TENSOR:
+                push_array(node->tensor_val.elements, node->tensor_val.total_elements, cur_line, cur_col);
+                break;
+            case ESHKOL_FUNC:
+                push_array(node->eshkol_func.variables, node->eshkol_func.num_variables, cur_line, cur_col);
+                break;
+            case ESHKOL_OP: {
+                eshkol_operations_t* op = &node->operation;
+                enum class StampRoute {
+                    Call, CallPayload, Sequence, Define, Lambda, Let, Match,
+                    Set, Guard, Raise, Values, CallCc, DynamicWind, The,
+                    Compose, Tensor, Diff, Derivative, Gradient, Jacobian,
+                    Hessian, Divergence, Curl, Laplacian, DirectionalDeriv,
+                    Taylor, WithRegion, Owned, Move, Shared, WeakRef, Borrow,
+                    CallWithValues, LetValues, CaseLambda, Parameterize,
+                    LetSyntax, Leaf
+                };
+                switch (eshkol::routeAstOperation(op->op,
+                    eshkol::AstRouteGroup<StampRoute::Call,
+                        ESHKOL_CALL_OP, ESHKOL_IF_OP, ESHKOL_COND_OP, ESHKOL_CASE_OP,
+                        ESHKOL_DO_OP, ESHKOL_WHEN_OP, ESHKOL_UNLESS_OP, ESHKOL_QUOTE_OP,
+                        ESHKOL_QUASIQUOTE_OP, ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP
+                    >{},
+                    eshkol::AstRouteGroup<StampRoute::CallPayload,
+                        ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP,
+                        ESHKOL_MAKE_FACT_OP, ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP,
+                        ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP,
+                        ESHKOL_FG_INFER_OP, ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP,
+                        ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP,
+                        ESHKOL_FG_UPDATE_CPT_OP, ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP,
+                        ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP,
+                        ESHKOL_FACTOR_GRAPH_PRED_OP, ESHKOL_WORKSPACE_PRED_OP, ESHKOL_KB_QUERY_PREFIX_OP,
+                        ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP, ESHKOL_DNC_LOC_ADDR_OP,
+                        ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP,
+                        ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP, ESHKOL_SDNC_PROGRAM_OP,
+                        ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP,
+                        ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP, ESHKOL_SDNC_PRED_OP
+                    >{},
+                    eshkol::AstRouteGroup<StampRoute::Sequence,
+                        ESHKOL_SEQUENCE_OP, ESHKOL_AND_OP, ESHKOL_OR_OP
+                    >{},
+                    eshkol::AstRouteGroup<StampRoute::Define, ESHKOL_DEFINE_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Lambda, ESHKOL_LAMBDA_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Let,
+                        ESHKOL_LET_OP, ESHKOL_LET_STAR_OP, ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP
+                    >{},
+                    eshkol::AstRouteGroup<StampRoute::Match, ESHKOL_MATCH_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Set, ESHKOL_SET_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Guard, ESHKOL_GUARD_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Raise, ESHKOL_RAISE_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Values, ESHKOL_VALUES_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::CallCc, ESHKOL_CALL_CC_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::DynamicWind, ESHKOL_DYNAMIC_WIND_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::The, ESHKOL_THE_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Compose, ESHKOL_COMPOSE_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Tensor, ESHKOL_TENSOR_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Diff, ESHKOL_DIFF_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Derivative, ESHKOL_DERIVATIVE_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Gradient, ESHKOL_GRADIENT_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Jacobian, ESHKOL_JACOBIAN_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Hessian, ESHKOL_HESSIAN_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Divergence, ESHKOL_DIVERGENCE_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Curl, ESHKOL_CURL_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Laplacian, ESHKOL_LAPLACIAN_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::DirectionalDeriv, ESHKOL_DIRECTIONAL_DERIV_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Taylor, ESHKOL_TAYLOR_OP, ESHKOL_DERIVATIVE_N_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::WithRegion, ESHKOL_WITH_REGION_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Owned, ESHKOL_OWNED_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Move, ESHKOL_MOVE_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Shared, ESHKOL_SHARED_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::WeakRef, ESHKOL_WEAK_REF_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Borrow, ESHKOL_BORROW_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::CallWithValues, ESHKOL_CALL_WITH_VALUES_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::LetValues,
+                        ESHKOL_LET_VALUES_OP, ESHKOL_LET_STAR_VALUES_OP
+                    >{},
+                    eshkol::AstRouteGroup<StampRoute::CaseLambda, ESHKOL_CASE_LAMBDA_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::Parameterize, ESHKOL_PARAMETERIZE_OP>{},
+                    eshkol::AstRouteGroup<StampRoute::LetSyntax,
+                        ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP
+                    >{},
+                    eshkol::AstRouteGroup<StampRoute::Leaf,
+                        ESHKOL_INVALID_OP, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP, ESHKOL_DIV_OP,
+                        ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP, ESHKOL_DEFINE_TYPE_OP, ESHKOL_HOTT_OP,
+                        ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP, ESHKOL_PROVIDE_OP, ESHKOL_TYPE_ANNOTATION_OP,
+                        ESHKOL_FORALL_OP, ESHKOL_DEFINE_SYNTAX_OP, ESHKOL_LOGIC_VAR_OP,
+                        ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_MAKE_PARAMETER_OP, ESHKOL_COND_EXPAND_OP,
+                        ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP
+                    >{}
+                )) {
+                    case StampRoute::Call:
+                        push_node(op->call_op.func, cur_line, cur_col);
+                        push_array(op->call_op.variables, op->call_op.num_vars, cur_line, cur_col);
+                        break;
+                    case StampRoute::CallPayload:
+                        push_array(op->call_op.variables, op->call_op.num_vars, cur_line, cur_col);
+                        break;
+                    case StampRoute::Sequence:
+                        push_array(op->sequence_op.expressions, op->sequence_op.num_expressions, cur_line, cur_col);
+                        break;
+                    case StampRoute::Define:
+                        push_node(op->define_op.value, cur_line, cur_col);
+                        push_array(op->define_op.parameters, op->define_op.num_params, cur_line, cur_col);
+                        break;
+                    case StampRoute::Lambda:
+                        push_node(op->lambda_op.body, cur_line, cur_col);
+                        push_array(op->lambda_op.parameters, op->lambda_op.num_params, cur_line, cur_col);
+                        push_array(op->lambda_op.captured_vars, op->lambda_op.num_captured, cur_line, cur_col);
+                        break;
+                    case StampRoute::Let:
+                        push_node(op->let_op.body, cur_line, cur_col);
+                        push_array(op->let_op.bindings, op->let_op.num_bindings, cur_line, cur_col);
+                        break;
+                    case StampRoute::Match:
+                        push_node(op->match_op.expr, cur_line, cur_col);
+                        if (op->match_op.clauses) {
+                            for (uint64_t i = 0; i < op->match_op.num_clauses; ++i) {
+                                push_pattern(op->match_op.clauses[i].pattern, cur_line, cur_col);
+                                push_node(op->match_op.clauses[i].guard, cur_line, cur_col);
+                                push_node(op->match_op.clauses[i].body, cur_line, cur_col);
+                            }
+                        }
+                        break;
+                    case StampRoute::Set:
+                        push_node(op->set_op.value, cur_line, cur_col);
+                        break;
+                    case StampRoute::Guard:
+                        push_array(op->guard_op.clauses, op->guard_op.num_clauses, cur_line, cur_col);
+                        push_array(op->guard_op.body, op->guard_op.num_body_exprs, cur_line, cur_col);
+                        break;
+                    case StampRoute::Raise:
+                        push_node(op->raise_op.exception, cur_line, cur_col);
+                        break;
+                    case StampRoute::Values:
+                        push_array(op->values_op.expressions, op->values_op.num_values, cur_line, cur_col);
+                        break;
+                    case StampRoute::CallCc:
+                        push_node(op->call_cc_op.proc, cur_line, cur_col);
+                        break;
+                    case StampRoute::DynamicWind:
+                        push_node(op->dynamic_wind_op.before, cur_line, cur_col);
+                        push_node(op->dynamic_wind_op.thunk, cur_line, cur_col);
+                        push_node(op->dynamic_wind_op.after, cur_line, cur_col);
+                        break;
+                    case StampRoute::The:
+                        push_node(op->the_op.expr, cur_line, cur_col);
+                        break;
+                    case StampRoute::Compose:
+                        push_node(op->compose_op.func_a, cur_line, cur_col);
+                        push_node(op->compose_op.func_b, cur_line, cur_col);
+                        break;
+                    case StampRoute::Tensor:
+                        push_array(op->tensor_op.elements, op->tensor_op.total_elements, cur_line, cur_col);
+                        break;
+                    case StampRoute::Diff:
+                        push_node(op->diff_op.expression, cur_line, cur_col);
+                        break;
+                    case StampRoute::Derivative:
+                        push_node(op->derivative_op.function, cur_line, cur_col);
+                        push_node(op->derivative_op.point, cur_line, cur_col);
+                        break;
+                    case StampRoute::Gradient:
+                        push_node(op->gradient_op.function, cur_line, cur_col);
+                        push_node(op->gradient_op.point, cur_line, cur_col);
+                        break;
+                    case StampRoute::Jacobian:
+                        push_node(op->jacobian_op.function, cur_line, cur_col);
+                        push_node(op->jacobian_op.point, cur_line, cur_col);
+                        break;
+                    case StampRoute::Hessian:
+                        push_node(op->hessian_op.function, cur_line, cur_col);
+                        push_node(op->hessian_op.point, cur_line, cur_col);
+                        break;
+                    case StampRoute::Divergence:
+                        push_node(op->divergence_op.function, cur_line, cur_col);
+                        push_node(op->divergence_op.point, cur_line, cur_col);
+                        break;
+                    case StampRoute::Curl:
+                        push_node(op->curl_op.function, cur_line, cur_col);
+                        push_node(op->curl_op.point, cur_line, cur_col);
+                        break;
+                    case StampRoute::Laplacian:
+                        push_node(op->laplacian_op.function, cur_line, cur_col);
+                        push_node(op->laplacian_op.point, cur_line, cur_col);
+                        break;
+                    case StampRoute::DirectionalDeriv:
+                        push_node(op->directional_deriv_op.function, cur_line, cur_col);
+                        push_node(op->directional_deriv_op.point, cur_line, cur_col);
+                        push_node(op->directional_deriv_op.direction, cur_line, cur_col);
+                        break;
+                    case StampRoute::Taylor:
+                        push_node(op->taylor_op.function, cur_line, cur_col);
+                        push_node(op->taylor_op.point, cur_line, cur_col);
+                        push_node(op->taylor_op.order, cur_line, cur_col);
+                        break;
+                    case StampRoute::WithRegion:
+                        push_array(op->with_region_op.body, op->with_region_op.num_body_exprs, cur_line, cur_col);
+                        break;
+                    case StampRoute::Owned:
+                        push_node(op->owned_op.value, cur_line, cur_col);
+                        break;
+                    case StampRoute::Move:
+                        push_node(op->move_op.value, cur_line, cur_col);
+                        break;
+                    case StampRoute::Shared:
+                        push_node(op->shared_op.value, cur_line, cur_col);
+                        break;
+                    case StampRoute::WeakRef:
+                        push_node(op->weak_ref_op.value, cur_line, cur_col);
+                        break;
+                    case StampRoute::Borrow:
+                        push_node(op->borrow_op.value, cur_line, cur_col);
+                        push_array(op->borrow_op.body, op->borrow_op.num_body_exprs, cur_line, cur_col);
+                        break;
+                    case StampRoute::CallWithValues:
+                        push_node(op->call_with_values_op.producer, cur_line, cur_col);
+                        push_node(op->call_with_values_op.consumer, cur_line, cur_col);
+                        break;
+                    case StampRoute::LetValues:
+                        push_array(op->let_values_op.producers, op->let_values_op.num_bindings, cur_line, cur_col);
+                        push_node(op->let_values_op.body, cur_line, cur_col);
+                        break;
+                    case StampRoute::CaseLambda:
+                        push_array(op->case_lambda_op.clauses, op->case_lambda_op.num_clauses, cur_line, cur_col);
+                        break;
+                    case StampRoute::Parameterize:
+                        push_array(op->parameterize_op.params, op->parameterize_op.num_bindings, cur_line, cur_col);
+                        push_array(op->parameterize_op.values, op->parameterize_op.num_bindings, cur_line, cur_col);
+                        push_node(op->parameterize_op.body, cur_line, cur_col);
+                        break;
+                    case StampRoute::LetSyntax:
+                        push_node(op->let_syntax_op.body, cur_line, cur_col);
+                        break;
+                    case StampRoute::Leaf:
+                        break;
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
 }
 
 /* Emit error with file:line:col + caret underline.
@@ -12178,11 +12514,21 @@ static eshkol_ast_t parse_token_tape(std::vector<Token> tokens,
     const char* const previous_source = g_parse_source;
     g_parser_macro_names = &names;
     g_parse_source = NULL;   // positions name the original text, not this replay
+    uint32_t fallback_line = eshkol_ast_birth_location.line;
+    uint32_t fallback_col = eshkol_ast_birth_location.column;
+    for (const auto& t : tokens) {
+        if (t.line > 0) {
+            fallback_line = t.line;
+            fallback_col = t.column;
+            break;
+        }
+    }
     eshkol_ast_t result;
     {
         SchemeTokenizer tokenizer(std::move(tokens));
         result = parse_expression(tokenizer).run();
     }
+    stamp_missing_nodes(&result, fallback_line, fallback_col);
     g_parse_source = previous_source;
     g_parser_macro_names = previous_names;
     return result;
@@ -12410,6 +12756,7 @@ static eshkol_ast_t parse_next_ast_from_stream_body(std::istream &in_stream)
              * that assign `line`) gives complete provenance with no chance of a
              * missed site. Inner nodes stay 0 and inherit this form's file. */
             result.source_file_id = g_parse_filename_id;
+            stamp_missing_nodes(&result, form_line, form_column);
 
             /* Close the form's span. This is the one place in the frontend
              * that knows where a construct ENDS: the tokenizer reports where
