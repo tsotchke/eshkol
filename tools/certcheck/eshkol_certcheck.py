@@ -22,6 +22,8 @@ Usage:
                                           dependency of one that is
     eshkol_certcheck.py --memory-limit-mib N ...
                                           cap the process address space
+    eshkol_certcheck.py --report-work ... also print counted work per claim
+                                          and per document, refusals included
 
 Exit status 0 iff every claim in every file is ACCEPTED (or CONDITIONAL
 without --strict); 1 if any claim is REJECTED or its subject is not the
@@ -712,11 +714,14 @@ DOCUMENT_LIMITS = {
 
 
 class DocumentBudget:
-    """Work and term products of every ideal_invariance claim of one document, summed."""
+    """Work and term products of every accounted claim of one document, summed, whatever the claim's
+    verdict: what a refused or stopped claim consumed before its verdict is counted like any other.
+    peak is the largest residence estimate any one claim of the document reached."""
 
     def __init__(self):
         self.work = 0
         self.products = 0
+        self.peak = 0
 
 
 class OversizedInteger(Exception):
@@ -774,6 +779,8 @@ class IIBudget:
         self.live += nbytes
         if self.live > self.peak:
             self.peak = self.live
+            if self.document is not None and self.peak > self.document.peak:
+                self.document.peak = self.peak
         if self.live > II_LIMITS["residence"]:
             ii_stop("residence", "aggregate live residence exhausted")
 
@@ -1677,9 +1684,11 @@ def load(path):
                       parse_constant=reject_constant, parse_int=bounded_integer)
 
 
-def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None, tally=None):
+def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None, tally=None, report_work=False):
     """True iff every claim is accepted. @p tally, when given, collects
-    'inconclusive' and 'subject_established' for the caller's exit status."""
+    'inconclusive' and 'subject_established' for the caller's exit status.
+    @p report_work adds, after every claim and at the end of the document, the
+    work the checker counted, including that of claims it refused or stopped."""
     tally = tally if tally is not None else {}
     if not (isinstance(doc, dict) and doc.get("schema") == SCHEMA and isinstance(doc.get("claims"), list)):
         print(f"{name}: REJECTED document: schema must be {SCHEMA} with a claims list", file=out)
@@ -1699,8 +1708,11 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
         tally["rejected"] = True
     registry = tally.setdefault("registry", ParentRegistry())
     registry.begin_document()
+    held = 0
     for i, claim in enumerate(claims):
+        work_before, products_before = budget.work, budget.products
         verdict, detail = check_claim(claim, budget, registry)
+        held = max(held, registry.residence)
         kind = claim.get("kind", "?") if isinstance(claim, dict) else "?"
         label = claim.get("label", f"#{i}") if isinstance(claim, dict) else f"#{i}"
         if (expect_subject is not None and kind in DEPENDENCY_KINDS and verdict == "ACCEPTED"
@@ -1718,12 +1730,18 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
                 verdict = "SUBJECT-MISMATCH"
                 detail = f"subject.mismatch: the claim holds for {subject}, not for the expected {expect_subject}"
         print(f"  {verdict} kind={kind} label={label!r}: {detail}", file=out)
+        if report_work:
+            print(f"    WORK claim_work={budget.work - work_before} claim_term_products={budget.products - products_before} "
+                  f"document_work={budget.work}", file=out)
         if verdict == "INCONCLUSIVE":
             tally["inconclusive"] = True
             ok = False
         elif verdict in ("REJECTED", "SUBJECT-MISMATCH") or (strict and verdict == "CONDITIONAL"):
             tally["rejected"] = True
             ok = False
+    if report_work:
+        print(f"  WORK document_work={budget.work} document_term_products={budget.products} "
+              f"largest_claim_residence={budget.peak} largest_record_residence={held}", file=out)
     return ok
 
 
@@ -1760,6 +1778,8 @@ def main(argv=None):
     ap.add_argument("--trusted-base", action="store_true", help="print the trusted-base statement")
     ap.add_argument("--expect-subject", metavar="sha256:HEX",
                     help="require every claim of a kind that has a subject to be about this one, and at least one to establish it")
+    ap.add_argument("--report-work", action="store_true",
+                    help="print the counted work of every claim, refused and stopped claims included, and document totals")
     ap.add_argument("--memory-limit-mib", type=int, metavar="N",
                     help="cap the address space of this process (POSIX); exhaustion is INCONCLUSIVE")
     args = ap.parse_args(argv)
@@ -1807,7 +1827,7 @@ def main(argv=None):
             ok = False
             tally["inconclusive"] = True
             continue
-        ok = check_document(doc, str(f), args.strict, expect_subject=expect, tally=tally) and ok
+        ok = check_document(doc, str(f), args.strict, expect_subject=expect, tally=tally, report_work=args.report_work) and ok
     if expect is not None:
         ok = settle_expectation(expect, tally) and ok
     if ok:

@@ -9,13 +9,24 @@ polynomial_map_invariance_composition.
 
 Not a correctness suite and not registered with ctest: it measures. Each case
 is one document; its last claim is the one measured, the claims before it are
-the evidence it depends on. The document is checked in a child process. For
-each case: the verdict and identifier of the last claim, the checker's own
-counters for it (term products, work units, estimated peak residence), the
-size of the document and of the last claim, the wall time and peak resident
-set of the child (whole document), and wall time per work unit of the whole
-document. A second run under an address-space cap must give the same verdict
-or INCONCLUSIVE; anything else is a containment failure.
+the evidence it depends on. The document is checked in a child process with
+--report-work. For each case: the verdict and identifier of the last claim;
+the work the checker counted for it and for the whole document, in both cases
+including what refused and stopped claims consumed before their verdict; the
+largest residence estimate of any claim and of the dependency record; the size
+of the document and of the last claim; the wall time and peak resident set of
+the child.
+
+Two memory figures are reported and they measure different runs. "Peak RSS,
+uncapped" is the resident set the unconstrained check actually reached. The
+second run repeats the check with the address space of the process capped
+(--memory-limit-mib). A case whose uncapped resident set exceeds the cap
+cannot complete under it: containment means the capped run then ends as
+INCONCLUSIVE with exit status 3, never as a different verdict and never by an
+uncontrolled failure, and its own resident set stays below the cap. Parsing
+the document is the largest resident cost of large documents; it is bounded by
+the document byte limit, not by the checker's residence estimates, which count
+polynomial arithmetic only.
 
 Families:
   direct-degree        g = (x^2+y^2)^k under a rational rotation, to the composition degree limit
@@ -29,7 +40,9 @@ Families:
                        premises and with compact members of a family as premises; the direct claims for comparison
   chain                compositions nested to the depth limit with coefficient lengths growing along the chain
   forced-work          a short claim whose stated composite is false: work until refusal or limit
-  record               many premises of the term limit held for one composition
+  record               many premises of the term limit held for one composition; the record residence limit reached
+  registry             the parent entry limit of one document reached with real parents
+  document             the claim-count and byte limits of one document reached with real claims
 
 It is a sample, not a search: the globally worst admissible claim is not claimed.
 Prints "RESULT: CAMPAIGN COMPLETE" iff every case gave its expected verdict
@@ -390,29 +403,58 @@ def build_cases():
     for count in (2, 32, 200):
         case("record", f"{count} premises of 4096 terms held, one composition of the first two", lambda count=count: record(count), "ACCEPTED|INCONCLUSIVE")
 
+    def record_last(count):
+        claims = record(count)
+        n, names = 16, [f"v{i}" for i in range(16)]
+        last, before = claims[count - 1], claims[count - 2]
+        fixed = [var(i, n) for i in range(1, n)]
+        hx = lambda c: {tuple(t["e"]): Fraction(int(t["c"]["v"])) for t in c["inputs"]["map"][0]}
+        W = [add(add(hx(before), hx(last)), var(0, n), -1)] + fixed
+        return claims[:-1] + [composition(before, before["inputs"], last, last["inputs"], proposition(names, [var(n - 1, n)], W))]
+    case("record", "200 premises of 4096 terms, composition of the last two: their propositions are beyond the record residence limit",
+         lambda: record_last(200), "INCONCLUSIVE")
+
+    def parents(count):
+        n = 3                                                # c, x, y
+        return [parent(["c"], ["x", "y"], [], [var(2, n)], [add(var(1, n), scaled(mul(var(0, n), var(2, n)), i + 1)), var(2, n)], [[]], f"shear-{i}")
+                for i in range(count)]
+    case("registry", "256 parametric parents in one document (entry limit)", lambda: parents(256), "ACCEPTED")
+    case("registry", "257 parametric parents in one document: beyond the entry limit", lambda: parents(257), "INCONCLUSIVE")
+
+    def small_claims(count):
+        return [direct(XY, [var(1, 2)], [add(var(0, 2), scaled(var(1, 2), i + 1)), var(1, 2)], f"shear-{i}") for i in range(count)]
+    case("document", "4096 direct claims in one document (claim-count limit)", lambda: small_claims(4096), "ACCEPTED")
+    case("document", "4097 direct claims: beyond the claim-count limit", lambda: small_claims(4097), "INCONCLUSIVE")
+    case("document", "245 premises of 4096 terms: document beyond the 64 MiB byte limit", lambda: record(245)[:-1], "INCONCLUSIVE")
+    case("document", "232 premises of 4096 terms: document just within the byte limit", lambda: record(232)[:-1], "ACCEPTED|INCONCLUSIVE")
+
 
 def run(claims, extra=()):
+    """One child process over the document. -> dict of what the checker and the operating system reported."""
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "doc.json"
         f.write_text(canon({"schema": "eshkol.certificate.v1", "program": "stress", "claims": claims}))
         size = f.stat().st_size
         code = ("import resource,subprocess,sys,time;t=time.time();p=subprocess.run([sys.executable,*sys.argv[1:]],capture_output=True,text=True);"
                 "print(p.stdout+p.stderr);print('CHILD',p.returncode,time.time()-t,resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)")
-        out = subprocess.run([sys.executable, "-c", code, str(CHECKER), *extra, str(f)], capture_output=True, text=True, timeout=7200).stdout
+        out = subprocess.run([sys.executable, "-c", code, str(CHECKER), "--report-work", *extra, str(f)], capture_output=True, text=True, timeout=7200).stdout
     child = [l for l in out.splitlines() if l.startswith("CHILD ")][-1].split()
-    status, wall, rss = int(child[1]), float(child[2]), int(child[3]) // 1024
+    r = {"status": int(child[1]), "wall": float(child[2]), "rss": int(child[3]) // 1024, "size": size, "counters": {}, "claim_work": None, "document": {}}
     lines = [l.strip() for l in out.splitlines() if " kind=" in l and l.strip().split()[0] in ("ACCEPTED", "REJECTED", "INCONCLUSIVE")]
-    total = sum(int(w.split("=")[1]) for l in lines for w in l.split() if w.startswith("work="))
+    works = [l.split() for l in out.splitlines() if l.startswith("    WORK ")]
+    total = [l.split() for l in out.splitlines() if l.startswith("  WORK ")]
+    if total:
+        r["document"] = {k: int(v) for k, v in (w.split("=") for w in total[-1][1:])}
     if len(lines) == len(claims):
         line = lines[-1]
-        verdict = line.split()[0]
-        ident = "" if verdict == "ACCEPTED" else line.split(": ", 1)[1].split(":")[0]
-    else:                                   # the document itself was refused or the process was stopped
-        line = out.strip().splitlines()[-2] if len(out.strip().splitlines()) > 1 else out
-        verdict = "INCONCLUSIVE" if status == 3 else "REJECTED"
-        ident = "document: " + next((l.strip()[:60] for l in out.splitlines() if "resource." in l or "REJECTED" in l), line[:60])
-    counters = {k: int(v) for k, v in (w.split("=") for w in line.split() if w.startswith(("term_products=", "work=", "peak_residence=")))}
-    return verdict, ident, counters, wall, status, size, rss, total
+        r["verdict"] = line.split()[0]
+        r["ident"] = "" if r["verdict"] == "ACCEPTED" else line.split(": ", 1)[1].split(":")[0]
+        r["counters"] = {k: int(v) for k, v in (w.split("=") for w in line.split() if w.startswith(("term_products=", "work=", "peak_residence=")))}
+        r["claim_work"] = int(works[-1][1].split("=")[1])          # counted for the last claim whatever its verdict
+    else:                                   # the document itself was refused, or the process was stopped by the cap
+        r["verdict"] = "INCONCLUSIVE" if r["status"] == 3 else "REJECTED"
+        r["ident"] = "document: " + next((l.split(": ", 1)[1].split(":")[0][:48] for l in out.splitlines() if "resource." in l), "no claim verdict")
+    return r
 
 
 def main():
@@ -422,23 +464,29 @@ def main():
     a = ap.parse_args()
     build_cases()
     bad = 0
-    print("family | case | claims | document bytes | last claim bytes | build s | verdict | products | work | est. residence MiB | document work | wall s | peak RSS MiB | ns per work unit | capped verdict")
+    print("family | case | claims | document bytes | last claim bytes | build s | verdict | last claim work | document work | "
+          "largest claim residence MiB | record residence MiB | wall s | peak RSS MiB, uncapped | ns per work unit | "
+          f"verdict under a {a.memory_limit_mib} MiB address-space cap | peak RSS MiB, capped")
     for family, name, builder, want in CASES:
         if a.only and a.only != family:
             continue
         t0 = time.time()
         claims = builder()
         built = time.time() - t0
-        verdict, ident, k, wall, status, size, rss, total = run(claims)
-        cv, ci, _, _, cstatus, _, _, _ = run(claims, ("--memory-limit-mib", str(a.memory_limit_mib)))
-        expected_status = 1 if verdict == "REJECTED" else 3 if verdict == "INCONCLUSIVE" else 0
-        contained = (cv == verdict and cstatus == status) or (cv == "INCONCLUSIVE" and cstatus == 3)
-        ok = verdict in want.split("|") and contained and status == expected_status
+        r = run(claims)
+        c = run(claims, ("--memory-limit-mib", str(a.memory_limit_mib)))
+        expected_status = 1 if r["verdict"] == "REJECTED" else 3 if r["verdict"] == "INCONCLUSIVE" else 0
+        contained = (c["verdict"] == r["verdict"] and c["status"] == r["status"]) or (c["verdict"] == "INCONCLUSIVE" and c["status"] == 3)
+        ok = r["verdict"] in want.split("|") and contained and r["status"] == expected_status
         bad += not ok
-        cells = [family, name, str(len(claims)), str(size), str(len(canon(claims[-1]))), f"{built:.2f}", f"{verdict} {ident}".strip(),
-                 str(k.get("term_products", "-")), str(k.get("work", "-")),
-                 f"{k['peak_residence'] / 1048576:.2f}" if "peak_residence" in k else "-", str(total), f"{wall:.2f}", str(rss),
-                 f"{wall * 1e9 / total:.1f}" if total else "-", f"{cv} {ci}".strip() + f" exit {cstatus}" + ("" if ok else "  <-- UNEXPECTED")]
+        doc = r["document"]
+        mib = lambda key: f"{doc[key] / 1048576:.2f}" if key in doc else "-"
+        total = doc.get("document_work")
+        cells = [family, name, str(len(claims)), str(r["size"]), str(len(canon(claims[-1]))), f"{built:.2f}", f"{r['verdict']} {r['ident']}".strip(),
+                 str(r["claim_work"]) if r["claim_work"] is not None else "-", str(total) if total is not None else "-",
+                 mib("largest_claim_residence"), mib("largest_record_residence"), f"{r['wall']:.2f}", str(r["rss"]),
+                 f"{r['wall'] * 1e9 / total:.1f}" if total else "-",
+                 f"{c['verdict']} {c['ident']}".strip() + f" exit {c['status']}" + ("" if ok else "  <-- UNEXPECTED"), str(c["rss"])]
         print(" | ".join(cells), flush=True)
     print("RESULT: CAMPAIGN COMPLETE" if not bad else f"RESULT: {bad} UNEXPECTED")
     return 0 if not bad else 1

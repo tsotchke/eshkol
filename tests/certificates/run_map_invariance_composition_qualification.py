@@ -13,6 +13,7 @@ Sections:
   dependency  absent, rejected, stopped, mismatched, duplicated and later premises
   shape       encodings the checker must refuse
   limits      degree of the composite, depth, residence of the record, document budget
+  accounting  --report-work: work of accepted, rejected and stopped claims, per claim and per document
   subject     expected-subject admission of a composition and of its dependencies
   status      process exit status
   producer    claims written by lib/core/map_invariance_composition.esk
@@ -414,6 +415,49 @@ def subject_cli():
     record("subject", "a rejected composition about the expected subject: not admitted", rc == 1 and "invalid.composite-mismatch" in out and "subject.unestablished" in out, f"rc={rc}")
 
 
+def accounting():
+    """--report-work: what a refused or stopped claim consumed is counted and reported."""
+    xs, G, T, U = PAIRS["two shears of degree three"]
+    dT, dU = q.direct_claim(xs, G, T, "first"), q.direct_claim(xs, G, U, "second")
+    good = composition_claim(dT, dU, q.proposition(xs, G, compose(xs, T, U)))
+    false = composition_claim(dT, dU, q.proposition(xs, G, xs), "false-composite")
+    hi = q.direct_claim([x, y], [y], [x + y ** 9, y], "degree-nine")
+    stopped = composition_claim(hi, hi, q.proposition([x, y], [y], [x + 2 * y ** 9, y]), "stopped")
+
+    def works(out):
+        claim = [int(l.split()[1].split("=")[1]) for l in out.splitlines() if l.startswith("    WORK ")]
+        total = [dict(w.split("=") for w in l.split()[1:]) for l in out.splitlines() if l.startswith("  WORK ")]
+        return claim, [{k: int(v) for k, v in t.items()} for t in total]
+    rc, out = run_cli([[dT, dU, good]], "--report-work")
+    claim, total = works(out)
+    stated = [int(l.split("work=")[1].split()[0]) for l in out.splitlines() if "  ACCEPTED" in l]
+    record("accounting", "work reported for an accepted claim is the work its verdict line states", rc == 0 and claim == stated and len(claim) == 3, str(claim))
+    record("accounting", "document work is the sum over its claims", len(total) == 1 and total[0]["document_work"] == sum(claim), str(total))
+    record("accounting", "record and claim residence are reported", total[0]["largest_record_residence"] > 0 and total[0]["largest_claim_residence"] > 0, str(total))
+    rc, out = run_cli([[dT, dU, false]], "--report-work")
+    claim, total = works(out)
+    record("accounting", "a rejected composition reports the work spent before its rejection", rc == 1 and "invalid.composite-mismatch" in out and claim[2] > 0
+           and total[0]["document_work"] == sum(claim), str(claim))
+    rc, out = run_cli([[hi, stopped]], "--report-work")
+    claim, total = works(out)
+    record("accounting", "a stopped composition reports the work spent before it stopped", rc == 3 and "resource.composition-degree" in out and claim[1] > 0
+           and total[0]["document_work"] == sum(claim), str(claim))
+    rc, out = run_cli([[dT, false], [dT, dU, good]], "--report-work")
+    claim, total = works(out)
+    record("accounting", "each document reports its own totals", len(total) == 2 and total[0]["document_work"] == sum(claim[:2]) and total[1]["document_work"] == sum(claim[2:]), str(total))
+    rc, out = run_cli([[dT, dU, false]])
+    record("accounting", "without the option no work line is printed", "WORK" not in out)
+    doc = cc.DocumentBudget(); r = cc.ParentRegistry(); r.begin_document()
+    for claim_ in (dT, dU):
+        cc.check_claim(claim_, doc, r)
+    before = doc.work
+    v, d = cc.check_claim(false, doc, r)
+    record("accounting", "a rejected claim's work is charged to the aggregate budget of its document", v == "REJECTED" and doc.work > before, f"{before} -> {doc.work}")
+    doc.work = cc.DOCUMENT_LIMITS["document-work"] - 1
+    v, d = cc.check_claim(false, doc, r)
+    record("accounting", "a false claim cannot be rejected past an exhausted document budget: it is inconclusive", v == "INCONCLUSIVE" and d.startswith("resource.document-work"), f"{v} {d[:40]}")
+
+
 def status():
     xs, G, T, U = PAIRS["two rotations"]
     dT, dU = q.direct_claim(xs, G, T, "first"), q.direct_claim(xs, G, U, "second")
@@ -451,7 +495,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--producer-doc"); ap.add_argument("--producer-log"); ap.add_argument("--emit-corpus")
     a = ap.parse_args()
-    corpus(); premises(); dependency(); shape(); limits(); subject_cli(); status()
+    corpus(); premises(); dependency(); shape(); limits(); accounting(); subject_cli(); status()
     if a.producer_doc:
         producer(a.producer_doc, a.producer_log)
     if a.emit_corpus and not FAILS:
