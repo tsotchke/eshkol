@@ -119,7 +119,8 @@ Per kind (theorem relied on):
                           run accepted, values at which every h_k is zero, and
                           the checker's own instantiation of the parent's map,
                           g o T = g for the instantiated map. A parent is
-                          trusted only because this run checked it.
+                          trusted only because this invocation checked it
+                          earlier in the same document.
   polynomial_map_invariance_compact_instance
                           The same, with the proposition derived by the
                           checker and not stated by the claim. What it is
@@ -1102,7 +1103,7 @@ def k_polynomial_map_invariance(inp, out, wit, document=None, registry=None):
 #     g_i(T_theta(x)) - g_i(x) = sum_k M_ik(theta, x) h_k(theta),
 # with assumptions h_k in the parameters only and cofactors M as witness.
 # Instance: a concrete polynomial_map_invariance proposition, a reference to a
-# parent this run has already accepted, and one rational per parameter. The
+# parent already accepted in the same document, and one rational per parameter. The
 # checker evaluates every assumption at the substitution, instantiates the
 # parent's map itself and compares the result with the stated proposition.
 # The subject of an instance is the subject of the direct claim about the same
@@ -1113,32 +1114,41 @@ PAR_KIND, INST_KIND = "parametric_map_invariance", "polynomial_map_invariance_in
 PAR_SCHEMA = "parametric_map_invariance.v1"
 INST_SCHEMA = "polynomial_map_invariance_instance.v1"
 INST_PARENT_SCHEMAS = (PAR_SCHEMA,)           # the parent schema versions instance v1 admits
-II_LIMITS["registry-entries"] = 256           # parametric claims recorded in one run
-II_LIMITS["registry-residence"] = 64 << 20    # estimated bytes of the accepted parents held in one run
+II_LIMITS["registry-entries"] = 256           # parametric claims recorded in one document
+II_LIMITS["registry-residence"] = 64 << 20    # estimated bytes of the accepted parents and propositions held for one document
 
 
 class ParentRegistry:
-    """The parametric claims checked so far in this run, by evidence id, with their outcomes.
+    """The dependency record of the document being checked: its parametric claims and its concrete
+    map-invariance propositions, by evidence id, with their outcomes (ADR-0071).
 
-    An entry is written only by this checker having checked the claim. An
-    accepted entry is never replaced. Nothing is read from or written to
-    storage: validity does not outlive the run."""
+    An entry is written only by this checker having checked the claim in the
+    current document. An accepted entry is never replaced. begin_document
+    discards every entry: a claim of another document, earlier or later in the
+    same invocation, is not a dependency. Nothing is read from or written to
+    storage. What outlives a document is only what settling an expected
+    subject needs: which claim of which document depended on which."""
 
     def __init__(self):
         self.entries = {}
         self.residence = 0
         self.pending = None      # parsed content of the parametric claim being checked
         self.used = None         # evidence ids the claim being checked resolved as dependencies
-        self.dependencies = {}   # evidence id of an accepted claim -> the evidence ids it depends on
+        self.document = 0        # ordinal of the document being checked
+        self.dependencies = {}   # (document, evidence id) of an accepted claim -> the (document, evidence id) it depends on
         self.derived_subjects = {}   # evidence id of an accepted compact instance -> the subject this run derived
         self.proposition = None      # (names, G, T, subject, depth) of the concrete claim being checked, once it holds
         self.propositions = {}       # this document: evidence id of a concrete map-invariance claim -> its outcome
         self.proposition_residence = 0
 
     def begin_document(self):
-        """Concrete propositions are usable as premises within one document only."""
-        self.residence -= self.proposition_residence
-        self.propositions, self.proposition_residence = {}, 0
+        """Parents and premises are usable within one document only."""
+        self.document += 1
+        self.entries, self.propositions = {}, {}
+        self.residence = self.proposition_residence = 0
+
+    def key(self, evidence):
+        return (self.document, evidence)
 
     def record_proposition(self, claim, verdict):
         """Enter the outcome of a concrete map-invariance claim. An accepted entry is never replaced. A true
@@ -1173,9 +1183,9 @@ class ParentRegistry:
             params, names, H, G, T = parsed
             nbytes = sum(ii_poly_bytes(q, len(params) + len(names)) for q in (*H, *G, *T))
             if known is None and len(self.entries) >= II_LIMITS["registry-entries"]:
-                verdict, detail = "INCONCLUSIVE", f"resource.registry-entries: too many parametric claims in one run (limit {II_LIMITS['registry-entries']})"
+                verdict, detail = "INCONCLUSIVE", f"resource.registry-entries: too many parametric claims in one document (limit {II_LIMITS['registry-entries']})"
             elif self.residence + nbytes > II_LIMITS["registry-residence"]:
-                verdict, detail = "INCONCLUSIVE", f"resource.registry-residence: the accepted parents of this run are too large (limit {II_LIMITS['registry-residence']})"
+                verdict, detail = "INCONCLUSIVE", f"resource.registry-residence: the accepted parents of this document are too large (limit {II_LIMITS['registry-residence']})"
             else:
                 self.residence += nbytes
                 entry = {"verdict": verdict, "subject": ii_subject_id(PAR_KIND, claim["inputs"]), "parsed": parsed}
@@ -1296,12 +1306,12 @@ def inst_parent(wit, registry):
         ii_reject("unsupported.parent-schema", f"instance v1 admits parents of {', '.join(INST_PARENT_SCHEMAS)} only")
     entry = registry.entries.get(parent["evidence"]) if registry is not None else None
     if entry is None:
-        ii_reject("dependency.missing", "no parametric claim with this evidence id was checked earlier in this run; "
+        ii_reject("dependency.missing", "no parametric claim with this evidence id was checked earlier in this document; "
                                         "an identifier names evidence and does not establish it")
     if entry["verdict"] == "INCONCLUSIVE":
         raise Inconclusive("dependency.inconclusive: the check of the parent stopped at a limit")
     if entry["verdict"] != "ACCEPTED":
-        ii_reject("dependency.rejected", "the parent was presented in this run and was not accepted")
+        ii_reject("dependency.rejected", "the parent was presented in this document and was not accepted")
     if entry["subject"] != parent["subject"]:
         ii_reject("dependency.subject-mismatch", "the accepted parent is about another subject than the one named")
     return entry
@@ -1580,9 +1590,10 @@ def check_claim(claim, document=None, registry=None):
     """Returns (verdict, detail); verdict is ACCEPTED, CONDITIONAL, REJECTED or,
     for a kind with stated resource limits, INCONCLUSIVE. @p document, when
     given, is the DocumentBudget the claim's work is also charged to.
-    @p registry, when given, is the ParentRegistry of the run: a parametric
-    claim is recorded in it and an instance resolves its parent in it. Without
-    one, no instance has a parent."""
+    @p registry, when given, is the ParentRegistry holding the record of the
+    current document: a parametric claim and a concrete map-invariance
+    proposition are recorded in it, and instances and compositions resolve
+    their dependencies in it. Without one, no claim has a dependency."""
     if registry is not None:
         registry.used = registry.proposition = None
     verdict, detail = check_claim_alone(claim, document, registry)
@@ -1592,7 +1603,7 @@ def check_claim(claim, document=None, registry=None):
         if claim.get("kind") in CONCRETE_MAP_KINDS:
             registry.record_proposition(claim, verdict)
         if verdict == "ACCEPTED" and registry.used:
-            registry.dependencies[claim["id"]] = registry.used
+            registry.dependencies[registry.key(claim["id"])] = [registry.key(dep) for dep in registry.used]
     return verdict, detail
 
 
@@ -1695,14 +1706,14 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
         if (expect_subject is not None and kind in DEPENDENCY_KINDS and verdict == "ACCEPTED"
                 and (kind == PAR_KIND or subject_of(claim, registry) != expect_subject)):
             # Whether it is a necessary dependency is known only when the run ends (settle_expectation).
-            tally.setdefault("pending", []).append((name, kind, label, subject_of(claim, registry), claim["id"]))
+            tally.setdefault("pending", []).append((name, kind, label, subject_of(claim, registry), registry.key(claim["id"])))
             verdict = "DEPENDENCY"
             detail = f"holds; admitted only as a dependency of an admitted claim; {detail}"
         elif expect_subject is not None and kind in SUBJECT_KINDS and verdict == "ACCEPTED":
             subject = subject_of(claim, registry)
             if subject == expect_subject:
                 tally["subject_established"] = True
-                tally.setdefault("roots", []).append(claim["id"])
+                tally.setdefault("roots", []).append(registry.key(claim["id"]))
             else:
                 verdict = "SUBJECT-MISMATCH"
                 detail = f"subject.mismatch: the claim holds for {subject}, not for the expected {expect_subject}"
@@ -1719,7 +1730,7 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
 def settle_expectation(expect, tally, out=sys.stdout):
     """Fail closed at the end of a run under --expect-subject. True iff some accepted claim is about
     the expected subject and every accepted dependency-kind claim is needed, directly or through
-    other claims, by one that is."""
+    other claims of its own document, by one that is."""
     ok = True
     registry = tally.get("registry")
     necessary, frontier = set(), list(tally.get("roots", []))

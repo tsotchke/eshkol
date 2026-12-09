@@ -12,6 +12,7 @@ Sections:
   corpus      parents decided by the oracle, each with instances and their mutations
   dependency  absent, rejected, stopped, mismatched, duplicated and reordered parents
   compact     compact instances: derived subject, dependency outcomes, encodings, expansion limits
+  scope       parents are dependencies within one document only (ADR-0071)
   shape       encodings and fragments the checker must refuse
   limits      stated limits, including the registry of a run
   subject     one subject by two routes; expected-subject admission through the command line
@@ -437,6 +438,75 @@ def compact():
     record("compact", "the parent's own subject is not established by its compact instance", rc == 1 and "subject.unestablished" in out, f"rc={rc}")
 
 
+# ---- document scope --------------------------------------------------------
+def scope():
+    args, parent, values, prop, (x, y, c, s, r2) = base()
+    inst, cmp_ = instance_claim(parent, prop, values), compact_claim(parent, values)
+    rot = [sp.Rational(3, 5) * x - sp.Rational(4, 5) * y, sp.Rational(4, 5) * x + sp.Rational(3, 5) * y]
+    sid = subject_of("polynomial_map_invariance", prop)
+    L = cc.II_LIMITS
+
+    def documents(*docs):
+        """Verdict and identifier of every claim of consecutive documents of one invocation."""
+        r, got = cc.ParentRegistry(), []
+        for doc in docs:
+            r.begin_document()
+            got.append([(lambda v, d: f"{v} {'' if v == 'ACCEPTED' else d.split(':')[0]}".strip())(*cc.check_claim(c_, None, r)) for c_ in doc])
+        return got, r
+    got, r = documents([parent], [inst, cmp_])
+    record("scope", "a parent accepted in an earlier document is not a parent here", got == [["ACCEPTED"], ["REJECTED dependency.missing"] * 2], str(got))
+    got, r = documents([inst, cmp_], [parent])
+    record("scope", "a parent in a later document is not a parent", got == [["REJECTED dependency.missing"] * 2, ["ACCEPTED"]], str(got))
+    got, r = documents([parent, inst], [parent, inst, cmp_], [inst])
+    record("scope", "the parent repeated in each document serves that document only",
+           got == [["ACCEPTED"] * 2, ["ACCEPTED"] * 3, ["REJECTED dependency.missing"]], str(got))
+    # outcomes of an earlier document do not carry either way
+    no_assumption = parent_claim(args[0], args[1], [], args[3], args[4], [[]], "rotation")
+    bad_inst = instance_claim(no_assumption, prop, values)
+    got, r = documents([no_assumption, bad_inst], [parent, inst], [bad_inst])
+    record("scope", "a rejected parent of an earlier document leaves no entry", got == [["REJECTED invalid.identity-remainder", "REJECTED dependency.rejected"],
+                                                                                  ["ACCEPTED"] * 2, ["REJECTED dependency.missing"]], str(got))
+    r = cc.ParentRegistry(); r.begin_document()
+    doc = cc.DocumentBudget(); doc.work = cc.DOCUMENT_LIMITS["document-work"]
+    first = [cc.check_claim(parent, doc, r)[0], cc.check_claim(inst, None, r)[1].split(":")[0]]
+    r.begin_document()
+    second = [cc.check_claim(parent, None, r)[0], cc.check_claim(inst, None, r)[0]]
+    record("scope", "a parent stopped in an earlier document does not make a later document inconclusive",
+           first == ["INCONCLUSIVE", "dependency.inconclusive"] and second == ["ACCEPTED", "ACCEPTED"], f"{first}; {second}")
+    r = cc.ParentRegistry(); r.begin_document()
+    cc.check_claim(parent, None, r); held = r.residence
+    r.begin_document()
+    record("scope", "the record of parents is released at the end of a document", held > 0 and r.residence == 0 and not r.entries, f"{held} -> {r.residence}")
+    r = cc.ParentRegistry(); r.begin_document()
+    tiny = lambda k: parent_claim([c], [x, y], [], [y], [x + c * y, y], [[]], f"tiny-{k}")
+    full = [cc.check_claim(tiny(k), None, r)[0] for k in range(L["registry-entries"])]
+    over = cc.check_claim(tiny("over"), None, r)
+    r.begin_document()
+    again = cc.check_claim(tiny("next-document"), None, r)[0]
+    record("scope", "the parent entry limit is per document", set(full) == {"ACCEPTED"} and over[1].startswith("resource.registry-entries") and again == "ACCEPTED",
+           f"{over[0]} {over[1][:30]}; {again}")
+    # the command line: several documents in one invocation
+    rc, out = run_cli([[parent], [inst]])
+    record("scope", "parent and instance in separate files: rejected", rc == 1 and "dependency.missing" in out, f"rc={rc}")
+    rc, out = run_cli([[parent, inst], [parent, cmp_]])
+    record("scope", "each file carrying its own parent: accepted", rc == 0, f"rc={rc}")
+    rc, out = run_cli([[parent, inst], [parent, cmp_]], "--expect-subject", sid)
+    record("scope", "each file carrying its own parent: admitted, each parent a dependency in its own file", rc == 0 and out.count("  DEPENDENCY") == 2, f"rc={rc}")
+    rc, out = run_cli([[parent], [parent, inst]], "--expect-subject", sid)
+    record("scope", "a file holding only the parent beside a file that needs its own copy: the lone parent is unrelated",
+           rc == 1 and out.count("subject.mismatch") == 1 and "subject.unestablished" not in out, f"rc={rc}")
+    other = parent_claim([c, s], [x, y], [c * s - 1], [x * y], [c * x, s * y], [[x * y]], "scaling")
+    rc, out = run_cli([[other], [parent, inst]], "--expect-subject", sid)
+    record("scope", "an unrelated parent in another file fails the run", rc == 1 and out.count("subject.mismatch") == 1, f"rc={rc}")
+    rc, out = run_cli([[parent, parent, inst]], "--expect-subject", sid)
+    record("scope", "duplicate parent in one file: admitted", rc == 0, f"rc={rc}")
+    stopped = parent_claim([c], [x, y], [], [x ** 9], [c * x ** 8, y], [[]], "stopped")
+    rc, out = run_cli([[stopped], [parent, inst]])
+    record("scope", "a stopped parent in another file: the run is inconclusive, the instance accepted", rc == 3 and out.count("  ACCEPTED") == 2, f"rc={rc}")
+    rc, out = run_cli([[stopped, instance_claim(stopped, prop, [1])], [parent, inst]], "--expect-subject", sid)
+    record("scope", "an instance of a stopped parent in another file: reported inconclusive there; nothing rejected", rc == 3 and "dependency.inconclusive" in out, f"rc={rc}")
+
+
 # ---- shape -----------------------------------------------------------------
 def shape():
     args, parent, values, prop, (x, y, c, s, r2) = base()
@@ -513,7 +583,7 @@ def limits():
     record("limits", "parameters and variables together beyond the variable limit", v == "INCONCLUSIVE" and d.startswith("resource.variables"), f"{v} {d[:40]}")
     v, d = cc.check_claim(parent_claim([c], [x, y], [c] * 31, [y, y], [x, y], [[0] * 31, [0] * 31]), None, cc.ParentRegistry())
     record("limits", "observables and assumptions together beyond the limit", v == "INCONCLUSIVE" and d.startswith("resource.generators"), f"{v} {d[:40]}")
-    # the registry of one run
+    # the record of one document
     r, verdicts = cc.ParentRegistry(), []
     tiny = lambda k: parent_claim([c], [x, y], [], [y], [x + c * y, y], [[]], f"tiny-{k}")
     for k in range(L["registry-entries"] + 1):
@@ -557,7 +627,7 @@ def subject_cli():
     rc, out = run_cli([[parent, inst]], "--expect-subject", sid)
     record("subject", "instance admitted under the subject of the direct claim", rc == 0 and "RESULT: ALL ACCEPTED" in out, f"rc={rc}")
     rc, out = run_cli([[parent], [inst]], "--expect-subject", sid)
-    record("subject", "parent in an earlier document of the run", rc == 0, f"rc={rc}")
+    record("subject", "parent in an earlier document of the run: not admitted", rc == 1 and "dependency.missing" in out and "subject.unestablished" in out, f"rc={rc}")
     rc, out = run_cli([[inst], [parent]], "--expect-subject", sid)
     record("subject", "parent in a later document: not admitted", rc == 1 and "dependency.missing" in out and "subject.unestablished" in out, f"rc={rc}")
     rc, out = run_cli([[inst]], "--expect-subject", sid)
@@ -657,7 +727,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--producer-doc"); ap.add_argument("--producer-log"); ap.add_argument("--emit-corpus")
     a = ap.parse_args()
-    corpus(); dependency(); compact(); shape(); limits(); subject_cli(); status()
+    corpus(); dependency(); compact(); scope(); shape(); limits(); subject_cli(); status()
     if a.producer_doc:
         producer(a.producer_doc, a.producer_log)
     if a.emit_corpus and not FAILS:

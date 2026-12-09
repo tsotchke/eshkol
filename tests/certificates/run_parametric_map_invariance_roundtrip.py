@@ -10,8 +10,8 @@
    A compact instance states no proposition; for it the identifier the
    producer printed is taken as the expectation that steps 4 to 6 test.
 4. For every instance, expanded or compact: with its parent it is admitted under the subject of its
-   proposition; without its parent it is not; with the parent in a later
-   document it is not; a direct claim about the same proposition, where the
+   proposition; without its parent it is not; with the parent in another
+   document of the same invocation, earlier or later, it is not; a direct claim about the same proposition, where the
    producer wrote one, is admitted under the same subject.
 5. Another instance of the same parent, though accepted, is not admitted under
    that subject.
@@ -140,8 +140,8 @@ def main():
         if not (rc == 0 and "RESULT: ALL ACCEPTED" in text):
             return fail("admission with the parent", text)
         rc, text = check(work, [[parent], [inst]], "--expect-subject", sid)
-        if rc != 0:
-            return fail("admission with the parent in an earlier document", text)
+        if not (rc == 1 and "dependency.missing" in text):
+            return fail("refusal with the parent in an earlier document", text)
         rc, text = check(work, [[inst]], "--expect-subject", sid)
         if not (rc == 1 and "dependency.missing" in text and "subject.unestablished" in text):
             return fail("refusal without the parent", text)
