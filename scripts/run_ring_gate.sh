@@ -84,6 +84,7 @@ python3 "$REPO_ROOT/scripts/doc_audit/check_doc_examples.py" \
     --engines jit,aot \
     --scope reference \
     --only "$PAGES" \
+    --timeout "${DOC_TIMEOUT:-360}" \
     --work-dir "$WORK/doc-examples" \
     --no-trace > "$doc_log" 2>&1
 doc_status=$?

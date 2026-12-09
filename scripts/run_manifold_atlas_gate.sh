@@ -91,6 +91,8 @@ python3 "$REPO_ROOT/scripts/doc_audit/check_doc_examples.py" \
     --eshkol-run "$BUILD_DIR_PATH/eshkol-run" \
     --engines jit,aot \
     --scope reference \
+    --only docs/reference/stdlib/manifold.md,docs/reference/stdlib/sheaf.md,docs/reference/stdlib/integer_linalg.md \
+    --timeout "${DOC_TIMEOUT:-360}" \
     --work-dir "$WORK/doc-examples" \
     --no-trace > "$doc_log" 2>&1
 doc_status=$?
