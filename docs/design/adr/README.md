@@ -94,6 +94,7 @@ documentation hub lists the same records in
 | [0070](0070-map-invariance-composition.md) | Composition of map-invariance evidence: two accepted premises about the same observables, composite formed by the checker | Proposed — implemented in `core.map_invariance_composition` and `tools/certcheck` | 2026-12-09 | `lib/core/map_invariance_composition.esk`, `tools/certcheck/eshkol_certcheck.py`; `tests/certificates/run_map_invariance_composition_*.py` |
 | [0071](0071-document-local-dependencies.md) | Dependencies are local to a document: a parent, like a premise, must be an accepted earlier claim of the same document | Proposed — implemented in `tools/certcheck` | 2026-12-09 | `tools/certcheck/eshkol_certcheck.py`; `tests/certificates/run_parametric_map_invariance_qualification.py` (section scope) |
 | [0072](0072-work-report-for-refused-claims.md) | `--report-work`: counted work per claim and per document, refused and stopped claims included | Proposed — implemented in `tools/certcheck` | 2026-12-09 | `tools/certcheck/eshkol_certcheck.py`; `tests/certificates/run_map_invariance_composition_qualification.py` (section accounting) |
+| [0073](0073-certificate-resource-boundary.md) | What work units, residence estimates, document limits and the address-space cap each bound; parsed-document memory | Proposed — documentation only | 2026-12-09 | `tools/certcheck/eshkol_certcheck.py`; `tests/certificates/run_map_invariance_stress.py` |
 
 ## Numbering
 
