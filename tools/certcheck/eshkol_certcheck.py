@@ -17,8 +17,9 @@ Usage:
     eshkol_certcheck.py --strict ...      conditional claims count as failures
     eshkol_certcheck.py --trusted-base    print the trusted-base statement
     eshkol_certcheck.py --expect-subject sha256:HEX ...
-                                          every claim of a kind that has a
-                                          subject must be about exactly this one
+                                          every accepted claim must be about
+                                          exactly this subject, or be a
+                                          dependency of one that is
     eshkol_certcheck.py --memory-limit-mib N ...
                                           cap the process address space
 
@@ -1115,6 +1116,8 @@ class ParentRegistry:
         self.entries = {}
         self.residence = 0
         self.pending = None      # parsed content of the parametric claim being checked
+        self.used = None         # evidence ids the claim being checked resolved as dependencies
+        self.dependencies = {}   # evidence id of an accepted claim -> the evidence ids it depends on
 
     def record(self, claim, verdict, detail):
         evidence, parsed, self.pending = claim.get("id"), self.pending, None
@@ -1289,6 +1292,8 @@ def inst_check(inp, out, wit, document=None, registry=None):
         for k, t in enumerate(PT):
             if inst_evaluate(t, values, p, budget) != T[k]:
                 ii_reject("invalid.instantiation-mismatch", f"map component {k} of the proposition is not the instantiated parent map")
+        if registry is not None:
+            registry.used = [parent["evidence"]]
         return (f"instance of {parent['evidence']} at {p} parameter value(s); "
                 f"subject={ii_subject_id('polynomial_map_invariance', inp['proposition'])} "
                 f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
@@ -1323,9 +1328,12 @@ KINDS = {
 
 # Kinds with stated limits, stable failure identifiers and a subject identifier.
 ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance", PAR_KIND, INST_KIND)
-# Kinds that establish a concrete proposition and are therefore held to --expect-subject. A parametric
-# claim is supporting evidence: it is exempt, and it never establishes the expected subject.
+# Kinds that establish a concrete proposition: under --expect-subject each must be about the expected
+# subject. Kinds whose claims other claims may depend on: under --expect-subject an accepted one is
+# admitted only as a dependency, direct or indirect, of an admitted claim, and never satisfies the
+# expectation itself. Any other accepted claim of these kinds fails the run.
 SUBJECT_KINDS = ("ideal_invariance", "polynomial_map_invariance", INST_KIND)
+DEPENDENCY_KINDS = (PAR_KIND,)
 
 
 def subject_of(claim):
@@ -1371,9 +1379,14 @@ def check_claim(claim, document=None, registry=None):
     @p registry, when given, is the ParentRegistry of the run: a parametric
     claim is recorded in it and an instance resolves its parent in it. Without
     one, no instance has a parent."""
+    if registry is not None:
+        registry.used = None
     verdict, detail = check_claim_alone(claim, document, registry)
-    if registry is not None and isinstance(claim, dict) and claim.get("kind") == PAR_KIND:
-        verdict, detail = registry.record(claim, verdict, detail)
+    if registry is not None and isinstance(claim, dict):
+        if claim.get("kind") == PAR_KIND:
+            verdict, detail = registry.record(claim, verdict, detail)
+        if verdict == "ACCEPTED" and registry.used:
+            registry.dependencies[claim["id"]] = registry.used
     return verdict, detail
 
 
@@ -1465,10 +1478,16 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
         verdict, detail = check_claim(claim, budget, registry)
         kind = claim.get("kind", "?") if isinstance(claim, dict) else "?"
         label = claim.get("label", f"#{i}") if isinstance(claim, dict) else f"#{i}"
-        if expect_subject is not None and kind in SUBJECT_KINDS and verdict == "ACCEPTED":
+        if expect_subject is not None and kind in DEPENDENCY_KINDS and verdict == "ACCEPTED":
+            # Whether it is a necessary dependency is known only when the run ends (settle_expectation).
+            tally.setdefault("pending", []).append((name, kind, label, subject_of(claim), claim["id"]))
+            verdict = "DEPENDENCY"
+            detail = f"holds; admitted only as a dependency of an admitted claim; {detail}"
+        elif expect_subject is not None and kind in SUBJECT_KINDS and verdict == "ACCEPTED":
             subject = subject_of(claim)
             if subject == expect_subject:
                 tally["subject_established"] = True
+                tally.setdefault("roots", []).append(claim["id"])
             else:
                 verdict = "SUBJECT-MISMATCH"
                 detail = f"subject.mismatch: the claim holds for {subject}, not for the expected {expect_subject}"
@@ -1479,6 +1498,31 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
         elif verdict in ("REJECTED", "SUBJECT-MISMATCH") or (strict and verdict == "CONDITIONAL"):
             tally["rejected"] = True
             ok = False
+    return ok
+
+
+def settle_expectation(expect, tally, out=sys.stdout):
+    """Fail closed at the end of a run under --expect-subject. True iff some accepted claim is about
+    the expected subject and every accepted dependency-kind claim is needed, directly or through
+    other claims, by one that is."""
+    ok = True
+    registry = tally.get("registry")
+    necessary, frontier = set(), list(tally.get("roots", []))
+    while frontier:
+        for dep in (registry.dependencies.get(frontier.pop(), []) if registry is not None else []):
+            if dep not in necessary:
+                necessary.add(dep)
+                frontier.append(dep)
+    for name, kind, label, subject, evidence in tally.get("pending", []):
+        if evidence not in necessary:
+            print(f"  SUBJECT-MISMATCH kind={kind} label={label!r} in {name}: subject.mismatch: the claim holds for {subject}; "
+                  f"it is not about the expected {expect} and no admitted claim depends on it", file=out)
+            ok = False
+    if not tally.get("subject_established"):
+        print(f"  SUBJECT-MISMATCH subject.unestablished: no accepted claim is about {expect}", file=out)
+        ok = False
+    if not ok:
+        tally["rejected"] = True
     return ok
 
 
@@ -1538,11 +1582,8 @@ def main(argv=None):
             tally["inconclusive"] = True
             continue
         ok = check_document(doc, str(f), args.strict, expect_subject=expect, tally=tally) and ok
-    if expect is not None and not tally.get("subject_established"):
-        # Fail closed: an expectation that no accepted claim meets is a failure.
-        print(f"  SUBJECT-MISMATCH subject.unestablished: no accepted claim is about {expect}")
-        ok = False
-        tally["rejected"] = True
+    if expect is not None:
+        ok = settle_expectation(expect, tally) and ok
     if ok:
         print("RESULT: ALL ACCEPTED")
         return 0
