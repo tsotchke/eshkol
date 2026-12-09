@@ -26,6 +26,12 @@
 ;;;   polynomial_map_invariance_instance whose proposition is the family's map
 ;;;   at those values. Failure: "parametric-map-invariance: assumption-undischarged"
 ;;;   with the assumption index; no claim exists.
+;;; (certify-compact-map-invariance-instance family values [label])
+;;;   The same evidence without the stated proposition (kind
+;;;   polynomial_map_invariance_compact_instance): parent reference and values
+;;;   only. Same failure modes. The checker derives the proposition.
+;;; (compact-map-invariance-instance-subject-id family values)
+;;;   The subject the checker will derive: that of the family's map at the values.
 ;;; (map-invariance-instance-subject-id certificate)
 ;;;   The subject of the instance's proposition. It equals
 ;;;   polynomial-map-invariance-subject-id of a direct certificate about the
@@ -41,6 +47,7 @@
 (require core.polynomial_map_invariance)
 
 (provide make-map-invariance-family map-invariance-family-certificate certify-map-invariance-instance
+         certify-compact-map-invariance-instance compact-map-invariance-instance-subject-id
          map-invariance-instance-subject-id parametric-map-invariance-subject-id)
 
 (define par-who "parametric-map-invariance")
@@ -112,12 +119,12 @@
     (if (not (equal? kind "parametric_map_invariance")) (par-fail "not a parametric_map_invariance certificate" kind))
     (canonical-subject-id "parametric_map_invariance" (assoc "inputs" claim))))
 
-(define (certify-map-invariance-instance family values . opt)
+;; The family's proposition at the values, as the inputs object of a direct claim.
+;; Fails unless every assumption is zero there.
+(define (par-proposition family values)
   (par-family! family)
-  (let* ((label (if (null? opt) "polynomial_map_invariance_instance" (car opt)))
-         (parent (vector-ref family 1)) (P (vector-ref family 2))
-         (parameters (vector-ref family 3)) (variables (vector-ref family 4))
-         (H (vector-ref family 5)) (G (vector-ref family 6)) (T (vector-ref family 7)))
+  (let ((P (vector-ref family 2)) (parameters (vector-ref family 3)) (variables (vector-ref family 4))
+        (H (vector-ref family 5)) (G (vector-ref family 6)) (T (vector-ref family 7)))
     (if (not (and (list? values) (= (length values) (length parameters))))
         (par-fail "one value per parameter is required" (length parameters)))
     (for-each (lambda (v) (if (not (and (number? v) (exact? v) (rational? v))) (par-fail "a value is not an exact rational" v))) values)
@@ -128,17 +135,36 @@
         (if (pair? hs)
             (begin (if (not (r-zero? Px (ring-map-apply at (car hs)))) (par-fail "assumption-undischarged" k))
                    (discharge (+ k 1) (cdr hs)))))
-      (make-certificate "polynomial_map_invariance_instance" label
-        (list (cons "schema" "polynomial_map_invariance_instance.v1")
-              (cons "proposition" (polynomial-map-invariance-inputs variables
-                                    (map (lambda (component) (ring-map-apply at component)) T)
-                                    (map (lambda (g) (ring-map-apply at g)) G))))
-        (tv-bool #t)
-        (list (cons "parent" (list (cons "evidence" (cdr (assoc "id" (certificate-claim parent))))
-                                   (cons "subject" (parametric-map-invariance-subject-id parent))
-                                   (cons "schema" par-parent-schema)))
-              (cons "substitution" (list->vector (map tv-rat values))))
-        '() #t))))
+      (polynomial-map-invariance-inputs variables
+        (map (lambda (component) (ring-map-apply at component)) T)
+        (map (lambda (g) (ring-map-apply at g)) G)))))
+
+(define (par-instance-witness family values)
+  (let ((parent (vector-ref family 1)))
+    (list (cons "parent" (list (cons "evidence" (cdr (assoc "id" (certificate-claim parent))))
+                               (cons "subject" (parametric-map-invariance-subject-id parent))
+                               (cons "schema" par-parent-schema)))
+          (cons "substitution" (list->vector (map tv-rat values))))))
+
+(define (certify-map-invariance-instance family values . opt)
+  (let ((proposition (par-proposition family values)))
+    (make-certificate "polynomial_map_invariance_instance" (if (null? opt) "polynomial_map_invariance_instance" (car opt))
+      (list (cons "schema" "polynomial_map_invariance_instance.v1") (cons "proposition" proposition))
+      (tv-bool #t)
+      (par-instance-witness family values)
+      '() #t)))
+
+(define (certify-compact-map-invariance-instance family values . opt)
+  (par-proposition family values)      ; the assumptions are discharged here too; the proposition is not written
+  (make-certificate "polynomial_map_invariance_compact_instance"
+    (if (null? opt) "polynomial_map_invariance_compact_instance" (car opt))
+    (list (cons "schema" "polynomial_map_invariance_compact_instance.v1"))
+    (tv-bool #t)
+    (par-instance-witness family values)
+    '() #t))
+
+(define (compact-map-invariance-instance-subject-id family values)
+  (canonical-subject-id "polynomial_map_invariance" (cons "inputs" (par-proposition family values))))
 
 (define (map-invariance-instance-subject-id certificate)
   (let* ((claim (certificate-claim certificate)) (kind (cdr (assoc "kind" claim))))

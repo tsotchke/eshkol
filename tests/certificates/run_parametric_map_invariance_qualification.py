@@ -11,6 +11,7 @@ of claims checked in order in one run, with the verdict expected of each.
 Sections:
   corpus      parents decided by the oracle, each with instances and their mutations
   dependency  absent, rejected, stopped, mismatched, duplicated and reordered parents
+  compact     compact instances: derived subject, dependency outcomes, encodings, expansion limits
   shape       encodings and fragments the checker must refuse
   limits      stated limits, including the registry of a run
   subject     one subject by two routes; expected-subject admission through the command line
@@ -115,6 +116,24 @@ def instance_claim(parent, prop, values, label="instance", parent_subject=None, 
                  "premises": []})
 
 
+def compact_claim(parent, values, label="compact", parent_subject=None, parent_schema="parametric_map_invariance.v1", raw_values=None):
+    return seal({"kind": "polynomial_map_invariance_compact_instance", "label": label,
+                 "inputs": {"schema": "polynomial_map_invariance_compact_instance.v1"},
+                 "output": TRUE,
+                 "witness": {"parent": {"evidence": parent["id"],
+                                        "subject": parent_subject or subject_of(parent["kind"], parent["inputs"]),
+                                        "schema": parent_schema},
+                             "substitution": raw_values if raw_values is not None else [enc_rat(v) for v in values]},
+                 "premises": []})
+
+
+def derived_subject(claim, *parents):
+    """(verdict, subject the checker derived for a compact instance) in a run holding the given parents."""
+    r = registry_with(*parents)
+    v, d = cc.check_claim(claim, None, r)
+    return v, (d.split("subject=")[1].split()[0] if v == "ACCEPTED" else d.split(":")[0])
+
+
 def oracle_parent(params, xs, H, G, T, M):
     sub = dict(zip(xs, T))
     return all(sp.expand(sp.sympify(g).subs(sub, simultaneous=True) - g - sum(M[i][k] * H[k] for k in range(len(H)))) == 0
@@ -129,7 +148,7 @@ def instantiate(params, xs, G, T, values):
 
 def scenario(section, name, steps):
     """steps: [(claim, verdict, identifier)], checked in order with one registry and one document budget."""
-    if section in ("corpus", "dependency", "shape"):
+    if section in ("corpus", "dependency", "compact", "shape"):
         CASES.append({"section": section, "name": name,
                       "steps": [{"claim": c, "verdict": v, "identifier": i} for c, v, i in steps]})
     registry, got, ok = cc.ParentRegistry(), [], True
@@ -217,6 +236,18 @@ def corpus():
         record("corpus", f"{name}: instance and direct claim have one subject and two evidence ids",
                subject_of("polynomial_map_invariance", prop) == subject_of(direct["kind"], direct["inputs"]) and inst["id"] != direct["id"]
                and f"subject={subject_of('polynomial_map_invariance', prop)} " in cc.check_claim(inst, None, registry_with(parent))[1])
+        # compact evidence: no proposition is stated; the subject the checker derives is that of the oracle's instantiation
+        compact = compact_claim(parent, good)
+        scenario("corpus", f"{name}: compact instance", [(parent, "ACCEPTED", ""), (compact, "ACCEPTED", "")])
+        record("corpus", f"{name}: direct, expanded and compact evidence have one subject and three evidence ids",
+               derived_subject(compact, parent) == ("ACCEPTED", subject_of(direct["kind"], direct["inputs"]))
+               and len({compact["id"], inst["id"], direct["id"]}) == 3)
+        if bad is not None:
+            scenario("corpus", f"{name}: compact instance at a substitution violating an assumption",
+                     [(parent, "ACCEPTED", ""), (compact_claim(parent, bad), "REJECTED", "invalid.assumption-undischarged")])
+        if params:
+            scenario("corpus", f"{name}: compact instance one value short",
+                     [(parent, "ACCEPTED", ""), (compact_claim(parent, good[:-1]), "REJECTED", "invalid.substitution")])
         if bad is not None:   # values at which an assumption fails; the proposition is the oracle's instantiation there
             Gb, Tb = instantiate(params, xs, G, T, bad)
             scenario("corpus", f"{name}: substitution violating an assumption",
@@ -313,6 +344,97 @@ def dependency():
     record("dependency", "the same parent checked again within limits restores admission", (v3, v4) == ("ACCEPTED", "ACCEPTED"))
     record("dependency", "without a registry no instance has a parent", cc.check_claim(inst)[1].startswith("dependency.missing"))
     record("dependency", "a registry is not shared between runs", cc.check_claim(inst, None, cc.ParentRegistry())[0] == "REJECTED")
+
+
+# ---- compact instances -----------------------------------------------------
+def compact():
+    args, parent, values, prop, (x, y, c, s, r2) = base()
+    cmp_ = compact_claim(parent, values)
+    inst = instance_claim(parent, prop, values)
+    rot = [sp.Rational(3, 5) * x - sp.Rational(4, 5) * y, sp.Rational(4, 5) * x + sp.Rational(3, 5) * y]
+    direct = direct_claim([x, y], [r2], rot)
+    sid = subject_of(direct["kind"], direct["inputs"])
+    record("compact", "derived subject equals the subject of the direct claim", derived_subject(cmp_, parent) == ("ACCEPTED", sid))
+    record("compact", "a compact instance is smaller than an expanded one", len(canon(cmp_)) < len(canon(inst)), f"{len(canon(cmp_))} against {len(canon(inst))} bytes")
+    # dependency outcomes are those of an expanded instance
+    scenario("compact", "identifier without the parent", [(cmp_, "REJECTED", "dependency.missing")])
+    scenario("compact", "compact instance before its parent", [(cmp_, "REJECTED", "dependency.missing"), (parent, "ACCEPTED", ""), (cmp_, "ACCEPTED", "")])
+    no_assumption = parent_claim(args[0], args[1], [], args[3], args[4], [[]], "rotation")
+    scenario("compact", "parent sealed without its assumption",
+             [(no_assumption, "REJECTED", "invalid.identity-remainder"), (compact_claim(no_assumption, values), "REJECTED", "dependency.rejected")])
+    revised = parent_claim(*args, [[r2]], "rotation-revised")
+    scenario("compact", "stale reference: only a revised parent is supplied", [(revised, "ACCEPTED", ""), (cmp_, "REJECTED", "dependency.missing")])
+    stopped = parent_claim([c], [x, y], [], [x ** 9], [c * x ** 8, y], [[]], "stopped")
+    scenario("compact", "parent stopped at a limit", [(stopped, "INCONCLUSIVE", ""), (compact_claim(stopped, [1]), "INCONCLUSIVE", "dependency.inconclusive")])
+    other = parent_claim([c, s], [x, y], [c * s - 1], [x * y], [c * x, s * y], [[x * y]], "scaling")
+    scenario("compact", "named parent subject is that of another accepted parent",
+             [(parent, "ACCEPTED", ""), (other, "ACCEPTED", ""),
+              (compact_claim(parent, values, parent_subject=subject_of(other["kind"], other["inputs"])), "REJECTED", "dependency.subject-mismatch")])
+    scenario("compact", "parent of an unknown schema version",
+             [(parent, "ACCEPTED", ""), (compact_claim(parent, values, parent_schema="parametric_map_invariance.v2"), "REJECTED", "unsupported.parent-schema")])
+    scenario("compact", "an instance named as parent", [(parent, "ACCEPTED", ""), (inst, "ACCEPTED", ""), (compact_claim(inst, values), "REJECTED", "dependency.missing")])
+    # substituting the subject: the same parent at other values is true mathematics about another subject
+    v, sub2 = derived_subject(compact_claim(parent, [sp.Rational(5, 13), sp.Rational(12, 13)]), parent)
+    record("compact", "another substitution derives another subject", v == "ACCEPTED" and sub2 != sid)
+    v, sub3 = derived_subject(compact_claim(parent, [sp.Rational(4, 5), sp.Rational(3, 5)]), parent)
+    record("compact", "exchanged values derive another subject", v == "ACCEPTED" and sub3 not in (sid, sub2))
+    v, sub4 = derived_subject(compact_claim(other, [sp.Rational(3, 5), sp.Rational(5, 3)]), parent, other)
+    record("compact", "the same values under another parent derive another subject", v == "ACCEPTED" and sub4 != sid)
+    # malformed encodings
+    M = lambda: copy.deepcopy(cmp_)
+    for name, edit, ident in (
+            ("compact instance stating a proposition", lambda m: m["inputs"].update(proposition=prop), "invalid.shape"),
+            ("compact instance stating a subject", lambda m: m["inputs"].update(subject=sid), "invalid.shape"),
+            ("compact instance carrying a derived proposition in the witness", lambda m: m["witness"].update(proposition=prop), "invalid.shape"),
+            ("compact instance carrying an assumptions-hold flag", lambda m: m["witness"].update(assumptions_hold=True), "invalid.shape"),
+            ("compact instance of another schema version", lambda m: m["inputs"].update(schema="polynomial_map_invariance_compact_instance.v2"), "unsupported.schema"),
+            ("compact instance with the schema of an expanded one", lambda m: m["inputs"].update(schema="polynomial_map_invariance_instance.v1"), "unsupported.schema"),
+            ("compact instance output false", lambda m: m.update(output={"t": "bool", "v": False}), "invalid.output"),
+            ("compact substitution value as a float", lambda m: m["witness"].update(substitution=[0.6, 0.8]), "invalid.substitution"),
+            ("compact substitution value not in lowest terms", lambda m: m["witness"].update(substitution=[{"t": "q", "n": "6", "d": "10"}, enc_rat(sp.Rational(4, 5))]), "invalid.substitution"),
+            ("compact substitution one value long", lambda m: m["witness"]["substitution"].append(enc_rat(1)), "invalid.substitution"),
+            ("compact parent given inline", lambda m: m["witness"].update(parent=parent), "invalid.shape")):
+        m = M(); edit(m)
+        scenario("compact", name, [(parent, "ACCEPTED", ""), (seal(m), "REJECTED", ident)])
+    m = M(); m["witness"]["substitution"][0] = enc_rat(sp.Rational(5, 13))
+    scenario("compact", "compact instance edited without resealing", [(parent, "ACCEPTED", ""), (m, "REJECTED", "")])
+    m = copy.deepcopy(inst); m["kind"] = "polynomial_map_invariance_compact_instance"
+    scenario("compact", "an expanded instance relabelled as compact", [(parent, "ACCEPTED", ""), (seal(m), "REJECTED", "invalid.shape")])
+    # resource exhaustion during expansion
+    L = cc.II_LIMITS
+    shear = parent_claim([c], [x, y], [], [y], [x + c ** 16 * y, y], [[]], "shear")
+    r = registry_with(shear)
+    v, d = cc.check_claim(compact_claim(shear, [1 << (L["intermediate-coefficient-bits"] // 16 + 1)]), None, r)
+    record("compact", "power of a substituted value beyond the intermediate coefficient limit", v == "INCONCLUSIVE" and d.startswith("resource.intermediate-coefficient-bits"), f"{v} {d[:50]}")
+    v, d = cc.check_claim(compact_claim(shear, [1 << (L["input-coefficient-bits"] // 16 + 1)]), None, r)
+    record("compact", "derived coefficient too long to be a stated proposition", v == "INCONCLUSIVE" and d.startswith("resource.input-coefficient-bits"), f"{v} {d[:50]}")
+    v, d = cc.check_claim(compact_claim(shear, [1 << 900]), None, r)     # 14,400 bits: within the intermediate limit, beyond decimal conversion
+    record("compact", "derived coefficient beyond the interpreter's decimal conversion is a limit, not a malformed claim",
+           v == "INCONCLUSIVE" and d.startswith("resource.input-coefficient-bits"), f"{v} {d[:50]}")
+    v, d = cc.check_claim(compact_claim(shear, [1 << (L["input-coefficient-bits"] // 16 - 1)]), None, r)
+    record("compact", "derived coefficient just within the limit is accepted", v == "ACCEPTED", f"{v} {d[:50]}")
+    v, d = cc.check_claim(compact_claim(shear, [3]), None, r)
+    record("compact", "a later compact instance of the same parent within limits is accepted", v == "ACCEPTED", v)
+    doc = cc.DocumentBudget(); doc.work = cc.DOCUMENT_LIMITS["document-work"]
+    v, d = cc.check_claim(cmp_, doc, registry_with(parent))
+    record("compact", "exhausted document budget makes a true compact instance inconclusive", v == "INCONCLUSIVE" and d.startswith("resource.document-work"), f"{v} {d[:40]}")
+    a1 = cc.check_claim(cmp_, None, registry_with(parent))[1]; a2 = cc.check_claim(cmp_, None, registry_with(parent))[1]
+    record("compact", "compact work count is deterministic", a1 == a2 and "work=" in a1, a1[-55:])
+    record("compact", "without a registry no compact instance has a parent", cc.check_claim(cmp_)[1].startswith("dependency.missing"))
+    # admission through the command line
+    rc, out = run_cli([[parent, cmp_]], "--expect-subject", sid)
+    record("compact", "compact instance admitted under the subject of the direct claim", rc == 0 and "RESULT: ALL ACCEPTED" in out, f"rc={rc}")
+    rc, out = run_cli([[parent, cmp_, inst, direct]], "--expect-subject", sid)
+    record("compact", "direct, expanded and compact evidence of one subject admitted together", rc == 0 and out.count("  ACCEPTED") == 3 and out.count("  DEPENDENCY") == 1, f"rc={rc}")
+    rc, out = run_cli([[cmp_]], "--expect-subject", sid)
+    record("compact", "compact instance without its parent: not admitted", rc == 1 and "dependency.missing" in out and "subject.unestablished" in out, f"rc={rc}")
+    rc, out = run_cli([[parent, compact_claim(parent, [sp.Rational(5, 13), sp.Rational(12, 13)])]], "--expect-subject", sid)
+    record("compact", "valid compact instance of another subject: not admitted, and its parent is not a necessary dependency",
+           rc == 1 and out.count("subject.mismatch") == 2 and "subject.unestablished" in out, f"rc={rc}")
+    rc, out = run_cli([[parent, compact_claim(parent, [sp.Rational(3, 5), sp.Rational(3, 5)])]], "--expect-subject", sid)
+    record("compact", "undischarged assumption: not admitted", rc == 1 and "invalid.assumption-undischarged" in out and "subject.unestablished" in out, f"rc={rc}")
+    rc, out = run_cli([[parent, cmp_]], "--expect-subject", subject_of(parent["kind"], parent["inputs"]))
+    record("compact", "the parent's own subject is not established by its compact instance", rc == 1 and "subject.unestablished" in out, f"rc={rc}")
 
 
 # ---- shape -----------------------------------------------------------------
@@ -508,8 +630,17 @@ def producer(doc, log):
            f"{len(claims)} claims: {kinds.count('parametric_map_invariance')} parents, {kinds.count('polynomial_map_invariance_instance')} instances, {kinds.count('polynomial_map_invariance')} direct")
     record("producer", "all three kinds are present", {"parametric_map_invariance", "polynomial_map_invariance_instance", "polynomial_map_invariance"} <= set(kinds))
     printed = [line.split()[1:] for line in Path(log).read_text().splitlines() if line.startswith("SUBJECT ")]
-    mine = {c["label"]: subject_of("polynomial_map_invariance", c["inputs"]["proposition"]) if c["kind"].endswith("_instance")
+    derived = r.derived_subjects
+    mine = {c["label"]: derived[c["id"]] if c["kind"].endswith("_compact_instance")
+            else subject_of("polynomial_map_invariance", c["inputs"]["proposition"]) if c["kind"].endswith("_instance")
             else subject_of(c["kind"], c["inputs"]) for c in claims}
+    compacts = [c for c in claims if c["kind"].endswith("_compact_instance")]
+    record("producer", "a compact instance was produced and derives the subject of an expanded instance in the document",
+           compacts and all(derived[c["id"]] in {subject_of("polynomial_map_invariance", e["inputs"]["proposition"]) for e in claims if e["kind"] == "polynomial_map_invariance_instance"} for c in compacts),
+           f"{len(compacts)} compact")
+    theirs = next((c for c in claims if c["label"] == "rotation-3-4-5-compact"), None)
+    record("producer", "producer and oracle encodings of one compact instance are byte-identical",
+           theirs is not None and canon(theirs) == canon(compact_claim(base()[1], base()[2], "rotation-3-4-5-compact")))
     record("producer", "producer subject identifiers equal independent ones", printed and all(mine.get(k) == v for k, v in printed), f"{len(printed)} identifiers")
     pairs = [(a, b) for a in claims for b in claims if a["kind"] == "polynomial_map_invariance_instance" and b["kind"] == "polynomial_map_invariance"
              and canon(a["inputs"]["proposition"]) == canon(b["inputs"])]
@@ -526,7 +657,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--producer-doc"); ap.add_argument("--producer-log"); ap.add_argument("--emit-corpus")
     a = ap.parse_args()
-    corpus(); dependency(); shape(); limits(); subject_cli(); status()
+    corpus(); dependency(); compact(); shape(); limits(); subject_cli(); status()
     if a.producer_doc:
         producer(a.producer_doc, a.producer_log)
     if a.emit_corpus and not FAILS:

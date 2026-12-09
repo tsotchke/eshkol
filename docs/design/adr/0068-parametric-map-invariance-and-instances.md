@@ -111,8 +111,24 @@ neither for any other.
 | Evidence (claim id) | one sealed claim: proposition, label and witness |
 
 A parent has a subject of its own, used only to bind an instance to the
-family it names. A parent establishes no concrete proposition: it is exempt
-from `--expect-subject` and never satisfies it.
+family it names. A parent establishes no concrete proposition.
+
+### Dependency claims and root claims under `--expect-subject`
+
+A root claim is an accepted claim about the expected subject. A dependency
+claim is one that another claim resolved. Under `--expect-subject`:
+
+| Accepted claim | Treatment |
+|---|---|
+| About the expected subject | admitted; establishes the subject |
+| A claim that an admitted claim depends on, directly or through other claims | reported as `DEPENDENCY`; admitted as such; never establishes the subject, even when the expected identifier is its own |
+| A parent that no admitted claim depends on | `subject.mismatch`; the run fails |
+| A concrete claim about another subject that no admitted claim depends on | `subject.mismatch`; the run fails |
+
+Whether a claim is a necessary dependency is known only when the run ends,
+so its mismatch is reported then. A parent-only run fails twice: the parent
+is unrelated and nothing establishes the subject. A rejected or stopped
+dependency admits nothing. Without `--expect-subject` nothing changes.
 
 ### Registry and dependency outcomes
 

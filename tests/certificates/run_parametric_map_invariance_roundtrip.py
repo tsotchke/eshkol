@@ -7,7 +7,9 @@
    ESHKOL_PARAMETRIC_INVARIANCE_DOC set (JIT, or compiled ahead of time).
 2. The checker accepts every claim of the document, in document order.
 3. Every subject identifier the producer printed equals one computed here.
-4. For every instance: with its parent it is admitted under the subject of its
+   A compact instance states no proposition; for it the identifier the
+   producer printed is taken as the expectation that steps 4 to 6 test.
+4. For every instance, expanded or compact: with its parent it is admitted under the subject of its
    proposition; without its parent it is not; with the parent in a later
    document it is not; a direct claim about the same proposition, where the
    producer wrote one, is admitted under the same subject.
@@ -30,6 +32,7 @@ REPO = Path(__file__).resolve().parents[2]
 CHECKER = REPO / "tools" / "certcheck" / "eshkol_certcheck.py"
 SOURCE = REPO / "tests" / "stdlib" / "parametric_map_invariance_test.esk"
 PARENT, INSTANCE, DIRECT = "parametric_map_invariance", "polynomial_map_invariance_instance", "polynomial_map_invariance"
+COMPACT = "polynomial_map_invariance_compact_instance"
 
 
 def run(cmd, env=None):
@@ -55,7 +58,12 @@ def seal(claim):
     return body
 
 
+SUBJECTS = {}   # evidence id of a compact instance -> the subject its producer stated
+
+
 def subject(claim):
+    if claim["kind"] == COMPACT:
+        return SUBJECTS[claim["id"]]
     kind, inputs = (DIRECT, claim["inputs"]["proposition"]) if claim["kind"] == INSTANCE else (claim["kind"], claim["inputs"])
     return "sha256:" + hashlib.sha256(("eshkol.certificate.subject.v1:" + canon({"kind": kind, "inputs": inputs})).encode()).hexdigest()
 
@@ -101,17 +109,26 @@ def main():
 
     claims = json.loads(document.read_text(encoding="utf-8"))["claims"]
     parents = {c["id"]: c for c in claims if c["kind"] == PARENT}
-    instances = [c for c in claims if c["kind"] == INSTANCE]
+    instances = [c for c in claims if c["kind"] in (INSTANCE, COMPACT)]
+    compact = [c for c in claims if c["kind"] == COMPACT]
     directs = {subject(c): c for c in claims if c["kind"] == DIRECT}
     rc, text = run([sys.executable, str(CHECKER), str(document)])
     if not (rc == 0 and "RESULT: ALL ACCEPTED" in text and text.count("  ACCEPTED kind=") == len(claims) and parents and len(instances) >= 2 and directs):
         return fail("independent check", text)
     print(f"[2] independent check: {len(claims)} claims accepted ({len(parents)} parents, {len(instances)} instances, {len(directs)} direct)")
 
-    computed = {c["label"]: subject(c) for c in claims}
     printed = [line.split()[1:] for line in out.splitlines() if line.startswith("SUBJECT ") and len(line.split()) == 3]
+    stated = dict(printed)
+    # A compact instance states no proposition, so nothing here can recompute its subject from the claim.
+    # The producer's statement is used as the expectation, and steps 4 and 5 show the checker derives exactly it.
+    SUBJECTS.update({c["id"]: stated.get(c["label"]) for c in compact})
+    if not compact or any(SUBJECTS[c["id"]] is None for c in compact):
+        return fail("a subject printed for every compact instance", f"printed {printed}")
+    computed = {c["label"]: subject(c) for c in claims}
     if not printed or any(computed.get(label) != sid for label, sid in printed):
         return fail("subject identifiers", f"printed {printed}")
+    if not any(SUBJECTS[c["id"]] == subject(e) for c in compact for e in claims if e["kind"] == INSTANCE):
+        return fail("a compact and an expanded instance of one subject")
     print(f"[3] subject identifiers: {len(printed)} printed by the producer, all recomputed")
 
     both = 0
@@ -144,7 +161,8 @@ def main():
     siblings = 0
     for inst in instances:
         for other in instances:
-            if other is not inst and other["witness"]["parent"]["evidence"] == inst["witness"]["parent"]["evidence"]:
+            if (other is not inst and subject(other) != subject(inst)
+                    and other["witness"]["parent"]["evidence"] == inst["witness"]["parent"]["evidence"]):
                 parent = parents[inst["witness"]["parent"]["evidence"]]
                 rc, text = check(work, [[parent, other]], "--expect-subject", subject(inst))
                 if not (rc == 1 and "subject.mismatch" in text):

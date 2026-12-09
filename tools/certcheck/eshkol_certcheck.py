@@ -120,6 +120,10 @@ Per kind (theorem relied on):
                           the checker's own instantiation of the parent's map,
                           g o T = g for the instantiated map. A parent is
                           trusted only because this run checked it.
+  polynomial_map_invariance_compact_instance
+                          The same, with the proposition derived by the
+                          checker and not stated by the claim. What it is
+                          about is known only from the derived subject.
 """
 
 
@@ -1118,6 +1122,7 @@ class ParentRegistry:
         self.pending = None      # parsed content of the parametric claim being checked
         self.used = None         # evidence ids the claim being checked resolved as dependencies
         self.dependencies = {}   # evidence id of an accepted claim -> the evidence ids it depends on
+        self.derived_subjects = {}   # evidence id of an accepted compact instance -> the subject this run derived
 
     def record(self, claim, verdict, detail):
         evidence, parsed, self.pending = claim.get("id"), self.pending, None
@@ -1242,6 +1247,45 @@ def inst_evaluate(poly, values, p, budget):
     return out
 
 
+def inst_parent(wit, registry):
+    """The registry entry of the accepted parent an instance names. Raises the dependency outcomes."""
+    if not (isinstance(wit, dict) and list(wit.keys()) == ["parent", "substitution"]):
+        ii_reject("invalid.shape", "witness must be exactly parent, substitution")
+    parent = wit["parent"]
+    if not (isinstance(parent, dict) and list(parent.keys()) == ["evidence", "subject", "schema"]
+            and all(isinstance(v, str) for v in parent.values())):
+        ii_reject("invalid.shape", "parent must be exactly evidence, subject, schema, all strings")
+    if parent["schema"] not in INST_PARENT_SCHEMAS:
+        ii_reject("unsupported.parent-schema", f"instance v1 admits parents of {', '.join(INST_PARENT_SCHEMAS)} only")
+    entry = registry.entries.get(parent["evidence"]) if registry is not None else None
+    if entry is None:
+        ii_reject("dependency.missing", "no parametric claim with this evidence id was checked earlier in this run; "
+                                        "an identifier names evidence and does not establish it")
+    if entry["verdict"] == "INCONCLUSIVE":
+        raise Inconclusive("dependency.inconclusive: the check of the parent stopped at a limit")
+    if entry["verdict"] != "ACCEPTED":
+        ii_reject("dependency.rejected", "the parent was presented in this run and was not accepted")
+    if entry["subject"] != parent["subject"]:
+        ii_reject("dependency.subject-mismatch", "the accepted parent is about another subject than the one named")
+    return entry
+
+
+def inst_discharge(entry, sub, budget):
+    """The substitution as rationals, after every assumption of the parent was found to be zero at it."""
+    params, _, H, _, _ = entry["parsed"]
+    p = len(params)
+    if not (isinstance(sub, list) and len(sub) == p):
+        ii_reject("invalid.substitution", f"the substitution needs one value per parent parameter ({p})")
+    try:
+        values = [ii_rational(v, budget) for v in sub]
+    except Reject as e:
+        ii_reject("invalid.substitution", str(e))
+    for k, h in enumerate(H):
+        if inst_evaluate(h, values, p, budget):
+            ii_reject("invalid.assumption-undischarged", f"assumption {k} of the parent is not zero at the substitution")
+    return values
+
+
 def inst_check(inp, out, wit, document=None, registry=None):
     budget = IIBudget(document)
     try:
@@ -1251,37 +1295,11 @@ def inst_check(inp, out, wit, document=None, registry=None):
             ii_reject("unsupported.schema", f"schema must be {INST_SCHEMA}")
         if out != {"t": "bool", "v": True}:
             ii_reject("invalid.output", "the output of an invariance claim is the constant true")
-        if not (isinstance(wit, dict) and list(wit.keys()) == ["parent", "substitution"]):
-            ii_reject("invalid.shape", "witness must be exactly parent, substitution")
-        parent = wit["parent"]
-        if not (isinstance(parent, dict) and list(parent.keys()) == ["evidence", "subject", "schema"]
-                and all(isinstance(v, str) for v in parent.values())):
-            ii_reject("invalid.shape", "parent must be exactly evidence, subject, schema, all strings")
         names, G, T = pmi_inputs(inp["proposition"], budget)
-        if parent["schema"] not in INST_PARENT_SCHEMAS:
-            ii_reject("unsupported.parent-schema", f"instance v1 admits parents of {', '.join(INST_PARENT_SCHEMAS)} only")
-        entry = registry.entries.get(parent["evidence"]) if registry is not None else None
-        if entry is None:
-            ii_reject("dependency.missing", "no parametric claim with this evidence id was checked earlier in this run; "
-                                            "an identifier names evidence and does not establish it")
-        if entry["verdict"] == "INCONCLUSIVE":
-            raise Inconclusive("dependency.inconclusive: the check of the parent stopped at a limit")
-        if entry["verdict"] != "ACCEPTED":
-            ii_reject("dependency.rejected", "the parent was presented in this run and was not accepted")
-        if entry["subject"] != parent["subject"]:
-            ii_reject("dependency.subject-mismatch", "the accepted parent is about another subject than the one named")
+        entry = inst_parent(wit, registry)
+        values = inst_discharge(entry, wit["substitution"], budget)
         params, pnames, H, PG, PT = entry["parsed"]
         p = len(params)
-        sub = wit["substitution"]
-        if not (isinstance(sub, list) and len(sub) == p):
-            ii_reject("invalid.substitution", f"the substitution needs one value per parent parameter ({p})")
-        try:
-            values = [ii_rational(v, budget) for v in sub]
-        except Reject as e:
-            ii_reject("invalid.substitution", str(e))
-        for k, h in enumerate(H):
-            if inst_evaluate(h, values, p, budget):
-                ii_reject("invalid.assumption-undischarged", f"assumption {k} of the parent is not zero at the substitution")
         if pnames != names:
             ii_reject("invalid.instantiation-mismatch", "the variables of the proposition are not the parent's variables")
         if len(G) != len(PG):
@@ -1293,12 +1311,77 @@ def inst_check(inp, out, wit, document=None, registry=None):
             if inst_evaluate(t, values, p, budget) != T[k]:
                 ii_reject("invalid.instantiation-mismatch", f"map component {k} of the proposition is not the instantiated parent map")
         if registry is not None:
-            registry.used = [parent["evidence"]]
-        return (f"instance of {parent['evidence']} at {p} parameter value(s); "
+            registry.used = [wit["parent"]["evidence"]]
+        return (f"instance of {wit['parent']['evidence']} at {p} parameter value(s); "
                 f"subject={ii_subject_id('polynomial_map_invariance', inp['proposition'])} "
                 f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
     except (MemoryError, RecursionError, OverflowError) as e:
         raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
+
+
+# ---------------------------------------------------------------------------
+# polynomial_map_invariance_compact_instance (ADR-0069)
+#
+# The same evidence as an instance without the stated proposition: a parent
+# reference and a substitution. The checker derives the proposition, encodes
+# it canonically and computes its subject identifier, which is that of the
+# direct claim about the derived observables and map. The derived proposition
+# is admitted only if it would be admissible as stated: it is read back through
+# the same validation and limits as a stated one.
+# ---------------------------------------------------------------------------
+
+COMPACT_KIND = "polynomial_map_invariance_compact_instance"
+COMPACT_SCHEMA = "polynomial_map_invariance_compact_instance.v1"
+
+
+def ii_encode_rational(c):
+    if max(abs(c.numerator).bit_length(), c.denominator.bit_length()) > II_LIMITS["input-coefficient-bits"]:
+        ii_stop("input-coefficient-bits", "a coefficient of the derived proposition is too long to be stated")
+    if c.denominator == 1:
+        return {"t": "z", "v": str(c.numerator)}
+    return {"t": "q", "n": str(c.numerator), "d": str(c.denominator)}
+
+
+def ii_encode_polynomial(poly, budget):
+    budget.charge(8 * len(poly) + sum(ii_bits(c) ** 2 // 64 for c in poly.values()))     # ordering and decimal conversion
+    return [{"e": list(e), "c": ii_encode_rational(poly[e])} for e in sorted(poly, reverse=True)]
+
+
+def pmi_encode(names, G, T, budget):
+    """The canonical inputs object of the polynomial_map_invariance claim about (names, G, T)."""
+    return {"schema": PMI_SCHEMA, "ring": {"coefficients": "Q", "variables": list(names)},
+            "observables": [ii_encode_polynomial(g, budget) for g in G],
+            "map": [ii_encode_polynomial(t, budget) for t in T]}
+
+
+def compact_check(inp, out, wit, document=None, registry=None):
+    """-> (detail, subject identifier of the derived proposition)."""
+    budget = IIBudget(document)
+    try:
+        if not (isinstance(inp, dict) and list(inp.keys()) == ["schema"]):
+            ii_reject("invalid.shape", "inputs must be exactly schema; a compact instance states no proposition")
+        if inp["schema"] != COMPACT_SCHEMA:
+            ii_reject("unsupported.schema", f"schema must be {COMPACT_SCHEMA}")
+        if out != {"t": "bool", "v": True}:
+            ii_reject("invalid.output", "the output of an invariance claim is the constant true")
+        entry = inst_parent(wit, registry)
+        values = inst_discharge(entry, wit["substitution"], budget)
+        params, names, H, PG, PT = entry["parsed"]
+        p = len(params)
+        G = [{e[p:]: c for e, c in g.items()} for g in PG]
+        T = [inst_evaluate(t, values, p, budget) for t in PT]
+        proposition = pmi_encode(names, G, T, budget)
+        pmi_inputs(proposition, budget)          # the limits of a stated proposition apply to a derived one
+        subject = ii_subject_id("polynomial_map_invariance", proposition)
+        registry.used = [wit["parent"]["evidence"]]
+        return (f"compact instance of {wit['parent']['evidence']} at {p} parameter value(s); subject={subject} "
+                f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}"), subject
+    except (MemoryError, RecursionError, OverflowError) as e:
+        raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
+
+
+def k_polynomial_map_invariance_compact_instance(inp, out, wit, document=None):
+    return compact_check(inp, out, wit, document, None)[0]
 
 
 def k_polynomial_map_invariance_instance(inp, out, wit, document=None):
@@ -1324,20 +1407,24 @@ KINDS = {
     "polynomial_map_invariance": k_polynomial_map_invariance,
     PAR_KIND: k_parametric_map_invariance,
     INST_KIND: k_polynomial_map_invariance_instance,
+    COMPACT_KIND: k_polynomial_map_invariance_compact_instance,
 }
 
 # Kinds with stated limits, stable failure identifiers and a subject identifier.
-ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance", PAR_KIND, INST_KIND)
+ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance", PAR_KIND, INST_KIND, COMPACT_KIND)
 # Kinds that establish a concrete proposition: under --expect-subject each must be about the expected
 # subject. Kinds whose claims other claims may depend on: under --expect-subject an accepted one is
 # admitted only as a dependency, direct or indirect, of an admitted claim, and never satisfies the
 # expectation itself. Any other accepted claim of these kinds fails the run.
-SUBJECT_KINDS = ("ideal_invariance", "polynomial_map_invariance", INST_KIND)
+SUBJECT_KINDS = ("ideal_invariance", "polynomial_map_invariance", INST_KIND, COMPACT_KIND)
 DEPENDENCY_KINDS = (PAR_KIND,)
 
 
-def subject_of(claim):
-    """The subject identifier of an accepted claim of an accounted kind: which proposition it establishes."""
+def subject_of(claim, registry=None):
+    """The subject identifier of an accepted claim of an accounted kind: which proposition it establishes.
+    A compact instance states no proposition: its subject is the one this run derived when it accepted the claim."""
+    if claim["kind"] == COMPACT_KIND:
+        return registry.derived_subjects[claim["id"]]
     if claim["kind"] == INST_KIND:
         return ii_subject_id("polynomial_map_invariance", claim["inputs"]["proposition"])
     return ii_subject_id(claim["kind"], claim["inputs"])
@@ -1408,6 +1495,9 @@ def check_claim_alone(claim, document, registry):
                 registry.pending = parsed
         elif kind == INST_KIND:
             detail = inst_check(claim["inputs"], claim["output"], claim["witness"], document, registry)
+        elif kind == COMPACT_KIND:
+            detail, subject = compact_check(claim["inputs"], claim["output"], claim["witness"], document, registry)
+            registry.derived_subjects[claim["id"]] = subject
         elif kind in ACCOUNTED_KINDS:
             detail = KINDS[kind](claim["inputs"], claim["output"], claim["witness"], document)
         else:
@@ -1480,11 +1570,11 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
         label = claim.get("label", f"#{i}") if isinstance(claim, dict) else f"#{i}"
         if expect_subject is not None and kind in DEPENDENCY_KINDS and verdict == "ACCEPTED":
             # Whether it is a necessary dependency is known only when the run ends (settle_expectation).
-            tally.setdefault("pending", []).append((name, kind, label, subject_of(claim), claim["id"]))
+            tally.setdefault("pending", []).append((name, kind, label, subject_of(claim, registry), claim["id"]))
             verdict = "DEPENDENCY"
             detail = f"holds; admitted only as a dependency of an admitted claim; {detail}"
         elif expect_subject is not None and kind in SUBJECT_KINDS and verdict == "ACCEPTED":
-            subject = subject_of(claim)
+            subject = subject_of(claim, registry)
             if subject == expect_subject:
                 tally["subject_established"] = True
                 tally.setdefault("roots", []).append(claim["id"])
