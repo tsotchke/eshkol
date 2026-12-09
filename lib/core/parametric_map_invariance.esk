@@ -32,6 +32,9 @@
 ;;;   only. Same failure modes. The checker derives the proposition.
 ;;; (compact-map-invariance-instance-subject-id family values)
 ;;;   The subject the checker will derive: that of the family's map at the values.
+;;; (map-invariance-family-instance-elements family values)
+;;;   (list variables ring observables map): the family at the values as ring
+;;;   elements, for producers of further evidence. Same failure modes.
 ;;; (map-invariance-instance-subject-id certificate)
 ;;;   The subject of the instance's proposition. It equals
 ;;;   polynomial-map-invariance-subject-id of a direct certificate about the
@@ -48,6 +51,7 @@
 
 (provide make-map-invariance-family map-invariance-family-certificate certify-map-invariance-instance
          certify-compact-map-invariance-instance compact-map-invariance-instance-subject-id
+         map-invariance-family-instance-elements
          map-invariance-instance-subject-id parametric-map-invariance-subject-id)
 
 (define par-who "parametric-map-invariance")
@@ -119,9 +123,9 @@
     (if (not (equal? kind "parametric_map_invariance")) (par-fail "not a parametric_map_invariance certificate" kind))
     (canonical-subject-id "parametric_map_invariance" (assoc "inputs" claim))))
 
-;; The family's proposition at the values, as the inputs object of a direct claim.
-;; Fails unless every assumption is zero there.
-(define (par-proposition family values)
+;; (list variables ring observables map) of the family at the values, as elements of the
+;; polynomial ring in the variables. Fails unless every assumption is zero there.
+(define (map-invariance-family-instance-elements family values)
   (par-family! family)
   (let ((P (vector-ref family 2)) (parameters (vector-ref family 3)) (variables (vector-ref family 4))
         (H (vector-ref family 5)) (G (vector-ref family 6)) (T (vector-ref family 7)))
@@ -135,9 +139,14 @@
         (if (pair? hs)
             (begin (if (not (r-zero? Px (ring-map-apply at (car hs)))) (par-fail "assumption-undischarged" k))
                    (discharge (+ k 1) (cdr hs)))))
-      (polynomial-map-invariance-inputs variables
-        (map (lambda (component) (ring-map-apply at component)) T)
-        (map (lambda (g) (ring-map-apply at g)) G)))))
+      (list variables Px
+            (map (lambda (g) (ring-map-apply at g)) G)
+            (map (lambda (component) (ring-map-apply at component)) T)))))
+
+;; The family's proposition at the values, as the inputs object of a direct claim.
+(define (par-proposition family values)
+  (let ((at (map-invariance-family-instance-elements family values)))
+    (polynomial-map-invariance-inputs (car at) (cadddr at) (caddr at))))
 
 (define (par-instance-witness family values)
   (let ((parent (vector-ref family 1)))

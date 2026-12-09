@@ -124,6 +124,12 @@ Per kind (theorem relied on):
                           The same, with the proposition derived by the
                           checker and not stated by the claim. What it is
                           about is known only from the derived subject.
+  polynomial_map_invariance_composition
+                          Substitution is a ring homomorphism: from
+                          g o U = g, (g o U) o T = g o T; with g o T = g,
+                          g o (U o T) = g. Both premises are read from this
+                          run's own record of the document; the checker forms
+                          U o T itself.
 """
 
 
@@ -1065,7 +1071,7 @@ def pmi_inputs(inp, budget):
     return names, G, T
 
 
-def k_polynomial_map_invariance(inp, out, wit, document=None):
+def k_polynomial_map_invariance(inp, out, wit, document=None, registry=None):
     budget = IIBudget(document)
     try:
         if wit != {}:
@@ -1079,9 +1085,11 @@ def k_polynomial_map_invariance(inp, out, wit, document=None):
             ii_addmul(acc, g, {(0,) * n: Fraction(1)}, -1, n, budget)
             if acc:
                 ii_reject("invalid.invariance-remainder", f"g_{i} o T - g_{i} has {len(acc)} remaining term(s)")
-            budget.release(0)
+        subject = ii_subject_id("polynomial_map_invariance", inp)
+        if registry is not None:
+            registry.proposition = (names, G, T, subject, 1)
         return (f"g o T = g for {len(G)} observable(s) in {n} variable(s); "
-                f"subject={ii_subject_id('polynomial_map_invariance', inp)} "
+                f"subject={subject} "
                 f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
     except (MemoryError, RecursionError, OverflowError) as e:
         raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
@@ -1123,6 +1131,35 @@ class ParentRegistry:
         self.used = None         # evidence ids the claim being checked resolved as dependencies
         self.dependencies = {}   # evidence id of an accepted claim -> the evidence ids it depends on
         self.derived_subjects = {}   # evidence id of an accepted compact instance -> the subject this run derived
+        self.proposition = None      # (names, G, T, subject, depth) of the concrete claim being checked, once it holds
+        self.propositions = {}       # this document: evidence id of a concrete map-invariance claim -> its outcome
+        self.proposition_residence = 0
+
+    def begin_document(self):
+        """Concrete propositions are usable as premises within one document only."""
+        self.residence -= self.proposition_residence
+        self.propositions, self.proposition_residence = {}, 0
+
+    def record_proposition(self, claim, verdict):
+        """Enter the outcome of a concrete map-invariance claim. An accepted entry is never replaced. A true
+        claim whose proposition cannot be held is still accepted; as a premise it is a limit reached."""
+        evidence, parsed, self.proposition = claim.get("id"), self.proposition, None
+        if not isinstance(evidence, str):
+            return
+        known = self.propositions.get(evidence)
+        if known is not None and known["verdict"] == "ACCEPTED":
+            return
+        entry = {"verdict": verdict}
+        if verdict == "ACCEPTED":
+            names, G, T, subject, depth = parsed
+            nbytes = sum(ii_poly_bytes(q, len(names)) for q in (*G, *T))
+            if self.residence + nbytes > II_LIMITS["registry-residence"]:
+                entry = {"verdict": "INCONCLUSIVE"}
+            else:
+                self.residence += nbytes
+                self.proposition_residence += nbytes
+                entry = {"verdict": verdict, "subject": subject, "names": names, "G": G, "T": T, "depth": depth}
+        self.propositions[evidence] = entry
 
     def record(self, claim, verdict, detail):
         evidence, parsed, self.pending = claim.get("id"), self.pending, None
@@ -1310,10 +1347,12 @@ def inst_check(inp, out, wit, document=None, registry=None):
         for k, t in enumerate(PT):
             if inst_evaluate(t, values, p, budget) != T[k]:
                 ii_reject("invalid.instantiation-mismatch", f"map component {k} of the proposition is not the instantiated parent map")
+        subject = ii_subject_id("polynomial_map_invariance", inp["proposition"])
         if registry is not None:
             registry.used = [wit["parent"]["evidence"]]
+            registry.proposition = (names, G, T, subject, 1)
         return (f"instance of {wit['parent']['evidence']} at {p} parameter value(s); "
-                f"subject={ii_subject_id('polynomial_map_invariance', inp['proposition'])} "
+                f"subject={subject} "
                 f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
     except (MemoryError, RecursionError, OverflowError) as e:
         raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
@@ -1374,6 +1413,7 @@ def compact_check(inp, out, wit, document=None, registry=None):
         pmi_inputs(proposition, budget)          # the limits of a stated proposition apply to a derived one
         subject = ii_subject_id("polynomial_map_invariance", proposition)
         registry.used = [wit["parent"]["evidence"]]
+        registry.proposition = (names, G, T, subject, 1)
         return (f"compact instance of {wit['parent']['evidence']} at {p} parameter value(s); subject={subject} "
                 f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}"), subject
     except (MemoryError, RecursionError, OverflowError) as e:
@@ -1386,6 +1426,79 @@ def k_polynomial_map_invariance_compact_instance(inp, out, wit, document=None):
 
 def k_polynomial_map_invariance_instance(inp, out, wit, document=None):
     return inst_check(inp, out, wit, document, None)
+
+
+# ---------------------------------------------------------------------------
+# polynomial_map_invariance_composition (ADR-0070)
+#
+# From accepted evidence that g o T = g and g o U = g, the proposition
+# g o W = g for W = U o T, x -> U(T(x)):  g(U(T(x))) = (g o U)(T(x)) = g(T(x)) = g(x).
+# The checker reads both premises from its own record of this document, requires
+# the same ring and ordered observables in all three propositions, forms
+# W_k = U_k(T_1..T_n) itself and compares it with the stated map. g o W is
+# never formed.
+# ---------------------------------------------------------------------------
+
+COMPOSITION_KIND = "polynomial_map_invariance_composition"
+COMPOSITION_SCHEMA = "polynomial_map_invariance_composition.v1"
+II_LIMITS["dependency-depth"] = 16     # direct and instantiated evidence has depth 1; a composition one more than its deeper premise
+
+
+def composition_premise(ref, which, registry):
+    if not (isinstance(ref, dict) and list(ref.keys()) == ["evidence", "subject"] and all(isinstance(v, str) for v in ref.values())):
+        ii_reject("invalid.shape", f"{which} must be exactly evidence, subject, both strings")
+    entry = registry.propositions.get(ref["evidence"]) if registry is not None else None
+    if entry is None:
+        ii_reject("dependency.missing", f"{which}: no concrete map-invariance claim with this evidence id was checked earlier in this "
+                                        "document; an identifier names evidence and does not establish it")
+    if entry["verdict"] == "INCONCLUSIVE":
+        raise Inconclusive(f"dependency.inconclusive: {which}: the check of the premise stopped at a limit, or its proposition could not be held")
+    if entry["verdict"] != "ACCEPTED":
+        ii_reject("dependency.rejected", f"{which}: the premise was presented in this document and was not accepted")
+    if entry["subject"] != ref["subject"]:
+        ii_reject("dependency.subject-mismatch", f"{which}: the accepted premise is about another subject than the one named")
+    return entry
+
+
+def composition_check(inp, out, wit, document=None, registry=None):
+    budget = IIBudget(document)
+    try:
+        if not (isinstance(inp, dict) and list(inp.keys()) == ["schema", "proposition"]):
+            ii_reject("invalid.shape", "inputs must be exactly schema, proposition")
+        if inp["schema"] != COMPOSITION_SCHEMA:
+            ii_reject("unsupported.schema", f"schema must be {COMPOSITION_SCHEMA}")
+        if out != {"t": "bool", "v": True}:
+            ii_reject("invalid.output", "the output of an invariance claim is the constant true")
+        if not (isinstance(wit, dict) and list(wit.keys()) == ["first", "second"]):
+            ii_reject("invalid.shape", "witness must be exactly first, second: the premise applied first, then the one applied second")
+        names, G, W = pmi_inputs(inp["proposition"], budget)
+        first = composition_premise(wit["first"], "first", registry)
+        second = composition_premise(wit["second"], "second", registry)
+        for which, premise in (("first", first), ("second", second)):
+            if premise["names"] != names:
+                ii_reject("invalid.premise-mismatch", f"the variables of the {which} premise are not those of the proposition")
+            if premise["G"] != G:
+                ii_reject("invalid.premise-mismatch", f"the ordered observables of the {which} premise are not those of the proposition")
+        depth = 1 + max(first["depth"], second["depth"])
+        if depth > II_LIMITS["dependency-depth"]:
+            ii_stop("dependency-depth", f"a composition at depth {depth}")
+        n = len(names)
+        for k, u in enumerate(second["T"]):
+            component = ii_compose(u, first["T"], n, budget)       # U_k(T(x))
+            if component != W[k]:
+                ii_reject("invalid.composite-mismatch", f"map component {k} of the proposition is not the second map composed with the first")
+            budget.release(ii_poly_bytes(component, n))
+        subject = ii_subject_id("polynomial_map_invariance", inp["proposition"])
+        registry.used = [wit["first"]["evidence"], wit["second"]["evidence"]]
+        registry.proposition = (names, G, W, subject, depth)
+        return (f"composition of {wit['second']['evidence']} after {wit['first']['evidence']} at depth {depth}; "
+                f"subject={subject} term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
+    except (MemoryError, RecursionError, OverflowError) as e:
+        raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
+
+
+def k_polynomial_map_invariance_composition(inp, out, wit, document=None):
+    return composition_check(inp, out, wit, document, None)
 
 
 KINDS = {
@@ -1408,16 +1521,20 @@ KINDS = {
     PAR_KIND: k_parametric_map_invariance,
     INST_KIND: k_polynomial_map_invariance_instance,
     COMPACT_KIND: k_polynomial_map_invariance_compact_instance,
+    COMPOSITION_KIND: k_polynomial_map_invariance_composition,
 }
 
 # Kinds with stated limits, stable failure identifiers and a subject identifier.
-ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance", PAR_KIND, INST_KIND, COMPACT_KIND)
+ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance", PAR_KIND, INST_KIND, COMPACT_KIND, COMPOSITION_KIND)
+# Kinds that establish g o T = g for a concrete map: each accepted claim is recorded for its document and
+# may be a premise of a composition, whatever the route by which it was established.
+CONCRETE_MAP_KINDS = ("polynomial_map_invariance", INST_KIND, COMPACT_KIND, COMPOSITION_KIND)
 # Kinds that establish a concrete proposition: under --expect-subject each must be about the expected
 # subject. Kinds whose claims other claims may depend on: under --expect-subject an accepted one is
 # admitted only as a dependency, direct or indirect, of an admitted claim, and never satisfies the
 # expectation itself. Any other accepted claim of these kinds fails the run.
-SUBJECT_KINDS = ("ideal_invariance", "polynomial_map_invariance", INST_KIND, COMPACT_KIND)
-DEPENDENCY_KINDS = (PAR_KIND,)
+SUBJECT_KINDS = ("ideal_invariance", "polynomial_map_invariance", INST_KIND, COMPACT_KIND, COMPOSITION_KIND)
+DEPENDENCY_KINDS = (PAR_KIND, *CONCRETE_MAP_KINDS)
 
 
 def subject_of(claim, registry=None):
@@ -1425,7 +1542,7 @@ def subject_of(claim, registry=None):
     A compact instance states no proposition: its subject is the one this run derived when it accepted the claim."""
     if claim["kind"] == COMPACT_KIND:
         return registry.derived_subjects[claim["id"]]
-    if claim["kind"] == INST_KIND:
+    if claim["kind"] in (INST_KIND, COMPOSITION_KIND):
         return ii_subject_id("polynomial_map_invariance", claim["inputs"]["proposition"])
     return ii_subject_id(claim["kind"], claim["inputs"])
 
@@ -1467,11 +1584,13 @@ def check_claim(claim, document=None, registry=None):
     claim is recorded in it and an instance resolves its parent in it. Without
     one, no instance has a parent."""
     if registry is not None:
-        registry.used = None
+        registry.used = registry.proposition = None
     verdict, detail = check_claim_alone(claim, document, registry)
     if registry is not None and isinstance(claim, dict):
         if claim.get("kind") == PAR_KIND:
             verdict, detail = registry.record(claim, verdict, detail)
+        if claim.get("kind") in CONCRETE_MAP_KINDS:
+            registry.record_proposition(claim, verdict)
         if verdict == "ACCEPTED" and registry.used:
             registry.dependencies[claim["id"]] = registry.used
     return verdict, detail
@@ -1495,6 +1614,10 @@ def check_claim_alone(claim, document, registry):
                 registry.pending = parsed
         elif kind == INST_KIND:
             detail = inst_check(claim["inputs"], claim["output"], claim["witness"], document, registry)
+        elif kind == COMPOSITION_KIND:
+            detail = composition_check(claim["inputs"], claim["output"], claim["witness"], document, registry)
+        elif kind == "polynomial_map_invariance":
+            detail = k_polynomial_map_invariance(claim["inputs"], claim["output"], claim["witness"], document, registry)
         elif kind == COMPACT_KIND:
             detail, subject = compact_check(claim["inputs"], claim["output"], claim["witness"], document, registry)
             registry.derived_subjects[claim["id"]] = subject
@@ -1564,11 +1687,13 @@ def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None,
         print("  REJECTED: a certificate document with no claims", file=out)
         tally["rejected"] = True
     registry = tally.setdefault("registry", ParentRegistry())
+    registry.begin_document()
     for i, claim in enumerate(claims):
         verdict, detail = check_claim(claim, budget, registry)
         kind = claim.get("kind", "?") if isinstance(claim, dict) else "?"
         label = claim.get("label", f"#{i}") if isinstance(claim, dict) else f"#{i}"
-        if expect_subject is not None and kind in DEPENDENCY_KINDS and verdict == "ACCEPTED":
+        if (expect_subject is not None and kind in DEPENDENCY_KINDS and verdict == "ACCEPTED"
+                and (kind == PAR_KIND or subject_of(claim, registry) != expect_subject)):
             # Whether it is a necessary dependency is known only when the run ends (settle_expectation).
             tally.setdefault("pending", []).append((name, kind, label, subject_of(claim, registry), claim["id"]))
             verdict = "DEPENDENCY"
