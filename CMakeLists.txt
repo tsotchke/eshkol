@@ -10843,6 +10843,31 @@ if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/webgpu/webgp
     endif()
 endif()
 
+if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_wgsl_emitter.c")
+    add_library(eshkol-gpu-law-emitter STATIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/vm_wgsl_emitter.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu_law_emitter.c
+    )
+    target_include_directories(eshkol-gpu-law-emitter PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+    )
+    set_target_properties(eshkol-gpu-law-emitter PROPERTIES C_STANDARD 99)
+    target_compile_options(eshkol-gpu-law-emitter PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(eshkol-gpu-law-emitter PUBLIC m)
+    endif()
+
+    add_executable(test_wgsl_emitter ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_wgsl_emitter.c)
+    target_link_libraries(test_wgsl_emitter PRIVATE eshkol-gpu-law-emitter)
+    set_target_properties(test_wgsl_emitter PROPERTIES C_STANDARD 99)
+    add_test(NAME wgsl_emitter_test COMMAND test_wgsl_emitter)
+
+    add_executable(test_gpu_law_emitter ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_gpu_law_emitter.c)
+    target_link_libraries(test_gpu_law_emitter PRIVATE eshkol-gpu-law-emitter)
+    set_target_properties(test_gpu_law_emitter PROPERTIES C_STANDARD 99)
+    add_test(NAME gpu_law_emitter_test COMMAND test_gpu_law_emitter)
+endif()
+
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/numeric/tensor_division_parity_test.py")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_test(NAME tensor_division_parity_test
