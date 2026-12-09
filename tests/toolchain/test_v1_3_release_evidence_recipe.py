@@ -204,6 +204,9 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
             nested.parent.mkdir()
             nested.write_text('{"kind":"runtime_event","name":"example","value":"PASS"}\n')
             nested_contents = nested.read_text()
+            stale_pub = trace / "publication" / "ctest" / "raw.log"
+            stale_pub.parent.mkdir(parents=True)
+            stale_pub.write_text("stale ctest log\n")
             result = subprocess.run(
                 [sys.executable, str(ROOT / "scripts/archive_release_trace_cohort.py"),
                  "--trace-dir", str(trace), "--archive-root", str(archive)],
@@ -212,12 +215,14 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
             self.assertEqual(list(trace.rglob("*.jsonl")), [])
             self.assertFalse((trace / "release-build-cohort.json").exists())
             self.assertFalse((trace / "release-phase-state.json").exists())
+            self.assertFalse((trace / "publication").exists())
             archived = list(archive.glob("*"))
             self.assertEqual(len(archived), 1)
             self.assertEqual((archived[0] / old_trace.name).read_text(), old_trace_contents)
             self.assertEqual((archived[0] / "nested" / nested.name).read_text(), nested_contents)
             self.assertTrue((archived[0] / "release-build-cohort.json").is_file())
             self.assertTrue((archived[0] / "release-phase-state.json").is_file())
+            self.assertEqual((archived[0] / "publication" / "ctest" / "raw.log").read_text(), "stale ctest log\n")
 
     def test_coverage_receipts_are_partial_and_bound_to_source_run(self):
         with tempfile.TemporaryDirectory(dir=ROOT / ".scratch") as temp:

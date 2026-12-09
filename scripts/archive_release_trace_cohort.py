@@ -26,7 +26,14 @@ def main() -> int:
         manifest = trace_dir / basename
         if manifest.is_file():
             prior.append(manifest)
-    if not prior:
+    prior_dirs = []
+    pub_dir = trace_dir / "publication"
+    if pub_dir.exists() or pub_dir.is_symlink():
+        # Archive the whole publication bundle directory so stale failed/cancelled
+        # runs never block `mkdir "$PUBLICATION_BUNDLE"` on a self-hosted runner.
+        prior = [s for s in prior if pub_dir not in s.parents and s != pub_dir]
+        prior_dirs.append(pub_dir)
+    if not prior and not prior_dirs:
         print("release trace archive: no previous cohort to archive")
         return 0
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
@@ -36,7 +43,11 @@ def main() -> int:
         target = destination / source.relative_to(trace_dir)
         target.parent.mkdir(parents=True, exist_ok=True)
         os.replace(source, target)
-    print(f"release trace archive: moved {len(prior)} prior files to {destination}")
+    for source_dir in prior_dirs:
+        target_dir = destination / source_dir.relative_to(trace_dir)
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(source_dir, target_dir)
+    print(f"release trace archive: moved {len(prior)} prior files and {len(prior_dirs)} directories to {destination}")
     return 0
 
 
