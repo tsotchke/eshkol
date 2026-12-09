@@ -6,7 +6,7 @@
 (define port-file (get-environment-variable "ESHKOL_WS_SERVER_PORT_FILE"))
 (if (and (> server 0) port-file)
     (let ((out (open-output-file port-file)))
-      (write-string (number->string (http-server-port server)) out)
+      (write-string (string-append (number->string (http-server-port server)) "\n") out)
       (close-port out))
     #t)
 

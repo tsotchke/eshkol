@@ -114,17 +114,29 @@ def run_mode(mode, runner, source, build_dir, test_file, root):
                 stderr=subprocess.STDOUT, text=True
             )
         deadline = time.monotonic() + 15
-        while time.monotonic() < deadline and not port_file.exists():
+        port = None
+        while time.monotonic() < deadline:
+            if port_file.exists():
+                try:
+                    raw = port_file.read_text()
+                except OSError:
+                    raw = ""
+                stripped = raw.strip()
+                if raw.endswith("\n") and stripped.isdigit():
+                    candidate = int(stripped)
+                    if 1 <= candidate <= 65535:
+                        port = candidate
+                        break
             if compile_or_server.poll() is not None:
                 output = compile_or_server.communicate()[0]
                 raise RuntimeError(f"{mode} server exited before publishing its port:\n{output}")
             time.sleep(0.02)
-        if not port_file.exists():
+        if port is None:
             compile_or_server.kill()
             output = compile_or_server.communicate()[0]
-            raise RuntimeError(f"{mode} server did not publish a port:\n{output}")
+            raise RuntimeError(f"{mode} server did not publish a valid port:\n{output}")
         try:
-            run_client(int(port_file.read_text().strip()))
+            run_client(port)
             output, _ = compile_or_server.communicate(timeout=15)
             status = compile_or_server.returncode
         except Exception:
