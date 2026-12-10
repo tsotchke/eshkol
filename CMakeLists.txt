@@ -10762,7 +10762,8 @@ if(ESHKOL_BUILD_TESTS AND Python3_Interpreter_FOUND)
             test_icc_smoke_scope
             test_release_harness_paths
             test_repl_smoke
-            test_native_image_io_contract)
+            test_native_image_io_contract
+            test_surface_release_notes_scope)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/${_release_invariant_test}.py")
             add_test(NAME ${_release_invariant_test}
                 COMMAND ${Python3_EXECUTABLE}

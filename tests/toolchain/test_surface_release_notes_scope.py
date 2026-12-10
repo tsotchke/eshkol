@@ -3,11 +3,14 @@
 import importlib.util
 import datetime
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+# check_surface_counts imports release_target from its own directory when it grades.
+sys.path.insert(0, str(ROOT / "scripts"))
 spec = importlib.util.spec_from_file_location(
     "surface_counts", ROOT / "scripts/check_surface_counts.py")
 surface = importlib.util.module_from_spec(spec)
