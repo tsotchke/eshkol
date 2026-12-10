@@ -5208,7 +5208,7 @@ endif()
 # core.ring takes about ten minutes on the build node, so these entries get
 # the compile allowance of the simplicial suites.
 if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
-    foreach(_ce_entry "category_effective|stdlib|category_effective_test" "nlab_category_effective|nlab|nlab_category_effective_test")
+    foreach(_ce_entry "category_effective|stdlib|category_effective_test" "nlab_category_effective|nlab|nlab_category_effective_test" "scheme_grothendieck|stdlib|scheme_grothendieck_test")
         string(REPLACE "|" ";" _ce_parts "${_ce_entry}")
         list(GET _ce_parts 0 _ce_name)
         list(GET _ce_parts 1 _ce_dir)

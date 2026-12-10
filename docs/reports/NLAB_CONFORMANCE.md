@@ -10,6 +10,7 @@ sources:
   - tests/nlab/nlab_category_test.esk
   - tests/nlab/nlab_category_effective_test.esk
   - tests/nlab/nlab_simplicial_test.esk
+  - tests/stdlib/scheme_grothendieck_test.esk
 ---
 # nLab conformance
 
@@ -28,12 +29,12 @@ closed formula) or with the value nLab states.
 The general theorems behind the central claims are machine-checked in Agda and
 Rocq; see [Formal cross-checks](../reference/math/formal-crosschecks.md).
 
-<!-- nlab-coverage: pages=57 computed-pages=56 computed=145 planned=10 -->
+<!-- nlab-coverage: pages=57 computed-pages=57 computed=151 planned=4 -->
 
 | | Pages | Claims |
 |---|---:|---:|
-| Computed, passing in native JIT and AOT | 56 | 145 |
-| Listed, not yet computed (facility named below) | 1 further page, and 9 of the pages above | 10 |
+| Computed, passing in native JIT and AOT | 57 | 151 |
+| Listed, not yet computed (facility named below) | 4 of the pages above | 4 |
 | Total | 57 | 155 |
 
 ## How it runs
@@ -46,16 +47,17 @@ Rocq; see [Formal cross-checks](../reference/math/formal-crosschecks.md).
 | [`tests/nlab/nlab_category_test.esk`](../../tests/nlab/nlab_category_test.esk) | Kan extensions, adjunctions, ends, comma categories |
 | [`tests/nlab/nlab_category_effective_test.esk`](../../tests/nlab/nlab_category_effective_test.esk) | infinite categories: free monoids and free categories by Knuth-Bendix normal forms, the simplex category and its presentation, the FinSet skeleton, Mat_R, adjunctions between infinite categories, skeleta and coskeleta as Kan extensions |
 | [`tests/nlab/nlab_simplicial_test.esk`](../../tests/nlab/nlab_simplicial_test.esk) | simplicial sets, Kan complexes, nerves, the bar construction, group cohomology, cup products, Steenrod squares, spectral sequences, crossed modules, Postnikov sections |
+| [`tests/stdlib/scheme_grothendieck_test.esk`](../../tests/stdlib/scheme_grothendieck_test.esk) | localization carrier R[1/f], Zariski site and structure sheaf, internal locality of O_X, glued non-affine P^1, Sierpinski adjoint quadruple, FinSet elementary topos structure |
 | [`tests/nlab/claims.tsv`](../../tests/nlab/claims.tsv) | the manifest: one row per claim, computed or planned |
-| [`scripts/run_nlab_conformance.sh`](../../scripts/run_nlab_conformance.sh) | runs the twelve CTest entries and checks every claim line against the manifest and the coverage line above |
+| [`scripts/run_nlab_conformance.sh`](../../scripts/run_nlab_conformance.sh) | runs the fourteen CTest entries and checks every claim line against the manifest and the coverage line above |
 
 Each claim prints one line, `PASS: [page#k] <what was computed> => <value>`, so
 the output is the evidence. The header comment of each claim quotes the nLab
-sentence it checks. CTest: `nlab_{topos,space,ring,category,simplicial,category_effective}_{jit,aot}`;
-ICC criterion `v14_nlab_conformance`.
+sentence it checks. CTest: `nlab_{topos,space,ring,category,simplicial,category_effective}_{jit,aot}`,
+`scheme_grothendieck_{jit,aot}`; ICC criterion `v14_nlab_conformance`.
 
 ```text
-ctest --test-dir build --output-on-failure -R '^nlab_(topos|space|ring|category|simplicial|category_effective)_(jit|aot)$'
+ctest --test-dir build --output-on-failure -R '^(nlab_(topos|space|ring|category|simplicial|category_effective)_(jit|aot)|scheme_grothendieck_(jit|aot))$'
 BUILD_DIR=build ./scripts/run_nlab_conformance.sh
 ```
 
@@ -131,6 +133,12 @@ polynomial rings, Z[C_n] and Z[C2 x C2]; groups are Z/n, Z/2 x Z/2, S_3, Q_8.
 | spectral sequence | `nlab_simplicial_test` | 2 | #1 (filtration violations, E_(r+1) /= H(E_r, d_r) violations); E_1 page; #2 E_infinity vs the associated graded of H^*(S^2; F_2): violations; limit page |
 | crossed module | `nlab_simplicial_test` | 2 | #1 (violations of AUT(Z/5), \|pi_1\|, \|pi_2\|; a non-example has violations); #2 (violations, \|ker d\|, ker d central in Q_8?) |
 | Postnikov tower | `nlab_simplicial_test` | 1 | #1 (\|pi_1\|, \|pi_2\|, \|pi_3\|) of the nerve of Z/2 -0-> Z/2 |
+| prime spectrum | `scheme_grothendieck_test` | 1 | #2 exact localization carrier R[1/f] in `core.ring` on Z/12, Z/6, Z/4, Z, Q with universal property and refusal control |
+| structure sheaf | `scheme_grothendieck_test` | 1 | #1 Zariski site and structure sheaf O_X(D(f)) = R[1/f] for Z/6, Z/12, Z/4 satisfying Grothendieck topology and sheaf axioms |
+| local ring | `scheme_grothendieck_test` | 1 | #7 internal locality of O_X in the Zariski topos agreeing with Omega-truth while presheaf topology refutes Z/6, Z/12 |
+| functor of points | `scheme_grothendieck_test` | 1 | #3 glued non-affine projective line P^1 from A^1 U_{G_m} A^1: cocycle, \|P^1(F_p)\| = p + 1, \|P^1(F_5[e])\| = 30, dim O(P^1) = 1 |
+| Sierpinski topos | `scheme_grothendieck_test` | 1 | #2 adjoint quadruple (Pi -\| Disc -\| Gamma -\| coDisc) between Set^{[1]} and Set: exact Hom bijections and finite-limit preservation |
+| FinSet | `scheme_grothendieck_test` | 1 | #2 FinSet skeleton finite limits, exponentials B^A (universal currying), and subobject classifier Omega = {0, 1} |
 
 Values worth reading in the output: the walking arrow has 108 endomaps of
 Omega, of which exactly 4 are Lawvere-Tierney topologies, matching its 4
@@ -150,15 +158,9 @@ Each row is a claim the suite does not compute yet, with what it needs.
 
 | nLab page | Claim (quoted) | Needs | Worked program today |
 |---|---|---|---|
-| Sierpinski topos #2 | "(Π ⊣ Disc ⊣ Γ ⊣ coDisc) : H^I ← → ← → H" | functors between toposes and their adjunctions (`core.category` with `core.topos`): Planned for v1.4.1 | - |
-| structure sheaf #1 | "For a ringed topos (𝒳, 𝒪) the ring object 𝒪 ∈ 𝒳 is called the structure sheaf." (with 𝒪 internally local) | the Zariski site of a finite ring and its structure sheaf as a library constructor: Planned for v1.4.1 | [topos_local_ring_test](../../tests/stdlib/topos_local_ring_test.esk) builds the site by hand |
-| local ring #7 | "whenever a + b = 1, a or b is invertible", read in the Zariski topos | the same constructor: Planned for v1.4.1 | same |
-| prime spectrum #2 | "given by the basis of open sets D_f = Spec R[f^{-1}] ⊂ Spec R" | the localization carrier R[1/f] in `core.ring`: Planned for v1.4.1 | - |
-| functor of points #3 | "The functor which sends R to the R-points of the projective space ℙⁿ corresponds to a non-affine scheme." | schemes glued from affine charts: Planned for v1.4.2 | - |
 | Cech cohomology #3 | "If X is a paracompact space the canonical morphism Ȟ(X,A) → H(X,A) from Čech cohomology to abelian sheaf cohomology is an isomorphism" | a statement about infinite spaces; its finite counterpart (Leray covers) is Cech cohomology #1 | - |
 | torus #3 | "One has TC(Tⁿ) = n + 1 for the topological complexity" | topological complexity is a homotopy invariant, not a finite enumeration | - |
 | sphere #3 | "TC(S^n) = 2 when n is odd; TC(S^n) = 3 when n is even." | as above | - |
-| FinSet #2 | "The category FinSet is an elementary topos" | exponentials and the subobject classifier of the FinSet skeleton as effective-category constructions: Planned for v1.4.1 | the finite limits and colimits are computed today (`category_effective_test`) |
 | Klein bottle #2 | "The topological complexity of the Klein bottle is 4 (with convention TC(*)=0)." | as above | - |
 
 ## Notes on the method
