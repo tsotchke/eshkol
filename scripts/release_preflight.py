@@ -186,26 +186,28 @@ def check_static(tag: str, role: str) -> list[str]:
     if fw.returncode != 0:
         errors.append(f"five_way_surface.py failed:\n{(fw.stdout + fw.stderr).strip()}")
 
-    # 5. Build-free Step 23 release checks (catch changelog/doc/oracle drift in seconds)
-    for script_args in (
-        ["scripts/check_changelog_completeness.py", "--no-trace"],
-        ["scripts/check_ledger_integrity.py", "--no-trace"],
-        ["scripts/check_oracle_schema.py", "--no-trace"],
-        ["scripts/check_ps1_encoding.py", "--no-trace"],
-        ["scripts/check_public_api_docs.py", "--no-trace"],
-        ["scripts/check_required_context_consistency.py", "--offline", "--no-trace"],
-        ["scripts/check_doc_front_matter.py", "--no-trace"],
-        ["scripts/audit_oracle_false_green.py", "--no-trace"],
-        ["scripts/gen_api_docs.py", "--check", "--no-trace"],
-        ["scripts/check_test_coverage.py"],
-        ["scripts/check_self_verdicts.py", "--self-test"],
-    ):
+    # 5. Build-free Step 23 release checks (catch changelog/doc/oracle drift in seconds).
+    # Each script is invoked via its own helper call so static command-graph
+    # analysis binds every CLI flag strictly to its owning script.
+    def _run_check(rel_script: str, *flags: str) -> None:
         r = subprocess.run(
-            [sys.executable, str(ROOT / script_args[0]), *script_args[1:]],
+            [sys.executable, str(ROOT / rel_script), *flags],
             cwd=ROOT, capture_output=True, text=True,
         )
         if r.returncode != 0:
-            errors.append(f"{script_args[0]} failed:\n{(r.stdout + r.stderr).strip()[:500]}")
+            errors.append(f"{rel_script} failed:\n{(r.stdout + r.stderr).strip()[:500]}")
+
+    _run_check("scripts/check_changelog_completeness.py", "--no-trace")
+    _run_check("scripts/check_ledger_integrity.py", "--no-trace")
+    _run_check("scripts/check_oracle_schema.py", "--no-trace")
+    _run_check("scripts/check_ps1_encoding.py", "--no-trace")
+    _run_check("scripts/check_public_api_docs.py", "--no-trace")
+    _run_check("scripts/check_required_context_consistency.py", "--offline", "--no-trace")
+    _run_check("scripts/check_doc_front_matter.py", "--no-trace")
+    _run_check("scripts/audit_oracle_false_green.py", "--no-trace")
+    _run_check("scripts/gen_api_docs.py", "--check", "--no-trace")
+    _run_check("scripts/check_test_coverage.py")
+    _run_check("scripts/check_self_verdicts.py", "--self-test")
 
     # 6. Oracle-to-producer wiring contract (ctest-full::, CTEST_GATE_GROUPS, readiness loop, payload_predicate)
     errors.extend(check_oracle_producer_wiring())

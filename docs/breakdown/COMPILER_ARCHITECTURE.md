@@ -102,7 +102,7 @@ The compiler executes a 5-phase pipeline. Source files (`.esk`) enter at Phase 1
 
 ### Macro System
 
-**Implementation:** [`lib/frontend/macro_expander.cpp`](../../lib/frontend/macro_expander.cpp) (1,337 lines)
+**Implementation:** [`lib/frontend/macro_expander.cpp`](../../lib/frontend/macro_expander.cpp) (1,386 lines)
 
 Hygienic macro expansion runs before parsing. The system supports:
 
@@ -127,7 +127,7 @@ Several R7RS derived forms (`case-lambda`, `parameterize`, `cond-expand`, `defin
 
 ### S-Expression Parser
 
-**Implementation:** [`lib/frontend/parser.cpp`](../../lib/frontend/parser.cpp) (12,436 lines)
+**Implementation:** [`lib/frontend/parser.cpp`](../../lib/frontend/parser.cpp) (12,994 lines)
 
 The parser builds an AST from S-expressions through an explicit continuation stack: a child parse suspends into a heap-allocated coroutine frame and is resumed through a linked list, so native stack consumption is independent of grammar nesting. It handles:
 
@@ -186,7 +186,7 @@ See [ESHKOL_V1_ARCHITECTURE.md](../ESHKOL_V1_ARCHITECTURE.md#source-locations-an
 
 ## Type Checking (HoTT System)
 
-**Implementation:** [`lib/types/type_checker.cpp`](../../lib/types/type_checker.cpp) (7,780 lines)
+**Implementation:** [`lib/types/type_checker.cpp`](../../lib/types/type_checker.cpp) (7,784 lines)
 
 Eshkol uses a Homotopy Type Theory-inspired type system with a universe hierarchy:
 
@@ -462,7 +462,7 @@ The LLVM backend distributes code generation across 39 `*codegen*.cpp` translati
 | **Hash** | [`hash_codegen.cpp`](../../lib/backend/hash_codegen.cpp) | 743 | make-hash, hash-ref, hash-set!, hash-for-each |
 | **Complex** | [`complex_codegen.cpp`](../../lib/backend/complex_codegen.cpp) | 624 | Complex number arithmetic (Smith's formula division) |
 
-The original monolithic tensor code generator was decomposed in v1.2 into `tensor_codegen.cpp` (2,107 lines) plus thirteen per-domain modules (`tensor_activation_codegen.cpp`, `tensor_arith_codegen.cpp`, `tensor_conv_codegen.cpp`, `tensor_creation_codegen.cpp`, `tensor_dataloader_codegen.cpp`, `tensor_extras_codegen.cpp`, `tensor_linalg_codegen.cpp`, `tensor_loss_codegen.cpp`, `tensor_reduce_codegen.cpp`, `tensor_shape_codegen.cpp`, `tensor_training_codegen.cpp`, `tensor_transformer_codegen.cpp`, and `tensorcore_codegen.cpp` at 231 lines; 23,487 lines across the thirteen siblings), re-exported through the dispatcher above.
+The original monolithic tensor code generator was decomposed in v1.2 into `tensor_codegen.cpp` (2,111 lines) plus thirteen per-domain modules (`tensor_activation_codegen.cpp`, `tensor_arith_codegen.cpp`, `tensor_conv_codegen.cpp`, `tensor_creation_codegen.cpp`, `tensor_dataloader_codegen.cpp`, `tensor_extras_codegen.cpp`, `tensor_linalg_codegen.cpp`, `tensor_loss_codegen.cpp`, `tensor_reduce_codegen.cpp`, `tensor_shape_codegen.cpp`, `tensor_training_codegen.cpp`, `tensor_transformer_codegen.cpp`, and `tensorcore_codegen.cpp` at 231 lines; 23,487 lines across the thirteen siblings), re-exported through the dispatcher above.
 
 **Additional backend components (not in the module table above):**
 
@@ -520,7 +520,7 @@ The cost model selects the optimal compute backend based on tensor dimensions:
 | cBLAS (Apple Accelerate AMX) | 1,100 GFLOPS | 5 us | 17 to ~1B elements |
 | Metal GPU (SF64 software float64) | 200 GFLOPS | 200 us | >1B elements (GPU genuinely faster) |
 
-**SF64 (Software Float64):** Metal GPUs lack native float64. SF64 emulates double precision using double-double arithmetic (two 32-bit mantissas for ~100-bit effective precision). Implemented in [`metal_softfloat.h`](../../lib/backend/gpu/metal_softfloat.h) (4,499 lines).
+**SF64 (Software Float64):** Metal GPUs lack native float64. SF64 emulates double precision using double-double arithmetic (two 32-bit mantissas for ~100-bit effective precision). Implemented in [`metal_softfloat.h`](../../lib/backend/gpu/metal_softfloat.h) (4,493 lines).
 
 **Cost model calibration:** Measured values are `blas_peak_gflops=1100` (Apple AMX) and `gpu_peak_gflops=200` (SF64). Configurable via environment variables `ESHKOL_BLAS_PEAK_GFLOPS` and `ESHKOL_GPU_PEAK_GFLOPS`.
 
@@ -543,7 +543,7 @@ Worker functions use `LinkOnceODRLinkage` to prevent duplicate symbol errors whe
 
 ### Consciousness Engine Codegen
 
-**Runtime:** [`lib/core/logic.cpp`](../../lib/core/logic.cpp) (1,505 lines), [`lib/core/inference.cpp`](../../lib/core/inference.cpp) (1,321 lines), [`lib/core/workspace.cpp`](../../lib/core/workspace.cpp) (393 lines)
+**Runtime:** [`lib/core/logic.cpp`](../../lib/core/logic.cpp) (1,973 lines), [`lib/core/inference.cpp`](../../lib/core/inference.cpp) (1,528 lines), [`lib/core/workspace.cpp`](../../lib/core/workspace.cpp) (382 lines)
 
 **Codegen:** Dispatched directly from [`llvm_codegen.cpp`](../../lib/backend/llvm_codegen.cpp) (not a separate module)
 
@@ -589,7 +589,7 @@ All arithmetic operations (`+`, `-`, `*`, `/`, comparison, `abs`, `min`, `max`, 
 
 ### First-Class Continuations
 
-**Implementation:** [`control_flow_codegen.cpp`](../../lib/backend/control_flow_codegen.cpp) (1,180 lines), with `call/cc` and `dynamic-wind` dispatch in [`llvm_codegen.cpp`](../../lib/backend/llvm_codegen.cpp)
+**Implementation:** [`control_flow_codegen.cpp`](../../lib/backend/control_flow_codegen.cpp) (1,162 lines), with `call/cc` and `dynamic-wind` dispatch in [`llvm_codegen.cpp`](../../lib/backend/llvm_codegen.cpp)
 
 - `call/cc` -- multi-shot re-entrant continuations; escape-only captures keep the zero-overhead setjmp/longjmp path
 - `dynamic-wind` -- before/after thunks with proper unwinding on non-local exit
@@ -677,7 +677,7 @@ builder->CreateStore(new_counter, counter_ptr);
 
 ## JIT Compilation (REPL)
 
-**Implementation:** [`lib/repl/repl_jit.cpp`](../../lib/repl/repl_jit.cpp) (5,213 lines)
+**Implementation:** [`lib/repl/repl_jit.cpp`](../../lib/repl/repl_jit.cpp) (5,405 lines)
 
 The REPL uses **LLVM's LLJIT** (via OrcJIT v2) for interactive execution.
 
@@ -903,13 +903,13 @@ eshkol-repl
 
 ### eshkol-lsp (Language Server)
 
-**Source:** [`tools/lsp/eshkol_lsp.cpp`](../../tools/lsp/eshkol_lsp.cpp) (954 lines)
+**Source:** [`tools/lsp/eshkol_lsp.cpp`](../../tools/lsp/eshkol_lsp.cpp) (1,112 lines)
 
 LSP server providing completions, hover, go-to-definition, diagnostics, and formatting for IDE integration (VSCode extension available).
 
 ### eshkol-pkg (Package Manager)
 
-**Source:** [`tools/pkg/eshkol_pkg.cpp`](../../tools/pkg/eshkol_pkg.cpp) (876 lines)
+**Source:** [`tools/pkg/eshkol_pkg.cpp`](../../tools/pkg/eshkol_pkg.cpp) (941 lines)
 
 Package manager with TOML manifests and git-based registry: `eshkol-pkg init/build/run/add/clean`.
 
@@ -974,9 +974,9 @@ A dynamic array of AD nodes allocated during the forward pass, topologically sor
 ### Consciousness Engine Runtime
 
 Three C runtime libraries:
-- **Logic** ([`lib/core/logic.cpp`](../../lib/core/logic.cpp), 1,505 lines): Robinson's unification, substitution environments, knowledge base query
-- **Inference** ([`lib/core/inference.cpp`](../../lib/core/inference.cpp), 1,321 lines): Factor graph construction, belief propagation, free energy computation
-- **Workspace** ([`lib/core/workspace.cpp`](../../lib/core/workspace.cpp), 393 lines): Module registration, softmax competitive attention, step execution
+- **Logic** ([`lib/core/logic.cpp`](../../lib/core/logic.cpp), 1,973 lines): Robinson's unification, substitution environments, knowledge base query
+- **Inference** ([`lib/core/inference.cpp`](../../lib/core/inference.cpp), 1,528 lines): Factor graph construction, belief propagation, free energy computation
+- **Workspace** ([`lib/core/workspace.cpp`](../../lib/core/workspace.cpp), 382 lines): Module registration, softmax competitive attention, step execution
 
 LLVM codegen dispatches to these runtime functions via tagged value calling conventions, with heap subtypes 12-17 identifying consciousness engine objects.
 

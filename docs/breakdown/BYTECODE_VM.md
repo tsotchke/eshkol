@@ -192,7 +192,7 @@ ESKB files contain:
 
 ## Web Compilation Server
 
-`exe/eshkol-server.cpp` (999 lines) provides an HTTP API for on-demand compilation:
+`exe/eshkol-server.cpp` (1,001 lines) provides an HTTP API for on-demand compilation:
 
 ```
 POST /compile  — compile Eshkol code to WASM

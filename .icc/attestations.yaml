@@ -1252,3 +1252,148 @@ attestations:
     indent=2) + "\n")'
   stable_key: ac5b575195328d89d34a36f1371719a144c02e4463dd9ec666ad20869ecf8e4e
   hmac: 92a13103561fa1ef32f8e63ceb4b4381ddc8c0d96fff0bf46be8567f68bbfef7
+- finding_key: d1b1f538baff5d89a3fc50bb5ac940c33656920daa69606611850b880dd884ba
+  path: verification/consumption/sink.py
+  line: 169
+  pattern: contract-gap:state_key_produced_without_consumer:StateKey:r2
+  severity: medium
+  reason: Context key 'r2' produced by FingerprintSink._context() is declared in Checker's
+    required-keys tuple (sink.py:124-132) and consumed dynamically by Gate.assess()/Gate.consume()
+    to bind the authorization ticket to the pinned R2 image identity; static subscript
+    analysis only sees explicit ctx[...] reads inside _check().
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:04:32Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '            "r2": R2_ID.encode(),'
+  stable_key: 86e7f9a6fec2f6490781e0c7b89b67d146ae1c68582879cf4d4bf28435a911ae
+  hmac: 62bddeb0c43e52063fe68094819b667d709493b7375cc19b8a3a92d6f8f74ad2
+- finding_key: 4b6ac39f67c926b45ff80bb00b5783388c1eb9416cbad2efaa485f6a67817ff5
+  path: verification/consumption/sink.py
+  line: 170
+  pattern: contract-gap:state_key_produced_without_consumer:StateKey:sink
+  severity: medium
+  reason: Context key 'sink' produced by FingerprintSink._context() is declared in
+    Checker's required-keys tuple (sink.py:124-132) and consumed dynamically by Gate.assess()/Gate.consume()
+    to bind the authorization ticket to the hashed sink.py/binding.py code; static
+    subscript analysis only sees explicit ctx[...] reads inside _check().
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:05:03Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '            "sink": self._sink_code,'
+  stable_key: c3b4e5c9e455b4913f26daf5fa5024865be9a0d3db0c582c640a15626f04e50e
+  hmac: c4cb406e7335bb8198cc3f67d0eee2ffcf3862faf659a2a08f3be3f575c6ee06
+- finding_key: d5a97b18c02438e414b4d12b74812e572c15ae4c7fd26f7ec898d2dcc7b70fb4
+  path: verification/consumption/sink.py
+  line: 171
+  pattern: contract-gap:state_key_produced_without_consumer:StateKey:operation
+  severity: medium
+  reason: Context key 'operation' produced by FingerprintSink._context() is declared
+    in Checker's required-keys tuple (sink.py:124-132) and consumed dynamically by
+    Gate.assess()/Gate.consume() to bind the authorization ticket to self.binding.operation();
+    static subscript analysis only sees explicit ctx[...] reads inside _check().
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:05:33Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '            "operation": encode(self.binding.operation()),'
+  stable_key: 3c472b7f38d2c399c618294da65555c00f4aec13cb54fa2b96e0a536a7f5bf8a
+  hmac: 3d35de3eac5cc1b4caed8a42a3456e191b8180b630a7a909b9669b5289157b2e
+- finding_key: e94070a9eb2034b7298eafde363e3dd97bc0ba0de9751710ec2de632205a6b46
+  path: verification/consumption/sink.py
+  line: 172
+  pattern: contract-gap:state_key_produced_without_consumer:StateKey:dependency_contract
+  severity: medium
+  reason: Context key 'dependency contract' produced by FingerprintSink._context()
+    is declared in Checker's required-keys tuple (sink.py:124-132) and consumed dynamically
+    by Gate.assess()/Gate.consume() to bind the authorization ticket to the reviewed
+    ABI dependency contract; static subscript analysis only sees explicit ctx[...]
+    reads inside _check().
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:06:04Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '            "dependency contract": self.binding.dependency_contract,'
+  stable_key: 3c125e527d68a23df602f23ee248977d4853a7fbc016d2a1e7d70cbbad42f3bc
+  hmac: 8a5b395e5dbbf19233be23168a609bcd16ae9c755698e156f8ea554ee0c79c49
+- finding_key: d990e7d5670773ef44a5ef520f4d3c6c6bda372dae4112308742b73787781534
+  path: scripts/gen_builtin_parity_plan.py
+  line: 396
+  pattern: contract-gap:artifact_without_test_or_trace:Artifact:builtin_reference
+  severity: low
+  reason: Diagnostic stdout/stderr capture written in args.work during host reference
+    execution; immediately checked via proc.returncode (line 399) and parsed via parse_refs(proc.stdout)
+    (line 406) to build the XLA builtin parity plan. Retained only as a failure-diagnostic
+    log, not an unvalidated product artifact.
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:06:35Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '    with open(os.path.join(args.work, "builtin_reference.log"), "w")
+    as f:'
+  stable_key: 110374f1b260ca6e530e65bd9669cf1527409a580ff7526c9089d86f3d600851
+  hmac: 9cc7b215329286259d8470086df8cf40d41e6ec873060b86203c428c413974e5
+- finding_key: 700e30c3125e816a091881730020df81ed005084d367edd905452da83f72468b
+  path: verification/blc-memo/linked_pair.py
+  line: 108
+  pattern: contract-gap:artifact_without_test_or_trace:Artifact:observed
+  severity: low
+  reason: Temporary Lean 4 formal-verification input written inside the per-run scratch
+    work directory and immediately audited by Lean gates Audit.lean, stores.lean,
+    and runtime.lean (lines 110-111) after asserting exact stdout equality against
+    the healthy baseline and exact Callgrind Dw write counts.
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:07:06Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '        (work / "observed.log").write_text(run)'
+  stable_key: 2c98c340a5e3db26bc6b4804cc49aea482d3b8759c69c1f6d3d3d0772250faf6
+  hmac: 69c06feb0a98484444e236ca6263d708d3d8bf1e17d2bacbc2023fefa7b387c8
+- finding_key: 083d270f35c5e5e7d2aad43df71b98521ba6fee92b9860cfa37b1f38402685b6
+  path: verification/blc-memo/publication.py
+  line: 352
+  pattern: contract-gap:artifact_without_test_or_trace:Artifact:observed
+  severity: low
+  reason: Temporary Lean 4 formal-verification input written inside the per-run scratch
+    work directory for the linked-setter runtime probe and immediately verified by
+    Audit.lean, stores.lean, and runtime.lean (lines 354-362, with duplicate-setter
+    fault required to fail closed).
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:08:08Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '        (work / "observed.log").write_text(out)'
+  stable_key: 6ece251b0c461872db72ffc1703702898034937bc38a0f5be471532e61e213fc
+  hmac: ccc049d792f72049e16557a8219347d7503f871e0a547fb69e7e3cdd8025a9d8
+- finding_key: ffb5026c269ac513ba03a578e5f14505d6e262de6de26136c7742565951dd7cf
+  path: verification/blc-memo/replay.py
+  line: 208
+  pattern: contract-gap:artifact_without_test_or_trace:Artifact:observed
+  severity: low
+  reason: Temporary Lean 4 formal-verification trace input written inside the per-run
+    scratch work directory and immediately audited by stores.lean, calls.lean, Audit.lean,
+    and RegisterAudit.lean (lines 210-223) alongside control.log.
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:08:39Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '        (work / "observed.log").write_text(trace)'
+  stable_key: c8b8d36458d4edc620958cfc5aa07ed697b4f0409b1fffad4b8aee7c188b503c
+  hmac: 2fc258444f0efa81d80d17eb3a8a228921ba8a74f340709138ffbce878c0fce4
+- finding_key: 9cee191079e9cbde8ba7492102a584e370e6aff0c3710625a4e4c1fcc6720110
+  path: verification/blc-memo/replay.py
+  line: 239
+  pattern: contract-gap:artifact_without_test_or_trace:Artifact:observed
+  severity: low
+  reason: Temporary Lean 4 negative-control input written inside the per-run scratch
+    work directory with a zero-fuel invocation omitted, immediately verified to pass
+    stores.lean and fail closed in must_reject(calls.lean) (lines 240-241).
+  attested_by: tsotchke
+  attested_at: '2026-12-10T09:09:10Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection release readiness audit on 119d5b969 (run 48350966309)
+  line_text: '            (work / "observed.log").write_text("\n".join(omitted) +
+    "\n")'
+  stable_key: c0c780a5616b96881403a68e071d8b50577a17635ef5a00f2a975612c48438d9
+  hmac: 3040ea2cf5a339f285f9ace9bf91193deec91300abf85908609cda3e6a86f1d3

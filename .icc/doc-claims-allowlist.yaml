@@ -1,96 +1,87 @@
 schema_version: 1
-description: 'Allowlist for icc doc-typed-claims ''wrong'' findings that are not real documentation defects.
-  Consumed by the doc-typed-claims-residual release-oracle criterion: final_wrong_count MUST equal len(entries)
-  here plus any open build-item count, with zero unexplained remainder. Each entry names the exact claim_id
-  (stable hash from the icc doc-typed-claims JSON output) plus path:line so a re-run can be cross-checked
-  without re-deriving the reasoning. Two dispositions live here: EXEMPT-HISTORICAL (a dated CHANGELOG/RELEASE_NOTES/ROADMAP-[x]/dated-report
-  row describing a past point-in-time fact, correct as written, now superseded by later code changes)
-  and DETECTOR-MISATTRIBUTION (the underlying doc text is accurate but icc doc-typed-claims bound the
-  wrong subject file to a numeric/file_path claim -- see reason for the specific detector gap).'
+description: 'Allowlist for icc doc-typed-claims ''wrong'' findings that are not real documentation defects. Consumed
+  by the doc-typed-claims-residual release-oracle criterion: final_wrong_count MUST equal len(entries) here plus
+  any open build-item count, with zero unexplained remainder. Each entry names the exact claim_id (stable hash from
+  the icc doc-typed-claims JSON output) plus path:line so a re-run can be cross-checked without re-deriving the
+  reasoning. Two dispositions live here: EXEMPT-HISTORICAL (a dated CHANGELOG/RELEASE_NOTES/ROADMAP-[x]/dated-report
+  row describing a past point-in-time fact, correct as written, now superseded by later code changes) and DETECTOR-MISATTRIBUTION
+  (the underlying doc text is accurate but icc doc-typed-claims bound the wrong subject file to a numeric/file_path
+  claim -- see reason for the specific detector gap).'
 generated_at: '2026-08-28T00:00:00Z'
-generated_from: icc doc-typed-claims --repo eshkol-pr416-reconcile --format json, final integrated worktree
-  based on HEAD eec11a1c with current source measurements (llvm_codegen.cpp 42,974; CMakeLists.txt 6,484)
+generated_from: icc doc-typed-claims --repo eshkol-pr416-reconcile --format json, final integrated worktree based
+  on HEAD eec11a1c with current source measurements (llvm_codegen.cpp 42,974; CMakeLists.txt 6,484)
 pruned_at: '2026-09-10'
-pruned_from: 'v1.3.5 astra doc-typed-claims residual pass (integration/astra-v135 at 51defcf7): icc
-  doc-typed-claims --repo eshkol-docclaims --claim-limit 20000 --finding-limit 500 --format json measured
-  123 wrong claims. 70 were already explained (matched an existing entry by claim_id or by
-  stable_claim_key, since path/claim_type/subject/value survive line drift). 10 entries no longer matched
-  any wrong claim by id or stable key (their docs had since been edited past the family-sum figures those
-  entries covered) and were pruned as stale: 087d62425e080072, 13cf576bd7e04f5e, 17ba9efe46713c32,
-  43c73baba4c6e949, 58dfe5d30488a0ac, 61a139e8e6931ba2, 833412e8afc88a38, bc208cd31d19aaf0,
-  c958a66a92346a68, d58186fc8cf5256c. Of the 53 unexplained: 4 (docs/design/adr/0006-language-conformance-modules.md,
-  citing tests/modules/visibility_fail_test.esk and lib/backend/call_apply_codegen.cpp) are a dated audit
-  pinned to commit 4bf871a0, verified in range at that commit and superseded by later rewrites on this
-  branch -- added here as EXEMPT-HISTORICAL. 1 (CMakeLists.txt:1304, lib/backend/xla/pjrt_client.cpp) cites
-  a real file that exists only on unmerged feat/xla-* branches, not on integration/astra-v135 -- filed as
-  DOC-DEBT DD-14 instead of allowlisted. The remaining 48 were plain current-size claims that the codebase
-  had grown past, corrected directly in the doc text (README.md, docs/API_REFERENCE.md, docs/DESIGN.md,
-  docs/ESHKOL_V1_ARCHITECTURE.md, docs/FEATURE_MATRIX.md, docs/breakdown/{COMPILER_ARCHITECTURE,DEVELOPER_TOOLS,OVERVIEW,REPL_JIT,SCHEME_COMPATIBILITY,XLA_BACKEND}.md,
-  docs/design/AUDIT_2026_08_25_RESOLUTION.md) rather than allowlisted, per the standing DD-01 convention
-  that correcting a groundable claim beats exempting it. Net: 77 kept + 4 added = 81 entries, reconciling
-  exactly against 70 explained + 4 new EXEMPT-HISTORICAL + 1 DOC-DEBT + 48 doc corrections = 123.
-  2026-09-13: db85666284b594af (docs/design/adr/0006-language-conformance-modules.md:222,
-  lib/backend/call_apply_codegen.cpp:1129) pruned as stale -- the file has grown back to 1,150 lines, so
-  icc doc-typed-claims now grounds the claim and it no longer matches any wrong claim by id or stable key.
-  80 entries remain. 2026-09-17: bcd4c6dbe5584069 (docs/DESIGN.md:252, lib/backend/eshkol_vm.c family
-  aggregate 51,092) pruned as stale -- docs/DESIGN.md no longer states that aggregate, icc doc-typed-claims
-  grounds the remaining eshkol_vm.c figure (2,850 lines), and the entry matches no wrong claim by id or by
-  stable key. 79 entries remain.'
+pruned_from: 'v1.3.5 astra doc-typed-claims residual pass (integration/astra-v135 at 51defcf7): icc doc-typed-claims
+  --repo eshkol-docclaims --claim-limit 20000 --finding-limit 500 --format json measured 123 wrong claims. 70 were
+  already explained (matched an existing entry by claim_id or by stable_claim_key, since path/claim_type/subject/value
+  survive line drift). 10 entries no longer matched any wrong claim by id or stable key (their docs had since been
+  edited past the family-sum figures those entries covered) and were pruned as stale: 087d62425e080072, 13cf576bd7e04f5e,
+  17ba9efe46713c32, 43c73baba4c6e949, 58dfe5d30488a0ac, 61a139e8e6931ba2, 833412e8afc88a38, bc208cd31d19aaf0, c958a66a92346a68,
+  d58186fc8cf5256c. Of the 53 unexplained: 4 (docs/design/adr/0006-language-conformance-modules.md, citing tests/modules/visibility_fail_test.esk
+  and lib/backend/call_apply_codegen.cpp) are a dated audit pinned to commit 4bf871a0, verified in range at that
+  commit and superseded by later rewrites on this branch -- added here as EXEMPT-HISTORICAL. 1 (CMakeLists.txt:1304,
+  lib/backend/xla/pjrt_client.cpp) cites a real file that exists only on unmerged feat/xla-* branches, not on integration/astra-v135
+  -- filed as DOC-DEBT DD-14 instead of allowlisted. The remaining 48 were plain current-size claims that the codebase
+  had grown past, corrected directly in the doc text (README.md, docs/API_REFERENCE.md, docs/DESIGN.md, docs/ESHKOL_V1_ARCHITECTURE.md,
+  docs/FEATURE_MATRIX.md, docs/breakdown/{COMPILER_ARCHITECTURE,DEVELOPER_TOOLS,OVERVIEW,REPL_JIT,SCHEME_COMPATIBILITY,XLA_BACKEND}.md,
+  docs/design/AUDIT_2026_08_25_RESOLUTION.md) rather than allowlisted, per the standing DD-01 convention that correcting
+  a groundable claim beats exempting it. Net: 77 kept + 4 added = 81 entries, reconciling exactly against 70 explained
+  + 4 new EXEMPT-HISTORICAL + 1 DOC-DEBT + 48 doc corrections = 123. 2026-09-13: db85666284b594af (docs/design/adr/0006-language-conformance-modules.md:222,
+  lib/backend/call_apply_codegen.cpp:1129) pruned as stale -- the file has grown back to 1,150 lines, so icc doc-typed-claims
+  now grounds the claim and it no longer matches any wrong claim by id or stable key. 80 entries remain. 2026-09-17:
+  bcd4c6dbe5584069 (docs/DESIGN.md:252, lib/backend/eshkol_vm.c family aggregate 51,092) pruned as stale -- docs/DESIGN.md
+  no longer states that aggregate, icc doc-typed-claims grounds the remaining eshkol_vm.c figure (2,850 lines),
+  and the entry matches no wrong claim by id or by stable key. 79 entries remain.'
 regenerated_at: '2026-08-28'
-regenerated_from: 'DD-01 closure (2026-08-28): icc doc-typed-claims --repo eshkol-ledger-debt --claim-limit
-  20000 --finding-limit 2000 --format json at c459f292 + this fix''s own doc corrections, measured final_wrong_count=76
-  (all retained entries have a reviewed disposition and stable claim fields -- claim_id is a hash over
-  path+line+value, and CHANGELOG.md/ROADMAP.md/the press sheet all grew new content ABOVE these dated
-  entries between 2026-08-14 and 2026-08-26, shifting their line numbers and therefore their hashes with
-  no change in the underlying reasoning). Of the 35 "unexplained" wrong findings measured against the
-  2026-08-14 allowlist: 8 were exactly those drifted entries, re-hashed here in place (same disposition
-  and reasoning, updated path:line:claim_id, cross-referencing the superseded id); the other 27 were plain
-  current-size claims in reference/architecture docs (README.md, docs/API_REFERENCE.md, docs/DESIGN.md,
-  docs/ESHKOL_V1_ARCHITECTURE.md, docs/breakdown/{COMPILER_ARCHITECTURE,OVERVIEW,REPL_JIT, SCHEME_COMPATIBILITY,XLA_BACKEND}.md)
-  that the codebase had simply grown past -- corrected IN THE DOC TEXT to today''s measured line counts
-  rather than allowlisted, since an allowlist entry excuses a claim the detector cannot correctly ground,
-  not a claim that is simply stale and trivially fixable. This is why entries here (74) plus doc corrections
-  (27) plus zero remaining open build items reconciles exactly against the freshly measured 101.'
+regenerated_from: 'DD-01 closure (2026-08-28): icc doc-typed-claims --repo eshkol-ledger-debt --claim-limit 20000
+  --finding-limit 2000 --format json at c459f292 + this fix''s own doc corrections, measured final_wrong_count=76
+  (all retained entries have a reviewed disposition and stable claim fields -- claim_id is a hash over path+line+value,
+  and CHANGELOG.md/ROADMAP.md/the press sheet all grew new content ABOVE these dated entries between 2026-08-14
+  and 2026-08-26, shifting their line numbers and therefore their hashes with no change in the underlying reasoning).
+  Of the 35 "unexplained" wrong findings measured against the 2026-08-14 allowlist: 8 were exactly those drifted
+  entries, re-hashed here in place (same disposition and reasoning, updated path:line:claim_id, cross-referencing
+  the superseded id); the other 27 were plain current-size claims in reference/architecture docs (README.md, docs/API_REFERENCE.md,
+  docs/DESIGN.md, docs/ESHKOL_V1_ARCHITECTURE.md, docs/breakdown/{COMPILER_ARCHITECTURE,OVERVIEW,REPL_JIT, SCHEME_COMPATIBILITY,XLA_BACKEND}.md)
+  that the codebase had simply grown past -- corrected IN THE DOC TEXT to today''s measured line counts rather than
+  allowlisted, since an allowlist entry excuses a claim the detector cannot correctly ground, not a claim that is
+  simply stale and trivially fixable. This is why entries here (74) plus doc corrections (27) plus zero remaining
+  open build items reconciles exactly against the freshly measured 101.'
 detector_fix_references:
 - gap: family-sum misattribution
-  detail: When a sentence states an aggregate line count across a list of files (e.g. 'totalling roughly
-    N lines across thirteen per-domain *_codegen.cpp modules'), doc-typed-claims binds N to a single file
-    (usually the nearest or last-named file in the sentence) instead of recognising the multi-file list
-    and either (a) skipping the claim as an aggregate, or (b) checking N against the summed line count
-    of every named file.
+  detail: When a sentence states an aggregate line count across a list of files (e.g. 'totalling roughly N lines
+    across thirteen per-domain *_codegen.cpp modules'), doc-typed-claims binds N to a single file (usually the nearest
+    or last-named file in the sentence) instead of recognising the multi-file list and either (a) skipping the claim
+    as an aggregate, or (b) checking N against the summed line count of every named file.
   affected_count: 13
 - gap: cross-repo citation
-  detail: doc-typed-claims has no notion of a document that deliberately cites another repository's files
-    (design RFCs written against a dependency's source tree). Every non-indexed file_path claim is scored
-    'wrong' regardless of whether the document states its cross-repo scope up front. A fix would let a
-    doc declare its external repos (front-matter or an inline marker) and skip grounding for citations
-    under those roots.
+  detail: doc-typed-claims has no notion of a document that deliberately cites another repository's files (design
+    RFCs written against a dependency's source tree). Every non-indexed file_path claim is scored 'wrong' regardless
+    of whether the document states its cross-repo scope up front. A fix would let a doc declare its external repos
+    (front-matter or an inline marker) and skip grounding for citations under those roots.
   affected_count: 52
 - gap: ambiguous duplicate basename
-  detail: 'Bare filename citations (no directory) fail to resolve to ''wrong'' when two or more files
-    share a basename anywhere in the tree, even when the surrounding document (an ADR''s own Scope: line,
-    here) disambiguates which one is meant. Fixed at the doc level in this pass by qualifying the citations
-    with their directory; a detector fix would prefer a directory named in the same document''s front-matter/Scope
-    before giving up.'
+  detail: 'Bare filename citations (no directory) fail to resolve to ''wrong'' when two or more files share a basename
+    anywhere in the tree, even when the surrounding document (an ADR''s own Scope: line, here) disambiguates which
+    one is meant. Fixed at the doc level in this pass by qualifying the citations with their directory; a detector
+    fix would prefer a directory named in the same document''s front-matter/Scope before giving up.'
   affected_count: 0
 - gap: estimate-vs-current-size claim-type confusion
-  detail: Prose estimating the size of code YET TO BE WRITTEN ('llvm_codegen.cpp additions (~4,000 lines)'
-    inside a 'Total estimated implementation' proposal) is parsed as a claim about the file's CURRENT
-    total line count. A fix would recognise 'additions'/'extensions'/'estimated' qualifiers and either
-    skip the claim or classify it as a distinct claim_type (e.g. 'estimated_addition') that current-size
-    grounding does not apply to.
+  detail: Prose estimating the size of code YET TO BE WRITTEN ('llvm_codegen.cpp additions (~4,000 lines)' inside
+    a 'Total estimated implementation' proposal) is parsed as a claim about the file's CURRENT total line count.
+    A fix would recognise 'additions'/'extensions'/'estimated' qualifiers and either skip the claim or classify
+    it as a distinct claim_type (e.g. 'estimated_addition') that current-size grounding does not apply to.
   affected_count: 3
 - gap: per-release delta vs current-total confusion
   detail: 'Prose describing how many lines a SPECIFIC PAST RELEASE added (''v1.3.1-evolve added ... documentation
-    ... under inc/eshkol/ (~4,650 lines)'') is parsed as a claim about inc/eshkol/''s current total size.
-    Same class of fix as the estimate-vs-current-size gap: a claim scoped by a named past version should
-    not be checked against present-day totals.'
+    ... under inc/eshkol/ (~4,650 lines)'') is parsed as a claim about inc/eshkol/''s current total size. Same class
+    of fix as the estimate-vs-current-size gap: a claim scoped by a named past version should not be checked against
+    present-day totals.'
   affected_count: 2
 - gap: illustrative/hypothetical example read as a file citation
-  detail: Prose using a made-up filename to illustrate a bug ('for a 3-line entry file requiring a module,
-    the reported location was entry.esk:6:13') is parsed as a real file_path claim. A fix would recognise
-    the illustrative framing ('For a 3-line X file...', 'the reported location was') or require the cited
-    file to appear elsewhere in the document as a real artifact.
+  detail: Prose using a made-up filename to illustrate a bug ('for a 3-line entry file requiring a module, the reported
+    location was entry.esk:6:13') is parsed as a real file_path claim. A fix would recognise the illustrative framing
+    ('For a 3-line X file...', 'the reported location was') or require the cited file to appear elsewhere in the
+    document as a real artifact.
   affected_count: 1
 - gap: rhetorical line-count phrasing read as a LOC claim
   detail: '''in N lines using X'' as a description of algorithmic conciseness is parsed as a total-file-line-count
@@ -104,11 +95,10 @@ entries:
   subject: entry.esk
   value: 6
   disposition: DETECTOR-MISATTRIBUTION
-  reason: illustrative/hypothetical example filename used to explain a diagnostic-location bug ("a 3-line
-    entry file... entry.esk:6:13") -- not a real file citation; no such file exists anywhere in the tree.
-    Re-hashed 2026-08-28 (v1.3.5-evolve release documentation audit) -- same claim, line shifted from
-    1010 to 1119 as newer CHANGELOG entries were prepended above it; superseded claim_ids 83e3d96767009590,
-    113a2c2fe899ec0a
+  reason: illustrative/hypothetical example filename used to explain a diagnostic-location bug ("a 3-line entry
+    file... entry.esk:6:13") -- not a real file citation; no such file exists anywhere in the tree. Re-hashed 2026-08-28
+    (v1.3.5-evolve release documentation audit) -- same claim, line shifted from 1010 to 1119 as newer CHANGELOG
+    entries were prepended above it; superseded claim_ids 83e3d96767009590, 113a2c2fe899ec0a
 - claim_id: 5a5741f34d28a4d5
   path: CHANGELOG.md
   line: 1720
@@ -116,12 +106,11 @@ entries:
   subject: entry.esk
   value: 6
   disposition: DETECTOR-MISATTRIBUTION
-  reason: the same claim as 4fa2ebbac3a918ae, at the line it occupies once the v1.3.5-evolve CHANGELOG
-    section is in place (601 lines added above it on release/v135-cut). Both ids are carried so the gate
-    is green whichever branch is measured; the branch that does not match reports its entry as stale,
-    which the gate treats as informational rather than a failure. See BUILD ITEM D1 -- claim identity
-    is a hash over path+line+value, so every dated historical entry re-hashes on every release that grows
-    the file above it.
+  reason: the same claim as 4fa2ebbac3a918ae, at the line it occupies once the v1.3.5-evolve CHANGELOG section is
+    in place (601 lines added above it on release/v135-cut). Both ids are carried so the gate is green whichever
+    branch is measured; the branch that does not match reports its entry as stale, which the gate treats as informational
+    rather than a failure. See BUILD ITEM D1 -- claim identity is a hash over path+line+value, so every dated historical
+    entry re-hashes on every release that grows the file above it.
 - claim_id: d1e20e2d36409aff
   path: CHANGELOG.md
   line: 2883
@@ -129,9 +118,9 @@ entries:
   subject: lib/backend/weight_matrices.c
   value: 3998
   disposition: EXEMPT-HISTORICAL
-  reason: dated CHANGELOG entry describing the file size at the historical "Restored weight_matrices.c"
-    commit, not a claim about current size. Re-hashed 2026-08-28 (v1.3.5-evolve release documentation
-    audit) -- same claim, line shifted from 2774 to 2883; superseded claim_ids 52bdbeafc5f0dae0, a40eeb1f4131fca1
+  reason: dated CHANGELOG entry describing the file size at the historical "Restored weight_matrices.c" commit,
+    not a claim about current size. Re-hashed 2026-08-28 (v1.3.5-evolve release documentation audit) -- same claim,
+    line shifted from 2774 to 2883; superseded claim_ids 52bdbeafc5f0dae0, a40eeb1f4131fca1
 - claim_id: 760c60c5555cae76
   path: CHANGELOG.md
   line: 3484
@@ -139,8 +128,8 @@ entries:
   subject: lib/backend/weight_matrices.c
   value: 3998
   disposition: EXEMPT-HISTORICAL
-  reason: the same claim as d1e20e2d36409aff, at the line it occupies with the v1.3.5-evolve CHANGELOG
-    section in place.
+  reason: the same claim as d1e20e2d36409aff, at the line it occupies with the v1.3.5-evolve CHANGELOG section in
+    place.
 - claim_id: 6ee86ff8a787eb30
   path: CHANGELOG.md
   line: 2941
@@ -148,9 +137,9 @@ entries:
   subject: lib/backend/tensor_codegen.cpp
   value: 1280
   disposition: EXEMPT-HISTORICAL
-  reason: dated CHANGELOG entry describing the file size immediately after a specific historical extraction
-    commit ("now ~1,280 lines, down from 19,940"). Re-hashed 2026-08-28 (v1.3.5-evolve release documentation
-    audit) -- same claim, line shifted from 2832 to 2941; superseded claim_ids 4e87c5b0975ac7f9, 0b957d56adc324fb
+  reason: dated CHANGELOG entry describing the file size immediately after a specific historical extraction commit
+    ("now ~1,280 lines, down from 19,940"). Re-hashed 2026-08-28 (v1.3.5-evolve release documentation audit) --
+    same claim, line shifted from 2832 to 2941; superseded claim_ids 4e87c5b0975ac7f9, 0b957d56adc324fb
 - claim_id: 3c980e48a8222406
   path: CHANGELOG.md
   line: 3542
@@ -158,8 +147,8 @@ entries:
   subject: lib/backend/tensor_codegen.cpp
   value: 1280
   disposition: EXEMPT-HISTORICAL
-  reason: the same claim as 6ee86ff8a787eb30, at the line it occupies with the v1.3.5-evolve CHANGELOG
-    section in place.
+  reason: the same claim as 6ee86ff8a787eb30, at the line it occupies with the v1.3.5-evolve CHANGELOG section in
+    place.
 - claim_id: b3063c1027206f10
   path: CHANGELOG.md
   line: 3740
@@ -167,10 +156,9 @@ entries:
   subject: lib/backend/eshkol_vm.c
   value: 8457
   disposition: EXEMPT-HISTORICAL
-  reason: dated CHANGELOG entry describing the monolithic VM file size at the historical "Dual Backend
-    Architecture (NEW)" entry, before the later vm_*.c module split. Re-hashed 2026-08-28 (v1.3.5-evolve
-    release documentation audit) -- same claim, line shifted from 3631 to 3740; superseded claim_ids c8a520fb5c6b3af7,
-    bae9969294758239
+  reason: dated CHANGELOG entry describing the monolithic VM file size at the historical "Dual Backend Architecture
+    (NEW)" entry, before the later vm_*.c module split. Re-hashed 2026-08-28 (v1.3.5-evolve release documentation
+    audit) -- same claim, line shifted from 3631 to 3740; superseded claim_ids c8a520fb5c6b3af7, bae9969294758239
 - claim_id: 8e3bd92292adb0c4
   path: CHANGELOG.md
   line: 4341
@@ -178,8 +166,8 @@ entries:
   subject: lib/backend/eshkol_vm.c
   value: 8457
   disposition: EXEMPT-HISTORICAL
-  reason: the same claim as b3063c1027206f10, at the line it occupies with the v1.3.5-evolve CHANGELOG
-    section in place.
+  reason: the same claim as b3063c1027206f10, at the line it occupies with the v1.3.5-evolve CHANGELOG section in
+    place.
 - claim_id: a0378023ffba1503
   path: docs/V1.1_SCOPE.md
   line: 24
@@ -187,8 +175,8 @@ entries:
   subject: lib/backend/llvm_codegen.cpp
   value: 35074
   disposition: EXEMPT-HISTORICAL
-  reason: 'V1.1_SCOPE.md is an explicitly versioned/dated scope document ("Date: April 9, 2026", "Version:
-    v1.1.13-accelerate"), long superseded by v1.3.4 -- a historical snapshot, not a current-state claim'
+  reason: 'V1.1_SCOPE.md is an explicitly versioned/dated scope document ("Date: April 9, 2026", "Version: v1.1.13-accelerate"),
+    long superseded by v1.3.4 -- a historical snapshot, not a current-state claim'
 - claim_id: 9bdd5499f5912ce1
   path: docs/V1.1_SCOPE.md
   line: 25
@@ -204,9 +192,9 @@ entries:
   subject: lib/backend/llvm_codegen.cpp
   value: 4000
   disposition: DETECTOR-MISATTRIBUTION
-  reason: 'claim-type mismatch: "llvm_codegen.cpp additions (~4,000 lines)" is an ESTIMATE of new code
-    to be written for an unbuilt proposal ("Total estimated implementation: ~6,000-8,000 lines of new
-    code"), not a claim about the file''s current size'
+  reason: 'claim-type mismatch: "llvm_codegen.cpp additions (~4,000 lines)" is an ESTIMATE of new code to be written
+    for an unbuilt proposal ("Total estimated implementation: ~6,000-8,000 lines of new code"), not a claim about
+    the file''s current size'
 - claim_id: 0dd07fb1ecbc6ba5
   path: docs/future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md
   line: 1263
@@ -230,19 +218,8 @@ entries:
   subject: lib/backend/llvm_codegen.cpp
   value: 886
   disposition: EXEMPT-HISTORICAL
-  reason: dated ICC audit report (filename carries the audit date 2026-07-01); records a dead-code candidate
-    size as observed on that date
-- claim_id: bf94127e76c4f9d9
-  path: docs/DESIGN.md
-  line: 79
-  claim_type: numeric
-  subject: lib/backend/tensorcore_codegen.cpp
-  value: 23389
-  disposition: DETECTOR-MISATTRIBUTION
-  reason: family-sum misattribution, last-named-file variant. The sentence lists all thirteen per-domain
-    modules and then says "totalling roughly 22,355 lines"; the detector binds the aggregate to tensorcore_codegen.cpp,
-    the last file named before the number. tensorcore_codegen.cpp is 225 lines; the thirteen named modules
-    sum to exactly 22,355 (2026-08-28); re-verified at 23,389 on the v1.3.5 cut (2026-09-17). Added 2026-08-28.
+  reason: dated ICC audit report (filename carries the audit date 2026-07-01); records a dead-code candidate size
+    as observed on that date
 - claim_id: c2cf0c34d2224438
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 33
@@ -252,9 +229,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: e45438e3f3b1692c
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 54
@@ -264,9 +241,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- src/applications/moonlab_api.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 59e98a877f6b0a47
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 61
@@ -276,9 +253,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: e6c150bf1b20328f
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 61
@@ -288,9 +265,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 05e5eae5e7f84ee6
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 84
@@ -300,9 +277,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 98d1c04c9eaf92cf
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 85
@@ -312,9 +289,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 7171fdb200d46702
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 86
@@ -324,9 +301,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- src/quantum/state.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: bed3cfe9bea19b2b
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 87
@@ -335,10 +312,10 @@ entries:
   value: 293
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 63cf69d05526c0a8
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 89
@@ -348,9 +325,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- src/applications/qrng.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: c7ead58d3626a5c8
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 100
@@ -360,9 +337,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: a55a152b833bbb29
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 101
@@ -372,9 +349,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: be0db6ad35ce77c8
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 103
@@ -383,10 +360,10 @@ entries:
   value: 79
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 48c069841035858d
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 105
@@ -395,10 +372,10 @@ entries:
   value: 140
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 96407b4d762636ac
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 107
@@ -407,10 +384,10 @@ entries:
   value: 382
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: cdcd8bbcdc311215
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 110
@@ -420,9 +397,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 75cda1ffed18bdab
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 111
@@ -432,9 +409,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_qrng_export.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: c406a270510b0873
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 116
@@ -444,9 +421,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 2589a2eddba23588
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 117
@@ -456,9 +433,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 2d521b9e044c61f5
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 120
@@ -467,10 +444,10 @@ entries:
   value: 373
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 451c201bb42ee66a
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 121
@@ -479,10 +456,10 @@ entries:
   value: 184
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: f0bc30de380edf60
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 122
@@ -491,10 +468,10 @@ entries:
   value: 238
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 7214304f6650fe9a
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 124
@@ -503,10 +480,10 @@ entries:
   value: 414
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: b219373911b26efd
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 135
@@ -515,10 +492,10 @@ entries:
   value: 293
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: e563158dacaba7eb
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 135
@@ -527,10 +504,10 @@ entries:
   value: 341
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: d9ab7387b2dd3c61
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 151
@@ -540,9 +517,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 4a438304a6eb28ad
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 155
@@ -552,9 +529,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: c962b7e94492e0f6
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 156
@@ -564,9 +541,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_qrng_export.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: e1d51f18807f1664
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 157
@@ -576,9 +553,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: e48de788867866dc
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 162
@@ -587,10 +564,10 @@ entries:
   value: 413
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 799df719fc64ee71
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 178
@@ -600,9 +577,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- decoder_bench.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 7a558119a9906686
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 179
@@ -612,9 +589,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vendor_noise_backend.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 75cace17b361ec93
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 203
@@ -624,9 +601,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 9285dc4405f9cb06
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 208
@@ -636,9 +613,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: dd13073121d56e3b
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 213
@@ -648,9 +625,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 816e906289536b35
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 216
@@ -660,9 +637,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 0ef0d728aa7cce7c
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 351
@@ -671,10 +648,10 @@ entries:
   value: 1983
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: d84f1512e6b72caf
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 351
@@ -683,10 +660,10 @@ entries:
   value: 586
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 89150435041637a6
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 356
@@ -695,10 +672,10 @@ entries:
   value: 2006
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 23a1a893619cadd0
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 357
@@ -707,10 +684,10 @@ entries:
   value: 1936
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 724302936e59d127
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 358
@@ -719,10 +696,10 @@ entries:
   value: 1941
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 09e04df561ca1ce7
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 360
@@ -731,10 +708,10 @@ entries:
   value: 1967
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 8d7587c86e35df7f
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 360
@@ -743,10 +720,10 @@ entries:
   value: 1944
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: f6a75b0c8f92b59f
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 361
@@ -755,10 +732,10 @@ entries:
   value: 1974
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 7da553259cd9d296
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 365
@@ -768,9 +745,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- differentiable.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 0d87d2d183a531b1
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 367
@@ -780,9 +757,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- differentiable.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 7fdd337c0ea34139
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 370
@@ -791,10 +768,10 @@ entries:
   value: 2010
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 34d502424f3cf150
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 372
@@ -803,10 +780,10 @@ entries:
   value: 2069
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: a0bfb37f54dff14b
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 372
@@ -815,10 +792,10 @@ entries:
   value: 582
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 6f16cf5621bf66c5
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 373
@@ -827,10 +804,10 @@ entries:
   value: 2044
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: a866c80f9bed7726
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 377
@@ -839,10 +816,10 @@ entries:
   value: 2044
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 743b2169ff763ea4
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 378
@@ -851,10 +828,10 @@ entries:
   value: 2066
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: 1d9e537fef63aebc
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 382
@@ -863,10 +840,10 @@ entries:
   value: 526
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
+    external repo to confirm it.
 - claim_id: da33d3e92f2559cd
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 490
@@ -876,9 +853,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_qrng_export.c
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 226e14b04da104c3
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 549
@@ -888,9 +865,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- src/applications/bell_test.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: c6f626c533a17c8c
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 550
@@ -900,9 +877,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- bell_test.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: d95e59fea1adcd44
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 552
@@ -911,10 +888,10 @@ entries:
   value: 404
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: f0f4013fd2654d71
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 555
@@ -924,31 +901,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- health_tests.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab
-    v1.2.0 tag (local checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that
-    tag even though icc cannot index the external repo to confirm it.
-- claim_id: 566ea8f80db75001
-  path: docs/breakdown/OVERVIEW.md
-  line: 91
-  claim_type: numeric
-  subject: inc/
-  value: 387000
-  disposition: DETECTOR-MISATTRIBUTION
-  reason: repo-wide aggregate ("lib/ and inc/ together total about 387,000 lines") -- detector binds
-    the whole-tree total to the nearest named path instead of the whole-tree scope; verified by
-    'find lib inc -name *.cpp -o -name *.c -o -name *.h -o -name *.hpp -o -name *.mm | xargs wc -l'
-    at 60f345def = 386,951 lines, rounded to 387,000 in the doc text on 2026-10-09.
-- claim_id: 3a61d322fa6b3520
-  path: docs/breakdown/COMPILER_ARCHITECTURE.md
-  line: 465
-  claim_type: numeric
-  subject: lib/backend/tensorcore_codegen.cpp
-  value: 23413
-  disposition: DETECTOR-MISATTRIBUTION
-  reason: family-sum claim ("thirteen per-domain modules ... totalling 23,413 lines") -- detector binds
-    the sum to tensorcore_codegen.cpp (231 lines), the last-named sibling in the sentence, instead of
-    the thirteen-file sum; verified by summing wc -l over all thirteen tensor_*_codegen.cpp files at
-    60f345def = 23,413 on 2026-10-09 (same figure corrected in docs/breakdown/OVERVIEW.md).
+    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
+    index the external repo to confirm it.
 - claim_id: 3d1797ca622cd780
   path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
   line: 56
@@ -956,18 +911,9 @@ entries:
   subject: lib/core/model_io.cpp
   value: 880
   disposition: EXEMPT-HISTORICAL
-  reason: dated audit-resolution ledger entry recording the measured line count on 2026-08-25; the
-    doc text now reads "969 lines as of v1.3.6; 880 lines when this entry was written on 2026-08-25",
-    so 880 is a correct historical measurement, not a claim about the current file.
-- claim_id: f761f4b7029a94c0
-  path: README.md
-  line: 227
-  claim_type: numeric
-  subject: lib/backend/llvm_codegen.cpp
-  value: 47407
-  disposition: EXEMPT-HISTORICAL
-  reason: README explicitly dates this source count to the v1.3.6-evolve source at 60f345def; `git show
-    60f345def:lib/backend/llvm_codegen.cpp | wc -l` returns 47,407. The candidate's later source is 47,433.
+  reason: dated audit-resolution ledger entry recording the measured line count on 2026-08-25; the doc text now
+    reads "969 lines as of v1.3.6; 880 lines when this entry was written on 2026-08-25", so 880 is a correct historical
+    measurement, not a claim about the current file.
 - claim_id: 444b7f4c10fce64f
   path: docs/V1.1_SCOPE.md
   line: 3
@@ -975,9 +921,9 @@ entries:
   subject: lib/backend/llvm_codegen.cpp
   value: 47407
   disposition: EXEMPT-HISTORICAL
-  reason: The sentence identifies this as the historical v1.1.13-accelerate scope and explicitly dates
-    the measurement to 60f345def; `git show 60f345def:lib/backend/llvm_codegen.cpp | wc -l` returns
-    47,407. The candidate's later source is 47,433.
+  reason: The sentence identifies this as the historical v1.1.13-accelerate scope and explicitly dates the measurement
+    to 60f345def; `git show 60f345def:lib/backend/llvm_codegen.cpp | wc -l` returns 47,407. The candidate's later
+    source is 47,433.
 - claim_id: e09239d0799e0e17
   path: docs/V1.1_SCOPE.md
   line: 3
@@ -985,4 +931,70 @@ entries:
   subject: lib/backend/eshkol_vm.c
   value: 2905
   disposition: EXEMPT-HISTORICAL
-  reason: The sentence identifies this as the historical v1.1.13-accelerate scope and dates the measurement to 60f345def; `git show 60f345def:lib/backend/eshkol_vm.c | wc -l` returns 2,905. The candidate source is now 2,906 lines.
+  reason: The sentence identifies this as the historical v1.1.13-accelerate scope and dates the measurement to 60f345def;
+    `git show 60f345def:lib/backend/eshkol_vm.c | wc -l` returns 2,905. The candidate source is now 2,906 lines.
+- claim_id: bde32a411ca04d2f
+  path: CHANGELOG.md
+  line: 6995
+  claim_type: numeric
+  subject: lib/backend/weight_matrices.c
+  value: 6800
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical v1.1-accelerate CHANGELOG bullet describing weight_matrices.c (~6,800 lines) at v1.1 release
+    time; current tree has grown to 7,649 lines at v1.4.0-connection.
+- claim_id: a3df8166d6eafdba
+  path: docs/ESHKOL_LANGUAGE_GUIDE.md
+  line: 1523
+  claim_type: numeric
+  subject: exe/
+  value: 517000
+  disposition: DETECTOR-MISATTRIBUTION
+  reason: 'Family-sum misattribution: sentence states ''the full C/C++/header implementation across lib/, inc/,
+    and exe/ totals ~517,000 lines''; detector binds 517,000 to exe/ alone (9,627 lines), the last-named directory.'
+- claim_id: 4a9eab25048878ee
+  path: docs/breakdown/COMPILER_ARCHITECTURE.md
+  line: 465
+  claim_type: numeric
+  subject: lib/backend/tensorcore_codegen.cpp
+  value: 23487
+  disposition: DETECTOR-MISATTRIBUTION
+  reason: 'Family-sum misattribution: sentence states ''23,487 lines across the thirteen siblings'' right after
+    naming tensorcore_codegen.cpp (231 lines); detector binds the thirteen-file sum to tensorcore_codegen.cpp. Supersedes
+    pruned 3a61d322fa6b3520 (23,413).'
+- claim_id: 983b1ae2e87391ac
+  path: docs/breakdown/OVERVIEW.md
+  line: 233
+  claim_type: numeric
+  subject: lib/backend/tensor_codegen.cpp
+  value: 23487
+  disposition: DETECTOR-MISATTRIBUTION
+  reason: 'Family-sum misattribution: sentence states ''thirteen sibling modules (23,487 lines combined across tensor_*_codegen.cpp
+    and tensorcore_codegen.cpp at 231 lines)''; detector binds the thirteen-file sum to tensor_codegen.cpp (2,111
+    lines).'
+- claim_id: 03d6dc4712090df3
+  path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
+  line: 56
+  claim_type: numeric
+  subject: lib/core/onnx_export.c
+  value: 239
+  disposition: EXEMPT-HISTORICAL
+  reason: Dated 2026-08-25 audit resolution log recording lib/core/onnx_export.c as 239 lines at the time of that
+    audit; current file at v1.4.0-connection is 209 lines (already updated in docs/FEATURE_MATRIX.md).
+- claim_id: 9c33b127a6a71ef9
+  path: docs/design/adr/0005-lambda-foundations-programs-to-weights.md
+  line: 91
+  claim_type: file_path
+  subject: lib/core/sexp_to_ast.cpp
+  value: 984
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical ADR-0005 source-line citation (lib/core/sexp_to_ast.cpp:984-1116) from before sexp_to_ast.cpp
+    was refactored to 452 lines (eshkol_sexp_to_ast now lives at line 358).
+- claim_id: 1b0b9a40555b73af
+  path: docs/design/adr/0005-lambda-foundations-programs-to-weights.md
+  line: 92
+  claim_type: file_path
+  subject: lib/core/sexp_to_ast.cpp
+  value: 1203
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical ADR-0005 source-line citation (lib/core/sexp_to_ast.cpp:1203-1216) from before sexp_to_ast.cpp
+    was refactored to 452 lines (eshkol_sexp_to_ast now lives at line 358).

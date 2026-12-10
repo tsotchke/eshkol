@@ -634,7 +634,7 @@ every claim about the distribution is decided rather than estimated.
 | **Model Operations** |
 | Save/load weights | Yes | v1.2 | Via file I/O; `model_io_test` PASS (`ctest -R model_io_test`) — corrected 2026-08-25 from `WIP`, conformity audit item d4 |
 | Model serialization | Yes | v1.2 | Native `.eshkol-model` serialiser (`lib/core/model_io.cpp`, 969 lines) |
-| ONNX export | Yes | v1.2 | `lib/core/onnx_export.c` (216 lines); `tests/v1_2_edge_cases/onnx_export_test.esk` |
+| ONNX export | Yes | v1.2 | `lib/core/onnx_export.c` (209 lines); `tests/v1_2_edge_cases/onnx_export_test.esk` |
 | **Datasets** |
 | In-memory datasets | Yes | Production | Lists/tensors |
 | Lazy loading | Planned | - | Planned |

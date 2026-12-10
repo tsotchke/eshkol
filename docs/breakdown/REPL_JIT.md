@@ -1,7 +1,7 @@
 # Eshkol REPL JIT System
 
 **Status**: Production (v1.2.1-scale)
-**Source file**: `lib/repl/repl_jit.cpp` (4,894 lines)
+**Source file**: `lib/repl/repl_jit.cpp` (5,405 lines)
 **Header**: `lib/repl/repl_jit.h`
 
 ---

@@ -1173,7 +1173,7 @@ are then set to `nil` in order.
 
 ### Implementation Scope
 
-The CUDA backend (`lib/backend/gpu/gpu_memory_cuda.cpp`, 1,785 lines) is a
+The CUDA backend (`lib/backend/gpu/gpu_memory_cuda.cpp`, 1,979 lines) is a
 fully functional GPU acceleration path for NVIDIA hardware. Unlike the Metal
 backend which requires SF64 software emulation, CUDA provides native f64
 hardware, so no precision emulation is needed.
@@ -1212,7 +1212,7 @@ cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
 This computes C^T = B^T * A^T in column-major, which is equivalent to
 C = A * B in row-major.
 
-**Custom kernels** (`gpu_cuda_kernels.cu`, 800 lines, launched via extern "C"
+**Custom kernels** (`gpu_cuda_kernels.cu`, 1,000 lines, launched via extern "C"
 declarations in `gpu_memory_cuda.cpp`):
 - Elementwise: 15 operations dispatched by integer op code, 256 threads/block
 - Reduce: Two-pass block reduction with `__shfl_down_sync` warp shuffle

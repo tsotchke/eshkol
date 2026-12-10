@@ -401,9 +401,14 @@ stage_v14_package_scratch() {
             cp "$BUILD_DIR_PATH/$f" "$pkg_dir/lib/eshkol/"
         fi
     done
-    for f in libeshkol-runtime.a libeshkol-agent-ffi.a eshkol-agent-pcre2.a eshkol-agent-sqlite3.a \
-             eshkol-agent-zlib.a eshkol-agent-tree-sitter-grammars.a eshkol-agent-tree-sitter.a \
-             eshkol-agent-yoga.a eshkol-agent-curl.a; do
+    if [ -f "$BUILD_DIR_PATH/libeshkol-static.a" ]; then
+        cp "$BUILD_DIR_PATH/libeshkol-static.a" "$pkg_dir/lib/libeshkol-evaluator-compiler.a"
+        cp "$BUILD_DIR_PATH/libeshkol-static.a" "$pkg_dir/lib/eshkol/libeshkol-evaluator-compiler.a"
+    fi
+    for f in libeshkol-runtime.a libeshkol-repl-lib.a libeshkol-agent-ffi.a eshkol-agent-pcre2.a \
+             eshkol-agent-sqlite3.a libeshkol-agent-sqlite3.a eshkol-agent-zlib.a \
+             eshkol-agent-tree-sitter-grammars.a libeshkol-agent-tree-sitter-grammars.a \
+             eshkol-agent-tree-sitter.a eshkol-agent-yoga.a eshkol-agent-curl.a; do
         if [ -f "$BUILD_DIR_PATH/$f" ]; then
             cp "$BUILD_DIR_PATH/$f" "$pkg_dir/lib/"
             cp "$BUILD_DIR_PATH/$f" "$pkg_dir/lib/eshkol/"
