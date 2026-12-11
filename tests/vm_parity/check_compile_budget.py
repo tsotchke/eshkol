@@ -7,8 +7,9 @@ A call through a procedure value dispatches on the callee's arity, one arm per
 arity, so the cost of a wide call is quadratic in the number of arms and linear
 in everything else. This check pins that: for each parameter count it compiles
 a program that both defines and applies a procedure of that width, and fails if
-the compile takes longer than --max-seconds or its peak resident set passes
---max-rss-mb. With --expect-refusal the compile must instead fail with that
+its peak resident set passes --max-rss-mb. --max-seconds is a reference time
+that is reported when exceeded rather than asserted, because these compiles
+share a machine with the rest of the suite. With --expect-refusal the compile must instead fail with that
 text in its diagnostic, and the budget still applies -- a refusal has to be
 cheap too.
 
@@ -65,7 +66,13 @@ for n in opts.params:
     print(f"params={n}: exit {done.returncode} in {secs:.1f}s, peak RSS {rss:.0f} MiB "
           f"(budget {opts.max_seconds:.0f}s / {opts.max_rss_mb:.0f} MiB)")
     if secs > opts.max_seconds:
-        failures.append(f"params={n}: compile took {secs:.1f}s, over the {opts.max_seconds:.0f}s budget")
+        # Reported, not asserted: these compiles run beside the rest of the
+        # suite, and the same program has been measured five times slower
+        # under load than idle. The runaway bound is the test's own timeout;
+        # the assertion here is the memory one below, which does not move
+        # with load.
+        print(f"NOTE: params={n}: compile took {secs:.1f}s, over the "
+              f"{opts.max_seconds:.0f}s reference time")
     if rss > opts.max_rss_mb:
         failures.append(f"params={n}: peak RSS {rss:.0f} MiB, over the {opts.max_rss_mb:.0f} MiB budget")
     if opts.expect_refusal:

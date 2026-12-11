@@ -7,6 +7,7 @@
  */
 
 #include <eshkol/core/i128.h>
+#include <eshkol/core/logic.h>
 #include "arena_memory.h"
 #include "../../inc/eshkol/core/bignum.h"
 #include "../../inc/eshkol/core/rational.h"
@@ -296,6 +297,29 @@ bool deep_equal_step(const eshkol_tagged_value_t* val1,
         return val->type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val &&
                ESHKOL_GET_SUBTYPE((void*)val->data.ptr_val) == subtype;
     };
+    // A fact is a compound value, and both engines print it as its
+    // `(predicate arg ...)` datum, so equal? answers on that structure --
+    // predicate and arguments, the arguments recursively -- rather than on the
+    // object's identity. eqv? and eq? keep comparing facts by identity.
+    if (has_subtype(val1, HEAP_SUBTYPE_FACT) && has_subtype(val2, HEAP_SUBTYPE_FACT)) {
+        if (val1->data.ptr_val == val2->data.ptr_val) return true;
+        const eshkol_fact_t* f1 = (const eshkol_fact_t*)(uintptr_t)val1->data.ptr_val;
+        const eshkol_fact_t* f2 = (const eshkol_fact_t*)(uintptr_t)val2->data.ptr_val;
+        if (f1->arity != f2->arity) return false;
+        // Predicates are interned symbols, so their pointers are their names;
+        // compare the names anyway, for a fact built in another arena.
+        if (f1->predicate != f2->predicate) {
+            const char* n1 = (const char*)(uintptr_t)f1->predicate;
+            const char* n2 = (const char*)(uintptr_t)f2->predicate;
+            if (!n1 || !n2 || strcmp(n1, n2) != 0) return false;
+        }
+        const eshkol_tagged_value_t* a1 = FACT_ARGS((const uint8_t*)f1);
+        const eshkol_tagged_value_t* a2 = FACT_ARGS((const uint8_t*)f2);
+        for (uint32_t i = 0; i < f1->arity; i++) {
+            if (!pending.push(a1[i], a2[i])) return false;
+        }
+        return true;
+    }
     if (has_subtype(val1, HEAP_SUBTYPE_I128) && has_subtype(val2, HEAP_SUBTYPE_I128)) {
         return memcmp((const void*)val1->data.ptr_val, (const void*)val2->data.ptr_val,
                       sizeof(eshkol_i128_abi)) == 0;
