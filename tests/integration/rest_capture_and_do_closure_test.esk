@@ -148,14 +148,15 @@
       ((lambda () (set! a (+ a 1))))))
 (check "do: inside a procedure, runtime bound" (do-in-proc 5) 5)
 
-;; closures STORED out of the loop, then called after it finished
+;; closures STORED out of the loop, then called after it finished. Each
+;; iteration binds a fresh i (R7RS 4.2.4), so each closure keeps its own.
 (define stored-closures
   (do ((i 0 (+ i 1)) (acc '())) ((= i 3) acc)
       (set! acc (cons (lambda () i) acc))))
 (check "do: closures stored out of the loop, count" (length stored-closures) 3)
 (check "do: closures stored out of the loop, values"
        (map (lambda (f) (f)) stored-closures)
-       (list 3 3 3))
+       (list 2 1 0))
 
 ;; the loop runs inside a lambda rather than a define
 (define do-in-lambda

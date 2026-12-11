@@ -314,6 +314,8 @@ static void vm_continuation_resume(VM* vm, VmContinuation* cont, Value val) {
     }
     vm_restore_continuation_handlers(vm, cont);
     if (vm->error) return;
+    /* Slots above the continuation's stack belong to no frame it resumes. */
+    vm_close_frame_upvalues(vm, cont->sp);
     if (!vm_restore_continuation_stack(vm, cont)) return;
     vm->sp = cont->sp; vm->fp = cont->fp;
     vm->frame_count = cont->frame_count;

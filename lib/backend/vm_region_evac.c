@@ -117,6 +117,9 @@ static int vm_evac_recycle(void) {
 
 /** @return 1 when each pop runs the independent post-sweep audit.
  *
+ * (ESHKOL_VM_REGION_AUDIT_REMEMBERED checks the remembered-set mark instead,
+ * and leaves the ordinary release path in place.)
+ *
  * The audit is not a restatement of the mark: it scans the WHOLE object table
  * (live or not) plus the root set for any surviving reference to an index this
  * pop is about to retire. A reference found there means the mark missed a root
@@ -263,6 +266,15 @@ static void vm_evac_assert_table_total(void) {
                     "walked as if its layout were known.\n", i);
             exit(1);
         }
+        if ((vm_evac_subtype_table[i].cls == VM_EVAC_ROOT) != (heap_type_is_region_root(i) != 0)) {
+            fprintf(stderr,
+                    "eshkol-vm: FATAL: heap subtype %d is %s VM_EVAC_ROOT in the region "
+                    "evacuator coverage table but heap_type_is_region_root() says "
+                    "otherwise; region exits find root-class objects through the "
+                    "latter (lib/backend/vm_core.c).\n",
+                    i, vm_evac_subtype_table[i].cls == VM_EVAC_ROOT ? "" : "not");
+            exit(1);
+        }
     }
 }
 
@@ -286,24 +298,12 @@ static const VmEvacSpec* vm_evac_spec_for(int t) {
 typedef enum { VM_EVAC_REF_NONE, VM_EVAC_REF_INDEX, VM_EVAC_REF_UNKNOWN } VmEvacRefKind;
 
 static VmEvacRefKind vm_evac_value_ref(Value v, int32_t* out_index) {
-    switch ((int)v.type) {
-    /* Immediates: nothing on the heap. */
-    case VAL_NIL: case VAL_INT: case VAL_FLOAT: case VAL_BOOL:
-    case VAL_VOID: case VAL_CHAR: case VAL_EOF:
-        return VM_EVAC_REF_NONE;
-    /* Everything below stores a heap-object index in `as.ptr`. */
-    case VAL_PAIR: case VAL_CLOSURE: case VAL_STRING: case VAL_VECTOR:
-    case VAL_TENSOR: case VAL_KB: case VAL_COMPLEX: case VAL_RATIONAL:
-    case VAL_BIGNUM: case VAL_DUAL: case VAL_FACTOR_GRAPH: case VAL_CONTINUATION:
-    case VAL_WORKSPACE: case VAL_SUBST: case VAL_HASH: case VAL_BYTEVECTOR:
-    case VAL_PARAMETER_OBJ: case VAL_AD_TAPE: case VAL_ERROR_OBJ:
-    case VAL_MANIFOLD: case VAL_PORT: case VAL_HYPER_DUAL:
-    case VAL_RIEMANNIAN_ADAM_STATE: case VAL_FUTURE: case VAL_MULTI_VALUE:
-    case VAL_SYMBOL: case VAL_I128: case VAL_PRNG:
-        *out_index = v.as.ptr;
-        return VM_EVAC_REF_INDEX;
-    default:
-        return VM_EVAC_REF_UNKNOWN;
+    /* One classification for the evacuator and the write barrier
+     * (heap_value_ref, vm_core.c). */
+    switch (heap_value_ref(v, out_index)) {
+    case 0:  return VM_EVAC_REF_NONE;
+    case 1:  return VM_EVAC_REF_INDEX;
+    default: return VM_EVAC_REF_UNKNOWN;
     }
 }
 
@@ -335,6 +335,10 @@ static inline void vm_evac_set_mark(Heap* h, int32_t i) {
 static int vm_evac_mark_index(Heap* h, int32_t idx) {
     if (idx < 0 || idx >= h->next_free) return 1;   /* not a live index */
     if (!h->objects[idx]) return 1;                 /* already retired */
+    /* Remembered-set mark: objects of older regions are not traversed; any
+     * reference they hold into the exiting region was recorded by the write
+     * barrier and is marked from the remembered set instead. */
+    if (h->evac_mark_depth && h->slot_depth[idx] < h->evac_mark_depth) return 1;
     if (vm_evac_marked(h, idx)) return 1;
     vm_evac_set_mark(h, idx);
     if (h->mark_stack_n >= h->mark_stack_cap) {
@@ -1052,13 +1056,41 @@ static int vm_evac_mark_roots(VM* vm) {
      * pthread mutex and condition variable. Only the region's OWN membership
      * list is scanned — an object outside the region is not a candidate for
      * reclamation in the first place, so walking the whole table to find them
-     * would be O(heap) per pop for no added safety. */
+     * would be O(heap) per pop for no added safety. They are registered at
+     * creation (heap_note_object_type), so the exit reads that short list
+     * rather than every slot the region allocated. */
     const VmHeapRegionSlots* rs = &h->region_slots[h->regions.depth - 1];
-    for (int32_t k = 0; k < rs->n_slots; k++) {
-        int32_t idx = rs->slots[k];
-        if (idx < 0 || idx >= h->next_free || !h->objects[idx]) continue;
-        if (vm_evac_spec_for((int)h->objects[idx]->type)->cls == VM_EVAC_ROOT)
+    for (int32_t k = 0; k < rs->n_roots; k++)
+        if (!vm_evac_mark_index(h, rs->roots[k])) return 0;
+    /* Remembered set: the older objects a barriered store pointed into this
+     * region. Their fields are walked (marking only this region's objects)
+     * here; their payloads are scanned for region blocks by the caller. */
+    if (h->evac_mark_depth) {
+        for (int32_t k = 0; k < rs->n_remembered; k++) {
+            int32_t c = rs->remembered[k];
+            if (c < 0 || c >= h->next_free || !h->objects[c]) continue;
+            h->last_exit_marked++;
+            if (!vm_evac_walk_object(vm, c)) return 0;
+        }
+    }
+    /* Under verification, cross-check the registration against the full
+     * membership list: a root-class object that was never registered would be
+     * reclaimed with its resource still live. It is marked here either way. */
+    if (vm_evac_verify()) {
+        for (int32_t k = 0; k < rs->n_slots; k++) {
+            int32_t idx = rs->slots[k];
+            if (idx < 0 || idx >= h->next_free || !h->objects[idx]) continue;
+            if (vm_evac_spec_for((int)h->objects[idx]->type)->cls != VM_EVAC_ROOT) continue;
+            int listed = 0;
+            for (int32_t r = 0; r < rs->n_roots && !listed; r++) listed = rs->roots[r] == idx;
+            if (!listed)
+                fprintf(stderr,
+                        "eshkol-vm: REGION EVACUATOR AUDIT: heap index %d (subtype %s) "
+                        "was never registered as a region root "
+                        "(heap_note_object_type, lib/backend/vm_core.c).\n",
+                        (int)idx, vm_evac_spec_for((int)h->objects[idx]->type)->name);
             if (!vm_evac_mark_index(h, idx)) return 0;
+        }
     }
     return 1;
 }
@@ -1081,6 +1113,18 @@ static int vm_evac_trace(VM* vm, VmEvacBlocks* bs, int compact) {
         int32_t idx = h->mark_stack[--h->mark_stack_n];
         HeapObject* o = h->objects[idx];
         if (!o) continue;
+        h->last_exit_marked++;
+        /* A marked object whose struct lies in the dying region is a survivor;
+         * the exit handles exactly these one by one and the rest in bulk. */
+        if (vm_evac_block_of(bs, (uintptr_t)o) >= 0 && !h->evac_survivors_failed) {
+            if (h->n_evac_survivors >= h->cap_evac_survivors) {
+                int32_t cap = h->cap_evac_survivors > 0 ? h->cap_evac_survivors * 2 : 256;
+                int32_t* grown = (int32_t*)realloc(h->evac_survivors, (size_t)cap * sizeof(int32_t));
+                if (grown) { h->evac_survivors = grown; h->cap_evac_survivors = cap; }
+                else h->evac_survivors_failed = 1;
+            }
+            if (!h->evac_survivors_failed) h->evac_survivors[h->n_evac_survivors++] = idx;
+        }
         if (!compact) vm_evac_retain_ptr(bs, o);
         vm_evac_scan_object_payload(bs, o);
         if (!vm_evac_walk_object(vm, idx)) return 0;
@@ -1214,11 +1258,257 @@ static void vm_evac_promote_all_blocks(Heap* h, VmRegion* r, VmArena* parent) {
 /** @brief Move region-owned object indices onto the parent region's membership
  *         list so a later pop can still reclaim them. */
 static void vm_evac_inherit_slots(Heap* h, int depth, const int32_t* slots, int32_t n) {
+    if (h->slot_depth) {
+        for (int32_t i = 0; i < n; i++)
+            if (slots[i] >= 0 && slots[i] < h->capacity) h->slot_depth[slots[i]] = (uint8_t)depth;
+    }
     if (depth - 1 < 0) return;   /* parent is the global arena: nothing reclaims it */
     int saved = h->regions.depth;
     h->regions.depth = depth;    /* record_slot writes to depth-1 */
     for (int32_t i = 0; i < n; i++) heap_region_record_slot(h, slots[i]);
     h->regions.depth = saved;
+}
+
+/** @brief Hand the dying region's remembered set to its parent: an entry
+ *         whose container is older than the parent still points at what are
+ *         now the parent's objects; one owned by the parent no longer matters. */
+static void vm_evac_inherit_remembered(Heap* h, int depth, VmHeapRegionSlots* rs) {
+    if (depth >= 1 && h->slot_depth && h->rem_stamp) {
+        for (int32_t i = 0; i < rs->n_remembered; i++) {
+            int32_t c = rs->remembered[i];
+            if (c >= 0 && c < h->capacity && h->objects[c] && h->slot_depth[c] < depth)
+                heap_remember(h, depth, c);
+        }
+    }
+    rs->n_remembered = 0;
+}
+
+/** @brief Move the dying region's root-class objects onto the parent region's
+ *         root list; they always survive, so the parent must keep finding them. */
+static void vm_evac_inherit_roots(Heap* h, int depth, VmHeapRegionSlots* rs) {
+    if (depth - 1 >= 0 && rs->n_roots > 0) {
+        int saved = h->regions.depth;
+        h->regions.depth = depth;
+        for (int32_t i = 0; i < rs->n_roots; i++) {
+            int32_t idx = rs->roots[i];
+            if (idx >= 0 && idx < h->capacity && h->objects[idx])
+                heap_note_object_type(h, idx, (int)h->objects[idx]->type);
+        }
+        h->regions.depth = saved;
+    }
+    rs->n_roots = 0;
+}
+
+/** @brief Drop open-upvalue records (SW-190) whose closure dies with this
+ *         region.
+ *
+ * `vm->open_uvs` names closures by heap index without keeping them alive: it
+ * only says which captures to close when a top-level slot retires. A record
+ * for a closure the exit is about to free would otherwise outlive it and, once
+ * the index is reused, close a capture of whatever object took the index.
+ * Called after the mark and before any struct is moved, so ownership is read
+ * from the struct's current address. O(open upvalue records).
+ *
+ * The table is kept in ascending slot order, and vm_close_open_upvalues_from()
+ * closes entries only from its end, so the surviving entries are compacted in
+ * place rather than swap-removed: a swap would move a low-slot entry past a
+ * high-slot one, and every entry below it would then never be closed when its
+ * frame retired, leaving a capture reading a reused stack slot. */
+static void vm_evac_prune_open_upvalues(VM* vm, const VmEvacBlocks* bs) {
+    Heap* h = &vm->heap;
+    int w = 0;
+    for (int i = 0; i < vm->n_open_uvs; i++) {
+        int32_t idx = vm->open_uvs[i].obj;
+        HeapObject* o = (idx >= 0 && idx < h->capacity) ? h->objects[idx] : NULL;
+        if (o && vm_evac_block_of(bs, (uintptr_t)o) >= 0 &&
+            !(idx < h->markbits_cap && vm_evac_marked(h, idx))) {
+            continue;                      /* the closure dies with this region */
+        }
+        vm->open_uvs[w++] = vm->open_uvs[i];
+    }
+    vm->n_open_uvs = w;
+}
+
+static int vm_evac_int32_cmp(const void* a, const void* b) {
+    int32_t x = *(const int32_t*)a, y = *(const int32_t*)b;
+    return (x > y) - (x < y);
+}
+
+/** @return 1 unless ESHKOL_VM_REGION_REMEMBERED=0 forces every exit to mark
+ *          from the whole heap. */
+static int vm_evac_remembered_enabled(void) {
+    static int cached = -1;
+    if (cached < 0) cached = vm_host_env_long("ESHKOL_VM_REGION_REMEMBERED", 1) != 0;
+    return cached;
+}
+
+/** @return 1 when a bulk exit clears the object-table entry of every index it
+ *          frees (the default), so a reference the mark missed reads as an
+ *          invalid heap pointer until the index is handed out again.
+ *
+ * This is one pointer store per freed index — the only part of a bulk exit
+ * that is proportional to the garbage, and far cheaper than the per-object
+ * path it replaced. ESHKOL_VM_REGION_CLEAR_FREED=0 drops it, which is how its
+ * cost is measured; the exit is then flat in the garbage but a missed
+ * reference reads a live-looking object instead of failing. */
+static int vm_evac_clear_freed(void) {
+    static int cached = -1;
+    if (cached < 0) cached = vm_host_env_long("ESHKOL_VM_REGION_CLEAR_FREED", 1) != 0;
+    return cached;
+}
+
+/** @return 1 when every remembered-set exit is checked against a whole-heap
+ *          mark, with the ordinary (bulk) release path left in place.
+ *
+ * ESHKOL_VM_REGION_VERIFY also runs the check, but it switches the exit to the
+ * per-object release path, so it cannot gate the shipping configuration. This
+ * switch exists to run the audit in exactly the configuration that ships; a
+ * mismatch in it is fatal. */
+static int vm_evac_audit_remembered_enabled(void) {
+    static int cached = -1;
+    if (cached < 0) cached = vm_host_env_flag("ESHKOL_VM_REGION_AUDIT_REMEMBERED") ? 1 : 0;
+    return cached;
+}
+
+/**
+ * @brief Verification of the remembered-set mark against the whole-heap mark.
+ *
+ * Called after a remembered-set mark, under ESHKOL_VM_REGION_VERIFY or
+ * ESHKOL_VM_REGION_AUDIT_REMEMBERED. Records the
+ * region objects it reached, re-marks from the whole heap, and reports every
+ * region object the whole-heap mark reaches that the remembered-set mark did
+ * not: a store the write barrier missed. The exit then proceeds with the
+ * whole-heap result, so a miss costs nothing but the report (and the process,
+ * under ESHKOL_VM_REGION_VERIFY_FATAL=1). @return 0 if the caller must pin.
+ */
+static int vm_evac_audit_remembered(VM* vm, VmEvacBlocks* bs, int compact) {
+    Heap* h = &vm->heap;
+    int32_t n = h->n_evac_survivors;
+    int32_t* seen = (int32_t*)malloc((size_t)(n > 0 ? n : 1) * sizeof(int32_t));
+    if (!seen) return 0;
+    memcpy(seen, h->evac_survivors, (size_t)n * sizeof(int32_t));
+    h->n_evac_survivors = 0;
+    h->last_exit_marked = 0;
+    for (int i = 0; i < bs->n; i++) bs->v[i].retained = bs->v[i].scanned = 0;
+    bs->scan_n = 0;
+    if (!vm_evac_markbits_ensure(h)) { free(seen); return 0; }
+    h->mark_stack_n = 0;
+    if (!vm_evac_mark_roots(vm) || !vm_evac_trace(vm, bs, compact)) { free(seen); return 0; }
+    qsort(seen, (size_t)n, sizeof(int32_t), vm_evac_int32_cmp);
+    int misses = 0;
+    for (int32_t i = 0; i < h->n_evac_survivors && misses < 8; i++) {
+        int32_t idx = h->evac_survivors[i];
+        if (!bsearch(&idx, seen, (size_t)n, sizeof(int32_t), vm_evac_int32_cmp)) {
+            fprintf(stderr,
+                    "eshkol-vm: REGION REMEMBERED-SET AUDIT: heap index %d (subtype %s) is "
+                    "reachable but the remembered-set mark missed it; a store into an "
+                    "older object went past the write barrier "
+                    "(heap_write_barrier, lib/backend/vm_core.c).\n",
+                    (int)idx, vm_evac_spec_for((int)h->objects[idx]->type)->name);
+            misses++;
+        }
+    }
+    free(seen);
+    if (misses && (vm_evac_audit_remembered_enabled() ||
+                   vm_host_env_flag("ESHKOL_VM_REGION_VERIFY_FATAL"))) {
+        fprintf(stderr, "eshkol-vm: ERROR: a remembered-set mark missed a reachable "
+                        "object; terminating rather than freeing it.\n");
+        exit(1);
+    }
+    return 1;
+}
+
+/** @brief Add a freed index to the flat free list (the per-object path). */
+static void vm_evac_free_slot(Heap* h, int32_t idx) {
+    if (h->n_free_slots >= h->cap_free_slots) {
+        int32_t cap = h->cap_free_slots > 0 ? h->cap_free_slots * 2 : 256;
+        int32_t* grown = (int32_t*)realloc(h->free_slots, (size_t)cap * sizeof(int32_t));
+        if (grown) { h->free_slots = grown; h->cap_free_slots = cap; }
+    }
+    if (h->n_free_slots < h->cap_free_slots)
+        h->free_slots[h->n_free_slots++] = idx;
+}
+
+/**
+ * @brief Promote this exit's survivors and return every other index the region
+ *        owns in one piece. @return 0, having changed nothing, when the
+ *        survivor positions are not what the bulk path requires; the caller then
+ *        walks the membership list instead.
+ *
+ * The mark recorded each region object it reached (h->evac_survivors). Each
+ * one is taken out of the membership list through its recorded position, so
+ * what remains in the list is exactly the set of region objects the mark did
+ * not reach: the indices this exit frees. That array becomes a free-list chunk
+ * as it stands. Work here is O(survivors), independent of how many objects the
+ * region allocated.
+ *
+ * The freed indices keep their stale object pointers until heap_alloc() hands
+ * them out again and overwrites them; nothing reachable names them, which is
+ * what the mark established. Poison and verification modes, which need a
+ * freed index to read as NULL, take the per-object path instead.
+ */
+static int vm_evac_release_bulk(Heap* h, VmEvacBlocks* bs, VmArena* parent,
+                                VmHeapRegionSlots* rs, int compact) {
+    const int32_t n_surv = h->n_evac_survivors;
+    for (int32_t k = 0; k < n_surv; k++) {
+        int32_t idx = h->evac_survivors[k];
+        if (idx < 0 || idx >= h->capacity || !h->objects[idx]) return 0;
+        int32_t p = h->slot_pos[idx];
+        if (p < 0 || p >= rs->n_slots || rs->slots[p] != idx) return 0;
+    }
+    VmFreeSlotChunk* chunk = NULL;
+    if (rs->n_slots > n_surv) {
+        chunk = (VmFreeSlotChunk*)malloc(sizeof(VmFreeSlotChunk));
+        if (!chunk) return 0;
+    }
+
+    for (int32_t k = 0; k < n_surv; k++) {
+        int32_t idx = h->evac_survivors[k];
+        int b = vm_evac_block_of(bs, (uintptr_t)h->objects[idx]);
+        if (compact) {
+            HeapObject* copy = (HeapObject*)vm_arena_alloc(parent, sizeof(HeapObject));
+            if (copy) {
+                *copy = *h->objects[idx];
+                h->objects[idx] = copy;
+            } else {
+                vm_evac_retain_block(bs, b);   /* out of memory: keep it put */
+            }
+        } else {
+            vm_evac_retain_block(bs, b);
+        }
+        /* Swap-remove from the membership list. */
+        int32_t p = h->slot_pos[idx];
+        int32_t last = rs->slots[--rs->n_slots];
+        rs->slots[p] = last;
+        h->slot_pos[last] = p;
+        h->slot_pos[idx] = -1;
+        h->objects_promoted++;
+    }
+    h->last_exit_slot_ops += (uint64_t)n_surv;
+    h->last_exit_survivors = (uint64_t)n_surv;
+
+    /* Whatever is left in the list is unreached: hand the array over whole. */
+    const int32_t n_dead = rs->n_slots;
+    if (vm_evac_clear_freed()) {
+        for (int32_t k = 0; k < n_dead; k++) {
+            int32_t idx = rs->slots[k];
+            if (idx >= 0 && idx < h->capacity) h->objects[idx] = NULL;
+        }
+    }
+    if (chunk) {
+        chunk->slots = rs->slots;
+        chunk->n_slots = n_dead;
+        chunk->cap_slots = rs->cap_slots;
+        chunk->next = h->free_chunks;
+        h->free_chunks = chunk;
+        rs->slots = NULL;
+        rs->cap_slots = 0;
+    }
+    rs->n_slots = 0;
+    h->objects_reclaimed += (uint64_t)n_dead;
+    h->last_exit_freed = (uint64_t)n_dead;
+    h->last_exit_bulk = 1;
+    return 1;
 }
 
 /**
@@ -1228,13 +1518,21 @@ static void vm_evac_inherit_slots(Heap* h, int depth, const int32_t* slots, int3
  * Phases, in the order the native teardown fixes (promote while the region is
  * still current, then release):
  *   1. bail out to a whole-region promotion if reclamation is off or pinned;
- *   2. mark from the VM root set across the WHOLE heap;
+ *   2. mark from the VM root set, recording which marked objects the region
+ *      owns;
  *   3. retain the arena blocks holding anything marked, then transitively any
  *      block a retained block points into, then any block the surviving heap
  *      or the VM's raw arena pointers point into;
- *   4. clear the object slots of everything region-owned that landed in a
- *      freed block, and recycle their indices;
+ *   4. promote the region's survivors and return every other index it owns:
+ *      in bulk by default (vm_evac_release_bulk), or index by index under
+ *      poison, verification or disabled recycling, where a freed index must
+ *      read as NULL;
  *   5. free (or, under poison, stamp and keep) the blocks nothing needs.
+ *
+ * Exit cost is therefore O(marked objects + survivors + region blocks) and
+ * does not depend on how many objects the region allocated and dropped. The
+ * mark still starts from the whole VM root set, so it is proportional to the
+ * live heap, not to the region's result alone.
  */
 static void vm_region_evacuate_pop(VM* vm) {
     Heap* h = &vm->heap;
@@ -1248,6 +1546,12 @@ static void vm_region_evacuate_pop(VM* vm) {
     const char* pin_reason = rs->pinned ? rs->pin_reason : NULL;
 
     if (!vm_evac_enabled()) pin_reason = pin_reason ? pin_reason : "ESHKOL_VM_REGION_EVAC=0";
+
+    h->last_exit_marked = h->last_exit_survivors = 0;
+    h->last_exit_slot_ops = h->last_exit_freed = 0;
+    h->last_exit_bulk = 0;
+    h->n_evac_survivors = 0;
+    h->evac_survivors_failed = 0;
 
     VmEvacBlocks bs;
     memset(&bs, 0, sizeof(bs));
@@ -1278,15 +1582,38 @@ static void vm_region_evacuate_pop(VM* vm) {
         }
     }
 
-    /* ── Mark, retaining owned memory as we go ─────────────────────────── */
+    /* ── Mark, retaining owned memory as we go ─────────────────────────── *
+     *
+     * With every mutation since the push seen by the write barrier, the mark
+     * follows only this region's objects, from the root set and the remembered
+     * set, so it visits O(roots + survivors + remembered) objects. Otherwise
+     * (a native outside the audited list ran, a barrier entry was lost, or
+     * ESHKOL_VM_REGION_REMEMBERED=0) it follows the whole heap. */
     const int compact = vm_evac_compact();
+    const int remembered = vm_evac_remembered_enabled() && h->slot_depth && h->rem_stamp &&
+                           h->unbarriered_events == rs->unbarriered_at_push;
     if (!pin_reason && bs.n > 0) {
         if (!vm_evac_markbits_ensure(h)) {
             pin_reason = "mark bitset allocation failed";
         } else {
             h->mark_stack_n = 0;
-            if (!vm_evac_mark_roots(vm) || !vm_evac_trace(vm, &bs, compact))
-                pin_reason = "an object or value type the evacuator does not classify";
+            h->evac_mark_depth = remembered ? depth : 0;
+            int ok = vm_evac_mark_roots(vm) && vm_evac_trace(vm, &bs, compact);
+            h->evac_mark_depth = 0;
+            if (ok && remembered) {
+                /* Payloads of remembered objects may have grown into this
+                 * region's blocks (a vector-set! never does, but keep the
+                 * block sweep as total as the whole-heap mark). */
+                for (int32_t k = 0; k < rs->n_remembered; k++) {
+                    int32_t c = rs->remembered[k];
+                    if (c >= 0 && c < h->next_free && h->objects[c])
+                        vm_evac_scan_object_payload(&bs, h->objects[c]);
+                }
+                if (vm_evac_verify() || vm_evac_audit_remembered_enabled())
+                    ok = vm_evac_audit_remembered(vm, &bs, compact);
+            }
+            if (!ok) pin_reason = "an object or value type the evacuator does not classify";
+            h->last_exit_remembered = ok && remembered;
         }
     }
 
@@ -1297,7 +1624,10 @@ static void vm_region_evacuate_pop(VM* vm) {
         }
         vm_evac_promote_all_blocks(h, r, parent);
         vm_evac_inherit_slots(h, depth - 1, rs->slots, rs->n_slots);
+        h->last_exit_slot_ops += (uint64_t)rs->n_slots;
         rs->n_slots = 0;
+        vm_evac_inherit_roots(h, depth - 1, rs);
+        vm_evac_inherit_remembered(h, depth - 1, rs);
         free(bs.v); free(bs.scan_stack);
         vm_region_pop(&h->regions);
         return;
@@ -1314,62 +1644,71 @@ static void vm_region_evacuate_pop(VM* vm) {
      *                          block it came from is free to go.
      * Marked  + no compaction, or a copy that could not be allocated
      *                       -> its block was retained above; leave it in place.
-     * Unmarked, block freed -> clear the slot (a stale reference then reads as
-     *                          an invalid heap pointer, loudly) and recycle it.
-     * Unmarked, block kept  -> the memory survives anyway; keep the slot rather
-     *                          than create a reference that resolves to NULL.
+     * Unmarked              -> its index is returned to the free list: in bulk
+     *                          by default, or one by one (clearing the slot so
+     *                          a stale reference reads as an invalid heap
+     *                          pointer) under poison, verification or disabled
+     *                          recycling. The per-object path keeps the slot of
+     *                          an unmarked object whose block survives anyway.
      */
+    vm_evac_prune_open_upvalues(vm, &bs);
+
     const int poison = vm_evac_poison();
     const int recycle = vm_evac_recycle();
+    const int verify = vm_evac_verify();
+    int bulk = recycle && !poison && !verify && h->slot_pos && !h->evac_survivors_failed &&
+               vm_evac_release_bulk(h, &bs, parent, rs, compact);
+
     int32_t* retiring = NULL;
     int n_retiring = 0;
-    const int verify = vm_evac_verify();
-    if (verify && rs->n_slots > 0)
-        retiring = (int32_t*)malloc((size_t)rs->n_slots * sizeof(int32_t));
-
-    int32_t survivors_n = 0;
-    for (int32_t k = 0; k < rs->n_slots; k++) {
-        int32_t idx = rs->slots[k];
-        if (idx < 0 || idx >= h->capacity || !h->objects[idx]) continue;
-        int b = vm_evac_block_of(&bs, (uintptr_t)h->objects[idx]);
-        if (b < 0) {                       /* already promoted out of this region */
-            rs->slots[survivors_n++] = idx;
-            continue;
-        }
-        if (vm_evac_marked(h, idx)) {
-            if (compact) {
-                HeapObject* copy = (HeapObject*)vm_arena_alloc(parent, sizeof(HeapObject));
-                if (copy) {
-                    *copy = *h->objects[idx];
-                    h->objects[idx] = copy;
+    int32_t* inherit = rs->slots;
+    int32_t n_inherit = 0;
+    if (bulk) {
+        inherit = h->evac_survivors;
+        n_inherit = h->n_evac_survivors;
+    } else {
+        if (verify && rs->n_slots > 0)
+            retiring = (int32_t*)malloc((size_t)rs->n_slots * sizeof(int32_t));
+        int32_t survivors_n = 0;
+        h->last_exit_slot_ops += (uint64_t)rs->n_slots;
+        for (int32_t k = 0; k < rs->n_slots; k++) {
+            int32_t idx = rs->slots[k];
+            if (idx < 0 || idx >= h->capacity || !h->objects[idx]) continue;
+            int b = vm_evac_block_of(&bs, (uintptr_t)h->objects[idx]);
+            if (b < 0) {                       /* already promoted out of this region */
+                rs->slots[survivors_n++] = idx;
+                continue;
+            }
+            if (vm_evac_marked(h, idx)) {
+                if (compact) {
+                    HeapObject* copy = (HeapObject*)vm_arena_alloc(parent, sizeof(HeapObject));
+                    if (copy) {
+                        *copy = *h->objects[idx];
+                        h->objects[idx] = copy;
+                    } else {
+                        vm_evac_retain_block(&bs, b);   /* out of memory: keep it put */
+                    }
                 } else {
-                    vm_evac_retain_block(&bs, b);   /* out of memory: keep it put */
+                    vm_evac_retain_block(&bs, b);
                 }
-            } else {
-                vm_evac_retain_block(&bs, b);
+                rs->slots[survivors_n++] = idx;
+                h->objects_promoted++;
+                h->last_exit_survivors++;
+                continue;
             }
-            rs->slots[survivors_n++] = idx;
-            h->objects_promoted++;
-            continue;
-        }
-        if (bs.v[b].retained) {            /* dead, but its block lives on */
-            rs->slots[survivors_n++] = idx;
-            continue;
-        }
-        h->objects[idx] = NULL;
-        h->objects_reclaimed++;
-        if (retiring) retiring[n_retiring++] = idx;
-        if (recycle) {
-            if (h->n_free_slots >= h->cap_free_slots) {
-                int32_t cap = h->cap_free_slots > 0 ? h->cap_free_slots * 2 : 256;
-                int32_t* grown = (int32_t*)realloc(h->free_slots, (size_t)cap * sizeof(int32_t));
-                if (grown) { h->free_slots = grown; h->cap_free_slots = cap; }
+            if (bs.v[b].retained) {            /* dead, but its block lives on */
+                rs->slots[survivors_n++] = idx;
+                continue;
             }
-            if (h->n_free_slots < h->cap_free_slots)
-                h->free_slots[h->n_free_slots++] = idx;
+            h->objects[idx] = NULL;
+            h->objects_reclaimed++;
+            h->last_exit_freed++;
+            if (retiring) retiring[n_retiring++] = idx;
+            if (recycle) vm_evac_free_slot(h, idx);
         }
+        rs->n_slots = survivors_n;
+        n_inherit = survivors_n;
     }
-    rs->n_slots = survivors_n;
     /* A block retained by the loop above (compaction failure) may itself point
      * into further region blocks; drain the worklist once more before any of
      * them is released. */
@@ -1397,7 +1736,7 @@ static void vm_region_evacuate_pop(VM* vm) {
             keep_blocks++;
         } else {
             freed_bytes += b->size;
-            vm_arena_block_destroy(b);
+            vm_arena_block_release(&h->regions.pool, b);
         }
     }
     if (keep_head) {
@@ -1420,29 +1759,23 @@ static void vm_region_evacuate_pop(VM* vm) {
     r->arena.total_allocated = 0;
     r->arena.total_used = 0;
 
-    vm_evac_inherit_slots(h, depth - 1, rs->slots, rs->n_slots);
+    vm_evac_inherit_slots(h, depth - 1, inherit, n_inherit);
     rs->n_slots = 0;
+    vm_evac_inherit_roots(h, depth - 1, rs);
+    vm_evac_inherit_remembered(h, depth - 1, rs);
 
     free(bs.v);
     free(bs.scan_stack);
     vm_region_pop(&h->regions);
 
-    /* An index below next_free whose slot is NULL is now a legal state, so the
-     * table's high-water mark can be walked back whenever the top is empty.
-     * This is what keeps a `with-region` tick loop from growing 8 bytes per
-     * allocation even when index recycling is disabled.
-     *
-     * The free list must then be filtered, not just truncated: it is not
-     * sorted, and handing out an index at or above next_free would produce an
-     * object that is_valid_heap_ptr() rejects — a live object nobody could
-     * read. */
-    int32_t old_next_free = h->next_free;
-    while (h->next_free > 0 && !h->objects[h->next_free - 1]) h->next_free--;
-    if (h->next_free != old_next_free) {
-        int32_t w = 0;
-        for (int32_t i = 0; i < h->n_free_slots; i++)
-            if (h->free_slots[i] < h->next_free) h->free_slots[w++] = h->free_slots[i];
-        h->n_free_slots = w;
+    /* Without recycling, an index below next_free whose slot is NULL is the
+     * only way the table gets space back, so its high-water mark is walked
+     * back whenever the top is empty. That is what keeps a `with-region` tick
+     * loop from growing 8 bytes per allocation when recycling is disabled.
+     * With recycling on, freed indices are reused through the free list and
+     * the bulk path leaves their slots non-NULL, so the walk does not apply. */
+    if (!recycle) {
+        while (h->next_free > 0 && !h->objects[h->next_free - 1]) h->next_free--;
     }
 }
 

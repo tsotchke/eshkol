@@ -11,6 +11,10 @@ import subprocess
 import sys
 
 runner, vm, work_root, case = sys.argv[1:5]
+# With a VM whose operand stack is small (the 4096-slot build), only the VM
+# source path runs: the point is that the depth a form needs does not grow
+# with its length.
+small_stack = len(sys.argv) > 5 and sys.argv[5] == "small-stack"
 work = Path(work_root) / ("large_programs_" + case)
 work.mkdir(parents=True, exist_ok=True)
 
@@ -40,7 +44,8 @@ def long_list_program(n, small, vm_only, source_only=False):
 
 if case == "long_operand_list":
     # Within the native macro-expansion node budget, so every engine runs it.
-    body = long_list_program(100000, 2000, vm_only=False)
+    body = long_list_program(100000, 2000, vm_only=small_stack,
+                             source_only=small_stack)
 elif case == "long_operand_list_beyond_stack":
     # More elements than the VM's operand stack has slots
     # (ESHKOL_VM_STACK_SIZE defaults to 262144): the form still runs, which
@@ -73,6 +78,9 @@ else:
 program = work / (case + ".esk")
 program.write_text("\n".join(body) + "\n")
 
+if small_stack:
+    # A 4096-slot VM cannot carry the standard library's own frames here.
+    body = [l for l in body if l != ";; STDLIB: yes"]
 check = Path(__file__).with_name("check_program.py")
 if subprocess.run([sys.executable, str(check), runner, vm, str(program), str(work)]).returncode:
     print("FAIL: %s disagrees across engines" % case)

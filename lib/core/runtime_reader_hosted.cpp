@@ -609,15 +609,22 @@ static eshkol_tagged_value_t read_vertical_line_symbol(Reader& r) {
     return make_eof_tagged();
 }
 
+// A token is classified by its length and bytes: it may contain a NUL byte,
+// so `#t<NUL>x` is a four-byte identifier, not `#t`.
+static bool reader_token_is(const char* text, size_t len, const char* word) {
+    const size_t n = strlen(word);
+    return len == n && memcmp(text, word, n) == 0;
+}
+
 // R7RS 7.1.1 character names.
-static int reader_character_name(const char* name, int32_t* cp) {
+static int reader_character_name(const char* name, size_t len, int32_t* cp) {
     static const struct { const char* name; int32_t cp; } kNames[] = {
         {"alarm", 7}, {"backspace", 8}, {"delete", 127}, {"escape", 27},
         {"newline", '\n'}, {"null", 0}, {"nul", 0}, {"return", '\r'},
         {"space", ' '}, {"tab", '\t'},
     };
     for (const auto& entry : kNames) {
-        if (strcmp(name, entry.name) == 0) {
+        if (reader_token_is(name, len, entry.name)) {
             *cp = entry.cp;
             return 1;
         }
@@ -654,7 +661,7 @@ static eshkol_tagged_value_t read_hash_form(Reader& r, int ch) {
                         reader_excerpt_len(len), name, reader_excerpt_more(len));
             return make_eof_tagged();
         }
-        if (reader_character_name(name, &cp)) return make_char_tagged(cp);
+        if (reader_character_name(name, len, &cp)) return make_char_tagged(cp);
         if (eshkol_utf8_read_scalar(name, len, &scalar) == len)
             return make_char_tagged((int32_t)scalar);  // one multi-byte character: #\λ
         reader_fail(r, READER_LEX_NONE, "read: unknown character name #\\%.*s%s",
@@ -672,8 +679,10 @@ static eshkol_tagged_value_t read_hash_form(Reader& r, int ch) {
         ungetc(ch, r.fp);
     }
     const char* text = reader_token_text();
-    if (strcmp(text, "#t") == 0 || strcmp(text, "#true") == 0) return make_bool_tagged(1);
-    if (strcmp(text, "#f") == 0 || strcmp(text, "#false") == 0) return make_bool_tagged(0);
+    if (reader_token_is(text, r.len, "#t") || reader_token_is(text, r.len, "#true"))
+        return make_bool_tagged(1);
+    if (reader_token_is(text, r.len, "#f") || reader_token_is(text, r.len, "#false"))
+        return make_bool_tagged(0);
     return reader_number_or_symbol(r);
 }
 

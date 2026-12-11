@@ -64,6 +64,7 @@ static void vm_exec_set_upvalue(VM* vm, int32_t operand) {
                 vm->ad_node_map[open_slot] = val_node;
             } else {
                 cl->closure.upvalues[operand] = vm_peek(vm, 0);
+                heap_write_barrier(&vm->heap, closure_val.as.ptr, vm_peek(vm, 0));
                 if (vm->active_tape && !heap_ad_indexed_node_set(&vm->heap,
                         closure_val.as.ptr, vm->ad_tape_generation, operand,
                         cl->closure.n_upvalues, val_node)) {
@@ -84,8 +85,10 @@ static void vm_exec_close_upvalue(VM* vm, int32_t operand) {
     if (cl_val.type == VAL_CLOSURE && is_valid_heap_ptr(vm, cl_val.as.ptr) &&
         vm->heap.objects[cl_val.as.ptr]->type == HEAP_CLOSURE) {
         HeapObject* cl = vm->heap.objects[cl_val.as.ptr];
-        if (operand >= 0 && operand < cl->closure.n_upvalues)
+        if (operand >= 0 && operand < cl->closure.n_upvalues) {
             cl->closure.upvalues[operand] = cl_val;
+            heap_write_barrier(&vm->heap, cl_val.as.ptr, cl_val);
+        }
     }
 }
 
@@ -203,6 +206,8 @@ static void vm_exec_return(VM* vm) {
         return;
     }
     vm->frame_count--;
+    /* The frame's slots, from its callee slot up, are retired here. */
+    vm_close_frame_upvalues(vm, vm->fp - 1);
     /* Check for native-call sentinel */
     if (vm->frames[vm->frame_count].return_pc == -1) {
         if (vm->sp >= 0 && vm->sp < STACK_SIZE)

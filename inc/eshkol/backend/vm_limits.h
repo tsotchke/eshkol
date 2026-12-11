@@ -81,9 +81,23 @@ void eshkol_vm_install_tensor_limit(uint64_t max_elements, int active);
     (ESHKOL_VM_PACKED_STRING_FID_BASE + ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1)
 #define ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT \
     (ESHKOL_VM_PACKED_SYMBOL_FID_BASE + ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1)
+/* A literal longer than one piece is built in pieces of at most this many
+ * bytes: the first piece is a packed string, and each later piece is a
+ * packed append, [string, length, packs...] -> [string], which writes its
+ * bytes onto the end of the string below it. A literal of any length
+ * therefore needs at most ESHKOL_VM_PACKED_PIECE_STACK_SLOTS operand-stack
+ * slots, whatever ESHKOL_VM_STACK_SIZE is. */
+#define ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES 256
+#define ESHKOL_VM_PACKED_PIECE_STACK_SLOTS \
+    ((ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES + 7) / 8 + 2)
+#define ESHKOL_VM_PACKED_APPEND_FID_BASE 2050000000
+#define ESHKOL_VM_PACKED_APPEND_FID_LIMIT \
+    (ESHKOL_VM_PACKED_APPEND_FID_BASE + ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1)
 #define ESHKOL_VM_IS_PACKED_LITERAL_FID(fid) \
     (((fid) >= ESHKOL_VM_PACKED_STRING_FID_BASE && \
       (fid) < ESHKOL_VM_PACKED_STRING_FID_LIMIT) || \
+     ((fid) >= ESHKOL_VM_PACKED_APPEND_FID_BASE && \
+      (fid) < ESHKOL_VM_PACKED_APPEND_FID_LIMIT) || \
      ((fid) >= ESHKOL_VM_PACKED_SYMBOL_FID_BASE && \
       (fid) < ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT))
 
@@ -141,8 +155,25 @@ void eshkol_vm_install_tensor_limit(uint64_t max_elements, int active);
 #error "ESHKOL_VM_MAX_CODE must be positive"
 #endif
 
-#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS >= 100000000
-#error "ESHKOL_VM_PACKED_STRING_MAX_BYTES leaves no safe packed-fid range"
+/* The three packed-literal fid ranges are laid out 50,000,000 ids apart from
+ * 2,000,000,000, and the last of them must still end below the signed
+ * instruction-operand ceiling. An ESHKOL_VM_PACKED_STRING_MAX_BYTES override
+ * sets the pack count, so it is the override that is bounded here: a value
+ * that would run one range into the next, or the symbol range past INT32_MAX,
+ * is refused at compile time rather than silently aliasing host natives. */
+#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1 >     ESHKOL_VM_PACKED_APPEND_FID_BASE - ESHKOL_VM_PACKED_STRING_FID_BASE
+#error "ESHKOL_VM_PACKED_STRING_MAX_BYTES runs the packed-string fids into the append fids"
+#endif
+#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1 >     ESHKOL_VM_PACKED_SYMBOL_FID_BASE - ESHKOL_VM_PACKED_APPEND_FID_BASE
+#error "ESHKOL_VM_PACKED_STRING_MAX_BYTES runs the packed-append fids into the symbol fids"
+#endif
+#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1 >     INT32_MAX - ESHKOL_VM_PACKED_SYMBOL_FID_BASE
+#error "ESHKOL_VM_PACKED_STRING_MAX_BYTES pushes the packed-symbol fids past INT32_MAX"
+#endif
+
+#if ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES <= 0 || \
+    ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES > ESHKOL_VM_PACKED_STRING_MAX_BYTES
+#error "ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES must be positive and fit one packed literal"
 #endif
 
 #if ESHKOL_VM_MAX_CLOSURE_UPVALUES <= 0

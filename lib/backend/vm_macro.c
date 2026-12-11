@@ -425,7 +425,13 @@ static int vm_macro_register(const char* name, const char* ellipsis,
     if (!name) return 0;
     if (g_n_macros == g_macro_cap) {
         int cap = g_macro_cap ? g_macro_cap * 2 : 64;
-        VmMacro* grown = (VmMacro*)realloc(g_macros, (size_t)cap * sizeof(VmMacro));
+        /* The registry array is shared by every VM in the process, so it is
+         * allocated with the process allocator, never an embedded instance's
+         * budgeted one: charged to an instance, the array would be freed
+         * with that instance while the next one still held the pointer. The
+         * entries it holds ARE a compilation unit's, hence an instance's, and
+         * vm_macro_forget_all() drops them at its teardown. */
+        VmMacro* grown = (VmMacro*)vm_process_realloc(g_macros, (size_t)cap * sizeof(VmMacro));
         if (!grown) return 0;
         g_macros = grown;
         g_macro_cap = cap;
@@ -501,6 +507,22 @@ static VmMacro* vm_macro_lookup_node(const MacroNode* identifier) {
         if (!eshkol_syntax_last_color(name, &prefix)) { free(name); return NULL; }
         name[prefix] = '\0';
     }
+}
+
+/** @brief Forget every registered macro WITHOUT freeing it.
+ *
+ * For an embedded instance's teardown: the entries were allocated through
+ * that instance's allocator and its own bulk teardown reclaims them, so
+ * freeing them here would free them twice, and leaving them listed would let
+ * the next instance read storage that teardown had already returned. The
+ * registry belongs to a compilation unit and an instance is one unit, so the
+ * next instance correctly starts with none. */
+static void vm_macro_forget_all(void) {
+    g_n_macros = 0;
+    g_macro_global_limit = 0;
+    g_macro_scope_depth = 0;
+    g_macro_total_expansions = 0;
+    g_macro_total_syn_nodes = 0;
 }
 
 /** @brief Free every registered macro from index @p saved onward. */

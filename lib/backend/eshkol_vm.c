@@ -100,6 +100,18 @@
 #include "eshkol/backend/vm.h"
 #define VAL_ENV 38
 #define HEAP_ENV 36
+/* Thread-local storage, spelled as inc/eshkol/eshkol.h spells it. The VM
+ * sources are freestanding-safe and do not include that header, so the
+ * spelling is repeated here rather than depending on it; native Windows
+ * builds the VM stub instead, and __declspec(thread) keeps this translation
+ * unit portable anyway. */
+#if defined(__cplusplus)
+#define ESHKOL_RUNTIME_THREAD_LOCAL thread_local
+#elif defined(_MSC_VER)
+#define ESHKOL_RUNTIME_THREAD_LOCAL __declspec(thread)
+#else
+#define ESHKOL_RUNTIME_THREAD_LOCAL _Thread_local
+#endif
 /* Process-wide caches -- the compiler's interned names and the reader's
  * reusable token buffer -- are shared by every VM in the process, so they
  * are allocated here, before vm_embed_api.c redirects malloc/free to one
@@ -2032,10 +2044,9 @@ static int vm_reject_type_violations(const char* source, const char* source_name
 #define g_eskb_output_path g_compiler_ctx.eskb_output
 #define g_source_file_path g_compiler_ctx.source_path
 
-/** @brief Compile @p source and execute it. Returns 0 on a clean run, 1 if
- *         the VM stopped on a fatal runtime error — propagated to main()'s
- *         exit status so a fatal VM error can never look like success. */
-static int compile_and_run(const char* source) {
+/** @brief Compile @p source into @p main_chunk, ready to run. Returns 0 when
+ *         it compiled, 1 when it was refused (the chunk is then released). */
+static int compile_program_unit(const char* source, FuncChunk* main_chunk) {
     /* The one documented input-size cap, shared by both readers and every
      * entry point.  Over it is an ordinary refusal; nesting depth itself has
      * no limit (see parse_datum_iterative in vm_parser.c). */
@@ -2049,39 +2060,39 @@ static int compile_and_run(const char* source) {
     vm_hott_begin_unit();
     if (vm_reject_type_violations(source, g_source_file_path)) return 1;
 
-    FuncChunk main_chunk; chunk_init_arrays(&main_chunk);
+    chunk_init_arrays(main_chunk);
     vm_seed_entry_module_path(g_source_file_path);
 
     /* WASM loads the complete bootstrap image. Desktop compiles the same
      * builtin/prelude prefix and then the canonical stdlib closure. */
 #ifdef ESHKOL_VM_NO_DISASM
-    (void)vm_load_prelude_cache(&main_chunk);
+    (void)vm_load_prelude_cache(main_chunk);
 #else
-    emit_builtin_preamble(&main_chunk);
+    emit_builtin_preamble(main_chunk);
     src_ptr = ESHKOL_VM_PRELUDE_SOURCE;
     while (1) {
         skip_ws();
         if (!*src_ptr) break;
         Node* expr = parse_sexp();
         if (!expr) break;
-        int locals_before = main_chunk.n_locals;
-        compile_expr(&main_chunk, expr, 0);
-        if (main_chunk.n_locals == locals_before)
-            chunk_emit(&main_chunk, OP_POP, 0);
+        int locals_before = main_chunk->n_locals;
+        compile_expr(main_chunk, expr, 0);
+        if (main_chunk->n_locals == locals_before)
+            chunk_emit(main_chunk, OP_POP, 0);
         free_node(expr);
     }
-    vm_compile_standard_library(&main_chunk);
+    vm_compile_standard_library(main_chunk);
 #endif
 
     /* stack_depth synced via n_locals */
     /* Everything registered so far belongs to the builtin preamble and the
      * Scheme prelude; user definitions start here (R7RS 5.3.1 redefinition
      * may only reassign a location the user program itself created). */
-    vm_set_user_locals_base(main_chunk.n_locals);
+    vm_set_user_locals_base(main_chunk->n_locals);
     /* STORE/CONTROL boundary: every top-level binding slot established so
      * far is the store, which a continuation re-entry must not roll back.
      * See OP_GLOBAL_MARK in vm_core.c and vm_restore_continuation_stack(). */
-    chunk_emit(&main_chunk, OP_GLOBAL_MARK, main_chunk.n_locals);
+    chunk_emit(main_chunk, OP_GLOBAL_MARK, main_chunk->n_locals);
     src_ptr = source;
 
     /* TWO-PASS COMPILATION:
@@ -2093,7 +2104,7 @@ static int compile_and_run(const char* source) {
     int top_expr_cap = 256;
     Node** top_exprs = (Node**)calloc((size_t)top_expr_cap, sizeof(Node*));
     if (!top_exprs) {
-        chunk_free_arrays(&main_chunk);
+        chunk_free_arrays(main_chunk);
         return 1;
     }
     int n_top_exprs = 0;
@@ -2109,7 +2120,7 @@ static int compile_and_run(const char* source) {
                 free_node(expr);
                 for (int i = 0; i < n_top_exprs; i++) free_node(top_exprs[i]);
                 free(top_exprs);
-                chunk_free_arrays(&main_chunk);
+                chunk_free_arrays(main_chunk);
                 return 1;
             }
             top_exprs = grown;
@@ -2133,7 +2144,7 @@ static int compile_and_run(const char* source) {
 
     /* Pass 1d: every top-level macro of the unit is visible to the whole
      * unit (forward references), as on the native engine. */
-    vm_preregister_unit_syntax(&main_chunk, top_exprs, n_top_exprs);
+    vm_preregister_unit_syntax(main_chunk, top_exprs, n_top_exprs);
 
     /* Pass 2: Scan for top-level defines that need boxing. A handler closure
      * created by guard is an implicit closure even though it is not spelled
@@ -2171,6 +2182,8 @@ static int compile_and_run(const char* source) {
             }
         }
     }
+    /* The name-pool sweep must see this table while it is in use. */
+    vm_set_boxed_toplevel_names(boxed_names, n_boxed);
 
     /* Allocate repatch arrays for group compilation */
     g_repatch_func_slots = (int*)calloc(256, sizeof(int));
@@ -2182,7 +2195,7 @@ static int compile_and_run(const char* source) {
      * expression. This preserves source-order side effects while allowing a
      * procedure body to capture a later mutually-recursive definition even
      * when a non-definition form appears between the two definitions. */
-    vm_predeclare_function_slots(&main_chunk, top_exprs, n_top_exprs);
+    vm_predeclare_function_slots(main_chunk, top_exprs, n_top_exprs);
 
     /* Helper: is this a function-define? (define (name ...) body) */
     #define IS_FUNC_DEFINE(e) ((e)->type == N_LIST && (e)->n_children >= 3 \
@@ -2215,13 +2228,13 @@ static int compile_and_run(const char* source) {
 
         if (group_size >= 2) {
             /* ═══ Letrec-style group compilation ═══ */
-            int group_base = main_chunk.n_locals;
+            int group_base = main_chunk->n_locals;
 
             /* Step 1: Push NIL placeholders, register all names */
             for (int gi = 0; gi < group_size; gi++) {
                 char* fname = top_exprs[group_start + gi]->children[1]->children[0]->symbol;
-                chunk_emit(&main_chunk, OP_NIL, 0);
-                add_local(&main_chunk, fname);
+                chunk_emit(main_chunk, OP_NIL, 0);
+                add_local(main_chunk, fname);
             }
 
             /* Step 2: Compile each define body, SET_LOCAL to overwrite NIL */
@@ -2239,12 +2252,12 @@ static int compile_and_run(const char* source) {
              * IS_GROUPABLE_FUNC_DEFINE and vm_redefinition_target_slot). */
             g_vm_predeclared_group_depth++;
             for (int gi = 0; gi < group_size; gi++) {
-                int locals_before = main_chunk.n_locals;
-                compile_expr(&main_chunk, top_exprs[group_start + gi], 0);
+                int locals_before = main_chunk->n_locals;
+                compile_expr(main_chunk, top_exprs[group_start + gi], 0);
                 /* compile_form_define pushed closure and added a new local.
                  * Copy the closure to the pre-registered slot, then pop the extra. */
                 int target_slot = group_base + gi;
-                chunk_emit(&main_chunk, OP_SET_LOCAL, target_slot);
+                chunk_emit(main_chunk, OP_SET_LOCAL, target_slot);
                 /* SET_LOCAL popped TOS. n_locals grew by 1 from compile_form_define.
                  * The extra local is at the end — remove it. */
                 /* We can't easily un-add a local, so just leave it. The pre-registered
@@ -2255,7 +2268,7 @@ static int compile_and_run(const char* source) {
             /* Remove duplicate locals created by compile_form_define.
              * Reset n_locals to group_base + group_size so resolve_local
              * finds the pre-registered slots, not the duplicates. */
-            main_chunk.n_locals = group_base + group_size;
+            main_chunk->n_locals = group_base + group_size;
 
             /* Step 3: Re-patch upvalues using saved mappings from compile_form_define.
              * func_slot values point to duplicate slots (group_base+group_size+gi).
@@ -2268,13 +2281,13 @@ static int compile_and_run(const char* source) {
                     real_func_slot -= group_size;
                 if (real_enc_slot >= group_base + group_size)
                     real_enc_slot -= group_size;
-                chunk_emit(&main_chunk, OP_GET_LOCAL, real_func_slot);
-                chunk_emit(&main_chunk, OP_DUP, 0);
-                chunk_emit(&main_chunk, OP_CONST, chunk_add_const(&main_chunk, INT_VAL(g_repatch_uv_indices[ri])));
-                chunk_emit(&main_chunk, OP_CONST, chunk_add_const(&main_chunk, INT_VAL(real_enc_slot)));
-                chunk_emit(&main_chunk, OP_NATIVE_CALL, 151);
-                chunk_emit(&main_chunk, OP_POP, 0);
-                chunk_emit(&main_chunk, OP_POP, 0);
+                chunk_emit(main_chunk, OP_GET_LOCAL, real_func_slot);
+                chunk_emit(main_chunk, OP_DUP, 0);
+                chunk_emit(main_chunk, OP_CONST, chunk_add_const(main_chunk, INT_VAL(g_repatch_uv_indices[ri])));
+                chunk_emit(main_chunk, OP_CONST, chunk_add_const(main_chunk, INT_VAL(real_enc_slot)));
+                chunk_emit(main_chunk, OP_NATIVE_CALL, 151);
+                chunk_emit(main_chunk, OP_POP, 0);
+                chunk_emit(main_chunk, OP_POP, 0);
             }
             g_n_repatch = 0;
         } else if (group_size == 1) {
@@ -2287,12 +2300,12 @@ static int compile_and_run(const char* source) {
                     if (strcmp(boxed_names[b], name) == 0) { do_box = 1; break; }
             }
             if (do_box) {
-                vm_compile_boxed_variable_define(&main_chunk, expr);
+                vm_compile_boxed_variable_define(main_chunk, expr);
             } else {
-                compile_expr(&main_chunk, expr, 0);
+                compile_expr(main_chunk, expr, 0);
             }
         }
-        chunk_emit(&main_chunk, OP_GLOBAL_MARK, main_chunk.n_locals);
+        chunk_emit(main_chunk, OP_GLOBAL_MARK, main_chunk->n_locals);
 
         /* Compile non-define expressions until next define group */
         while (expr_i < n_top_exprs && !IS_GROUPABLE_FUNC_DEFINE(top_exprs[expr_i])) {
@@ -2307,12 +2320,12 @@ static int compile_and_run(const char* source) {
                 for (int b = 0; b < n_boxed; b++)
                     if (strcmp(boxed_names[b], name) == 0) { do_box = 1; break; }
             }
-            int locals_before = main_chunk.n_locals;
+            int locals_before = main_chunk->n_locals;
             if (do_box) {
-                vm_compile_boxed_variable_define(&main_chunk, expr);
+                vm_compile_boxed_variable_define(main_chunk, expr);
             } else {
-                compile_expr(&main_chunk, expr, 0);
-                if (main_chunk.n_locals == locals_before) {
+                compile_expr(main_chunk, expr, 0);
+                if (main_chunk->n_locals == locals_before) {
                     /* BATCH semantics: discard every top-level expression's
                      * value, exactly like `eshkol-run -r` and the natively
                      * built VM.  Auto-printing the LAST expression is REPL
@@ -2325,10 +2338,10 @@ static int compile_and_run(const char* source) {
                      * emits nothing — e.g. a closing (ad-tape-release t) leaked
                      * "()".  Caught by scripts/run_wasm_differential.sh on
                      * tests/vm_parity/corpus/33_ad_pow_lowlevel.esk. */
-                    chunk_emit(&main_chunk, OP_POP, 0);
+                    chunk_emit(main_chunk, OP_POP, 0);
                 }
             }
-            chunk_emit(&main_chunk, OP_GLOBAL_MARK, main_chunk.n_locals);
+            chunk_emit(main_chunk, OP_GLOBAL_MARK, main_chunk->n_locals);
             expr_i++;
         }
     }
@@ -2341,11 +2354,12 @@ static int compile_and_run(const char* source) {
     g_n_repatch = 0;
 
     /* Free ASTs */
+    vm_set_boxed_toplevel_names(NULL, 0);
     free((void*)boxed_names);
     for (int i = 0; i < n_top_exprs; i++)
         free_node(top_exprs[i]);
     free(top_exprs);
-    chunk_emit(&main_chunk, OP_HALT, 0);
+    chunk_emit(main_chunk, OP_HALT, 0);
 
     /* A fatal compile-time defect must not produce a running program. The VM's
      * ordinary diagnostics are warnings, so without this the compiler could
@@ -2353,7 +2367,7 @@ static int compile_and_run(const char* source) {
      * native lanes were fixed out of. */
     if (vm_compile_failed()) {
         fprintf(stderr, "ERROR: refusing to run a program that failed to compile\n");
-        chunk_free_arrays(&main_chunk);
+        chunk_free_arrays(main_chunk);
         return 1;
     }
 
@@ -2364,7 +2378,7 @@ static int compile_and_run(const char* source) {
     if (getenv("ESHKOL_VM_NO_DISASM")) goto skip_disasm;
 #endif
     printf("  [compiled: %d instructions, %d constants, %d locals]\n",
-           main_chunk.code_len, main_chunk.n_constants, main_chunk.n_locals);
+           main_chunk->code_len, main_chunk->n_constants, main_chunk->n_locals);
     static const char* opn[] = {
         "NOP","CONST","NIL","TRUE","FALSE","POP","DUP",
         "ADD","SUB","MUL","DIV","MOD","NEG","ABS",
@@ -2382,22 +2396,22 @@ static int compile_and_run(const char* source) {
         "GMARK","CLOSL","CLOSC","RAISE_SECONDARY","TCALL_POPN","LFORM","LREAD"
     };
     const size_t opn_count = sizeof(opn) / sizeof(opn[0]);
-    for (int i = 0; i < main_chunk.code_len; i++) {
-        Instr ins = main_chunk.code[i];
+    for (int i = 0; i < main_chunk->code_len; i++) {
+        Instr ins = main_chunk->code[i];
         const char* op_name = ((unsigned)ins.op < opn_count) ? opn[ins.op] : "???";
         printf("    [%3d] %-6s %d", i, op_name, ins.operand);
-        if (ins.op == OP_CONST && ins.operand < main_chunk.n_constants) {
-            Value v = main_chunk.constants[ins.operand];
+        if (ins.op == OP_CONST && ins.operand < main_chunk->n_constants) {
+            Value v = main_chunk->constants[ins.operand];
             if (v.type == VAL_INT) printf("  ; %lld", (long long)v.as.i);
         }
         if (ins.op == OP_CLOSURE) printf("  ; func@%lld, %d upvals",
-            (long long)main_chunk.constants[ins.operand & 0xFFFF].as.i,
+            (long long)main_chunk->constants[ins.operand & 0xFFFF].as.i,
             (ins.operand >> 16) & 0xFF);
-        if (ins.op == OP_CLOSURE_LONG && i + 1 < main_chunk.code_len &&
-            main_chunk.code[i + 1].op == OP_CLOSURE_COUNT)
+        if (ins.op == OP_CLOSURE_LONG && i + 1 < main_chunk->code_len &&
+            main_chunk->code[i + 1].op == OP_CLOSURE_COUNT)
             printf("  ; func@%lld, %d upvals",
-                   (long long)main_chunk.constants[ins.operand].as.i,
-                   main_chunk.code[i + 1].operand);
+                   (long long)main_chunk->constants[ins.operand].as.i,
+                   main_chunk->code[i + 1].operand);
         printf("\n");
     }
 
@@ -2407,25 +2421,25 @@ static int compile_and_run(const char* source) {
         FILE* bf = fopen(path, "wb");
         if (bf) {
             uint32_t magic = 0x45534B42; /* "ESKB" */
-            uint32_t n_instr = main_chunk.code_len;
-            uint32_t n_const = main_chunk.n_constants;
+            uint32_t n_instr = main_chunk->code_len;
+            uint32_t n_const = main_chunk->n_constants;
             fwrite(&magic, 4, 1, bf);
             fwrite(&n_instr, 4, 1, bf);
             fwrite(&n_const, 4, 1, bf);
             /* Write instructions as (op:u8, operand:i32) pairs */
             for (int i = 0; i < (int)n_instr; i++) {
-                uint8_t op = main_chunk.code[i].op;
-                int32_t operand = main_chunk.code[i].operand;
+                uint8_t op = main_chunk->code[i].op;
+                int32_t operand = main_chunk->code[i].operand;
                 fwrite(&op, 1, 1, bf);
                 fwrite(&operand, 4, 1, bf);
             }
             /* Write constants as (type:u8, value:f64) pairs */
             for (int i = 0; i < (int)n_const; i++) {
-                uint8_t type = main_chunk.constants[i].type;
+                uint8_t type = main_chunk->constants[i].type;
                 double val = 0;
-                if (type == VAL_INT) val = (double)main_chunk.constants[i].as.i;
-                else if (type == VAL_FLOAT) val = main_chunk.constants[i].as.f;
-                else if (type == VAL_BOOL) val = (double)main_chunk.constants[i].as.b;
+                if (type == VAL_INT) val = (double)main_chunk->constants[i].as.i;
+                else if (type == VAL_FLOAT) val = main_chunk->constants[i].as.f;
+                else if (type == VAL_BOOL) val = (double)main_chunk->constants[i].as.b;
                 fwrite(&type, 1, 1, bf);
                 fwrite(&val, 8, 1, bf);
             }
@@ -2438,15 +2452,15 @@ static int compile_and_run(const char* source) {
     /* Emit ESKB binary format (if --emit-eskb was requested via global) */
     if (g_eskb_output_path) {
         /* Convert FuncChunk constants and code to ESKB format */
-        EskbInstr* eskb_code = (EskbInstr*)calloc(main_chunk.code_len, sizeof(EskbInstr));
-        EskbConst* eskb_consts = (EskbConst*)calloc(main_chunk.n_constants > 0 ? main_chunk.n_constants : 1, sizeof(EskbConst));
+        EskbInstr* eskb_code = (EskbInstr*)calloc(main_chunk->code_len, sizeof(EskbInstr));
+        EskbConst* eskb_consts = (EskbConst*)calloc(main_chunk->n_constants > 0 ? main_chunk->n_constants : 1, sizeof(EskbConst));
         if (eskb_code && eskb_consts) {
-            for (int i = 0; i < main_chunk.code_len; i++) {
-                eskb_code[i].op = main_chunk.code[i].op;
-                eskb_code[i].operand = main_chunk.code[i].operand;
+            for (int i = 0; i < main_chunk->code_len; i++) {
+                eskb_code[i].op = main_chunk->code[i].op;
+                eskb_code[i].operand = main_chunk->code[i].operand;
             }
-            for (int i = 0; i < main_chunk.n_constants; i++) {
-                Value v = main_chunk.constants[i];
+            for (int i = 0; i < main_chunk->n_constants; i++) {
+                Value v = main_chunk->constants[i];
                 switch (v.type) {
                 case VAL_NIL:
                     eskb_consts[i].type = ESKB_CONST_NIL;
@@ -2470,14 +2484,36 @@ static int compile_and_run(const char* source) {
                     break;
                 }
             }
-            eskb_write_file(g_eskb_output_path, eskb_code, main_chunk.code_len,
-                            eskb_consts, main_chunk.n_constants, g_source_file_path);
+            eskb_write_file(g_eskb_output_path, eskb_code, main_chunk->code_len,
+                            eskb_consts, main_chunk->n_constants, g_source_file_path);
         }
         free(eskb_code);
         free(eskb_consts);
     }
 
     skip_disasm:
+    return 0;
+}
+
+/** @brief Compile @p source and execute it. Returns 0 on a clean run, 1 if
+ *         the program was refused or the VM stopped on a fatal runtime error
+ *         — propagated to main()'s exit status so a fatal VM error can never
+ *         look like success. Compilation is one compiler section (see
+ *         vm_compile_section_enter); the run is not, so an `eval` the program
+ *         performs is a section of its own. */
+static int compile_and_run(const char* source) {
+    FuncChunk main_chunk;
+    vm_compile_section_enter();
+    const int refused = compile_program_unit(source, &main_chunk);
+    /* The section ends HERE, before the peephole pass, the ESKB write and the
+     * run. Everything downstream reads the chunk, whose local names are
+     * strdup'd copies (add_local) and whose constants are packed into
+     * bytecode -- it holds no interned name, so a sweep at this point cannot
+     * pull anything out from under it. A vm_name_keep() added below this line
+     * would be a use-after-free: intern inside compile_program_unit, or open
+     * a section of your own around the new code. */
+    vm_compile_section_leave(1);
+    if (refused) return 1;
     /* Run peephole optimization before execution */
     peephole_optimize(&main_chunk);
 
@@ -2576,6 +2612,7 @@ static void compile_source_to_chunk_with_options(const char* source,
         chunk_emit(chunk, OP_GLOBAL_MARK, chunk->n_locals);
         free_node(expr);
     }
+    vm_set_boxed_toplevel_names(NULL, 0);
     free((void*)boxed_names);
     vm_clear_redefined_toplevel_names();
     chunk_emit(chunk, OP_HALT, 0);
@@ -2706,7 +2743,11 @@ static int emit_eskb_with_options(const char* source,
     }
 
     FuncChunk main_chunk; chunk_init_arrays(&main_chunk);
+    vm_compile_section_enter();
     compile_source_to_chunk_with_options(source, &main_chunk, options);
+    /* Same rule as compile_and_run(): the ESKB emission below the leave reads
+     * only the chunk's own storage and must not intern a name. */
+    vm_compile_section_leave(1);
     /* Never write bytecode for a program that failed to compile: an emitted
      * .eskb is indistinguishable from a good one once it leaves this process. */
     if (vm_compile_failed()) {
@@ -2763,7 +2804,15 @@ typedef struct {
 } ReplSession;
 
 /* Create a REPL session: compile prelude, create VM, run prelude */
+static ReplSession* repl_session_create_in_section(void);
 static ReplSession* repl_session_create(void) {
+    vm_compile_section_enter();
+    ReplSession* rs = repl_session_create_in_section();
+    vm_compile_section_leave(1);
+    return rs;
+}
+
+static ReplSession* repl_session_create_in_section(void) {
     ReplSession* rs = (ReplSession*)calloc(1, sizeof(ReplSession));
     if (!rs) return NULL;
 
@@ -2857,6 +2906,8 @@ static void repl_session_echo(VM* vm) {
 static int repl_session_eval(ReplSession* rs, const char* source, int auto_print) {
     if (!vm_reader_source_within_cap(source)) { vm_clear_compile_failure(); return -1; }
     if (!rs || !rs->initialized) return -1;
+    /* Compiling the input is one compiler section; running it is not. */
+    vm_compile_section_enter();
     rs->vm->eval_chunk = &rs->chunk;
 
     vm_clear_compile_failure();
@@ -2880,6 +2931,11 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
     /* setjmp boundary — catches fatal errors during compilation/execution */
     g_repl_jmp_active = 1;
     if (setjmp(g_repl_jmp) != 0) {
+        /* A fatal compile-time or runtime error longjmped here from inside
+         * however many compiler sections were open. End them all before
+         * anything else: the section lock is process-wide, so leaving it
+         * held would deadlock the next compile on any thread. */
+        vm_compile_section_abort();
         /* Error occurred — roll back */
         rs->chunk.code_len = code_start;
         rs->chunk.n_constants = const_start;
@@ -2890,7 +2946,9 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
         rs->vm->global_top = saved_global_top;
+        vm_compile_section_enter();
         vm_module_state_restore(&module_state_before);
+        vm_compile_section_leave(1);
         rs->vm->halted = 0;
         rs->vm->error = 0;
         g_repl_jmp_active = 0;
@@ -2912,6 +2970,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         vm_module_state_restore(&module_state_before);
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
+        vm_compile_section_leave(1);
         return -1;
     }
     vm_preregister_unit_syntax(&rs->chunk, top_exprs, n_top);
@@ -2971,6 +3030,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         vm_clear_compile_failure();
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
+        vm_compile_section_leave(1);
         return -1;
     }
     chunk_emit(&rs->chunk, OP_HALT, 0);
@@ -2983,7 +3043,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->code[i] = rs->chunk.code[i];
 
     /* Update VM constants */
-    if (!vm_ensure_const_cap(rs->vm, rs->chunk.n_constants)) { g_repl_jmp_active = 0; return -1; }
+    if (!vm_ensure_const_cap(rs->vm, rs->chunk.n_constants)) { g_repl_jmp_active = 0; vm_compile_section_leave(1); return -1; }
     for (int i = const_start; i < rs->chunk.n_constants; i++)
         rs->vm->constants[i] = rs->chunk.constants[i];
     rs->vm->n_constants = rs->chunk.n_constants;
@@ -2992,6 +3052,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
     rs->vm->pc = code_start;
     rs->vm->halted = 0;
     rs->vm->error = 0;
+    vm_compile_section_leave(1);
     vm_run(rs->vm);
 
     int had_error = rs->vm->error;
@@ -3012,7 +3073,9 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
         rs->vm->global_top = saved_global_top;
+        vm_compile_section_enter();
         vm_module_state_restore(&module_state_before);
+        vm_compile_section_leave(1);
     } else {
         /* Success — remove just the HALT, keep new definitions */
         rs->chunk.code_len--;
@@ -3579,6 +3642,85 @@ int eshkol_vm_top_int64(EshkolVmHandle* h, int64_t* out) {
 
 #if !defined(ESHKOL_VM_LIBRARY_MODE) && !defined(GENERATE_PRELUDE_CACHE)
 #include <eshkol/core/config.h>
+
+/* The compiler's name pool holds what its registries refer to, not every
+ * identifier the process has compiled: 5000 REPL inputs and 5000 evals, each
+ * naming a fresh unbound identifier (which the compiler interns while it
+ * checks module visibility), must leave the pool bounded. */
+static int test_compiler_name_pool_bounded(void) {
+    enum { ROUNDS = 5000, BOUND = 4096 };
+    ReplSession* rs = repl_session_create();
+    int ok = rs != NULL;
+    char source[160];
+    for (int i = 0; ok && i < ROUNDS; ++i) {
+        snprintf(source, sizeof(source), "(define (pool-probe-%d) (pool-missing-%d))", i, i);
+        ok = repl_session_eval(rs, source, 0) == 0;
+    }
+    const size_t after_inputs = vm_names_pool_count();
+    /* `eval` interns the identifier it is given while it resolves it, so an
+     * eval of a fresh name per round is the other way the pool grows. */
+    for (int i = 0; ok && i < ROUNDS; ++i) {
+        snprintf(source, sizeof(source),
+                 "(define pool-eval-%d %d) (eval 'pool-eval-%d (interaction-environment))",
+                 i, i, i);
+        ok = repl_session_eval(rs, source, 0) == 0;
+    }
+    const size_t after_evals = vm_names_pool_count();
+    if (rs) repl_session_destroy(rs);
+    ok = ok && after_inputs <= BOUND && after_evals <= BOUND;
+    printf("  test_compiler_name_pool_bounded: %s (%zu names after %d inputs, %zu after %d evals)\n",
+           ok ? "PASS" : "FAIL", after_inputs, ROUNDS, after_evals, ROUNDS);
+    return ok;
+}
+
+/* A fatal compile-time error inside a REPL input longjmps out of however
+ * many compiler sections were open. The section lock is process-wide, so if
+ * that path left it held the next compile would never start -- in this
+ * process or in any other thread of it. The session must answer the next
+ * input normally, and a second instance must still be able to compile. */
+static int test_repl_compile_error_then_compile(void) {
+    ReplSession* rs = repl_session_create();
+    int ok = rs != NULL;
+    /* A synthesis hole is a compile-time refusal this compiler reports
+     * rather than completing, so the eval is discarded on the error path
+     * that has to end the compiler sections it was inside. */
+    if (ok) ok = repl_session_eval(rs, "(display ??)", 0) == -1;
+    if (ok) ok = repl_session_eval(rs, "(define after-error 7)", 0) == 0;
+    if (ok) ok = repl_session_eval(rs, "(display (+ after-error 1))", 0) == 0;
+    if (ok) ok = repl_session_eval(rs, "(display ??)", 0) == -1;
+    if (ok) ok = repl_session_eval(rs, "(display after-error)", 0) == 0;
+    if (rs) repl_session_destroy(rs);
+    /* A fresh session proves the lock is free for the next compiler section. */
+    if (ok) {
+        ReplSession* next = repl_session_create();
+        ok = next != NULL && repl_session_eval(next, "(display 1)", 0) == 0;
+        if (next) repl_session_destroy(next);
+    }
+    printf("  test_repl_compile_error_then_compile: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
+
+/* Diagnostic: what does a refused `eval` leave behind in the session? */
+static int test_eval_unbound_then_define(void) {
+    ReplSession* rs = repl_session_create();
+    if (!rs) { printf("  test_eval_unbound_then_define: FAIL (no session)\n"); return 0; }
+    printf("    before: n_locals=%d n_consts=%d code_len=%d sp=%d global_top=%d user_base=%d\n",
+           rs->chunk.n_locals, rs->chunk.n_constants, rs->chunk.code_len,
+           rs->vm->sp, rs->vm->global_top, rs->user_locals_base);
+    int ok = repl_session_eval(rs, "(display (guard (e (#t \"!\")) (eval 'nope-at-all "
+                                   "(interaction-environment))))", 0) == 0;
+    printf("    after:  n_locals=%d n_consts=%d code_len=%d sp=%d global_top=%d (eval rc ok=%d)\n",
+           rs->chunk.n_locals, rs->chunk.n_constants, rs->chunk.code_len,
+           rs->vm->sp, rs->vm->global_top, ok);
+    int next = repl_session_eval(rs, "(define (after-eval x) (+ x 1)) (display (after-eval 1))", 0);
+    printf("    next define rc=%d, n_locals=%d sp=%d global_top=%d\n",
+           next, rs->chunk.n_locals, rs->vm->sp, rs->vm->global_top);
+    repl_session_destroy(rs);
+    ok = ok && next == 0;
+    printf("  test_eval_unbound_then_define: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
+
 int main(int argc, char** argv) {
     /* Engine parity: this binary links the front end, so it installs the REAL
      * linear (no-cloning) judgment — the same TypeChecker the LLVM engine uses,
@@ -3758,6 +3900,9 @@ int main(int argc, char** argv) {
         test_closures();
         printf("\n=== Tests complete ===\n");
         if (!test_parameter_save_refusal()) return 1;
+        if (!test_compiler_name_pool_bounded()) return 1;
+        if (!test_repl_compile_error_then_compile()) return 1;
+        if (!test_eval_unbound_then_define()) return 1;
         int source_failures = run_source_tests();
         if (source_failures != 0) return 1;
     }

@@ -15,6 +15,9 @@
 #include <cstdint>
 #include <cstring>
 #include <csetjmp>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 #include <cstdlib>
 
 #if defined(__has_feature)
@@ -232,6 +235,16 @@ struct HostExtentStack {
 };
 thread_local HostExtentStack t_host_extents;
 
+/* The current frame's address on the real thread stack. Never the address of
+ * a local: under AddressSanitizer's detect_stack_use_after_return a local
+ * lives on a heap-allocated fake stack, so its address says nothing about
+ * where the frame is (runtime_stack_hosted.cpp keeps the same rule). */
+#if defined(_MSC_VER)
+#define ESHKOL_CONT_FRAME_ADDRESS() ((uintptr_t)_AddressOfReturnAddress())
+#else
+#define ESHKOL_CONT_FRAME_ADDRESS() ((uintptr_t)__builtin_frame_address(0))
+#endif
+
 /* Drop recorded entries whose host frame is no longer on the stack. */
 void prune_host_extents(uintptr_t here) {
     HostExtentStack& st = t_host_extents;
@@ -327,8 +340,7 @@ extern "C" void eshkol_continuation_check_extent(void* state_void) {
     eshkol_continuation_check_owner(state);
     const uint64_t captured = image_extent(state);
     if (!captured) return;
-    volatile char here = 0;
-    prune_host_extents((uintptr_t)&here);
+    prune_host_extents(ESHKOL_CONT_FRAME_ADDRESS());
     const HostExtentStack& st = t_host_extents;
     if (captured != ESHKOL_EXTENT_UNRECORDED) {
         for (size_t i = 0; i < st.depth; i++) {
@@ -360,9 +372,9 @@ extern "C" void eshkol_continuation_capture_stack(void* arena_void, void* state_
     uintptr_t base = eshkol_stack_base();
     if (!base) return;                     /* unknown stack geometry: escape-only */
 
-    /* Our own frame is the deepest thing that must survive the copy. */
-    volatile char here = 0;
-    uintptr_t lo = (uintptr_t)&here;
+    /* Everything above this frame must survive the copy; this function's
+     * own locals are dead once it returns, before any resume. */
+    uintptr_t lo = ESHKOL_CONT_FRAME_ADDRESS();
     if (lo >= base) return;                /* not the stack we think it is */
 
     size_t len = (size_t)(base - lo);
@@ -410,7 +422,9 @@ static void resume_trampoline(eshkol_continuation_state_t* state) {
     volatile char pad[ESHKOL_RESUME_PAD];
     pad[0] = 0;
 
-    if ((uintptr_t)&pad[0] >= (uintptr_t)state->stack_lo - ESHKOL_RESUME_MARGIN) {
+    /* This frame's locals lie below its frame address, so once the frame
+     * address is below the image the whole frame is. */
+    if (ESHKOL_CONT_FRAME_ADDRESS() >= (uintptr_t)state->stack_lo - ESHKOL_RESUME_MARGIN) {
         resume_trampoline(state);
         __asm__ __volatile__("" :: "r"(&pad[0]) : "memory");
         return;                            /* unreachable: the callee longjmps */

@@ -9,6 +9,7 @@
  */
 
 #include "eskb_format.h"
+#include "eshkol/backend/vm_limits.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -42,6 +43,23 @@ int eskb_write_file_with_functions_and_env(const char* path,
                                            const char* const* env_names,
                                            const uint8_t* env_flags,
                                            int n_env);
+
+/* The version @p functions' code needs: 3 when any instruction is a
+ * packed-append native call (a literal over one piece), else ESKB_VERSION. */
+static uint32_t eskb_writer_version_for(const EskbFunctionDef* functions, int n_functions) {
+    enum { ESKB_OP_NATIVE_CALL = 37 };
+    for (int f = 0; f < n_functions; ++f) {
+        const EskbFunctionDef* fn = &functions[f];
+        for (int i = 0; i < fn->code_len; ++i) {
+            if (!fn->code || fn->code[i].op != ESKB_OP_NATIVE_CALL) continue;
+            const int32_t fid = fn->code[i].operand;
+            if (fid >= ESHKOL_VM_PACKED_APPEND_FID_BASE &&
+                fid < ESHKOL_VM_PACKED_APPEND_FID_LIMIT)
+                return ESKB_VERSION_PACKED_APPEND;
+        }
+    }
+    return ESKB_VERSION;
+}
 
 static int eskb_writer_operand_is_code_target(uint8_t op) {
     enum {
@@ -174,7 +192,11 @@ int eskb_write_file_with_functions_and_env(const char* path,
         eskb_buf_free(&code_buf);
         return -1;
     }
-    uint32_t version = ESKB_VERSION;
+    /* One version for the file: raised by a packed-append literal, by a
+     * procedure whose arity version 2 cannot describe, or by both. The
+     * parameter field below follows this version, so the file is consistent
+     * whichever feature raised it. */
+    uint32_t version = eskb_writer_version_for(functions, n_functions);
     for (int i = 0; i < n_functions; i++)
         if (!eskb_function_arity_fits_v2(&functions[i])) version = ESKB_VERSION_WIDE_ARITY;
     for (int i = 0; i < n_functions; i++) {

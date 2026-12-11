@@ -2787,6 +2787,13 @@ class EshkolRepl {
                     const o = Number(out), v = Number(value);
                     new Uint8Array(this.memory.buffer).copyWithin(o, v, v + 16);
                 },
+                // Assignment-cell form (set! of a captured or assigned local):
+                // same ABI, same shallow copy.
+                eshkol_region_cell_write_barrier_into: (out, _dst, value) => {
+                    if (!this.memory || !out || !value) return;
+                    const o = Number(out), v = Number(value);
+                    new Uint8Array(this.memory.buffer).copyWithin(o, v, v + 16);
+                },
                 // Range form (vector-copy!): the copied slots are already
                 // populated by the preceding memmove, and there is no region to
                 // promote out of, so this is a genuine no-op.

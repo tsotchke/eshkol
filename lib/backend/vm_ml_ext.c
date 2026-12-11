@@ -224,6 +224,7 @@ static bool vm_ml_wrap(VM *vm, HeapType type, ValType tag, void *payload, Value 
     if (slot < 0) return false;
     HeapObject *obj = vm->heap.objects[slot];
     obj->type = type;
+    heap_note_object_type(&vm->heap, slot, type);
     obj->opaque.ptr = payload;
     *out = (Value){ .type = tag, .as.ptr = slot };
     return true;

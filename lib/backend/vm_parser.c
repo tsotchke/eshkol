@@ -1327,6 +1327,9 @@ typedef struct {
      * definition in the scope it records; only such a location is the one an
      * internal `define` in that scope stores into. */
     int predeclared_definition;
+    int iteration_binding; /* a `do` variable: rebound to a fresh location on
+                            * every iteration, so a closure captures its
+                            * current value (or box), never the slot itself */
 } Local;
 
 typedef struct {
@@ -1593,6 +1596,7 @@ static int add_local(FuncChunk* c, const char* name) {
     c->locals[c->n_locals].coverage_binding_id = 0;
     c->locals[c->n_locals].compiler_temporary = 0;
     c->locals[c->n_locals].predeclared_definition = 0;
+    c->locals[c->n_locals].iteration_binding = 0;
     c->n_locals++;
     return slot;
 }
@@ -2265,27 +2269,47 @@ static int needs_parameter_boxing(Node* body_nodes[], int n_bodies,
  *        it via bignum_from_string (native 351) off one packing routine.
  *        SW-155.
  */
+static void compile_packed_text_packs(FuncChunk* c, const char* data, int len);
 static void compile_packed_text_piece(FuncChunk* c, const char* data, int len, int fid_base) {
+    compile_packed_text_packs(c, data, len);
+    chunk_emit(c, OP_NATIVE_CALL, fid_base + (len + 7) / 8);
+}
+
+/* Emit the @p n_packs 8-byte packs of @p len bytes, after their length. */
+static void compile_packed_text_packs(FuncChunk* c, const char* data, int len) {
     int n_packs = (len + 7) / 8;
     chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(len)));
     for (int p = 0; p < n_packs; p++) {
         uint64_t pack = 0;
-        for (int b = 0; b < 8 && p * 8 + b < len; b++) {
+        for (int b = 0; b < 8 && p * 8 + b < len; b++)
             pack |= ((uint64_t)(unsigned char)data[p * 8 + b]) << (b * 8);
-        }
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)pack)));
     }
-    chunk_emit(c, OP_NATIVE_CALL, fid_base + n_packs);
 }
 
-/* A string (or, with @p symbol, a symbol) literal of any length. One packed
- * literal carries at most ESHKOL_VM_PACKED_STRING_MAX_BYTES (its pack count
- * rides in the native-call operand); a longer text is built from pieces of
- * that size joined by string-append (native 554), then interned by
- * string->symbol (native 185) when it names a symbol. The only bound is what
- * a VM string holds (INT32_MAX bytes), far past the default input cap. */
+/* The end of the piece that starts at @p at: at most @p piece bytes on, moved
+ * back (by at most three bytes) to a byte that is not a UTF-8 continuation
+ * byte. Every such byte starts a codepoint wherever the decoder begins, so
+ * the pieces' codepoint counts add up to the literal's. */
+static size_t compile_packed_piece_end(const char* data, size_t len, size_t at, size_t piece) {
+    size_t end = at + piece;
+    if (end >= len) return len;
+    for (size_t back = 0; back < 4 && end - back > at + 1; ++back)
+        if (((unsigned char)data[end - back] & 0xC0u) != 0x80u) return end - back;
+    return end;
+}
+
+/* A string (or, with @p symbol, a symbol) literal of any length, built at a
+ * constant operand-stack depth. A literal of at most
+ * ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES bytes is one packed literal. A longer
+ * one is a packed string of its first piece followed by one packed append
+ * (native ESHKOL_VM_PACKED_APPEND_FID_BASE + packs) per later piece, each
+ * writing its bytes onto the end of the string below it, so the stack never
+ * holds more than ESHKOL_VM_PACKED_PIECE_STACK_SLOTS values for it; a symbol
+ * is then interned by string->symbol (native 185). The only bound is what a
+ * VM string holds (INT32_MAX bytes), far past the default input cap. */
 static void compile_packed_text(FuncChunk* c, const char* data, size_t len, int symbol) {
-    const size_t piece = ESHKOL_VM_PACKED_STRING_MAX_BYTES;
+    const size_t piece = ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES;
     if (len > (size_t)INT32_MAX) {
         vm_compile_error("literal is longer than a VM string holds (2147483647 bytes)", NULL);
         return;
@@ -2296,11 +2320,13 @@ static void compile_packed_text(FuncChunk* c, const char* data, size_t len, int 
                                          : ESHKOL_VM_PACKED_STRING_FID_BASE);
         return;
     }
-    compile_packed_text_piece(c, data, (int)piece, ESHKOL_VM_PACKED_STRING_FID_BASE);
-    for (size_t at = piece; at < len; at += piece) {
-        size_t n = len - at < piece ? len - at : piece;
-        compile_packed_text_piece(c, data + at, (int)n, ESHKOL_VM_PACKED_STRING_FID_BASE);
-        chunk_emit(c, OP_NATIVE_CALL, 554);  /* string-append */
+    size_t end = compile_packed_piece_end(data, len, 0, piece);
+    compile_packed_text_piece(c, data, (int)end, ESHKOL_VM_PACKED_STRING_FID_BASE);
+    for (size_t at = end; at < len; at = end) {
+        end = compile_packed_piece_end(data, len, at, piece);
+        int n = (int)(end - at);
+        compile_packed_text_packs(c, data + at, n);
+        chunk_emit(c, OP_NATIVE_CALL, ESHKOL_VM_PACKED_APPEND_FID_BASE + (n + 7) / 8);
     }
     if (symbol) chunk_emit(c, OP_NATIVE_CALL, 185);  /* string->symbol */
 }
