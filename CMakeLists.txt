@@ -6897,6 +6897,51 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
             FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
     endif()
+    # A closure keeps its captured variables past every scope exit: a retired
+    # top-level scope, a raise that abandons frames, a tail call from an
+    # exception handler, a dynamic-wind exit, a continuation resume, a parallel
+    # worker, and the end of the program.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/closure_capture_lifetime_test.esk")
+        add_test(
+            NAME closure_capture_lifetime_jit
+            COMMAND $<TARGET_FILE:eshkol-run> -r
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/closure_capture_lifetime_test.esk"
+                    -L"${CMAKE_CURRENT_BINARY_DIR}"
+        )
+        set_tests_properties(closure_capture_lifetime_jit PROPERTIES
+            TIMEOUT 360
+            ENVIRONMENT "ESHKOL_JIT_CACHE=0"
+            PASS_REGULAR_EXPRESSION "PASS: closures keep their captured variables past every scope exit"
+            FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
+        add_test(
+            NAME closure_capture_lifetime_aot
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -O 1 -o '${CMAKE_CURRENT_BINARY_DIR}/closure_capture_lifetime_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/closure_capture_lifetime_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' 2>&1 && '${CMAKE_CURRENT_BINARY_DIR}/closure_capture_lifetime_aot'"
+        )
+        set_tests_properties(closure_capture_lifetime_aot PROPERTIES
+            TIMEOUT 480
+            PASS_REGULAR_EXPRESSION "PASS: closures keep their captured variables past every scope exit"
+            FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
+    endif()
+    # A `do` loop whose body builds a procedure per iteration stays within a
+    # memory budget. Capped and watchdogged; the script's docblock records the
+    # measurements and what this does not yet assert.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_do_closure_memory_test.py")
+        add_test(
+            NAME do_closure_memory_flat
+            COMMAND ${Python3_EXECUTABLE}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_do_closure_memory_test.py"
+                    --runner $<TARGET_FILE:eshkol-run>
+                    --work-dir "${CMAKE_CURRENT_BINARY_DIR}/do_closure_memory"
+                    --library-dir "${CMAKE_CURRENT_BINARY_DIR}"
+                    --iterations 2000000
+                    --max-rss-mb 1280
+        )
+        set_tests_properties(do_closure_memory_flat PROPERTIES
+            TIMEOUT 900
+            PASS_REGULAR_EXPRESSION "PASS: do-loop closure memory within budget"
+            FAIL_REGULAR_EXPRESSION "FAIL:|memory-cap|fatal signal")
+    endif()
     # A procedure made inside a named let reads the parameters and locals of
     # the procedure around the named let and of enclosing named lets, after
     # those frames have returned, and sees every set! made to them; derivative,
@@ -13115,6 +13160,30 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
                 TIMEOUT 300
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
                 PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
+                FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/closure_capture_lifetime.esk")
+        add_test(
+            NAME closure_capture_lifetime_vm_source_smoke
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/closure_capture_lifetime.esk"
+        )
+        set_tests_properties(closure_capture_lifetime_vm_source_smoke
+            PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: closures keep their captured variables past every scope exit"
+                FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
+        add_test(
+            NAME closure_capture_lifetime_vm_eskb_smoke
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' --profile hosted-vm --emit-eskb '${CMAKE_CURRENT_BINARY_DIR}/closure_capture_lifetime.eskb' '${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/closure_capture_lifetime.esk' && '$<TARGET_FILE:eshkol-vm-standalone-test>' '${CMAKE_CURRENT_BINARY_DIR}/closure_capture_lifetime.eskb'"
+        )
+        set_tests_properties(closure_capture_lifetime_vm_eskb_smoke
+            PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: closures keep their captured variables past every scope exit"
                 FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_vm_capture.esk")

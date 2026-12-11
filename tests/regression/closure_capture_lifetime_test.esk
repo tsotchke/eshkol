@@ -1,0 +1,108 @@
+;; A closure keeps the variables it captured, whatever retires the scope they
+;; live in: an ordinary return, a scope cleanup, a raise that abandons frames,
+;; a tail call made from an exception handler, a dynamic-wind exit, a
+;; continuation resume, and a parallel worker. The value a closure reads is
+;; always the one its variable had, never whatever the next scope put in the
+;; same place.
+
+(define failures 0)
+
+(define (check name got want)
+  (if (equal? got want)
+      #t
+      (begin
+        (set! failures (+ failures 1))
+        (display "FAIL: ") (display name)
+        (display " expected ") (display want)
+        (display " got ") (display got) (newline)
+        #f)))
+
+;; A closure made by a nested procedure over a variable of an enclosing
+;; top-level scope, read after that scope is gone and another scope has
+;; reused its place. Both spellings of getting it out: the value of the scope,
+;; and a set! of a variable outside it.
+(define g0 (let ((x 1)) (define (outer) (lambda () x)) (outer)))
+(let ((y 99)) y)
+(check "capture of a retired top-level scope" (g0) 1)
+
+(define g1 #f)
+(let ((x 2))
+  (define (outer) (lambda () x))
+  (set! g1 (outer)))
+(let ((y 98)) y)
+(check "capture of a retired top-level scope, through set!" (g1) 2)
+
+;; The same, two scopes deep and with several variables.
+(define g2 #f)
+(let ((a 10) (b 20))
+  (let ((c 30))
+    (define (mk) (lambda () (list a b c)))
+    (set! g2 (mk))))
+(let ((p 7) (q 8) (r 9)) (list p q r))
+(check "several variables of retired scopes" (g2) '(10 20 30))
+
+;; A closure captured in a frame that a raise abandons, called from the
+;; handler's continuation.
+(define g3 #f)
+(define (raiser k)
+  (let ((seen k))
+    (set! g3 (lambda () seen))
+    (raise 'boom)))
+(check "capture of a frame abandoned by a raise"
+       (begin (guard (e (#t (g3))) (raiser 5)))
+       5)
+
+;; A handler that tail-calls a procedure: the raising frame's capture keeps
+;; its value while the replacement frame reuses the stack.
+(define g4 #f)
+(define (tail-target n) (+ n (g4)))
+(define (raiser2 k)
+  (let ((seen k))
+    (set! g4 (lambda () seen))
+    (raise 'again)))
+(check "capture across a tail call from a handler"
+       (guard (e (#t (tail-target 100))) (raiser2 11))
+       111)
+
+;; A closure captured inside a dynamic-wind extent, read after the extent
+;; has been left.
+(define g5 #f)
+(define (winder k)
+  (dynamic-wind
+    (lambda () #t)
+    (lambda () (let ((inner (* k 2))) (set! g5 (lambda () inner)) inner))
+    (lambda () #t)))
+(check "capture inside a dynamic-wind extent" (list (winder 3) (g5)) '(6 6))
+
+;; A capture created AFTER a continuation was taken, then read after that
+;; continuation has been resumed.
+(define g6 #f)
+(define resume #f)
+(define (take-continuation)
+  (call-with-current-continuation (lambda (k) (set! resume k) 0)))
+(define trips 0)
+(define (after-continuation)
+  (let ((entered (take-continuation)))
+    (set! trips (+ trips 1))
+    (let ((local (+ entered 40)))
+      (set! g6 (lambda () local))
+      (if (= trips 1) (resume 2) (list entered (g6))))))
+(check "capture created after a continuation was taken" (after-continuation) '(2 42))
+
+;; A closure over a captured variable, applied by a parallel worker.
+(define (parallel-sum k xs)
+  (let ((base k))
+    (apply + (parallel-map (lambda (x) (+ x base)) xs))))
+(check "capture read by parallel workers" (parallel-sum 10 '(1 2 3)) 36)
+
+;; A capture that is still open when the program ends: reading it last is the
+;; only way its value is observable, so assert it at the end.
+(define g7 #f)
+(let ((final 77))
+  (define (mk) (lambda () final))
+  (set! g7 (mk)))
+(check "capture open at the end of the program" (g7) 77)
+
+(if (= failures 0)
+    (begin (display "PASS: closures keep their captured variables past every scope exit") (newline))
+    (begin (display "FAIL: ") (display failures) (display " check(s) failed") (newline)))

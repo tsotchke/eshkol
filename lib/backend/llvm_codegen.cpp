@@ -26892,6 +26892,24 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
         // that iteration's variable instead of seeing every later step. Other
         // variables keep one cell for the whole loop.
         std::vector<Value*> iteration_values;
+        // The fresh cell of each iteration is allocated in the iteration's own
+        // arena scope when the loop has one (below), so a closure that does not
+        // outlive the iteration takes its cell with it, and one that escapes
+        // through a loop variable is carried out by the scope's promotion. The
+        // iteration-scope analysis deliberately permits leaks through the
+        // loop-carried values, so it cannot decide whether a fresh cell is
+        // observable -- every captured variable gets one.
+        // A `do` loop has no per-iteration arena reclamation: a body that
+        // allocates grows the arena for as long as the loop runs. The TCO and
+        // named-let loops reclaim with an iteration scope
+        // (loopBodyIterScopeSafe + eshkol_arena_iter_scope_end), and measuring
+        // that facility here held ten million iterations of a loop building one
+        // procedure per iteration at 492 MiB instead of passing 2 GiB -- but
+        // its analysis admits a mutating store of an iteration value into a
+        // structure the promotion does not reach (`(vector-set! outer i
+        // (cons ...))`, as in the qreg corpus), which then reads freed arena.
+        // Reclaiming here needs that analysis to cover stores, so it is not
+        // done yet.
 
         // Initialize loop variables
         if (bindings_list->type == ESHKOL_OP && bindings_list->operation.op == ESHKOL_CALL_OP) {
@@ -27012,6 +27030,7 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
 
         // Loop header - test condition
         builder->SetInsertPoint(loop_header);
+
 
         // Fresh cell per iteration for every captured variable. The header
         // dominates the test, the body, the step and the exit, so all of them

@@ -4980,7 +4980,6 @@ Alphabetical index of every public symbol found in `inc/eshkol/**/*.h`. Generate
 | [`EshkolLLVMCodeGen::mem`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::module`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::module_prefix`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
-| [`EshkolLLVMCodeGen::mutable_loop_captures_`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::mutual_tail_call_sites_`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::naked_functions_`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::name_uniquifier_`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
@@ -5071,6 +5070,7 @@ Alphabetical index of every public symbol found in `inc/eshkol/**/*.h`. Generate
 | [`EshkolLLVMCodeGen::safeExtractInt64`](backend/llvm_codegen.md) | Function | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::setupGuardReplayForLoop`](backend/llvm_codegen.md) | Function | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::shared_library_exports_`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
+| [`EshkolLLVMCodeGen::shared_named_let_cells_`](backend/llvm_codegen.md) | Variable | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::sharedLibraryExportAbi`](backend/llvm_codegen.md) | Function | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::sharedLibraryImplSymbolName`](backend/llvm_codegen.md) | Function | `backend/llvm_codegen.h` | no |
 | [`EshkolLLVMCodeGen::shouldDropReplTopLevelCapture`](backend/llvm_codegen.md) | Function | `backend/llvm_codegen.h` | no |
