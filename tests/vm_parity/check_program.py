@@ -26,12 +26,15 @@ if os.environ.get("ESHKOL_PARITY_VM_ONLY") == "1":
 # only the VM source path runs it.
 vm_source_only = re.search(r"^;; VM-SOURCE-ONLY: .+$", text, re.M)
 env = dict(os.environ, ESHKOL_VM_NO_DISASM="1", ESHKOL_JIT_CACHE="0")
+# Seconds allowed per engine run. A sanitizer build is an order of magnitude
+# slower, so such a run raises this rather than reporting a timeout.
+TIMEOUT = int(os.environ.get("ESHKOL_PARITY_TIMEOUT", "120"))
 framing = re.compile(rb"^(?:\[ESKB\]|=== Eshkol VM|=== Execution complete ===|\s*\[compiled:)")
 
 
 def run(args, compile_only=False, can_refuse=True):
     result = subprocess.run(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            timeout=120)
+                            timeout=TIMEOUT)
     if diagnostic and can_refuse:
         assert result.returncode == 1 and b"consumed more than once" in result.stderr, (
             args, result.returncode, result.stderr[-2000:])

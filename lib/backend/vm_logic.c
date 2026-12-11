@@ -573,25 +573,21 @@ typedef struct {
     int32_t  datum_ptr;   /* heap pointer to the raw Scheme list */
 } VmFact;
 
-/** @brief Native call 509: `(make-fact predicate args...)` — allocate a
- *         fact with the given predicate id and a copy of the @p arity
- *         argument values. */
-static VmFact* vm_make_fact(VmRegionStack* rs, uint64_t predicate,
-    const VmValue* args, int arity)
-{
-    if (!rs) return NULL;
-    VmFact* f = (VmFact*)vm_alloc(rs, sizeof(VmFact));
-    if (!f) return NULL;
-    f->predicate = predicate;
-    f->arity     = arity;
-    if (arity > 0 && args) {
-        f->args = (VmValue*)vm_alloc(rs, (size_t)arity * sizeof(VmValue));
-        if (!f->args) return NULL;
-        memcpy(f->args, args, (size_t)arity * sizeof(VmValue));
-    } else {
-        f->args = NULL;
-    }
-    return f;
+/* The VmFact a term points at, or NULL when the term is not a fact.
+ *
+ * A VM_VAL_HEAP_PTR term may point at a headered arena object (a fact, a
+ * substitution) or at interned ground text, which is a plain malloc'd buffer
+ * with no object header (vm_logic_intern_text). The term's KIND decides
+ * which: reading an object header off interned text would read before the
+ * allocation. The header's subtype is then confirmed, so a mistagged term
+ * is refused rather than reinterpreted. */
+static VmFact* vm_logic_term_as_fact(const VmValue* v) {
+    if (!v || v->type != VM_VAL_HEAP_PTR || !v->data.ptr_val) return NULL;
+    if (v->flags != VM_TERM_KIND_FACT) return NULL;
+    const VmObjectHeader* h = (const VmObjectHeader*)
+        ((const uint8_t*)(uintptr_t)v->data.ptr_val - sizeof(VmObjectHeader));
+    if (h->subtype != VM_SUBTYPE_FACT) return NULL;
+    return (VmFact*)(uintptr_t)v->data.ptr_val;
 }
 
 /* ========================================================================
@@ -630,14 +626,8 @@ static int vm_occurs_impl(uint64_t var_id, const VmValue* term,
      * `'(node ?x)` — is a fact here, so the check has to look inside it;
      * stopping at the top level let `(unify ?x (list ?x) s)` succeed and
      * build the circular binding the occurs check exists to prevent. */
-    if (walked.type == VM_VAL_HEAP_PTR && walked.data.ptr_val) {
-        VmObjectHeader* h = (VmObjectHeader*)((uint8_t*)(uintptr_t)walked.data.ptr_val
-                             - sizeof(VmObjectHeader));
-        if (h->subtype == VM_SUBTYPE_FACT) {
-            return vm_occurs_in_fact(var_id,
-                (const VmFact*)(uintptr_t)walked.data.ptr_val, subst, depth + 1);
-        }
-    }
+    const VmFact* nested_fact = vm_logic_term_as_fact(&walked);
+    if (nested_fact) return vm_occurs_in_fact(var_id, nested_fact, subst, depth + 1);
 
     return 0;
 }
@@ -659,8 +649,8 @@ static int vm_occurs(uint64_t var_id, const VmValue* term,
  *  `flags` carries the term KIND for bridged VM values (see
  *  VM_TERM_KIND_* in vm_native.c): a symbol and a string with the same
  *  interned text must NOT unify, so the kind participates in equality.
- *  Terms built by this file's own constructors all leave flags at 0, so
- *  this is a no-op for them. */
+ *  A fact term carries VM_TERM_KIND_FACT wherever it was built, so two
+ *  facts compare as facts and never as untyped pointers. */
 static int vm_values_equal(const VmValue* a, const VmValue* b) {
     if (a->type != b->type) return 0;
     if (a->flags != b->flags) return 0;
@@ -735,19 +725,10 @@ static VmSubstitution* vm_unify(VmRegionStack* rs,
     }
 
     /* Structural unification of facts (both must be HEAP_PTR to VmFact) */
-    if (w1.type == VM_VAL_HEAP_PTR && w2.type == VM_VAL_HEAP_PTR &&
-        w1.data.ptr_val && w2.data.ptr_val)
     {
-        /* Check object headers for fact subtype */
-        VmObjectHeader* h1 = (VmObjectHeader*)((uint8_t*)(uintptr_t)w1.data.ptr_val
-                              - sizeof(VmObjectHeader));
-        VmObjectHeader* h2 = (VmObjectHeader*)((uint8_t*)(uintptr_t)w2.data.ptr_val
-                              - sizeof(VmObjectHeader));
-        if (h1->subtype == VM_SUBTYPE_FACT && h2->subtype == VM_SUBTYPE_FACT) {
-            VmFact* f1 = (VmFact*)(uintptr_t)w1.data.ptr_val;
-            VmFact* f2 = (VmFact*)(uintptr_t)w2.data.ptr_val;
-            return vm_unify_facts(rs, f1, f2, subst);
-        }
+        VmFact* f1 = vm_logic_term_as_fact(&w1);
+        VmFact* f2 = vm_logic_term_as_fact(&w2);
+        if (f1 && f2) return vm_unify_facts(rs, f1, f2, subst);
     }
 
     /* No other cases match — fail */
@@ -785,9 +766,9 @@ static VmSubstitution* vm_unify_facts(VmRegionStack* rs,
  * ======================================================================== */
 
 /** @brief Allocate a fact via vm_alloc_object() with the VM_SUBTYPE_FACT
- *         header tag (unlike vm_make_fact(), which uses a plain, untagged
- *         allocation), so it can be identified through a heap-pointer
- *         VmValue during unification/occurs-check. */
+ *         header tag — the one way a fact is allocated, so that every fact a
+ *         heap-pointer VmValue names can be identified by its header during
+ *         unification and the occurs check. */
 static VmFact* vm_make_fact_obj(VmRegionStack* rs, uint64_t predicate,
     const VmValue* args, int arity)
 {
@@ -810,9 +791,14 @@ static VmValue vm_val_fact(VmFact* f) {
     VmValue v;
     memset(&v, 0, sizeof(v));
     v.type = VM_VAL_HEAP_PTR;
+    /* Every fact term says so in its kind, whether it was built here or by
+     * the Value bridge in vm_native.c: that tag is what tells a structural
+     * fact from interned text, and the region evacuator reads it too. */
+    v.flags = VM_TERM_KIND_FACT;
     v.data.ptr_val = (uint64_t)(uintptr_t)f;
     return v;
 }
+
 
 /* ========================================================================
  * Knowledge Base
@@ -1102,11 +1088,9 @@ static VmValue vm_walk_deep_full(VmRegionStack* rs, const VmValue* term,
 
     VmValue walked = vm_walk(term, subst);
 
-    if (walked.type == VM_VAL_HEAP_PTR && walked.data.ptr_val) {
-        VmObjectHeader* h = (VmObjectHeader*)((uint8_t*)(uintptr_t)walked.data.ptr_val
-                             - sizeof(VmObjectHeader));
-        if (h->subtype == VM_SUBTYPE_FACT) {
-            VmFact* fact = (VmFact*)(uintptr_t)walked.data.ptr_val;
+    {
+        VmFact* fact = vm_logic_term_as_fact(&walked);
+        if (fact) {
             /* Create new fact with walked arguments */
             VmValue* new_args = NULL;
             if (fact->arity > 0) {

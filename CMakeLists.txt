@@ -8420,7 +8420,45 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
                 PASS_REGULAR_EXPRESSION "Failed: 0"
                 FAIL_REGULAR_EXPRESSION "FAIL:|undefined variable|fatal runtime error")
+            add_test(
+                NAME interned_term_representation_vm_smoke
+                COMMAND sh -c
+                    "cd '${CMAKE_CURRENT_SOURCE_DIR}' && '$<TARGET_FILE:eshkol-vm-standalone-test>' tests/logic/interned_term_representation_test.esk"
+            )
+            set_tests_properties(interned_term_representation_vm_smoke PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "Failed: 0"
+                FAIL_REGULAR_EXPRESSION "FAIL:|undefined variable|fatal runtime error")
+            add_test(
+                NAME interned_term_representation_vm_eskb_smoke
+                COMMAND sh -c
+                    "cd '${CMAKE_CURRENT_SOURCE_DIR}' && '$<TARGET_FILE:eshkol-run>' --profile hosted-vm --emit-eskb '${CMAKE_CURRENT_BINARY_DIR}/interned_term_representation.eskb' tests/logic/interned_term_representation_test.esk -L'${CMAKE_CURRENT_BINARY_DIR}' && '$<TARGET_FILE:eshkol-vm-standalone-test>' '${CMAKE_CURRENT_BINARY_DIR}/interned_term_representation.eskb'"
+            )
+            set_tests_properties(interned_term_representation_vm_eskb_smoke PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "Failed: 0"
+                FAIL_REGULAR_EXPRESSION "FAIL:|undefined variable|fatal runtime error")
         endif()
+        add_test(
+            NAME interned_term_representation_runtime_smoke
+            COMMAND $<TARGET_FILE:eshkol-run> -r
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/interned_term_representation_test.esk"
+        )
+        set_tests_properties(interned_term_representation_runtime_smoke PROPERTIES
+            TIMEOUT 180
+            PASS_REGULAR_EXPRESSION "Failed: 0"
+            FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
+        add_test(
+            NAME interned_term_representation_aot_smoke
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/interned_term_representation_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/interned_term_representation_test.esk' && '${CMAKE_CURRENT_BINARY_DIR}/interned_term_representation_aot'"
+        )
+        set_tests_properties(interned_term_representation_aot_smoke PROPERTIES
+            TIMEOUT 240
+            PASS_REGULAR_EXPRESSION "Failed: 0"
+            FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
     endif()
     # Every ML activation takes a number or a tensor (docs/tutorials/01,
     # API reference). softplus, gelu, leaky-relu, silu, swish, elu, selu, mish,

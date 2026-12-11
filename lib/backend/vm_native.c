@@ -8723,6 +8723,14 @@ static void vm_write_value_step(VM* vm, Value value, VmPort* port,
         break;
     }
     case VAL_PAIR: {
+        /* A fact is a heap wrapper around its `(predicate arg ...)` datum;
+         * write the datum, as the stdout printer and native both do, rather
+         * than the wrapper (which would add a level of parentheses). */
+        if (is_valid_heap_ptr(vm, value.as.ptr) &&
+            vm->heap.objects[value.as.ptr]->type == HEAP_FACT) {
+            vw_push(st, VW_VALUE, vm->heap.objects[value.as.ptr]->cons.car, 0, NULL);
+            break;
+        }
         vm_port_write_cstr(port, "(");
         vw_push(st, VW_LIST_REST, value, 0 /* this is the first element */, NULL);
         break;

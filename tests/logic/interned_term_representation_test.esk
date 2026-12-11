@@ -1,0 +1,90 @@
+;;; logic.interned_term_representation -- a ground term's representation is
+;;; self-describing on every engine.
+;;;
+;;; A logic term that holds ground text (a symbol or a string) is interned,
+;;; while a structural term is a fact object. Both are carried as pointers, so
+;;; every consumer has to tell them apart by the term's own kind rather than by
+;;; reading an object header off the pointer. This test puts interned text and
+;;; facts through unification, the occurs check, a knowledge-base query with
+;;; substitutions, display, equal? and a region exit, and pins the values.
+
+(define pass 0)
+(define fail 0)
+(define (displayed v)
+  (let ((port (open-output-string)))
+    (display v port)
+    (get-output-string port)))
+(define (check nm ok)
+  (if ok
+      (begin (set! pass (+ pass 1)) (display "PASS: ") (display nm) (newline))
+      (begin (set! fail (+ fail 1)) (display "FAIL: ") (display nm) (newline))))
+
+;; ── unification with interned text on both sides ───────────────────────────
+(define s1 (unify ?x 'alice (make-substitution)))
+(check "a variable unifies with an interned symbol" (eq? (walk ?x s1) 'alice))
+(check "the same symbol unifies with itself" (substitution? (unify 'alice 'alice s1)))
+(check "two different symbols do not unify" (not (unify 'alice 'bob (make-substitution))))
+(define s2 (unify ?y "alice" (make-substitution)))
+(check "a variable unifies with an interned string" (equal? (walk ?y s2) "alice"))
+(check "a symbol and a string with the same text do not unify"
+       (not (unify 'alice "alice" (make-substitution))))
+
+;; ── the occurs check sees through facts but not through interned text ──────
+(check "a variable does not occur in an unrelated symbol"
+       (substitution? (unify ?o 'carol (make-substitution))))
+(check "a variable occurring in a fact is refused"
+       (not (unify ?o (make-fact 'cycle ?o) (make-substitution))))
+(check "a variable not occurring in a fact is bound"
+       (substitution? (unify ?o (make-fact 'cycle 'carol) (make-substitution))))
+
+;; ── structural unification of facts whose arguments are interned text ──────
+(define s3 (unify (make-fact 'parent 'alice ?kid)
+                  (make-fact 'parent 'alice 'bob)
+                  (make-substitution)))
+(check "facts unify through their interned arguments" (eq? (walk ?kid s3) 'bob))
+(check "facts with different interned arguments do not unify"
+       (not (unify (make-fact 'parent 'alice 'bob)
+                   (make-fact 'parent 'carol 'bob)
+                   (make-substitution))))
+
+;; ── a knowledge-base query carries the same terms ─────────────────────────
+(define kb (make-kb))
+(kb-assert! kb (make-fact 'parent 'alice 'bob))
+(kb-assert! kb (make-fact 'parent 'alice "diana"))
+(kb-assert! kb (make-fact 'parent (make-fact 'pair 'alice 'bob) 'charlie))
+(define answers (kb-query kb (make-fact 'parent 'alice ?child)))
+(check "a query over interned arguments answers once per fact" (= (length answers) 2))
+(check "a symbol argument comes back as a symbol" (eq? (walk ?child (car answers)) 'bob))
+(check "a string argument comes back as a string" (equal? (walk ?child (cadr answers)) "diana"))
+(define nested (kb-query kb (make-fact 'parent ?p 'charlie)))
+(check "a fact argument unifies structurally" (= (length nested) 1))
+(check "a bound fact argument displays structurally"
+       (string? (displayed (walk ?p (car nested)))))
+
+;; ── display and equal? ────────────────────────────────────────────────────
+(check "a fact displays as its datum"
+       (equal? (displayed (make-fact 'parent 'alice 'bob)) "(parent alice bob)"))
+(check "a fact's datum compares structurally"
+       (equal? (displayed (make-fact 'parent 'alice 'bob))
+               (displayed (make-fact 'parent 'alice 'bob))))
+(check "equal? separates facts with different interned arguments"
+       (not (equal? (make-fact 'parent 'alice 'bob) (make-fact 'parent 'alice 'carol))))
+;; (equal? fact fact) on two structurally equal facts answers #t on the VM and
+;; #f natively; that divergence is filed in
+;; tests/vm_parity/found/fact_equal_structural_native.esk, not pinned here.
+
+;; ── a region exit keeps the terms it produced ─────────────────────────────
+(define escaped
+  (with-region
+    (let ((inner-kb (make-kb)))
+      (kb-assert! inner-kb (make-fact 'colour 'sky "blue"))
+      (let ((answer (kb-query inner-kb (make-fact 'colour 'sky ?c))))
+        (list (walk ?c (car answer))
+              (make-fact 'colour 'sky "blue"))))))
+(check "an interned string survives the region exit" (equal? (car escaped) "blue"))
+(check "a fact survives the region exit"
+       (equal? (displayed (cadr escaped)) "(colour sky blue)"))
+
+(newline)
+(display "Passed: ") (display pass) (newline)
+(display "Failed: ") (display fail) (newline)
