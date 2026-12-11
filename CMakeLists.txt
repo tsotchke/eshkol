@@ -10061,7 +10061,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
             internal_define_binding_initializer append_improper_tail
             closure_nesting_depth dynamic_extent_depth
             operand_evaluation_order procedure_print toplevel_define_reentry
-            toplevel_continuation_reentry_cases)
+            toplevel_continuation_reentry_cases closure_capture_out_of_scope)
         add_vm_transcript_test(vm_engine_agreement_${_agreement}
             tests/vm_parity/engine_agreement/${_agreement}.esk)
     endforeach()

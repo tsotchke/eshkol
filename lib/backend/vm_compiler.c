@@ -440,6 +440,20 @@ static int vm_numeric_reader_vector(const Node* node) {
 static void vm_compile_scope_body(FuncChunk* c, Node* node, int body_start,
                                   int saved_locals, int tail);
 
+/** @return the slot the body prepass reserved for an internal definition of
+ *          @p name in the scope being compiled, or -1 when it reserved none.
+ *          A same-named binding from an enclosing scope, the builtin preamble
+ *          or the Scheme prelude is a different location and is not one. */
+static int vm_predeclared_definition_slot(FuncChunk* c, const char* name) {
+    if (!c || !name) return -1;
+    for (int i = c->n_locals - 1; i >= 0; i--) {
+        if (!c->locals[i].predeclared_definition) continue;
+        if (c->locals[i].depth != c->scope_depth) continue;
+        if (strcmp(c->locals[i].name, name) == 0) return c->locals[i].slot;
+    }
+    return -1;
+}
+
 /* Internal definitions are mutually visible throughout an R7RS body.  Reserve
  * their locations before compiling any initializer so an earlier procedure
  * can capture a later sibling rather than being diagnosed as a global. */
@@ -454,13 +468,20 @@ static void vm_predeclare_scope_definitions(FuncChunk* c, Node* node,
         const char* binding = name->type == N_SYMBOL ? name->symbol :
             (name->type == N_LIST && name->n_children > 0 &&
              name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
-        if (!binding || resolve_local(c, binding) >= 0) continue;
+        /* Only a location THIS prepass already reserved counts as reserved:
+         * a binding of the same name in an enclosing scope, in the preamble
+         * or in the prelude is a different location, and an internal
+         * definition establishes its own (R7RS 5.3.2). */
+        if (!binding || vm_predeclared_definition_slot(c, binding) >= 0) continue;
         /* Internal definitions are locations, and function definitions must
          * capture the same cell for self/mutual recursion. */
         chunk_emit(c, OP_NIL, 0);
         chunk_emit(c, OP_VEC_CREATE, 1);
         int slot = add_local(c, binding);
-        if (slot >= 0) c->locals[slot].boxed = 1;
+        if (slot >= 0) {
+            c->locals[slot].boxed = 1;
+            c->locals[slot].predeclared_definition = 1;
+        }
     }
 }
 
@@ -5347,7 +5368,7 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
         /* Simple variable definition */
         int redef_slot = vm_redefinition_target_slot(c, node->children[1]->symbol);
         if (redef_slot < 0 && (c->enclosing != NULL || c->scope_depth > 0))
-            redef_slot = resolve_local(c, node->children[1]->symbol);
+            redef_slot = vm_predeclared_definition_slot(c, node->children[1]->symbol);
         if (redef_slot < 0 && g_vm_module_predeclared_depth > 0 &&
             c->enclosing == NULL)
             redef_slot = resolve_local(c, node->children[1]->symbol);
@@ -5434,7 +5455,8 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             root_definition)
             redef_slot = resolve_local(c, fname);
         int forward_slot = root_definition ? vm_forward_function_slot(c, fname) : -1;
-        int predeclared_local = !root_definition ? resolve_local(c, fname) : -1;
+        int predeclared_local = !root_definition
+            ? vm_predeclared_definition_slot(c, fname) : -1;
         /* A lexical shorthand definition is a mutable binding location, just
          * like a local variable definition.  Establish its box before
          * compiling the procedure body so self and sibling closures capture

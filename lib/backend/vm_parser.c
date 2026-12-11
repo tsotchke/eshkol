@@ -1323,6 +1323,10 @@ typedef struct {
     unsigned serial; /* creation order among all bindings (g_vm_binding_serial) */
     uint32_t coverage_binding_id; /* exact exported origin; zero for user locals */
     int compiler_temporary; /* stack accounting only; never a source binding */
+    /* 1 when the body prepass reserved this location for an internal
+     * definition in the scope it records; only such a location is the one an
+     * internal `define` in that scope stores into. */
+    int predeclared_definition;
 } Local;
 
 typedef struct {
@@ -1588,6 +1592,7 @@ static int add_local(FuncChunk* c, const char* name) {
     c->locals[c->n_locals].serial = ++g_vm_binding_serial;
     c->locals[c->n_locals].coverage_binding_id = 0;
     c->locals[c->n_locals].compiler_temporary = 0;
+    c->locals[c->n_locals].predeclared_definition = 0;
     c->n_locals++;
     return slot;
 }
