@@ -47,7 +47,7 @@
  * primitives underneath it — the ones every non-evacuated VM path goes through
  * — did not, so the coverage stopped at the one route that had a ledger entry.
  *
- * vm_arena_reset() is the sharp case. It keeps the first block and rewinds
+ * vm_arena_reset() is the sharp case. It keeps one block and rewinds
  * `used` to 0 without touching the bytes, so the very next bump allocation
  * hands the same addresses to a new object: a missed reference does not read
  * garbage, it silently aliases live data. That is the shape the poison byte
@@ -257,31 +257,37 @@ static inline void* vm_arena_alloc_object(VmArena* a, uint8_t subtype, size_t da
     return raw + sizeof(VmObjectHeader);  /* return pointer past header */
 }
 
-/* Reset arena (free all blocks except first, reset that one) */
+/* Reset arena: release every block except the smallest one, and rewind that.
+ *
+ * Growth blocks double from the base size, so the newest (head) block of a
+ * busy arena can be as large as VM_ARENA_GROWTH_BLOCK_CEILING. A reset keeps
+ * the smallest block instead -- the base-size block the arena started with --
+ * so what a reset retains is bounded by the base size, never by the largest
+ * request seen, and the next growth block starts again from the base size
+ * (vm_arena_alloc doubles the bump block's size). This is the VM side of the
+ * native rule that region exit leaves at most a bounded amount resident
+ * (ARENA_BLOCK_POOL_REGION_EXIT_RETAIN in lib/core/arena_memory.h). */
 static inline void vm_arena_reset(VmArena* a) {
-    /* Keep first block, free the rest */
     if (!a->current) return;
-    VmArenaBlock* keep = NULL;
+    VmArenaBlock* keep = a->current;
+    for (VmArenaBlock* b = a->current->next; b; b = b->next)
+        if (b->size < keep->size) keep = b;
     VmArenaBlock* b = a->current;
     while (b) {
         VmArenaBlock* next = b->next;
-        if (!keep) {
-            keep = b;
-            /* The retained block's bytes are about to be re-handed out by the
-             * bump pointer, so they must be poisoned BEFORE `used` is rewound
-             * — this is the aliasing case, not the use-after-free case. */
-            vm_arena_poison_range(keep->data, keep->used);
-            keep->used = 0;
-            keep->next = NULL;
-        } else {
-            vm_arena_block_destroy(b);
-        }
+        if (b != keep) vm_arena_block_destroy(b);
         b = next;
     }
+    /* The retained block's bytes are about to be re-handed out by the bump
+     * pointer, so they must be poisoned BEFORE `used` is rewound -- this is
+     * the aliasing case, not the use-after-free case. */
+    vm_arena_poison_range(keep->data, keep->used);
+    keep->used = 0;
+    keep->next = NULL;
     a->current = keep;
     a->total_used = 0;
-    a->n_blocks = keep ? 1 : 0;
-    a->total_allocated = keep ? keep->size : 0;
+    a->n_blocks = 1;
+    a->total_allocated = keep->size;
 }
 
 /*******************************************************************************
