@@ -470,6 +470,7 @@ void vm_run(VM* vm) {
             }
             vm_pop_tail_retained_handlers(vm);
             vm->frame_count--;
+            vm_close_frame_upvalues(vm, vm->fp - 1);
             if (vm->frames[vm->frame_count].return_pc == -1) {
                 vm->sp = 0;
                 vm_push(vm, result);
@@ -544,6 +545,9 @@ void vm_run(VM* vm) {
             vm->error = 1; goto vm_exit;
         }
 
+        /* The frame is reused: its slots are retired before the arguments
+         * move down over them. */
+        vm_close_frame_upvalues(vm, vm->fp);
         for (int i = 0; i < argc; i++) {
             vm->stack[vm->fp + i] = vm->stack[vm->sp - argc + i];
         }
@@ -975,6 +979,7 @@ vm_exit:
                 }
                 vm_pop_tail_retained_handlers(vm);
                 vm->frame_count--;
+                vm_close_frame_upvalues(vm, vm->fp - 1);
                 if (vm->frames[vm->frame_count].return_pc == -1) {
                     vm->sp = 0;
                     vm_push(vm, result);
@@ -1045,7 +1050,9 @@ vm_exit:
                 vm->error = 1; break;
             }
 
-            /* Move args to current frame position (reuse frame) */
+            /* Move args to current frame position (reuse frame); the frame's
+             * slots are retired before the arguments move down over them. */
+            vm_close_frame_upvalues(vm, vm->fp);
             for (int i = 0; i < argc; i++) {
                 vm->stack[vm->fp + i] = vm->stack[vm->sp - argc + i];
             }

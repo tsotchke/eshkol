@@ -1,0 +1,172 @@
+;; A procedure created inside a named let reads the variables of every
+;; enclosing scope: the named let's own parameters, the parameters and locals
+;; of the procedure around the named let, and the variables of enclosing named
+;; lets. It keeps reading them after the named let and its enclosing procedure
+;; have returned, and a set! it makes is seen by the enclosing procedure and by
+;; its own later calls (R7RS 4.2.4 and 4.1.4).
+;;
+;; The autodiff operators accept a named-let procedure exactly as they accept
+;; the same procedure spelled with letrec: derivative of a scalar procedure,
+;; and gradient, jacobian and hessian of a procedure of one vector argument.
+
+(define failures 0)
+
+(define (check name got want)
+  (if (equal? got want)
+      #t
+      (begin
+        (set! failures (+ failures 1))
+        (display "FAIL: ") (display name)
+        (display " expected ") (display want)
+        (display " got ") (display got) (newline)
+        #f)))
+
+;; A lambda returned out of a named let reads the enclosing parameter.
+(define (f1 k) (let g ((x 1)) (lambda (y) (list y k x))))
+(check "enclosing parameter through a named let" ((f1 10) 5) '(5 10 1))
+
+;; Several enclosing parameters and a local, read after the frame is gone.
+(define (f2 a b c)
+  (let ((d (* a 1000)))
+    (let g ((x 7))
+      (lambda (y z) (list y z a b c d x)))))
+(check "several enclosing variables" ((f2 1 2 3) 4 5) '(4 5 1 2 3 1000 7))
+
+;; Two procedures from the same named let, called in either order, with
+;; unrelated calls in between to reuse the stack.
+(define (f3 k)
+  (let g ((x 2))
+    (cons (lambda () (list 'a k x)) (lambda () (list 'b k x)))))
+(let* ((p (f3 30)) (q (f3 40)))
+  (check "first pair, after a second call" ((car p)) '(a 30 2))
+  (check "second pair" ((cdr q)) '(b 40 2))
+  (check "first pair, cdr" ((cdr p)) '(b 30 2)))
+
+;; The named let iterates before it returns the lambda.
+(define (f4 k n)
+  (let g ((i 0) (acc '()))
+    (if (= i n)
+        (lambda (y) (list y k i (reverse acc)))
+        (g (+ i 1) (cons i acc)))))
+(check "lambda returned after iteration" ((f4 9 3) 'y) '(y 9 3 (0 1 2)))
+
+;; One lambda per iteration, collected and called later.
+(define (f5 k n)
+  (let g ((i 0) (fs '()))
+    (if (= i n)
+        (reverse fs)
+        (g (+ i 1) (cons (lambda (y) (+ y k i)) fs)))))
+(check "lambda per iteration" (map (lambda (p) (p 100)) (f5 10 3)) '(110 111 112))
+
+;; Nested named lets: the inner lambda reads both loops and the procedure.
+(define (f6 k)
+  (let outer ((i 1))
+    (let inner ((j 2))
+      (lambda (y) (list y k i j)))))
+(check "nested named lets" ((f6 50) 0) '(0 50 1 2))
+
+;; Named let inside a lambda inside a named let.
+(define (f7 k)
+  (let outer ((i 3))
+    ((lambda (m)
+       (let inner ((j 4))
+         (lambda (y) (list y k i m j))))
+     60)))
+(check "named let inside a lambda inside a named let" ((f7 70) 1) '(1 70 3 60 4))
+
+;; set! of the enclosing variable from the lambda while the frame is live,
+;; and the value it keeps afterwards.
+(define (f8 cell)
+  (let ((h (let g ((x 0)) (lambda (v) (set! cell v) cell))))
+    (h 5)
+    (let ((seen cell))
+      (list seen h))))
+(let ((r (f8 1)))
+  (check "set! from the lambda is seen by the procedure" (car r) 5)
+  (check "the lambda keeps the variable after return" ((cadr r) 8) 8))
+
+;; A counter: the lambda mutates a variable of the enclosing procedure and
+;; keeps state across calls after the procedure has returned.
+(define (make-counter start)
+  (let g ((step 1))
+    (lambda () (set! start (+ start step)) start)))
+(let ((c (make-counter 10)))
+  (c)
+  (c)
+  (check "counter keeps state" (c) 13))
+
+;; The loop procedure itself escapes as a value and is called later.
+(define (f10 k)
+  (let g ((x 0))
+    (if (= x 0) g (list x k))))
+(check "loop procedure escapes" ((f10 33) 4) '(4 33))
+
+;; A do loop builds the lambdas, each over a let-bound copy of the index.
+(define (f11 k)
+  (do ((i 0 (+ i 1))
+       (fs '() (cons (let ((j i)) (lambda (y) (list y k j))) fs)))
+      ((= i 2) (map (lambda (p) (p 'z)) fs))))
+(check "do loop" (f11 8) '((z 8 1) (z 8 0)))
+
+;; Internal defines around and inside the named let.
+(define (f12 k)
+  (define base (* k 2))
+  (let g ((x 1))
+    (define (inner y) (list y k base x))
+    inner))
+(check "internal defines" ((f12 6) 0) '(0 6 12 1))
+
+;; Deeper call stack between creation and use.
+(define (deep n th) (if (= n 0) (th) (deep (- n 1) th)))
+(check "called from a deeper stack" (deep 20 (lambda () ((f1 11) 3))) '(3 11 1))
+
+;; Autodiff operators on named-let procedures with no free variables, and the
+;; letrec spelling of the same procedures.
+(define (nl-grad)
+  (let g ((v #f))
+    (if (not v)
+        (gradient g (vector 1.0 2.0))
+        (+ (* (vector-ref v 0) (vector-ref v 0)) (vector-ref v 1)))))
+(define (lr-grad)
+  (letrec ((g (lambda (v)
+                (+ (* (vector-ref v 0) (vector-ref v 0)) (vector-ref v 1)))))
+    (gradient g (vector 1.0 2.0))))
+(check "gradient of a named-let procedure" (nl-grad) (lr-grad))
+(check "gradient value" (nl-grad) (vector 2.0 1.0))
+
+(define (nl-jac)
+  (let f ((v #f))
+    (if (not v)
+        (jacobian f (vector 1.0 2.0))
+        (vector (vector-ref v 0) (* (vector-ref v 0) (vector-ref v 1))))))
+(let ((j (nl-jac)))
+  (check "jacobian of a named-let procedure"
+         (list (vector-ref j 0) (vector-ref j 1))
+         (list (vector 1.0 0.0) (vector 2.0 1.0))))
+
+(define (nl-hes)
+  (let f ((v #f))
+    (if (not v)
+        (hessian f (vector 1.0 2.0))
+        (* (vector-ref v 0) (vector-ref v 0) (vector-ref v 1)))))
+(let ((h (nl-hes)))
+  (check "hessian of a named-let procedure"
+         (list (vector-ref h 0) (vector-ref h 1))
+         (list (vector 4.0 2.0) (vector 2.0 0.0))))
+
+(define (nl-der)
+  (let f ((x #f))
+    (if (not x) (derivative f 3.0) (* x x x))))
+(check "derivative of a named-let procedure" (nl-der) 27.0)
+
+;; With a free variable.
+(define (nl-grad-k k)
+  (let g ((v #f))
+    (if (not v)
+        (gradient g (vector 1.0 2.0))
+        (* k (+ (* (vector-ref v 0) (vector-ref v 0)) (vector-ref v 1))))))
+(check "gradient with a free variable" (nl-grad-k 3.0) (vector 6.0 3.0))
+
+(if (= failures 0)
+    (begin (display "PASS: procedures made inside a named let read every enclosing variable") (newline))
+    (begin (display "FAIL: ") (display failures) (display " check(s) failed") (newline)))

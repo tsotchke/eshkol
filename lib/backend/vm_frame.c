@@ -204,6 +204,8 @@ static void vm_exec_return(VM* vm) {
         return;
     }
     vm->frame_count--;
+    /* The frame's slots, from its callee slot up, are retired here. */
+    vm_close_frame_upvalues(vm, vm->fp - 1);
     /* Check for native-call sentinel */
     if (vm->frames[vm->frame_count].return_pc == -1) {
         if (vm->sp >= 0 && vm->sp < STACK_SIZE)

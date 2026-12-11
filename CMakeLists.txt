@@ -6869,6 +6869,33 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
             FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
     endif()
+    # A procedure made inside a named let reads the parameters and locals of
+    # the procedure around the named let and of enclosing named lets, after
+    # those frames have returned, and sees every set! made to them; derivative,
+    # gradient, jacobian and hessian accept a named-let procedure as they
+    # accept its letrec spelling.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_vm_capture_test.esk")
+        add_test(
+            NAME named_let_vm_capture_jit
+            COMMAND $<TARGET_FILE:eshkol-run> -r
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_vm_capture_test.esk"
+                    -L"${CMAKE_CURRENT_BINARY_DIR}"
+        )
+        set_tests_properties(named_let_vm_capture_jit PROPERTIES
+            TIMEOUT 360
+            ENVIRONMENT "ESHKOL_JIT_CACHE=0"
+            PASS_REGULAR_EXPRESSION "PASS: procedures made inside a named let read every enclosing variable"
+            FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
+        add_test(
+            NAME named_let_vm_capture_aot
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -O 1 -o '${CMAKE_CURRENT_BINARY_DIR}/named_let_vm_capture_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_vm_capture_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' 2>&1 && '${CMAKE_CURRENT_BINARY_DIR}/named_let_vm_capture_aot'"
+        )
+        set_tests_properties(named_let_vm_capture_aot PROPERTIES
+            TIMEOUT 480
+            PASS_REGULAR_EXPRESSION "PASS: procedures made inside a named let read every enclosing variable"
+            FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
+    endif()
     # ESH-0369: higher-order derivatives through a VARIABLE-BOUND derivative
     # closure. `(define df (derivative f))` then `(derivative df)` returned 0.0
     # (the emitted closure unpacked its argument to a raw double, destroying an
@@ -12733,6 +12760,30 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
                 TIMEOUT 300
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
                 PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
+                FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_vm_capture.esk")
+        add_test(
+            NAME named_let_vm_capture_vm_source_smoke
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_vm_capture.esk"
+        )
+        set_tests_properties(named_let_vm_capture_vm_source_smoke
+            PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: procedures made inside a named let read every enclosing variable"
+                FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
+        add_test(
+            NAME named_let_vm_capture_vm_eskb_smoke
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' --profile hosted-vm --emit-eskb '${CMAKE_CURRENT_BINARY_DIR}/named_let_vm_capture.eskb' '${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_vm_capture.esk' && '$<TARGET_FILE:eshkol-vm-standalone-test>' '${CMAKE_CURRENT_BINARY_DIR}/named_let_vm_capture.eskb'"
+        )
+        set_tests_properties(named_let_vm_capture_vm_eskb_smoke
+            PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: procedures made inside a named let read every enclosing variable"
                 FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
     endif()
     add_test(

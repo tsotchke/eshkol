@@ -5925,7 +5925,7 @@ static void compile_form_lambda(FuncChunk* c, Node* node, int tail) {
     int cfunc = chunk_add_const(c, INT_VAL(0));
     int jover = placeholder(c);
     int func_start = c->code_len;
-    c->constants[cfunc].as.i = func_start;
+    c->constants[cfunc].as.i = VM_PACK_FUNC_ARITY(func_start, func.param_count);
 
     int* const_map2 = vm_alloc_const_map(func.n_constants);
     if (!const_map2) {
@@ -7946,7 +7946,10 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
         int cfunc = chunk_add_const(c, INT_VAL(0));
         int jover = placeholder(c);
         int func_pc = c->code_len;
-        c->constants[cfunc].as.i = func_pc;
+        /* The loop procedure is a first-class procedure of exactly as many
+         * arguments as the named let has bindings; operators that dispatch
+         * on arity (gradient, jacobian, hessian) read it from here. */
+        c->constants[cfunc].as.i = VM_PACK_FUNC_ARITY(func_pc, func.param_count);
 
         /* Adjust nested CLOSURE PC constants: any lambda compiled inside the loop
          * body has its func_pc stored as a constant in func's constant pool. When we

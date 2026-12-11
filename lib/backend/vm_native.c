@@ -9863,6 +9863,8 @@ static void vm_dispatch_exception(VM* vm, Value exn) {
          * which errs toward retention rather than toward a freed value. */
         vm_region_bracket_unwind_to(
             vm, handler.region_bracket_mark);
+        /* Captures of slots in the abandoned frames keep their last values. */
+        vm_close_frame_upvalues(vm, handler.sp);
         vm->sp = handler.sp;
         vm->fp = handler.fp;
         vm->frame_count = handler.frame_count;
@@ -19990,9 +19992,10 @@ tensor_inverse_done:
                     if (uv_idx >= 0 && uv_idx < cl->closure.n_upvalues &&
                         slot >= 0 && slot < parent_cl->closure.n_upvalues) {
                         int32_t parent_open = parent_cl->closure.open_slots[slot];
-                        if (parent_open >= 0)
+                        if (parent_open >= 0) {
                             cl->closure.open_slots[uv_idx] = parent_open;
-                        else
+                            vm_register_relayed_open_upvalue(vm, cl_val.as.ptr, uv_idx, parent_open);
+                        } else
                             cl->closure.upvalues[uv_idx] = parent_cl->closure.upvalues[slot];
                     }
                 }
