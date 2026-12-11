@@ -33,7 +33,7 @@ int main() {
     const uint64_t sexpr_ptr = 0x0102030405060708ULL;
     const uint64_t hott_type_id = 0x00ABCDEFULL;
     const uint64_t return_info =
-        CLOSURE_RETURN_VECTOR | (uint64_t(3) << 8) | (hott_type_id << 16);
+        ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_VECTOR, 3, hott_type_id);
     const size_t packed_info = CLOSURE_ENV_PACK(2, 3, 1);
 
     eshkol_closure_t* closure =
@@ -42,15 +42,37 @@ int main() {
     if (closure->func_ptr != func_ptr) return fail("closure func pointer mismatch");
     if (closure->sexpr_ptr != sexpr_ptr) return fail("closure sexpr pointer mismatch");
     if (closure->return_type != CLOSURE_RETURN_VECTOR) return fail("closure return type mismatch");
-    if (closure->input_arity != 3) return fail("closure input arity mismatch");
+    if (ESHKOL_CLOSURE_ARITY(closure) != 3) return fail("closure input arity mismatch");
+    if (closure->input_arity_high != 0) return fail("closure arity high byte not cleared");
     if (closure->hott_type_id != hott_type_id) return fail("closure HoTT type id mismatch");
     if ((closure->flags & CLOSURE_FLAG_VARIADIC) == 0) return fail("variadic flag missing");
     if ((closure->flags & ESHKOL_CLOSURE_FLAG_NAMED) == 0) return fail("named flag missing");
     if (!closure->env) return fail("closure environment missing");
+
+    // A count above 255 occupies both arity bytes: the low byte alone would
+    // read 44 for a procedure of 300 parameters.
+    const uint32_t wide_arity = 300;
+    eshkol_closure_t* wide = arena_allocate_closure(
+        arena, func_ptr + 7, CLOSURE_ENV_PACK(0, wide_arity, 0), sexpr_ptr + 7,
+        ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_SCALAR, wide_arity, hott_type_id),
+        "wide");
+    if (!wide) return fail("wide-arity closure allocation returned null");
+    if (ESHKOL_CLOSURE_ARITY(wide) != wide_arity) return fail("wide closure arity mismatch");
+    if (wide->input_arity != (wide_arity & 0xFF)) return fail("wide closure arity low byte");
+    if (wide->input_arity_high != (wide_arity >> 8)) return fail("wide closure arity high byte");
+    if (wide->hott_type_id != hott_type_id) return fail("wide closure HoTT id mismatch");
+    eshkol_closure_t* at_limit = arena_allocate_closure(
+        arena, func_ptr + 8, CLOSURE_ENV_PACK(0, ESHKOL_MAX_PARAMETERS, 0), sexpr_ptr + 8,
+        ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_SCALAR, ESHKOL_MAX_PARAMETERS, 0),
+        "at-limit");
+    if (!at_limit) return fail("limit-arity closure allocation returned null");
+    if (ESHKOL_CLOSURE_ARITY(at_limit) != (uint32_t)ESHKOL_MAX_PARAMETERS) {
+        return fail("closure arity at the parameter ceiling mismatch");
+    }
     if (closure->env->num_captures != packed_info) return fail("packed capture info not preserved");
 
     const uint64_t scalar_return_info =
-        CLOSURE_RETURN_SCALAR | (uint64_t(1) << 8) | (uint64_t(17) << 16);
+        ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_SCALAR, 1, 17);
     eshkol_closure_t* header_lambda = arena_allocate_closure_with_header(
         arena, func_ptr + 1, CLOSURE_ENV_PACK(0, 1, 0), sexpr_ptr + 1,
         scalar_return_info, nullptr);

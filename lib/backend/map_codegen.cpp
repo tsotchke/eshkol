@@ -117,6 +117,28 @@ Function* MapCodegen::getConsSetPtrFunc() {
  *         codegen failure (e.g. too few arguments, unresolved procedure,
  *         missing required callback).
  */
+llvm::Value* MapCodegen::requireListArgument(llvm::Value* list, const char* who) {
+    if (!list) return list;
+    // The iterators below treat a cursor that is not a cons as "finished", so
+    // a non-list argument would make the whole call a silent no-op. One
+    // runtime check per list argument refuses it instead, naming the
+    // procedure, as the bytecode engine does.
+    llvm::IRBuilder<>& b = ctx_.builder();
+    llvm::Value* tagged = tagged_.ensureTagged(list);
+    llvm::Value* slot = b.CreateAlloca(ctx_.taggedValueType(), nullptr, "iter_list_arg");
+    b.CreateStore(tagged, slot);
+    llvm::Module& mod = ctx_.module();
+    llvm::Function* check = mod.getFunction("eshkol_require_list_argument");
+    if (!check) {
+        check = llvm::Function::Create(
+            llvm::FunctionType::get(llvm::Type::getVoidTy(ctx_.context()),
+                                    {ctx_.ptrType(), ctx_.ptrType()}, false),
+            llvm::Function::ExternalLinkage, "eshkol_require_list_argument", &mod);
+    }
+    b.CreateCall(check, {slot, b.CreateGlobalString(who ? who : "iteration")});
+    return list;
+}
+
 Value* MapCodegen::map(const eshkol_operations_t* op) {
     if (op->call_op.num_vars < 2) {
         eshkol_warn("map requires at least 2 arguments: procedure and list");
@@ -194,7 +216,7 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
                     if (loaded_val && codegen_ast_callback_) {
                         std::vector<Value*> lists;
                         for (uint64_t i = 1; i < op->call_op.num_vars; i++) {
-                            Value* list = codegen_ast_callback_(&op->call_op.variables[i], callback_context_);
+                            Value* list = requireListArgument(codegen_ast_callback_(&op->call_op.variables[i], callback_context_), "map");
                             if (!list) {
                                 if (pop_function_context_) pop_function_context_(callback_context_);
                                 return nullptr;
@@ -228,7 +250,7 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
         }
         std::vector<Value*> lists;
         for (uint64_t i = 1; i < op->call_op.num_vars; i++) {
-            Value* list = codegen_ast_callback_(&op->call_op.variables[i], callback_context_);
+            Value* list = requireListArgument(codegen_ast_callback_(&op->call_op.variables[i], callback_context_), "map");
             if (!list) return nullptr;
             lists.push_back(list);
         }
@@ -255,7 +277,7 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
         if (!codegen_ast_callback_) return nullptr;
         std::vector<Value*> lists;
         for (uint64_t i = 1; i < op->call_op.num_vars; i++) {
-            Value* list = codegen_ast_callback_(&op->call_op.variables[i], callback_context_);
+            Value* list = requireListArgument(codegen_ast_callback_(&op->call_op.variables[i], callback_context_), "map");
             if (!list) return nullptr;
             lists.push_back(list);
         }
@@ -327,7 +349,7 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
                     if (codegen_ast_callback_) {
                         std::vector<Value*> lists;
                         for (uint64_t i = 1; i < op->call_op.num_vars; i++) {
-                            Value* list = codegen_ast_callback_(&op->call_op.variables[i], callback_context_);
+                            Value* list = requireListArgument(codegen_ast_callback_(&op->call_op.variables[i], callback_context_), "map");
                             if (!list) {
                                 if (pop_function_context_) pop_function_context_(callback_context_);
                                 return nullptr;
@@ -357,7 +379,7 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
                 if (closure_val) {
                     std::vector<Value*> lists;
                     for (uint64_t i = 1; i < op->call_op.num_vars; i++) {
-                        Value* list = codegen_ast_callback_(&op->call_op.variables[i], callback_context_);
+                        Value* list = requireListArgument(codegen_ast_callback_(&op->call_op.variables[i], callback_context_), "map");
                         if (!list) {
                             if (pop_function_context_) pop_function_context_(callback_context_);
                             return nullptr;
@@ -385,7 +407,7 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
             if (var_val) {
                 std::vector<Value*> lists;
                 for (uint64_t i = 1; i < op->call_op.num_vars; i++) {
-                    Value* list = codegen_ast_callback_(&op->call_op.variables[i], callback_context_);
+                    Value* list = requireListArgument(codegen_ast_callback_(&op->call_op.variables[i], callback_context_), "map");
                     if (!list) {
                         if (pop_function_context_) pop_function_context_(callback_context_);
                         return nullptr;
@@ -495,7 +517,7 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
     std::vector<Value*> lists;
     for (uint64_t i = 1; i < op->call_op.num_vars; i++) {
         if (codegen_ast_callback_) {
-            Value* list = codegen_ast_callback_(&op->call_op.variables[i], callback_context_);
+            Value* list = requireListArgument(codegen_ast_callback_(&op->call_op.variables[i], callback_context_), "map");
             if (list) {
                 lists.push_back(list);
             }

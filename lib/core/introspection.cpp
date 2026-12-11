@@ -374,7 +374,7 @@ int eshkol_procedure_arity(eshkol_tagged_value_t value) {
     if (is_closure(value)) {
         eshkol_closure_t* closure = eshkol_get_closure(value);
         if (closure) {
-            return closure->input_arity;
+            return (int64_t)ESHKOL_CLOSURE_ARITY(closure);
         }
     }
 

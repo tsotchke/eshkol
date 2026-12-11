@@ -1,0 +1,23 @@
+;; apply accepts a proper list as its last operand, with or without leading
+;; operands, and raises a catchable error for anything else.
+(define (attempt thunk)
+  (guard (e (#t 'raised)) (thunk)))
+(display (apply + '(1 2 3))) (newline)
+(display (apply + 1 2 '(3 4))) (newline)
+(display (apply + '())) (newline)
+(display (apply list 1 '())) (newline)
+(display (attempt (lambda () (apply + 0)))) (newline)
+(display (attempt (lambda () (apply + 1 2)))) (newline)
+(display (attempt (lambda () (apply + '(1 2 . 3))))) (newline)
+(display (attempt (lambda () (apply (lambda args args) 1 #(2 3))))) (newline)
+;; The arity check is the call protocol's, so it must not refuse the callee
+;; kinds whose LLVM parameters say nothing about their Scheme arity: a
+;; procedure with captures, a standard-library variadic, a type-annotated
+;; procedure, and a builtin backed by a C function.
+(define (adder k) (lambda (x y) (+ k x y)))
+(display (apply (adder 100) '(1 2))) (newline)
+(display (apply append '((1 2) (3)))) (newline)
+(define (scaled (x : number) (y : number)) (* 2.0 x y))
+(display (apply scaled '(3.0 4.0))) (newline)
+(display (apply sqrt '(16.0))) (newline)
+(display (apply max '(3 9 4))) (newline)

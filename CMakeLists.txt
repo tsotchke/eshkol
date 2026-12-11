@@ -10266,6 +10266,87 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 900
         PASS_REGULAR_EXPRESSION "PASS: large source unit agrees"
         FAIL_REGULAR_EXPRESSION "FAIL:")
+
+    # One program, one expected answer per engine: JIT, AOT and the bytecode
+    # VM (source and .eskb). `out:` is the whole standard output (\n for a
+    # newline); `raise:` is a nonzero exit whose diagnostic contains the text.
+    function(add_engine_answer_test name source jit aot vm)
+        add_test(NAME ${name}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_engine_answers.py"
+                "$<TARGET_FILE:eshkol-run>" "$<TARGET_FILE:eshkol-vm-standalone-test>"
+                "${CMAKE_CURRENT_SOURCE_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/engine-answers"
+                --jit "${jit}" --aot "${aot}" --vm "${vm}")
+        # A program that calls a procedure of two hundred parameters makes the
+        # compiler lay out one dispatch arm per arity it may enter, so the AOT
+        # leg of the widest of these takes minutes.
+        set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 2400 PASS_REGULAR_EXPRESSION "PASS: every engine" FAIL_REGULAR_EXPRESSION "FAIL:")
+    endfunction()
+    set(_lambda_wide "out:16\\n30\\n31\\n32\\n63\\n99\\n254\\n(0 8 16)\\n38\\n119\\n19\\n(16 (17 18))\\n(16 (17 18))\\n(16 ())\\n")
+    add_engine_answer_test(engine_lambda_wide_parameters
+        tests/vm_parity/engine_answers/lambda_wide_parameters.esk
+        "${_lambda_wide}" "${_lambda_wide}" "${_lambda_wide}")
+    set(_letrec_tail "out:1\\n150001\\nb\\nc\\ndone\\n11\\n")
+    add_engine_answer_test(engine_letrec_mutual_tail_calls
+        tests/vm_parity/engine_answers/letrec_mutual_tail_calls.esk
+        "${_letrec_tail}" "${_letrec_tail}" "${_letrec_tail}")
+    set(_letrec_guard "out:(caught even)\\nodd\\ndone\\n")
+    add_engine_answer_test(engine_letrec_tail_calls_with_guard
+        tests/vm_parity/engine_answers/letrec_tail_calls_with_guard.esk
+        "${_letrec_guard}" "${_letrec_guard}" "${_letrec_guard}")
+    set(_nested_exact "out:12.0\\n12.0\\n12.0\\n0.0\\n6.0\\n")
+    add_engine_answer_test(engine_nested_derivative_exact
+        tests/vm_parity/engine_answers/nested_derivative_exact.esk
+        "${_nested_exact}" "${_nested_exact}" "${_nested_exact}")
+    set(_apply_raise "raise:apply: final argument must be a proper list")
+    add_engine_answer_test(engine_apply_final_argument_not_list
+        tests/vm_parity/engine_answers/apply_final_argument_not_list.esk
+        "${_apply_raise}" "${_apply_raise}" "${_apply_raise}")
+    set(_apply_checked "out:6\\n10\\n0\\n(1)\\nraised\\nraised\\nraised\\nraised\\n103\\n(1 2 3)\\n24.0\\n4.0\\n9\\n")
+    add_engine_answer_test(engine_apply_final_argument_checked
+        tests/vm_parity/engine_answers/apply_final_argument_checked.esk
+        "${_apply_checked}" "${_apply_checked}" "${_apply_checked}")
+    # Structural equality on facts: same predicate and arguments is #t, any
+    # difference is #f, and eqv?/eq? stay identity-based.
+    set(_fact_equal "out:#t\\n#f\\n#f\\n#t\\n#t\\n#t\\n#t\\n#f\\n#f\\n")
+    add_engine_answer_test(engine_fact_structural_equality
+        tests/vm_parity/engine_answers/fact_structural_equality.esk
+        "${_fact_equal}" "${_fact_equal}" "${_fact_equal}")
+    # Every engine refuses a non-list here; the VM's answers are the reference.
+    set(_iter_non_list "out:raised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\n6\\n(2 4 6)\\n(11 22)\\n()\\n")
+    add_engine_answer_test(engine_iteration_non_list_argument
+        tests/vm_parity/engine_answers/iteration_non_list_argument.esk
+        "${_iter_non_list}" "${_iter_non_list}" "${_iter_non_list}")
+    set(_apply_wide "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\n")
+    add_engine_answer_test(engine_apply_wide_parameter_counts
+        tests/vm_parity/engine_answers/apply_wide_parameter_counts.esk
+        "${_apply_wide}" "${_apply_wide}" "${_apply_wide}")
+    set(_wide_rest "out:16\\n65\\n100\\n255\\n256\\n1024\\n(1 5 299)\\n")
+    add_engine_answer_test(engine_wide_variadic_rest_list
+        tests/vm_parity/engine_answers/wide_variadic_rest_list.esk
+        "${_wide_rest}" "${_wide_rest}" "${_wide_rest}")
+    set(_wide_arity "out:19\\nraised\\nraised\\n(0 19 (20 21))\\nraised\\n")
+    add_engine_answer_test(engine_wide_closure_arity_errors
+        tests/vm_parity/engine_answers/wide_closure_arity_errors.esk
+        "${_wide_arity}" "${_wide_arity}" "${_wide_arity}")
+    # Both engines carry the whole declared count and answer alike: native in
+    # its two closure arity bytes, the bytecode engine in the wide arity
+    # encoding of its func-PC constant (inc/eshkol/backend/vm_func_arity.h).
+    set(_at_limit "out:4095\\n")
+    add_engine_answer_test(engine_parameters_at_limit
+        tests/vm_parity/engine_answers/parameters_at_limit.esk
+        "${_at_limit}" "${_at_limit}" "${_at_limit}")
+    # One wording for every engine: a declaration wider than
+    # ESHKOL_MAX_PARAMETERS is refused where it is written, naming the bound
+    # and the count.
+    set(_over_limit "raise:takes at most 4096 parameters")
+    add_engine_answer_test(engine_parameters_over_limit
+        tests/vm_parity/engine_answers/parameters_over_limit.esk
+        "${_over_limit}" "${_over_limit}" "${_over_limit}")
+    set(_bignum_text "out:301030\\n1606938044258990275541962092341162602522202993782792835301376\\n-100000000000000000000000000000000000000\\n10000000000000000001\\n1798465042647412146620280340569649349251249\\n")
+    add_engine_answer_test(engine_bignum_number_to_string
+        tests/vm_parity/engine_answers/bignum_number_to_string.esk
+        "${_bignum_text}" "${_bignum_text}" "${_bignum_text}")
 endif()
 
 # BI-5 gate: the linear (no-cloning) rule is enforced on BOTH engines. The
@@ -17167,19 +17248,68 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
         TIMEOUT 300 LABELS "parity;fuzz")
 
     # The memory ceiling the generated-program harnesses enforce is itself
-    # checked: a program that allocates without end must be stopped by the
-    # runtime's heap ceiling or killed by the harness watchdog, never left to
-    # run. A 512 MiB cap keeps the check cheap enough for an ordinary test
-    # run while exercising the same code path as a sweep's 4 GiB default.
+    # checked, on JIT, AOT and the bytecode VM: a program that allocates
+    # without end must be stopped by the runtime's heap ceiling or killed by
+    # the harness watchdog, never left to run. A 1 GiB cap keeps the check
+    # cheap enough for an ordinary test run while exercising the same code
+    # path as a sweep's default ceiling. It stays well above what an engine
+    # needs to start, so a pass means the cap stopped the program rather than
+    # an allocation failing for want of address space.
     add_test(NAME vm_sweep_memory_cap_self_test
              COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
                      ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_vm_limits_sweep.py
                      --build-dir ${CMAKE_CURRENT_BINARY_DIR}
                      --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_sweep_memory_cap_self_test
-                     --max-rss-mb 512 --timeout 120 --self-test-memory-cap)
+                     --max-rss-mb 1024 --timeout 120 --self-test-memory-cap)
     set_tests_properties(vm_sweep_memory_cap_self_test PROPERTIES
         TIMEOUT 300 LABELS "parity;fuzz;limits"
-        PASS_REGULAR_EXPRESSION "PASS: (the watchdog killed|the runtime refused)"
+        PASS_REGULAR_EXPRESSION "PASS: (the watchdog killed|the runtime refused)")
+    # And that a program which outlives its timeout leaves nothing behind: a
+    # child that ignores SIGTERM and forks a grandchild is the shape that used
+    # to be reparented to init and keep running.
+    add_test(NAME vm_sweep_timeout_cleanup_self_test
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_vm_diff_sweep.py
+                     --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                     --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_sweep_timeout_cleanup
+                     --self-test-timeout-cleanup)
+    set_tests_properties(vm_sweep_timeout_cleanup_self_test PROPERTIES
+        TIMEOUT 120 LABELS "parity;fuzz"
+        PASS_REGULAR_EXPRESSION "PASS: the timeout left no process of the run alive"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+
+    set_tests_properties(vm_sweep_memory_cap_self_test PROPERTIES
+        TIMEOUT 300 LABELS "parity;fuzz;limits"
+        PASS_REGULAR_EXPRESSION "PASS: the watchdog killed the program at the cap on every engine"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+
+    # A call through a procedure value dispatches on the callee's arity, so a
+    # wide call's compile cost is the one thing that must stay bounded: these
+    # pin a stated memory budget at the parameter counts where an unbounded
+    # dispatch would already be in the gigabytes, and at one count past the
+    # declaration ceiling, where the refusal has to be cheap too. The time
+    # budget alongside it is a runaway guard, not a performance assertion:
+    # these run beside the rest of the suite on a shared machine.
+    add_test(NAME compile_budget_wide_parameters
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py
+                     $<TARGET_FILE:eshkol-run>
+                     ${CMAKE_CURRENT_BINARY_DIR}/compile-budget
+                     --params 1024 4096 --max-seconds 900 --max-rss-mb 3072)
+    set_tests_properties(compile_budget_wide_parameters PROPERTIES
+        TIMEOUT 3600 LABELS "limits;codegen"
+        PASS_REGULAR_EXPRESSION "PASS: every parameter count compiled"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+    add_test(NAME compile_budget_over_limit_parameters
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py
+                     $<TARGET_FILE:eshkol-run>
+                     ${CMAKE_CURRENT_BINARY_DIR}/compile-budget-over
+                     --params 4097 --max-seconds 300 --max-rss-mb 2048
+                     --expect-refusal "takes at most 4096 parameters")
+    set_tests_properties(compile_budget_over_limit_parameters PROPERTIES
+        TIMEOUT 1200 LABELS "limits;codegen"
+        PASS_REGULAR_EXPRESSION "PASS: every parameter count compiled"
         FAIL_REGULAR_EXPRESSION "FAIL:")
 endif()
 

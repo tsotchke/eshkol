@@ -12,12 +12,6 @@
       "class": "vm-error",
       "pattern": "call/cc|call-with-current-continuation",
       "note": "A top-level definition written below a call/cc capture takes a stack slot above it, and the VM keeps top-level bindings in the operand stack, so re-entering that continuation raises a catchable error instead of resuming (tests/vm_parity/found/continuation_reentry_after_later_define.esk)."
-    },
-    {
-      "id": "vm-for-each-non-list",
-      "class": "vm-error",
-      "pattern": "\\(for-each ",
-      "note": "for-each over a non-list is a no-op natively and raises on the VM (tests/vm_parity/found/for_each_non_list_argument.esk)."
     }
   ],
   "quick_baseline": {

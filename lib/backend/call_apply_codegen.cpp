@@ -117,6 +117,91 @@ Function* CallApplyCodegen::getTaggedConsGetPtrFunc() {
  *         (too few arguments, unresolvable procedure, or a required
  *         callback not being set).
  */
+void CallApplyCodegen::requireProperList(Value* list) {
+    IRBuilder<>& b = ctx_.builder();
+    Function* fn = b.GetInsertBlock()->getParent();
+    BasicBlock* entry_bb = b.GetInsertBlock();
+    BasicBlock* head_bb = BasicBlock::Create(ctx_.context(), "apply_list_check", fn);
+    BasicBlock* pair_bb = BasicBlock::Create(ctx_.context(), "apply_list_pair", fn);
+    BasicBlock* step_bb = BasicBlock::Create(ctx_.context(), "apply_list_step", fn);
+    BasicBlock* bad_bb = BasicBlock::Create(ctx_.context(), "apply_list_improper", fn);
+    BasicBlock* ok_bb = BasicBlock::Create(ctx_.context(), "apply_list_ok", fn);
+    b.CreateBr(head_bb);
+
+    // Floyd walk: `fast` visits every cell, `slow` every second one, so a
+    // circular list is found by the two meeting on the same cell.
+    b.SetInsertPoint(head_bb);
+    PHINode* fast = b.CreatePHI(ctx_.taggedValueType(), 2, "apply_list_fast");
+    PHINode* slow = b.CreatePHI(ctx_.taggedValueType(), 2, "apply_list_slow");
+    PHINode* steps = b.CreatePHI(ctx_.int64Type(), 2, "apply_list_steps");
+    fast->addIncoming(list, entry_bb);
+    slow->addIncoming(list, entry_bb);
+    steps->addIncoming(ConstantInt::get(ctx_.int64Type(), 0), entry_bb);
+    BasicBlock* not_null_bb = BasicBlock::Create(ctx_.context(), "apply_list_not_null", fn);
+    b.CreateCondBr(tagged_.isNull(fast), ok_bb, not_null_bb);
+
+    b.SetInsertPoint(not_null_bb);
+    // An empty list also travels as a HEAP POINTER whose payload is zero (the
+    // rest-list tail is built that way), and reading an object header off that
+    // payload would fault. That shape is the end of the list, as it is to
+    // every other walker in the tree -- but only for a heap pointer: an
+    // integer zero is not a list, and `(apply + 0)` must still raise.
+    BasicBlock* nonzero_bb = BasicBlock::Create(ctx_.context(), "apply_list_nonzero", fn);
+    Value* empty_heap = b.CreateAnd(
+        tagged_.isHeapPtr(fast),
+        b.CreateICmpEQ(tagged_.unpackInt64(fast), ConstantInt::get(ctx_.int64Type(), 0)));
+    b.CreateCondBr(empty_heap, ok_bb, nonzero_bb);
+    b.SetInsertPoint(nonzero_bb);
+    b.CreateCondBr(tagged_.isCons(fast), pair_bb, bad_bb);
+
+    b.SetInsertPoint(pair_bb);
+    Value* fast_cell = tagged_.unpackInt64(fast);
+    Value* met = b.CreateAnd(
+        b.CreateICmpNE(steps, ConstantInt::get(ctx_.int64Type(), 0)),
+        b.CreateICmpEQ(fast_cell, tagged_.unpackInt64(slow)));
+    b.CreateCondBr(met, bad_bb, step_bb);
+
+    b.SetInsertPoint(step_bb);
+    Value* next_fast = tagged_.loadConsSlot(fast_cell, true);
+    Value* next_steps = b.CreateAdd(steps, ConstantInt::get(ctx_.int64Type(), 1));
+    // slow is a pair whenever it moves: it only ever stands on cells fast
+    // has already passed through the pair branch.
+    BasicBlock* slow_move_bb = BasicBlock::Create(ctx_.context(), "apply_list_slow_move", fn);
+    BasicBlock* latch_bb = BasicBlock::Create(ctx_.context(), "apply_list_latch", fn);
+    BasicBlock* step_exit = b.GetInsertBlock();
+    b.CreateCondBr(b.CreateICmpEQ(b.CreateAnd(next_steps, ConstantInt::get(ctx_.int64Type(), 1)),
+                                  ConstantInt::get(ctx_.int64Type(), 0)),
+                   slow_move_bb, latch_bb);
+    b.SetInsertPoint(slow_move_bb);
+    Value* next_slow_moved = tagged_.loadConsSlot(tagged_.unpackInt64(slow), true);
+    BasicBlock* slow_move_exit = b.GetInsertBlock();
+    b.CreateBr(latch_bb);
+    b.SetInsertPoint(latch_bb);
+    PHINode* next_slow = b.CreatePHI(ctx_.taggedValueType(), 2, "apply_list_slow_next");
+    next_slow->addIncoming(slow, step_exit);
+    next_slow->addIncoming(next_slow_moved, slow_move_exit);
+    fast->addIncoming(next_fast, latch_bb);
+    slow->addIncoming(next_slow, latch_bb);
+    steps->addIncoming(next_steps, latch_bb);
+    b.CreateBr(head_bb);
+
+    b.SetInsertPoint(bad_bb);
+    {
+        Module& mod = ctx_.module();
+        Function* raise_fn = mod.getFunction("eshkol_raise_improper_list");
+        if (!raise_fn) {
+            raise_fn = Function::Create(
+                FunctionType::get(Type::getVoidTy(ctx_.context()), {ctx_.ptrType()}, false),
+                Function::ExternalLinkage, "eshkol_raise_improper_list", &mod);
+            raise_fn->setDoesNotReturn();
+        }
+        b.CreateCall(raise_fn, {b.CreateGlobalString("apply: final argument must be a proper list")});
+        b.CreateUnreachable();
+    }
+
+    b.SetInsertPoint(ok_bb);
+}
+
 Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
     if (op->call_op.num_vars < 2) {
         eshkol_warn("apply requires at least 2 arguments: function and argument list");
@@ -148,6 +233,11 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
     Value* arg_list = codegen_ast_callback_(&op->call_op.variables[final_list_idx],
                                             callback_context_);
     if (!arg_list) return nullptr;
+
+    // R7RS 6.10: the last operand of apply is a list. Every dispatch below
+    // walks it as a cons chain, so anything else (a number, a vector, an
+    // improper or circular list) raises here instead of being read as one.
+    requireProperList(tagged_.ensureTagged(arg_list));
 
     // Prepend any leading args (variables[1 .. num_vars-2]) onto the list, in
     // reverse order so the first leading arg ends up at the head.
@@ -771,6 +861,96 @@ Value* CallApplyCodegen::applyReduction(const std::string& op, Value* list_int) 
  * @return The call's tagged result, or a tagged null if the cons accessor
  *         callback is unavailable.
  */
+void CallApplyCodegen::emitApplyArityCheck(Function* func, Value* list_int,
+                                           uint64_t fixed_params, bool is_variadic) {
+    // The count this check compares against is the procedure's declared
+    // parameter count, which only the tagged-value ABI expresses: a callee
+    // reached here can also be an `extern` C declaration or a typed function
+    // with unboxed parameters, whose LLVM parameters say nothing about how
+    // many Scheme arguments it takes. Leave those to the extraction below and
+    // its own diagnostics rather than refuse every call to them.
+    if (!is_variadic) {
+        llvm::FunctionType* ft = func->getFunctionType();
+        if (ft->isVarArg() || ft->getReturnType() != ctx_.taggedValueType()) return;
+        bool all_tagged_prefix = ft->getNumParams() > 0;
+        bool seen_pointer_tail = false;
+        for (llvm::Type* t : ft->params()) {
+            if (t == ctx_.taggedValueType()) {
+                if (seen_pointer_tail) { all_tagged_prefix = false; break; }
+            } else if (t->isPointerTy()) {
+                seen_pointer_tail = true;   // capture storage
+            } else {
+                all_tagged_prefix = false;  // an unboxed or raw C parameter
+                break;
+            }
+        }
+        if (!all_tagged_prefix) return;
+    }
+    IRBuilder<>& b = ctx_.builder();
+    Function* current_func = b.GetInsertBlock()->getParent();
+    Function* cons_get_ptr = getTaggedConsGetPtrFunc();
+    if (!cons_get_ptr) return;
+
+    // Length of the argument list, counted once before anything is extracted.
+    BasicBlock* count_bb = BasicBlock::Create(ctx_.context(), "apply_arity_count", current_func);
+    BasicBlock* step_bb = BasicBlock::Create(ctx_.context(), "apply_arity_step", current_func);
+    BasicBlock* done_bb = BasicBlock::Create(ctx_.context(), "apply_arity_done", current_func);
+    BasicBlock* entry_bb = b.GetInsertBlock();
+    b.CreateBr(count_bb);
+    b.SetInsertPoint(count_bb);
+    PHINode* cursor = b.CreatePHI(ctx_.int64Type(), 2, "apply_arity_cursor");
+    PHINode* count = b.CreatePHI(ctx_.int64Type(), 2, "apply_arity_n");
+    cursor->addIncoming(list_int, entry_bb);
+    count->addIncoming(ConstantInt::get(ctx_.int64Type(), 0), entry_bb);
+    b.CreateCondBr(b.CreateICmpEQ(cursor, ConstantInt::get(ctx_.int64Type(), 0)), done_bb, step_bb);
+    b.SetInsertPoint(step_bb);
+    Value* next = b.CreateCall(cons_get_ptr,
+        {b.CreateIntToPtr(cursor, ctx_.ptrType()), ConstantInt::get(ctx_.int1Type(), 1)});
+    Value* next_count = b.CreateAdd(count, ConstantInt::get(ctx_.int64Type(), 1));
+    BasicBlock* step_exit = b.GetInsertBlock();
+    b.CreateBr(count_bb);
+    cursor->addIncoming(next, step_exit);
+    count->addIncoming(next_count, step_exit);
+
+    b.SetInsertPoint(done_bb);
+    // Capture storage arrives as trailing POINTER parameters, so the
+    // user-visible count is the leading run of tagged values.
+    uint64_t declared = 0;
+    for (llvm::Type* t : func->getFunctionType()->params()) {
+        if (t != ctx_.taggedValueType()) break;
+        ++declared;
+    }
+    const uint64_t expected = is_variadic ? fixed_params : declared;
+    Value* expected_val = ConstantInt::get(ctx_.int64Type(), expected);
+    Value* bad = is_variadic ? b.CreateICmpULT(count, expected_val)
+                             : b.CreateICmpNE(count, expected_val);
+    BasicBlock* bad_bb = BasicBlock::Create(ctx_.context(), "apply_arity_bad", current_func);
+    BasicBlock* ok_bb = BasicBlock::Create(ctx_.context(), "apply_arity_ok", current_func);
+    b.CreateCondBr(bad, bad_bb, ok_bb);
+
+    b.SetInsertPoint(bad_bb);
+    {
+        // The same refusal the closure path raises, in the same words: this is
+        // the call protocol, not an apply-specific rule.
+        Module& mod = ctx_.module();
+        Function* err = mod.getFunction("eshkol_procedure_call_error");
+        if (!err) {
+            err = Function::Create(
+                FunctionType::get(Type::getVoidTy(ctx_.context()),
+                                  {ctx_.ptrType(), ctx_.int64Type(), ctx_.int64Type(),
+                                   ctx_.int64Type()}, false),
+                Function::ExternalLinkage, "eshkol_procedure_call_error", &mod);
+            err->setDoesNotReturn();
+        }
+        Value* slot = b.CreateAlloca(ctx_.taggedValueType(), nullptr, "apply_arity_callee");
+        b.CreateStore(tagged_.packNull(), slot);
+        b.CreateCall(err, {slot, expected_val, count,
+                           ConstantInt::get(ctx_.int64Type(), is_variadic ? 1 : 0)});
+        b.CreateUnreachable();
+    }
+    b.SetInsertPoint(ok_bb);
+}
+
 Value* CallApplyCodegen::applyUserFunction(Function* func, Value* list_int) {
     std::string func_name = func->getName().str();
 
@@ -864,6 +1044,13 @@ Value* CallApplyCodegen::applyUserFunction(Function* func, Value* list_int) {
     }
 
     size_t num_params = func->arg_size();
+
+    // The call protocol applies to apply as well: a procedure is entered only
+    // with an argument count its declaration accepts. The extraction below
+    // reads a missing element as tagged null and walks past a surplus one, so
+    // without this check `(apply f '(0 1 2))` against a twenty-parameter `f`
+    // entered it with seventeen nulls and answered.
+    emitApplyArityCheck(func, list_int, fixed_params, is_variadic);
 
     // If function expects 0 arguments, just call it
     if (num_params == 0) {

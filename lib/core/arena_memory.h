@@ -1068,7 +1068,8 @@ uint64_t region_get_depth(void);
 eshkol_closure_env_t* arena_allocate_closure_env(arena_t* arena, size_t num_captures);
 
 // Allocate full closure structure (func_ptr + environment + sexpr for homoiconicity)
-// return_type_info: packed return type metadata (return_type | (input_arity << 8) | (hott_type_id << 16))
+// return_type_info: packed return type metadata; build it with
+//                   ESHKOL_CLOSURE_RETURN_TYPE_INFO (inc/eshkol/eshkol.h)
 // name: bound procedure name from (define name ...) or NULL for anonymous lambdas
 eshkol_closure_t* arena_allocate_closure(arena_t* arena, uint64_t func_ptr, uint64_t num_captures,
                                          uint64_t sexpr_ptr, uint64_t return_type_info,

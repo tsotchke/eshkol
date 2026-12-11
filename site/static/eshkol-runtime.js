@@ -2091,10 +2091,14 @@ class EshkolRuntime {
                         dv.setBigUint64(closure + 16, BigInt(sexprPtr), true);
                         dv.setUint32(closure + 24, Number(namePtr) >>> 0, true);
                         dv.setUint8(closure + 32, Number(BigInt(returnTypeInfo) & 0xffn));
+                        // The argument count occupies bits 8-23 of the metadata
+                        // word and two bytes of the object (33 and 35), and the
+                        // HoTT type id starts at bit 24: see
+                        // ESHKOL_CLOSURE_RETURN_TYPE_INFO.
                         dv.setUint8(closure + 33, Number((BigInt(returnTypeInfo) >> 8n) & 0xffn));
                         dv.setUint8(closure + 34, ((BigInt(packedInfo) >> 63n) ? 1 : 0) | (BigInt(namePtr) !== 0n ? 2 : 0));
-                        dv.setUint8(closure + 35, 0);
-                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 16n) & 0xffffffffn), true);
+                        dv.setUint8(closure + 35, Number((BigInt(returnTypeInfo) >> 16n) & 0xffn));
+                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 24n) & 0xffffffffn), true);
                         return closure;
                     });
                 },
@@ -2116,16 +2120,28 @@ class EshkolRuntime {
                 // target and the arguments into this record for its driver loop
                 // to read back. One bump allocation, memoised so every call in a
                 // module returns the same address; sized for the C struct's
-                // widest form (two u32 and a pointer padded to the tagged-value
-                // alignment, then ESHKOL_TAIL_TRANSFER_MAX_ARGS 16-byte slots).
+                // widest form (two u32 and two pointers, the target and the handoff,
+                // 16 bytes on wasm32, then ESHKOL_TAIL_TRANSFER_MAX_ARGS 16-byte slots).
                 // Linear memory starts zeroed and `_bump` never reuses, so
                 // `pending` reads 0 before the first transfer. One record is
                 // correct here where native needs a thread_local, because the
                 // browser lite runtime is single-threaded.
-                eshkol_tail_transfer_slot: (() => {
-                    let slot = 0;
-                    return () => (slot || (slot = rt._bump(16 + 32 * 16)));
-                })(),
+                // Dropping a queued transfer: the lite runtime keeps one record,
+                // zeroed by the engine before it reads it again.
+                eshkol_tail_transfer_reset: () => {
+                    // Zero the record's header: pending, argc and both code
+                    // addresses. A chain a guard discarded must leave nothing
+                    // for a driver entered afterwards.
+                    const slot = rt._tailTransferSlot || 0;
+                    if (!slot) return;
+                    const dv = new DataView((rt.memory || rt._importedMemory).buffer);
+                    dv.setUint32(slot, 0, true);
+                    dv.setUint32(slot + 4, 0, true);
+                    dv.setUint32(slot + 8, 0, true);
+                    dv.setUint32(slot + 12, 0, true);
+                },
+                eshkol_tail_transfer_slot: () =>
+                    (rt._tailTransferSlot || (rt._tailTransferSlot = rt._bump(16 + 32 * 16))),
                 // R7RS parameter-object runtime (make-parameter / parameterize):
                 // opaque no-ops in the browser lite runtime (no arena), matching
                 // the other hosted-runtime imports. Full fidelity on native + VM.
@@ -2464,6 +2480,12 @@ class EshkolRuntime {
                 eshkol_raise_not_pair: () => {
                     console.error('Eshkol: car/cdr of non-pair');
                     throw new Error('not a pair');
+                },
+                // apply, list->vector and other list walks reaching a tail
+                // that is neither a pair nor ().
+                eshkol_raise_improper_list: () => {
+                    console.error('Eshkol: improper list');
+                    throw new Error('improper list');
                 },
                 // Native constructor null checks use a non-returning failure
                 // path. Browser exceptions already degrade to a host throw.

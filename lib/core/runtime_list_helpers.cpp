@@ -943,6 +943,31 @@ void eshkol_raise_improper_list(const char* msg) {
                          msg ? msg : "improper list");
 }
 
+/**
+ * @brief Refuse a value that an iteration procedure was handed instead of a
+ *        list, naming the procedure.
+ *
+ * The iterators stop when their cursor is the empty list, so a value that is
+ * not a list at all used to read as "already finished" and the whole call
+ * became a silent no-op: `(for-each f 0)` did nothing and answered, where the
+ * bytecode engine raised on taking the car of 0. R7RS asks these procedures
+ * for lists; this is the refusal both engines now make.
+ */
+void eshkol_require_list_argument(const eshkol_tagged_value_t* value, const char* who) {
+    if (!value) return;
+    const uint8_t type = ESHKOL_GET_BASE_TYPE(value->type);
+    if (type == ESHKOL_VALUE_NULL) return;
+    if (type == ESHKOL_VALUE_HEAP_PTR) {
+        if (!value->data.ptr_val) return;   /* the empty list in pointer form */
+        if (ESHKOL_GET_SUBTYPE((void*)(uintptr_t)value->data.ptr_val) == HEAP_SUBTYPE_CONS) {
+            return;
+        }
+    }
+    eshkol_runtime_fatal(ESHKOL_EXCEPTION_TYPE_ERROR,
+                         "%s: argument is not a list",
+                         who ? who : "iteration");
+}
+
 /** @brief Reset the calling thread's recursion-depth counter to 0 (e.g. after recovering from a caught exception). */
 void eshkol_reset_recursion_depth(void) {
     __eshkol_recursion_depth = 0;
