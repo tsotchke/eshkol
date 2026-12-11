@@ -475,3 +475,11 @@ Pooled blocks are outside the active-arena heap usage while retained. Reuse
 checks the full block size against the active heap ceiling, including any
 excess over the requested size. An enforced ceiling terminates on a rejected
 charge. The pool cap separately bounds retained blocks.
+
+Arena blocks grow geometrically (each growth block doubles the last, up to
+64 MiB), so a region that allocated much releases blocks of 1 MiB and more
+into the pool. Leaving a `with-region` therefore trims the pool back to at most
+128 MiB (or the cap, if lower). The heap tracker charges each block's full size
+when the block is created, so an arena can be charged for up to one partly used
+growth block (under 64 MiB) beyond what it has filled; a program running close
+to `ESHKOL_MAX_HEAP` reaches it correspondingly earlier.

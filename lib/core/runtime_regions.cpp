@@ -362,6 +362,8 @@ void arena_merge_to_parent(arena_t* dest, arena_t* src) {
         dest->total_allocated += src->total_allocated;
         src->current_block = nullptr;
         src->total_allocated = 0;
+        arena_chain_changed(dest);
+        arena_chain_changed(src);
     }
 
     if (dest->thread_safe) arena_unlock(dest);
@@ -553,6 +555,9 @@ void region_destroy(eshkol_region_t* region) {
         eshkol_debug("Destroying region '%s', freeing %zu bytes", name, used);
         if (region->arena) {
             arena_destroy(region->arena);
+            // The region's large blocks went to the block pool; keep a bounded
+            // amount for the next region and return the rest.
+            arena_block_pool_trim(ARENA_BLOCK_POOL_REGION_EXIT_RETAIN);
         }
     }
     region->arena = nullptr;
