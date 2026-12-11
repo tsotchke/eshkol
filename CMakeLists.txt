@@ -8899,9 +8899,25 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
         -DESHKOL_RUN_TIMEOUT=600
         -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    # An assignment cell reached other than through a closure capture: value
+    # stored into an outer vector, a continuation re-entering its scope, nested
+    # region writes, and accessors returned past the binding procedure.
+    set(_region_cell_routes_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_assignment_cell_routes_test.esk")
+    add_test(NAME region_assignment_cell_routes_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_cell_routes_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_assignment_cell_routes_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_cell_routes_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_assignment_cell_routes_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
     set(_region_escape_routes_tests region_escape_routes_jit region_escape_routes_aot
         region_escape_mutable_state_jit region_escape_mutable_state_aot
-        region_namedlet_capture_prune_jit region_namedlet_capture_prune_aot)
+        region_namedlet_capture_prune_jit region_namedlet_capture_prune_aot
+        region_assignment_cell_routes_jit region_assignment_cell_routes_aot)
     if(NOT WIN32)
         add_test(NAME region_escape_routes_vm
             COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
@@ -8920,14 +8936,19 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     set_tests_properties(region_escape_routes_jit region_escape_routes_aot
         region_escape_mutable_state_jit region_escape_mutable_state_aot
         region_namedlet_capture_prune_jit region_namedlet_capture_prune_aot
+        region_assignment_cell_routes_jit region_assignment_cell_routes_aot
         PROPERTIES ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0")
     if(NOT WIN32)
         set_tests_properties(region_escape_routes_vm region_namedlet_capture_prune_vm
+            region_assignment_cell_routes_vm
             PROPERTIES
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
         add_test(NAME region_namedlet_capture_prune_vm
             COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_namedlet_prune_source}")
-        list(APPEND _region_escape_routes_tests region_namedlet_capture_prune_vm)
+        add_test(NAME region_assignment_cell_routes_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_cell_routes_source}")
+        list(APPEND _region_escape_routes_tests region_namedlet_capture_prune_vm
+             region_assignment_cell_routes_vm)
         add_test(NAME region_escape_mutable_state_vm
             COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
         add_test(NAME region_escape_mutable_state_vm_verify
@@ -8946,7 +8967,8 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         foreach(_audit_case
                 region_escape_routes:${_region_escape_routes_source}
                 region_escape_mutable_state:${_region_escape_mutable_source}
-                region_namedlet_capture_prune:${_region_namedlet_prune_source})
+                region_namedlet_capture_prune:${_region_namedlet_prune_source}
+                region_assignment_cell_routes:${_region_cell_routes_source})
             string(REGEX REPLACE ":.*" "" _audit_name "${_audit_case}")
             string(REGEX REPLACE "^[^:]*:" "" _audit_src "${_audit_case}")
             add_test(NAME ${_audit_name}_vm_audit
