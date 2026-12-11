@@ -19,6 +19,7 @@ Each program is classified as one of
   crash        an engine died on a signal while another engine completed
   timeout      an engine exceeded the per-run time limit while another finished
   invalid      no engine completed (a generator defect; counted, not a finding)
+  memory-cap   an engine passed the --max-rss-mb ceiling and was killed
   vm-error / aot-error / jit-error  that engine failed while the others agreed
   mixed        any other disagreement pattern
 
@@ -56,6 +57,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -70,19 +72,78 @@ VM_FATAL = re.compile(r"ERROR|OVERFLOW|unhandled native call|Assertion|Segmentat
 
 CFG = {}
 
+# Default memory ceiling for one generated program, in MiB. A program that
+# needs more than this is a finding, not a run to widen the cap for: an
+# uncapped sweep took a 512 GiB machine down on 2026-12-11 when three
+# engine processes reached 126, 117 and 51 GiB.
+DEFAULT_MAX_RSS_MB = 4096
+# Address space a JIT reserves without faulting it in. RLIMIT_AS counts
+# reservations, so it is set this much above the cap; the RSS watchdog below
+# enforces the cap itself, on every OS, including the ones that do not
+# enforce RLIMIT_AS at all (macOS).
+AS_HEADROOM_MB = 2048
+RSS_POLL_SECONDS = 0.5
+
+
+def max_rss_mb() -> int:
+    return int(CFG.get("max_rss_mb") or DEFAULT_MAX_RSS_MB)
+
+
+def capped_env(env=None) -> dict:
+    """The child environment with the heap ceiling the cap implies.
+
+    The runtime raises its own clean, catchable error at ESHKOL_MAX_HEAP, so a
+    runaway allocation is normally reported by the engine rather than killed;
+    RLIMIT_AS and the watchdog are what happens when it is not."""
+    out = dict(os.environ if env is None else env)
+    out.setdefault("ESHKOL_MAX_HEAP", f"{max_rss_mb()}MB")
+    return out
+
+
+def group_rss_mb(pgid: int) -> float:
+    """Resident size of every process in @pgid, in MiB, or 0.0 if unknown.
+
+    `ps -ax -o rss=,pgid=` is the one spelling both macOS and Linux accept,
+    and the whole group is measured because an engine run may fork (an AOT
+    compile drives the system linker)."""
+    try:
+        out = subprocess.run(["ps", "-ax", "-o", "rss=,pgid="], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, timeout=20).stdout.decode()
+    except (OSError, subprocess.SubprocessError):
+        return 0.0
+    total_kb = 0
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            try:
+                if int(parts[-1]) == pgid:
+                    total_kb += int(parts[-2])
+            except ValueError:
+                continue
+    return total_kb / 1024.0
+
 
 def run(cmd, timeout, cwd, env=None, fsize_mb=8):
-    """Return (status, rc, stdout, stderr); status in ok/error/signal/timeout.
+    """Return (status, rc, stdout, stderr); status in ok/error/signal/timeout/memory-cap.
 
     Output goes to files in the slot under RLIMIT_FSIZE, so a program that
     prints without end is stopped by SIGXFSZ (reported as a signal) instead of
-    filling memory or disk."""
+    filling memory or disk. Memory is bounded three ways: ESHKOL_MAX_HEAP in
+    the environment, RLIMIT_AS (where the OS enforces it) and an RSS watchdog
+    that kills the process group and reports `memory-cap`."""
     out_p, err_p = os.path.join(cwd, "run.out"), os.path.join(cwd, "run.err")
     limit = fsize_mb * 1024 * 1024
+    cap_mb = max_rss_mb()
+    as_limit = (cap_mb + AS_HEADROOM_MB) * 1024 * 1024
+    env = capped_env(env)
 
     def pre():
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        try:
+            resource.setrlimit(resource.RLIMIT_AS, (as_limit, as_limit))
+        except (ValueError, OSError):
+            pass  # not enforced here; the watchdog below is
 
     with open(out_p, "wb") as fo, open(err_p, "wb") as fe:
         try:
@@ -91,6 +152,23 @@ def run(cmd, timeout, cwd, env=None, fsize_mb=8):
         except OSError as e:
             return "error", -1, "", str(e)
         status = None
+        over_cap = threading.Event()
+        finished = threading.Event()
+
+        def watch():
+            # start_new_session makes the child its own group leader, so its
+            # pid is the pgid and only this run's processes are counted.
+            while not finished.wait(RSS_POLL_SECONDS):
+                if group_rss_mb(p.pid) > cap_mb:
+                    over_cap.set()
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                    return
+
+        watchdog = threading.Thread(target=watch, daemon=True)
+        watchdog.start()
         try:
             p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -100,6 +178,10 @@ def run(cmd, timeout, cwd, env=None, fsize_mb=8):
                 pass
             p.wait()
             status = "timeout"
+        finished.set()
+        watchdog.join(timeout=30)
+        if over_cap.is_set():
+            status = "memory-cap"
 
     def tail(path, n=1 << 20):
         with open(path, "rb") as fh:
@@ -107,6 +189,8 @@ def run(cmd, timeout, cwd, env=None, fsize_mb=8):
         return data.decode("utf-8", "replace")
 
     out, err = tail(out_p), tail(err_p)
+    if status == "memory-cap":
+        return "memory-cap", None, out, err + f"\nMEMORY-CAP: killed over {cap_mb} MiB resident\n"
     if status == "timeout":
         return "timeout", None, out, err
     if p.returncode < 0:
@@ -137,7 +221,7 @@ def run_engines(slot: str, text: str, engines=ENGINES) -> dict:
     with open(esk, "w") as fh:
         fh.write(text)
     t = CFG["timeout"]
-    env = dict(os.environ, ESHKOL_VM_NO_DISASM="1", ESHKOL_JIT_CACHE="0")
+    env = capped_env(dict(os.environ, ESHKOL_VM_NO_DISASM="1", ESHKOL_JIT_CACHE="0"))
     res = {}
     run_bin, vm = CFG["eshkol_run"], CFG["vm"]
     cwd = slot
@@ -178,6 +262,8 @@ def classify(res: dict) -> str:
     statuses = {k: r.status for k, r in res.items()}
     if all(s != "ok" for s in statuses.values()):
         return "invalid"
+    if any(s == "memory-cap" for s in statuses.values()):
+        return "memory-cap"
     if any(s == "timeout" for s in statuses.values()):
         return "timeout"
     if any(s == "signal" for s in statuses.values()):
@@ -504,6 +590,47 @@ def du_mb(path):
     return total / 1e6
 
 
+def self_test_memory_cap(workdir: str) -> int:
+    """Run a program that allocates without end and require it to be stopped.
+
+    The cap holds whether the runtime refuses the allocation itself (its
+    ESHKOL_MAX_HEAP error, reported as `error`) or the watchdog kills the
+    process (`memory-cap`). What must never happen is the program running to
+    completion, or the harness waiting for a timeout while the machine fills:
+    the check fails on `ok`, and on resident growth past the cap.
+    """
+    cap_mb = max_rss_mb()
+    slot = os.path.join(workdir, "memory-cap-self-test")
+    os.makedirs(slot, exist_ok=True)
+    # One live, growing list: every cell stays reachable, so no arena reset or
+    # region exit can give the memory back.
+    program = ("(define (grow acc n)\n"
+               "  (if (= n 0) (length acc) (grow (cons (make-vector 65536 n) acc) (- n 1))))\n"
+               "(display (grow '() 1000000))\n(newline)\n")
+    esk = os.path.join(slot, "prog.esk")
+    with open(esk, "w") as fh:
+        fh.write(program)
+    t0 = time.time()
+    status, rc, out, err = run([CFG["eshkol_run"], "-r", esk], max(60.0, CFG["timeout"]), slot,
+                               dict(os.environ, ESHKOL_JIT_CACHE="0"))
+    secs = time.time() - t0
+    print(f"memory-cap self-test: status={status} rc={rc} secs={secs:.1f} cap={cap_mb}MiB")
+    if status == "ok":
+        print("FAIL: the allocating program ran to completion; nothing bounded it", file=sys.stderr)
+        return 1
+    if status == "timeout":
+        print("FAIL: the program was stopped by the timeout, not by the memory cap", file=sys.stderr)
+        return 1
+    if status == "memory-cap":
+        print("PASS: the watchdog killed the program at the cap")
+        return 0
+    if "heap" in err.lower() or "memory" in err.lower() or "allocation" in err.lower():
+        print("PASS: the runtime refused the allocation at its heap ceiling")
+        return 0
+    print(f"FAIL: stopped for an unrelated reason: {err[-500:]!r}", file=sys.stderr)
+    return 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--build-dir", required=True)
@@ -516,6 +643,11 @@ def main():
     ap.add_argument("--depth", type=int, default=4)
     ap.add_argument("--shrink-budget", type=int, default=120)
     ap.add_argument("--max-disk-mb", type=float, default=5000)
+    ap.add_argument("--max-rss-mb", type=int, default=DEFAULT_MAX_RSS_MB,
+                    help="per-program memory ceiling: sets ESHKOL_MAX_HEAP and RLIMIT_AS, and "
+                         "kills a program whose resident set passes it (outcome `memory-cap`)")
+    ap.add_argument("--self-test-memory-cap", action="store_true",
+                    help="check that a deliberately allocating program is killed under the cap, and exit")
     ap.add_argument("--known", default=os.path.join(HERE, "..", "tests", "vm_parity", "diff_sweep_known.json"))
     ap.add_argument("--quick", action="store_true",
                     help="gate mode: fail on any disagreement not matched by a known signature")
@@ -536,13 +668,16 @@ def main():
         known, baseline = kj["known"], kj.get("quick_baseline", {})
     CFG.update(eshkol_run=os.path.join(a.build_dir, "eshkol-run"), workdir=workdir, timeout=a.timeout,
                depth=a.depth, shrink_budget=a.shrink_budget, known=known,
-               baseline=baseline if a.quick else {})
+               max_rss_mb=a.max_rss_mb, baseline=baseline if a.quick else {})
     vm = os.path.join(a.build_dir, "eshkol-vm-standalone-test")
     CFG["vm"] = vm if os.path.exists(vm) else os.path.join(a.build_dir, "eshkol-vm-standalone")
     for b in (CFG["eshkol_run"], CFG["vm"]):
         if not os.access(b, os.X_OK):
             print(f"missing engine binary: {b}", file=sys.stderr)
             return 2
+
+    if a.self_test_memory_cap:
+        return self_test_memory_cap(workdir)
 
     jobs = [(s, i) for s in seeds for i in range(a.start, a.start + a.count)]
     counts, findings, log = {}, {}, os.path.join(workdir, "results.jsonl")
