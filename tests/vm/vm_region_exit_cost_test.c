@@ -5,7 +5,8 @@
  * object table once per survivor, not once per object the region allocated:
  * the objects the mark visits, the survivors and the per-index operations are
  * the same at 0 and at 1.6M garbage pairs, and the freed indices come back in
- * one piece and are reused by the next region. Nested regions, root-class
+ * one piece and are reused by the next region, as are its arena blocks
+ * (through the region stack's bounded block pool). Nested regions, root-class
  * objects and the per-object path are checked as well: run with
  * ESHKOL_VM_REGION_VERIFY=1 the same program takes the per-object path, whose
  * work does scale with the garbage, and must give the same answers. */
@@ -98,8 +99,14 @@ int main(void) {
      * high-water mark does not move. */
     {
         int32_t before = vm->heap.next_free;
+        uint64_t reused_before = vm->heap.regions.pool.reused;
         int64_t s = 0;
         ExitCounts again = one_region(vm, R, 1600000, &s);
+        if (!vm_arena_poison_enabled())
+            check(vm->heap.regions.pool.reused > reused_before,
+                  "the next region grows from the blocks the last exit pooled");
+        check(vm->heap.regions.pool.bytes <= VM_ARENA_POOL_BYTES,
+              "pooled bytes stay within the bound");
         check(s == expect, "kept list intact on the reused indices");
         /* Only the 1000 kept pairs, promoted to the global heap, need new
          * indices; the 1.6M dropped pairs reuse the freed run. */

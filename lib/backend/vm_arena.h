@@ -115,12 +115,30 @@ typedef struct VmArenaBlock {
 } VmArenaBlock;
 
 /* ── Arena ── */
+/* Blocks a region exit released, kept for the next region's growth instead of
+ * being returned to the system allocator. Only power-of-two sizes from the
+ * default block size up to the growth ceiling are kept, one list per size, so
+ * a lookup is O(1); the total is bounded by VM_ARENA_POOL_BYTES, the same
+ * bound the native runtime keeps after a region exit. Owned by one
+ * VmRegionStack and never shared between threads. */
+#define VM_ARENA_POOL_CLASSES 40
+#ifndef VM_ARENA_POOL_BYTES
+#define VM_ARENA_POOL_BYTES ((size_t)128 << 20)
+#endif
+typedef struct {
+    struct VmArenaBlock* free_list[VM_ARENA_POOL_CLASSES];
+    size_t bytes;
+    uint64_t reused;     /* blocks handed out from the pool */
+    uint64_t released;   /* blocks the pool returned to the allocator */
+} VmArenaBlockPool;
+
 typedef struct {
     VmArenaBlock* current;
     size_t        default_block_size;
     size_t        total_allocated;
     size_t        total_used;
     int           n_blocks;
+    VmArenaBlockPool* pool;   /* NULL: blocks come from and go to malloc */
 } VmArena;
 
 /* ── Region ── */
@@ -136,6 +154,7 @@ typedef struct {
     VmRegion* stack[VM_ARENA_MAX_REGIONS];
     int       depth;
     VmArena   global_arena;  /* fallback when no region is active */
+    VmArenaBlockPool pool;   /* shared by global_arena and every region arena */
 
     /* Pending numeric conditions belong to the VM that owns these carriers. */
     const char* dual_error;
@@ -170,12 +189,70 @@ static inline void vm_arena_block_destroy(VmArenaBlock* b) {
     free(b);
 }
 
-static inline void vm_arena_init(VmArena* a, size_t block_size) {
+/** @return the pool class of a block of @p size, or -1 if it is not kept. */
+static inline int vm_arena_pool_class(size_t size) {
+    if (size < VM_ARENA_DEFAULT_BLOCK_SIZE || size > VM_ARENA_GROWTH_BLOCK_CEILING ||
+        (size & (size - 1)) != 0) return -1;
+    int c = 0;
+    while (((size_t)1 << c) < size) c++;
+    return c < VM_ARENA_POOL_CLASSES ? c : -1;
+}
+
+/** @brief A block of exactly @p size: from @p pool when it holds one. */
+static inline VmArenaBlock* vm_arena_block_obtain(VmArenaBlockPool* pool, size_t size) {
+    int c = pool ? vm_arena_pool_class(size) : -1;
+    if (c >= 0 && pool->free_list[c]) {
+        VmArenaBlock* b = pool->free_list[c];
+        pool->free_list[c] = b->next;
+        pool->bytes -= b->size;
+        pool->reused++;
+        b->used = 0;
+        b->next = NULL;
+        return b;
+    }
+    return vm_arena_block_create(size);
+}
+
+/** @brief Give a block nothing points into back: to @p pool while it has room
+ *         for a block of this size, otherwise to the allocator. Poison mode
+ *         never pools, so a released block is stamped and freed as before. */
+static inline void vm_arena_block_release(VmArenaBlockPool* pool, VmArenaBlock* b) {
+    if (!b) return;
+    int c = pool ? vm_arena_pool_class(b->size) : -1;
+    if (c >= 0 && !vm_arena_poison_enabled() &&
+        b->size <= VM_ARENA_POOL_BYTES - pool->bytes) {
+        b->used = 0;
+        b->next = pool->free_list[c];
+        pool->free_list[c] = b;
+        pool->bytes += b->size;
+        return;
+    }
+    if (pool) pool->released++;
+    vm_arena_block_destroy(b);
+}
+
+static inline void vm_arena_pool_destroy(VmArenaBlockPool* pool) {
+    for (int c = 0; c < VM_ARENA_POOL_CLASSES; c++) {
+        while (pool->free_list[c]) {
+            VmArenaBlock* b = pool->free_list[c];
+            pool->free_list[c] = b->next;
+            vm_arena_block_destroy(b);
+        }
+    }
+    pool->bytes = 0;
+}
+
+static inline void vm_arena_init_pooled(VmArena* a, size_t block_size, VmArenaBlockPool* pool) {
+    a->pool = pool;
     a->default_block_size = block_size ? block_size : VM_ARENA_DEFAULT_BLOCK_SIZE;
-    a->current = vm_arena_block_create(a->default_block_size);
+    a->current = vm_arena_block_obtain(pool, a->default_block_size);
     a->total_allocated = a->current ? a->current->size : 0;
     a->total_used = 0;
     a->n_blocks = a->current ? 1 : 0;
+}
+
+static inline void vm_arena_init(VmArena* a, size_t block_size) {
+    vm_arena_init_pooled(a, block_size, NULL);
 }
 
 static inline void vm_arena_destroy(VmArena* a) {
@@ -222,7 +299,7 @@ static inline void* vm_arena_alloc(VmArena* a, size_t size) {
         if (size > block_size) block_size = size;
         if (a->total_allocated > SIZE_MAX - block_size ||
             a->n_blocks == INT_MAX) return NULL;
-        VmArenaBlock* nb = vm_arena_block_create(block_size);
+        VmArenaBlock* nb = vm_arena_block_obtain(a->pool, block_size);
         if (!nb) return NULL;
         nb->next = a->current;
         a->current = nb;
@@ -290,7 +367,7 @@ static inline void vm_arena_reset(VmArena* a) {
 
 static inline void vm_region_stack_init(VmRegionStack* rs) {
     memset(rs, 0, sizeof(*rs));
-    vm_arena_init(&rs->global_arena, VM_ARENA_DEFAULT_BLOCK_SIZE);
+    vm_arena_init_pooled(&rs->global_arena, VM_ARENA_DEFAULT_BLOCK_SIZE, &rs->pool);
 }
 
 static inline void vm_region_stack_destroy(VmRegionStack* rs) {
@@ -304,6 +381,7 @@ static inline void vm_region_stack_destroy(VmRegionStack* rs) {
         rs->stack[rs->depth] = NULL;
     }
     vm_arena_destroy(&rs->global_arena);
+    vm_arena_pool_destroy(&rs->pool);
 }
 
 /* Get the active arena (current region's, or global) */
@@ -321,7 +399,8 @@ static inline VmRegion* vm_region_push(VmRegionStack* rs, const char* name, size
 
     VmRegion* r = (VmRegion*)malloc(sizeof(VmRegion));
     if (!r) return NULL;
-    vm_arena_init(&r->arena, size_hint ? size_hint : VM_ARENA_DEFAULT_BLOCK_SIZE);
+    vm_arena_init_pooled(&r->arena, size_hint ? size_hint : VM_ARENA_DEFAULT_BLOCK_SIZE,
+                         &rs->pool);
     r->parent = rs->depth > 0 ? rs->stack[rs->depth - 1] : NULL;
     r->escape_count = 0;
     r->name = name;

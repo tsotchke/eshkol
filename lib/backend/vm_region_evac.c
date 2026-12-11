@@ -1586,7 +1586,7 @@ static void vm_region_evacuate_pop(VM* vm) {
             keep_blocks++;
         } else {
             freed_bytes += b->size;
-            vm_arena_block_destroy(b);
+            vm_arena_block_release(&h->regions.pool, b);
         }
     }
     if (keep_head) {

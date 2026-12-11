@@ -456,6 +456,7 @@ static void vm_model_transaction_commit(VM* vm, const VmModelTransaction* tx) {
     arena->total_used += tx->arena.total_used;
     arena->n_blocks += tx->arena.n_blocks;
     arena->default_block_size = tx->arena.default_block_size;
+    arena->pool = tx->arena.pool;
     vm->heap.alloc_tick = 4095;
     heap_check_budget(&vm->heap);
 }
