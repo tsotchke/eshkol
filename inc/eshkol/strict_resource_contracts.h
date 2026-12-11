@@ -438,7 +438,7 @@ inline constexpr ModuleContract kModuleContracts[] = {
      "79612384c29b0fdf28b738f6588062a1916cd589588b3e9a617c112ac7de572b",
      kCoreThreadsContracts, sizeof(kCoreThreadsContracts) / sizeof(kCoreThreadsContracts[0])},
     {"agent.subprocess", "agent/subprocess.esk",
-     "f31051e751d6323fd1d61016f74e776b2fc9f823fe3005d2d0764bebbf1ee5bb",
+     "6f7ebaf847f2bc42928af99ca7af72c581926f8fa25218836fbeecb495acdcd7",
      kAgentSubprocessContracts,
      sizeof(kAgentSubprocessContracts) / sizeof(kAgentSubprocessContracts[0])},
     {"agent.unix_stream_socket", "agent/unix_stream_socket.esk",
