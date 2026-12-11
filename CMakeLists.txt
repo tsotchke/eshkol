@@ -6931,7 +6931,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     # measurements and what this does not yet assert.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_do_closure_memory_test.py")
         add_test(
-            NAME do_closure_memory_flat
+            NAME do_closure_memory_budget
             COMMAND ${Python3_EXECUTABLE}
                     "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_do_closure_memory_test.py"
                     --runner $<TARGET_FILE:eshkol-run>
@@ -6940,7 +6940,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                     --iterations 2000000
                     --max-rss-mb 1280
         )
-        set_tests_properties(do_closure_memory_flat PROPERTIES
+        set_tests_properties(do_closure_memory_budget PROPERTIES
             TIMEOUT 900
             PASS_REGULAR_EXPRESSION "PASS: do-loop closure memory within budget"
             FAIL_REGULAR_EXPRESSION "FAIL:|memory-cap|fatal signal")
