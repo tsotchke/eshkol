@@ -9054,10 +9054,10 @@ typedef struct {
 } VmReader;
 
 /* One reusable token buffer per thread; tokens never nest. */
-static _Thread_local char* vm_reader_buf;
-static _Thread_local size_t vm_reader_buf_cap;
+static ESHKOL_RUNTIME_THREAD_LOCAL char* vm_reader_buf;
+static ESHKOL_RUNTIME_THREAD_LOCAL size_t vm_reader_buf_cap;
 /* The message of the condition being raised, whole. */
-static _Thread_local char* vm_reader_message;
+static ESHKOL_RUNTIME_THREAD_LOCAL char* vm_reader_message;
 
 static void vm_reader_fail(VmReader* r, int lex, const char* fmt, ...) {
     va_list args;

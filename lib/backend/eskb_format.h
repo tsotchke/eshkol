@@ -21,7 +21,19 @@
 
 /* ── Magic & Version ── */
 #define ESKB_MAGIC   0x45534B42  /* "ESKB" */
+/* The version a file is written with when it needs nothing newer, and the
+ * newest version this build reads. A feature that changes what the running
+ * VM must understand raises the version of the files that use it, and only
+ * of those files: a program that uses no such feature keeps writing
+ * ESKB_VERSION so older builds go on reading it. An older build rejects a
+ * newer file by version, with its ordinary diagnostic, instead of executing
+ * instructions it has no handler for.
+ *
+ * 3: packed-append native ids, emitted for a string or symbol literal longer
+ *    than ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES. */
 #define ESKB_VERSION 2
+#define ESKB_VERSION_PACKED_APPEND 3
+#define ESKB_VERSION_MAX 3
 
 /* ── Section IDs ── */
 #define ESKB_SECTION_CONST  0  /* Constant pool */

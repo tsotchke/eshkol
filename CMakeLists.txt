@@ -3580,6 +3580,13 @@ if(TARGET eshkol-vm-static)
         set_tests_properties(vm_embed_threaded_compile PROPERTIES
             TIMEOUT 600 LABELS "vm;embed;regression"
             PASS_REGULAR_EXPRESSION "PASS: 4 threads")
+        # The same instances with every section end sweeping the name pool.
+        add_test(NAME vm_embed_threaded_compile_sweep_always
+            COMMAND vm_embed_threaded_compile_test)
+        set_tests_properties(vm_embed_threaded_compile_sweep_always PROPERTIES
+            ENVIRONMENT "ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1"
+            TIMEOUT 900 LABELS "vm;embed;regression"
+            PASS_REGULAR_EXPRESSION "PASS: 4 threads")
     endif()
 endif()
 
@@ -12527,6 +12534,18 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
     set_tests_properties(eshkol_vm_standalone_smoke PROPERTIES
         ENVIRONMENT "ESHKOL_VM_NO_DISASM=1")
 
+    # The compiler's name pool is swept by a precise collector over the
+    # registries that can hold an interned name. With the sweep thresholds
+    # forced to zero every section end sweeps, so a holder the collector does
+    # not know about is read after it was freed on the very first compile
+    # rather than only after a thousand names and a doubling. Same binary,
+    # same suite -- only the threshold differs.
+    add_test(NAME eshkol_vm_standalone_smoke_sweep_always
+        COMMAND eshkol-vm-standalone-test)
+    set_tests_properties(eshkol_vm_standalone_smoke_sweep_always PROPERTIES
+        ENVIRONMENT "ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1"
+        TIMEOUT 900 LABELS "vm;compiler;regression")
+
     add_executable(parser-stack-test tests/toolchain/parser_stack_test.cpp)
     target_link_libraries(parser-stack-test PRIVATE eshkol-workspace)
     add_test(NAME parser_explicit_stack COMMAND parser-stack-test)
@@ -17040,6 +17059,19 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
         set_tests_properties(read_long_source_vm_small_stack
             PROPERTIES TIMEOUT 1200 LABELS "parser;reader;regression;vm"
             PASS_REGULAR_EXPRESSION "PASS: vm source")
+    endif()
+    # Bytecode for a literal longer than one packed piece declares the
+    # version whose native ids it uses; a version-2 claim over those ids is
+    # refused by the loader.
+    if(TARGET eshkol-run AND TARGET eshkol-vm-standalone-test)
+        add_test(NAME eskb_packed_literal_version
+            COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/eskb_packed_literal_version_test.py
+                $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-standalone-test>
+                ${CMAKE_CURRENT_BINARY_DIR}/eskb_packed_literal_version)
+        set_tests_properties(eskb_packed_literal_version PROPERTIES
+            TIMEOUT 600 LABELS "vm;serialization;regression"
+            PASS_REGULAR_EXPRESSION "PASS: long-literal bytecode declares version 3")
     endif()
     add_test(NAME macro_definition_scope
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}

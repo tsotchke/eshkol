@@ -100,6 +100,18 @@
 #include "eshkol/backend/vm.h"
 #define VAL_ENV 38
 #define HEAP_ENV 36
+/* Thread-local storage, spelled as inc/eshkol/eshkol.h spells it. The VM
+ * sources are freestanding-safe and do not include that header, so the
+ * spelling is repeated here rather than depending on it; native Windows
+ * builds the VM stub instead, and __declspec(thread) keeps this translation
+ * unit portable anyway. */
+#if defined(__cplusplus)
+#define ESHKOL_RUNTIME_THREAD_LOCAL thread_local
+#elif defined(_MSC_VER)
+#define ESHKOL_RUNTIME_THREAD_LOCAL __declspec(thread)
+#else
+#define ESHKOL_RUNTIME_THREAD_LOCAL _Thread_local
+#endif
 /* Process-wide caches -- the compiler's interned names and the reader's
  * reusable token buffer -- are shared by every VM in the process, so they
  * are allocated here, before vm_embed_api.c redirects malloc/free to one
@@ -2482,6 +2494,13 @@ static int compile_and_run(const char* source) {
     FuncChunk main_chunk;
     vm_compile_section_enter();
     const int refused = compile_program_unit(source, &main_chunk);
+    /* The section ends HERE, before the peephole pass, the ESKB write and the
+     * run. Everything downstream reads the chunk, whose local names are
+     * strdup'd copies (add_local) and whose constants are packed into
+     * bytecode -- it holds no interned name, so a sweep at this point cannot
+     * pull anything out from under it. A vm_name_keep() added below this line
+     * would be a use-after-free: intern inside compile_program_unit, or open
+     * a section of your own around the new code. */
     vm_compile_section_leave(1);
     if (refused) return 1;
     /* Run peephole optimization before execution */
@@ -2713,6 +2732,8 @@ static int emit_eskb_with_options(const char* source,
     FuncChunk main_chunk; chunk_init_arrays(&main_chunk);
     vm_compile_section_enter();
     compile_source_to_chunk_with_options(source, &main_chunk, options);
+    /* Same rule as compile_and_run(): the ESKB emission below the leave reads
+     * only the chunk's own storage and must not intern a name. */
     vm_compile_section_leave(1);
     /* Never write bytecode for a program that failed to compile: an emitted
      * .eskb is indistinguishable from a good one once it leaves this process. */
@@ -2897,6 +2918,11 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
     /* setjmp boundary — catches fatal errors during compilation/execution */
     g_repl_jmp_active = 1;
     if (setjmp(g_repl_jmp) != 0) {
+        /* A fatal compile-time or runtime error longjmped here from inside
+         * however many compiler sections were open. End them all before
+         * anything else: the section lock is process-wide, so leaving it
+         * held would deadlock the next compile on any thread. */
+        vm_compile_section_abort();
         /* Error occurred — roll back */
         rs->chunk.code_len = code_start;
         rs->chunk.n_constants = const_start;
@@ -2907,12 +2933,13 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
         rs->vm->global_top = saved_global_top;
+        vm_compile_section_enter();
         vm_module_state_restore(&module_state_before);
+        vm_compile_section_leave(1);
         rs->vm->halted = 0;
         rs->vm->error = 0;
         g_repl_jmp_active = 0;
         printf("Error during evaluation\n");
-        vm_compile_section_leave(1);
         return -1;
     }
 
@@ -3633,6 +3660,32 @@ static int test_compiler_name_pool_bounded(void) {
     return ok;
 }
 
+/* A fatal compile-time error inside a REPL input longjmps out of however
+ * many compiler sections were open. The section lock is process-wide, so if
+ * that path left it held the next compile would never start -- in this
+ * process or in any other thread of it. The session must answer the next
+ * input normally, and a second instance must still be able to compile. */
+static int test_repl_compile_error_then_compile(void) {
+    ReplSession* rs = repl_session_create();
+    int ok = rs != NULL;
+    /* A module that cannot be resolved is a compile-time refusal, and the
+     * REPL's recovery point is the error path that unwinds the sections. */
+    if (ok) ok = repl_session_eval(rs, "(import (no-such-library-here))", 0) == -1;
+    if (ok) ok = repl_session_eval(rs, "(define after-error 7)", 0) == 0;
+    if (ok) ok = repl_session_eval(rs, "(display (+ after-error 1))", 0) == 0;
+    if (ok) ok = repl_session_eval(rs, "(import (still-no-such-library))", 0) == -1;
+    if (ok) ok = repl_session_eval(rs, "(display after-error)", 0) == 0;
+    if (rs) repl_session_destroy(rs);
+    /* A fresh session proves the lock is free for the next compiler section. */
+    if (ok) {
+        ReplSession* next = repl_session_create();
+        ok = next != NULL && repl_session_eval(next, "(display 1)", 0) == 0;
+        if (next) repl_session_destroy(next);
+    }
+    printf("  test_repl_compile_error_then_compile: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
+
 int main(int argc, char** argv) {
     /* Engine parity: this binary links the front end, so it installs the REAL
      * linear (no-cloning) judgment — the same TypeChecker the LLVM engine uses,
@@ -3813,6 +3866,7 @@ int main(int argc, char** argv) {
         printf("\n=== Tests complete ===\n");
         if (!test_parameter_save_refusal()) return 1;
         if (!test_compiler_name_pool_bounded()) return 1;
+        if (!test_repl_compile_error_then_compile()) return 1;
         int source_failures = run_source_tests();
         if (source_failures != 0) return 1;
     }

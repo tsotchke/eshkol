@@ -36,7 +36,7 @@ struct EshkolVmInstance {
     char last_error[512];
 };
 
-static _Thread_local EshkolVmInstance* vm_embed_active;
+static ESHKOL_RUNTIME_THREAD_LOCAL EshkolVmInstance* vm_embed_active;
 
 static size_t vm_embed_hash(const void* p) {
     return ((uintptr_t)p >> 4) % VM_EMBED_ALLOC_BUCKETS;

@@ -67,9 +67,33 @@ static size_t g_vm_names_kept_at_last_sweep;
 #include <pthread.h>
 static pthread_mutex_t g_vm_compile_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
-static _Thread_local int t_vm_compile_depth;
+/* The nesting depth is per thread. ESHKOL_RUNTIME_THREAD_LOCAL is the
+ * project's spelling (inc/eshkol/eshkol.h): _Thread_local on C compilers,
+ * __declspec(thread) on MSVC, thread_local in C++. The VM is not built on
+ * native Windows (a stub stands in there), but the spelling stays portable
+ * so the Windows lane cannot be the thing that discovers it. */
+static ESHKOL_RUNTIME_THREAD_LOCAL int t_vm_compile_depth;
 
 static void vm_names_reclaim(void);
+
+/* Sweep thresholds exist to amortize the sweep, and they also hide a root
+ * the sweep does not know about until a run interns 1024 names and doubles.
+ * ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS (or a build that defines
+ * ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1) drops both thresholds to zero, so
+ * every section end sweeps and a missing root is a use-after-free the first
+ * time it is read. The sanitizer gate runs with it set. */
+static int vm_names_sweep_always(void) {
+#if defined(ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS) && ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS
+    return 1;
+#else
+    static int cached = -1;
+    if (cached < 0) {
+        const char* v = getenv("ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS");
+        cached = (v && *v && strcmp(v, "0") != 0) ? 1 : 0;
+    }
+    return cached;
+#endif
+}
 
 /** @brief Begin a compiler section on this thread (nestable). */
 static void vm_compile_section_enter(void) {
@@ -85,6 +109,22 @@ static void vm_compile_section_leave(int reclaim) {
     if (t_vm_compile_depth <= 0) return;
     if (--t_vm_compile_depth > 0) return;
     if (reclaim) vm_names_reclaim();
+#ifndef ESHKOL_VM_WASM
+    pthread_mutex_unlock(&g_vm_compile_lock);
+#endif
+}
+
+/** @brief End every section this thread has open, however deeply nested.
+ *
+ * A fatal compile-time error does not return through the enters that are on
+ * the stack: it longjmps to the REPL's recovery point (g_repl_jmp), so the
+ * depth is whatever it had reached and the lock would stay held, deadlocking
+ * the next compile on any thread. The recovery point calls this instead of
+ * one leave. Nothing is swept here: the registries are rolled back right
+ * after, and a sweep is cheaper to postpone than to get wrong. */
+static void vm_compile_section_abort(void) {
+    if (t_vm_compile_depth <= 0) return;
+    t_vm_compile_depth = 0;
 #ifndef ESHKOL_VM_WASM
     pthread_mutex_unlock(&g_vm_compile_lock);
 #endif
@@ -8748,8 +8788,10 @@ static void vm_names_mark(unsigned char* marks, const char* name) {
 }
 
 static void vm_names_reclaim(void) {
-    if (!g_vm_names_cap || g_vm_names_count < 1024 ||
-        g_vm_names_count < 2 * g_vm_names_kept_at_last_sweep)
+    if (!g_vm_names_cap) return;
+    if (!vm_names_sweep_always() &&
+        (g_vm_names_count < 1024 ||
+         g_vm_names_count < 2 * g_vm_names_kept_at_last_sweep))
         return;
     unsigned char* marks = (unsigned char*)vm_process_realloc(NULL, g_vm_names_cap);
     if (!marks) return;

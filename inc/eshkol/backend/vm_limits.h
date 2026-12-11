@@ -155,8 +155,20 @@ void eshkol_vm_install_tensor_limit(uint64_t max_elements, int active);
 #error "ESHKOL_VM_MAX_CODE must be positive"
 #endif
 
-#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS >= 50000000
-#error "ESHKOL_VM_PACKED_STRING_MAX_BYTES leaves no safe packed-fid range"
+/* The three packed-literal fid ranges are laid out 50,000,000 ids apart from
+ * 2,000,000,000, and the last of them must still end below the signed
+ * instruction-operand ceiling. An ESHKOL_VM_PACKED_STRING_MAX_BYTES override
+ * sets the pack count, so it is the override that is bounded here: a value
+ * that would run one range into the next, or the symbol range past INT32_MAX,
+ * is refused at compile time rather than silently aliasing host natives. */
+#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1 >     ESHKOL_VM_PACKED_APPEND_FID_BASE - ESHKOL_VM_PACKED_STRING_FID_BASE
+#error "ESHKOL_VM_PACKED_STRING_MAX_BYTES runs the packed-string fids into the append fids"
+#endif
+#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1 >     ESHKOL_VM_PACKED_SYMBOL_FID_BASE - ESHKOL_VM_PACKED_APPEND_FID_BASE
+#error "ESHKOL_VM_PACKED_STRING_MAX_BYTES runs the packed-append fids into the symbol fids"
+#endif
+#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1 >     INT32_MAX - ESHKOL_VM_PACKED_SYMBOL_FID_BASE
+#error "ESHKOL_VM_PACKED_STRING_MAX_BYTES pushes the packed-symbol fids past INT32_MAX"
 #endif
 
 #if ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES <= 0 || \

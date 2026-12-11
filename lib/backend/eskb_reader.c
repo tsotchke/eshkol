@@ -117,6 +117,21 @@ static int eskb_operand_is_code_target(uint8_t op) {
            op == ESKB_OP_PUSH_HANDLER;
 }
 
+/* A packed-append native id is an ESKB_VERSION_PACKED_APPEND feature: a file
+ * that declares an older version must not contain one, or a build that
+ * trusted the version would execute an id it has no handler for. */
+static int eskb_code_uses_packed_append(const EskbModule* mod) {
+    enum { ESKB_OP_NATIVE_CALL = 37 };
+    for (int pc = 0; pc < mod->code_len; ++pc) {
+        if (mod->opcodes[pc] != ESKB_OP_NATIVE_CALL) continue;
+        const int32_t fid = mod->operands[pc];
+        if (fid >= ESHKOL_VM_PACKED_APPEND_FID_BASE &&
+            fid < ESHKOL_VM_PACKED_APPEND_FID_LIMIT)
+            return 1;
+    }
+    return 0;
+}
+
 static int eskb_parse_payload(const uint8_t* payload, size_t payload_len, EskbModule* mod) {
     EskbReader r;
     eskb_reader_init(&r, payload, payload_len);
@@ -325,7 +340,7 @@ int eskb_load_memory(const void* data, size_t size, EskbModule* mod) {
     EskbHeader hdr;
     memcpy(&hdr, file_data, sizeof(hdr));
     if (hdr.magic != ESKB_MAGIC) return -1;
-    if (hdr.version != ESKB_VERSION) return -1;
+    if (hdr.version < ESKB_VERSION || hdr.version > ESKB_VERSION_MAX) return -1;
 
     const uint8_t* payload = file_data + sizeof(hdr);
     size_t payload_len = size - sizeof(hdr);
@@ -336,6 +351,12 @@ int eskb_load_memory(const void* data, size_t size, EskbModule* mod) {
     }
 
     if (eskb_parse_payload(payload, payload_len, mod) < 0) {
+        eskb_module_free(mod);
+        return -1;
+    }
+
+    /* The declared version must cover what the code actually uses. */
+    if (hdr.version < ESKB_VERSION_PACKED_APPEND && eskb_code_uses_packed_append(mod)) {
         eskb_module_free(mod);
         return -1;
     }
@@ -373,8 +394,9 @@ int eskb_load_file(const char* path, EskbModule* mod) {
             memcpy(&hdr, file_data, sizeof(hdr));
             if (hdr.magic != ESKB_MAGIC) {
                 fprintf(stderr, "ERROR: bad magic 0x%08X (expected 0x%08X)\n", hdr.magic, ESKB_MAGIC);
-            } else if (hdr.version != ESKB_VERSION) {
-                fprintf(stderr, "ERROR: unsupported version %u (expected %u)\n", hdr.version, ESKB_VERSION);
+            } else if (hdr.version < ESKB_VERSION || hdr.version > ESKB_VERSION_MAX) {
+                fprintf(stderr, "ERROR: unsupported version %u (expected %u to %u)\n",
+                        hdr.version, (unsigned)ESKB_VERSION, (unsigned)ESKB_VERSION_MAX);
             } else {
                 const uint8_t* payload = file_data + sizeof(hdr);
                 size_t payload_len = (size_t)file_len - sizeof(hdr);
