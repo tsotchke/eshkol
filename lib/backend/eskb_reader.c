@@ -404,7 +404,22 @@ int eskb_load_file(const char* path, EskbModule* mod) {
                 if (computed_crc != hdr.checksum) {
                     fprintf(stderr, "ERROR: CRC32 mismatch (file=0x%08X computed=0x%08X)\n", hdr.checksum, computed_crc);
                 } else {
-                    fprintf(stderr, "ERROR: invalid ESKB payload\n");
+                    /* eskb_parse_payload() fills a module it does not clear
+                     * first (eskb_load_memory() clears it), so clear it here. */
+                    EskbModule probe;
+                    memset(&probe, 0, sizeof(probe));
+                    if (eskb_parse_payload(payload, payload_len, &probe) == 0 &&
+                        hdr.version < ESKB_VERSION_PACKED_APPEND &&
+                        eskb_code_uses_packed_append(&probe)) {
+                        fprintf(stderr,
+                                "ERROR: file declares version %u but its code uses "
+                                "version %u instructions\n",
+                                hdr.version, (unsigned)ESKB_VERSION_PACKED_APPEND);
+                        eskb_module_free(&probe);
+                    } else {
+                        eskb_module_free(&probe);
+                        fprintf(stderr, "ERROR: invalid ESKB payload\n");
+                    }
                 }
             }
         }

@@ -352,6 +352,11 @@ static int vm_embed_finish(EshkolVmInstance* inst, int status, const char* fallb
 static void vm_embed_release_instance(EshkolVmInstance* inst) {
     repl_session_destroy(inst->session);
     inst->session = NULL;
+    /* The compiler's macro registry is process-wide, but its entries were
+     * charged to this instance and the bulk teardown below reclaims them.
+     * Forget them here (without freeing) so the next instance cannot read
+     * storage this one returned. */
+    vm_macro_forget_all();
     free(inst->natives);
     vm_embed_clear_output(inst);
     /* Only compiler scratch allocations may remain after full teardown. */

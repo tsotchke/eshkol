@@ -17063,16 +17063,14 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
     # Bytecode for a literal longer than one packed piece declares the
     # version whose native ids it uses; a version-2 claim over those ids is
     # refused by the loader.
-    if(TARGET eshkol-run AND TARGET eshkol-vm-standalone-test)
-        add_test(NAME eskb_packed_literal_version
-            COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/eskb_packed_literal_version_test.py
-                $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-standalone-test>
-                ${CMAKE_CURRENT_BINARY_DIR}/eskb_packed_literal_version)
-        set_tests_properties(eskb_packed_literal_version PROPERTIES
-            TIMEOUT 600 LABELS "vm;serialization;regression"
-            PASS_REGULAR_EXPRESSION "PASS: long-literal bytecode declares version 3")
-    endif()
+    add_executable(eskb_packed_literal_version_test tests/vm/eskb_packed_literal_version_test.c)
+    target_include_directories(eskb_packed_literal_version_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    add_test(NAME eskb_packed_literal_version
+        COMMAND eskb_packed_literal_version_test ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(eskb_packed_literal_version PROPERTIES
+        TIMEOUT 120 LABELS "vm;serialization;regression"
+        PASS_REGULAR_EXPRESSION "PASS: bytecode declares the version its native ids need")
     add_test(NAME macro_definition_scope
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/macros/macro_definition_scope_test.py
