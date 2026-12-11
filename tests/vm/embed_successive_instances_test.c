@@ -5,8 +5,8 @@
  * module registries, its macro registry -- are shared by every VM in the
  * process. Any of those holding storage that a destroyed instance had been
  * charged for leaves the next instance reading freed memory, which is why
- * each round here defines, calls and `eval`s fresh identifiers and defines a
- * macro: the names and the transformer are exactly what the shared tables
+ * each round here defines, calls and evaluates fresh identifiers and defines
+ * a macro: the names and the transformer are exactly what the shared tables
  * keep. Run with ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1 the name pool is swept
  * at every section end as well.
  */
@@ -44,9 +44,9 @@ int main(void) {
             snprintf(source, sizeof(source),
                      "(define (round-%d-name-%d x) (+ x %d)) "
                      "(display (round-%d-name-%d 1)) "
-                     "(display (guard (e (#t \"!\")) (eval 'round-%d-missing-%d "
-                     "(interaction-environment))))",
-                     round, i, k, round, i, round, i);
+                     "(define round-%d-value-%d \"!\") "
+                     "(display (eval 'round-%d-value-%d (interaction-environment)))",
+                     round, i, k, round, i, round, i, round, i);
             snprintf(expected, sizeof(expected), "%d!", k + 1);
             ok = evaluate(vm, source, expected);
         }

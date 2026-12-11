@@ -199,6 +199,9 @@ static Value vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
     c->n_locals = old_locals;
     c->stack_depth = old_depth;
     free_node(lambda);
+    /* Sweeps here too: an embedded session may never reach another top-level
+     * compilation boundary, so an eval loop is exactly the case the pool has
+     * to stay bounded through. */
     vm_compile_section_leave(1);
 
     if (!failed && vm_ensure_const_cap(vm, c->n_constants)) {

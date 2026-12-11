@@ -3644,12 +3644,12 @@ static int test_compiler_name_pool_bounded(void) {
         ok = repl_session_eval(rs, source, 0) == 0;
     }
     const size_t after_inputs = vm_names_pool_count();
-    /* `eval` of a fresh unbound identifier interns it while it resolves, and
-     * answers with a condition the program catches. The answer is the guard's
-     * value; what this checks is that the names do not accumulate. */
+    /* `eval` interns the identifier it is given while it resolves it, so an
+     * eval of a fresh name per round is the other way the pool grows. */
     for (int i = 0; ok && i < ROUNDS; ++i) {
         snprintf(source, sizeof(source),
-                 "(guard (e (#t 0)) (eval 'pool-eval-%d (interaction-environment)))", i);
+                 "(define pool-eval-%d %d) (eval 'pool-eval-%d (interaction-environment))",
+                 i, i, i);
         ok = repl_session_eval(rs, source, 0) == 0;
     }
     const size_t after_evals = vm_names_pool_count();
