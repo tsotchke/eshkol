@@ -12,6 +12,7 @@
 #include "../../inc/eshkol/core/symbol_syntax.h"
 #include "../../inc/eshkol/core/string_escape.h"
 #include "../../inc/eshkol/core/reader_limits.h"
+#include "../../inc/eshkol/core/unicode.h"
 
 #include <cstdio>
 #include <cstdint>
@@ -444,13 +445,95 @@ static eshkol_tagged_value_t read_vector(arena_t* arena, FILE* fp) {
 #define ESHKOL_READER_NOINLINE
 #endif
 
-// Leaf: string literal "..." (audit C4: bound *every* write into buf).
-// Previously only the non-escape branch checked `len < 4095`; the
-// escape branch wrote buf[len++] unconditionally. A crafted source
-// with 4100+ `\\` escapes overflowed the stack buffer — stack smash
-// / return-address overwrite surface reachable via (read port) on
-// untrusted input. Apply the bound uniformly and consume-without-
-// storing past the cap so the delimiter search still terminates.
+extern "C" void eshkol_runtime_fatal(eshkol_exception_type_t type, const char* fmt, ...);
+
+/* The text of one token -- a number, an identifier, a |...| identifier, a
+ * string literal, a `#` form or a character name -- accumulates in a heap
+ * buffer that grows as the token does. The buffer lives on the heap, so the
+ * leaf readers keep small stack frames however deep the datum nests, and a
+ * token has no length limit of its own: the one bound is the documented
+ * input-size cap (eshkol_reader_max_source_bytes(), ESHKOL_MAX_SOURCE_BYTES,
+ * 0 for none). A token over the cap is consumed to its end, so the stream
+ * resumes after it, and `read` raises a read-error naming the cap; a token is
+ * never split into several data or cut short. */
+struct ReaderToken {
+    char* data;
+    size_t len;    /* bytes stored */
+    size_t cap;    /* bytes allocated */
+    size_t limit;  /* the input-size cap, 0 for none */
+    size_t seen;   /* bytes the token spans, stored or not */
+    bool no_memory;
+};
+
+static void reader_token_init(ReaderToken* t) {
+    t->cap = 64;
+    t->data = (char*)malloc(t->cap);
+    t->len = 0;
+    t->limit = eshkol_reader_max_source_bytes();
+    t->seen = 0;
+    t->no_memory = (t->data == nullptr);
+    if (t->data) t->data[0] = '\0';
+}
+
+/* Appends one byte. Past the cap, or once memory has run out, the byte is
+ * counted but not stored; reader_token_check reports the condition when the
+ * token has been read to its end. The stored text stays NUL-terminated. */
+static void reader_token_push(ReaderToken* t, char c) {
+    t->seen++;
+    if (t->no_memory || (t->limit != 0 && t->len >= t->limit)) return;
+    if (t->len + 1 >= t->cap) {
+        size_t next_cap = t->cap * 2;
+        char* grown = (char*)realloc(t->data, next_cap);
+        if (!grown) {
+            t->no_memory = true;
+            return;
+        }
+        t->data = grown;
+        t->cap = next_cap;
+    }
+    t->data[t->len++] = c;
+    t->data[t->len] = '\0';
+}
+
+static void reader_token_free(ReaderToken* t) {
+    free(t->data);
+    t->data = nullptr;
+    t->len = t->cap = 0;
+}
+
+/* Releases the token and raises a catchable read-error carrying @p message. */
+static void reader_token_raise(ReaderToken* t, const char* message) {
+    reader_token_free(t);
+    eshkol_runtime_fatal(ESHKOL_EXCEPTION_READ_ERROR, "%s", message);
+}
+
+/* Called once the whole token has been consumed: true when it was stored
+ * whole. Otherwise the token is released and a read-error is raised, naming
+ * the input-size cap or the allocation that failed. */
+static bool reader_token_check(ReaderToken* t) {
+    char message[384];
+    if (t->limit != 0 && t->seen > t->limit) {
+        snprintf(message, sizeof(message),
+                 "read: token is %zu bytes, over the %zu-byte input cap "
+                 "(raise it with ESHKOL_MAX_SOURCE_BYTES or --max-source-bytes=N; "
+                 "0 removes the cap)",
+                 t->seen, t->limit);
+        reader_token_raise(t, message);
+        return false;
+    }
+    if (t->no_memory || !t->data) {
+        snprintf(message, sizeof(message),
+                 "read: out of memory holding a %zu-byte token", t->seen);
+        reader_token_raise(t, message);
+        return false;
+    }
+    return true;
+}
+
+// Leaf: string literal "...". Every byte, escaped or not, goes through
+// reader_token_push, so the literal grows on the heap and is bounded only by
+// the input-size cap; past the cap the rest of the literal is consumed
+// without being stored, so the closing-quote search still terminates.
 static int read_hosted_string_escape(FILE* fp, unsigned char out[4], size_t* out_len) {
     unsigned char raw[16];
     size_t n = 0;
@@ -518,10 +601,9 @@ static int read_hosted_string_escape(FILE* fp, unsigned char out[4], size_t* out
 
 static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_string_literal(
     arena_t* arena, FILE* fp) {
-    size_t cap = 64, len = 0;
-    char* buf = (char*)malloc(cap);
+    ReaderToken text;
+    reader_token_init(&text);
     int ch;
-    if (!buf) return make_null_tagged();
     while ((ch = fgetc(fp)) != EOF && ch != '"') {
         if (ch == '\\') {
             unsigned char decoded[4] = {0, 0, 0, 0};
@@ -530,182 +612,137 @@ static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_string_literal(
             if (status != ESHKOL_STRING_ESCAPE_OK) {
                 fprintf(stderr, "read: %s string escape\n",
                         status == ESHKOL_STRING_ESCAPE_INCOMPLETE ? "incomplete" : "malformed");
-                free(buf);
+                reader_token_free(&text);
                 return make_null_tagged();
             }
-            for (size_t i = 0; i < decoded_len; i++) {
-                if (len == 1024 * 1024) {
-                    fprintf(stderr, "read: string literal exceeds 1048576 bytes\n");
-                    free(buf);
-                    return make_null_tagged();
-                }
-                if (len == cap) {
-                    size_t next_cap = cap * 2;
-                    char* grown = (char*)realloc(buf, next_cap);
-                    if (!grown) { free(buf); return make_null_tagged(); }
-                    buf = grown;
-                    cap = next_cap;
-                }
-                buf[len++] = (char)decoded[i];
-            }
+            for (size_t i = 0; i < decoded_len; i++)
+                reader_token_push(&text, (char)decoded[i]);
         } else {
-            if (len == 1024 * 1024) {
-                fprintf(stderr, "read: string literal exceeds 1048576 bytes\n");
-                free(buf);
-                return make_null_tagged();
-            }
-            if (len == cap) {
-                size_t next_cap = cap * 2;
-                char* grown = (char*)realloc(buf, next_cap);
-                if (!grown) { free(buf); return make_null_tagged(); }
-                buf = grown;
-                cap = next_cap;
-            }
-            buf[len++] = (char)ch;
+            reader_token_push(&text, (char)ch);
         }
     }
-    eshkol_tagged_value_t result = make_string_tagged(arena, buf, len);
-    free(buf);
+    if (!reader_token_check(&text)) return make_eof_tagged();
+    eshkol_tagged_value_t result = make_string_tagged(arena, text.data, text.len);
+    reader_token_free(&text);
     return result;
 }
 
-// Leaf: #t / #f / #\char / unknown-#-symbol. NOT #( — that is dispatched
-// directly by read_atom before any of these buffers would be reserved,
-// so the recursive #(-nesting chain never pays for this frame.
-static eshkol_tagged_value_t reader_number_or_symbol(arena_t* arena, const char* buf, int blen);
-
-static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_hash_non_vector(
-    arena_t* arena, FILE* fp, int ch) {
-    if (ch == 't') {
-        int next = fgetc(fp);
-        if (reader_token_delimiter(next)) {
-            if (next != EOF) ungetc(next, fp);
-            return make_bool_tagged(1);
-        }
-        ungetc(next, fp);
-        // Could be #true
-        char rest[16];
-        int rlen = 0;
-        rest[rlen++] = 'r';
-        while (rlen < 15) {
-            int c = fgetc(fp);
-            if (reader_token_delimiter(c)) {
-                if (c != EOF) ungetc(c, fp);
-                break;
-            }
-            rest[rlen++] = c;
-        }
-        rest[rlen] = '\0';
-        if (strcmp(rest, "rue") == 0) return make_bool_tagged(1);
-        return make_bool_tagged(1); // fallback
-    }
-    if (ch == 'f') {
-        int next = fgetc(fp);
-        if (reader_token_delimiter(next)) {
-            if (next != EOF) ungetc(next, fp);
-            return make_bool_tagged(0);
-        }
-        ungetc(next, fp);
-        // Could be #false — consume rest and return false
-        while (1) {
-            int c = fgetc(fp);
-            if (reader_token_delimiter(c)) {
-                if (c != EOF) ungetc(c, fp);
-                break;
-            }
-        }
-        return make_bool_tagged(0);
-    }
-    if (ch == '\\') {
-        // Character literal
-        int c1 = fgetc(fp);
-        if (c1 == EOF) return make_eof_tagged();
-        int c2 = fgetc(fp);
-        if (reader_token_delimiter(c2)) {
-            if (c2 != EOF) ungetc(c2, fp);
-            return make_char_tagged(c1);
-        }
-        // Multi-char name: space, newline, tab, etc.
-        char name[32];
-        name[0] = c1;
-        name[1] = c2;
-        int nlen = 2;
-        while (nlen < 31) {
-            int c = fgetc(fp);
-            if (reader_token_delimiter(c)) {
-                if (c != EOF) ungetc(c, fp);
-                break;
-            }
-            name[nlen++] = c;
-        }
-        name[nlen] = '\0';
-        if (strcmp(name, "space") == 0) return make_char_tagged(' ');
-        if (strcmp(name, "newline") == 0) return make_char_tagged('\n');
-        if (strcmp(name, "tab") == 0) return make_char_tagged('\t');
-        if (strcmp(name, "return") == 0) return make_char_tagged('\r');
-        if (strcmp(name, "null") == 0) return make_char_tagged(0);
-        if (name[0] == 'x') {
-            // Hex character: #\x41
-            int codepoint = (int)strtol(name + 1, NULL, 16);
-            return make_char_tagged(codepoint);
-        }
-        return make_char_tagged(c1); // fallback: first char
-    }
-    // Any other # form: a prefixed number (#x1F, #e1.5, #i1/2+3i) or a symbol.
-    char buf[256];
-    buf[0] = '#';
-    buf[1] = (char)ch;
-    int blen = 2;
-    while (blen < 255) {
+// Reads the rest of an ordinary token -- everything up to the next delimiter
+// -- onto @p t. The delimiter stays in the stream.
+static void reader_token_read_to_delimiter(ReaderToken* t, FILE* fp) {
+    for (;;) {
         int c = fgetc(fp);
         if (reader_token_delimiter(c)) {
             if (c != EOF) ungetc(c, fp);
-            break;
+            return;
         }
-        buf[blen++] = (char)c;
+        reader_token_push(t, (char)c);
     }
-    return reader_number_or_symbol(arena, buf, blen);
 }
-
-extern "C" void eshkol_runtime_fatal(eshkol_exception_type_t type, const char* fmt, ...);
 
 // A delimited token is a number exactly when the shared R7RS number-syntax
 // recognizer says so (inc/eshkol/core/number_syntax.h) -- the grammar the
 // source parser, string->number and the bytecode VM use -- and an identifier
 // otherwise. Number syntax with no value (1/0, #e+inf.0) is a read error, not
-// a symbol that happens to be spelled like a number.
-static eshkol_tagged_value_t reader_number_or_symbol(arena_t* arena, const char* buf, int blen) {
+// a symbol that happens to be spelled like a number. Releases @p t.
+static eshkol_tagged_value_t reader_number_or_symbol(arena_t* arena, ReaderToken* t) {
+    if (!reader_token_check(t)) return make_eof_tagged();
     eshkol_tagged_value_t value;
-    eshkol_numsyn_status_t st = eshkol_number_from_syntax(arena, buf, (size_t)blen, 10, &value);
-    if (st == ESHKOL_NUMSYN_OK) return value;
-    if (st == ESHKOL_NUMSYN_NOT_A_NUMBER) return make_symbol_tagged(arena, buf, blen);
-    eshkol_runtime_fatal(ESHKOL_EXCEPTION_READ_ERROR, "read: %.*s: %s", blen, buf,
-                         eshkol_number_syntax_status_message(st));
-    return make_symbol_tagged(arena, buf, blen);
+    eshkol_numsyn_status_t st = eshkol_number_from_syntax(arena, t->data, t->len, 10, &value);
+    if (st == ESHKOL_NUMSYN_NOT_A_NUMBER) value = make_symbol_tagged(arena, t->data, t->len);
+    if (st == ESHKOL_NUMSYN_OK || st == ESHKOL_NUMSYN_NOT_A_NUMBER) {
+        reader_token_free(t);
+        return value;
+    }
+    char message[384];
+    const int shown = t->len > 96 ? 96 : (int)t->len;
+    snprintf(message, sizeof(message), "read: %.*s%s: %s", shown, t->data,
+             t->len > 96 ? "..." : "", eshkol_number_syntax_status_message(st));
+    reader_token_raise(t, message);
+    return make_eof_tagged();
+}
+
+// Leaf: #t / #f / #\char / any other # token. NOT #( — that is dispatched
+// directly by read_atom, so the recursive #(-nesting chain never pays for
+// this frame.
+static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_hash_non_vector(
+    arena_t* arena, FILE* fp, int ch) {
+    ReaderToken t;
+    reader_token_init(&t);
+    if (ch == '\\') {
+        // Character literal. The first character after `#\` belongs to the
+        // literal even when it is a delimiter: `#\(`, `#\ `, `#\;`.
+        int c1 = fgetc(fp);
+        if (c1 == EOF) {
+            reader_token_free(&t);
+            return make_eof_tagged();
+        }
+        reader_token_push(&t, (char)c1);
+        reader_token_read_to_delimiter(&t, fp);
+        if (!reader_token_check(&t)) return make_eof_tagged();
+        const char* name = t.data;
+        const size_t len = t.len;
+        int32_t cp = (unsigned char)name[0];
+        uint32_t scalar = 0;
+        int invalid = 0;
+        const size_t hex_bytes = eshkol_char_hex_literal(name, len, &scalar, &invalid);
+        if (len == 1) {
+            cp = (unsigned char)name[0];
+        } else if (hex_bytes == len && invalid) {
+            char message[384];
+            const int shown = len > 96 ? 96 : (int)len;
+            snprintf(message, sizeof(message),
+                     "read: character literal #\\%.*s%s names no Unicode scalar value",
+                     shown, name, len > 96 ? "..." : "");
+            reader_token_raise(&t, message);
+            return make_eof_tagged();
+        } else if (hex_bytes == len) {
+            cp = (int32_t)scalar;
+        } else if (strcmp(name, "space") == 0) {
+            cp = ' ';
+        } else if (strcmp(name, "newline") == 0) {
+            cp = '\n';
+        } else if (strcmp(name, "tab") == 0) {
+            cp = '\t';
+        } else if (strcmp(name, "return") == 0) {
+            cp = '\r';
+        } else if (strcmp(name, "null") == 0) {
+            cp = 0;
+        } else if (eshkol_utf8_read_scalar(name, len, &scalar) == len) {
+            cp = (int32_t)scalar;  // one multi-byte character: #\λ
+        }
+        // Any other spelling keeps the reader's historical reading: the
+        // first character, with the rest of the token consumed.
+        reader_token_free(&t);
+        return make_char_tagged(cp);
+    }
+    // Any other # form: #t / #true / #f / #false, a prefixed number (#x1F,
+    // #e1.5, #i1/2+3i) or a symbol -- read whole, then classified.
+    reader_token_push(&t, '#');
+    reader_token_push(&t, (char)ch);
+    reader_token_read_to_delimiter(&t, fp);
+    if (!reader_token_check(&t)) return make_eof_tagged();
+    if (strcmp(t.data, "#t") == 0 || strcmp(t.data, "#true") == 0) {
+        reader_token_free(&t);
+        return make_bool_tagged(1);
+    }
+    if (strcmp(t.data, "#f") == 0 || strcmp(t.data, "#false") == 0) {
+        reader_token_free(&t);
+        return make_bool_tagged(0);
+    }
+    return reader_number_or_symbol(arena, &t);
 }
 
 // Leaf: number, rational, or symbol.
 static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_number_or_symbol(
     arena_t* arena, FILE* fp, int first_char) {
-    char buf[256];
-    buf[0] = (char)first_char;
-    int blen = 1;
-    while (blen < 255) {
-        int ch = fgetc(fp);
-        if (reader_token_delimiter(ch)) {
-            if (ch != EOF) ungetc(ch, fp);
-            break;
-        }
-        buf[blen++] = (char)ch;
-    }
-    buf[blen] = '\0';
-
-    return reader_number_or_symbol(arena, buf, blen);
+    ReaderToken t;
+    reader_token_init(&t);
+    reader_token_push(&t, (char)first_char);
+    reader_token_read_to_delimiter(&t, fp);
+    return reader_number_or_symbol(arena, &t);
 }
 
-// Read an atom (number, symbol, string, #t, #f, #\char, #(vector).
-// Thin dispatcher — see the stack-frame-size comment above
-// read_atom_string_literal for why the heavy branches are split out.
 // Leaf: R7RS 7.1.1 vertical-line identifier, called with the opening bar
 // already consumed.
 //
@@ -714,31 +751,27 @@ static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_number_or_symbol(
 //
 // `\\` is accepted too (a superset of the grammar — R7RS gives a symbol no
 // two-character backslash spelling, so `write` emits `\x5c;`, but refusing to
-// READ `\\` would reject input every other Scheme accepts). Own function, and
-// NOINLINE, for the same reason the string-literal branch is: its 4 KB buffer
-// must not be charged to every frame of a deep `(((...)))` recursion.
+// READ `\\` would reject input every other Scheme accepts). The spelling
+// accumulates in a growable heap token, like every other token.
 //
 // A malformed or unterminated escape yields the EOF sentinel — the same
 // "malformed datum" signal the rest of this reader uses — plus one diagnostic,
 // rather than a partial symbol that would surface later as a mystery.
 static ESHKOL_READER_NOINLINE eshkol_tagged_value_t
 read_atom_vertical_line_symbol(arena_t* arena, FILE* fp) {
-    char buf[4096];
-    size_t len = 0;
+    ReaderToken t;
+    reader_token_init(&t);
     int ch;
-
-    auto push = [&buf, &len](char c) {
-        if (len < sizeof(buf) - 1) buf[len++] = c;
-        /* else: silently drop past the cap, matching the string-literal
-         * reader's documented length ceiling. */
-    };
 
     while ((ch = fgetc(fp)) != EOF) {
         if (ch == '|') {
-            return make_symbol_tagged(arena, buf, len);
+            if (!reader_token_check(&t)) return make_eof_tagged();
+            eshkol_tagged_value_t sym = make_symbol_tagged(arena, t.data, t.len);
+            reader_token_free(&t);
+            return sym;
         }
         if (ch != '\\') {
-            push((char)ch);
+            reader_token_push(&t, (char)ch);
             continue;
         }
 
@@ -760,6 +793,7 @@ read_atom_vertical_line_symbol(arena_t* arena, FILE* fp) {
             if (digits == 0 || term != ';') {
                 fprintf(stderr, "read: malformed hex escape in |...| symbol — "
                                 "expected \\x<hex digits>;\n");
+                reader_token_free(&t);
                 return make_eof_tagged();
             }
             char utf8[4];
@@ -767,9 +801,10 @@ read_atom_vertical_line_symbol(arena_t* arena, FILE* fp) {
             if (n == 0) {
                 fprintf(stderr, "read: hex escape \\x%lx; in |...| symbol is "
                                 "outside Unicode range (max 10FFFF)\n", cp);
+                reader_token_free(&t);
                 return make_eof_tagged();
             }
-            for (int i = 0; i < n; i++) push(utf8[i]);
+            for (int i = 0; i < n; i++) reader_token_push(&t, utf8[i]);
             continue;
         }
 
@@ -778,16 +813,21 @@ read_atom_vertical_line_symbol(arena_t* arena, FILE* fp) {
             fprintf(stderr, "read: unknown escape \\%c in |...| symbol — R7RS "
                             "7.1.1 allows \\a \\b \\t \\n \\r \\| \\\\ and "
                             "\\x<hex>;\n", (char)esc);
+            reader_token_free(&t);
             return make_eof_tagged();
         }
-        push((char)decoded);
+        reader_token_push(&t, (char)decoded);
     }
 
+    reader_token_free(&t);
     fprintf(stderr, "read: unterminated |...| symbol — no closing vertical "
                     "line before end of input\n");
     return make_eof_tagged();
 }
 
+// Read an atom (number, symbol, string, #t, #f, #\char, #(vector).
+// Thin dispatcher — see the stack-frame-size comment above
+// read_atom_string_literal for why the heavy branches are split out.
 static eshkol_tagged_value_t read_atom(arena_t* arena, FILE* fp, int first_char) {
     if (first_char == '"') return read_atom_string_literal(arena, fp);
 

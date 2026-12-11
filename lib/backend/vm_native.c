@@ -1,4 +1,6 @@
 #include "../../inc/eshkol/core/number_syntax.h"
+#include "../../inc/eshkol/core/reader_limits.h"
+#include "../../inc/eshkol/core/unicode.h"
 #include "../../inc/eshkol/core/http_syntax.h"
 #include "../../inc/eshkol/core/websocket_handshake.h"
 #include <eshkol/core/linear_solve_portable.h>
@@ -8940,7 +8942,97 @@ static void vm_newline_current(VM* vm) {
  * same conservative depth bound on every platform.
  */
 #define VM_READER_MAX_DEPTH 512
-#define VM_READER_MAX_TOKEN ESHKOL_VM_PACKED_STRING_MAX_BYTES
+
+/* The text of one token -- a string literal, a |...| identifier, a number,
+ * an identifier, a `#` form or a character name -- accumulates in a heap
+ * buffer that grows as the token does, bounded only by the documented
+ * input-size cap (eshkol_reader_max_source_bytes(): ESHKOL_MAX_SOURCE_BYTES,
+ * `--max-source-bytes=N`, 0 for none) -- the same cap, and the same reading,
+ * as the native reader (lib/core/runtime_reader_hosted.cpp). A token over the
+ * cap is consumed to its end, so the port resumes after it, and `read` raises
+ * a condition naming the cap; a token is never split or cut short. */
+typedef struct {
+    char* data;
+    size_t len;    /* bytes stored */
+    size_t cap;    /* bytes allocated */
+    size_t limit;  /* bytes the token may hold */
+    size_t seen;   /* bytes the token spans, stored or not */
+    int no_memory;
+} VmReaderToken;
+
+/* A failure that names its cause, raised as a catchable condition by
+ * vm_reader_from_port once the reader has unwound. */
+static _Thread_local char vm_reader_condition[384];
+
+static void vm_reader_fail(VM* vm, int* ok, const char* message) {
+    if (!vm_reader_condition[0])
+        snprintf(vm_reader_condition, sizeof(vm_reader_condition), "%s", message);
+    if (ok) *ok = 0;
+    if (vm) vm->error = 1;
+}
+
+static void vm_reader_token_init(VmReaderToken* t) {
+    size_t cap = eshkol_reader_max_source_bytes();
+    t->limit = (cap == 0 || cap > (size_t)INT32_MAX) ? (size_t)INT32_MAX : cap;
+    t->cap = 64;
+    t->data = (char*)malloc(t->cap);
+    t->len = 0;
+    t->seen = 0;
+    t->no_memory = t->data == NULL;
+    if (t->data) t->data[0] = '\0';
+}
+
+/* Appends one byte. Past the limit, or once memory has run out, the byte is
+ * counted but not stored; vm_reader_token_check reports it when the token
+ * has been read to its end. The stored text stays NUL-terminated. */
+static void vm_reader_token_push(VmReaderToken* t, int byte) {
+    t->seen++;
+    if (t->no_memory || t->len >= t->limit) return;
+    if (t->len + 1 >= t->cap) {
+        size_t next_cap = t->cap * 2;
+        char* grown = (char*)realloc(t->data, next_cap);
+        if (!grown) { t->no_memory = 1; return; }
+        t->data = grown;
+        t->cap = next_cap;
+    }
+    t->data[t->len++] = (char)byte;
+    t->data[t->len] = '\0';
+}
+
+static void vm_reader_token_free(VmReaderToken* t) {
+    free(t->data);
+    t->data = NULL;
+}
+
+/* Called once the whole token has been consumed: 1 when it was stored whole;
+ * otherwise the token is released and the failure recorded. */
+static int vm_reader_token_check(VM* vm, VmReaderToken* t, int* ok) {
+    char message[384];
+    if (t->seen > t->limit) {
+        size_t cap = eshkol_reader_max_source_bytes();
+        if (cap != 0 && t->seen > cap)
+            snprintf(message, sizeof(message),
+                     "read: token is %zu bytes, over the %zu-byte input cap "
+                     "(raise it with ESHKOL_MAX_SOURCE_BYTES or --max-source-bytes=N; "
+                     "0 removes the cap)",
+                     t->seen, cap);
+        else
+            snprintf(message, sizeof(message),
+                     "read: token is %zu bytes, more than a VM string holds (%zu)",
+                     t->seen, t->limit);
+        vm_reader_token_free(t);
+        vm_reader_fail(vm, ok, message);
+        return 0;
+    }
+    if (t->no_memory || !t->data) {
+        snprintf(message, sizeof(message),
+                 "read: out of memory holding a %zu-byte token", t->seen);
+        vm_reader_token_free(t);
+        vm_reader_fail(vm, ok, message);
+        return 0;
+    }
+    return 1;
+}
 
 static Value vm_reader_datum(VM* vm, VmPort* port, int depth, int* ok, int* eof);
 static void vm_dispatch_native(VM* vm, int fid);
@@ -9222,48 +9314,27 @@ static int vm_reader_decode_escape(VM* vm, VmPort* port,
 }
 
 static Value vm_reader_string(VM* vm, VmPort* port, int* ok) {
-    size_t cap = 64, len = 0;
-    char* bytes = (char*)malloc(cap);
-    if (!bytes) { *ok = 0; vm->error = 1; return NIL_VAL; }
+    VmReaderToken text;
+    vm_reader_token_init(&text);
     for (;;) {
         int ch = vm_port_read_byte(port);
-        if (ch < 0) { free(bytes); *ok = 0; vm->error = 1; return NIL_VAL; }
+        if (ch < 0) { vm_reader_token_free(&text); *ok = 0; vm->error = 1; return NIL_VAL; }
         if (ch == '"') break;
         if (ch == '\\') {
             unsigned char decoded[4] = {0, 0, 0, 0};
             size_t decoded_len = 0;
             if (vm_reader_decode_escape(vm, port, decoded, &decoded_len, ok) != 0) {
-                free(bytes); return NIL_VAL;
+                vm_reader_token_free(&text); return NIL_VAL;
             }
-            for (size_t i = 0; i < decoded_len; i++) {
-                if (len >= VM_READER_MAX_TOKEN) {
-                    free(bytes); *ok = 0; vm->error = 1; return NIL_VAL;
-                }
-                if (len == cap) {
-                    size_t next_cap = cap * 2;
-                    char* grown = (char*)realloc(bytes, next_cap);
-                    if (!grown) { free(bytes); *ok = 0; vm->error = 1; return NIL_VAL; }
-                    bytes = grown;
-                    cap = next_cap;
-                }
-                bytes[len++] = (char)decoded[i];
-            }
+            for (size_t i = 0; i < decoded_len; i++)
+                vm_reader_token_push(&text, decoded[i]);
             continue;
         }
-        if (len >= VM_READER_MAX_TOKEN) {
-            free(bytes); *ok = 0; vm->error = 1; return NIL_VAL;
-        }
-        if (len == cap) {
-            size_t next_cap = cap * 2;
-            char* grown = (char*)realloc(bytes, next_cap);
-            if (!grown) { free(bytes); *ok = 0; vm->error = 1; return NIL_VAL; }
-            bytes = grown;
-            cap = next_cap;
-        }
-        bytes[len++] = (char)ch;
+        vm_reader_token_push(&text, ch);
     }
-    Value result = vm_reader_string_value(vm, bytes, len, 0);
-    free(bytes);
+    if (!vm_reader_token_check(vm, &text, ok)) return NIL_VAL;
+    Value result = vm_reader_string_value(vm, text.data, text.len, 0);
+    vm_reader_token_free(&text);
     return result;
 }
 
@@ -9276,39 +9347,24 @@ static Value vm_reader_string(VM* vm, VmPort* port, int* ok) {
  * Malformed input sets *ok = 0 and vm->error, the same failure channel
  * vm_reader_string uses, rather than returning a truncated symbol. */
 static Value vm_reader_vertical_line_symbol(VM* vm, VmPort* port, int* ok) {
-    size_t cap = 64, len = 0;
-    char* bytes = (char*)malloc(cap);
-    if (!bytes) { *ok = 0; vm->error = 1; return NIL_VAL; }
-
-#define VM_READER_BAR_PUSH(byte)                                              \
-    do {                                                                      \
-        if (len >= VM_READER_MAX_TOKEN) {                                     \
-            free(bytes); *ok = 0; vm->error = 1; return NIL_VAL;               \
-        }                                                                     \
-        if (len + 1 >= cap) {                                                 \
-            size_t next_cap = cap * 2;                                        \
-            char* grown = (char*)realloc(bytes, next_cap);                    \
-            if (!grown) { free(bytes); *ok = 0; vm->error = 1; return NIL_VAL; } \
-            bytes = grown; cap = next_cap;                                    \
-        }                                                                     \
-        bytes[len++] = (char)(byte);                                          \
-    } while (0)
+    VmReaderToken t;
+    vm_reader_token_init(&t);
 
     for (;;) {
         int ch = vm_port_read_byte(port);
         if (ch < 0) {
             fprintf(stderr, "ERROR: unterminated |...| symbol — no closing "
                             "vertical line before end of input\n");
-            free(bytes); *ok = 0; vm->error = 1; return NIL_VAL;
+            vm_reader_token_free(&t); *ok = 0; vm->error = 1; return NIL_VAL;
         }
         if (ch == '|') break;
-        if (ch != '\\') { VM_READER_BAR_PUSH(ch); continue; }
+        if (ch != '\\') { vm_reader_token_push(&t, ch); continue; }
 
         int esc = vm_port_read_byte(port);
         if (esc < 0) {
             fprintf(stderr, "ERROR: unterminated |...| symbol — no closing "
                             "vertical line before end of input\n");
-            free(bytes); *ok = 0; vm->error = 1; return NIL_VAL;
+            vm_reader_token_free(&t); *ok = 0; vm->error = 1; return NIL_VAL;
         }
         if (esc == 'x' || esc == 'X') {
             unsigned long cp = 0;
@@ -9327,15 +9383,15 @@ static Value vm_reader_vertical_line_symbol(VM* vm, VmPort* port, int* ok) {
             if (digits == 0 || term != ';') {
                 fprintf(stderr, "ERROR: malformed hex escape in |...| symbol — "
                                 "expected \\x<hex digits>;\n");
-                free(bytes); *ok = 0; vm->error = 1; return NIL_VAL;
+                vm_reader_token_free(&t); *ok = 0; vm->error = 1; return NIL_VAL;
             }
             n_bytes = eshkol_symbol_utf8_encode(cp, utf8);
             if (n_bytes == 0) {
                 fprintf(stderr, "ERROR: hex escape \\x%lx; in |...| symbol is "
                                 "outside Unicode range (max 10FFFF)\n", cp);
-                free(bytes); *ok = 0; vm->error = 1; return NIL_VAL;
+                vm_reader_token_free(&t); *ok = 0; vm->error = 1; return NIL_VAL;
             }
-            for (int i = 0; i < n_bytes; ++i) VM_READER_BAR_PUSH(utf8[i]);
+            for (int i = 0; i < n_bytes; ++i) vm_reader_token_push(&t, (unsigned char)utf8[i]);
             continue;
         }
         int decoded = eshkol_symbol_escape_value((unsigned char)esc);
@@ -9343,81 +9399,103 @@ static Value vm_reader_vertical_line_symbol(VM* vm, VmPort* port, int* ok) {
             fprintf(stderr, "ERROR: unknown escape \\%c in |...| symbol — R7RS "
                             "7.1.1 allows \\a \\b \\t \\n \\r \\| \\\\ and "
                             "\\x<hex>;\n", (char)esc);
-            free(bytes); *ok = 0; vm->error = 1; return NIL_VAL;
+            vm_reader_token_free(&t); *ok = 0; vm->error = 1; return NIL_VAL;
         }
-        VM_READER_BAR_PUSH(decoded);
+        vm_reader_token_push(&t, decoded);
     }
-#undef VM_READER_BAR_PUSH
 
-    Value result = vm_reader_string_value(vm, bytes, len, 1);
-    free(bytes);
+    if (!vm_reader_token_check(vm, &t, ok)) return NIL_VAL;
+    Value result = vm_reader_string_value(vm, t.data, t.len, 1);
+    vm_reader_token_free(&t);
     return result;
 }
 
-static Value vm_reader_token(VM* vm, VmPort* port, int first, int* ok) {
-    size_t cap = 64, len = 0;
-    char* token = (char*)malloc(cap);
-    if (!token) { *ok = 0; vm->error = 1; return NIL_VAL; }
-    token[len++] = (char)first;
-    while (!vm_reader_delimiter(vm_port_peek_byte(port))) {
-        int ch = vm_port_read_byte(port);
-        if (len >= VM_READER_MAX_TOKEN) {
-            free(token); *ok = 0; vm->error = 1; return NIL_VAL;
-        }
-        if (len + 1 >= cap) {
-            size_t next_cap = cap * 2;
-            char* grown = (char*)realloc(token, next_cap);
-            if (!grown) { free(token); *ok = 0; vm->error = 1; return NIL_VAL; }
-            token = grown;
-            cap = next_cap;
-        }
-        token[len++] = (char)ch;
+/* Reads the character named after `#\`, as the native reader does: the
+ * first character belongs to the literal even when it is a delimiter (`#\(`,
+ * `#\ `), then the name runs to the next delimiter. */
+static Value vm_reader_character(VM* vm, VmPort* port, int* ok) {
+    VmReaderToken t;
+    vm_reader_token_init(&t);
+    int first = vm_port_read_byte(port);
+    if (first < 0) {
+        vm_reader_token_free(&t); *ok = 0; vm->error = 1; return NIL_VAL;
     }
-    token[len] = '\0';
+    vm_reader_token_push(&t, first);
+    while (!vm_reader_delimiter(vm_port_peek_byte(port)))
+        vm_reader_token_push(&t, vm_port_read_byte(port));
+    if (!vm_reader_token_check(vm, &t, ok)) return NIL_VAL;
+    const char* name = t.data;
+    size_t len = t.len;
+    int64_t cp = (unsigned char)name[0];
+    uint32_t scalar = 0;
+    int invalid = 0;
+    size_t hex_bytes = eshkol_char_hex_literal(name, len, &scalar, &invalid);
+    if (len == 1) {
+        cp = (unsigned char)name[0];
+    } else if (hex_bytes == len && invalid) {
+        char message[384];
+        snprintf(message, sizeof(message),
+                 "read: character literal #\\%.96s%s names no Unicode scalar value",
+                 name, len > 96 ? "..." : "");
+        vm_reader_token_free(&t);
+        vm_reader_fail(vm, ok, message);
+        return NIL_VAL;
+    } else if (hex_bytes == len) {
+        cp = (int64_t)scalar;
+    } else if (!strcmp(name, "space")) {
+        cp = ' ';
+    } else if (!strcmp(name, "newline")) {
+        cp = '\n';
+    } else if (!strcmp(name, "tab")) {
+        cp = '\t';
+    } else if (!strcmp(name, "return")) {
+        cp = '\r';
+    } else if (!strcmp(name, "null")) {
+        cp = 0;
+    } else if (eshkol_utf8_read_scalar(name, len, &scalar) == len) {
+        cp = (int64_t)scalar;  /* one multi-byte character: #\λ */
+    }
+    vm_reader_token_free(&t);
+    return (Value){.type = VAL_CHAR, .as.i = cp};
+}
+
+static Value vm_reader_token(VM* vm, VmPort* port, int first, int* ok) {
+    VmReaderToken t;
+    if (first == '#' && vm_port_peek_byte(port) == '\\') {
+        (void)vm_port_read_byte(port);
+        return vm_reader_character(vm, port, ok);
+    }
+    vm_reader_token_init(&t);
+    vm_reader_token_push(&t, first);
+    while (!vm_reader_delimiter(vm_port_peek_byte(port)))
+        vm_reader_token_push(&t, vm_port_read_byte(port));
+    if (!vm_reader_token_check(vm, &t, ok)) return NIL_VAL;
+    const char* token = t.data;
+    size_t len = t.len;
 
     if (!strcmp(token, "#t") || !strcmp(token, "#true")) {
-        free(token); return BOOL_VAL(1);
+        vm_reader_token_free(&t); return BOOL_VAL(1);
     }
     if (!strcmp(token, "#f") || !strcmp(token, "#false")) {
-        free(token); return BOOL_VAL(0);
-    }
-    if (!strncmp(token, "#\\", 2)) {
-        const char* spelling = token + 2;
-        int64_t cp = !strcmp(spelling, "space") ? ' ' :
-                     !strcmp(spelling, "newline") ? '\n' :
-                     !strcmp(spelling, "tab") ? '\t' :
-                     !strcmp(spelling, "return") ? '\r' :
-                     !strcmp(spelling, "null") ? 0 :
-                     (unsigned char)spelling[0];
-        if (spelling[0] == 'x' && spelling[1] != '\0') {
-            char* hex_end = NULL;
-            errno = 0;
-            long parsed = strtol(spelling + 1, &hex_end, 16);
-            if (errno == 0 && hex_end && *hex_end == '\0' &&
-                parsed >= 0 && parsed <= 0x10ffffL)
-                cp = (int64_t)parsed;
-        }
-        free(token);
-        return (Value){.type = VAL_CHAR, .as.i = cp};
+        vm_reader_token_free(&t); return BOOL_VAL(0);
     }
 
     /* A number exactly when the shared R7RS recognizer says so; number
      * syntax with no value (1/0, #e+inf.0) is a read error, not a symbol. */
     {
         eshkol_numsyn_status_t st = vm_push_number_from_text(vm, token, len, 10);
-        if (st == ESHKOL_NUMSYN_OK) { free(token); return vm_pop(vm); }
+        if (st == ESHKOL_NUMSYN_OK) { vm_reader_token_free(&t); return vm_pop(vm); }
         if (st != ESHKOL_NUMSYN_NOT_A_NUMBER) {
-            char msg[160];
-            snprintf(msg, sizeof(msg), "read: %.64s: %s", token,
-                     eshkol_number_syntax_status_message(st));
-            free(token);
-            vm_raise_error_msg(vm, msg);
-            *ok = 0;
+            char msg[384];
+            snprintf(msg, sizeof(msg), "read: %.96s%s: %s", token,
+                     len > 96 ? "..." : "", eshkol_number_syntax_status_message(st));
+            vm_reader_token_free(&t);
+            vm_reader_fail(vm, ok, msg);
             return NIL_VAL;
         }
     }
     Value result = vm_reader_string_value(vm, token, len, 1);
-    free(token);
+    vm_reader_token_free(&t);
     return result;
 }
 
@@ -9458,7 +9536,17 @@ static Value vm_reader_datum(VM* vm, VmPort* port, int depth, int* ok, int* eof)
 
 static Value vm_reader_from_port(VM* vm, VmPort* port) {
     int ok = 1, eof = 0;
+    vm_reader_condition[0] = '\0';
     Value result = vm_reader_datum(vm, port, 0, &ok, &eof);
+    if (!ok && vm_reader_condition[0]) {
+        /* A failure that names its cause is an ordinary condition, caught
+         * by guard / with-exception-handler like any other error. */
+        char message[sizeof(vm_reader_condition)];
+        memcpy(message, vm_reader_condition, sizeof(message));
+        vm_reader_condition[0] = '\0';
+        vm_raise_error_msg(vm, message);
+        return NIL_VAL;
+    }
     return ok ? result : NIL_VAL;
 }
 
@@ -19027,7 +19115,7 @@ tensor_inverse_done:
             if (len_pos >= 0 && vm->stack[len_pos].type == VAL_INT) {
                 int candidate = (int)vm->stack[len_pos].as.i;
                 int expected_packs = candidate >= 0 &&
-                    candidate <= VM_READER_MAX_TOKEN ? (candidate + 7) / 8 : -1;
+                    candidate <= ESHKOL_VM_PACKED_STRING_MAX_BYTES ? (candidate + 7) / 8 : -1;
                 /* A zero-filled pack is also a valid candidate length of 0.
                  * Prefer the nearest positive-length match, which is the
                  * actual call's length for legacy ESKB, and only use a zero

@@ -173,9 +173,13 @@ static int vm_compile_failed(void);
 /**
  * @brief Tests a whole source text against the shared input-size cap.
  *
- * The cap is the only size limit the reader imposes, it is the same number on
- * every entry point and in both readers, and it is documented in the runtime
+ * The cap is the reader's size limit on text, it is the same number on every
+ * entry point and in both readers, and it is documented in the runtime
  * configuration reference (ESHKOL_MAX_SOURCE_BYTES / --max-source-bytes).
+ * Numbers, strings and characters are otherwise unbounded; an identifier in
+ * VM source is held in a 128-byte node field, so one over 127 bytes is
+ * refused with a compile error naming that bound (see parse_sexp's
+ * identifier scan), never split or truncated.
  * Nesting depth has no limit: see parse_datum_iterative().
  *
  * @return 1 when the text is within the cap, 0 when it is over it (having
@@ -1142,6 +1146,7 @@ static Node* parse_leaf_datum(void) {
     if (*src_ptr == '|') {
         char pipe_buf[128];
         int pipe_len = 0;
+        int pipe_over = 0;  /* bytes past what pipe_buf holds */
         int closed = 0;
         const char* open_at = src_ptr;
         src_ptr++;  /* consume the opening '|' */
@@ -1167,8 +1172,10 @@ static Node* parse_leaf_datum(void) {
                                             "symbol is outside Unicode range\n", cp);
                             return NULL;
                         }
-                        for (int b = 0; b < n_bytes && pipe_len < 127; b++)
-                            pipe_buf[pipe_len++] = utf8[b];
+                        for (int b = 0; b < n_bytes; b++) {
+                            if (pipe_len < 127) pipe_buf[pipe_len++] = utf8[b];
+                            else pipe_over++;
+                        }
                         src_ptr = scan + 1;
                         continue;
                     }
@@ -1184,10 +1191,12 @@ static Node* parse_leaf_datum(void) {
                     return NULL;
                 }
                 if (pipe_len < 127) pipe_buf[pipe_len++] = (char)decoded;
+                else pipe_over++;
                 src_ptr += 2;
                 continue;
             }
             if (pipe_len < 127) pipe_buf[pipe_len++] = *src_ptr;
+            else pipe_over++;
             src_ptr++;
         }
         if (!closed) {
@@ -1206,6 +1215,13 @@ static Node* parse_leaf_datum(void) {
             return NULL;
         }
         pipe_buf[pipe_len] = 0;
+        if (pipe_over) {
+            char detail[96];
+            snprintf(detail, sizeof(detail), "|%.48s...| is %d bytes",
+                     pipe_buf, pipe_len + pipe_over);
+            vm_compile_error("identifier longer than the bytecode VM's 127-byte limit", detail);
+            return NULL;
+        }
         if (eshkol_syntax_source_name_reserved(pipe_buf, pipe_len)) {
             vm_compile_error("reserved syntax identifier", NULL);
             return NULL;
@@ -1223,6 +1239,22 @@ static Node* parse_leaf_datum(void) {
 
     /* Symbol */
     char buf[128]; int i = 0;
+    {
+        /* The VM compiler holds an identifier in a 128-byte node field, so a
+         * longer one is refused by name, never split into two tokens or cut
+         * short. (`read` at run time has no such bound.) */
+        const char* end = src_ptr;
+        while (*end && !isspace((unsigned char)*end) && *end != '(' && *end != ')' && *end != '"')
+            end++;
+        if (end - src_ptr > 127) {
+            char detail[96];
+            snprintf(detail, sizeof(detail), "%.48s... is %ld bytes",
+                     src_ptr, (long)(end - src_ptr));
+            src_ptr = end;
+            vm_compile_error("identifier longer than the bytecode VM's 127-byte limit", detail);
+            return NULL;
+        }
+    }
     while (*src_ptr && !isspace(*src_ptr) && *src_ptr != '(' && *src_ptr != ')' && *src_ptr != '"' && i < 127)
         buf[i++] = *src_ptr++;
     buf[i] = 0;

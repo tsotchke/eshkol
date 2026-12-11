@@ -16773,6 +16773,11 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
                     ${_case} ${_engine})
         endforeach()
     endforeach()
+    add_test(NAME vm_identifier_length_vm
+        COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/reader_rejections.py
+            $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-standalone-test>
+            vm_identifier_length vm)
     add_test(NAME eval_pattern_syntax_jit
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/reader_values.py
@@ -16793,6 +16798,23 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
             eval_input_cap jit)
     set_tests_properties(eval_input_cap_jit PROPERTIES
         ENVIRONMENT "ESHKOL_MAX_SOURCE_BYTES=65536")
+    # The runtime `read` procedure returns a token of any length -- integer,
+    # negative integer, rational, decimal, #x integer, identifier, |...|
+    # identifier, string, character; 255, 256, 1000 and 100000 characters --
+    # as one datum, and refuses a token over the input cap with a catchable
+    # condition, resuming after it.
+    foreach(_read_tokens_engine jit aot vm)
+        foreach(_read_tokens_mode tokens cap)
+            add_test(NAME read_long_${_read_tokens_mode}_${_read_tokens_engine}
+                COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/read_long_tokens.py
+                    $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-standalone-test>
+                    ${_read_tokens_mode} ${_read_tokens_engine})
+            set_tests_properties(read_long_${_read_tokens_mode}_${_read_tokens_engine}
+                PROPERTIES TIMEOUT 1200 LABELS "parser;reader;regression"
+                PASS_REGULAR_EXPRESSION "PASS: ${_read_tokens_engine} ${_read_tokens_mode}")
+        endforeach()
+    endforeach()
     add_test(NAME macro_definition_scope
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/macros/macro_definition_scope_test.py
