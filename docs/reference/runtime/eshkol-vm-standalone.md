@@ -122,6 +122,18 @@ shapes for variadic `zeros` and `ones` and rejects indexing an empty tensor.
 The [VM parity ratchet](../../VM_PARITY.md) records the supported subset and
 its differential checks.
 
+## Embedding: host writes into the VM heap
+
+A host native registered with `eshkol_vm_register_host_native` is already
+accounted for: the dispatcher treats every host native as a mutation the region
+write barrier did not see, so a region open across that call exits by marking
+from the whole heap and keeps whatever the host stored.
+
+An embedder that writes a VM heap object's fields directly — outside a
+registered native, through the `VM*` it owns — must call
+`eshkol_vm_host_note_mutation(vm)` after the write; without it an open region's
+exit can free an object the host has just stored a reference to.
+
 ## Related
 
 - [`eshkol-run`](eshkol-run.md) — the `--profile` / `--emit-eskb` /

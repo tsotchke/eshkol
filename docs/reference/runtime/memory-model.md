@@ -106,13 +106,18 @@ open upvalues) remembers each older object that receives a reference to a
 younger region's object. At exit the mark starts from the root set and that
 remembered set and follows only the exiting region's objects, so it visits the
 region's survivors and nothing else. A native call made while a region is open
-is either on an audited list of natives whose stores are covered (arithmetic,
-list and vector access, `display`, the `with-region` bracket and a few others)
-or counts as a mutation the barrier did not see; a region exit that follows
-such a call, or one made while an AD tape is recording, marks from the whole
-heap instead, as before. `ESHKOL_VM_REGION_TRACE_UNBARRIERED=1` names the
-natives that cause it, and `ESHKOL_VM_REGION_VERIFY=1` checks every
-remembered-set mark against a whole-heap mark.
+is either on an audited list — natives that only read, only allocate something
+new, or store through the barrier: arithmetic and numeric comparison, list and
+vector access, string building (`string-append`, `substring`, `number->string`,
+`string->number`), `equal?`, hash-table construction, lookup and `hash-set!`,
+`display`, the `with-region` bracket and a few others — or it counts as a
+mutation the barrier did not see; a region exit that follows such a call, or one
+made while an AD tape is recording, marks from the whole heap instead, as
+before. `ESHKOL_VM_REGION_TRACE_UNBARRIERED=1` names the natives that cause it,
+`ESHKOL_VM_REGION_STATS=1` reports at exit how many region exits took each path
+(`total`, `remembered`, `audited`, and each fallback reason), and
+`ESHKOL_VM_REGION_VERIFY=1` checks every remembered-set mark against a
+whole-heap mark.
 
 Only the survivors are then handled one by one (promoted to the parent); the
 object-table indices of everything else are handed back to the free list as one

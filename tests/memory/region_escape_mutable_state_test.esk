@@ -53,6 +53,9 @@
 (check "set! of a captured variable" (sum-n 11 4) (sum ((cdr cell))))
 
 (newline)
+;; The verdict line is assembled at run time. Spelled out in the source it
+;; would also appear in any front-end diagnostic that quotes the line, and a
+;; CTest PASS_REGULAR_EXPRESSION would then match a program that never ran.
 (if (= failures 0)
-    (begin (display "RESULT: PASS") (newline))
-    (begin (display "RESULT: FAIL") (newline)))
+    (begin (display (string-append "RES" "ULT: " "PA" "SS")) (newline))
+    (begin (display (string-append "RES" "ULT: " "FA" "IL")) (newline)))

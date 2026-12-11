@@ -469,6 +469,17 @@ typedef struct {
     uint64_t  unbarriered_events;
     int       evac_mark_depth;   /* nonzero: the mark follows only this depth */
     int       last_exit_remembered; /* 1 when the last exit used the remembered set */
+    /* Cumulative account of how region exits were marked, reported under
+     * ESHKOL_VM_REGION_STATS=1. The fallback reasons are disjoint and are
+     * recorded in the order tested, so they sum with exits_remembered to
+     * exits_total. */
+    uint64_t exits_total;
+    uint64_t exits_remembered;      /* marked from roots + remembered set */
+    uint64_t exits_audited;         /* remembered mark checked against a whole-heap mark */
+    uint64_t exits_full_disabled;   /* ESHKOL_VM_REGION_REMEMBERED=0 */
+    uint64_t exits_full_no_state;   /* the per-object depth or stamp table is missing */
+    uint64_t exits_full_unbarriered;/* a native outside the audited list ran */
+    uint64_t exits_full_pinned;     /* the exit could not evacuate at all */
     int32_t* evac_survivors;     /* region objects found live by the mark */
     int32_t  n_evac_survivors;
     int32_t  cap_evac_survivors;
@@ -548,6 +559,9 @@ static void heap_init(Heap* h) {
     h->unbarriered_events = 0;
     h->evac_mark_depth = 0;
     h->last_exit_remembered = 0;
+    h->exits_total = h->exits_remembered = h->exits_audited = 0;
+    h->exits_full_disabled = h->exits_full_no_state = 0;
+    h->exits_full_unbarriered = h->exits_full_pinned = 0;
     h->regions_reclaimed = 0;
     h->regions_pinned = 0;
     h->objects_reclaimed = 0;
@@ -1010,9 +1024,35 @@ static int vm_region_bracket_unwind_pinned(VM* vm, int target_brackets);
 /* Fails the process if the evacuator's subtype coverage table has a hole. */
 static void vm_evac_assert_table_total(void);
 
+/**
+ * @brief Report how this process's region exits were marked
+ *        (ESHKOL_VM_REGION_STATS=1).
+ *
+ * The point of the line is non-vacuity: a run that reports exits_audited=0 has
+ * audited nothing, whatever else it checked, and a run whose exits are mostly
+ * full=... does not exercise the remembered path at all. Lanes that mean to
+ * audit the remembered set require a nonzero audited count from this line.
+ */
+static void heap_report_exit_stats(const Heap* h) {
+    if (!vm_host_env_flag("ESHKOL_VM_REGION_STATS")) return;
+    fprintf(stderr,
+            "eshkol-vm: region exits: total=%llu remembered=%llu audited=%llu "
+            "full=%llu (disabled=%llu no-state=%llu unbarriered=%llu pinned=%llu)\n",
+            (unsigned long long)h->exits_total,
+            (unsigned long long)h->exits_remembered,
+            (unsigned long long)h->exits_audited,
+            (unsigned long long)(h->exits_full_disabled + h->exits_full_no_state +
+                                 h->exits_full_unbarriered + h->exits_full_pinned),
+            (unsigned long long)h->exits_full_disabled,
+            (unsigned long long)h->exits_full_no_state,
+            (unsigned long long)h->exits_full_unbarriered,
+            (unsigned long long)h->exits_full_pinned);
+}
+
 /** @brief Tear down the heap's arena region stack and free its object
  *         table. */
 static void heap_destroy(Heap* h) {
+    heap_report_exit_stats(h);
     vm_region_stack_destroy(&h->regions);
     for (int i = 0; i < VM_ARENA_MAX_REGIONS; i++) {
         free(h->region_slots[i].slots);
