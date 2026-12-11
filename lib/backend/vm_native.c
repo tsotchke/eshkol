@@ -11426,6 +11426,7 @@ static int vm_native_store_audited(int fid) {
     case 237: case VM_NATIVE_ERROR_WITH_IRRITANTS: /* error: raises a new object */
     case 252:                               /* open-slot propagation: barriered */
     case 550:                               /* string-length */
+    case 1973:                              /* current-time-ns: pushes an integer */
     case 2213: case 2214:                   /* with-region bracket */
         return 1;
     default:
