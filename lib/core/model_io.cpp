@@ -529,6 +529,8 @@ public:
         destination_->total_allocated += arena_->total_allocated;
         arena_->current_block = nullptr;
         arena_->total_allocated = 0;
+        arena_chain_changed(destination_);
+        arena_chain_changed(arena_);
         arena_unlock(destination_);
     }
 private:

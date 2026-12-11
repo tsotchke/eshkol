@@ -15,7 +15,9 @@
 #include <string.h>
 
 #ifdef __cplusplus
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -662,6 +664,8 @@ arena_t* arena_create(size_t default_block_size) {
         arena->inline_scope_used = 0;
         arena->page_backed = false;
     }
+    arena->chain_epoch = 0;
+    arena->block_index = nullptr;
 
     eshkol_debug("Created arena with default block size %zu", default_block_size);
     return arena;
@@ -780,6 +784,9 @@ void arena_destroy(arena_t* arena) {
     arena->current_scope = nullptr;
     arena->inline_scope_used = 0;
 
+    free(arena->block_index);
+    arena->block_index = nullptr;
+
     eshkol_debug("Destroyed arena, freed %zu bytes", arena->total_allocated);
     if (arena->page_backed) {
         void* base = arena->arena_backing_base;
@@ -863,6 +870,7 @@ void* arena_allocate_aligned(arena_t* arena, size_t size, size_t alignment) {
                 new_block->next = arena->current_block;
                 arena->current_block = new_block;
             }
+            arena_chain_changed(arena);
             arena_unlock(arena);
             return ptr;
         }
@@ -870,6 +878,7 @@ void* arena_allocate_aligned(arena_t* arena, size_t size, size_t alignment) {
         // Link the new growth block to the front
         new_block->next = arena->current_block;
         arena->current_block = new_block;
+        arena_chain_changed(arena);
 
         block = new_block;
         current_used = align_block_offset(block, 0, alignment);
@@ -1006,6 +1015,7 @@ void arena_pop_scope(arena_t* arena) {
         block = next;
     }
 
+    if (arena->current_block != scope->block) arena_chain_changed(arena);
     arena->current_block = scope->block;
     if (arena->current_block) {
         arena->current_block->used = scope->used;
@@ -1707,6 +1717,8 @@ void arena_reset(arena_t* arena) {
         block = next;
     }
 
+    arena_chain_changed(arena);
+
     // Reset first block
     if (first_block) {
         first_block->used = 0;
@@ -1768,6 +1780,7 @@ size_t arena_adopt_blocks(arena_t* dst, arena_t* src) {
     arena_block_t* also = src->adopted_blocks;
     src->current_block = nullptr;
     src->adopted_blocks = nullptr;
+    arena_chain_changed(src);
     arena_unlock(src);
 
     if (!chain && !also) return 0;
@@ -1801,6 +1814,77 @@ size_t arena_adopt_blocks(arena_t* dst, arena_t* src) {
     // arena_destroy(), and decrementing it would only make the debug line
     // printed there disagree with what the arena actually held.
     return moved;
+}
+
+// ─── Ownership index ──────────────────────────────────────────────────────
+// A sorted array of the chain's block ranges. Blocks never overlap, so the
+// block that can hold p is the last one starting at or below p; whether p is
+// inside a live allocation is then read from that block's CURRENT `used`
+// (bump allocation advances `used` without changing the chain, so it is not
+// copied into the index). Arenas whose control page comes from OS page hooks
+// keep the walk: the index would need a heap allocation they never make.
+namespace {
+struct ArenaIndexEntry {
+    uintptr_t lo;
+    const arena_block_t* block;
+};
+struct ArenaBlockIndex {
+    uint64_t epoch;
+    size_t n;
+    size_t cap;
+    ArenaIndexEntry e[1];
+};
+std::atomic<uint64_t> g_arena_index_rebuilds{0};
+
+ArenaBlockIndex* arena_index_current(arena_t* arena) {
+    ArenaBlockIndex* idx = static_cast<ArenaBlockIndex*>(arena->block_index);
+    if (idx && idx->epoch == arena->chain_epoch) return idx;
+    size_t n = 0;
+    for (const arena_block_t* b = arena->current_block; b; b = b->next) ++n;
+    if (!idx || idx->cap < n) {
+        const size_t cap = n < 8 ? 8 : n * 2;
+        auto* grown = static_cast<ArenaBlockIndex*>(
+            std::malloc(sizeof(ArenaBlockIndex) + (cap - 1) * sizeof(ArenaIndexEntry)));
+        if (!grown) return nullptr;
+        std::free(idx);
+        idx = grown;
+        idx->cap = cap;
+        arena->block_index = idx;
+    }
+    size_t i = 0;
+    for (const arena_block_t* b = arena->current_block; b; b = b->next) {
+        idx->e[i].lo = reinterpret_cast<uintptr_t>(b->memory);
+        idx->e[i].block = b;
+        ++i;
+    }
+    idx->n = n;
+    std::sort(idx->e, idx->e + n, [](const ArenaIndexEntry& a, const ArenaIndexEntry& b) {
+        return a.lo < b.lo;
+    });
+    idx->epoch = arena->chain_epoch;
+    g_arena_index_rebuilds.fetch_add(1, std::memory_order_relaxed);
+    return idx;
+}
+}  // namespace
+
+int arena_owns_ptr(arena_t* arena, const void* p) {
+    if (!arena || !p) return 0;
+    if (arena->page_backed) return arena_contains(arena, p);
+    const ArenaBlockIndex* idx = arena_index_current(arena);
+    if (!idx) return arena_contains(arena, p);
+    const uintptr_t q = reinterpret_cast<uintptr_t>(p);
+    size_t lo = 0, hi = idx->n;   // first entry with e.lo > q
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        if (idx->e[mid].lo <= q) lo = mid + 1; else hi = mid;
+    }
+    if (lo == 0) return 0;
+    const ArenaIndexEntry& cand = idx->e[lo - 1];
+    return q < cand.lo + cand.block->used ? 1 : 0;
+}
+
+uint64_t arena_owns_ptr_index_rebuilds(void) {
+    return g_arena_index_rebuilds.load(std::memory_order_relaxed);
 }
 
 // Statistics

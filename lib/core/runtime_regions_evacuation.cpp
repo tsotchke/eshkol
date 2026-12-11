@@ -180,16 +180,13 @@ arena_tagged_cons_cell_t* region_escape_tagged_cons_cell(const arena_tagged_cons
 // descendants.
 // ───────────────────────────────────────────────────────────────────────────
 
-// Walk an arena's block chain and test raw containment. Region arenas are
-// non-thread-safe single-owner arenas (region_create uses arena_create), so no
-// locking is required here.
-static bool arena_contains_ptr(const arena_t* a, const void* p) {
-    if (!a || !p) return false;
-    const uint8_t* q = (const uint8_t*)p;
-    for (const arena_block_t* b = a->current_block; b; b = b->next) {
-        if (q >= b->memory && q < b->memory + b->used) return true;
-    }
-    return false;
+// Raw containment in a region arena's block chain, through the arena's
+// ownership index (arena_owns_ptr): O(log blocks) per pointer, so evacuating a
+// result and the region write barrier cost the same however much the region
+// allocated. Region arenas are non-thread-safe single-owner arenas
+// (region_create uses arena_create), so no locking is required here.
+static bool arena_contains_ptr(arena_t* a, const void* p) {
+    return a && p && arena_owns_ptr(a, p) != 0;
 }
 
 // Index (into __region_stack) of the innermost active region whose arena

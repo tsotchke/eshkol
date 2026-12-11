@@ -2289,9 +2289,12 @@ is twice the size of the newest growth block, up to 64 MiB per block, so an
 arena that has allocated N bytes holds O(log N) blocks (plus one per further
 64 MiB). A request larger than half the next growth block (and larger than
 64 KiB) gets a dedicated block of exactly its size, which does not change the
-growth size. Region evacuation, the region write barrier, per-iteration loop
-reclamation, scope pops and region teardown examine the block list, so their
-cost follows that block count rather than the volume allocated. A region size hint sets the first block's size; a region needs
+growth size. Per-iteration loop reclamation, scope pops and region teardown
+examine the block list, so their cost follows that block count rather than the
+volume allocated. Region evacuation and the region write barrier ask which
+region owns a pointer through a per-arena sorted index of block ranges, rebuilt
+only when the block list changes, so leaving a region costs time proportional
+to the result. A region size hint sets the first block's size; a region needs
 no hint to stay fast. The bytecode VM's arenas grow the same way.
 
 ### 6.2 OALR (Ownership-Aware Lexical Regions)

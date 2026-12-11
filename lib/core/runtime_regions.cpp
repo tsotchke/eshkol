@@ -362,6 +362,8 @@ void arena_merge_to_parent(arena_t* dest, arena_t* src) {
         dest->total_allocated += src->total_allocated;
         src->current_block = nullptr;
         src->total_allocated = 0;
+        arena_chain_changed(dest);
+        arena_chain_changed(src);
     }
 
     if (dest->thread_safe) arena_unlock(dest);

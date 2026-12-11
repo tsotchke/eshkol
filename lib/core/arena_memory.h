@@ -88,7 +88,17 @@ struct arena {
     size_t inline_scope_capacity;  // Number of inline scope slots available
     size_t inline_scope_used;      // Active LIFO inline scope count
     bool page_backed;              // True when arena control page uses OS page hooks
+    // Ownership index (see arena_owns_ptr): a sorted copy of the block chain's
+    // address ranges, rebuilt lazily when chain_epoch moves. Every operation
+    // that links or unlinks a block in current_block's chain bumps chain_epoch
+    // through arena_chain_changed().
+    uint64_t chain_epoch;
+    void* block_index;
 };
+
+static inline void arena_chain_changed(arena_t* arena) {
+    if (arena) ++arena->chain_epoch;
+}
 
 // Arena management functions
 arena_t* arena_create(size_t default_block_size);
@@ -264,6 +274,15 @@ void eshkol_thread_shutdown_worker(void);
 size_t arena_get_used_memory(const arena_t* arena);
 size_t arena_get_total_memory(const arena_t* arena);
 size_t arena_get_block_count(const arena_t* arena);
+
+// Does p lie in a live allocation of one of arena's current_block-chain blocks?
+// Same answer as a walk of the chain, in O(log blocks): a binary search of the
+// arena's ownership index, rebuilt only after the chain changes. This is the
+// ownership test region evacuation and the region write barrier use.
+int arena_owns_ptr(arena_t* arena, const void* p);
+// Number of ownership-index rebuilds over the process lifetime (diagnostics
+// and tests: lookups between chain changes must not rebuild).
+uint64_t arena_owns_ptr_index_rebuilds(void);
 
 // Large-block pool (blocks of 1 MiB and more released by arena teardown; see
 // ESHKOL_ARENA_BLOCK_POOL_MB). arena_block_pool_trim releases pooled blocks
