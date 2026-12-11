@@ -25,7 +25,9 @@ parser.add_argument("workdir")
 parser.add_argument("--jit", required=True)
 parser.add_argument("--aot", required=True)
 parser.add_argument("--vm", dest="vm_answer", required=True)
-parser.add_argument("--timeout", type=int, default=300)
+# A program that declares thousands of parameters takes minutes to compile,
+# and the AOT leg compiles it twice over; the CTest timeout is the outer bound.
+parser.add_argument("--timeout", type=int, default=1200)
 opts = parser.parse_args()
 
 env = dict(os.environ, ESHKOL_VM_NO_DISASM="1", ESHKOL_JIT_CACHE="0")
@@ -78,12 +80,27 @@ os.makedirs(opts.workdir, exist_ok=True)
 with tempfile.TemporaryDirectory(prefix=source.stem + "-", dir=opts.workdir) as work:
     lib = "-L" + str(Path(opts.runner).parent)
     check("jit", run([opts.runner, "-r", source, lib]), opts.jit)
+    # A program the compiler refuses is expected to fail at the AOT COMPILE,
+    # not at a binary that was never produced: for a `raise:` answer the
+    # compile is the step whose diagnostic is checked.
     binary = Path(work) / "program"
-    if compile_step("aot", [opts.runner, source, lib, "-o", binary]):
+    aot_compile = [opts.runner, source, lib, "-o", binary]
+    if parse(opts.aot)[0] == "raise":
+        check("aot", run(aot_compile), opts.aot)
+    elif compile_step("aot", aot_compile):
         check("aot", run([binary]), opts.aot)
     check("vm", run([opts.vm, source]), opts.vm_answer)
     image = Path(work) / "program.eskb"
-    if compile_step("vm-eskb", [opts.runner, "--profile", "hosted-vm", "--emit-eskb", image, source, lib]):
+    emit = [opts.runner, "--profile", "hosted-vm", "--emit-eskb", image, source, lib]
+    if parse(opts.vm_answer)[0] == "raise":
+        # The bytecode engine may refuse either at emission or at execution;
+        # whichever happens, the diagnostic has to carry the expected text.
+        emitted = run(emit)
+        if emitted.returncode != 0:
+            check("vm-eskb", emitted, opts.vm_answer)
+        else:
+            check("vm-eskb", run([opts.vm, image]), opts.vm_answer)
+    elif compile_step("vm-eskb", emit):
         check("vm-eskb", run([opts.vm, image]), opts.vm_answer)
 
 if failures:
