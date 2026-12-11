@@ -1305,6 +1305,11 @@ private:
     // the call's staging width. Terminates the current block.
     void emitSpreadTooWideRaise(int width);
     /**
+     * @brief Load a closure object's declared argument count (both bytes).
+     * @param closure_ptr Pointer to the eshkol_closure_t.
+     */
+    Value* loadClosureArity(Value* closure_ptr);
+    /**
      * @brief Refuse a procedure that declares more than ESHKOL_MAX_PARAMETERS
      *        parameters, naming @p name when it has one.
      * @return true when the declaration is within the ceiling.

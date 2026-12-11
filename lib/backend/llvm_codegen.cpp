@@ -7368,19 +7368,10 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         //   func_ptr(8) + env(8) + sexpr_ptr(8) + name(8) + return_type(1)
         //   + input_arity(1) + flags(1) + input_arity_high(1) + hott_type_id(4)
         // Offsets come from the struct itself rather than being written out.
-        Value* input_arity_ptr = builder->CreateGEP(int8_type, closure_ptr,
-            ConstantInt::get(int64_type, offsetof(eshkol_closure_t, input_arity)));
-        Value* input_arity_byte = builder->CreateLoad(int8_type, input_arity_ptr);
-        // The count is two bytes wide (ESHKOL_CLOSURE_ARITY), so a procedure
-        // with more than 255 parameters is matched against its real arity
-        // instead of that count modulo 256.
-        Value* input_arity_hi_ptr = builder->CreateGEP(int8_type, closure_ptr,
-            ConstantInt::get(int64_type, offsetof(eshkol_closure_t, input_arity_high)));
-        Value* input_arity_hi = builder->CreateLoad(int8_type, input_arity_hi_ptr);
-        Value* input_arity_i64 = builder->CreateOr(
-            builder->CreateZExt(input_arity_byte, int64_type),
-            builder->CreateShl(builder->CreateZExt(input_arity_hi, int64_type),
-                               ConstantInt::get(int64_type, 8)));
+        // Two bytes wide (ESHKOL_CLOSURE_ARITY), so a procedure with more than
+        // 255 parameters is matched against its real arity rather than that
+        // count modulo 256.
+        Value* input_arity_i64 = loadClosureArity(closure_ptr);
 
         // VARIADIC FIX: Read flags from closure and check for CLOSURE_FLAG_VARIADIC (0x01)
         Value* flags_ptr = builder->CreateGEP(int8_type, closure_ptr,
@@ -7935,6 +7926,21 @@ bool EshkolLLVMCodeGen::checkProcedureParameterCount(uint64_t num_params, const 
             (unsigned long long)num_params);
         markFatalCodegenError();
         return false;
+    }
+
+Value* EshkolLLVMCodeGen::loadClosureArity(Value* closure_ptr) {
+        auto byte_at = [&](size_t offset) {
+            return builder->CreateZExt(
+                builder->CreateLoad(int8_type,
+                    builder->CreateGEP(int8_type, closure_ptr,
+                                       ConstantInt::get(int64_type, offset))),
+                int64_type);
+        };
+        return builder->CreateOr(
+            byte_at(offsetof(eshkol_closure_t, input_arity)),
+            builder->CreateShl(byte_at(offsetof(eshkol_closure_t, input_arity_high)),
+                               ConstantInt::get(int64_type, 8)),
+            "closure_arity");
     }
 
 void EshkolLLVMCodeGen::emitSpreadTooWideRaise(int width) {
@@ -29170,9 +29176,7 @@ Function* EshkolLLVMCodeGen::getOrCreateClosureTailUniformEntry(unsigned nargs) 
                                                     ConstantInt::get(int64_type, 0));
         builder->CreateBr(name_bb);
         builder->SetInsertPoint(no_env_bb);
-        Value* own_fixed = builder->CreateZExt(builder->CreateLoad(int8_type,
-            builder->CreateGEP(int8_type, closure_ptr,
-                ConstantInt::get(int64_type, offsetof(eshkol_closure_t, input_arity)))), int64_type);
+        Value* own_fixed = loadClosureArity(closure_ptr);
         Value* own_flags = builder->CreateLoad(int8_type,
             builder->CreateGEP(int8_type, closure_ptr,
                 ConstantInt::get(int64_type, offsetof(eshkol_closure_t, flags))));
