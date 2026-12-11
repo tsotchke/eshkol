@@ -11094,7 +11094,9 @@ static void vm_dispatch_packed_append(VM* vm, int n_packs) {
         if (capacity < need) capacity = need;
         char* data = (char*)vm_alloc(&vm->heap.regions, (size_t)capacity + 1);
         if (!data) {
-            vm->error = 1;
+            /* Out of room for the literal: a catchable condition, so a
+             * program can guard the limit instead of dying on it. */
+            vm_raise_error_msg(vm, "string literal: allocation failed");
             return;
         }
         memcpy(data, s->data, (size_t)old_len);

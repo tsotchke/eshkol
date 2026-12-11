@@ -3617,11 +3617,14 @@ static int test_compiler_name_pool_bounded(void) {
         ok = repl_session_eval(rs, source, 0) == 0;
     }
     const size_t after_inputs = vm_names_pool_count();
-    snprintf(source, sizeof(source),
-             "(do ((i 0 (+ i 1))) ((= i %d)) (guard (e (#t #f)) (eval (string->symbol "
-             "(string-append \"pool-eval-\" (number->string i))) (interaction-environment))))",
-             ROUNDS);
-    if (ok) ok = repl_session_eval(rs, source, 0) == 0;
+    /* `eval` of a fresh unbound identifier interns it while it resolves, and
+     * answers with a condition the program catches. The answer is the guard's
+     * value; what this checks is that the names do not accumulate. */
+    for (int i = 0; ok && i < ROUNDS; ++i) {
+        snprintf(source, sizeof(source),
+                 "(guard (e (#t 0)) (eval 'pool-eval-%d (interaction-environment)))", i);
+        ok = repl_session_eval(rs, source, 0) == 0;
+    }
     const size_t after_evals = vm_names_pool_count();
     if (rs) repl_session_destroy(rs);
     ok = ok && after_inputs <= BOUND && after_evals <= BOUND;
