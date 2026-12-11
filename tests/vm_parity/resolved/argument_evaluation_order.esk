@@ -4,6 +4,7 @@
 ; state print different results.
 ; native -r : ((a . b) #(1 2) s 3.5 #t)
 ; vm        : (#<eof> 3.5 s #(1 2) #f)
+; RECLASSIFIED: current native -r and VM outputs agree: ((a . b) #(1 2) s 3.5 #t).
 (define p (open-input-string "(a . b) #(1 2) \"s\" 3.5"))
 (display (list (read p) (read p) (read p) (read p) (eof-object? (read p))))
 (newline)

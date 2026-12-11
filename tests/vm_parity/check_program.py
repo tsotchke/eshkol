@@ -11,6 +11,12 @@ source = Path(filename).resolve()
 text = source.read_text()
 expected = "".join(line + "\n" for line in re.findall(r"^;; OUTPUT: (.*)$", text, re.M))
 diagnostic = re.search(r"^;; EXPECT-COMPILE: fail$", text, re.M)
+# Programs that use standard-library procedures (variadic append, reverse)
+# say so; the native runs then load the standard library.
+native_mode = [] if re.search(r"^;; STDLIB: yes$", text, re.M) else ["-n"]
+# A program that exercises a bytecode-VM capability the native engine does
+# not provide names the reason; only the two VM paths run it.
+vm_only = re.search(r"^;; VM-ONLY: .+$", text, re.M)
 env = dict(os.environ, ESHKOL_VM_NO_DISASM="1", ESHKOL_JIT_CACHE="0")
 framing = re.compile(rb"^(?:\[ESKB\]|=== Eshkol VM|=== Execution complete ===|\s*\[compiled:)")
 
@@ -33,13 +39,15 @@ with tempfile.TemporaryDirectory(prefix=source.stem + "-", dir=work_root) as wor
     artifact = Path(work) / "program"
     bytecode = Path(work) / "program.eskb"
     lib = "-L" + str(Path(runner).parent)
-    run([runner, "-n", "-O0", "-r", source, lib])
-    run([runner, "-n", "-O0", source, lib, "-o", artifact], compile_only=True)
+    if not vm_only:
+        run([runner, *native_mode, "-O0", "-r", source, lib])
+        run([runner, *native_mode, "-O0", source, lib, "-o", artifact], compile_only=True)
     run([vm, source])
     run([runner, "--profile", "hosted-vm", "--emit-eskb", bytecode, source, lib],
         compile_only=True)
     if diagnostic:
         assert not artifact.exists() and not bytecode.exists()
     else:
-        run([artifact], can_refuse=False)
+        if not vm_only:
+            run([artifact], can_refuse=False)
         run([vm, bytecode], can_refuse=False)

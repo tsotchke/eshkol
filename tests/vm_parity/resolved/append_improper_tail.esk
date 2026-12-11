@@ -2,5 +2,6 @@
 ; R7RS: the result shares the last argument, giving an improper list.
 ; native -r : (1 . 2)
 ; vm        : (1)
+; RECLASSIFIED: current native -r and VM outputs agree: (1 . 2).
 (display (append (list 1) 2))
 (newline)

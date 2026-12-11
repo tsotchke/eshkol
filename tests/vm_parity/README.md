@@ -131,11 +131,6 @@ found by the generative sweep, `scripts/run_vm_diff_sweep.py`), alongside two
 | repro | divergence |
 |---|---|
 | `display_newline_per_call.esk` | display appends a newline per call (the newline normalization above masks exactly this) |
-| `internal_define_let_initializer.esk` | an internal `define` whose initializer binds its own locals (`let`, `let*`, named let, `do`) yields a wrong value on the VM |
-| `closure_nesting_32_levels.esk` | a variable captured through 32 or more nested lambdas is reported undefined on the VM |
-| `dynamic_wind_nesting_33_levels.esk` | more than 32 nested `dynamic-wind` extents stop the VM (`WIND STACK OVERFLOW`) |
-| `append_improper_tail.esk` | `(append (list 1) 2)` drops the non-list tail on the VM |
-| `argument_evaluation_order.esk` | argument evaluation order differs (native left to right, VM right to left; both permitted by R7RS) |
 | `apply_non_list_argument.esk` | `(apply + 0)` returns 0 natively and raises on the VM |
 | `vm_tail_arity_ok.esk` | `CONTROL`: mutual tail calls between procedures of different arity are O(1) on the VM |
 | `vm_tail_indirect_ok.esk` | `CONTROL`: an indirect tail call through a procedure parameter is O(1) on the VM |
@@ -158,6 +153,11 @@ converged, and each repro moved out of `found/`:
 | `internal_define_then_body_form.esk` | internal `define` followed by a body form lost its slot | `corpus/73_internal_define_then_body_form.esk` |
 | `sqrt_exact_negative.esk` | `(sqrt -4)` returned `+nan.0` rather than the complex `+2i` | `resolved/` |
 | `error_object_irritants_roundtrip.esk` | `error-object-irritants` ordering, empty lists and re-raise | `corpus/error_object_irritants_roundtrip.esk` |
+| `internal_define_let_initializer.esk` | an internal `define` whose initializer binds its own locals yielded a wrong value on the VM | `resolved/`; `engine_agreement/internal_define_binding_initializer.esk` |
+| `closure_nesting_32_levels.esk` | a variable captured through 32 or more nested lambdas was undefined on the VM | `resolved/`; `engine_agreement/closure_nesting_depth.esk` |
+| `dynamic_wind_nesting_33_levels.esk` | more than 32 nested `dynamic-wind` extents stopped the VM | `resolved/`; `engine_agreement/dynamic_extent_depth.esk` |
+| `append_improper_tail.esk` | `(append (list 1) 2)` dropped the non-list tail on the VM | `resolved/`; `engine_agreement/append_improper_tail.esk` |
+| `argument_evaluation_order.esk` | the VM evaluated `list` operands right to left | `resolved/`; `engine_agreement/operand_evaluation_order.esk` |
 
 Divergences where **native is the side that departs from the specified result**
 (filed rather than mirrored in the VM; native codegen is not VM-owned):

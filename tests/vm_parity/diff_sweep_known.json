@@ -6,25 +6,9 @@
       "class": "vm-differs",
       "pattern": "\\(let [a-z]+[0-9]+ \\(\\([^\\n]*\\(lambda",
       "note": "A lambda created inside a named-let body reads a variable from outside the loop with the wrong value on the VM: (define (f k) (let g ((x 1)) (lambda (y) (list y k x)))) ((f 10) 5) gives (5 5 1) on the VM, (5 10 1) natively."
-    },
-    {
-      "id": "vm-internal-define-let-init",
-      "class": "vm-error",
-      "pattern": "\\(define [a-z]+[0-9]+ \\((let|let\\*|letrec|with-region|do)[ (]",
-      "note": "An internal define whose initialiser binds its own locals (let, let*, named let, do) produces a garbage value on the VM: (define (f) (define w (let ((a 5)) a)) w) (display (f)) prints an endless #(#(#(... on the VM and 5 natively."
-    },
-    {
-      "id": "vm-internal-define-let-init-value",
-      "class": "vm-differs",
-      "pattern": "\\(define [a-z]+[0-9]+ \\((let|let\\*|letrec|with-region|do)[ (]",
-      "note": "Same behaviour as vm-internal-define-let-init when the garbage value happens to print as a number."
     }
   ],
   "quick_baseline": {
-    "9001:10": "vm-internal-define-let-init",
-    "9001:12": "vm-internal-define-let-init",
-    "9002:0": "vm-named-let-lambda-capture",
-    "9002:6": "vm-internal-define-let-init",
-    "9004:5": "vm-internal-define-let-init"
+    "9002:0": "vm-named-let-lambda-capture"
   }
 }

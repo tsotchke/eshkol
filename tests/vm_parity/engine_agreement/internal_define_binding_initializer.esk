@@ -1,0 +1,43 @@
+;; An internal definition whose initializer binds its own locals evaluates to
+;; the initializer's value on every engine.
+;; OUTPUT: 5
+;; OUTPUT: 7
+;; OUTPUT: 15
+;; OUTPUT: 10
+;; OUTPUT: 6
+;; OUTPUT: (2 7 8)
+;; OUTPUT: 13
+;; OUTPUT: 4
+;; OUTPUT: 7
+(define (with-let) (define w (let ((a 5)) a)) w)
+(define (with-let-sum) (define w (let ((a 5)) (+ a 1))) (+ w 1))
+(define (with-let-star) (define w (let* ((a 5) (b (* a 2))) (+ a b))) w)
+(define (with-named-let)
+  (define w (let loop ((i 0) (s 0)) (if (= i 5) s (loop (+ i 1) (+ s i)))))
+  w)
+(define (with-do) (define w (do ((i 0 (+ i 1)) (s 0 (+ s i))) ((= i 4) s))) w)
+(define (with-siblings)
+  (define u 2)
+  (define w (let ((a 5)) (+ a u)))
+  (define z (let* ((q 1) (r (+ q w))) r))
+  (list u w z))
+(define (with-nested-scope)
+  (let ((outer 10))
+    (define w (let ((a 1)) (let ((b 2)) (+ a b outer))))
+    w))
+(define (with-letrec-cell)
+  (letrec ((x (let ((a 3)) a)))
+    (set! x (+ x 1))
+    x))
+(define (with-closure)
+  (define w (let ((a 4)) (lambda (k) (+ a k))))
+  (w 3))
+(display (with-let)) (newline)
+(display (with-let-sum)) (newline)
+(display (with-let-star)) (newline)
+(display (with-named-let)) (newline)
+(display (with-do)) (newline)
+(display (with-siblings)) (newline)
+(display (with-nested-scope)) (newline)
+(display (with-letrec-cell)) (newline)
+(display (with-closure)) (newline)
