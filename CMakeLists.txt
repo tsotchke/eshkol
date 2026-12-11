@@ -16773,11 +16773,6 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
                     ${_case} ${_engine})
         endforeach()
     endforeach()
-    add_test(NAME vm_identifier_length_vm
-        COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/reader_rejections.py
-            $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-standalone-test>
-            vm_identifier_length vm)
     add_test(NAME eval_pattern_syntax_jit
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/reader_values.py
@@ -16806,7 +16801,7 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
     # catchable condition; the next read resumes after the refused datum,
     # and a pipe that never sends a delimiter is refused at once.
     foreach(_read_tokens_engine jit aot vm)
-        foreach(_read_tokens_mode tokens cap malformed depth stream)
+        foreach(_read_tokens_mode tokens cap malformed depth stream source)
             add_test(NAME read_long_${_read_tokens_mode}_${_read_tokens_engine}
                 COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/read_long_tokens.py

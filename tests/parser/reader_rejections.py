@@ -21,12 +21,6 @@ elif case == "character_hex_range":
     diagnostic = b"names no Unicode scalar value"
     inputs = [b"(display #\\xD800)", b"(display #\\xdfff)",
               b"(display #\\x110000)", b"(display #\\x100000000041)"]
-elif case == "vm_identifier_length":
-    # The VM compiler holds an identifier in at most 127 bytes; a longer one
-    # in VM source is refused by name rather than split or cut short.
-    diagnostic = b"127-byte limit"
-    inputs = [b"(display '" + b"a" * 128 + b")", b"(display '|" + b"b" * 200 + b"|)",
-              b"(define " + b"c" * 1000 + b" 1)"]
 else:
     raise ValueError(case)
 

@@ -2132,7 +2132,7 @@ static int compile_and_run(const char* source) {
      * top-level location as well (SW-85b). Box every user top-level location
      * mutated anywhere in the unit; this is conservative but preserves the
      * same location for ordinary closures, handlers, and continuations. */
-    char boxed_names[256][128];
+    const char* boxed_names[256];
     int n_boxed = 0;
     int program_has_set = 0;
     for (int i = 0; i < n_top_exprs; ++i)
@@ -2151,9 +2151,7 @@ static int compile_and_run(const char* source) {
                 if (scan_for_set(top_exprs[j], name)) has_set = 1;
             }
             if (has_set && n_boxed < 256) {
-                strncpy(boxed_names[n_boxed], name, 127);
-                boxed_names[n_boxed][127] = 0;
-                n_boxed++;
+                boxed_names[n_boxed++] = name;  /* lives as long as top_exprs */
             }
         }
     }
@@ -2534,7 +2532,7 @@ static void compile_source_to_chunk_with_options(const char* source,
     vm_set_user_locals_base(chunk->n_locals);
     vm_prescan_forward_function_slots(chunk, source);
 
-    char boxed_names[256][128];
+    const char* boxed_names[256];
     const int n_boxed = vm_prescan_boxed_toplevel_names(
         source, boxed_names, (int)(sizeof(boxed_names) / sizeof(boxed_names[0])));
 

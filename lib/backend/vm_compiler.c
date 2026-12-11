@@ -27,6 +27,69 @@ static char* vm_external_module_source(const char* path) {
 #endif
 #endif
 #include "vm_browser_files.c"
+#include <stdarg.h>
+
+/* ── Identifier storage ───────────────────────────────────────────────────
+ * The compiler's name tables (exports, imports, aliases, redefinitions,
+ * forward references, layouts, boxed names) hold identifiers of any length:
+ * each entry points at one interned copy kept for the life of the process.
+ * Interning bounds the memory by the number of distinct spellings, so a REPL
+ * that compiles the same names again and again does not grow. */
+static char** g_vm_names;
+static size_t g_vm_names_cap;
+static size_t g_vm_names_count;
+
+static size_t vm_name_hash(const char* s) {
+    size_t h = 1469598103934665603u;
+    for (; *s; ++s) h = (h ^ (unsigned char)*s) * 1099511628211u;
+    return h;
+}
+
+/** @brief The interned copy of @p name ("" when memory runs out). */
+static const char* vm_name_keep(const char* name) {
+    if (!name) return "";
+    if (g_vm_names_count * 2 >= g_vm_names_cap) {
+        size_t cap = g_vm_names_cap ? g_vm_names_cap * 2 : 1024;
+        char** grown = (char**)calloc(cap, sizeof(char*));
+        if (!grown) return "";
+        for (size_t i = 0; i < g_vm_names_cap; ++i) {
+            if (!g_vm_names[i]) continue;
+            size_t at = vm_name_hash(g_vm_names[i]) & (cap - 1);
+            while (grown[at]) at = (at + 1) & (cap - 1);
+            grown[at] = g_vm_names[i];
+        }
+        free(g_vm_names);
+        g_vm_names = grown;
+        g_vm_names_cap = cap;
+    }
+    size_t at = vm_name_hash(name) & (g_vm_names_cap - 1);
+    while (g_vm_names[at]) {
+        if (strcmp(g_vm_names[at], name) == 0) return g_vm_names[at];
+        at = (at + 1) & (g_vm_names_cap - 1);
+    }
+    char* copy = strdup(name);
+    if (!copy) return "";
+    g_vm_names[at] = copy;
+    g_vm_names_count++;
+    return copy;
+}
+
+/** @brief The interned copy of a formatted name, of any length. */
+static const char* vm_name_keepf(const char* fmt, ...) {
+    va_list args, sizing;
+    va_start(args, fmt);
+    va_copy(sizing, args);
+    int n = vsnprintf(NULL, 0, fmt, sizing);
+    va_end(sizing);
+    char* text = (char*)malloc(n > 0 ? (size_t)n + 1 : 1);
+    if (!text) { va_end(args); return ""; }
+    if (n > 0) vsnprintf(text, (size_t)n + 1, fmt, args);
+    else text[0] = '\0';
+    va_end(args);
+    const char* kept = vm_name_keep(text);
+    free(text);
+    return kept;
+}
 static int vm_reject_type_violations(const char* source, const char* source_name);
 static void compile_expr_impl(FuncChunk* c, Node* node, int tail);
 static void compile_form_match(FuncChunk* c, Node* form, int tail);
@@ -439,7 +502,7 @@ static void vm_emit_call(FuncChunk* c, int argc, int tail) {
  * where that cannot happen, so matching it here also preserves parity.
  */
 #define VM_MAX_REDEFINED_NAMES 128
-static char g_vm_redefined_names[VM_MAX_REDEFINED_NAMES][128];
+static const char* g_vm_redefined_names[VM_MAX_REDEFINED_NAMES];
 static int  g_vm_n_redefined = 0;
 
 /** @brief Forget every registered redefined top-level name. */
@@ -456,7 +519,7 @@ static void vm_clear_redefined_toplevel_names(void) {
  * mangled private calls as undefined globals. The parse scratch limit remains
  * deliberately bounded; it is independent of the live reservation table. */
 #define VM_MAX_FORWARD_FUNCTIONS 256
-static char (*g_vm_forward_function_names)[128] = NULL;
+static const char** g_vm_forward_function_names = NULL;
 static int *g_vm_forward_function_slots = NULL;
 static int g_vm_forward_functions_capacity = 0;
 static int g_vm_n_forward_functions = 0;
@@ -469,8 +532,7 @@ static void vm_add_redefined_toplevel_name(const char* name) {
     for (int i = 0; i < g_vm_n_redefined; i++)
         if (strcmp(g_vm_redefined_names[i], name) == 0) return;
     if (g_vm_n_redefined >= VM_MAX_REDEFINED_NAMES) return;
-    strncpy(g_vm_redefined_names[g_vm_n_redefined], name, 127);
-    g_vm_redefined_names[g_vm_n_redefined][127] = 0;
+    g_vm_redefined_names[g_vm_n_redefined] = vm_name_keep(name);
     g_vm_n_redefined++;
 }
 
@@ -572,8 +634,7 @@ static void vm_reserve_function_slots(FuncChunk* c, Node** forms, int n) {
         }
         chunk_emit(c, OP_NIL, 0);
         int slot = add_local(c, name);
-        strncpy(g_vm_forward_function_names[g_vm_n_forward_functions], name, 127);
-        g_vm_forward_function_names[g_vm_n_forward_functions][127] = '\0';
+        g_vm_forward_function_names[g_vm_n_forward_functions] = vm_name_keep(name);
         g_vm_forward_function_slots[g_vm_n_forward_functions] = slot;
         g_vm_n_forward_functions++;
     }
@@ -612,7 +673,7 @@ static void vm_register_redefined_from_forms(Node** forms, int n) {
     vm_clear_redefined_toplevel_names();
     if (!forms) return;
 
-    char seen[VM_MAX_REDEFINED_NAMES * 4][128];
+    const char* seen[VM_MAX_REDEFINED_NAMES * 4];
     int n_seen = 0;
     for (int i = 0; i < n; i++) {
         const char* name = vm_define_bound_name(forms[i]);
@@ -623,8 +684,7 @@ static void vm_register_redefined_from_forms(Node** forms, int n) {
         if (already) {
             vm_add_redefined_toplevel_name(name);
         } else if (n_seen < (int)(sizeof(seen) / sizeof(seen[0]))) {
-            strncpy(seen[n_seen], name, 127);
-            seen[n_seen][127] = 0;
+            seen[n_seen] = vm_name_keep(name);
             n_seen++;
         }
     }
@@ -823,17 +883,8 @@ static void compile_operands_tracked(FuncChunk* c, Node* node, int first, int la
  *         symbol. */
 static void compile_symbol_literal(FuncChunk* c, const char* symbol) {
     /* A symbol in data never carries a syntax color (ADR-0026). */
-    int len = symbol ? (int)eshkol_syntax_base_length(symbol) : 0;
-    int n_packs = (len + 7) / 8;
-    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(len)));
-    for (int p = 0; p < n_packs; p++) {
-        uint64_t pack = 0;
-        for (int b = 0; b < 8 && p * 8 + b < len; b++)
-            pack |= ((uint64_t)(unsigned char)symbol[p * 8 + b]) << (b * 8);
-        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)pack)));
-    }
-    chunk_emit(c, OP_NATIVE_CALL,
-               ESHKOL_VM_PACKED_SYMBOL_FID_BASE + n_packs);
+    compile_packed_text(c, symbol ? symbol : "",
+                        symbol ? eshkol_syntax_base_length(symbol) : 0, 1);
 }
 
 static int vm_qq_form(Node* node, const char* name) {
@@ -1028,8 +1079,8 @@ static void compile_hott_form(FuncChunk* c, Node* node) {
 #define VM_MAX_LAYOUT_FIELDS    256
 
 typedef struct VmLayoutField {
-    char           name[128];
-    char           type_name[128];
+    const char*    name;           /* interned (vm_name_keep), any length */
+    const char*    type_name;
     VmLowLevelType scalar_type;
     uint64_t       byte_offset;
     uint64_t       elem_size;
@@ -1044,7 +1095,7 @@ typedef struct VmLayoutField {
 } VmLayoutField;
 
 typedef struct VmLayoutDef {
-    char           name[128];
+    const char*    name;           /* interned (vm_name_keep), any length */
     uint64_t       size;
     uint64_t       alignment;
     uint64_t       explicit_align;
@@ -1257,8 +1308,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
 
     VmLayoutDef def;
     memset(&def, 0, sizeof(def));
-    strncpy(def.name, layout_name, sizeof(def.name) - 1);
-    def.name[sizeof(def.name) - 1] = '\0';
+    def.name = vm_name_keep(layout_name);
 
     int idx = 2;
     while (idx < node->n_children &&
@@ -1333,8 +1383,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
 
         VmLayoutField* f = &fields[n_out];
         memset(f, 0, sizeof(*f));
-        strncpy(f->name, fname, sizeof(f->name) - 1);
-        f->name[sizeof(f->name) - 1] = '\0';
+        f->name = vm_name_keep(fname);
         f->array_count = 1;
 
         Node* ftype_node = fn_node->children[1];
@@ -1381,7 +1430,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
                 return 0;
             }
 
-            strncpy(f->type_name, ftype_node->symbol, sizeof(f->type_name) - 1);
+            f->type_name = vm_name_keep(ftype_node->symbol);
             f->scalar_type = st;
             f->elem_size = unit_size;
             f->total_size = unit_size;
@@ -1434,7 +1483,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
                 vm_compile_error("define-layout: invalid field element type", fname);
                 return 0;
             }
-            strncpy(f->type_name, elem_node->symbol, sizeof(f->type_name) - 1);
+            f->type_name = vm_name_keep(elem_node->symbol);
 
             uint64_t elem_size = 0, elem_align = 1;
             const VmLayoutDef* nested = vm_find_layout(elem_node->symbol);
@@ -2065,7 +2114,7 @@ static void vm_clear_compile_failure(void) { g_vm_compile_failed = 0; }
  * serialized bytecode silently loses the clause's write (SW-85/SW-85b).
  */
 static int vm_prescan_boxed_toplevel_names(const char* source,
-                                           char names[][128], int max_names) {
+                                           const char** names, int max_names) {
     if (!source || !names || max_names <= 0) return 0;
 
     const char* saved_src = src_ptr;
@@ -2096,8 +2145,7 @@ static int vm_prescan_boxed_toplevel_names(const char* source,
         for (int j = 0; j < n_forms && !has_set; ++j)
             has_set = scan_for_set(forms[j], name);
         if (has_set) {
-            strncpy(names[n_names], name, 127);
-            names[n_names][127] = '\0';
+            names[n_names] = vm_name_keep(name);
             n_names++;
         }
     }
@@ -2113,7 +2161,7 @@ static int vm_prescan_boxed_toplevel_names(const char* source,
  * an import fails is precisely the set of libraries that exist in this unit
  * but are written after the import — the forward reference R7RS-small 5.6.1
  * forbids.  Mirrors library_registry::planUnit() on the native side. */
-static char g_vm_planned_libraries[64][128];
+static const char* g_vm_planned_libraries[64];
 static int g_vm_n_planned_libraries = 0;
 
 static void vm_clear_planned_libraries(void) { g_vm_n_planned_libraries = 0; }
@@ -2122,8 +2170,7 @@ static void vm_add_planned_library(const char* name) {
     if (!name || !*name || g_vm_n_planned_libraries >= 64) return;
     for (int i = 0; i < g_vm_n_planned_libraries; i++)
         if (strcmp(g_vm_planned_libraries[i], name) == 0) return;
-    strncpy(g_vm_planned_libraries[g_vm_n_planned_libraries], name, 127);
-    g_vm_planned_libraries[g_vm_n_planned_libraries][127] = '\0';
+    g_vm_planned_libraries[g_vm_n_planned_libraries] = vm_name_keep(name);
     g_vm_n_planned_libraries++;
 }
 
@@ -2138,7 +2185,7 @@ static void vm_drop_planned_library(const char* name) {
     for (int i = 0; i < g_vm_n_planned_libraries; i++) {
         if (strcmp(g_vm_planned_libraries[i], name) != 0) continue;
         for (int j = i + 1; j < g_vm_n_planned_libraries; j++)
-            memcpy(g_vm_planned_libraries[j - 1], g_vm_planned_libraries[j], 128);
+            g_vm_planned_libraries[j - 1] = g_vm_planned_libraries[j];
         g_vm_n_planned_libraries--;
         return;
     }
@@ -2158,8 +2205,8 @@ static int vm_unit_library_defined(const char* name) {
 
 
 typedef struct {
-    char alias[128];
-    char target[128];
+    const char* alias;
+    const char* target;
 } VmImportBinding;
 
 static VmImportBinding g_vm_import_bindings[256];
@@ -2171,15 +2218,13 @@ static void vm_register_import_binding(const char* alias, const char* target) {
     if (!alias || !*alias || !target || !*target || strcmp(alias, target) == 0) return;
     for (int i = 0; i < g_vm_n_import_bindings; ++i) {
         if (strcmp(g_vm_import_bindings[i].alias, alias) == 0) {
-            strncpy(g_vm_import_bindings[i].target, target, 127);
-            g_vm_import_bindings[i].target[127] = '\0';
+            g_vm_import_bindings[i].target = vm_name_keep(target);
             return;
         }
     }
     if (g_vm_n_import_bindings >= 256) return;
-    strncpy(g_vm_import_bindings[g_vm_n_import_bindings].alias, alias, 127);
-    strncpy(g_vm_import_bindings[g_vm_n_import_bindings].target, target, 127);
-    g_vm_import_bindings[g_vm_n_import_bindings].alias[127] = '\0';
+    g_vm_import_bindings[g_vm_n_import_bindings].alias = vm_name_keep(alias);
+    g_vm_import_bindings[g_vm_n_import_bindings].target = vm_name_keep(target);
     g_vm_n_import_bindings++;
 }
 
@@ -2309,7 +2354,7 @@ static void vm_compile_include(FuncChunk* c, Node* form, int tail) {
     if (top) vm_end_toplevel_sequence(c, locals_before);
 }
 
-static int vm_collect_module_exports(const char* source, char exports[][128], int max_exports) {
+static int vm_collect_module_exports(const char* source, const char** exports, int max_exports) {
     if (!source || !exports || max_exports <= 0) return 0;
     const char* saved = src_ptr;
     src_ptr = source;
@@ -2324,18 +2369,18 @@ static int vm_collect_module_exports(const char* source, char exports[][128], in
             if (strcmp(head, "provide") == 0 || strcmp(head, "export") == 0) {
                 for (int i = 1; i < form->n_children && count < max_exports; ++i)
                     if (form->children[i]->type == N_SYMBOL) {
-                        strncpy(exports[count], form->children[i]->symbol, 127);
-                        exports[count++][127] = '\0';
+                        exports[count] = vm_name_keep(form->children[i]->symbol);
+                        count++;
                     }
             } else if (strcmp(head, "define") == 0) {
                 const Node* name = form->children[1];
                 if (name->type == N_SYMBOL) {
-                    strncpy(exports[count], name->symbol, 127);
-                    exports[count++][127] = '\0';
+                    exports[count] = vm_name_keep(name->symbol);
+                    count++;
                 } else if (name->type == N_LIST && name->n_children > 0 &&
                            name->children[0]->type == N_SYMBOL) {
-                    strncpy(exports[count], name->children[0]->symbol, 127);
-                    exports[count++][127] = '\0';
+                    exports[count] = vm_name_keep(name->children[0]->symbol);
+                    count++;
                 }
             }
         }
@@ -2353,19 +2398,17 @@ static int vm_collect_module_exports(const char* source, char exports[][128], in
  * the native registry's last-definition-wins rule.
  */
 static void vm_unit_library_define(const char* name,
-                                   const char exports[][128], int n_exports) {
+                                   const char* const* exports, int n_exports) {
     if (!name || !*name) return;
     int idx = vm_unit_library_index(name);
     if (idx < 0) {
         if (g_compiler_ctx.n_unit_libraries >= 64) return;
         idx = g_compiler_ctx.n_unit_libraries++;
-        strncpy(g_compiler_ctx.unit_libraries[idx].name, name, 127);
-        g_compiler_ctx.unit_libraries[idx].name[127] = '\0';
+        g_compiler_ctx.unit_libraries[idx].name = vm_name_keep(name);
     }
     g_compiler_ctx.unit_libraries[idx].n_exports = 0;
     for (int i = 0; i < n_exports && i < 64; i++) {
-        strncpy(g_compiler_ctx.unit_libraries[idx].exports[i], exports[i], 127);
-        g_compiler_ctx.unit_libraries[idx].exports[i][127] = '\0';
+        g_compiler_ctx.unit_libraries[idx].exports[i] = vm_name_keep(exports[i]);
         g_compiler_ctx.unit_libraries[idx].n_exports++;
     }
 }
@@ -2375,7 +2418,7 @@ static void vm_unit_library_define(const char* name,
  * public names after it is loaded so a later import modifier can build the
  * same aliases regardless of which spelling supplied the module. */
 static int vm_collect_module_form_exports(Node** forms, int n_forms,
-                                     char exports[][128], int max_exports) {
+                                     const char** exports, int max_exports) {
     int n_exports = 0;
     if (!forms || !exports || max_exports <= 0) return 0;
     for (int i = 0; i < n_forms && n_exports < max_exports; i++) {
@@ -2392,8 +2435,7 @@ static int vm_collect_module_form_exports(Node** forms, int n_forms,
                     !eshkol_syntax_base_is(clause->children[0]->symbol, "export")) continue;
                 for (int e = 1; e < clause->n_children && n_exports < max_exports; e++) {
                     if (clause->children[e]->type != N_SYMBOL) continue;
-                    strncpy(exports[n_exports], clause->children[e]->symbol, 127);
-                    exports[n_exports][127] = '\0';
+                    exports[n_exports] = vm_name_keep(clause->children[e]->symbol);
                     n_exports++;
                 }
             }
@@ -2402,8 +2444,7 @@ static int vm_collect_module_form_exports(Node** forms, int n_forms,
         if (strcmp(head, "provide") != 0 && strcmp(head, "export") != 0) continue;
         for (int e = first; e < form->n_children && n_exports < max_exports; e++) {
             if (form->children[e]->type != N_SYMBOL) continue;
-            strncpy(exports[n_exports], form->children[e]->symbol, 127);
-            exports[n_exports][127] = '\0';
+            exports[n_exports] = vm_name_keep(form->children[e]->symbol);
             n_exports++;
         }
     }
@@ -2436,11 +2477,13 @@ static int vm_library_name_from_datum(const Node* datum, char* out, size_t out_s
     size_t used = 0;
     for (int i = 0; i < datum->n_children; i++) {
         const Node* part = datum->children[i];
-        char piece[128];
+        char number[32];
+        const char* piece;
         if (part->type == N_SYMBOL) {
-            snprintf(piece, sizeof(piece), "%s", part->symbol);
+            piece = part->symbol;
         } else if (part->type == N_NUMBER && part->is_int && part->ival >= 0) {
-            snprintf(piece, sizeof(piece), "%lld", (long long)part->ival);
+            snprintf(number, sizeof(number), "%lld", (long long)part->ival);
+            piece = number;
         } else {
             return 0;
         }
@@ -2532,7 +2575,7 @@ static const Node* vm_import_set_library_datum(const Node* set) {
     return set;
 }
 
-static int vm_private_name_contains(const char private_names[][128], int count,
+static int vm_private_name_contains(const char* const* private_names, int count,
                                     const char* name) {
     if (!name) return 0;
     for (int i = 0; i < count; ++i)
@@ -2548,29 +2591,31 @@ static int vm_bound_name_contains(const char* const* bound, int count,
     return 0;
 }
 
-static void vm_mangle_private_name(char* name, const char* module_name) {
-    char mangled[128];
-    int used = snprintf(mangled, sizeof(mangled), "__");
-    for (const char* p = module_name; *p && used < (int)sizeof(mangled) - 1; ++p)
-        mangled[used++] = *p == '.' ? '_' : *p;
-    if (used < (int)sizeof(mangled) - 1) mangled[used++] = '_';
-    if (used < (int)sizeof(mangled) - 1) mangled[used++] = '_';
-    snprintf(mangled + used, sizeof(mangled) - (size_t)used, "%s", name);
-    strncpy(name, mangled, 127);
-    name[127] = '\0';
+/* `__<module, dots as underscores>__<name>`, of any length, interned. */
+static const char* vm_mangled_private_name(const char* name, const char* module_name) {
+    char* module = strdup(module_name ? module_name : "");
+    if (!module) return vm_name_keep(name);
+    for (char* p = module; *p; ++p) if (*p == '.') *p = '_';
+    const char* mangled = vm_name_keepf("__%s__%s", module, name);
+    free(module);
+    return mangled;
+}
+
+static void vm_mangle_private_name(Node* node, const char* module_name) {
+    macro_node_set_symbol(node, vm_mangled_private_name(node->symbol, module_name));
 }
 
 /* Rename references to a module-private top-level binding while preserving
  * lexical parameters and let bindings. Quoted data is never a variable
  * reference and is therefore intentionally left unchanged. */
 static void vm_mangle_private_node(Node* node, const char* module_name,
-                                   const char private_names[][128], int n_private,
+                                   const char* const* private_names, int n_private,
                                    const char* const* bound, int n_bound) {
     if (!node) return;
     if (node->type == N_SYMBOL) {
         if (vm_private_name_contains(private_names, n_private, node->symbol) &&
             !vm_bound_name_contains(bound, n_bound, node->symbol)) {
-            vm_mangle_private_name(node->symbol, module_name);
+            vm_mangle_private_name(node, module_name);
         }
         return;
     }
@@ -2627,7 +2672,7 @@ static void vm_mangle_private_node(Node* node, const char* module_name,
 }
 
 static void vm_mangle_module_form(Node* form, const char* module_name,
-                                  const char private_names[][128], int n_private) {
+                                  const char* const* private_names, int n_private) {
     if (!form || form->type != N_LIST || form->n_children < 1) return;
     if (is_sym(form->children[0], "define-syntax") && form->n_children >= 3) {
         /* Syntax-rules stores its template as ordinary Node data, but that
@@ -2650,13 +2695,13 @@ static void vm_mangle_module_form(Node* form, const char* module_name,
         Node* name = form->children[1];
         if (name->type == N_SYMBOL &&
             vm_private_name_contains(private_names, n_private, name->symbol)) {
-            vm_mangle_private_name(name->symbol, module_name);
+            vm_mangle_private_name(name, module_name);
         }
         if (name->type == N_LIST && name->n_children >= 1) {
             Node* function_name = name->children[0];
             if (function_name->type == N_SYMBOL &&
                 vm_private_name_contains(private_names, n_private, function_name->symbol))
-                vm_mangle_private_name(function_name->symbol, module_name);
+                vm_mangle_private_name(function_name, module_name);
             const char* bound[64];
             int n_bound = 0;
             for (int i = 1; i < name->n_children && n_bound < 64; ++i)
@@ -2690,10 +2735,10 @@ static void vm_mangle_module_form(Node* form, const char* module_name,
  * an ordinary (accepted, warning-only) undefined variable instead of the
  * fatal privacy violation it should have been -- a silent-wrong hole, not a
  * loud one. These grow instead of capping. */
-static char (*g_vm_private_imports)[128] = NULL;
+static const char** g_vm_private_imports = NULL;
 static int g_vm_n_private_imports = 0;
 static int g_vm_private_imports_capacity = 0;
-static char (*g_vm_public_imports)[128] = NULL;
+static const char** g_vm_public_imports = NULL;
 static int g_vm_n_public_imports = 0;
 static int g_vm_public_imports_capacity = 0;
 
@@ -2701,9 +2746,9 @@ static int g_vm_public_imports_capacity = 0;
  * On allocation failure the table/capacity are left unchanged; every caller
  * re-checks `count < capacity` immediately afterward, so an OOM degrades to
  * the historical silent-drop-past-the-cap behavior instead of a crash. */
-static void vm_grow_import_table(char (**table)[128], int* capacity) {
+static void vm_grow_import_table(const char*** table, int* capacity) {
     int new_capacity = (*capacity == 0) ? 256 : (*capacity * 2);
-    char (*grown)[128] = (char (*)[128])realloc(*table, (size_t)new_capacity * sizeof(*grown));
+    const char** grown = (const char**)realloc((void*)*table, (size_t)new_capacity * sizeof(*grown));
     if (!grown) return;
     *table = grown;
     *capacity = new_capacity;
@@ -2711,21 +2756,20 @@ static void vm_grow_import_table(char (**table)[128], int* capacity) {
 
 static void vm_register_private_import(const char* name) {
     if (!name || !*name) return;
-    if (vm_private_name_contains((const char (*)[128])g_vm_private_imports,
+    if (vm_private_name_contains((const char* const*)g_vm_private_imports,
                                  g_vm_n_private_imports, name)) return;
     if (g_vm_n_private_imports >= g_vm_private_imports_capacity)
         vm_grow_import_table(&g_vm_private_imports, &g_vm_private_imports_capacity);
     if (g_vm_n_private_imports >= g_vm_private_imports_capacity) return;
-    strncpy(g_vm_private_imports[g_vm_n_private_imports], name, 127);
-    g_vm_private_imports[g_vm_n_private_imports++][127] = '\0';
+    g_vm_private_imports[g_vm_n_private_imports] = vm_name_keep(name);
+    g_vm_n_private_imports++;
 }
 
 static int vm_private_import_matches_unqualified(const char* name) {
     if (!name || !*name) return 0;
     for (int i = 0; i < g_vm_n_public_imports; ++i)
         if (strcmp(g_vm_public_imports[i], name) == 0) return 0;
-    char suffix[256];
-    snprintf(suffix, sizeof(suffix), "__%s", name);
+    const char* suffix = vm_name_keepf("__%s", name);
     for (int i = 0; i < g_vm_n_private_imports; ++i) {
         size_t length = strlen(g_vm_private_imports[i]);
         size_t suffix_length = strlen(suffix);
@@ -2743,8 +2787,8 @@ static void vm_register_public_import(const char* name) {
     if (g_vm_n_public_imports >= g_vm_public_imports_capacity)
         vm_grow_import_table(&g_vm_public_imports, &g_vm_public_imports_capacity);
     if (g_vm_n_public_imports >= g_vm_public_imports_capacity) return;
-    strncpy(g_vm_public_imports[g_vm_n_public_imports], name, 127);
-    g_vm_public_imports[g_vm_n_public_imports++][127] = '\0';
+    g_vm_public_imports[g_vm_n_public_imports] = vm_name_keep(name);
+    g_vm_n_public_imports++;
 }
 static int vm_loaded_module_index(const char* path) {
     if (!path) return -1;
@@ -3096,7 +3140,7 @@ static void vm_emit_binding_read(FuncChunk* c, uint32_t id) {
 static int vm_reject_linear_violations(const char* source, const char* source_name);
 
 static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
-                                     int enforce_visibility, char exports[][128], int max_exports) {
+                                     int enforce_visibility, const char** exports, int max_exports) {
     if (!mod_name || !*mod_name) return -1;
 #ifndef ESHKOL_VM_WASM
     if (vm_embed_active && vm_embed_active->executing && !eshkol_stdlib_module_path(mod_name)) {
@@ -3304,7 +3348,7 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
         }
         n_forms = kept;
     }
-    char exported[128][128];
+    const char* exported[128];
     int n_exported = 0;
     int has_provide = 0;
     /* Public exports remain bounded by the existing ABI, but private names
@@ -3313,8 +3357,8 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
      * helpers unmangled and unresolved. Size the temporary tables from the
      * forms actually parsed. */
     const size_t binding_capacity = n_forms ? (size_t)n_forms : 1;
-    char (*defined)[128] = calloc(binding_capacity, sizeof(*defined));
-    char (*private_names)[128] = calloc(binding_capacity, sizeof(*private_names));
+    const char** defined = calloc(binding_capacity, sizeof(*defined));
+    const char** private_names = calloc(binding_capacity, sizeof(*private_names));
     if (!defined || !private_names) {
         free(defined);
         free(private_names);
@@ -3334,8 +3378,8 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
             has_provide = 1;
             for (int e = 1; e < form->n_children && n_exported < 128; ++e)
                 if (form->children[e]->type == N_SYMBOL) {
-                    strncpy(exported[n_exported], form->children[e]->symbol, 127);
-                    exported[n_exported++][127] = '\0';
+                    exported[n_exported] = vm_name_keep(form->children[e]->symbol);
+                    n_exported++;
                 }
         } else if (is_sym(form->children[0], "define") && form->n_children >= 2) {
             Node* name = form->children[1];
@@ -3343,8 +3387,8 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
                 (name->type == N_LIST && name->n_children > 0 &&
                  name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
             if (symbol && (size_t)n_defined < binding_capacity) {
-                strncpy(defined[n_defined], symbol, 127);
-                defined[n_defined++][127] = '\0';
+                defined[n_defined] = vm_name_keep(symbol);
+                n_defined++;
             }
         }
     }
@@ -3354,13 +3398,9 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
             vm_register_public_import(exported[i]);
         for (int i = 0; i < n_defined && (size_t)n_private < binding_capacity; ++i) {
             if (!vm_private_name_contains(exported, n_exported, defined[i])) {
-                strncpy(private_names[n_private], defined[i], 127);
-                private_names[n_private++][127] = '\0';
-                char mangled[128];
-                strncpy(mangled, defined[i], sizeof(mangled) - 1);
-                mangled[sizeof(mangled) - 1] = '\0';
-                vm_mangle_private_name(mangled, mod_name);
-                vm_register_private_import(mangled);
+                private_names[n_private] = vm_name_keep(defined[i]);
+                n_private++;
+                vm_register_private_import(vm_mangled_private_name(defined[i], mod_name));
             }
         }
         for (int i = 0; i < n_forms; ++i)
@@ -3368,14 +3408,14 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     }
 
 
-    char saved_redefined[VM_MAX_REDEFINED_NAMES][128];
+    const char* saved_redefined[VM_MAX_REDEFINED_NAMES];
     const int saved_n_redefined = g_vm_n_redefined;
     memcpy(saved_redefined, g_vm_redefined_names, sizeof(saved_redefined));
     vm_register_redefined_from_forms(forms, n_forms);
     vm_preregister_unit_syntax(c, forms, n_forms);
     vm_reserve_function_slots(c, forms, n_forms);
 
-    char boxed_names[256][128];
+    const char* boxed_names[256];
     int n_boxed = 0;
     for (int i = 0; i < n_forms && n_boxed < 256; ++i) {
         Node* form = forms[i];
@@ -3393,8 +3433,7 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
          * captures this binding. Conservatively box every mutated module
          * value so loaded modules share the entry unit's semantics. */
         if (has_set) {
-            strncpy(boxed_names[n_boxed], name, 127);
-            boxed_names[n_boxed][127] = '\0';
+            boxed_names[n_boxed] = vm_name_keep(name);
             n_boxed++;
         }
     }
@@ -3572,7 +3611,7 @@ static void compile_form_load(FuncChunk* c, Node* node, int tail) {
  *   nothing was emitted and the caller falls back to the module search path).
  */
 static int vm_resolve_unit_import_set(const Node* set,
-                                      char visible[][128], int max_visible) {
+                                      const char** visible, int max_visible) {
     if (!set || set->type != N_LIST || set->n_children < 1) return -1;
     const Node* head = set->children[0];
 
@@ -3588,7 +3627,7 @@ static int vm_resolve_unit_import_set(const Node* set,
                 for (int a = 2; a < set->n_children; a++) {
                     if (set->children[a]->type == N_SYMBOL &&
                         strcmp(set->children[a]->symbol, visible[i]) == 0) {
-                        if (kept != i) strncpy(visible[kept], visible[i], 127);
+                        if (kept != i) visible[kept] = vm_name_keep(visible[i]);
                         kept++;
                         break;
                     }
@@ -3605,7 +3644,7 @@ static int vm_resolve_unit_import_set(const Node* set,
                         strcmp(set->children[a]->symbol, visible[i]) == 0) { excluded = 1; break; }
                 }
                 if (excluded) continue;
-                if (kept != i) strncpy(visible[kept], visible[i], 127);
+                if (kept != i) visible[kept] = vm_name_keep(visible[i]);
                 kept++;
             }
             return kept;
@@ -3621,8 +3660,7 @@ static int vm_resolve_unit_import_set(const Node* set,
                 for (int i = 0; i < n; i++) {
                     if (strcmp(visible[i], from) != 0) continue;
                     vm_register_import_binding(to, from);
-                    strncpy(visible[i], to, 127);
-                    visible[i][127] = '\0';
+                    visible[i] = vm_name_keep(to);
                     break;
                 }
             }
@@ -3632,11 +3670,9 @@ static int vm_resolve_unit_import_set(const Node* set,
         const Node* prefix = set->children[set->n_children - 1];
         if (prefix->type != N_SYMBOL) return n;
         for (int i = 0; i < n; i++) {
-            char alias[128];
-            snprintf(alias, sizeof(alias), "%s%s", prefix->symbol, visible[i]);
+            const char* alias = vm_name_keepf("%s%s", prefix->symbol, visible[i]);
             vm_register_import_binding(alias, visible[i]);
-            strncpy(visible[i], alias, 127);
-            visible[i][127] = '\0';
+            visible[i] = vm_name_keep(alias);
         }
         return n;
     }
@@ -3649,8 +3685,7 @@ static int vm_resolve_unit_import_set(const Node* set,
     int n = g_compiler_ctx.unit_libraries[idx].n_exports;
     if (n > max_visible) n = max_visible;
     for (int i = 0; i < n; i++) {
-        strncpy(visible[i], g_compiler_ctx.unit_libraries[idx].exports[i], 127);
-        visible[i][127] = '\0';
+        visible[i] = vm_name_keep(g_compiler_ctx.unit_libraries[idx].exports[i]);
     }
     return n;
 }
@@ -3659,7 +3694,7 @@ static int vm_resolve_unit_import_set(const Node* set,
  * names are provider spellings; only aliases are recorded in the VM lookup
  * table, so no generated value-copying definitions can mask identity. */
 static int vm_register_external_import_set(const Node* set,
-                                           char visible[][128], int max_visible) {
+                                           const char** visible, int max_visible) {
     if (!set || set->type != N_LIST || set->n_children < 1) return -1;
     const Node* head = set->children[0];
     if (head->type != N_SYMBOL || set->n_children < 2) return max_visible;
@@ -3675,8 +3710,8 @@ static int vm_register_external_import_set(const Node* set,
                     if (set->children[a]->type == N_SYMBOL &&
                         strcmp(set->children[a]->symbol, visible[i]) == 0) listed = 1;
                 if ((eshkol_syntax_base_is(head->symbol, "only")) != listed) {
-                    if (kept != i) strncpy(visible[kept], visible[i], 127);
-                    visible[kept++][127] = '\0';
+                    if (kept != i) visible[kept] = vm_name_keep(visible[i]);
+                    kept++;
                 }
             }
             return kept;
@@ -3690,8 +3725,7 @@ static int vm_register_external_import_set(const Node* set,
                 for (int i = 0; i < n; ++i) {
                     if (strcmp(visible[i], pair->children[0]->symbol) != 0) continue;
                     vm_register_import_binding(pair->children[1]->symbol, visible[i]);
-                    strncpy(visible[i], pair->children[1]->symbol, 127);
-                    visible[i][127] = '\0';
+                    visible[i] = vm_name_keep(pair->children[1]->symbol);
                 }
             }
             return n;
@@ -3699,11 +3733,9 @@ static int vm_register_external_import_set(const Node* set,
         const Node* prefix = set->children[set->n_children - 1];
         if (prefix->type != N_SYMBOL) return n;
         for (int i = 0; i < n; ++i) {
-            char alias[128];
-            snprintf(alias, sizeof(alias), "%s%s", prefix->symbol, visible[i]);
+            const char* alias = vm_name_keepf("%s%s", prefix->symbol, visible[i]);
             vm_register_import_binding(alias, visible[i]);
-            strncpy(visible[i], alias, 127);
-            visible[i][127] = '\0';
+            visible[i] = vm_name_keep(alias);
         }
         return n;
     }
@@ -3728,7 +3760,7 @@ static void compile_form_import(FuncChunk* c, Node* node, int tail) {
             vm_compile_module_by_name(c, node->children[i]->string_data, 0, NULL, 0);
             continue;
         }
-        char visible[64][128];
+        const char* visible[64];
         if (vm_resolve_unit_import_set(node->children[i], visible, 64) >= 0) continue;
         const Node* lib = vm_import_set_library_datum(node->children[i]);
         char name[256];
@@ -3749,7 +3781,7 @@ static void compile_form_import(FuncChunk* c, Node* node, int tail) {
                              "the import, or put the library in its own file.");
             continue;
         }
-        char exports[64][128];
+        const char* exports[64];
         int n_exports = vm_compile_module_by_name(c, name, 1, exports, 64);
         if (n_exports >= 0)
             vm_register_external_import_set(node->children[i], exports, n_exports);
@@ -3776,8 +3808,7 @@ static void compile_form_import(FuncChunk* c, Node* node, int tail) {
                             selected = true;
                 }
                 if (selected) {
-                    char alias[128];
-                    snprintf(alias, sizeof(alias), "%s%s", prefix, exports[e]);
+                    const char* alias = vm_name_keepf("%s%s", prefix, exports[e]);
                     vm_register_import_binding(alias, exports[e]);
                 }
             }
@@ -3816,7 +3847,7 @@ static void compile_form_define_library(FuncChunk* c, Node* node, int tail) {
         return;
     }
 
-    char exports[64][128];
+    const char* exports[64];
     int n_exports = 0;
 
     for (int i = 2; i < node->n_children; i++) {
@@ -3833,8 +3864,7 @@ static void compile_form_define_library(FuncChunk* c, Node* node, int tail) {
              * than one export clause, whose union is the library's surface. */
             for (int e = 1; e < clause->n_children && n_exports < 64; e++) {
                 if (clause->children[e]->type != N_SYMBOL) continue;
-                strncpy(exports[n_exports], clause->children[e]->symbol, 127);
-                exports[n_exports][127] = '\0';
+                exports[n_exports] = vm_name_keep(clause->children[e]->symbol);
                 n_exports++;
             }
             continue;
@@ -6300,7 +6330,7 @@ static Node* vm_case_new_node(VmCaseBuilder* b, NodeType type) {
 
 static Node* vm_case_symbol(VmCaseBuilder* b, const char* name) {
     Node* n = vm_case_new_node(b, N_SYMBOL);
-    if (n) strncpy(n->symbol, name, sizeof(n->symbol) - 1);
+    if (n) macro_node_set_symbol(n, name);
     return n;
 }
 
@@ -6322,6 +6352,7 @@ static Node* vm_case_clause_apply(VmCaseBuilder* b, Node* clause, Node* args) {
 static void vm_case_free_builder(VmCaseBuilder* b) {
     for (int i = 0; i < b->count; ++i) {
         free(b->nodes[i]->children);
+        macro_node_free_symbol(b->nodes[i]);
         free(b->nodes[i]);
     }
     free(b->nodes);
@@ -6332,18 +6363,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
     if (node && node->type == N_SYMBOL) vm_resolve_colored_identifier(c, node);
     if (node && node->type == N_SYMBOL) {
         const char* target = vm_import_target(node->symbol);
-        if (target) {
-            strncpy(node->symbol, target, sizeof(node->symbol) - 1);
-            node->symbol[sizeof(node->symbol) - 1] = '\0';
-        }
+        if (target) macro_node_set_symbol(node, target);
     } else if (node && node->type == N_LIST && node->n_children > 0 &&
                node->children[0]->type == N_SYMBOL) {
         const char* target = vm_import_target(node->children[0]->symbol);
-        if (target) {
-            strncpy(node->children[0]->symbol, target,
-                    sizeof(node->children[0]->symbol) - 1);
-            node->children[0]->symbol[sizeof(node->children[0]->symbol) - 1] = '\0';
-        }
+        if (target) macro_node_set_symbol(node->children[0], target);
     }
     if (!node) return;
 
@@ -7686,8 +7710,10 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
         add_child(outer, lambda_sym);
         Node* args = vm_case_new_node(&builder, N_SYMBOL);
         do {
-            snprintf(args->symbol, sizeof(args->symbol), "__vm_case_lambda_args_%lu",
+            char args_name[64];
+            snprintf(args_name, sizeof(args_name), "__vm_case_lambda_args_%lu",
                      ++case_lambda_serial);
+            macro_node_set_symbol(args, args_name);
         } while (vm_case_name_conflicts(c, node, args->symbol));
         add_child(outer, args);
 
@@ -7727,15 +7753,13 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
             }
             Node* test = vm_case_new_node(&builder, N_LIST);
             Node* cmp = vm_case_new_node(&builder, N_SYMBOL);
-            strncpy(cmp->symbol,
+            macro_node_set_symbol(cmp,
                     rest ? "__vm_case_lambda_min_arity_internal__"
-                         : "__vm_case_lambda_exact_arity_internal__",
-                    sizeof(cmp->symbol) - 1);
+                         : "__vm_case_lambda_exact_arity_internal__");
             add_child(test, cmp);
             Node* len = vm_case_new_node(&builder, N_LIST);
             Node* len_sym = vm_case_new_node(&builder, N_SYMBOL);
-            strncpy(len_sym->symbol, "__vm_case_lambda_length_internal__",
-                    sizeof(len_sym->symbol) - 1);
+            macro_node_set_symbol(len_sym, "__vm_case_lambda_length_internal__");
             add_child(len, len_sym);
             add_child(len, args);
             add_child(test, len);
@@ -7744,7 +7768,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
             add_child(test, n);
             Node* iff = vm_case_new_node(&builder, N_LIST);
             Node* ifsym = vm_case_new_node(&builder, N_SYMBOL);
-            strncpy(ifsym->symbol, "if", sizeof(ifsym->symbol) - 1);
+            macro_node_set_symbol(ifsym, "if");
             add_child(iff, ifsym);
             add_child(iff, test);
             add_child(iff, vm_case_clause_apply(&builder, clause, args));

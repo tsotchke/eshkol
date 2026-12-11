@@ -20,7 +20,9 @@ typedef enum { N_NUMBER, N_SYMBOL, N_LIST, N_STRING, N_BOOL } NodeType;
 typedef struct Node {
     NodeType type;
     double numval;
-    char symbol[128];
+    char* symbol;      /* NUL-terminated spelling of any length: symbol_inline,
+                        * or a heap copy when longer (node_set_symbol) */
+    char symbol_inline[128];
     char* string_data; /* length-carrying storage for N_STRING nodes */
     size_t string_len;
     struct Node** children;
@@ -120,8 +122,8 @@ typedef struct {
      * global for the same reason it is there: the standalone VM compiles one
      * unit per process and the REPL session is one unit. */
     struct {
-        char name[128];
-        char exports[64][128];   /* the union of the library's export clauses */
+        const char* name;        /* interned names, of any length */
+        const char* exports[64]; /* the union of the library's export clauses */
         int  n_exports;
     } unit_libraries[64];
     int n_unit_libraries;
@@ -147,6 +149,7 @@ static void skip_ws(void) {
 static Node* make_node(NodeType t) {
     Node* n = (Node*)calloc(1, sizeof(Node));
     if (!n) { fprintf(stderr, "ERROR: allocation failed in make_node\n"); return NULL; }
+    macro_node_init_symbol(n);
     n->type = t;
     return n;
 }
@@ -176,10 +179,8 @@ static int vm_compile_failed(void);
  * The cap is the reader's size limit on text, it is the same number on every
  * entry point and in both readers, and it is documented in the runtime
  * configuration reference (ESHKOL_MAX_SOURCE_BYTES / --max-source-bytes).
- * Numbers, strings and characters are otherwise unbounded; an identifier in
- * VM source is held in a 128-byte node field, so one over 127 bytes is
- * refused with a compile error naming that bound (see parse_sexp's
- * identifier scan), never split or truncated.
+ * Within it, numbers, strings, characters and identifiers have no length
+ * limit of their own (a node's spelling grows on the heap past 127 bytes).
  * Nesting depth has no limit: see parse_datum_iterative().
  *
  * @return 1 when the text is within the cap, 0 when it is over it (having
@@ -210,13 +211,11 @@ static int append_char_buf(char** buf, int* len, int* cap, char ch) {
     return 0;
 }
 
-/** @brief Build an N_SYMBOL leaf node from @p text (truncated to 127
- *         chars). */
+/** @brief Build an N_SYMBOL leaf node spelled @p text, of any length. */
 static Node* make_symbol_node(const char* text) {
     Node* n = make_node(N_SYMBOL);
     if (!n) return NULL;
-    strncpy(n->symbol, text ? text : "", 127);
-    n->symbol[127] = 0;
+    if (macro_node_set_symbol(n, text) != 0) { free_node(n); return NULL; }
     return n;
 }
 
@@ -579,8 +578,7 @@ static Node* vm_read_prefix_wrapper(const char* tag_name, int quote_sugar) {
     wrapper->is_quote_sugar = quote_sugar;
     Node* tag = make_node(N_SYMBOL);
     if (!tag) { free_node(wrapper); return NULL; }
-    strncpy(tag->symbol, tag_name, 127);
-    tag->symbol[127] = 0;
+    macro_node_set_symbol(tag, tag_name);
     add_child(wrapper, tag);
     if (wrapper->n_children != 1) { free_node(tag); free_node(wrapper); return NULL; }
     return wrapper;
@@ -652,8 +650,7 @@ static Node* make_numeric_literal_call(const char* head, Node* a, Node* b) {
         return NULL;
     }
     call->is_numeric_literal = 1;
-    strncpy(op->symbol, head, 127);
-    op->symbol[127] = 0;
+    macro_node_set_symbol(op, head);
     add_child(call, op); add_child(call, a); add_child(call, b);
     return call;
 }
@@ -947,10 +944,10 @@ static Node* parse_leaf_datum(void) {
     }
     if (*src_ptr == '#') {
         if (src_ptr[1] == 't' && (src_ptr[2] == 0 || isspace(src_ptr[2]) || src_ptr[2] == ')')) {
-            src_ptr += 2; Node* n = make_node(N_BOOL); if (!n) return NULL; n->numval = 1; strncpy(n->symbol, "#t", 127); n->symbol[127] = 0; return n;
+            src_ptr += 2; Node* n = make_node(N_BOOL); if (!n) return NULL; n->numval = 1; macro_node_set_symbol(n, "#t"); return n;
         }
         if (src_ptr[1] == 'f' && (src_ptr[2] == 0 || isspace(src_ptr[2]) || src_ptr[2] == ')')) {
-            src_ptr += 2; Node* n = make_node(N_BOOL); if (!n) return NULL; n->numval = 0; strncpy(n->symbol, "#f", 127); n->symbol[127] = 0; return n;
+            src_ptr += 2; Node* n = make_node(N_BOOL); if (!n) return NULL; n->numval = 0; macro_node_set_symbol(n, "#f"); return n;
         }
         /* Character literal: #\a, #\space, #\newline, #\tab. A
          * non-ASCII literal is one Unicode codepoint even when its UTF-8
@@ -1084,13 +1081,17 @@ static Node* parse_leaf_datum(void) {
                 src_ptr++;
             }
             den_buf[den_len] = 0;
-            /* A zero-magnitude denominator has no exact value; keep the
-             * legacy "clamp to 1" read behaviour rather than building a
-             * divide-by-zero constant (a malformed-literal diagnostic here
-             * is a separate, pre-existing concern). */
+            /* A zero denominator has no exact value: refuse the literal, as
+             * the shared number grammar does, rather than read n/0 as n/1. */
             int den_all_zero = 1;
             for (int k = 0; k < den_len; k++) if (den_buf[k] != '0') { den_all_zero = 0; break; }
-            if (den_len == 0 || den_all_zero) { den_buf[0] = '1'; den_buf[1] = 0; den_len = 1; }
+            if (den_len == 0 || den_all_zero) {
+                char detail[96];
+                snprintf(detail, sizeof(detail), "%.40s/%.40s", num_text, den_buf);
+                free(num_text); free(den_buf);
+                vm_compile_error("rational literal has a zero denominator", detail);
+                return NULL;
+            }
 
             /* Emit as (exact-rational num denom) — a list node. Each half is
              * independently classified int64-vs-bignum, so `1/1234...7890`
@@ -1099,7 +1100,7 @@ static Node* parse_leaf_datum(void) {
             Node* op = make_node(N_SYMBOL);
             if (!op) { free_node(div_node); free(num_text); free(den_buf); return NULL; }
             div_node->is_numeric_literal = 1;
-            strncpy(op->symbol, "exact-rational", 127);
+            macro_node_set_symbol(op, "exact-rational");
             Node* n_node = make_int_or_bignum_node(num_text, num_len);
             Node* d_node = make_int_or_bignum_node(den_buf, den_len);
             free(num_text); free(den_buf);
@@ -1144,11 +1145,14 @@ static Node* parse_leaf_datum(void) {
      * This is checked before the bare-symbol scan below, which would
      * otherwise swallow the opening bar as an ordinary name character. */
     if (*src_ptr == '|') {
-        char pipe_buf[128];
-        int pipe_len = 0;
-        int pipe_over = 0;  /* bytes past what pipe_buf holds */
+        int pipe_cap = 64, pipe_len = 0;
+        char* pipe_buf = (char*)malloc((size_t)pipe_cap);
         int closed = 0;
         const char* open_at = src_ptr;
+        if (!pipe_buf) return NULL;
+#define VM_PIPE_PUSH(byte) \
+        do { if (append_char_buf(&pipe_buf, &pipe_len, &pipe_cap, (char)(byte)) != 0) \
+                 { free(pipe_buf); return NULL; } } while (0)
         src_ptr++;  /* consume the opening '|' */
         while (*src_ptr) {
             if (*src_ptr == '|') { src_ptr++; closed = 1; break; }
@@ -1170,17 +1174,16 @@ static Node* parse_leaf_datum(void) {
                         if (n_bytes == 0) {
                             fprintf(stderr, "ERROR: hex escape \\x%lx; in |...| "
                                             "symbol is outside Unicode range\n", cp);
+                            free(pipe_buf);
                             return NULL;
                         }
-                        for (int b = 0; b < n_bytes; b++) {
-                            if (pipe_len < 127) pipe_buf[pipe_len++] = utf8[b];
-                            else pipe_over++;
-                        }
+                        for (int b = 0; b < n_bytes; b++) VM_PIPE_PUSH(utf8[b]);
                         src_ptr = scan + 1;
                         continue;
                     }
                     fprintf(stderr, "ERROR: malformed hex escape in |...| symbol "
                                     "— expected \\x<hex digits>;\n");
+                    free(pipe_buf);
                     return NULL;
                 }
                 int decoded = eshkol_symbol_escape_value(esc);
@@ -1188,17 +1191,17 @@ static Node* parse_leaf_datum(void) {
                     fprintf(stderr, "ERROR: unknown escape \\%c in |...| symbol — "
                                     "R7RS 7.1.1 allows \\a \\b \\t \\n \\r \\| \\\\ "
                                     "and \\x<hex>;\n", (char)esc);
+                    free(pipe_buf);
                     return NULL;
                 }
-                if (pipe_len < 127) pipe_buf[pipe_len++] = (char)decoded;
-                else pipe_over++;
+                VM_PIPE_PUSH(decoded);
                 src_ptr += 2;
                 continue;
             }
-            if (pipe_len < 127) pipe_buf[pipe_len++] = *src_ptr;
-            else pipe_over++;
+            VM_PIPE_PUSH(*src_ptr);
             src_ptr++;
         }
+#undef VM_PIPE_PUSH
         if (!closed) {
             /* The VM tokenizer carries no line/column state, so quote the
              * offending text instead — enough to find the bar, and a clean
@@ -1212,23 +1215,22 @@ static Node* parse_leaf_datum(void) {
             fprintf(stderr, "ERROR: unterminated |...| symbol near \"%s\"%s — no "
                             "closing vertical line before end of input\n",
                     excerpt, n_excerpt == 40 ? "..." : "");
+            free(pipe_buf);
             return NULL;
         }
         pipe_buf[pipe_len] = 0;
-        if (pipe_over) {
-            char detail[96];
-            snprintf(detail, sizeof(detail), "|%.48s...| is %d bytes",
-                     pipe_buf, pipe_len + pipe_over);
-            vm_compile_error("identifier longer than the bytecode VM's 127-byte limit", detail);
-            return NULL;
-        }
         if (eshkol_syntax_source_name_reserved(pipe_buf, pipe_len)) {
+            free(pipe_buf);
             vm_compile_error("reserved syntax identifier", NULL);
             return NULL;
         }
         Node* pipe_node = make_node(N_SYMBOL);
-        if (!pipe_node) return NULL;
-        memcpy(pipe_node->symbol, pipe_buf, (size_t)pipe_len + 1);
+        if (!pipe_node || macro_node_set_symbol_n(pipe_node, pipe_buf, (size_t)pipe_len) != 0) {
+            free(pipe_buf);
+            free_node(pipe_node);
+            return NULL;
+        }
+        free(pipe_buf);
         /* |.| is the ordinary symbol named ".", never the R7RS 7.1.2 dotted-
          * pair delimiter -- the bars request a verbatim spelling. Tag it so
          * compile_quote()'s dot check (which only sees the spelled name by
@@ -1237,36 +1239,24 @@ static Node* parse_leaf_datum(void) {
         return pipe_node;
     }
 
-    /* Symbol */
-    char buf[128]; int i = 0;
-    {
-        /* The VM compiler holds an identifier in a 128-byte node field, so a
-         * longer one is refused by name, never split into two tokens or cut
-         * short. (`read` at run time has no such bound.) */
-        const char* end = src_ptr;
-        while (*end && !isspace((unsigned char)*end) && *end != '(' && *end != ')' && *end != '"')
-            end++;
-        if (end - src_ptr > 127) {
-            char detail[96];
-            snprintf(detail, sizeof(detail), "%.48s... is %ld bytes",
-                     src_ptr, (long)(end - src_ptr));
-            src_ptr = end;
-            vm_compile_error("identifier longer than the bytecode VM's 127-byte limit", detail);
-            return NULL;
-        }
-    }
-    while (*src_ptr && !isspace(*src_ptr) && *src_ptr != '(' && *src_ptr != ')' && *src_ptr != '"' && i < 127)
-        buf[i++] = *src_ptr++;
-    buf[i] = 0;
+    /* Symbol: an identifier of any length. */
+    const char* sym_start = src_ptr;
+    while (*src_ptr && !isspace((unsigned char)*src_ptr) && *src_ptr != '(' &&
+           *src_ptr != ')' && *src_ptr != '"')
+        src_ptr++;
+    size_t sym_len = (size_t)(src_ptr - sym_start);
+    Node* n = make_node(N_SYMBOL);
+    if (!n || macro_node_set_symbol_n(n, sym_start, sym_len) != 0) { free_node(n); return NULL; }
     if (g_compiler_ctx.fold_case_symbols) {
-        for (int j = 0; j < i; j++)
-            buf[j] = (char)tolower((unsigned char)buf[j]);
+        for (size_t j = 0; j < sym_len; j++)
+            n->symbol[j] = (char)tolower((unsigned char)n->symbol[j]);
     }
-    if (eshkol_syntax_source_name_reserved(buf, i)) {
+    if (eshkol_syntax_source_name_reserved(n->symbol, sym_len)) {
+        free_node(n);
         vm_compile_error("reserved syntax identifier", NULL);
         return NULL;
     }
-    Node* n = make_node(N_SYMBOL); if (!n) return NULL; strncpy(n->symbol, buf, 127); n->symbol[127] = 0; return n;
+    return n;
 }
 
 /**
@@ -1306,6 +1296,7 @@ static void free_node(Node* n) {
             }
             free(current->children);
             free(current->string_data);
+            macro_node_free_symbol(current);
             free(current);
         }
         if (n_pending == 0) break;
@@ -2268,22 +2259,48 @@ static int needs_parameter_boxing(Node* body_nodes[], int n_bodies,
  *        it via bignum_from_string (native 351) off one packing routine.
  *        SW-155.
  */
-static void compile_packed_string_literal(FuncChunk* c, const char* data, size_t len) {
-    if (len > ESHKOL_VM_PACKED_STRING_MAX_BYTES) {
-        vm_compile_error("string literal exceeds the VM string-length ceiling", NULL);
-        return;
-    }
-    int ilen = (int)len;
-    int n_packs = (ilen + 7) / 8;
-    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(ilen)));
+static void compile_packed_text_piece(FuncChunk* c, const char* data, int len, int fid_base) {
+    int n_packs = (len + 7) / 8;
+    chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(len)));
     for (int p = 0; p < n_packs; p++) {
         uint64_t pack = 0;
-        for (int b = 0; b < 8 && p * 8 + b < ilen; b++) {
+        for (int b = 0; b < 8 && p * 8 + b < len; b++) {
             pack |= ((uint64_t)(unsigned char)data[p * 8 + b]) << (b * 8);
         }
         chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)pack)));
     }
-    chunk_emit(c, OP_NATIVE_CALL, ESHKOL_VM_PACKED_STRING_FID_BASE + n_packs);
+    chunk_emit(c, OP_NATIVE_CALL, fid_base + n_packs);
+}
+
+/* A string (or, with @p symbol, a symbol) literal of any length. One packed
+ * literal carries at most ESHKOL_VM_PACKED_STRING_MAX_BYTES (its pack count
+ * rides in the native-call operand); a longer text is built from pieces of
+ * that size joined by string-append (native 554), then interned by
+ * string->symbol (native 185) when it names a symbol. The only bound is what
+ * a VM string holds (INT32_MAX bytes), far past the default input cap. */
+static void compile_packed_text(FuncChunk* c, const char* data, size_t len, int symbol) {
+    const size_t piece = ESHKOL_VM_PACKED_STRING_MAX_BYTES;
+    if (len > (size_t)INT32_MAX) {
+        vm_compile_error("literal is longer than a VM string holds (2147483647 bytes)", NULL);
+        return;
+    }
+    if (len <= piece) {
+        compile_packed_text_piece(c, data, (int)len,
+                                  symbol ? ESHKOL_VM_PACKED_SYMBOL_FID_BASE
+                                         : ESHKOL_VM_PACKED_STRING_FID_BASE);
+        return;
+    }
+    compile_packed_text_piece(c, data, (int)piece, ESHKOL_VM_PACKED_STRING_FID_BASE);
+    for (size_t at = piece; at < len; at += piece) {
+        size_t n = len - at < piece ? len - at : piece;
+        compile_packed_text_piece(c, data + at, (int)n, ESHKOL_VM_PACKED_STRING_FID_BASE);
+        chunk_emit(c, OP_NATIVE_CALL, 554);  /* string-append */
+    }
+    if (symbol) chunk_emit(c, OP_NATIVE_CALL, 185);  /* string->symbol */
+}
+
+static void compile_packed_string_literal(FuncChunk* c, const char* data, size_t len) {
+    compile_packed_text(c, data, len, 0);
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
@@ -2465,17 +2482,7 @@ static void compile_quote_datum(FuncChunk* c, Node* datum, QuoteWorkStack* st) {
     if (datum->type == N_SYMBOL) {
         /* Quoted symbol → preserve its distinct Scheme symbol tag. A symbol
          * in data never carries a syntax color (ADR-0026). */
-        int len = (int)eshkol_syntax_base_length(datum->symbol);
-        int n_packs = (len + 7) / 8;
-        chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(len)));
-        for (int p = 0; p < n_packs; p++) {
-            uint64_t pack = 0;
-            for (int b = 0; b < 8 && p * 8 + b < len; b++)
-                pack |= ((uint64_t)(unsigned char)datum->symbol[p * 8 + b]) << (b * 8);
-            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL((int64_t)pack)));
-        }
-        chunk_emit(c, OP_NATIVE_CALL,
-                   ESHKOL_VM_PACKED_SYMBOL_FID_BASE + n_packs);
+        compile_packed_text(c, datum->symbol, eshkol_syntax_base_length(datum->symbol), 1);
         return;
     }
     if (datum->type == N_LIST && !datum->is_vector && datum->n_children == 3 &&

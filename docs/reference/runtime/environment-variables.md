@@ -261,10 +261,8 @@ rest of the refused top-level datum, then reads the one after it. On the
 bytecode VM a string holds at most 2147483647 bytes, so with the cap removed
 (`0`) a token stops there, with a condition that says so.
 
-An identifier written in source compiled for the bytecode VM is held in at
-most 127 bytes; a longer one is refused with a compile error naming that
-bound. Data read at run time, and source compiled natively, have no such
-bound.
+Identifiers and string literals in program source likewise have no length limit
+of their own, natively and on the bytecode VM.
 
 `ESHKOL_MAX_PASS_DEPTH` is about **code**, not data. A thousand levels of
 nested *expression* is not something a person writes, and the passes that

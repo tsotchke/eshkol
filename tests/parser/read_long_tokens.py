@@ -19,6 +19,10 @@ malformed: an unterminated string, list or |...| identifier, a malformed
 depth:  lists, vectors and quotations nested 100000 deep read whole.
 stream: on a pipe that stays open, a token over the cap is refused at once,
         without waiting for a delimiter that never comes.
+source: identifiers of 128 to 1000 bytes in program source -- defined,
+        called, quoted, |...|, macro keywords, library exports, two sharing
+        a 127-byte prefix -- and a string literal longer than 1 MiB compile
+        and run alike on every engine.
 """
 from fractions import Fraction
 import os
@@ -242,6 +246,40 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
         expected = [f"list {n}", f"vector {n}", f"list {n}",
                     "caught: read: end of input inside a list", "data 3"]
         prefix = True
+    elif mode == "source":
+        a, b = "a" * 300, "b" * 1000
+        p, f, m, q = "p" * 127, "f" * 200, "m" * 150, "q" * 200
+        bars = ("c c" * 500)[:500]
+        big = 1100000
+        program = "\n".join([
+            f"(define-library (longlib) (export {q}) (import (scheme base))",
+            f"  (begin (define {q} 7)))",
+            "(import (longlib))",
+            f"(define {a} 41)",
+            f"(display (+ {a} 1)) (newline)",
+            f"(display (string-length (symbol->string '{b}))) (newline)",
+            f"(display (string-length (symbol->string '|{bars}|))) (newline)",
+            f"(define ({f} x) (* x 2))",
+            f"(display ({f} 21)) (newline)",
+            f"(define-syntax {m} (syntax-rules () ((_ x) (+ x 1))))",
+            f"(display ({m} 1)) (newline)",
+            f"(define {p}A 1) (define {p}B 2)",
+            f"(display (list {p}A {p}B)) (newline)",
+            f"(display (eq? '{b} (string->symbol (make-string 1000 #\\b)))) (newline)",
+            f'(display (string-length "{"s" * big}")) (newline)',
+            f"(display {q}) (newline)",
+        ]) + "\n"
+        source = work / "long_source.esk"
+        source.write_text(program)
+        result = subprocess.run(compile_or_command(work, source, env), cwd=root, env=env,
+                                capture_output=True, timeout=900)
+        received = result.stdout.decode(errors="replace").splitlines()
+        expected = ["42", "1000", "500", "42", "2", "(1 2)", "#t", str(big), "7"]
+        if result.returncode != 0 or received != expected:
+            raise SystemExit(f"{engine} source: status {result.returncode}, expected {expected}, "
+                             f"received {received}\n{result.stderr.decode(errors='replace')[-1500:]}")
+        print(f"PASS: {engine} source: {len(expected)} values")
+        sys.exit(0)
     elif mode == "stream":
         env["ESHKOL_MAX_SOURCE_BYTES"] = "65536"
         received = run_stream(work, env)
