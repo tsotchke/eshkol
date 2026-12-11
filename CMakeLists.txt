@@ -8854,7 +8854,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             LABELS "memory;regions;parity"
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0;ESHKOL_VM_NO_DISASM=1"
             PASS_REGULAR_EXPRESSION "RESULT: PASS"
-            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal")
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error")
 
     # Routes by which region data can outlive its region (outer vector, hash
     # table, pair, closure, top-level set!, continuation, nested result), with
@@ -8938,7 +8938,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             TIMEOUT 600
             LABELS "memory;regions;parity"
             PASS_REGULAR_EXPRESSION "RESULT: PASS"
-            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|LLVM module verification failed|fatal signal")
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|LLVM module verification failed|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error")
     set_tests_properties(region_escape_routes_jit region_escape_routes_aot
         region_escape_mutable_state_jit region_escape_mutable_state_aot
         region_namedlet_capture_prune_jit region_namedlet_capture_prune_aot
@@ -8958,7 +8958,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 TIMEOUT 600
                 LABELS "memory;regions;vm"
                 PASS_REGULAR_EXPRESSION "RESULT: PASS"
-                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error"
                 ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
         set_tests_properties(region_escape_mutable_state_vm_verify PROPERTIES
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
@@ -8977,7 +8977,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 TIMEOUT 600
                 LABELS "memory;regions;vm"
                 PASS_REGULAR_EXPRESSION "RESULT: PASS"
-                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error"
                 ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_AUDIT_REMEMBERED=1")
         endforeach()
     endif()
