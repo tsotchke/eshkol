@@ -83,6 +83,11 @@
    "new": "            budget.release(ii_poly_bytes(acc, n)); powers[(k, m)] = acc       # its residence"
   },
   {
+   "name": "mismatch-counted-as-accepted",
+   "old": "    for name, kind, label, subject, evidence in tally.get(\"pending\", []):\n        if evidence not in necessary:",
+   "new": "    for name, kind, label, subject, evidence in tally.get(\"pending\", []):\n        if False:"
+  },
+  {
    "name": "exhaustion-reported-as-rejection",
    "old": "        return (\"INCONCLUSIVE\", str(e))",
    "new": "        return (\"REJECTED\", str(e))"

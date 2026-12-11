@@ -3,11 +3,6 @@
  "kind": "parametric_map_invariance",
  "controls": [
   {
-   "name": "mismatch-counted-as-accepted",
-   "old": "    for name, kind, label, subject, evidence in tally.get(\"pending\", []):\n        if evidence not in necessary:",
-   "new": "    for name, kind, label, subject, evidence in tally.get(\"pending\", []):\n        if False:"
-  },
-  {
    "name": "parent-remainder-ignored",
    "old": "            if acc:\n                ii_reject(\"invalid.identity-remainder\",\n                          f\"g_{i} o T",
    "new": "            if False:\n                ii_reject(\"invalid.identity-remainder\",\n                          f\"g_{i} o T"
@@ -133,6 +128,11 @@
    "new": "        entry = {\"verdict\": verdict, \"subject\": None, \"parsed\": None}\n        if verdict == \"INCONCLUSIVE\":\n            return verdict, detail\n"
   },
   {
+   "name": "parents-not-held-to-the-expectation",
+   "old": "DEPENDENCY_KINDS = (PAR_KIND, *CONCRETE_MAP_KINDS)",
+   "new": "DEPENDENCY_KINDS = CONCRETE_MAP_KINDS"
+  },
+  {
    "name": "unrelated-dependency-admitted",
    "old": "        if evidence not in necessary:",
    "new": "        if False:"
@@ -146,6 +146,11 @@
    "name": "dependency-of-unadmitted-claim-counts",
    "old": "            verdict = \"DEPENDENCY\"\n",
    "new": "            tally.setdefault(\"roots\", []).append(registry.key(claim[\"id\"]))\n            verdict = \"DEPENDENCY\"\n"
+  },
+  {
+   "name": "admission-limited-to-ideal-invariance-and-direct",
+   "old": "SUBJECT_KINDS = (\"ideal_invariance\", \"polynomial_map_invariance\", INST_KIND, COMPACT_KIND, COMPOSITION_KIND)",
+   "new": "SUBJECT_KINDS = (\"ideal_invariance\", \"polynomial_map_invariance\", COMPOSITION_KIND)"
   },
   {
    "name": "compact-subject-is-the-parent's",
@@ -163,6 +168,16 @@
    "new": "        if not (isinstance(inp, dict) and list(inp.keys())[:1] == [\"schema\"]):"
   },
   {
+   "name": "compact-dependency-not-recorded",
+   "old": "        registry.used = [wit[\"parent\"][\"evidence\"]]\n        registry.proposition = (names, G, T, subject, 1)\n        return (f\"compact instance",
+   "new": "        registry.proposition = (names, G, T, subject, 1)\n        return (f\"compact instance"
+  },
+  {
+   "name": "instance-dependency-not-recorded",
+   "old": "            registry.used = [wit[\"parent\"][\"evidence\"]]\n            registry.proposition",
+   "new": "            registry.proposition"
+  },
+  {
    "name": "compact-schema-unchecked",
    "old": "        if inp[\"schema\"] != COMPACT_SCHEMA:",
    "new": "        if False:"
@@ -173,9 +188,29 @@
    "new": "        entry = inst_parent(wit, registry)\n        values = inst_discharge(entry, wit[\"substitution\"], budget)\n        params, names"
   },
   {
+   "name": "compact-not-held-to-the-expectation",
+   "old": "SUBJECT_KINDS = (\"ideal_invariance\", \"polynomial_map_invariance\", INST_KIND, COMPACT_KIND, COMPOSITION_KIND)",
+   "new": "SUBJECT_KINDS = (\"ideal_invariance\", \"polynomial_map_invariance\", INST_KIND, COMPOSITION_KIND)"
+  },
+  {
    "name": "derived-coefficient-limit-raised-to-intermediate",
    "old": "    if max(abs(c.numerator).bit_length(), c.denominator.bit_length()) > II_LIMITS[\"input-coefficient-bits\"]:\n        ii_stop(\"input-coefficient-bits\", \"a coefficient of the derived",
    "new": "    if max(abs(c.numerator).bit_length(), c.denominator.bit_length()) > 10 ** 9:\n        ii_stop(\"input-coefficient-bits\", \"a coefficient of the derived"
+  },
+  {
+   "name": "parents-kept-across-documents",
+   "old": "        self.entries, self.propositions = {}, {}",
+   "new": "        self.propositions = {}"
+  },
+  {
+   "name": "parent-residence-kept-across-documents",
+   "old": "        self.residence = self.proposition_residence = 0",
+   "new": "        pass"
+  },
+  {
+   "name": "dependencies-not-separated-by-document",
+   "old": "        return (self.document, evidence)",
+   "new": "        return (0, evidence)"
   }
  ]
 }

@@ -5588,6 +5588,13 @@ if(ESHKOL_BUILD_TESTS)
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/certificates/run_map_invariance_composition_qualification.py")
         set_tests_properties(map_invariance_composition_qualification PROPERTIES TIMEOUT 1800
             SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "RESULT: FAILED|Traceback")
+        # Wrong checkers of map_invariance_composition: each is one altered passage of
+        # tools/certcheck/eshkol_certcheck.py that the qualification must refuse.
+        # A control whose passage no longer occurs exactly once fails as STALE.
+        add_test(NAME map_invariance_composition_negative_controls
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/certificates/run_negative_controls.py" map_invariance_composition)
+        set_tests_properties(map_invariance_composition_negative_controls PROPERTIES TIMEOUT 3600
+            SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "RESULT: FAILED|Traceback")
     endif()
 endif()
 
