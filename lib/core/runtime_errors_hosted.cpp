@@ -19,6 +19,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <string>
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
@@ -127,11 +128,19 @@ static size_t eshkol_format_error_location_prefix(char* buf, size_t buflen) {
  * @param ...   Format arguments.
  */
 void eshkol_runtime_fatal(eshkol_exception_type_t type, const char* fmt, ...) {
-    char buf[512];
+    // The whole message, however long: it lives in a per-thread buffer that
+    // is reused, so the raise below (which may not return) leaks nothing.
+    static thread_local std::string message;
     va_list args;
     va_start(args, fmt);
-    std::vsnprintf(buf, sizeof(buf), fmt, args);
+    va_list sizing;
+    va_copy(sizing, args);
+    int n = std::vsnprintf(nullptr, 0, fmt, sizing);
+    va_end(sizing);
+    message.assign(n > 0 ? (size_t)n : 0, '\0');
+    if (n > 0) std::vsnprintf(&message[0], (size_t)n + 1, fmt, args);
     va_end(args);
+    const char* buf = message.c_str();
 
     if (!eshkol_raise_will_be_handled()) std::fprintf(stderr, "%s\n", buf);
 

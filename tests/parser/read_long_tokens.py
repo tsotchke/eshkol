@@ -1,6 +1,7 @@
-"""`read` returns a long token as one datum, and refuses one over the input cap.
+"""`read` has no hidden length or depth limit; malformed input raises a catchable
+condition, and the next `read` resumes after the refused top-level datum.
 
-Usage: read_long_tokens.py <eshkol-run> <vm> <tokens|cap> <jit|aot|vm>
+Usage: read_long_tokens.py <eshkol-run> <vm> <mode> <jit|aot|vm>
 
 tokens: every token class -- integer, negative integer, rational, decimal,
         #x integer, identifier, |...| identifier, string and character -- at
@@ -9,7 +10,15 @@ tokens: every token class -- integer, negative integer, rational, decimal,
         value or length.
 cap:    under ESHKOL_MAX_SOURCE_BYTES=65536 a token longer than the cap raises
         a condition that guard catches, naming the cap, and the next `read`
-        resumes after the refused token.
+        resumes after the refused top-level datum -- also when the token sits
+        inside a list or vector.
+malformed: an unterminated string, list or |...| identifier, a malformed
+        escape, an unknown character name, a stray `)`, a misplaced dot and
+        number syntax without a value each raise a catchable condition, and
+        reading resumes after the datum.
+depth:  lists, vectors and quotations nested 100000 deep read whole.
+stream: on a pipe that stays open, a token over the cap is refused at once,
+        without waiting for a delimiter that never comes.
 """
 from fractions import Fraction
 import os
@@ -25,13 +34,25 @@ native, vm, mode, engine = sys.argv[1:]
 root = Path(__file__).resolve().parents[2]
 
 PROGRAM = r"""
+(define (depth-of v next)
+  (let loop ((x v) (d 0)) (let ((y (next x))) (if y (loop y (+ d 1)) d))))
 (define (class-of v)
-  (cond ((char? v) "char") ((string? v) "string") ((symbol? v) "symbol")
+  (cond ((pair? v) "list") ((vector? v) "vector")
+        ((char? v) "char") ((string? v) "string") ((symbol? v) "symbol")
         ((exact-integer? v) "integer")
         ((and (exact? v) (rational? v)) "rational")
         ((real? v) "real") (else "other")))
 (define (detail-of v)
-  (cond ((char? v) (number->string (char->integer v)))
+  (cond ((pair? v)
+         (number->string
+          (depth-of v (lambda (x)
+                        (cond ((and (pair? x) (eq? (car x) 'quote)) (cadr x))
+                              ((pair? x) (car x))
+                              (else #f))))))
+        ((vector? v)
+         (number->string
+          (depth-of v (lambda (x) (and (vector? x) (> (vector-length x) 0) (vector-ref x 0))))))
+        ((char? v) (number->string (char->integer v)))
         ((string? v) (number->string (string-length v)))
         ((symbol? v) (number->string (string-length (symbol->string v))))
         ((exact? v) (number->string (string-length (number->string v))))
@@ -89,21 +110,55 @@ def token_cases(n):
     return cases
 
 
+STREAM_PROGRAM = r"""
+(display (guard (e (#t (if (error-object? e) (error-object-message e) "other"))) (read)))
+(newline)
+"""
+
+
+def compile_or_command(work, source, env):
+    if engine == "jit":
+        return [native, "-r", str(source)]
+    if engine == "vm":
+        return [vm, str(source)]
+    executable = work / (source.stem + "-program")
+    subprocess.run([native, str(source), "-o", str(executable)], cwd=root,
+                   env=env, timeout=600, check=True)
+    return [str(executable)]
+
+
+def run_stream(work, env):
+    """Feeds cap+1 digits through a pipe that stays open: the condition must
+    come back without waiting for a delimiter."""
+    source = work / "read_stream.esk"
+    source.write_text(STREAM_PROGRAM)
+    command = compile_or_command(work, source, env)
+    child = subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    child.stdin.write(DIGITS[:65537].encode())
+    child.stdin.flush()
+    # The pipe stays open: a reader that drains to a delimiter never ends.
+    try:
+        child.wait(timeout=300)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+        raise SystemExit(f"{engine} stream: read waited for a delimiter")
+    finally:
+        try:
+            child.stdin.close()
+        except (BrokenPipeError, ValueError, OSError):
+            pass
+    return child.stdout.read().decode(errors="replace").splitlines()
+
+
 def run(work, data, env):
     source = work / "read_tokens.esk"
     source.write_text(PROGRAM)
     data_path = work / "tokens.datum"
     data_path.write_text(data)
     env = dict(env, INPUT=str(data_path))
-    if engine == "jit":
-        command = [native, "-r", str(source)]
-    elif engine == "vm":
-        command = [vm, str(source)]
-    else:
-        executable = work / "read_tokens"
-        subprocess.run([native, str(source), "-o", str(executable)], cwd=root,
-                       env=env, timeout=600, check=True)
-        command = [str(executable)]
+    command = compile_or_command(work, source, env)
     result = subprocess.run(command, cwd=root, env=env, capture_output=True,
                             timeout=900)
     if result.returncode != 0:
@@ -117,6 +172,7 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
     work = Path(scratch)
     env = dict(os.environ, ESHKOL_VM_NO_DISASM="1", ESHKOL_JIT_CACHE="0",
                ESHKOL_AOT_MODULE_CACHE_DIR=str(work / "modules"))
+    prefix = False
     if mode == "tokens":
         cases = [case for n in (255, 256, 1000, 100000) for case in token_cases(n)]
         data = "\n".join(token for token, _ in cases) + "\n"
@@ -124,8 +180,8 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
     elif mode == "cap":
         cap = 65536
         env["ESHKOL_MAX_SOURCE_BYTES"] = str(cap)
-        over = cap + 4464  # 70000 bytes
-        refusal = (f"caught: read: token is {over} bytes, over the {cap}-byte input cap "
+        over = cap + 4464
+        refusal = (f"caught: read: token is longer than the {cap}-byte input cap "
                    "(raise it with ESHKOL_MAX_SOURCE_BYTES or --max-source-bytes=N; "
                    "0 removes the cap)")
         data = "\n".join([
@@ -135,6 +191,9 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
             "|" + "b" * over + "|", "after-bars",
             '"' + "c" * over + '"', "after-string",
             "#\\x" + "0" * (over - 3) + "41", "after-character",
+            "(a " + DIGITS[:over] + " (b \"c)\" |d)|) #\\) e)", "after-list",
+            "#(1 (2 " + "z" * over + ") 3)", "after-vector",
+            "'(q \"" + "y" * over + "\" r)", "after-quote",
             DIGITS[:cap], "|" + "d" * cap + "|",
         ]) + "\n"
         expected = ["symbol 5", "integer 1",
@@ -143,12 +202,62 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
                     refusal, "symbol 10",
                     refusal, "symbol 12",
                     refusal, "symbol 15",
+                    refusal, "symbol 10",
+                    refusal, "symbol 12",
+                    refusal, "symbol 11",
                     f"integer {cap}", f"symbol {cap}",
-                    "data 9"]
+                    "data 12"]
+    elif mode == "malformed":
+        data = "\n".join([
+            "(1 1/0 2) a",
+            "#\\foo b",
+            '"x\\qy" c',
+            "|p\\qr| d",
+            ") e",
+            "(1 . ) f",
+            "(. 1) g",
+            "(1 . 2 3) h",
+            "#(1 #(2 |x\\qy| 3) 4) i",
+            '"unterminated',
+        ])
+        expected = ["caught: read: 1/0: ", "symbol 1",
+                    "caught: read: unknown character name #\\foo", "symbol 1",
+                    "caught: read: malformed string escape", "symbol 1",
+                    "caught: read: unknown escape \\q in |...| identifier", "symbol 1",
+                    "caught: read: unexpected )", "symbol 1",
+                    "caught: read: expected a datum after the dot", "symbol 1",
+                    "caught: read: a dot in a list must follow at least one datum", "symbol 1",
+                    "caught: read: expected ) after the datum following a dot", "symbol 1",
+                    "caught: read: unknown escape \\q in |...| identifier", "symbol 1",
+                    "caught: read: unterminated string", "data 9"]
+        prefix = True
+    elif mode == "depth":
+        n = 100000
+        data = "\n".join([
+            "(" * n + "x" + ")" * n,
+            "#(" * n + "1" + ")" * n,
+            "'" * n + "q",
+            "(" * n,
+        ])
+        expected = [f"list {n}", f"vector {n}", f"list {n}",
+                    "caught: read: end of input inside a list", "data 3"]
+        prefix = True
+    elif mode == "stream":
+        env["ESHKOL_MAX_SOURCE_BYTES"] = "65536"
+        received = run_stream(work, env)
+        want = ("read: token is longer than the 65536-byte input cap (raise it with "
+                "ESHKOL_MAX_SOURCE_BYTES or --max-source-bytes=N; 0 removes the cap)")
+        if received != [want]:
+            raise SystemExit(f"{engine} stream: expected {want!r}, received {received!r}")
+        print(f"PASS: {engine} stream: refused without a delimiter")
+        sys.exit(0)
     else:
         raise SystemExit(f"unknown mode {mode}")
 
     received = run(work, data, env)
+    if prefix:
+        received = [got[:len(want)] if want.startswith("caught:") else got
+                    for want, got in zip(expected, received)] + received[len(expected):]
     if received != expected:
         for index, (want, got) in enumerate(zip(expected, received)):
             if want != got:

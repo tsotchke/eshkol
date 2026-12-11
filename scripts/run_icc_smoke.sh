@@ -719,7 +719,7 @@ probe region_handle_scoped_reclamation '#341: user-reachable region handles keep
      ## on AOT and JIT under the arena poisoner.
      bash tests/memory/region_handle_training_rss_test.sh'
 
-probe reader_fuzz_smoke 'seeded adversarial reader harness: no crash/hang, depth guard graceful (fixed-seed smoke pass)' \
+probe reader_fuzz_smoke 'seeded adversarial reader harness: no crash/hang, deep data read whole (fixed-seed smoke pass)' \
     'cd "$REPO_ROOT" && bash scripts/run_reader_fuzz.sh --smoke'
 
 # ───────────────────────────────────────────────────────────────────

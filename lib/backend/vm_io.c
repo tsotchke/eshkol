@@ -81,6 +81,11 @@ typedef struct {
             int   cap;   /* buffer capacity (output ports only, 0 for input) */
         } string;
     };
+    /* The rest of a datum `read` refused, still to be consumed by the next
+     * read (vm_reader_skip_rest in vm_native.c): the lexical state it
+     * stopped in and the lists or vectors open around it. */
+    int    reader_skip_lex;
+    size_t reader_skip_depth;
 } VmPort;
 
 /* ── Standard Ports (static, never freed) ── */
@@ -106,6 +111,7 @@ static VmPort* vm_port_open_input_file(VmRegionStack* rs, const char* path) {
     if (!f) return NULL;
 
     VmPort* port = (VmPort*)vm_alloc(rs, sizeof(VmPort));
+    if (port) memset(port, 0, sizeof(VmPort));
     if (!port) { fclose(f); return NULL; }
     port->kind = VM_PORT_FILE;
     port->dir = VM_PORT_INPUT;
@@ -121,6 +127,7 @@ static VmPort* vm_port_open_output_file(VmRegionStack* rs, const char* path) {
     if (!f) return NULL;
 
     VmPort* port = (VmPort*)vm_alloc(rs, sizeof(VmPort));
+    if (port) memset(port, 0, sizeof(VmPort));
     if (!port) { fclose(f); return NULL; }
     port->kind = VM_PORT_FILE;
     port->dir = VM_PORT_OUTPUT;
@@ -135,6 +142,7 @@ static VmPort* vm_port_open_output_file(VmRegionStack* rs, const char* path) {
  *         port over a copy of @p str's bytes (arena-backed, fixed size). */
 static VmPort* vm_port_open_input_string(VmRegionStack* rs, const VmString* str) {
     VmPort* port = (VmPort*)vm_alloc(rs, sizeof(VmPort));
+    if (port) memset(port, 0, sizeof(VmPort));
     if (!port) return NULL;
     port->kind = VM_PORT_STRING;
     port->dir = VM_PORT_INPUT;
@@ -155,6 +163,7 @@ static VmPort* vm_port_open_input_string(VmRegionStack* rs, const VmString* str)
  *         (malloc-backed, so it can realloc) output string port. */
 static VmPort* vm_port_open_output_string(VmRegionStack* rs) {
     VmPort* port = (VmPort*)vm_alloc(rs, sizeof(VmPort));
+    if (port) memset(port, 0, sizeof(VmPort));
     if (!port) return NULL;
     port->kind = VM_PORT_STRING;
     port->dir = VM_PORT_OUTPUT;

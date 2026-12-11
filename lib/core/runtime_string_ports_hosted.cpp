@@ -37,6 +37,10 @@ struct hosted_port_state_t {
 static std::mutex g_hosted_ports_mutex;
 static std::unordered_map<FILE*, hosted_port_state_t> g_hosted_ports;
 
+/* runtime_reader_hosted.cpp: a port carries the rest of a datum `read`
+ * refused; a port that opens or closes carries none. */
+extern "C" void eshkol_reader_forget_port(void* fp);
+
 /** Register an opened hosted FILE* and return it unchanged for IR call chains. */
 extern "C" void* eshkol_runtime_register_port(void* fp_void, uint8_t type_tag,
                                                 int is_string) {
@@ -44,6 +48,7 @@ extern "C" void* eshkol_runtime_register_port(void* fp_void, uint8_t type_tag,
     if (!fp) return nullptr;
     std::lock_guard<std::mutex> lock(g_hosted_ports_mutex);
     g_hosted_ports[fp] = {type_tag, is_string != 0, true};
+    eshkol_reader_forget_port(fp);
     return fp_void;
 }
 
@@ -90,6 +95,7 @@ extern "C" int eshkol_runtime_close_port(void* fp_void) {
             break;
         }
     }
+    eshkol_reader_forget_port(fp);
     int result = fclose(fp);
     if (output) {
         free(output->buf);
