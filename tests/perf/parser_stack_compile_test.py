@@ -14,6 +14,11 @@ import sys
 import tempfile
 
 STACK_BYTES = 8 * 1024 * 1024
+# This gate bounds stack depth, not time (ESH-0103 owns the time/RSS budgets).
+# A step's wall clock only guards against a hang, so it must tolerate a fully
+# loaded parallel CTest run, where the stdlib shared-library compile alone can
+# take minutes.
+STEP_TIMEOUT_SECONDS = int(os.environ.get("ESHKOL_PARSER_STACK_STEP_TIMEOUT", "900"))
 DEPTH = 16000
 
 
@@ -115,7 +120,7 @@ def main():
                     executable, work / (executable.name + "-8m")))
             result = subprocess.run(argv, cwd=cwd, env=env, preexec_fn=limit_stack,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, timeout=180)
+                                    text=True, timeout=STEP_TIMEOUT_SECONDS)
             if result.returncode:
                 print(result.stdout[-16000:], file=sys.stderr)
                 raise RuntimeError(f"{name} failed on 8 MiB stack: {result.returncode}")

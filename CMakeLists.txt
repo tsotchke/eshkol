@@ -1259,13 +1259,16 @@ function(eshkol_target_llvm_includes target_name)
         return()
     endif()
 
-    # The explicitly selected LLVM toolchain must win over a different LLVM
-    # release installed in the compiler's default include path.  `-idirafter`
-    # did the opposite and caused LLVM 21 libraries to compile against LLVM 18
-    # headers on multi-LLVM hosts.  SYSTEM keeps third-party diagnostics quiet;
-    # BEFORE preserves ABI-consistent header selection on every generator.
-    target_include_directories(${target_name} SYSTEM BEFORE PRIVATE
-        ${ESHKOL_LLVM_TARGET_INCLUDE_DIRS})
+    # Apple Clang searches user paths (including CPATH) before all -isystem
+    # paths. A globally linked Homebrew LLVM can therefore override a selected
+    # keg. Our overlays expose only llvm/ and llvm-c/, never libc++ headers.
+    if(APPLE)
+        target_include_directories(${target_name} BEFORE PRIVATE
+            ${ESHKOL_LLVM_TARGET_INCLUDE_DIRS})
+    else()
+        target_include_directories(${target_name} SYSTEM BEFORE PRIVATE
+            ${ESHKOL_LLVM_TARGET_INCLUDE_DIRS})
+    endif()
 endfunction()
 
 # ===== Windows (MinGW/MSYS2) runtime symbol export for the in-process JIT =====
@@ -12389,7 +12392,7 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/parser_stack_compile_test.py"
                 "$<TARGET_FILE:eshkol-run>")
-    set_tests_properties(parser_stack_compile PROPERTIES TIMEOUT 720)
+    set_tests_properties(parser_stack_compile PROPERTIES TIMEOUT 3600)
 
     # ESH-0103: the native LLVM codegen path must keep deeply nested
     # expressions approximately linear in compile time and peak RSS. The gate
