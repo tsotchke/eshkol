@@ -63,6 +63,8 @@ project(IdentityRegistrationContract NONE)
 enable_testing()
 set(ESHKOL_BUILD_TESTS ON)
 set(ESHKOL_VERSION 1.4.0)
+# A punctuated release label, so the CLI argument and the symbol spelling differ.
+set(ESHKOL_RELEASE_VERSION 1.4.0-fixture.label)
 set(ESHKOL_STDLIB_IDENTITY_ABI object-abi-v2)
 set(ESHKOL_STDLIB_SOURCE_FINGERPRINT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
 set(ESHKOL_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -91,7 +93,7 @@ set(ESHKOL_STDLIB_IDENTITY_LLC "${CMAKE_COMMAND}")
         golden = {k.lower(): v for k, v in re.findall(
             r'^#define ESHKOL_STDLIB_IDENTITY_(RELEASE|ABI|SOURCE|SYMBOL) "([^"]*)"$',
             header, re.M)}
-        need(len(golden) == 4 and golden["release"] == "1.4.0-evolve",
+        need(len(golden) == 4 and golden["release"] == "1.4.0-fixture.label",
              "generated raw release/config does not exercise normalization")
         argv = tests[0]["command"]
         actual = {k: argv[argv.index("--expected-" + k) + 1] for k in golden}
