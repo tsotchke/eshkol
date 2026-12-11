@@ -271,7 +271,9 @@ static const char* const ESHKOL_VM_PRELUDE_SOURCE =
     "        (else (error \"Arity mismatch: hash-ref expects 2 or 3 arguments\"))))\n"
     /* ── Variadic wrappers around 2-arg builtins ──────────────────────── */
     "(define _append-2 append)\n"
-    "(define (append . lists) (fold-right _append-2 '() lists))\n"
+    /* R7RS 6.4: the last argument becomes the tail unchanged, whatever it is,
+     * so (append '(1) 2) is (1 . 2); only the earlier arguments are copied. */
+    "(define (append . lists) (if (null? lists) '() (let loop ((ls lists)) (if (null? (cdr ls)) (car ls) (_append-2 (car ls) (loop (cdr ls)))))))\n"
     "(define (number->string n . args) (_number->string-2 n (if (null? args) 10 (car args))))\n"
     "(define (atan x . rest) (if (null? rest) (_atan1 x) (_atan2 x (car rest))))\n"
     "(define (max a . rest) (fold-left _max2 a rest))\n"

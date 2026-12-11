@@ -408,6 +408,9 @@ static void vm_dispatch_curvature_ext(VM* vm, int fid) {
             HeapObject* obj = vm->heap.objects[proc.as.ptr];
             if (obj && obj->type == HEAP_CLOSURE) {
                 arity = (int64_t)obj->closure.arity;
+                /* A variadic closure keeps reporting 255 here, as before
+                 * the arity encoding widened. */
+                if (arity == VM_FUNC_ARITY_VARIADIC) arity = 255;
             }
         }
         vm_push(vm, INT_VAL(arity));

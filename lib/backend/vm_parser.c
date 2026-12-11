@@ -1607,7 +1607,7 @@ static int add_operand_local(FuncChunk* c) {
  * @brief Register a compiled function's metadata (name, param/local/upvalue
  *        counts, and its [code_offset, code_offset+code_len) span within
  *        the chunk's shared code array) in @p c's entry table, growing it
- *        as needed. Validates argument ranges (0-255 params, signed
+ *        as needed. Validates argument ranges (fixed or variadic arity, signed
  *        resource-domain upvalues,
  *        non-empty name, valid offset/length) before recording.
  *
@@ -1632,7 +1632,8 @@ static int chunk_add_entry(FuncChunk* c, const char* name, int n_params,
                            int n_locals, int n_upvalues, int code_offset,
                            int code_len) {
     if (!c || !name || !name[0] || code_offset < 0 || code_len <= 0) return -1;
-    if (n_params < 0 || n_params > 255) return -1;
+    if (n_params != VM_FUNC_ARITY_VARIADIC &&
+        (n_params < 0 || n_params > VM_FUNC_ARITY_MAX)) return -1;
     if (n_locals < 0 || n_upvalues < 0) return -1;
     for (int i = 0; i < c->n_entries; i++) {
         if (c->entries[i].name && strcmp(c->entries[i].name, name) == 0) {

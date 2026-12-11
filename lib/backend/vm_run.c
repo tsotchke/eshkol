@@ -28,10 +28,10 @@ static int vm_callcc_state_valid(VM* vm) {
         !vm->frames ||
         vm->n_handlers < 0 || vm->n_handlers > vm->handler_cap ||
         (vm->n_handlers > 0 && !vm->handler_stack) ||
-        vm->n_winds < 0 || vm->n_winds > 32 ||
+        vm->n_winds < 0 || vm->n_winds > vm->wind_cap ||
+        (vm->n_winds > 0 && !vm->wind_stack) ||
         vm->n_parameter_bindings < 0 ||
-        vm->n_parameter_bindings > (int)(sizeof(vm->parameter_bindings) /
-                                         sizeof(vm->parameter_bindings[0]))) {
+        vm->n_parameter_bindings > vm->parameter_binding_cap) {
         if (vm) vm->error = 1;
         return 0;
     }
@@ -57,9 +57,9 @@ static int vm_push_wind(VM* vm, Value before, Value after) {
         vm->error = 1;
         return 0;
     }
-    if (vm->n_winds < 0 || vm->n_winds >= 32) {
-        fprintf(stderr, "WIND STACK OVERFLOW\n");
-        vm->error = 1;
+    if (vm->n_winds < 0 || !vm_ensure_wind_capacity(vm, vm->n_winds + 1)) {
+        /* A catchable condition: guard and with-exception-handler see it. */
+        vm_raise_error_msg(vm, "dynamic-wind: dynamic extent nesting exceeds the supported depth");
         return 0;
     }
     vm->wind_stack[vm->n_winds].before = before;
@@ -781,7 +781,7 @@ void vm_run(VM* vm) {
          * again (see vm_reroot_winds). */
         Value after = vm_pop(vm);
         Value before = vm_pop(vm);
-        if (!vm_push_wind(vm, before, after)) goto vm_exit;
+        if (!vm_push_wind(vm, before, after) && vm->error) goto vm_exit;
         DISPATCH();
     }
 

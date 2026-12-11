@@ -53,6 +53,7 @@ typedef struct EshkolVmLoadOptions {
 
 typedef struct EshkolVmFunctionInfo {
     const char* name;
+    /* Fixed parameter count, or -2 for a variadic function. */
     int n_params;
     int n_locals;
     int n_upvalues;

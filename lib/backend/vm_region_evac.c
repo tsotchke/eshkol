@@ -1004,7 +1004,7 @@ static int vm_evac_mark_roots(VM* vm) {
     }
 
     /* dynamic-wind thunks still to run. */
-    for (int i = 0; i < vm->n_winds && i < 32; i++)
+    for (int i = 0; i < vm->n_winds; i++)
         if (!vm_evac_mark_value(h, vm->wind_stack[i].before) ||
             !vm_evac_mark_value(h, vm->wind_stack[i].after)) return 0;
 

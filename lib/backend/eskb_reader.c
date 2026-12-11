@@ -117,7 +117,8 @@ static int eskb_operand_is_code_target(uint8_t op) {
            op == ESKB_OP_PUSH_HANDLER;
 }
 
-static int eskb_parse_payload(const uint8_t* payload, size_t payload_len, EskbModule* mod) {
+static int eskb_parse_payload(const uint8_t* payload, size_t payload_len,
+                              uint32_t version, EskbModule* mod) {
     EskbReader r;
     eskb_reader_init(&r, payload, payload_len);
 
@@ -220,11 +221,22 @@ static int eskb_parse_payload(const uint8_t* payload, size_t payload_len, EskbMo
                     }
                 }
 
-                uint8_t np;
+                int np;
                 uint64_t nl;
                 uint64_t nuv;
                 uint64_t cl;
-                if (eskb_read_u8(&sr, &np) < 0) { free(fname); return -1; }
+                if (version == ESKB_VERSION) {
+                    uint8_t np8;
+                    if (eskb_read_u8(&sr, &np8) < 0) { free(fname); return -1; }
+                    np = np8 == 255 ? ESKB_ARITY_VARIADIC : np8;
+                } else {
+                    uint64_t code;
+                    if (eskb_read_leb(&sr, &code) < 0 || code > (uint64_t)ESKB_ARITY_MAX + 1) {
+                        free(fname);
+                        return -1;
+                    }
+                    np = code == 0 ? ESKB_ARITY_VARIADIC : (int)(code - 1);
+                }
                 if (eskb_read_leb(&sr, &nl) < 0 || nl > INT_MAX) { free(fname); return -1; }
                 if (eskb_read_leb(&sr, &nuv) < 0 || nuv > INT_MAX) {
                     free(fname);
@@ -325,7 +337,7 @@ int eskb_load_memory(const void* data, size_t size, EskbModule* mod) {
     EskbHeader hdr;
     memcpy(&hdr, file_data, sizeof(hdr));
     if (hdr.magic != ESKB_MAGIC) return -1;
-    if (hdr.version != ESKB_VERSION) return -1;
+    if (!eskb_version_supported(hdr.version)) return -1;
 
     const uint8_t* payload = file_data + sizeof(hdr);
     size_t payload_len = size - sizeof(hdr);
@@ -335,7 +347,7 @@ int eskb_load_memory(const void* data, size_t size, EskbModule* mod) {
         return -1;
     }
 
-    if (eskb_parse_payload(payload, payload_len, mod) < 0) {
+    if (eskb_parse_payload(payload, payload_len, hdr.version, mod) < 0) {
         eskb_module_free(mod);
         return -1;
     }
@@ -373,8 +385,9 @@ int eskb_load_file(const char* path, EskbModule* mod) {
             memcpy(&hdr, file_data, sizeof(hdr));
             if (hdr.magic != ESKB_MAGIC) {
                 fprintf(stderr, "ERROR: bad magic 0x%08X (expected 0x%08X)\n", hdr.magic, ESKB_MAGIC);
-            } else if (hdr.version != ESKB_VERSION) {
-                fprintf(stderr, "ERROR: unsupported version %u (expected %u)\n", hdr.version, ESKB_VERSION);
+            } else if (!eskb_version_supported(hdr.version)) {
+                fprintf(stderr, "ERROR: unsupported version %u (expected %u or %u)\n",
+                        hdr.version, ESKB_VERSION, ESKB_VERSION_WIDE_ARITY);
             } else {
                 const uint8_t* payload = file_data + sizeof(hdr);
                 size_t payload_len = (size_t)file_len - sizeof(hdr);

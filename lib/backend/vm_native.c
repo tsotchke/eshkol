@@ -7611,9 +7611,8 @@ static void vm_unwind_parameter_bindings(VM* vm, int target_depth) {
 
 static int vm_record_parameter_binding(VM* vm, Value parameter_value) {
     if (!vm) return 0;
-    if (vm->n_parameter_bindings >=
-        (int)(sizeof(vm->parameter_bindings) / sizeof(vm->parameter_bindings[0]))) {
-        fprintf(stderr, "ERROR: parameterize binding stack overflow\n");
+    if (!vm_ensure_parameter_binding_capacity(vm, vm->n_parameter_bindings + 1)) {
+        fprintf(stderr, "ERROR: parameterize binding stack could not grow\n");
         vm->error = 1;
         return 0;
     }
@@ -8790,6 +8789,7 @@ static void vm_write_value_step(VM* vm, Value value, VmPort* port,
     }
     case VAL_EOF: vm_port_write_cstr(port, "#<eof>"); break;
     case VAL_VOID: break;
+    case VAL_CLOSURE: vm_print_closure(vm, value, NULL, port, write_syntax); break;
     default:
         snprintf(number, sizeof(number), "#<value:%d>", (int)value.type);
         vm_port_write_cstr(port, number);
@@ -18668,10 +18668,10 @@ tensor_inverse_done:
         VmParameter* p = vm_parameter_from_value(vm, p_val);
         if (!p) {
             vm->error = 1;
-        } else if (vm->n_winds >=
-                   (int)(sizeof(vm->wind_stack) / sizeof(vm->wind_stack[0]))) {
-            fprintf(stderr, "ERROR: parameterize dynamic stack overflow\n");
-            vm->error = 1;
+        } else if (!vm_ensure_wind_capacity(vm, vm->n_winds + 1) ||
+                   !vm_ensure_parameter_binding_capacity(vm, vm->n_parameter_bindings + 1)) {
+            vm_raise_error_msg(vm, "parameterize: dynamic extent nesting exceeds the supported depth");
+            break;
         } else if (!vm_param_push(&vm->heap.regions, p, &val)) {
             fprintf(stderr, "ERROR: parameterize could not save the current binding\n");
             vm->error = 1;

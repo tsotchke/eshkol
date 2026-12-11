@@ -25,7 +25,7 @@ typedef struct {
 
 typedef struct {
     const char* name;
-    uint8_t n_params;
+    int32_t n_params;   /* fixed count, or ESKB_ARITY_VARIADIC */
     uint32_t n_locals;
     uint32_t n_upvalues;
     const EskbInstr* code;
@@ -63,8 +63,14 @@ static int eskb_write_instruction(EskbBuffer* b, uint8_t op, int32_t operand) {
     return eskb_buf_write_leb128(b, zigzag);
 }
 
+/* A version 2 descriptor stores the arity in one byte, 255 meaning variadic. */
+static int eskb_function_arity_fits_v2(const EskbFunctionDef* fn) {
+    return fn->n_params == ESKB_ARITY_VARIADIC ||
+           (fn->n_params >= 0 && fn->n_params < 255);
+}
+
 static int eskb_write_function(EskbBuffer* code_buf,
-                               const EskbFunctionDef* fn) {
+                               const EskbFunctionDef* fn, uint32_t version) {
     if (!code_buf || !fn || !fn->name || !fn->name[0] ||
         !fn->code || fn->code_len <= 0) {
         return -1;
@@ -73,7 +79,16 @@ static int eskb_write_function(EskbBuffer* code_buf,
     size_t name_len = strlen(fn->name);
     if (name_len > 255) return -1;
     if (eskb_buf_write_string(code_buf, fn->name, name_len) < 0) return -1;
-    if (eskb_buf_write_u8(code_buf, fn->n_params) < 0) return -1;
+    if (fn->n_params != ESKB_ARITY_VARIADIC &&
+        (fn->n_params < 0 || fn->n_params > ESKB_ARITY_MAX)) return -1;
+    if (version == ESKB_VERSION) {
+        if (!eskb_function_arity_fits_v2(fn)) return -1;
+        uint8_t arity = fn->n_params == ESKB_ARITY_VARIADIC ? 255 : (uint8_t)fn->n_params;
+        if (eskb_buf_write_u8(code_buf, arity) < 0) return -1;
+    } else {
+        uint64_t code = fn->n_params == ESKB_ARITY_VARIADIC ? 0 : (uint64_t)fn->n_params + 1;
+        if (eskb_buf_write_leb128(code_buf, code) < 0) return -1;
+    }
     if (eskb_buf_write_leb128(code_buf, fn->n_locals) < 0) return -1;
     if (eskb_buf_write_leb128(code_buf, fn->n_upvalues) < 0) return -1;
     if (eskb_buf_write_leb128(code_buf, (uint64_t)fn->code_len) < 0) return -1;
@@ -159,8 +174,11 @@ int eskb_write_file_with_functions_and_env(const char* path,
         eskb_buf_free(&code_buf);
         return -1;
     }
+    uint32_t version = ESKB_VERSION;
+    for (int i = 0; i < n_functions; i++)
+        if (!eskb_function_arity_fits_v2(&functions[i])) version = ESKB_VERSION_WIDE_ARITY;
     for (int i = 0; i < n_functions; i++) {
-        if (eskb_write_function(&code_buf, &functions[i]) < 0) {
+        if (eskb_write_function(&code_buf, &functions[i], version) < 0) {
             eskb_buf_free(&const_buf);
             eskb_buf_free(&code_buf);
             return -1;
@@ -225,7 +243,7 @@ int eskb_write_file_with_functions_and_env(const char* path,
     /* Build header */
     EskbHeader hdr;
     hdr.magic = ESKB_MAGIC;
-    hdr.version = ESKB_VERSION;
+    hdr.version = version;
     hdr.flags = ESKB_FLAG_LITTLE_ENDIAN;
     if (payload.failed) goto fail;
     hdr.checksum = eskb_crc32(payload.data, payload.len);

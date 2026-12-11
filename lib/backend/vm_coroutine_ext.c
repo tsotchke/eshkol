@@ -214,6 +214,11 @@ static int vm_coroutine_restore(VM* vm, VmCoroutine* co) {
     vm->promise_eval_head = c->promise_mark;
     vm->n_region_brackets = c->n_region_brackets;
     for (int i = 0; i < c->n_region_brackets; ++i) vm->region_bracket_marks[i] = -1;
+    if (!vm_ensure_wind_capacity(vm, c->n_winds) ||
+        !vm_ensure_parameter_binding_capacity(vm, c->n_parameter_bindings)) {
+        vm->error = 1;
+        return 0;
+    }
     vm->n_winds = c->n_winds;
     vm->n_parameter_bindings = 0;
     int binding = 0;

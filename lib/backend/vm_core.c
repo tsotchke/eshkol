@@ -1,4 +1,5 @@
 #include "eshkol/backend/vm_limits.h"
+#include "eshkol/backend/vm_func_arity.h"
 #include <limits.h>
 
 /* Private packed-tail error ABI. Native 237 keeps its historical one-message
@@ -7,14 +8,11 @@
 #define VM_NATIVE_APPLY_PACKED 2232
 #define VM_NATIVE_MATCH_LITERAL 2233
 
-/* Pack a function's declared fixed arity into bits 32..40 of its func-PC
- * constant. The low 32 bits remain the code offset, so the metadata survives
- * ESKB serialization and code relocation. A value of 255 denotes variadic;
- * -1 means that the producer did not provide arity metadata. */
+/* Pack a function's declared arity (a fixed count of any size, or
+ * VM_FUNC_ARITY_VARIADIC) into the high bits of its func-PC constant; see
+ * eshkol/backend/vm_func_arity.h for both encodings. */
 #ifndef VM_PACK_FUNC_ARITY
-#define VM_PACK_FUNC_ARITY(pc, arity) \
-    ((int64_t)(uint32_t)(pc) | (INT64_C(1) << 40) | \
-     (((int64_t)((arity) & 0xFF)) << 32))
+#define VM_PACK_FUNC_ARITY(pc, arity) vm_func_arity_pack((int32_t)(pc), (int32_t)(arity))
 #endif
 
 #ifndef ESHKOL_VM_NATIVE_POLICY_DESKTOP
@@ -326,7 +324,7 @@ typedef struct {
              * OP_CLOSURE — so it survives ESKB serialization (the entry table's
              * offsets don't, since bodies are re-laid-out on load).  -1 means
              * unknown (an anonymous/synthesized closure); a variadic function
-             * records 255.  Read via vm_closure_arity() so `gradient` can
+             * records VM_FUNC_ARITY_VARIADIC.  Read via vm_closure_arity() so `gradient` can
              * expand a point to a callable's true signature. */
             int32_t arity;
             int32_t n_upvalues;
@@ -860,6 +858,13 @@ typedef struct {
 
 #define VM_INITIAL_HANDLER_CAP 16
 
+/* One active dynamic-wind extent (or parameterize binding, whose `after`
+ * names the parameter object). The stack grows with nesting depth; the
+ * ceiling only bounds memory, and reaching it raises a catchable error. */
+typedef struct { Value before; Value after; } VmWindEntry;
+#define VM_INITIAL_WIND_CAP 32
+#define VM_MAX_WIND_DEPTH (1 << 22)
+
 /*******************************************************************************
  * VM State
  ******************************************************************************/
@@ -958,8 +963,9 @@ typedef struct VM {
     VmSymbolCacheEntry symbol_cache[64];
 
     /* Dynamic-wind stack */
-    struct { Value before; Value after; } wind_stack[32];
+    VmWindEntry* wind_stack;
     int n_winds;
+    int wind_cap;
 
     /* STORE/CONTROL boundary: stack slots [0, global_top) hold top-level
      * bindings (the store), everything at or above is operand/frame state
@@ -978,8 +984,9 @@ typedef struct VM {
     /* Dynamic parameter bindings parallel dynamic-wind for VM exception
      * unwinding.  Each entry names a VmParameter whose stack received an
      * actual native 702 push; normal 703 and exceptional exits pop LIFO. */
-    Value parameter_bindings[64];
+    Value* parameter_bindings;
     int n_parameter_bindings;
+    int parameter_binding_cap;
 
     /* The standard port parameter objects current-input-port (0),
      * current-output-port (1) and current-error-port (2), made on first use
@@ -1305,6 +1312,35 @@ static int vm_ensure_handler_capacity(VM* vm, int need) {
     return 1;
 }
 
+/* Grow a dynamic-extent array (wind entries, parameter bindings) to hold
+ * @p need elements. Returns 0 past VM_MAX_WIND_DEPTH or when memory runs out;
+ * the caller raises a catchable error in that case. */
+static int vm_grow_extent_array(void** items, int* cap, int need, size_t elem,
+                                int initial) {
+    if (need < 0 || need > VM_MAX_WIND_DEPTH) return 0;
+    if (need <= *cap) return 1;
+    int grown_cap = *cap > 0 ? *cap : initial;
+    while (grown_cap < need) grown_cap *= 2;
+    if (grown_cap > VM_MAX_WIND_DEPTH) grown_cap = VM_MAX_WIND_DEPTH;
+    void* grown = realloc(*items, (size_t)grown_cap * elem);
+    if (!grown) return 0;
+    *items = grown;
+    *cap = grown_cap;
+    return 1;
+}
+
+static int vm_ensure_wind_capacity(VM* vm, int need) {
+    return vm && vm_grow_extent_array((void**)&vm->wind_stack, &vm->wind_cap, need,
+                                      sizeof(*vm->wind_stack), VM_INITIAL_WIND_CAP);
+}
+
+static int vm_ensure_parameter_binding_capacity(VM* vm, int need) {
+    return vm && vm_grow_extent_array((void**)&vm->parameter_bindings,
+                                      &vm->parameter_binding_cap, need,
+                                      sizeof(*vm->parameter_bindings),
+                                      VM_INITIAL_WIND_CAP);
+}
+
 static void vm_release_handler(VmExceptionHandler* handler) {
     if (!handler) return;
     free(handler->saved_values);
@@ -1493,6 +1529,12 @@ static void vm_init(VM* vm) {
     vm->handler_stack = (VmExceptionHandler*)calloc(
         (size_t)vm->handler_cap, sizeof(*vm->handler_stack));
     if (!vm->handler_stack) vm->handler_cap = 0;
+    vm->wind_stack = NULL;
+    vm->wind_cap = 0;
+    (void)vm_ensure_wind_capacity(vm, VM_INITIAL_WIND_CAP);
+    vm->parameter_bindings = NULL;
+    vm->parameter_binding_cap = 0;
+    (void)vm_ensure_parameter_binding_capacity(vm, VM_INITIAL_WIND_CAP);
     vm->native_policy = ESHKOL_VM_NATIVE_POLICY_DESKTOP;
     vm->active_tape = NULL;
     memset(vm->ad_node_map, -1, sizeof(vm->ad_node_map));
@@ -1705,6 +1747,16 @@ static int add_constant(VM* vm, Value v) {
 typedef struct { Value* items; int len; int cap; } VmVector;
 
 static void print_value_mode(VM* vm, Value v, int write_syntax);
+
+/* A procedure prints as #<procedure>, as native prints a procedure that
+ * carries no source datum. Display and write agree. */
+static void vm_print_closure(VM* vm, Value v, FILE* out, VmPort* port,
+                             int write_syntax) {
+    (void)vm; (void)v; (void)write_syntax;
+    static const char text[] = "#<procedure>";
+    if (port) vm_port_write_cstr(port, text);
+    else fputs(text, out);
+}
 static void print_value(VM* vm, Value v);
 
 /**
@@ -1918,7 +1970,7 @@ static void print_value_step(VM* vm, Value v, int write_syntax, PrintWorkStack* 
             }
             break;
         }
-        case VAL_CLOSURE: printf("<closure@%d>", v.as.ptr); break;
+        case VAL_CLOSURE: vm_print_closure(vm, v, stdout, NULL, write_syntax); break;
         case VAL_COMPLEX: {
             VmComplex* z = (VmComplex*)vm->heap.objects[v.as.ptr]->opaque.ptr;
             if (z) {
@@ -2105,12 +2157,13 @@ static void vm_op_arith(VM* vm, char op);
 
 /* Validate fixed-arity closures at the call boundary, before their body can
  * read argument locals. Unknown metadata remains permissive for legacy
- * anonymous closures; 255 is the compiler's variadic sentinel. */
+ * anonymous closures; variadic closures check their own minimum when they
+ * pack the rest list. */
 static void vm_raise_error_msg(VM* vm, const char* msg);   /* vm_native.c */
 
 /* The one closure admission rule for argument count (SW-217): a closure is
- * entered only with exactly its declared arity (255 = variadic, checked by its
- * own rest-packing prologue). A mismatch raises a catchable condition with the
+ * entered only with exactly its declared arity (a variadic closure is checked
+ * by its own rest-packing prologue). A mismatch raises a catchable condition with the
  * shared "Arity mismatch: " wording (arity_contract.h), the same one native
  * raises at its closure call boundary; with no handler it is fatal as before.
  * Returns 0 on a mismatch: the caller does not enter the closure, and resumes
@@ -2118,7 +2171,7 @@ static void vm_raise_error_msg(VM* vm, const char* msg);   /* vm_native.c */
 static int vm_check_closure_arity(VM* vm, const HeapObject* cl, int argc) {
     if (!cl || cl->type != HEAP_CLOSURE) return 0;
     const int expected = cl->closure.arity;
-    if (expected >= 0 && expected != 255 && expected != argc) {
+    if (expected >= 0 && expected != argc) {
         char msg[192];
         eshkol_format_arity_mismatch(msg, sizeof(msg), "<procedure>", expected, argc);
         if (vm) vm_raise_error_msg(vm, msg);

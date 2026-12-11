@@ -232,6 +232,8 @@ static int vm_reroot_winds(VM* vm, const VmContinuation* cont) {
         vm_run_wind_after(vm, vm->wind_stack[--vm->n_winds].after);
         if (vm->error) return 0;
     }
+    if (!vm_ensure_wind_capacity(vm, cont->n_winds) ||
+        !vm_ensure_parameter_binding_capacity(vm, cont->n_parameter_bindings)) return 0;
     for (int i = common; i < cont->n_winds; i++) {
         Value before = cont->saved_wind_befores[i];
         Value after = cont->saved_wind_afters[i];

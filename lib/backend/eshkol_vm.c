@@ -1663,7 +1663,7 @@ static void emit_builtin_preamble(FuncChunk* c) {
 
         int func_pc = c->code_len;
         c->constants[cfunc].as.i = VM_PACK_FUNC_ARITY(
-            func_pc, def->variadic ? 255 : def->arity);
+            func_pc, def->variadic ? VM_FUNC_ARITY_VARIADIC : def->arity);
 
         /* Function body: load args from local slots, call native, return */
         /* Preserve variadic error/apply tails in their new private ABIs.
@@ -2141,7 +2141,14 @@ static int compile_and_run(const char* source) {
      * top-level location as well (SW-85b). Box every user top-level location
      * mutated anywhere in the unit; this is conservative but preserves the
      * same location for ordinary closures, handlers, and continuations. */
-    const char* boxed_names[256];
+    const char** boxed_names = (const char**)malloc(
+        (size_t)(n_top_exprs > 0 ? n_top_exprs : 1) * sizeof(*boxed_names));
+    if (!boxed_names) {
+        for (int i = 0; i < n_top_exprs; i++) free_node(top_exprs[i]);
+        free(top_exprs);
+        chunk_free_arrays(&main_chunk);
+        return 1;
+    }
     int n_boxed = 0;
     int program_has_set = 0;
     for (int i = 0; i < n_top_exprs; ++i)
@@ -2159,7 +2166,7 @@ static int compile_and_run(const char* source) {
             for (int j = 0; j < n_top_exprs; j++) {
                 if (scan_for_set(top_exprs[j], name)) has_set = 1;
             }
-            if (has_set && n_boxed < 256) {
+            if (has_set) {
                 boxed_names[n_boxed++] = name;  /* lives as long as top_exprs */
             }
         }
@@ -2334,6 +2341,7 @@ static int compile_and_run(const char* source) {
     g_n_repatch = 0;
 
     /* Free ASTs */
+    free((void*)boxed_names);
     for (int i = 0; i < n_top_exprs; i++)
         free_node(top_exprs[i]);
     free(top_exprs);
@@ -2541,9 +2549,8 @@ static void compile_source_to_chunk_with_options(const char* source,
     vm_set_user_locals_base(chunk->n_locals);
     vm_prescan_forward_function_slots(chunk, source);
 
-    const char* boxed_names[256];
-    const int n_boxed = vm_prescan_boxed_toplevel_names(
-        source, boxed_names, (int)(sizeof(boxed_names) / sizeof(boxed_names[0])));
+    int n_boxed = 0;
+    const char** boxed_names = vm_prescan_boxed_toplevel_names(source, &n_boxed);
 
     src_ptr = source;
     while (1) {
@@ -2569,6 +2576,7 @@ static void compile_source_to_chunk_with_options(const char* source,
         chunk_emit(chunk, OP_GLOBAL_MARK, chunk->n_locals);
         free_node(expr);
     }
+    free((void*)boxed_names);
     vm_clear_redefined_toplevel_names();
     chunk_emit(chunk, OP_HALT, 0);
 }
@@ -2634,7 +2642,8 @@ static int emit_eskb_from_chunk(const FuncChunk* main_chunk,
         const ChunkEntry* entry = &main_chunk->entries[i];
         if (entry->code_offset < 0 || entry->code_len <= 0 ||
             entry->code_offset + entry->code_len > main_chunk->code_len ||
-            entry->n_params < 0 || entry->n_params > 255 ||
+            (entry->n_params != VM_FUNC_ARITY_VARIADIC &&
+             (entry->n_params < 0 || entry->n_params > VM_FUNC_ARITY_MAX)) ||
             entry->n_upvalues < 0) {
             free(functions);
             free(instrs);
@@ -2642,7 +2651,7 @@ static int emit_eskb_from_chunk(const FuncChunk* main_chunk,
             return -1;
         }
         functions[i + 1].name = entry->name;
-        functions[i + 1].n_params = (uint8_t)entry->n_params;
+        functions[i + 1].n_params = entry->n_params;
         functions[i + 1].n_locals = (uint32_t)entry->n_locals;
         functions[i + 1].n_upvalues = (uint32_t)entry->n_upvalues;
         functions[i + 1].code = instrs + entry->code_offset;

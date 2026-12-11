@@ -116,11 +116,10 @@ static void vm_exec_closure_with_count(VM* vm, int32_t const_idx,
         vm->error = 1;
         return;
     }
-    /* Arity packed by the compiler in bits 32..40 of the func-PC constant
-     * (bit 40 = present flag); low 32 bits are the PC, so PC re-basing on
-     * inlining/ESKB load leaves the arity untouched. */
-    int32_t clo_arity = ((func_const.as.i >> 40) & 1)
-        ? (int32_t)((func_const.as.i >> 32) & 0xFF) : -1;
+    /* Arity packed by the compiler in the high bits of the func-PC constant;
+     * low 32 bits are the PC, so PC re-basing on inlining/ESKB load leaves
+     * the arity untouched. */
+    int32_t clo_arity = vm_func_arity_unpack(func_const.as.i);
     int32_t ptr = heap_alloc(&vm->heap);
     if (ptr < 0) { vm->error = 1; return; }
     vm->heap.objects[ptr]->type = HEAP_CLOSURE;

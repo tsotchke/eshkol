@@ -22,6 +22,20 @@
 /* ── Magic & Version ── */
 #define ESKB_MAGIC   0x45534B42  /* "ESKB" */
 #define ESKB_VERSION 2
+/* Version 3 differs from version 2 only in the function descriptor's
+ * parameter field: version 2 stores one byte (255 = variadic), version 3 a
+ * LEB128 code (0 = variadic, k + 1 = k fixed parameters). Writers emit
+ * version 3 only for a module with a function of 255 or more fixed
+ * parameters, so every other module keeps its version 2 bytes; readers
+ * accept both. */
+#define ESKB_VERSION_WIDE_ARITY 3
+/* In-memory descriptor arity for a variadic function. */
+#define ESKB_ARITY_VARIADIC (-2)
+#define ESKB_ARITY_MAX ((1 << 20) - 1)
+
+static inline int eskb_version_supported(uint32_t version) {
+    return version == ESKB_VERSION || version == ESKB_VERSION_WIDE_ARITY;
+}
 
 /* ── Section IDs ── */
 #define ESKB_SECTION_CONST  0  /* Constant pool */
@@ -61,7 +75,7 @@ typedef struct {
 /* ── Function descriptor (in-memory, not on-disk) ── */
 typedef struct {
     char     name[128];
-    uint8_t  n_params;
+    int32_t  n_params;   /* fixed count, or ESKB_ARITY_VARIADIC */
     uint16_t n_locals;
     uint32_t n_upvalues;
     uint32_t code_offset;  /* offset into code array */
