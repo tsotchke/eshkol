@@ -26499,63 +26499,6 @@ bool EshkolLLVMCodeGen::doFormSetsVar(const eshkol_operations_t* op,
         return false;
     }
 
-/** @brief May a value allocated in this iteration outlive it other than
- *         through the loop-carried variables?
- *
- * The scope's end promotes the loop-carried values out of the iteration, so
- * those may hold iteration-allocated data. Two things may not:
- *
- *   * a CLOSURE, wherever it goes. The cell its capture points at is an
- *     address inside the closure's environment, not a tagged value the
- *     promoter can rewrite, so a closure that leaves the iteration must keep
- *     itself and its cells out of the reclaimed scope. A lambda in operator
- *     position -- `((lambda () ...) args)` -- is applied at once and cannot be
- *     stored, so it never leaves; a lambda anywhere else may be stored.
- *   * a `set!` of anything but a loop variable. The written value leaves
- *     through a binding the promotion does not cover; `(set! xs (cons i xs))`
- *     on a rest parameter left the list pointing into the reclaimed scope.
- *
- * The walk is conservative by construction: every shape it does not explicitly
- * understand answers "may leak", so an unrecognised form only costs the
- * reclamation, never correctness.
- */
-static bool doBodyMayLeakIterationValue(const eshkol_ast_t* ast,
-                                        const std::vector<std::string>& loop_vars) {
-    if (!ast) return false;
-    if (ast->type != ESHKOL_OP) return false;   /* a literal, a variable, ... */
-    const eshkol_operations_t* op = &ast->operation;
-    switch (op->op) {
-        case ESHKOL_LAMBDA_OP:
-            /* Reached other than as a call's operator (that case is handled
-             * below without recursing here): the procedure is a value. */
-            return true;
-        case ESHKOL_CALL_OP: {
-            const eshkol_ast_t* callee = op->call_op.func;
-            if (callee && callee->type == ESHKOL_OP &&
-                callee->operation.op == ESHKOL_LAMBDA_OP) {
-                /* Applied at once: only its body can leak a procedure. */
-                if (doBodyMayLeakIterationValue(callee->operation.lambda_op.body, loop_vars))
-                    return true;
-            } else if (doBodyMayLeakIterationValue(callee, loop_vars)) {
-                return true;
-            }
-            for (uint64_t i = 0; i < op->call_op.num_vars && op->call_op.variables; i++)
-                if (doBodyMayLeakIterationValue(&op->call_op.variables[i], loop_vars))
-                    return true;
-            return false;
-        }
-        case ESHKOL_SET_OP: {
-            if (!op->set_op.name) return true;
-            if (std::find(loop_vars.begin(), loop_vars.end(),
-                          std::string(op->set_op.name)) == loop_vars.end())
-                return true;
-            return doBodyMayLeakIterationValue(op->set_op.value, loop_vars);
-        }
-        default:
-            return true;   /* not understood here: assume it may store one */
-    }
-}
-
 Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
         if (!op->call_op.func || op->call_op.func->type != ESHKOL_CONS) {
             eshkol_warn("do requires properly formed structure");
@@ -26604,17 +26547,17 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
         // iteration-scope analysis deliberately permits leaks through the
         // loop-carried values, so it cannot decide whether a fresh cell is
         // observable -- every captured variable gets one.
-        bool do_escape_nursery = false;
-        const bool do_iter_scope_safe =
-            loopBodyIterScopeSafe(main_cons, std::string(), &do_escape_nursery,
-                                  false, false);
-        // ESH-0214b for `do`: when the body provably cannot leak an
-        // iteration-allocated value, each iteration runs in its own arena
-        // scope, released on the back edge with the loop-carried values
-        // promoted out of it (the same facility the TCO and named-let loops
-        // use). Without it a body that allocates -- a closure per iteration,
-        // for instance -- grows the arena without bound: ten million
-        // iterations of `(lambda () i)` passed 2 GiB.
+        // A `do` loop has no per-iteration arena reclamation: a body that
+        // allocates grows the arena for as long as the loop runs. The TCO and
+        // named-let loops reclaim with an iteration scope
+        // (loopBodyIterScopeSafe + eshkol_arena_iter_scope_end), and measuring
+        // that facility here held ten million iterations of a loop building one
+        // procedure per iteration at 492 MiB instead of passing 2 GiB -- but
+        // its analysis admits a mutating store of an iteration value into a
+        // structure the promotion does not reach (`(vector-set! outer i
+        // (cons ...))`, as in the qreg corpus), which then reads freed arena.
+        // Reclaiming here needs that analysis to cover stores, so it is not
+        // done yet.
 
         // Initialize loop variables
         if (bindings_list->type == ESHKOL_OP && bindings_list->operation.op == ESHKOL_CALL_OP) {
@@ -26730,35 +26673,12 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
             return UndefValue::get(tagged_value_type);
         }
 
-        bool do_body_leaks = false;
-        for (uint64_t i = 0; i < op->call_op.num_vars && !do_body_leaks; i++)
-            do_body_leaks = doBodyMayLeakIterationValue(&op->call_op.variables[i], var_names);
-        if (!do_body_leaks && results_list && results_list->type == ESHKOL_OP &&
-            results_list->operation.op == ESHKOL_CALL_OP) {
-            for (uint64_t i = 0; i < results_list->operation.call_op.num_vars &&
-                                 !do_body_leaks; i++)
-                do_body_leaks = doBodyMayLeakIterationValue(
-                    &results_list->operation.call_op.variables[i], var_names);
-        }
-        for (size_t i = 0; i < step_exprs.size() && !do_body_leaks; i++)
-            do_body_leaks = doBodyMayLeakIterationValue(step_exprs[i], var_names);
-        const bool do_iter_arena_scope =
-            do_iter_scope_safe && !do_escape_nursery && !do_body_leaks;
         // Branch to loop header
-        if (do_iter_arena_scope) emitLoopScopeBegin();
         builder->CreateBr(loop_header);
 
         // Loop header - test condition
         builder->SetInsertPoint(loop_header);
 
-        // Open this iteration's scope before anything in the iteration runs:
-        // the header dominates the test, the body, the step and the exit, and
-        // every path out of the iteration closes it (the back edge below, or
-        // the exit's finish).
-        if (do_iter_arena_scope) {
-            Value* iter_arena_ptr = getArenaPtr();
-            if (iter_arena_ptr) builder->CreateCall(getArenaPushScopeFunc(), {iter_arena_ptr});
-        }
 
         // Fresh cell per iteration for every captured variable. The header
         // dominates the test, the body, the step and the exit, so all of them
@@ -26870,25 +26790,6 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
                 }
             }
 
-            // Close this iteration's scope, carrying the loop variables'
-            // current values out of it: they are the only values the next
-            // iteration may read.
-            if (do_iter_arena_scope) {
-                std::vector<Value*> carried;
-                carried.reserve(var_names.size());
-                for (size_t i = 0; i < var_names.size(); i++) {
-                    Value* cell = (i < iteration_values.size() && iteration_values[i])
-                        ? iteration_values[i] : var_allocas[i];
-                    carried.push_back(builder->CreateLoad(tagged_value_type, cell));
-                }
-                std::vector<Value*> promoted = emitIterScopeEnd(carried);
-                for (size_t i = 0; i < var_names.size() && i < promoted.size(); i++) {
-                    Value* cell = (i < iteration_values.size() && iteration_values[i])
-                        ? iteration_values[i] : var_allocas[i];
-                    builder->CreateStore(promoted[i], cell);
-                }
-            }
-
             builder->CreateBr(loop_header);
         }
 
@@ -26905,14 +26806,6 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
                     result = typedValueToTaggedValue(result_tv);
                 }
             }
-        }
-
-        // The exit leaves the last iteration's scope open: close it, carrying
-        // the result out. The result expressions above were evaluated inside
-        // it, so this must follow them.
-        if (do_iter_arena_scope &&
-            !eshkol::llvm_compat::terminatorOrNull(builder->GetInsertBlock())) {
-            result = emitIterScopeFinish(result);
         }
 
         // Remove loop variables from symbol table

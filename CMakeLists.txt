@@ -6895,9 +6895,9 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "PASS: closures keep their captured variables past every scope exit"
             FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
     endif()
-    # A `do` loop whose body builds a closure that cannot outlive its
-    # iteration runs in bounded memory: one cell for the loop, not one per
-    # iteration. Capped and watchdogged (see the script's docblock).
+    # A `do` loop whose body builds a procedure per iteration stays within a
+    # memory budget. Capped and watchdogged; the script's docblock records the
+    # measurements and what this does not yet assert.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_do_closure_memory_test.py")
         add_test(
             NAME do_closure_memory_flat
@@ -6906,12 +6906,12 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                     --runner $<TARGET_FILE:eshkol-run>
                     --work-dir "${CMAKE_CURRENT_BINARY_DIR}/do_closure_memory"
                     --library-dir "${CMAKE_CURRENT_BINARY_DIR}"
-                    --iterations 10000000
-                    --max-rss-mb 2048
+                    --iterations 2000000
+                    --max-rss-mb 1280
         )
         set_tests_properties(do_closure_memory_flat PROPERTIES
-            TIMEOUT 1800
-            PASS_REGULAR_EXPRESSION "PASS: do-loop closure memory is bounded"
+            TIMEOUT 900
+            PASS_REGULAR_EXPRESSION "PASS: do-loop closure memory within budget"
             FAIL_REGULAR_EXPRESSION "FAIL:|memory-cap|fatal signal")
     endif()
     # A procedure made inside a named let reads the parameters and locals of
