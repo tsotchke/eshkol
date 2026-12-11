@@ -1124,9 +1124,13 @@ Value* BindingCodegen::letrec(const eshkol_operations_t* op) {
             tco_context_.loop_header = nullptr;
         }
 
-        // Evaluate lambda (codegen will check TCO context)
-        pending_tail_siblings_ = var_names;
-        pending_tail_self_ = var_names[i];
+        // Evaluate lambda (codegen will check TCO context). The sibling group
+        // is offered only to a lambda binding, as in letrecStar below: a
+        // non-lambda initialiser has no body whose tail calls could transfer.
+        if (is_lambda[i]) {
+            pending_tail_siblings_ = var_names;
+            pending_tail_self_ = var_names[i];
+        }
         void* typed_ptr = codegen_typed_ast_callback_(val_ast, callback_context_);
         pending_tail_siblings_.clear();
         pending_tail_self_.clear();

@@ -10050,6 +10050,18 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_apply_final_argument_checked
         tests/vm_parity/engine_answers/apply_final_argument_checked.esk
         "${_apply_checked}" "${_apply_checked}" "${_apply_checked}")
+    set(_wide_arity "out:19\\nraised\\nraised\\n(0 19 (20 21))\\nraised\\n")
+    add_engine_answer_test(engine_wide_closure_arity_errors
+        tests/vm_parity/engine_answers/wide_closure_arity_errors.esk
+        "${_wide_arity}" "${_wide_arity}" "${_wide_arity}")
+    set(_at_limit "out:4095\\n")
+    add_engine_answer_test(engine_parameters_at_limit
+        tests/vm_parity/engine_answers/parameters_at_limit.esk
+        "${_at_limit}" "${_at_limit}" "${_at_limit}")
+    set(_over_limit "raise:takes at most 4096 parameters")
+    add_engine_answer_test(engine_parameters_over_limit
+        tests/vm_parity/engine_answers/parameters_over_limit.esk
+        "${_over_limit}" "${_over_limit}" "${_over_limit}")
     set(_bignum_text "out:301030\\n1606938044258990275541962092341162602522202993782792835301376\\n-100000000000000000000000000000000000000\\n10000000000000000001\\n1798465042647412146620280340569649349251249\\n")
     add_engine_answer_test(engine_bignum_number_to_string
         tests/vm_parity/engine_answers/bignum_number_to_string.esk
@@ -16819,10 +16831,11 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
         TIMEOUT 300 LABELS "parity;fuzz")
 
     # The memory ceiling the generated-program harnesses enforce is itself
-    # checked: a program that allocates without end must be stopped by the
-    # runtime's heap ceiling or killed by the harness watchdog, never left to
-    # run. A 512 MiB cap keeps the check cheap enough for an ordinary test
-    # run while exercising the same code path as a sweep's 4 GiB default.
+    # checked, on JIT, AOT and the bytecode VM: a program that allocates
+    # without end must be stopped by the runtime's heap ceiling or killed by
+    # the harness watchdog, never left to run. A 512 MiB cap keeps the check
+    # cheap enough for an ordinary test run while exercising the same code
+    # path as a sweep's default ceiling.
     add_test(NAME vm_sweep_memory_cap_self_test
              COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
                      ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_vm_limits_sweep.py
@@ -16831,7 +16844,34 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
                      --max-rss-mb 512 --timeout 120 --self-test-memory-cap)
     set_tests_properties(vm_sweep_memory_cap_self_test PROPERTIES
         TIMEOUT 300 LABELS "parity;fuzz;limits"
-        PASS_REGULAR_EXPRESSION "PASS: (the watchdog killed|the runtime refused)"
+        PASS_REGULAR_EXPRESSION "PASS: the watchdog killed the program at the cap on every engine"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+
+    # A call through a procedure value dispatches on the callee's arity, so a
+    # wide call's compile cost is the one thing that must stay bounded: these
+    # pin a stated time and memory budget at the parameter counts where an
+    # unbounded dispatch would already be in the gigabytes, and at one count
+    # past the declaration ceiling, where the refusal has to be cheap too.
+    add_test(NAME compile_budget_wide_parameters
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py
+                     $<TARGET_FILE:eshkol-run>
+                     ${CMAKE_CURRENT_BINARY_DIR}/compile-budget
+                     --params 1024 4096 --max-seconds 120 --max-rss-mb 3072)
+    set_tests_properties(compile_budget_wide_parameters PROPERTIES
+        TIMEOUT 900 LABELS "limits;codegen"
+        PASS_REGULAR_EXPRESSION "PASS: every parameter count compiled"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+    add_test(NAME compile_budget_over_limit_parameters
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py
+                     $<TARGET_FILE:eshkol-run>
+                     ${CMAKE_CURRENT_BINARY_DIR}/compile-budget-over
+                     --params 4097 --max-seconds 60 --max-rss-mb 2048
+                     --expect-refusal "takes at most 4096 parameters")
+    set_tests_properties(compile_budget_over_limit_parameters PROPERTIES
+        TIMEOUT 600 LABELS "limits;codegen"
+        PASS_REGULAR_EXPRESSION "PASS: every parameter count compiled"
         FAIL_REGULAR_EXPRESSION "FAIL:")
 endif()
 

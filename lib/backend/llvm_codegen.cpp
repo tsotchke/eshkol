@@ -7507,11 +7507,22 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         // type must be concrete. Specialize on fixed_params first so the rest
         // list is built once per fixed-arity arm, then specialize only the
         // final call by capture count.
-        // Every fixed arity a call can enter needs an arm: up to the staging
-        // width in spread mode, up to the argument count for a static call.
-        const int max_variadic_fixed = spread
-            ? std::min<int>(MAX_VARIADIC_FIXED_LIMIT, spread->width)
-            : (int)call_args.size();
+        // One arm per fixed arity the call can enter: the staging width in
+        // spread mode, the argument count for a static call, each bounded by
+        // kMaxVariadicFixedArms.
+        //
+        // The bound is what keeps this dispatch LINEAR in the argument count.
+        // Arm f enters the procedure with f arguments and gets its own cached
+        // entry thunk, so the arms alone cost O(arms^2) IR; following the
+        // argument count without a bound makes a call with tens of thousands
+        // of arguments build billions of IR operands. With the bound, a wide
+        // call costs one staging store per argument plus a fixed amount of
+        // dispatch, and the default arm refuses a procedure whose fixed
+        // parameter list is wider than the bound.
+        const int max_variadic_fixed = std::min<int>(
+            kMaxVariadicFixedArms,
+            spread ? std::min<int>(MAX_VARIADIC_FIXED_LIMIT, spread->width)
+                   : (int)call_args.size());
 
         /* Spread mode: build the rest list ONCE, with a runtime loop bounded
          * below by the runtime `fixed_params`, instead of an unrolled cons chain
@@ -7664,9 +7675,16 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             // than this window has arms for.
             emitSpreadTooWideRaise(spread->width);
         } else {
-            Value* var_default_result = packNullToTaggedValue();
-            builder->CreateBr(merge_bb);
-            variadic_results.push_back({variadic_switch_default, var_default_result});
+            // The arity check above has already refused a call that supplies
+            // fewer than fixed_params arguments, so the only way here is a
+            // declared fixed parameter list wider than the ceiling. Refuse it
+            // loudly; this arm used to yield tagged null, which gave the
+            // caller a wrong answer with no diagnostic.
+            ctx_->emitRaise(("call: the procedure declares more than " +
+                             std::to_string(kMaxVariadicFixedArms) +
+                             " fixed parameters before its rest parameter, "
+                             "more than a call through a procedure value "
+                             "dispatches on").c_str());
         }
 
         // ===== NON-VARIADIC PATH: Call as before =====
@@ -7894,9 +7912,24 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         return phi;
     }
 
+bool EshkolLLVMCodeGen::checkProcedureParameterCount(uint64_t num_params, const char* name) {
+        if (num_params <= (uint64_t)kMaxProcedureParameters) return true;
+        // One wording for every engine and both declaration forms: a program
+        // refused here is refused by the bytecode compiler in the same terms.
+        eshkol_error_at(
+            g_source_filepath.empty() ? nullptr : g_source_filepath.c_str(),
+            current_source_line, current_source_column,
+            g_source_text.empty() ? nullptr : g_source_text.c_str(),
+            "A procedure takes at most %d parameters; %s declares %llu",
+            kMaxProcedureParameters, name ? name : "this procedure",
+            (unsigned long long)num_params);
+        markFatalCodegenError();
+        return false;
+    }
+
 void EshkolLLVMCodeGen::emitSpreadTooWideRaise(int width) {
         ctx_->emitRaise(("apply: the procedure declares more than " + std::to_string(width) +
-                         " fixed parameters, more than apply can pass to a procedure "
+                         " fixed parameters, more than apply passes to a procedure "
                          "value; call it directly").c_str());
     }
 
@@ -12664,6 +12697,10 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
 
         const eshkol_operations_t* op = &ast->operation;
         const char* func_name = op->define_op.name;
+        // The same ceiling a lambda expression gets, by the same check.
+        if (!checkProcedureParameterCount(op->define_op.num_params, func_name)) {
+            return nullptr;
+        }
         Function* function = nullptr;
         auto declared_it = declared_functions_by_ast.find(ast);
         if (declared_it != declared_functions_by_ast.end()) {
@@ -34297,6 +34334,11 @@ void EshkolLLVMCodeGen::findFreeVariables(const eshkol_ast_t* ast,
     }
 
 Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
+        // The shared parameter ceiling, refused where the procedure is
+        // written rather than where it is called.
+        if (!checkProcedureParameterCount(op->lambda_op.num_params, nullptr)) {
+            return nullptr;
+        }
         // Taken first, so no lambda nested in this one inherits the group.
         std::string tail_self;
         std::vector<std::string> tail_group = binding_

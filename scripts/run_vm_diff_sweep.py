@@ -73,14 +73,17 @@ VM_FATAL = re.compile(r"ERROR|OVERFLOW|unhandled native call|Assertion|Segmentat
 CFG = {}
 
 # Default memory ceiling for one generated program, in MiB. A program that
-# needs more than this is a finding, not a run to widen the cap for: an
-# uncapped sweep took a 512 GiB machine down on 2026-12-11 when three
-# engine processes reached 126, 117 and 51 GiB.
+# needs more than this is a finding to report, not a run to widen the cap
+# for: an unbounded generated program can exhaust the host it runs on.
 DEFAULT_MAX_RSS_MB = 4096
+# Most workers any generated-program harness runs at once. The ceiling is an
+# aggregate memory bound as much as a load one: each worker is allowed
+# --max-rss-mb on its own.
+MAX_HARNESS_JOBS = 6
 # Address space a JIT reserves without faulting it in. RLIMIT_AS counts
 # reservations, so it is set this much above the cap; the RSS watchdog below
-# enforces the cap itself, on every OS, including the ones that do not
-# enforce RLIMIT_AS at all (macOS).
+# enforces the cap itself, including on systems that do not enforce
+# RLIMIT_AS at all.
 AS_HEADROOM_MB = 2048
 RSS_POLL_SECONDS = 0.5
 
@@ -103,7 +106,7 @@ def capped_env(env=None) -> dict:
 def group_rss_mb(pgid: int) -> float:
     """Resident size of every process in @pgid, in MiB, or 0.0 if unknown.
 
-    `ps -ax -o rss=,pgid=` is the one spelling both macOS and Linux accept,
+    `ps -ax -o rss=,pgid=` is the one spelling every supported host accepts,
     and the whole group is measured because an engine run may fork (an AOT
     compile drives the system linker)."""
     try:
@@ -123,6 +126,21 @@ def group_rss_mb(pgid: int) -> float:
     return total_kb / 1024.0
 
 
+def limited_command(cmd, fsize_mb: int, as_limit_mb: int) -> list:
+    """@p cmd wrapped so the child starts with its resource limits already set.
+
+    The limits are applied by the shell that execs the engine, not by a
+    preexec_fn in this process: these harnesses run their engines from worker
+    processes that also run a watchdog thread, and fork handlers in a
+    multithreaded process may deadlock."""
+    cmd = [str(c) for c in cmd]
+    script = (f"ulimit -f {fsize_mb * 1024} 2>/dev/null; "
+              "ulimit -c 0 2>/dev/null; "
+              f"ulimit -v {as_limit_mb * 1024} 2>/dev/null; "
+              'exec "$@"')
+    return ["/bin/sh", "-c", script, "sh"] + cmd
+
+
 def run(cmd, timeout, cwd, env=None, fsize_mb=8):
     """Return (status, rc, stdout, stderr); status in ok/error/signal/timeout/memory-cap.
 
@@ -134,21 +152,14 @@ def run(cmd, timeout, cwd, env=None, fsize_mb=8):
     out_p, err_p = os.path.join(cwd, "run.out"), os.path.join(cwd, "run.err")
     limit = fsize_mb * 1024 * 1024
     cap_mb = max_rss_mb()
-    as_limit = (cap_mb + AS_HEADROOM_MB) * 1024 * 1024
     env = capped_env(env)
 
-    def pre():
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        try:
-            resource.setrlimit(resource.RLIMIT_AS, (as_limit, as_limit))
-        except (ValueError, OSError):
-            pass  # not enforced here; the watchdog below is
+    launch = limited_command(cmd, fsize_mb=fsize_mb, as_limit_mb=cap_mb + AS_HEADROOM_MB)
 
     with open(out_p, "wb") as fo, open(err_p, "wb") as fe:
         try:
-            p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe,
-                                 start_new_session=True, preexec_fn=pre)
+            p = subprocess.Popen(launch, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe,
+                                 start_new_session=True)
         except OSError as e:
             return "error", -1, "", str(e)
         status = None
@@ -591,13 +602,15 @@ def du_mb(path):
 
 
 def self_test_memory_cap(workdir: str) -> int:
-    """Run a program that allocates without end and require it to be stopped.
+    """Run a program that allocates without end on every engine and require
+    each one to be stopped.
 
     The cap holds whether the runtime refuses the allocation itself (its
     ESHKOL_MAX_HEAP error, reported as `error`) or the watchdog kills the
     process (`memory-cap`). What must never happen is the program running to
-    completion, or the harness waiting for a timeout while the machine fills:
-    the check fails on `ok`, and on resident growth past the cap.
+    completion, or the harness waiting out a timeout while the host fills: the
+    check fails on `ok` and on `timeout`. JIT, AOT and the bytecode VM are all
+    checked, because each reaches the allocator by a different path.
     """
     cap_mb = max_rss_mb()
     slot = os.path.join(workdir, "memory-cap-self-test")
@@ -610,25 +623,40 @@ def self_test_memory_cap(workdir: str) -> int:
     esk = os.path.join(slot, "prog.esk")
     with open(esk, "w") as fh:
         fh.write(program)
-    t0 = time.time()
-    status, rc, out, err = run([CFG["eshkol_run"], "-r", esk], max(60.0, CFG["timeout"]), slot,
-                               dict(os.environ, ESHKOL_JIT_CACHE="0"))
-    secs = time.time() - t0
-    print(f"memory-cap self-test: status={status} rc={rc} secs={secs:.1f} cap={cap_mb}MiB")
-    if status == "ok":
-        print("FAIL: the allocating program ran to completion; nothing bounded it", file=sys.stderr)
+    timeout = max(60.0, CFG["timeout"])
+    env = dict(os.environ, ESHKOL_JIT_CACHE="0", ESHKOL_VM_NO_DISASM="1")
+    binary = os.path.join(slot, "prog.bin")
+    runs = [("jit", [CFG["eshkol_run"], "-r", esk]), ("vm", [CFG["vm"], esk])]
+    st, rc, out, err = run([CFG["eshkol_run"], esk, "-o", binary], timeout * 2, slot, env)
+    if st == "ok" and os.path.exists(binary):
+        runs.insert(1, ("aot", [binary]))
+    else:
+        print(f"memory-cap self-test: aot: compile did not produce a binary ({st})")
+
+    failures = []
+    for engine, cmd in runs:
+        t0 = time.time()
+        status, rc, out, err = run(cmd, timeout, slot, env)
+        secs = time.time() - t0
+        print(f"memory-cap self-test: {engine}: status={status} rc={rc} "
+              f"secs={secs:.1f} cap={cap_mb}MiB")
+        if status == "ok":
+            failures.append(f"{engine}: ran to completion; nothing bounded it")
+        elif status == "timeout":
+            failures.append(f"{engine}: stopped by the timeout, not by the memory cap")
+        elif status == "memory-cap":
+            print(f"  {engine}: the watchdog killed the program at the cap")
+        elif any(w in (err + out).lower() for w in ("heap", "memory", "allocation", "out of")):
+            print(f"  {engine}: the runtime refused the allocation at its ceiling")
+        else:
+            failures.append(f"{engine}: stopped for an unrelated reason: {err[-300:]!r}")
+    if failures:
+        for f in failures:
+            print("FAIL: " + f, file=sys.stderr)
         return 1
-    if status == "timeout":
-        print("FAIL: the program was stopped by the timeout, not by the memory cap", file=sys.stderr)
-        return 1
-    if status == "memory-cap":
-        print("PASS: the watchdog killed the program at the cap")
-        return 0
-    if "heap" in err.lower() or "memory" in err.lower() or "allocation" in err.lower():
-        print("PASS: the runtime refused the allocation at its heap ceiling")
-        return 0
-    print(f"FAIL: stopped for an unrelated reason: {err[-500:]!r}", file=sys.stderr)
-    return 1
+    print("PASS: the watchdog killed the program at the cap on every engine, or the "
+          "runtime refused the allocation first")
+    return 0
 
 
 def main():
@@ -638,7 +666,8 @@ def main():
     ap.add_argument("--seeds", default="1", help="comma list or a-b range")
     ap.add_argument("--count", type=int, default=50, help="programs per seed")
     ap.add_argument("--start", type=int, default=0)
-    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("--jobs", type=int, default=min(MAX_HARNESS_JOBS, os.cpu_count() or 4),
+                    help=f"parallel workers, at most {MAX_HARNESS_JOBS}; each is allowed --max-rss-mb")
     ap.add_argument("--timeout", type=float, default=30.0)
     ap.add_argument("--depth", type=int, default=4)
     ap.add_argument("--shrink-budget", type=int, default=120)
@@ -675,6 +704,11 @@ def main():
         if not os.access(b, os.X_OK):
             print(f"missing engine binary: {b}", file=sys.stderr)
             return 2
+
+    if a.jobs > MAX_HARNESS_JOBS:
+        print(f"--jobs {a.jobs} exceeds the {MAX_HARNESS_JOBS}-job ceiling for "
+              "generated-program harnesses", file=sys.stderr)
+        return 2
 
     if a.self_test_memory_cap:
         return self_test_memory_cap(workdir)

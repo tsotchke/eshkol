@@ -78,6 +78,16 @@ public:
     void requireProperList(llvm::Value* list);
 
     /**
+     * Emit the call protocol's arity check for an apply whose callee is a
+     * known function: the argument list's length must be exactly the
+     * procedure's parameter count, or at least its fixed count when it is
+     * variadic. Raises the shared arity error otherwise and leaves the
+     * builder in the block where the count is known good.
+     */
+    void emitApplyArityCheck(llvm::Function* func, llvm::Value* list_int,
+                             uint64_t fixed_params, bool is_variadic);
+
+    /**
      * Apply cons to a 2-element list: (apply cons '(a b))
      *
      * @param list_int List as i64 pointer

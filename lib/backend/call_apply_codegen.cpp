@@ -850,6 +850,66 @@ Value* CallApplyCodegen::applyReduction(const std::string& op, Value* list_int) 
  * @return The call's tagged result, or a tagged null if the cons accessor
  *         callback is unavailable.
  */
+void CallApplyCodegen::emitApplyArityCheck(Function* func, Value* list_int,
+                                           uint64_t fixed_params, bool is_variadic) {
+    IRBuilder<>& b = ctx_.builder();
+    Function* current_func = b.GetInsertBlock()->getParent();
+    Function* cons_get_ptr = getTaggedConsGetPtrFunc();
+    if (!cons_get_ptr) return;
+
+    // Length of the argument list, counted once before anything is extracted.
+    BasicBlock* count_bb = BasicBlock::Create(ctx_.context(), "apply_arity_count", current_func);
+    BasicBlock* step_bb = BasicBlock::Create(ctx_.context(), "apply_arity_step", current_func);
+    BasicBlock* done_bb = BasicBlock::Create(ctx_.context(), "apply_arity_done", current_func);
+    BasicBlock* entry_bb = b.GetInsertBlock();
+    b.CreateBr(count_bb);
+    b.SetInsertPoint(count_bb);
+    PHINode* cursor = b.CreatePHI(ctx_.int64Type(), 2, "apply_arity_cursor");
+    PHINode* count = b.CreatePHI(ctx_.int64Type(), 2, "apply_arity_n");
+    cursor->addIncoming(list_int, entry_bb);
+    count->addIncoming(ConstantInt::get(ctx_.int64Type(), 0), entry_bb);
+    b.CreateCondBr(b.CreateICmpEQ(cursor, ConstantInt::get(ctx_.int64Type(), 0)), done_bb, step_bb);
+    b.SetInsertPoint(step_bb);
+    Value* next = b.CreateCall(cons_get_ptr,
+        {b.CreateIntToPtr(cursor, ctx_.ptrType()), ConstantInt::get(ctx_.int1Type(), 1)});
+    Value* next_count = b.CreateAdd(count, ConstantInt::get(ctx_.int64Type(), 1));
+    BasicBlock* step_exit = b.GetInsertBlock();
+    b.CreateBr(count_bb);
+    cursor->addIncoming(next, step_exit);
+    count->addIncoming(next_count, step_exit);
+
+    b.SetInsertPoint(done_bb);
+    const uint64_t expected = is_variadic ? fixed_params : (uint64_t)func->arg_size();
+    Value* expected_val = ConstantInt::get(ctx_.int64Type(), expected);
+    Value* bad = is_variadic ? b.CreateICmpULT(count, expected_val)
+                             : b.CreateICmpNE(count, expected_val);
+    BasicBlock* bad_bb = BasicBlock::Create(ctx_.context(), "apply_arity_bad", current_func);
+    BasicBlock* ok_bb = BasicBlock::Create(ctx_.context(), "apply_arity_ok", current_func);
+    b.CreateCondBr(bad, bad_bb, ok_bb);
+
+    b.SetInsertPoint(bad_bb);
+    {
+        // The same refusal the closure path raises, in the same words: this is
+        // the call protocol, not an apply-specific rule.
+        Module& mod = ctx_.module();
+        Function* err = mod.getFunction("eshkol_procedure_call_error");
+        if (!err) {
+            err = Function::Create(
+                FunctionType::get(Type::getVoidTy(ctx_.context()),
+                                  {ctx_.ptrType(), ctx_.int64Type(), ctx_.int64Type(),
+                                   ctx_.int64Type()}, false),
+                Function::ExternalLinkage, "eshkol_procedure_call_error", &mod);
+            err->setDoesNotReturn();
+        }
+        Value* slot = b.CreateAlloca(ctx_.taggedValueType(), nullptr, "apply_arity_callee");
+        b.CreateStore(tagged_.packNull(), slot);
+        b.CreateCall(err, {slot, expected_val, count,
+                           ConstantInt::get(ctx_.int64Type(), is_variadic ? 1 : 0)});
+        b.CreateUnreachable();
+    }
+    b.SetInsertPoint(ok_bb);
+}
+
 Value* CallApplyCodegen::applyUserFunction(Function* func, Value* list_int) {
     std::string func_name = func->getName().str();
 
@@ -943,6 +1003,13 @@ Value* CallApplyCodegen::applyUserFunction(Function* func, Value* list_int) {
     }
 
     size_t num_params = func->arg_size();
+
+    // The call protocol applies to apply as well: a procedure is entered only
+    // with an argument count its declaration accepts. The extraction below
+    // reads a missing element as tagged null and walks past a surplus one, so
+    // without this check `(apply f '(0 1 2))` against a twenty-parameter `f`
+    // entered it with seventeen nulls and answered.
+    emitApplyArityCheck(func, list_int, fixed_params, is_variadic);
 
     // If function expects 0 arguments, just call it
     if (num_params == 0) {

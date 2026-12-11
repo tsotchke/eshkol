@@ -2053,6 +2053,13 @@ typedef struct eshkol_tail_transfer {
     uint32_t pending;   // 1 while a transfer is queued; the driver clears it
     uint32_t argc;      // Number of live slots in argv
     void* target;       // Uniform entry: eshkol_tagged_value_t (*)(const eshkol_tagged_value_t*, uint64_t)
+    // Field order is part of the compiled ABI: generated code addresses argv
+    // by byte offset. A change here cannot be read by an older artifact,
+    // because both caches key on content that includes this header -- the
+    // precompiled stdlib carries an identity symbol derived from a digest of
+    // inc/eshkol/* (a stale stdlib.o or .bc is refused by name at load), and
+    // the JIT object cache keys on a hash of the bitcode those offsets are
+    // compiled into.
     void* handoff;      // Code address a closure uniform entry is about to enter; that
                         // procedure's driver consumes it and runs its body without
                         // driving, leaving any transfer it queues to the driver that

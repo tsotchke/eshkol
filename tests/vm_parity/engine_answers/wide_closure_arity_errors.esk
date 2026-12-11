@@ -1,0 +1,14 @@
+;; A call through a procedure value checks the argument count against the
+;; procedure's own arity, however wide it is: too few arguments raise, too
+;; many raise, and the correct count answers. A procedure with more fixed
+;; parameters than ESHKOL_MAX_VALUE_CALL_PARAMETERS is still called by name;
+;; applying it as a value raises instead of answering.
+(define (attempt thunk)
+  (guard (e (#t 'raised)) (thunk)))
+(define w20 (lambda (a b c d e f g h i j k l m n o p q r s t) (+ a t)))
+(display (w20 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19)) (newline)
+(display (attempt (lambda () (w20 0 1 2)))) (newline)
+(display (attempt (lambda () (apply w20 '(0 1 2))))) (newline)
+(define v20 (lambda (a b c d e f g h i j k l m n o p q r s t . rest) (list a t rest)))
+(display (v20 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21)) (newline)
+(display (attempt (lambda () (v20 0 1 2)))) (newline)

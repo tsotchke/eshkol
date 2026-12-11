@@ -1304,6 +1304,22 @@ private:
     // Raise for a spread call whose procedure has more fixed parameters than
     // the call's staging width. Terminates the current block.
     void emitSpreadTooWideRaise(int width);
+    /**
+     * @brief Refuse a procedure that declares more than ESHKOL_MAX_PARAMETERS
+     *        parameters, naming @p name when it has one.
+     * @return true when the declaration is within the ceiling.
+     */
+    bool checkProcedureParameterCount(uint64_t num_params, const char* name);
+    // Widest fixed parameter list a call through a procedure VALUE dispatches
+    // on before its rest parameter. One arm per fixed arity, each entering the
+    // procedure with that many arguments through its own cached thunk, so the
+    // arms cost O(n^2) IR while everything else at a call site is linear in
+    // the argument count: this bound is what keeps a wide call linear overall.
+    // Beyond it the dispatch raises instead of answering.
+    // Both bounds are the shared, public ones (inc/eshkol/eshkol.h), so the
+    // two engines refuse the same programs with the same wording.
+    static constexpr int kMaxVariadicFixedArms = ESHKOL_MAX_VALUE_CALL_PARAMETERS;
+    static constexpr int kMaxProcedureParameters = ESHKOL_MAX_PARAMETERS;
     // Apply a tagged list without materialising its unbounded tail.  The
     // staging array contains only the fixed-prefix window; variadic dispatch
     // receives the original list and forwards its complete remaining tail.
