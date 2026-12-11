@@ -8030,6 +8030,54 @@ Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher(int args_at_this_
         return dispatcher;
     }
 
+Function* EshkolLLVMCodeGen::getOrCreateWideApplyDispatcher() {
+        const char* name = "__eshkol_wide_apply_call";
+        FunctionType* type = FunctionType::get(
+            tagged_value_type,
+            {tagged_value_type, ptr_type, int64_type, int64_type}, false);
+        if (Function* existing = module->getFunction(name)) {
+            return existing->getFunctionType() == type ? existing : nullptr;
+        }
+        Function* dispatcher = Function::Create(type, Function::InternalLinkage, name,
+                                                module.get());
+        dispatcher->addFnAttr(Attribute::NoInline);
+        dispatcher->getArg(0)->setName("procedure");
+        dispatcher->getArg(1)->setName("argv");
+        dispatcher->getArg(2)->setName("argc");
+        dispatcher->getArg(3)->setName("list");
+
+        IRBuilder<>::InsertPointGuard guard(*builder);
+        auto saved_debug_loc = builder->getCurrentDebugLocation();
+        builder->SetCurrentDebugLocation(DebugLoc());
+        Function* prev_function = current_function;
+        current_function = dispatcher;
+
+        builder->SetInsertPoint(BasicBlock::Create(*context, "entry", dispatcher));
+        // The staging window carries the fixed arguments an arm needs -- no
+        // procedure has more fixed parameters than a value call dispatches on
+        // -- while the REST list is the original list's own tail, advanced
+        // past that procedure's fixed count. Nothing is copied twice and
+        // nothing is dropped, however long the list is.
+        ArrayType* staging = ArrayType::get(tagged_value_type, kMaxVariadicFixedArms);
+        Value* argv = builder->CreatePointerCast(dispatcher->getArg(1),
+                                                 PointerType::getUnqual(staging));
+        Value* argc = dispatcher->getArg(2);
+        Value* staged = builder->CreateSelect(
+            builder->CreateICmpUGT(argc, ConstantInt::get(int64_type, kMaxVariadicFixedArms)),
+            ConstantInt::get(int64_type, kMaxVariadicFixedArms), argc, "staged_count");
+        ClosureSpreadArgs spread{argv, staged, kMaxVariadicFixedArms,
+                                 dispatcher->getArg(3), argc};
+        Value* result = codegenClosureCall(dispatcher->getArg(0), {}, "apply-list",
+                                           false, &spread);
+        if (!eshkol::llvm_compat::terminatorOrNull(builder->GetInsertBlock())) {
+            builder->CreateRet(result ? result : packNullToTaggedValue());
+        }
+
+        current_function = prev_function;
+        builder->SetCurrentDebugLocation(saved_debug_loc);
+        return dispatcher;
+    }
+
 void EshkolLLVMCodeGen::finalizeWideVariadicDispatcher() {
         Function* dispatcher = module->getFunction("__eshkol_wide_variadic_call");
         if (!dispatcher || !dispatcher->isDeclaration()) return;
@@ -8194,17 +8242,17 @@ Value* EshkolLLVMCodeGen::codegenClosureListCall(Value* closure, Value* list_int
         // calling the same procedure directly, or by name, passed them.
         BasicBlock* wide_bb = BasicBlock::Create(*context, "apply_list_wide", function);
         BasicBlock* narrow_bb = BasicBlock::Create(*context, "apply_list_narrow", function);
-        Value* wide_enough = builder->CreateAnd(
-            builder->CreateICmpUGT(total, ConstantInt::get(int64_type, PREFIX_WINDOW)),
-            builder->CreateICmpULE(total,
-                ConstantInt::get(int64_type, kMaxVariadicFixedArms)));
+        Value* wide_enough =
+            builder->CreateICmpUGT(total, ConstantInt::get(int64_type, PREFIX_WINDOW));
         builder->CreateCondBr(wide_enough, wide_bb, narrow_bb);
 
         builder->SetInsertPoint(wide_bb);
-        // The dispatcher reads its arguments from one staging array as wide as
-        // the arities it dispatches on, so the list is copied into one here.
-        // Beyond that width a call keeps the path below, where a variadic
-        // procedure's rest list comes from the list itself.
+        // The dispatcher reads an arm's fixed arguments from one staging array
+        // as wide as the arities it dispatches on, so that prefix is copied
+        // into one here; the list itself travels with it, and a variadic
+        // procedure's rest list is that list's own tail past its fixed count.
+        // A list longer than the window therefore costs nothing extra and
+        // loses nothing.
         ArrayType* wide_type = ArrayType::get(tagged_value_type, kMaxVariadicFixedArms);
         IRBuilderBase::InsertPoint wide_saved = builder->saveIP();
         builder->SetInsertPoint(&function->getEntryBlock(), function->getEntryBlock().begin());
@@ -8221,8 +8269,14 @@ Value* EshkolLLVMCodeGen::codegenClosureListCall(Value* closure, Value* list_int
         PHINode* wide_cur = builder->CreatePHI(int64_type, 2, "apply_wide_cur");
         wide_i->addIncoming(ConstantInt::get(int64_type, 0), wide_pre);
         wide_cur->addIncoming(list_int, wide_pre);
+        // Stage only what an arm can read: the window's width, or the whole
+        // list when it is shorter.
+        Value* wide_staged_limit = builder->CreateSelect(
+            builder->CreateICmpUGT(total,
+                ConstantInt::get(int64_type, kMaxVariadicFixedArms)),
+            ConstantInt::get(int64_type, kMaxVariadicFixedArms), total);
         builder->CreateCondBr(
-            builder->CreateAnd(builder->CreateICmpULT(wide_i, total),
+            builder->CreateAnd(builder->CreateICmpULT(wide_i, wide_staged_limit),
                                builder->CreateICmpNE(wide_cur,
                                    ConstantInt::get(int64_type, 0))),
             wide_body, wide_call);
@@ -8242,8 +8296,9 @@ Value* EshkolLLVMCodeGen::codegenClosureListCall(Value* closure, Value* list_int
         wide_cur->addIncoming(wide_next, wide_back);
         builder->SetInsertPoint(wide_call);
         Value* wide_result = builder->CreateCall(
-            getOrCreateWideVariadicDispatcher(kMaxVariadicFixedArms),
-            {ensureTaggedValue(closure), wide_args, total}, "apply_wide_result");
+            getOrCreateWideApplyDispatcher(),
+            {ensureTaggedValue(closure), wide_args, total, list_int},
+            "apply_wide_result");
         BasicBlock* wide_exit = builder->GetInsertBlock();
         builder->CreateBr(merge_call);
 
