@@ -1,0 +1,89 @@
+;; Leaving a with-region costs what leaves it, not what the body allocated.
+;;
+;; The body builds a kept list of RESULT pairs, allocates and drops GARBAGE
+;; pairs, and returns the kept list out of the region. Three variants run the
+;; same body: a region with the default block size, a region with a 16 MiB
+;; size hint, and no region at all. Every variant must return the same list.
+;;
+;; Block counts, the indexed ownership test and the pool bound are checked
+;; deterministically by runtime_arena_growth_test and vm_arena_growth. This
+;; program also prints its body and exit times (best of three) as a report; the
+;; times are not asserted, so a loaded or instrumented host cannot fail it.
+
+(define failures 0)
+(define (check name ok detail)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline))
+      (begin (set! failures (+ failures 1))
+             (display "FAIL: ") (display name) (display " ") (display detail) (newline))))
+
+(define (build count acc) (if (= count 0) acc (build (- count 1) (cons count acc))))
+(define (total xs acc) (if (null? xs) acc (total (cdr xs) (+ acc (car xs)))))
+
+(define body-end 0)
+(define (body result-pairs garbage-pairs)
+  (let* ((kept (build result-pairs '()))
+         (dropped (total (build garbage-pairs '()) 0)))
+    (set! body-end (current-time-us))
+    kept))
+
+;; One run: (body-us exit-us checksum).
+(define (run-once variant result-pairs garbage-pairs)
+  (let* ((t0 (current-time-us))
+         (v (cond ((eq? variant 'default) (with-region (body result-pairs garbage-pairs)))
+                  ((eq? variant 'sized) (with-region ('r 16777216) (body result-pairs garbage-pairs)))
+                  (else (body result-pairs garbage-pairs))))
+         (t1 (current-time-us)))
+    (list (- body-end t0) (- t1 body-end) (total v 0))))
+
+;; Best of three: (min-body-us min-exit-us checksum-or-#f), #f when the runs
+;; disagree on the checksum.
+(define (measure variant result-pairs garbage-pairs)
+  (let loop ((i 0) (best-body #f) (best-exit #f) (sum #f))
+    (if (= i 3)
+        (list best-body best-exit sum)
+        (let* ((r (run-once variant result-pairs garbage-pairs))
+               (b (car r)) (e (cadr r)) (s (caddr r)))
+          (loop (+ i 1)
+                (if (or (not best-body) (< b best-body)) b best-body)
+                (if (or (not best-exit) (< e best-exit)) e best-exit)
+                (cond ((not sum) s) ((= sum s) sum) (else -1)))))))
+
+(define (expected-sum n) (quotient (* n (+ n 1)) 2))
+
+;; Correctness: every variant returns the same list.
+(for-each
+ (lambda (cfg)
+   (let ((result-pairs (car cfg)) (garbage-pairs (cadr cfg)))
+     (for-each
+      (lambda (variant)
+        (let ((m (measure variant result-pairs garbage-pairs)))
+          (check (string-append "checksum " (symbol->string variant) " "
+                                (number->string result-pairs) " "
+                                (number->string garbage-pairs))
+                 (= (caddr m) (expected-sum result-pairs))
+                 (caddr m))))
+      '(default sized plain))))
+ '((1000 0) (1000 100000) (10000 100000)))
+
+;; Report only: exit and body times for growing garbage.
+(define (report variant result-pairs garbage-pairs)
+  (let ((m (measure variant result-pairs garbage-pairs)))
+    (display "time-us ") (display variant) (display " result=") (display result-pairs)
+    (display " garbage=") (display garbage-pairs)
+    (display " body=") (display (car m)) (display " exit=") (display (cadr m)) (newline)
+    (check (string-append "report checksum " (symbol->string variant) " "
+                          (number->string garbage-pairs))
+           (= (caddr m) (expected-sum result-pairs))
+           (caddr m))))
+(report 'default 10000 0)
+(report 'default 10000 800000)
+(report 'default 1000 200000)
+(report 'default 1000 800000)
+(report 'plain 1000 200000)
+(report 'plain 1000 800000)
+
+(newline)
+(if (= failures 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline)))

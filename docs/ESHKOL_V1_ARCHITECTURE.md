@@ -187,8 +187,9 @@ Eshkol uses **Ownership-Aware Lexical Regions** (OALR) instead of garbage collec
 // Single global arena shared across all functions
 arena_t* __global_arena;
 
-// Default configuration
-#define DEFAULT_BLOCK_SIZE 8192  // 8KB blocks
+// Default configuration: the global arena's first block is 64 KB; each
+// further block doubles the previous one, up to 64 MiB per block.
+__global_arena = arena_create_threadsafe(65536);
 ```
 
 **Key insight**: Eshkol uses a hybrid arena model — a global arena with scope tracking for the main thread, plus per-thread arenas (1 MB, lazily allocated via `thread_local`) for parallel workers. This avoids both fragmentation and contention.

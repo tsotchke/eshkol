@@ -8736,6 +8736,43 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "PASS: parameter evacuation deep-walk"
             FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
 
+    # The reported with-region program: every variant (default blocks, a
+    # 16 MiB size hint, no region) returns the same list on each engine. Body
+    # and exit times are printed as a report and not asserted; the scaling
+    # properties are checked by count in runtime_arena_growth_test and
+    # vm_arena_growth.
+    set(_region_exit_cost_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_exit_cost_test.esk")
+    add_test(NAME region_exit_cost_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_exit_cost_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_exit_cost_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_exit_cost_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_exit_cost_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set(_region_exit_cost_tests region_exit_cost_jit region_exit_cost_aot)
+    if(NOT WIN32)
+        add_test(NAME region_exit_cost_vm COMMAND ${CMAKE_COMMAND}
+            "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+            "-DESHKOL_VM=$<TARGET_FILE:eshkol-vm-standalone-test>"
+            "-DESHKOL_SOURCE=${_region_exit_cost_source}"
+            "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_exit_cost.eskb"
+            "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            -DESHKOL_RUN_TIMEOUT=600
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+        list(APPEND _region_exit_cost_tests region_exit_cost_vm)
+    endif()
+    set_tests_properties(${_region_exit_cost_tests}
+        PROPERTIES
+            TIMEOUT 900
+            LABELS "memory;regions;parity"
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0;ESHKOL_VM_NO_DISASM=1"
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal")
+
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
         add_test(NAME llvm_codegen_definition COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/codegen_definition_test.py" "${CMAKE_CURRENT_BINARY_DIR}")
@@ -10559,6 +10596,23 @@ if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tens
              COMMAND tensor_backward_dual_impl_gradcheck_test)
     set_tests_properties(tensor_backward_dual_impl_gradcheck PROPERTIES
         PASS_REGULAR_EXPRESSION "0 failed")
+endif()
+
+# Arena growth, dedicated large blocks, the pool bound at region exit and the
+# indexed ownership test: block counts, bytes and index rebuilds, no timing.
+if(ESHKOL_BUILD_TESTS)
+    add_executable(runtime_arena_growth_test tests/core/runtime_arena_growth_test.cpp)
+    target_compile_features(runtime_arena_growth_test PRIVATE cxx_std_17)
+    target_include_directories(runtime_arena_growth_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    eshkol_target_llvm_includes(runtime_arena_growth_test)
+    if(LLVM_LIBRARY_DIRS)
+        target_link_directories(runtime_arena_growth_test PRIVATE ${LLVM_LIBRARY_DIRS})
+    endif()
+    target_link_libraries(runtime_arena_growth_test PRIVATE eshkol-static ${ESHKOL_EXTRA_LINK_LIBS} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+    add_test(NAME runtime_arena_growth_test COMMAND runtime_arena_growth_test)
+    set_tests_properties(runtime_arena_growth_test PROPERTIES
+        TIMEOUT 120 LABELS "memory;regions;regression"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS")
 endif()
 
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/runtime_arena_core_test.cpp")
@@ -18575,6 +18629,16 @@ if(ESHKOL_BUILD_TESTS)
     add_test(NAME vm_string_case_capacity COMMAND vm_string_case_capacity_test)
     set_tests_properties(vm_string_case_capacity PROPERTIES
         TIMEOUT 30 LABELS "vm;utf8;memory;regression")
+endif()
+
+if(ESHKOL_BUILD_TESTS)
+    add_executable(vm_arena_growth_test tests/vm/vm_arena_growth_test.c)
+    target_include_directories(vm_arena_growth_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    add_test(NAME vm_arena_growth COMMAND vm_arena_growth_test)
+    set_tests_properties(vm_arena_growth PROPERTIES
+        TIMEOUT 60 LABELS "vm;memory;regression"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS")
 endif()
 
 if(ESHKOL_BUILD_TESTS)

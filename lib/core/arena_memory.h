@@ -46,6 +46,8 @@ struct arena_block {
     void* backing_base;    // OS page-hook base address (NULL when malloc-backed)
     size_t backing_pages;  // Number of OS pages owned by backing_base
     bool page_backed;      // True when allocated through eshkol_os_page_hooks_t
+    bool dedicated;        // Holds one large allocation; never a bump block and
+                           // never sets the arena's growth size
 };
 
 // Arena scope for nested allocation contexts
@@ -86,7 +88,17 @@ struct arena {
     size_t inline_scope_capacity;  // Number of inline scope slots available
     size_t inline_scope_used;      // Active LIFO inline scope count
     bool page_backed;              // True when arena control page uses OS page hooks
+    // Ownership index (see arena_owns_ptr): a sorted copy of the block chain's
+    // address ranges, rebuilt lazily when chain_epoch moves. Every operation
+    // that links or unlinks a block in current_block's chain bumps chain_epoch
+    // through arena_chain_changed().
+    uint64_t chain_epoch;
+    void* block_index;
 };
+
+static inline void arena_chain_changed(arena_t* arena) {
+    if (arena) ++arena->chain_epoch;
+}
 
 // Arena management functions
 arena_t* arena_create(size_t default_block_size);
@@ -262,6 +274,25 @@ void eshkol_thread_shutdown_worker(void);
 size_t arena_get_used_memory(const arena_t* arena);
 size_t arena_get_total_memory(const arena_t* arena);
 size_t arena_get_block_count(const arena_t* arena);
+
+// Does p lie in a live allocation of one of arena's current_block-chain blocks?
+// Same answer as a walk of the chain, in O(log blocks): a binary search of the
+// arena's ownership index, rebuilt only after the chain changes. This is the
+// ownership test region evacuation and the region write barrier use.
+int arena_owns_ptr(arena_t* arena, const void* p);
+// Number of ownership-index rebuilds over the process lifetime (diagnostics
+// and tests: lookups between chain changes must not rebuild).
+uint64_t arena_owns_ptr_index_rebuilds(void);
+
+// Large-block pool (blocks of 1 MiB and more released by arena teardown; see
+// ESHKOL_ARENA_BLOCK_POOL_MB). arena_block_pool_trim releases pooled blocks
+// until at most keep_bytes remain and returns the bytes released; region exit
+// calls it with ARENA_BLOCK_POOL_REGION_EXIT_RETAIN so a large region does not
+// leave the pool's whole cap resident. arena_block_pool_bytes reports what the
+// pool holds.
+#define ARENA_BLOCK_POOL_REGION_EXIT_RETAIN ((size_t)128 << 20)
+size_t arena_block_pool_trim(size_t keep_bytes);
+size_t arena_block_pool_bytes(void);
 
 /**
  * Legacy cons cell structure optimized for arena allocation, storing both
