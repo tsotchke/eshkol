@@ -19,9 +19,9 @@ each engine outcome is one of
 Every probe runs under a memory ceiling (--max-rss-mb, 4096 MiB by default):
 it sets ESHKOL_MAX_HEAP, applies RLIMIT_AS where the OS enforces it, and a
 watchdog kills a program whose resident set passes it. A probe that needs
-more than the ceiling is a finding to report, not a reason to raise it --
-these are capacity probes, and an uncapped run of this harness exhausted a
-machine's memory and rebooted it on 2026-12-11.
+more than the ceiling is a finding to report, not a reason to raise it:
+these probes are deliberately extreme, and an unbounded one can exhaust the
+host it runs on.
 
 A probe size where one engine is correct and another raises a clean error is
 reported as a limit divergence (lower severity, but still a difference

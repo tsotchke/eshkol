@@ -1948,10 +1948,14 @@ class EshkolRepl {
                         dv.setBigUint64(closure + 16, BigInt(sexprPtr), true);
                         dv.setUint32(closure + 24, Number(namePtr) >>> 0, true);
                         dv.setUint8(closure + 32, Number(BigInt(returnTypeInfo) & 0xffn));
+                        // The argument count occupies bits 8-23 of the metadata
+                        // word and two bytes of the object (33 and 35), and the
+                        // HoTT type id starts at bit 24: see
+                        // ESHKOL_CLOSURE_RETURN_TYPE_INFO.
                         dv.setUint8(closure + 33, Number((BigInt(returnTypeInfo) >> 8n) & 0xffn));
                         dv.setUint8(closure + 34, ((BigInt(packedInfo) >> 63n) ? 1 : 0) | (BigInt(namePtr) !== 0n ? 2 : 0));
-                        dv.setUint8(closure + 35, 0);
-                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 16n) & 0xffffffffn), true);
+                        dv.setUint8(closure + 35, Number((BigInt(returnTypeInfo) >> 16n) & 0xffn));
+                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 24n) & 0xffffffffn), true);
                         return closure;
                     });
                 },
@@ -1987,7 +1991,18 @@ class EshkolRepl {
                 // because the browser lite runtime is single-threaded.
                 // Dropping a queued transfer: the lite runtime keeps one record,
                 // zeroed by the engine before it reads it again.
-                eshkol_tail_transfer_reset: () => {},
+                eshkol_tail_transfer_reset: () => {
+                    // Zero the record's header: pending, argc and both code
+                    // addresses. A chain a guard discarded must leave nothing
+                    // for a driver entered afterwards.
+                    const slot = this._tailTransferSlot || 0;
+                    if (!slot) return;
+                    const dv = new DataView((this.memory || this._importedMemory).buffer);
+                    dv.setUint32(slot, 0, true);
+                    dv.setUint32(slot + 4, 0, true);
+                    dv.setUint32(slot + 8, 0, true);
+                    dv.setUint32(slot + 12, 0, true);
+                },
                 eshkol_tail_transfer_slot: () => {
                     if (!this._tailTransferSlot) {
                         this._tailTransferSlot = this._bump(16 + 32 * 16);

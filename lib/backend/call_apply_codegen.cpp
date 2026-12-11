@@ -863,6 +863,29 @@ Value* CallApplyCodegen::applyReduction(const std::string& op, Value* list_int) 
  */
 void CallApplyCodegen::emitApplyArityCheck(Function* func, Value* list_int,
                                            uint64_t fixed_params, bool is_variadic) {
+    // The count this check compares against is the procedure's declared
+    // parameter count, which only the tagged-value ABI expresses: a callee
+    // reached here can also be an `extern` C declaration or a typed function
+    // with unboxed parameters, whose LLVM parameters say nothing about how
+    // many Scheme arguments it takes. Leave those to the extraction below and
+    // its own diagnostics rather than refuse every call to them.
+    if (!is_variadic) {
+        llvm::FunctionType* ft = func->getFunctionType();
+        if (ft->isVarArg() || ft->getReturnType() != ctx_.taggedValueType()) return;
+        bool all_tagged_prefix = ft->getNumParams() > 0;
+        bool seen_pointer_tail = false;
+        for (llvm::Type* t : ft->params()) {
+            if (t == ctx_.taggedValueType()) {
+                if (seen_pointer_tail) { all_tagged_prefix = false; break; }
+            } else if (t->isPointerTy()) {
+                seen_pointer_tail = true;   // capture storage
+            } else {
+                all_tagged_prefix = false;  // an unboxed or raw C parameter
+                break;
+            }
+        }
+        if (!all_tagged_prefix) return;
+    }
     IRBuilder<>& b = ctx_.builder();
     Function* current_func = b.GetInsertBlock()->getParent();
     Function* cons_get_ptr = getTaggedConsGetPtrFunc();

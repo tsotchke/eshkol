@@ -7990,6 +7990,19 @@ Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher(int args_at_this_
             tagged_value_type, {tagged_value_type, ptr_type, int64_type}, false);
         wide_variadic_max_args_ = std::max(wide_variadic_max_args_, args_at_this_site);
         if (Function* existing = module->getFunction(name)) {
+            // A definition is only emitted at module finalisation, by which
+            // time every wide site has been counted. If one ever appeared
+            // earlier, a later wider call would reuse arms that cannot carry
+            // it, so refuse rather than dispatch through a narrow one.
+            if (!existing->isDeclaration() &&
+                std::min(kMaxVariadicFixedArms, wide_variadic_max_args_) >
+                    std::min(kMaxVariadicFixedArms, args_at_this_site)) {
+                // Unreachable by construction; kept as a guard with a
+                // diagnostic rather than a silent mis-dispatch.
+                eshkol_error("wide-call dispatcher already defined for a narrower call");
+                markFatalCodegenError();
+                return nullptr;
+            }
             return existing->getFunctionType() == type ? existing : nullptr;
         }
         // Declared here, defined by finalizeWideVariadicDispatcher() once the
@@ -14464,6 +14477,22 @@ Value* EshkolLLVMCodeGen::codegenCall(const eshkol_operations_t* op) {
 
 ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operations_t* op) {
         if (!op->call_op.func) {
+            co_return nullptr;
+        }
+
+        // The shared ceiling on how many arguments one call may spell out.
+        // Refused here, once, for every shape of call: the staging array, the
+        // bytecode operands and the engines' argument counts are all sized in
+        // sixteen bits, and a call above the ceiling would otherwise be
+        // compiled into something no engine can describe.
+        if (op->call_op.num_vars > (uint64_t)ESHKOL_MAX_CALL_ARGUMENTS) {
+            eshkol_error_at(
+                g_source_filepath.empty() ? nullptr : g_source_filepath.c_str(),
+                current_source_line, current_source_column,
+                g_source_text.empty() ? nullptr : g_source_text.c_str(),
+                "A call takes at most %d arguments; this one passes %llu",
+                ESHKOL_MAX_CALL_ARGUMENTS, (unsigned long long)op->call_op.num_vars);
+            markFatalCodegenError();
             co_return nullptr;
         }
 
@@ -29256,13 +29285,13 @@ Function* EshkolLLVMCodeGen::getOrCreateClosureTailUniformEntry(unsigned nargs) 
         builder->SetInsertPoint(is_closure_bb);
         Value* closure_ptr = builder->CreateIntToPtr(unpackInt64FromTaggedValue(closure),
                                                      builder->getPtrTy());
-        Value* subtype = builder->CreateLoad(int8_type,
-            builder->CreateGEP(int8_type, closure_ptr, ConstantInt::get(int64_type, -8)));
         Value* env_ptr = builder->CreateLoad(builder->getPtrTy(),
             builder->CreateGEP(int8_type, closure_ptr,
                 ConstantInt::get(int64_type, offsetof(eshkol_closure_t, env))));
-        Value* is_plain_closure = builder->CreateICmpEQ(subtype,
-            ConstantInt::get(int8_type, CALLABLE_SUBTYPE_CLOSURE));
+        // Through the shared subtype accessor, so this adds no new site that
+        // computes the object header's offset for itself.
+        Value* is_plain_closure = tagged_->checkCallableSubtype(closure,
+                                                                CALLABLE_SUBTYPE_CLOSURE);
         BasicBlock* closure_ok_bb = BasicBlock::Create(*context, "tt_closure_ok", uniform);
         builder->CreateCondBr(is_plain_closure, closure_ok_bb, call_bb);
         builder->SetInsertPoint(closure_ok_bb);

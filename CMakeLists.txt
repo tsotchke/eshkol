@@ -10053,7 +10053,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_apply_final_argument_not_list
         tests/vm_parity/engine_answers/apply_final_argument_not_list.esk
         "${_apply_raise}" "${_apply_raise}" "${_apply_raise}")
-    set(_apply_checked "out:6\\n10\\n0\\n(1)\\nraised\\nraised\\nraised\\nraised\\n")
+    set(_apply_checked "out:6\\n10\\n0\\n(1)\\nraised\\nraised\\nraised\\nraised\\n103\\n(1 2 3)\\n24.0\\n4.0\\n9\\n")
     add_engine_answer_test(engine_apply_final_argument_checked
         tests/vm_parity/engine_answers/apply_final_argument_checked.esk
         "${_apply_checked}" "${_apply_checked}" "${_apply_checked}")
