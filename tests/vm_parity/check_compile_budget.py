@@ -40,6 +40,57 @@ def peak_rss_mb():
     return resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * RSS_SCALE / (1024.0 * 1024.0)
 
 
+def run_in_own_group(args, timeout, **kwargs):
+    """subprocess.run, but the child leads its own process group and the whole
+    group is stopped when the time is up.
+
+    subprocess.run's own timeout kills the direct child only, so an engine
+    that forked -- an AOT compile driving the linker, a program with children
+    of its own -- left the rest reparented to init, holding a core each until
+    someone noticed. The group is signalled, the leader is reaped so it leaves
+    the group, and the remainder is waited for."""
+    import errno as _errno
+    import os as _os
+    import signal as _signal
+    import subprocess as _subprocess
+    import time as _time
+
+    process = _subprocess.Popen(args, start_new_session=True, **kwargs)
+    pgid = process.pid
+
+    def group_alive():
+        try:
+            _os.killpg(pgid, 0)
+            return True
+        except OSError as e:
+            return e.errno != _errno.ESRCH
+
+    def stop_group():
+        try:
+            _os.killpg(pgid, _signal.SIGKILL)
+        except OSError as e:
+            if e.errno != _errno.ESRCH:
+                raise
+
+    try:
+        out, err = process.communicate(timeout=timeout)
+        timed_out = False
+    except _subprocess.TimeoutExpired:
+        stop_group()
+        out, err = process.communicate()
+        timed_out = True
+    finally:
+        stop_group()
+        deadline = _time.time() + 10.0
+        while group_alive() and _time.time() < deadline:
+            stop_group()
+            _time.sleep(0.05)
+    result = _subprocess.CompletedProcess(args, process.returncode, out, err)
+    if timed_out:
+        result.returncode = result.returncode or -9
+    return result
+
+
 def program(n):
     params = " ".join(f"p{i}" for i in range(n))
     args = " ".join(str(i) for i in range(n))
@@ -57,9 +108,9 @@ for n in opts.params:
     source.write_text(program(n))
     before = peak_rss_mb()
     start = time.time()
-    done = subprocess.run([opts.runner, "-c", "-o", str(work / f"params{n}.o"), str(source)],
-                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          timeout=max(60.0, opts.max_seconds * 4))
+    done = run_in_own_group([opts.runner, "-c", "-o", str(work / f"params{n}.o"), str(source)],
+                            max(60.0, opts.max_seconds * 4), env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     secs = time.time() - start
     rss = max(peak_rss_mb(), before)
     text = done.stdout.decode("utf-8", "replace")

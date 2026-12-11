@@ -49,6 +49,8 @@ SPDX-License-Identifier: MIT
 from __future__ import annotations
 
 import argparse
+import atexit
+import errno
 import json
 import os
 import re
@@ -90,6 +92,86 @@ RSS_POLL_SECONDS = 0.5
 
 def max_rss_mb() -> int:
     return int(CFG.get("max_rss_mb") or DEFAULT_MAX_RSS_MB)
+
+
+# Every process group this worker has started and not yet reaped. A run's
+# child is a group leader (start_new_session), so the group is the unit that
+# has to be stopped: an engine may fork (an AOT compile drives the linker, a
+# program may spawn its own children), and killing only the child leaves the
+# rest reparented to init, holding a core each.
+_live_groups = set()
+_live_groups_lock = threading.Lock()
+
+
+def _group_is_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except OSError as e:
+        return e.errno != errno.ESRCH
+
+
+def signal_group(pgid: int) -> None:
+    """SIGKILL every process in @pgid, ignoring a group that is already gone."""
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except OSError as e:
+        if e.errno != errno.ESRCH:
+            raise
+
+
+def wait_group_gone(pgid: int, deadline: float = 10.0) -> bool:
+    """Wait until nothing in @pgid is left, re-signalling as it goes.
+
+    Returns False if anything outlived the deadline, which the caller reports
+    rather than ignores: a surviving grandchild is what turns a finished sweep
+    into a machine with stuck processes on it. The group leader must already
+    have been reaped -- a zombie stays in its group until someone waits for
+    it, and would look alive here."""
+    end = time.time() + deadline
+    while time.time() < end:
+        if not _group_is_alive(pgid):
+            return True
+        signal_group(pgid)
+        time.sleep(0.05)
+    return not _group_is_alive(pgid)
+
+
+def kill_group(pgid: int, deadline: float = 10.0) -> bool:
+    """Stop a group this process is not waiting on (the exit path)."""
+    signal_group(pgid)
+    return wait_group_gone(pgid, deadline)
+
+
+def _reap_live_groups():
+    """Stop everything this process started. Runs at exit and on a signal."""
+    with _live_groups_lock:
+        groups = list(_live_groups)
+        _live_groups.clear()
+    for pgid in groups:
+        kill_group(pgid, deadline=5.0)
+
+
+def _install_cleanup_handlers():
+    if CFG.get("_cleanup_installed"):
+        return
+    CFG["_cleanup_installed"] = True
+    atexit.register(_reap_live_groups)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        previous = signal.getsignal(sig)
+
+        def handler(signum, frame, _previous=previous):
+            _reap_live_groups()
+            if callable(_previous) and _previous not in (signal.SIG_DFL, signal.SIG_IGN):
+                _previous(signum, frame)
+            else:
+                signal.signal(signum, signal.SIG_DFL)
+                os.kill(os.getpid(), signum)
+
+        try:
+            signal.signal(sig, handler)
+        except (ValueError, OSError):
+            pass  # not the main thread, or the platform refuses this signal
 
 
 def capped_env(env=None) -> dict:
@@ -156,12 +238,16 @@ def run(cmd, timeout, cwd, env=None, fsize_mb=8):
 
     launch = limited_command(cmd, fsize_mb=fsize_mb, as_limit_mb=cap_mb + AS_HEADROOM_MB)
 
+    _install_cleanup_handlers()
     with open(out_p, "wb") as fo, open(err_p, "wb") as fe:
         try:
             p = subprocess.Popen(launch, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe,
                                  start_new_session=True)
         except OSError as e:
             return "error", -1, "", str(e)
+        with _live_groups_lock:
+            _live_groups.add(p.pid)   # start_new_session: pid is the pgid
+        survivors = False
         status = None
         over_cap = threading.Event()
         finished = threading.Event()
@@ -172,10 +258,7 @@ def run(cmd, timeout, cwd, env=None, fsize_mb=8):
             while not finished.wait(RSS_POLL_SECONDS):
                 if group_rss_mb(p.pid) > cap_mb:
                     over_cap.set()
-                    try:
-                        os.killpg(p.pid, signal.SIGKILL)
-                    except OSError:
-                        pass
+                    signal_group(p.pid)   # the main thread reaps and confirms
                     return
 
         watchdog = threading.Thread(target=watch, daemon=True)
@@ -183,16 +266,21 @@ def run(cmd, timeout, cwd, env=None, fsize_mb=8):
         try:
             p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)  # the group created for this run only
-            except OSError:
-                pass
-            p.wait()
+            # The group created for this run only: signal it, reap the leader
+            # so it leaves the group, then wait for the rest. A program that
+            # forked leaves nothing behind when its time is up.
+            signal_group(p.pid)
             status = "timeout"
         finished.set()
         watchdog.join(timeout=30)
         if over_cap.is_set():
             status = "memory-cap"
+        p.wait()
+        # The run is over either way: nothing of its group may outlive it.
+        signal_group(p.pid)
+        survivors = not wait_group_gone(p.pid)
+        with _live_groups_lock:
+            _live_groups.discard(p.pid)
 
     def tail(path, n=1 << 20):
         with open(path, "rb") as fh:
@@ -200,6 +288,8 @@ def run(cmd, timeout, cwd, env=None, fsize_mb=8):
         return data.decode("utf-8", "replace")
 
     out, err = tail(out_p), tail(err_p)
+    if survivors:
+        err += "\nHARNESS: a process of this run outlived its group kill\n"
     if status == "memory-cap":
         return "memory-cap", None, out, err + f"\nMEMORY-CAP: killed over {cap_mb} MiB resident\n"
     if status == "timeout":
@@ -659,6 +749,60 @@ def self_test_memory_cap(workdir: str) -> int:
     return 0
 
 
+def self_test_timeout_cleanup(workdir: str) -> int:
+    """A program that outlives its timeout must leave nothing behind.
+
+    The child ignores SIGTERM and starts a grandchild of its own, which is the
+    shape that used to survive: the harness stopped the child it knew about and
+    the rest was reparented to init, holding a core each until someone noticed.
+    The check fails unless both are gone once the run returns.
+    """
+    slot = os.path.join(workdir, "timeout-cleanup-self-test")
+    os.makedirs(slot, exist_ok=True)
+    child = os.path.join(slot, "stubborn.py")
+    with open(child, "w") as fh:
+        fh.write(
+            "import os, signal, subprocess, sys, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "g = subprocess.Popen([sys.executable, '-c',\n"
+            "                      'import signal,time\\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\\n"
+            "time.sleep(600)'])\n"
+            "print(os.getpid(), g.pid, flush=True)\n"
+            "time.sleep(600)\n")
+    status, rc, out, err = run([sys.executable, child], 3.0, slot)
+    pids = out.split()
+    print(f"timeout-cleanup self-test: status={status} reported={' '.join(pids)}")
+    if status != "timeout":
+        print(f"FAIL: the program was expected to hit its timeout, got {status}", file=sys.stderr)
+        return 1
+    if len(pids) != 2:
+        print(f"FAIL: the child did not report its pids: {out!r} {err[-300:]!r}", file=sys.stderr)
+        return 1
+    time.sleep(0.5)
+    alive = []
+    for pid in pids:
+        try:
+            os.kill(int(pid), 0)
+            alive.append(pid)
+        except OSError as e:
+            if e.errno != errno.ESRCH:
+                alive.append(pid)
+    if alive:
+        for pid in alive:   # never leave the self-test's own strays behind
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except OSError:
+                pass
+        print(f"FAIL: processes survived the timeout: {' '.join(alive)}", file=sys.stderr)
+        return 1
+    if "HARNESS:" in err:
+        print(f"FAIL: the harness reported a survivor: {err[-200:]!r}", file=sys.stderr)
+        return 1
+    print("PASS: the timeout left no process of the run alive")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--build-dir", required=True)
@@ -677,6 +821,8 @@ def main():
                          "kills a program whose resident set passes it (outcome `memory-cap`)")
     ap.add_argument("--self-test-memory-cap", action="store_true",
                     help="check that a deliberately allocating program is killed under the cap, and exit")
+    ap.add_argument("--self-test-timeout-cleanup", action="store_true",
+                    help="check that a timed-out program leaves no process of its group alive, and exit")
     ap.add_argument("--known", default=os.path.join(HERE, "..", "tests", "vm_parity", "diff_sweep_known.json"))
     ap.add_argument("--quick", action="store_true",
                     help="gate mode: fail on any disagreement not matched by a known signature")
@@ -709,6 +855,9 @@ def main():
         print(f"--jobs {a.jobs} exceeds the {MAX_HARNESS_JOBS}-job ceiling for "
               "generated-program harnesses", file=sys.stderr)
         return 2
+
+    if a.self_test_timeout_cleanup:
+        return self_test_timeout_cleanup(workdir)
 
     if a.self_test_memory_cap:
         return self_test_memory_cap(workdir)

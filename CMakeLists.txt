@@ -16926,6 +16926,20 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
                      --build-dir ${CMAKE_CURRENT_BINARY_DIR}
                      --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_sweep_memory_cap_self_test
                      --max-rss-mb 1024 --timeout 120 --self-test-memory-cap)
+    # And that a program which outlives its timeout leaves nothing behind: a
+    # child that ignores SIGTERM and forks a grandchild is the shape that used
+    # to be reparented to init and keep running.
+    add_test(NAME vm_sweep_timeout_cleanup_self_test
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_vm_diff_sweep.py
+                     --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                     --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_sweep_timeout_cleanup
+                     --self-test-timeout-cleanup)
+    set_tests_properties(vm_sweep_timeout_cleanup_self_test PROPERTIES
+        TIMEOUT 120 LABELS "parity;fuzz"
+        PASS_REGULAR_EXPRESSION "PASS: the timeout left no process of the run alive"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+
     set_tests_properties(vm_sweep_memory_cap_self_test PROPERTIES
         TIMEOUT 300 LABELS "parity;fuzz;limits"
         PASS_REGULAR_EXPRESSION "PASS: the watchdog killed the program at the cap on every engine"
