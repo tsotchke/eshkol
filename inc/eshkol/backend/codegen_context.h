@@ -279,7 +279,9 @@ public:
      * @return             The value to store (barriered when necessary).
      */
     llvm::Value* emitRegionWriteBarrier(llvm::Value* dst_ptr,
-                                        llvm::Value* tagged_value);
+                                        llvm::Value* tagged_value,
+                                        const char* runtime_fn =
+                                            "eshkol_region_write_barrier_into");
 
     // === Runtime Guard Failure (catchable raise) ===
 

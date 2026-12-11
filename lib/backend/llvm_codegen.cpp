@@ -13744,7 +13744,10 @@ Value* EshkolLLVMCodeGen::codegenSet(const eshkol_operations_t* op) {
             if (ctx_ && store_type == tagged_value_type &&
                 !isa<AllocaInst>(var_ptr) &&
                 store_value->getType() == tagged_value_type) {
-                store_value = ctx_->emitRegionWriteBarrier(var_ptr, store_value);
+                store_value = ctx_->emitRegionWriteBarrier(
+                    var_ptr, store_value,
+                    isa<GlobalVariable>(var_ptr) ? "eshkol_region_write_barrier_into"
+                                                 : "eshkol_region_cell_write_barrier_into");
             }
 
             builder->CreateStore(store_value, var_ptr);
