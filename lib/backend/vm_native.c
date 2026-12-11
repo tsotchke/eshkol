@@ -19542,22 +19542,31 @@ tensor_inverse_done:
     }
 
     case VM_NATIVE_REVERSE_FRESH_LIST: {
-        /* Reverse the spine of a list this expression just built, in place:
-         * the compiler conses an operand list in evaluation order (which
-         * yields the reverse of the written order) using one accumulator
-         * slot, so the operand stack depth stays constant however long the
-         * list is. The spine is unshared, so reversing it allocates nothing
-         * and no other value can observe the mutation. */
+        /* Reverse a list the compiler just consed for an operand list, into
+         * FRESH cells. The compiler conses the operands in evaluation order
+         * through one accumulator slot — which yields the written order
+         * reversed — so the operand stack depth stays constant however long
+         * the list is, and this call puts the order back.
+         *
+         * The reversal copies rather than re-links: an operand may capture a
+         * continuation, and re-entering it restores the accumulator and
+         * conses a second time onto cells the first pass already produced.
+         * Re-linking those cells would rewrite a list that has already been
+         * returned to the program. Copying leaves every list this form
+         * returns unchanged from the moment it is returned. */
         Value list = vm_pop(vm);
-        Value previous = NIL_VAL;
+        Value result = NIL_VAL;
         while (list.type == VAL_PAIR && is_valid_heap_ptr(vm, list.as.ptr)) {
             HeapObject* cell = vm->heap.objects[list.as.ptr];
-            Value next = cell->cons.cdr;
-            cell->cons.cdr = previous;
-            previous = list;
-            list = next;
+            int32_t copy = heap_alloc(&vm->heap);
+            if (copy < 0) { vm->error = 1; break; }
+            vm->heap.objects[copy]->type = HEAP_CONS;
+            vm->heap.objects[copy]->cons.car = cell->cons.car;
+            vm->heap.objects[copy]->cons.cdr = result;
+            result = PAIR_VAL(copy);
+            list = cell->cons.cdr;
         }
-        vm_push(vm, previous);
+        vm_push(vm, result);
         break;
     }
 

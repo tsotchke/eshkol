@@ -285,6 +285,25 @@ static int vm_continuation_result(VM* vm, const Value* args, int argc,
 static int vm_continuation_resumable(VM* vm, const VmContinuation* cont) {
     int base = vm->global_top;
     if (base < cont->stack_base) base = cont->stack_base;
+    /* A top-level binding established after the capture may have taken a slot
+     * the snapshot also covers. Slots at or above the store boundary are
+     * restored and slots below it are left alone, so this is only safe while
+     * nothing below the boundary is part of a procedure activation the
+     * snapshot has to put back: a capture made inside a procedure addresses
+     * its locals by absolute slot, and those slots are now store. */
+    if (vm->global_top > cont->stack_base && cont->frame_count > 0) {
+        char frames[256];
+        snprintf(frames, sizeof(frames),
+                 "this continuation cannot be re-entered on the bytecode VM: it "
+                 "was captured inside a procedure, and %d top-level "
+                 "definition(s) written after the capture now occupy slots that "
+                 "procedure's activation used. Write the affected top-level "
+                 "define(s) above the capture, or run the program on the native "
+                 "engine",
+                 vm->global_top - cont->stack_base);
+        vm_raise_error_msg(vm, frames);
+        return 0;
+    }
     if (base <= cont->sp) return 1;
     char message[320];
     snprintf(message, sizeof(message),
