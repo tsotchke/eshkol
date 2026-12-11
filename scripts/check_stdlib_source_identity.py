@@ -11,6 +11,26 @@ import stat
 import sys
 
 COLLECTOR = Path("cmake/StdlibIdentityInputs.cmake")
+# The configured material also embeds the installed module manifest produced by
+# these scripts; it is rebuilt here, from the checker's own reviewed copies.
+MODULE_GENERATORS = (Path("scripts/generate_stdlib_modules.py"),
+                     Path("scripts/gen_language_surface.py"))
+
+
+def module_manifest(root):
+    """Rebuild the module-manifest block of the material for this source tree."""
+    trusted_root = Path(__file__).resolve().parents[1]
+    for relative in MODULE_GENERATORS:
+        trusted, _ = stable_bytes(trusted_root / relative)
+        actual, _ = stable_bytes(checked_path(root, relative))
+        need(actual == trusted, "module manifest generator differs from this checker's reviewed copy: "
+             + relative.as_posix())
+    sys.path.insert(0, str(trusted_root / "scripts"))
+    try:
+        import generate_stdlib_modules
+    finally:
+        sys.path.pop(0)
+    return "".join(generate_stdlib_modules.manifest_rows(root)).encode("utf-8")
 
 
 def need(condition, message):
@@ -128,7 +148,7 @@ def verify(source_root, material_path, expected):
         need(path.resolve() != material_path.resolve(), "material file is inside source input scope")
         value, stamps[relative] = stable_bytes(path)
         records.append(relative + ":" + hashlib.sha256(value).hexdigest() + "\n")
-    rebuilt = "".join(records).encode("utf-8") + lines[-1]
+    rebuilt = "".join(records).encode("utf-8") + module_manifest(root) + lines[-1]
     need(namespace(root, patterns, files) == paths, "source namespace changed during verification")
     for relative, stamp in stamps.items():
         s = checked_path(root, relative).lstat()

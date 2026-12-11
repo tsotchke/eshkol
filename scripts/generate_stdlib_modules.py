@@ -8,8 +8,9 @@ import sys
 from gen_language_surface import extract_stdlib_surface
 
 
-def main():
-    root = Path(__file__).resolve().parents[1]
+def manifest_rows(root):
+    """Rows for every lib/*.esk under root: path, SHA-256, in-stdlib.o flag."""
+    root = Path(root)
     closure = {row["path"] for row in extract_stdlib_surface(str(root))["modules"]}
     rows = []
     for source in sorted((root / "lib").rglob("*.esk")):
@@ -17,7 +18,11 @@ def main():
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         compiled = "true" if "lib/" + path in closure else "false"
         rows.append(f'    {{{json.dumps(path)}, "{digest}", {compiled}}},\n')
-    sys.stdout.writelines(sorted(rows))
+    return sorted(rows)
+
+
+def main():
+    sys.stdout.writelines(manifest_rows(Path(__file__).resolve().parents[1]))
 
 
 if __name__ == "__main__":

@@ -36,7 +36,8 @@ def main():
     checker = source / "scripts/check_stdlib_source_identity.py"
     collector = source / "cmake/StdlibIdentityInputs.cmake"
     cmake = (source / "CMakeLists.txt").read_text()
-    begin = cmake.index("include(cmake/StdlibIdentityInputs.cmake)")
+    # Start at the installed module manifest: its rows are part of the material.
+    begin = cmake.rindex("find_package(Python3", 0, cmake.index("set(_module_generator"))
     end_marker = '     "${_stdlib_identity_source_material}")'
     end = cmake.index(end_marker, cmake.index("file(WRITE", begin)) + len(end_marker)
     producer = cmake[begin:end]
@@ -55,6 +56,10 @@ def main():
         (d / "uppercase.ESK").write_text("; platform glob behavior\n")
         (d / "not-a-module.txt").write_text("scope-control\n")
     shutil.copy2(collector, project / "cmake/StdlibIdentityInputs.cmake")
+    (project / "scripts").mkdir()
+    for name in ("scripts/generate_stdlib_modules.py", "scripts/gen_language_surface.py",
+                 "cmake/stdlib_modules.inc.in"):
+        shutil.copy2(source / name, project / name)
     for name in ("exe/eshkol-run.cpp", "lib/stdlib.esk", "lib/math.esk"):
         (project / name).write_text("; literal " + name + "\n")
     (project / ".gitignore").write_text("/inc/eshkol/.ignored-source\n")
@@ -167,6 +172,16 @@ endif()
           expected_fp="rehash-control")
     check("unsupported-collector", False,
           lambda p, _: (p / "cmake/StdlibIdentityInputs.cmake").write_bytes(collector.read_bytes() + b"# changed\n"))
+    # The installed module manifest is part of the material: its generator must be
+    # the reviewed one, and a forged row (here: a module marked absent from
+    # stdlib.o) is refused even when the material is rehashed to match.
+    check("unsupported-module-generator", False,
+          lambda p, _: (p / "scripts/generate_stdlib_modules.py").write_bytes(
+              (source / "scripts/generate_stdlib_modules.py").read_bytes() + b"# changed\n"))
+    check("forged-module-row", False,
+          mutate_material=lambda b: b.replace(b'"stdlib.esk", ', b'"stdlib.esk", ', 1).replace(b"true}", b"false}", 1),
+          expected_fp="rehash-control")
+    need(b'"stdlib.esk"' in golden and b"true}" in golden, "material lacks the module manifest rows")
     check("outside-configured-scopes", True, lambda p, _: (p / "README.md").write_text("not fingerprinted\n"))
     check("scheme-nonmodule", True, lambda p, _: (p / "lib/math/new.txt").write_text("not fingerprinted\n"))
     if os.name != "nt":
