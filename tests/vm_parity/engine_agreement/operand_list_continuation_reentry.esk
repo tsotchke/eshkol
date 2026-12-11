@@ -3,6 +3,14 @@
 ;; stays as it was: the form builds its result without rewriting a cell it has
 ;; published, so repeated re-entry yields separate, intact values.
 ;; STDLIB: yes
+;; OUTPUT: (last (1 30 3) count 4)
+;; OUTPUT: ((1 2 3) (1 10 3) (1 20 3) (1 30 3))
+;; OUTPUT: (4 #f)
+;; OUTPUT: ((two mid last) 2)
+;; OUTPUT: ((a b again) 2)
+;; OUTPUT: (#(x 2 z) 3)
+;; OUTPUT: (9.0 2)
+;; OUTPUT: ((outer (inner 2) end) 3)
 (define k #f) (define a #f) (define n 0) (define shots '())
 (define (f) (list 1 (call/cc (lambda (c) (set! k c) 2)) 3))
 (set! a (f))

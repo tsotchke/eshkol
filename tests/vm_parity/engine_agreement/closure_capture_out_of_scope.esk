@@ -10,6 +10,10 @@
 ;; OUTPUT: 7
 ;; OUTPUT: (6 6)
 ;; OUTPUT: 15
+;; OUTPUT: 7
+;; OUTPUT: 4
+;; OUTPUT: 42
+;; OUTPUT: (mine 1)
 (define g1 #f)
 (let ((x 2))
   (define (outer) (lambda () x))
@@ -32,3 +36,13 @@
   (define helper (make))
   (set! g6 (lambda () (helper 5))))
 (display (g6)) (newline)
+(define g9 (let ((x 7)) (begin (define (mk) (lambda () x)) (mk))))
+(display (g9)) (newline)
+(define g10 #f)
+(let ((a 4))
+  (begin (define (mk2) (lambda () a)) (set! g10 (mk2)) 'done))
+(display (g10)) (newline)
+(define (h3 n) (begin (define (dbl v) (* 2 v)) (dbl n)))
+(display (h3 21)) (newline)
+(define (h4) (begin (define (car-local) 'mine) (car-local)))
+(display (list (h4) (car '(1 2)))) (newline)

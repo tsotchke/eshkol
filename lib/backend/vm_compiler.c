@@ -8205,12 +8205,19 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
             vm_end_toplevel_sequence(c, locals_before);
             return;
         }
+        /* R7RS 4.2.3: a `begin` in a body splices its forms into that body,
+         * so a `define` inside one is an internal definition of the
+         * enclosing scope. Its value IS its binding's stack slot, which the
+         * enclosing scope retires; popping it here left the compiler's slot
+         * count one above the runtime stack for the rest of the scope
+         * ("OP_GLOBAL_MARK out of bounds" at the next top-level form). */
         for (int i = 1; i < node->n_children; i++) {
-            if (i < node->n_children - 1) {
-                compile_expr(c, node->children[i], 0);
+            const int is_last = (i == node->n_children - 1);
+            compile_expr(c, node->children[i], is_last ? tail : 0);
+            if (vm_is_definition_form(node->children[i])) {
+                if (is_last) chunk_emit(c, OP_VOID, 0);
+            } else if (!is_last) {
                 chunk_emit(c, OP_POP, 0);
-            } else {
-                compile_expr(c, node->children[i], tail);
             }
         }
         return;
