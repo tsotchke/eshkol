@@ -19,6 +19,10 @@ malformed: an unterminated string, list or |...| identifier, a malformed
 depth:  lists, vectors and quotations nested 100000 deep read whole.
 stream: on a pipe that stays open, a token over the cap is refused at once,
         without waiting for a delimiter that never comes.
+nul:    a token is classified by its length and bytes: `#t`, `#true`, `#f`,
+        `#false` and a number followed by a NUL byte and more bytes are
+        identifiers, and a character name with a NUL byte in it names no
+        character.
 source: identifiers of 128 to 1000 bytes in program source -- defined,
         called, quoted, |...|, macro keywords, library exports, two sharing
         a 127-byte prefix -- and a string literal longer than 1 MiB compile
@@ -251,6 +255,16 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
         ])
         expected = [f"list {n}", f"vector {n}", f"list {n}",
                     "caught: read: end of input inside a list", "data 3"]
+        prefix = True
+    elif mode == "nul":
+        data = "\n".join([
+            "#t\0x", "#true\0", "#f\0", "#false\0y", "12\0", "#t",
+            "#\\space\0", "#\\nul\0z", "#\\a\0",
+        ]) + "\n"
+        expected = ["symbol 4", "symbol 6", "symbol 3", "symbol 8", "symbol 3", "other ",
+                    "caught: read: unknown character name",
+                    "caught: read: unknown character name",
+                    "caught: read: unknown character name", "data 6"]
         prefix = True
     elif mode == "source":
         a, b = "a" * 300, "b" * 1000

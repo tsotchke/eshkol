@@ -9376,6 +9376,13 @@ static int vm_reader_read_to_delimiter(VmReader* r) {
     return 1;
 }
 
+/* A token is classified by its length and bytes: it may contain a NUL byte,
+ * so `#t<NUL>x` is a four-byte identifier, not `#t`. */
+static int vm_reader_token_is(const char* text, size_t len, const char* word) {
+    const size_t n = strlen(word);
+    return len == n && memcmp(text, word, n) == 0;
+}
+
 static int vm_reader_excerpt(size_t len) { return len > 96 ? 96 : (int)len; }
 static const char* vm_reader_more(size_t len) { return len > 96 ? "..." : ""; }
 
@@ -9410,7 +9417,8 @@ static Value vm_reader_character(VmReader* r) {
         return NIL_VAL;
     }
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
-        if (!strcmp(name, names[i].name)) return (Value){.type = VAL_CHAR, .as.i = names[i].cp};
+        if (vm_reader_token_is(name, len, names[i].name))
+            return (Value){.type = VAL_CHAR, .as.i = names[i].cp};
     if (eshkol_utf8_read_scalar(name, len, &scalar) == len)
         return (Value){.type = VAL_CHAR, .as.i = (int64_t)scalar};  /* #\λ */
     vm_reader_fail(r, VM_READER_LEX_NONE, "read: unknown character name #\\%.*s%s",
@@ -9429,8 +9437,10 @@ static Value vm_reader_token(VmReader* r, int first) {
         return NIL_VAL;
     const char* token = vm_reader_text();
     size_t len = r->len;
-    if (!strcmp(token, "#t") || !strcmp(token, "#true")) return BOOL_VAL(1);
-    if (!strcmp(token, "#f") || !strcmp(token, "#false")) return BOOL_VAL(0);
+    if (vm_reader_token_is(token, len, "#t") || vm_reader_token_is(token, len, "#true"))
+        return BOOL_VAL(1);
+    if (vm_reader_token_is(token, len, "#f") || vm_reader_token_is(token, len, "#false"))
+        return BOOL_VAL(0);
 
     /* A number exactly when the shared R7RS recognizer says so; number
      * syntax with no value (1/0, #e+inf.0) is a read error, not a symbol. */
