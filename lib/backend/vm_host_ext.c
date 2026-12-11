@@ -57,6 +57,7 @@ static void vm_host_open_port(VM *vm, const VmHostOps *ops, VmHostOpenMode mode,
     }
     VmPort *port = vm_alloc(&vm->heap.regions, sizeof(*port));
     if (port) {
+        memset(port, 0, sizeof(*port));
         port->kind = VM_PORT_FILE;
         port->dir = mode == VM_HOST_OPEN_READ ? VM_PORT_INPUT : VM_PORT_OUTPUT;
         port->is_open = 1;
