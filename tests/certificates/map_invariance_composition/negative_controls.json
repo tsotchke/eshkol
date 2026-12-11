@@ -176,6 +176,21 @@
    "name": "composition-proves-by-recomputation",
    "old": "            if component != W[k]:\n                ii_reject(\"invalid.composite-mismatch\", f\"map component {k} of the proposition is not the second map composed with the first\")",
    "new": "            if component != W[k] and any(ii_compose(g, W, n, budget) != g for g in G):\n                ii_reject(\"invalid.composite-mismatch\", f\"map component {k} of the proposition is not the second map composed with the first\")"
+  },
+  {
+   "name": "refused-work-not-reported",
+   "old": "            print(f\"    WORK claim_work={budget.work - work_before} ",
+   "new": "            print(f\"    WORK claim_work={(budget.work - work_before) if verdict == 'ACCEPTED' else 0} "
+  },
+  {
+   "name": "document-residence-not-tracked",
+   "old": "                self.document.peak = self.peak",
+   "new": "                pass"
+  },
+  {
+   "name": "record-residence-reported-at-end-only",
+   "old": "        held = max(held, registry.residence)",
+   "new": "        held = 0"
   }
  ]
 }
