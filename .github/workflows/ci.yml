@@ -1444,7 +1444,16 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          brew install llvm@${LLVM_MAJOR} cmake ninja readline pcre2 sqlite
+          # Install only what is missing; never upgrade image formulae (no Intel
+          # bottles means an upgrade rebuilds the tree from source), and relink
+          # over the image's preinstalled Python framework on a link conflict.
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
+                 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          pkgs=(llvm@${LLVM_MAJOR} cmake ninja readline pcre2 sqlite)
+          if ! brew install "${pkgs[@]}"; then
+            for f in $(brew list --formula -1); do brew link --overwrite "$f" >/dev/null 2>&1 || true; done
+            brew install "${pkgs[@]}"
+          fi
 
       - name: Configure quantum build
         shell: bash
@@ -1721,7 +1730,16 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          brew install llvm@${LLVM_MAJOR} cmake ninja readline pcre2 sqlite
+          # Install only what is missing; never upgrade image formulae (no Intel
+          # bottles means an upgrade rebuilds the tree from source), and relink
+          # over the image's preinstalled Python framework on a link conflict.
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
+                 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          pkgs=(llvm@${LLVM_MAJOR} cmake ninja readline pcre2 sqlite)
+          if ! brew install "${pkgs[@]}"; then
+            for f in $(brew list --formula -1); do brew link --overwrite "$f" >/dev/null 2>&1 || true; done
+            brew install "${pkgs[@]}"
+          fi
 
       - name: Configure
         shell: bash
@@ -2142,7 +2160,16 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          brew install llvm@${LLVM_MAJOR} cmake ninja readline pcre2 sqlite
+          # Install only what is missing; never upgrade image formulae (no Intel
+          # bottles means an upgrade rebuilds the tree from source), and relink
+          # over the image's preinstalled Python framework on a link conflict.
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
+                 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          pkgs=(llvm@${LLVM_MAJOR} cmake ninja readline pcre2 sqlite)
+          if ! brew install "${pkgs[@]}"; then
+            for f in $(brew list --formula -1); do brew link --overwrite "$f" >/dev/null 2>&1 || true; done
+            brew install "${pkgs[@]}"
+          fi
 
       - name: Configure
         if: env.LANE_ACTIVE == 'true'

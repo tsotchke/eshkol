@@ -214,7 +214,22 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          brew install llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite
+          # Install only what is missing and never upgrade what the runner image
+          # already provides: on Intel images Homebrew has no bottles, so an
+          # upgrade rebuilds the whole dependency tree from source. The image also
+          # ships a python.org framework whose /usr/local/bin links collide with
+          # Homebrew's python (an llvm dependency); after a link conflict the
+          # formula is built and only needs its links overwritten.
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
+                 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          pkgs=(llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite)
+          if ! brew install "${pkgs[@]}"; then
+            for f in $(brew list --formula -1); do
+              brew link --overwrite "$f" >/dev/null 2>&1 || true
+            done
+            brew install "${pkgs[@]}"
+          fi
+          for f in "${pkgs[@]}"; do brew list --versions "$f" >/dev/null; done
 
       - name: Configure
         shell: bash
@@ -230,7 +245,9 @@ jobs:
             LLVM_CONFIG="/usr/bin/llvm-config-${LLVM_MAJOR}"
           fi
 
-          cmake -S . -B "$BUILD_DIR" -G Ninja \
+          # Retries only transient FetchContent network failures; any other
+          # configure error fails at once (scripts/cmake_configure_retry.py).
+          python3 scripts/cmake_configure_retry.py -- cmake -S . -B "$BUILD_DIR" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM_MAJOR}" \
             -DLLVM_CONFIG_EXECUTABLE="$LLVM_CONFIG" \
@@ -849,7 +866,9 @@ jobs:
             }
             $cmakeArgs += @('-G', $generator, '-A', $platform, '-T', 'ClangCL')
           }
-          & cmake @cmakeArgs
+          # Retries only transient FetchContent network failures (a dropped
+          # tree-sitter grammar clone); any other configure error fails at once.
+          & python scripts/cmake_configure_retry.py -- cmake @cmakeArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify real CUDA build graph
@@ -1314,6 +1333,20 @@ jobs:
             --target "$RELEASE_TARGET" \
             --github-env "$GITHUB_ENV"
 
+      # Early copy of the final-evidence doc-claims residual gate. It needs a
+      # fresh ICC index but no build, so a wrong doc line-count claim fails
+      # here in minutes instead of hours into final-evidence. The
+      # final-evidence phase still reindexes and grades it again.
+      - name: Release preflight (ICC doc-claims residual, before any build)
+        if: env.ICC_AVAILABLE == 'true' && env.MEMORY_DIAGNOSTICS != 'true' && env.MEASUREMENT_PREPARATION != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          role="candidate-proof"
+          if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then role="tag-publication"; fi
+          python3 scripts/release_preflight.py --tag "$RELEASE_TAG" --role "$role" \
+            --only-doc-claims --icc-bin "$ICC_BIN" --icc-repo "$ICC_REPO" --reindex
+
       # Self-hosted `eshkol` node: CI does not install anything here — the
       # toolchain is provisioned once, by hand, per
       # docs/platform/SELF_HOSTED_RUNNERS.md § Provisioning, the same
@@ -1492,7 +1525,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          cmake -S . -B build -G Ninja \
+          python3 scripts/cmake_configure_retry.py -- cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM_MAJOR}" \
             -DLLVM_CONFIG_EXECUTABLE="$LLVM_CONFIG" \
@@ -1520,7 +1553,7 @@ jobs:
           set -euxo pipefail
           # Keep the ESKM release oracle isolated from the main product build:
           # configure fuzz support separately and build only its bounded probe.
-          cmake -S . -B build-fuzz -G Ninja \
+          python3 scripts/cmake_configure_retry.py -- cmake -S . -B build-fuzz -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM_MAJOR}" \
             -DLLVM_CONFIG_EXECUTABLE="$LLVM_CONFIG" \
@@ -1549,7 +1582,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          cmake -S . -B build-quantum -G Ninja \
+          python3 scripts/cmake_configure_retry.py -- cmake -S . -B build-quantum -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM_MAJOR}" \
             -DLLVM_CONFIG_EXECUTABLE="$LLVM_CONFIG" \

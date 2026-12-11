@@ -208,11 +208,51 @@ def check_static(tag: str, role: str) -> list[str]:
     _run_check("scripts/gen_api_docs.py", "--check", "--no-trace")
     _run_check("scripts/check_test_coverage.py")
     _run_check("scripts/check_self_verdicts.py", "--self-test")
+    # Release-record totals against every registered doc. A preparation tree
+    # may still carry null totals; every certifying role must be complete.
+    if role == "preparation":
+        _run_check("scripts/check_surface_counts.py", "--no-trace")
+    else:
+        _run_check("scripts/check_surface_counts.py", "--require-complete", "--no-trace")
+    # Build-free half of verify_v1_3_release_evidence.py: oracle identity,
+    # pinned criterion count, and every test_evidence action mapped.
+    _, target = release_target.project_identity()
+    errors.extend(
+        f"verify_v1_3_release_evidence (static): {err}"
+        for err in release_verifier.static_errors(ROOT, target)
+    )
 
     # 6. Oracle-to-producer wiring contract (ctest-full::, CTEST_GATE_GROUPS, readiness loop, payload_predicate)
     errors.extend(check_oracle_producer_wiring())
 
     return errors
+
+
+def check_doc_claims(icc_bin: str, icc_repo: str, reindex: bool) -> list[str]:
+    """Early copy of the final-evidence doc-claims residual gate.
+
+    The final-evidence phase refreshes the ICC index and grades
+    `icc doc-typed-claims` against .icc/doc-claims-allowlist.yaml hours into
+    a release run. Neither step needs a build, so the readiness job runs this
+    right after binding ICC to the checkout.
+    """
+    if not (os.path.isfile(icc_bin) and os.access(icc_bin, os.X_OK)):
+        return [f"ICC binary {icc_bin!r} is not an executable file"]
+    if reindex:
+        r = subprocess.run([icc_bin, "reindex", "--repo", icc_repo, "--full"],
+                           cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            return [f"icc reindex --repo {icc_repo} --full failed (rc={r.returncode}):\n"
+                    f"{(r.stdout + r.stderr).strip()[-1500:]}"]
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_doc_claims_residual.py"),
+         "--icc-bin", icc_bin, "--repo", icc_repo, "--no-trace"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        return [f"scripts/check_doc_claims_residual.py failed (rc={r.returncode}):\n"
+                f"{(r.stdout + r.stderr).strip()[-3000:]}"]
+    return []
 
 
 def check_ctest_count(build_dir: Path) -> list[str]:
@@ -335,9 +375,22 @@ def main() -> int:
                     choices=["preparation", "candidate-proof", "tag-publication"])
     ap.add_argument("--build-dir", default=None)
     ap.add_argument("--post-build-dir", default=None)
+    ap.add_argument("--icc-bin", default=None,
+                    help="ICC binary; when given with --icc-repo, also grade doc claims")
+    ap.add_argument("--icc-repo", default=None, help="ICC repository alias bound to this checkout")
+    ap.add_argument("--reindex", action="store_true",
+                    help="refresh the ICC index (full) before grading doc claims")
+    ap.add_argument("--only-doc-claims", action="store_true",
+                    help="skip the static battery; run only the ICC doc-claims residual check")
     args = ap.parse_args()
+    if bool(args.icc_bin) != bool(args.icc_repo):
+        ap.error("--icc-bin and --icc-repo must be given together")
+    if args.only_doc_claims and not args.icc_bin:
+        ap.error("--only-doc-claims requires --icc-bin and --icc-repo")
 
-    errors = check_static(args.tag, args.role)
+    errors = [] if args.only_doc_claims else check_static(args.tag, args.role)
+    if args.icc_bin:
+        errors.extend(check_doc_claims(args.icc_bin, args.icc_repo, args.reindex))
     if args.build_dir:
         errors.extend(check_ctest_count(Path(args.build_dir)))
     if args.post_build_dir:

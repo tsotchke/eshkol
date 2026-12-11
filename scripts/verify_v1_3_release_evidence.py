@@ -70,29 +70,73 @@ def load_events(trace_dir: Path) -> list[dict]:
     return records
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--trace-dir", type=Path, required=True)
-    parser.add_argument("--target", default=project_identity()[1],
-                        help="completion-oracle target to verify")
-    args = parser.parse_args()
-    oracle_file = args.repo_root / ".icc" / "completion-oracles.yaml"
+def load_target_criteria(repo_root: Path, target: str) -> list[dict]:
+    """Static, build-free part of the verifier: the authored oracle shape.
+
+    Raises SystemExit with the same messages the full verifier always used, so
+    release_preflight.py can run exactly this check before any compile step.
+    """
+    oracle_file = repo_root / ".icc" / "completion-oracles.yaml"
     data = yaml.safe_load(oracle_file.read_text(encoding="utf-8"))
-    oracle = next((item for item in data.get("oracles", []) if item.get("name") == args.target), None)
+    oracle = next((item for item in data.get("oracles", []) if item.get("name") == target), None)
     if oracle is None:
-        raise SystemExit(f"{args.target} completion oracle is absent")
+        raise SystemExit(f"{target} completion oracle is absent")
     tag, current_target = project_identity()
-    if args.target == current_target:
+    if target == current_target:
         owners = [item for item in data["oracles"] if item.get("name") == tag or tag in item.get("aliases", [])]
         if owners != [oracle]:
             raise SystemExit(f"{tag} must identify exactly the {current_target} oracle")
     criteria = oracle.get("requires", [])
-    expected_count = EXPECTED_CRITERION_COUNTS.get(args.target)
+    expected_count = EXPECTED_CRITERION_COUNTS.get(target)
     if expected_count is None:
-        raise SystemExit(f"{args.target} has no pinned release-evidence criterion count")
+        raise SystemExit(f"{target} has no pinned release-evidence criterion count")
     if len(criteria) != expected_count:
-        raise SystemExit(f"expected {expected_count} authored criteria for {args.target}; found {len(criteria)}")
+        raise SystemExit(f"expected {expected_count} authored criteria for {target}; found {len(criteria)}")
+    return criteria
+
+
+def static_errors(repo_root: Path, target: str) -> list[str]:
+    """Every verifier failure that needs no trace, measurement or build."""
+    try:
+        criteria = load_target_criteria(repo_root, target)
+    except SystemExit as exc:
+        return [str(exc)]
+    errors: list[str] = []
+    for index, criterion in enumerate(criteria, 1):
+        if "runtime_event" in criterion:
+            payload = criterion["runtime_event"]
+            if not isinstance(payload, dict) or not payload.get("event_names"):
+                errors.append(f"criterion {index}: runtime_event declares no event_names")
+        elif "test_evidence" in criterion:
+            action = criterion.get("action", "")
+            if action not in TEST_ACTIONS:
+                errors.append(f"criterion {index}: unmapped test_evidence action: {action}")
+        elif "no_stubbed_paths" in criterion:
+            continue
+        else:
+            errors.append(f"criterion {index}: unsupported criterion shape")
+    return errors
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--trace-dir", type=Path)
+    parser.add_argument("--target", default=project_identity()[1],
+                        help="completion-oracle target to verify")
+    parser.add_argument("--static-only", action="store_true",
+                        help="check only the build-free oracle shape (no traces needed)")
+    args = parser.parse_args()
+    if args.static_only:
+        errors = static_errors(args.repo_root, args.target)
+        for error in errors:
+            print(f"release evidence verification (static): FAIL: {error}")
+        if not errors:
+            print(f"release evidence verification (static): PASS (target={args.target})")
+        return 1 if errors else 0
+    if args.trace_dir is None:
+        parser.error("--trace-dir is required unless --static-only is given")
+    criteria = load_target_criteria(args.repo_root, args.target)
 
     records = load_events(args.trace_dir)
     errors: list[str] = []
