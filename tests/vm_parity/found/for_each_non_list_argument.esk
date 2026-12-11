@@ -1,0 +1,8 @@
+; FILED: `for-each` over a non-list runs as a no-op natively and raises on the
+; bytecode VM, the same shape as apply_non_list_argument.esk. R7RS 6.10 asks
+; for lists, so the VM's refusal is the defensible answer; the engines
+; nevertheless disagree.
+; native -r : 0
+; vm        : error "argument is not a pair"
+(display (let ((s 0)) (for-each (lambda (x) 0) 0) s))
+(newline)
