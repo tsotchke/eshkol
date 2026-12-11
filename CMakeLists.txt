@@ -16839,13 +16839,15 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
     # without end must be stopped by the runtime's heap ceiling or killed by
     # the harness watchdog, never left to run. A 512 MiB cap keeps the check
     # cheap enough for an ordinary test run while exercising the same code
-    # path as a sweep's default ceiling.
+    # path as a sweep's default ceiling. It stays well above what an engine
+    # needs to start, so a pass means the cap stopped the program rather than
+    # an allocation failing for want of address space.
     add_test(NAME vm_sweep_memory_cap_self_test
              COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
                      ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_vm_limits_sweep.py
                      --build-dir ${CMAKE_CURRENT_BINARY_DIR}
                      --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_sweep_memory_cap_self_test
-                     --max-rss-mb 512 --timeout 120 --self-test-memory-cap)
+                     --max-rss-mb 1024 --timeout 120 --self-test-memory-cap)
     set_tests_properties(vm_sweep_memory_cap_self_test PROPERTIES
         TIMEOUT 300 LABELS "parity;fuzz;limits"
         PASS_REGULAR_EXPRESSION "PASS: the watchdog killed the program at the cap on every engine"
