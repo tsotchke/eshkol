@@ -709,6 +709,22 @@ static int vm_clone_value_graph(VM* worker, VM* main_vm, Value v,
     return vm_clone_object_at(worker, main_vm, v.as.ptr, base_next, depth);
 }
 
+/* The growable stacks vm_init() allocates for a worker VM, released the same
+ * way vm_free() releases the main VM's. */
+static void vm_worker_free_stacks(VM* worker) {
+    for (int i = 0; i < worker->n_handlers; ++i)
+        vm_release_handler(&worker->handler_stack[i]);
+    free(worker->handler_stack);
+    worker->handler_stack = NULL;
+    worker->handler_cap = worker->n_handlers = 0;
+    free(worker->wind_stack);
+    worker->wind_stack = NULL;
+    worker->wind_cap = worker->n_winds = 0;
+    free(worker->parameter_bindings);
+    worker->parameter_bindings = NULL;
+    worker->parameter_binding_cap = worker->n_parameter_bindings = 0;
+}
+
 /** @brief Whether native call ID @p fid is safe to execute from a worker
  *         thread (pure/read-only operations — arithmetic, comparisons,
  *         string/vector/list ops, complex/rational/dual/bignum arithmetic,
@@ -1047,6 +1063,7 @@ static int vm_call_closure_from_native_isolated(VM* main_vm, Value closure,
     vm_init(worker);
     if (!worker->frames) {
         heap_destroy(&worker->heap);
+        vm_worker_free_stacks(worker);
         free(worker->constants);
         free(worker);
         return 0;
@@ -1064,6 +1081,7 @@ static int vm_call_closure_from_native_isolated(VM* main_vm, Value closure,
      * theoretical one. */
     if (!vm_ensure_const_cap(worker, main_vm->n_constants)) {
         heap_destroy(&worker->heap);
+        vm_worker_free_stacks(worker);
         free(worker->constants);
         free(worker->frames);
         free(worker);
@@ -1092,6 +1110,7 @@ static int vm_call_closure_from_native_isolated(VM* main_vm, Value closure,
 
     if (!ok) {
         heap_destroy(&worker->heap);
+        vm_worker_free_stacks(worker);
         free(worker->constants);
         free(worker->frames);
         free(worker);
@@ -1103,6 +1122,7 @@ static int vm_call_closure_from_native_isolated(VM* main_vm, Value closure,
      * set.  Do not publish that sentinel as a successful task result. */
     if (worker->error) {
         heap_destroy(&worker->heap);
+        vm_worker_free_stacks(worker);
         free(worker->constants);
         free(worker->frames);
         free(worker);
@@ -1114,6 +1134,7 @@ static int vm_call_closure_from_native_isolated(VM* main_vm, Value closure,
         remap = (int32_t*)malloc((size_t)remap_len * sizeof(int32_t));
         if (!remap) {
             heap_destroy(&worker->heap);
+            vm_worker_free_stacks(worker);
             free(worker->constants);
             free(worker->frames);
             free(worker);
@@ -1129,6 +1150,7 @@ static int vm_call_closure_from_native_isolated(VM* main_vm, Value closure,
 
     free(remap);
     heap_destroy(&worker->heap);
+    vm_worker_free_stacks(worker);
     free(worker->constants);
     free(worker->frames);
     free(worker);
