@@ -54,6 +54,13 @@ public:
      */
     llvm::Value* map(const eshkol_operations_t* op);
 
+    /**
+     * Emit the runtime check that @p list is a list, naming @p who, and
+     * return it. The iterators read a non-cons cursor as the end of their
+     * input, so without this a non-list argument makes the call a no-op.
+     */
+    llvm::Value* requireListArgument(llvm::Value* list, const char* who);
+
     // === Configuration ===
 
     /**

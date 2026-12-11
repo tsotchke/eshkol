@@ -10210,6 +10210,17 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_apply_final_argument_checked
         tests/vm_parity/engine_answers/apply_final_argument_checked.esk
         "${_apply_checked}" "${_apply_checked}" "${_apply_checked}")
+    # Structural equality on facts: same predicate and arguments is #t, any
+    # difference is #f, and eqv?/eq? stay identity-based.
+    set(_fact_equal "out:#t\\n#f\\n#f\\n#t\\n#t\\n#t\\n#t\\n#f\\n#f\\n")
+    add_engine_answer_test(engine_fact_structural_equality
+        tests/vm_parity/engine_answers/fact_structural_equality.esk
+        "${_fact_equal}" "${_fact_equal}" "${_fact_equal}")
+    # Every engine refuses a non-list here; the VM's answers are the reference.
+    set(_iter_non_list "out:raised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\n6\\n(2 4 6)\\n(11 22)\\n()\\n")
+    add_engine_answer_test(engine_iteration_non_list_argument
+        tests/vm_parity/engine_answers/iteration_non_list_argument.esk
+        "${_iter_non_list}" "${_iter_non_list}" "${_iter_non_list}")
     set(_apply_wide "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\n")
     add_engine_answer_test(engine_apply_wide_parameter_counts
         tests/vm_parity/engine_answers/apply_wide_parameter_counts.esk

@@ -43,3 +43,5 @@ The reclassified set is:
 - `nested_derivative_through_exact.esk`
 - `apply_non_list_argument.esk`
 - `apply_procedure_more_than_16_parameters.esk`
+- `fact_equal_structural_native.esk`
+- `for_each_non_list_argument.esk`
