@@ -1,11 +1,30 @@
 {
-  "comment": "Disagreement signatures the generative JIT/AOT/VM sweep (scripts/run_vm_diff_sweep.py) treats as already tracked. Each entry names the class and a regex matched against the minimised program. Remove an entry once the behaviour is fixed so the quick gate guards it.",
+  "comment": "Disagreements the generative JIT/AOT/VM sweep (scripts/run_vm_diff_sweep.py) treats as already tracked. 'known' entries match a minimised program by class and regex; 'quick_baseline' lists the exact (seed:index) programs of the vm_differential_fuzz_quick seed set that disagree at the v1.4.0 candidate, with the behaviour each one exercises. The quick gate fails on any other disagreement and prints a note when a baselined program starts to agree, so the entry can be removed.",
   "known": [
     {
       "id": "vm-named-let-lambda-capture",
       "class": "vm-differs",
       "pattern": "\\(let [a-z]+[0-9]+ \\(\\([^\\n]*\\(lambda",
-      "note": "A lambda created inside a named-let body reads a variable from outside the loop with the wrong value on the VM: (define (f k) (let g ((x 1)) (lambda (y) (list y k x)))) ((f 10) 5)"
+      "note": "A lambda created inside a named-let body reads a variable from outside the loop with the wrong value on the VM: (define (f k) (let g ((x 1)) (lambda (y) (list y k x)))) ((f 10) 5) gives (5 5 1) on the VM, (5 10 1) natively."
+    },
+    {
+      "id": "vm-internal-define-let-init",
+      "class": "vm-error",
+      "pattern": "\\(define [a-z]+[0-9]+ \\((let|let\\*|letrec|with-region)[ (]",
+      "note": "An internal define whose initialiser is a let/let*/named let produces a garbage value on the VM: (define (f) (define w (let ((a 5)) a)) w) (display (f)) prints an endless #(#(#(... on the VM and 5 natively."
+    },
+    {
+      "id": "vm-internal-define-let-init-value",
+      "class": "vm-differs",
+      "pattern": "\\(define [a-z]+[0-9]+ \\((let|let\\*|letrec|with-region)[ (]",
+      "note": "Same behaviour as vm-internal-define-let-init when the garbage value happens to print as a number."
     }
-  ]
+  ],
+  "quick_baseline": {
+    "9001:10": "vm-internal-define-let-init",
+    "9001:12": "vm-internal-define-let-init",
+    "9002:0": "vm-named-let-lambda-capture",
+    "9002:6": "vm-internal-define-let-init",
+    "9004:5": "vm-internal-define-let-init"
+  }
 }

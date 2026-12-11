@@ -52,7 +52,7 @@ def p_quoted_nesting(n):
 
 def p_read_nesting(n):
     s = "(" * n + ")" * n
-    return disp(f'(let loop ((x (read (open-input-string "{s}"))) (d 0)) (if (null? x) d (loop (car x) (+ d 1))))'), str(n)
+    return disp(f'(let loop ((x (read (open-input-string "{s}"))) (d 0)) (if (null? x) d (loop (car x) (+ d 1))))'), str(n - 1)
 
 
 def p_let_locals(n):
@@ -265,7 +265,7 @@ PROBES = {
     "let_star_locals": (p_let_star_locals, [511, 512, 513, 70000]),
     "internal_defines": (p_internal_defines, [255, 256, 257, 512, 513, 5000]),
     "nested_let": (p_nested_let, [255, 256, 257, 512, 513, 5000]),
-    "lambda_params": (p_lambda_params, [255, 256, 257, 512, 513, 65535, 65536, 70000]),
+    "lambda_params": (p_lambda_params, [16, 17, 31, 32, 64, 255, 256, 257, 512, 513, 65535, 65536, 70000]),
     "define_params": (p_define_params, [255, 256, 257, 512, 513, 65536]),
     "call_args_list": (p_call_args_list, [255, 256, 257, 65535, 65536, 70000]),
     "call_args_plus": (p_call_args_plus, [255, 256, 257, 65535, 65536, 70000]),
@@ -273,8 +273,8 @@ PROBES = {
     "apply_list": (p_apply_list, [1000, 65536, 262143, 262144, 300000, 1000000]),
     "apply_vararg": (p_apply_vararg, [1000, 65536, 262144, 300000]),
     "upvalues": (p_upvalues, [255, 256, 257, 512, 513, 2000]),
-    "upvalue_chain": (p_upvalue_chain, [100, 255, 256, 257, 1000]),
-    "closure_depth": (p_closure_depth, [64, 255, 256, 257, 1000]),
+    "upvalue_chain": (p_upvalue_chain, [31, 32, 100, 255, 256, 257, 1000]),
+    "closure_depth": (p_closure_depth, [31, 32, 64, 255, 256, 257, 1000]),
     "distinct_consts": (p_distinct_consts, [4095, 4096, 4097, 65536, 70000]),
     "distinct_strings": (p_distinct_strings, [4096, 4097, 65536, 70000]),
     "globals": (p_globals, [255, 256, 257, 4096, 70000]),
@@ -302,12 +302,12 @@ PROBES = {
     "bignum": (p_bignum, [1000, 100000, 1000000]),
     "output_string": (p_output_string, [1000000, 10000000]),
     "callcc_deep": (p_callcc_deep, [1000, 65536, 100000]),
-    "dynwind_nesting": (p_dynwind_nesting, [100, 1000, 10000]),
+    "dynwind_nesting": (p_dynwind_nesting, [32, 33, 100, 1000, 10000]),
     "identifier_length": (p_identifier_length, [255, 256, 4096, 65536]),
 }
 
 QUICK = {
-    "lambda_params": [255, 256, 257], "upvalues": [255, 256, 257], "let_locals": [511, 512, 513],
+    "lambda_params": [16, 17, 255, 256, 257], "upvalue_chain": [31, 32], "dynwind_nesting": [32, 33], "upvalues": [255, 256, 257], "let_locals": [511, 512, 513],
     "forward_fns": [255, 256, 257], "redefined": [127, 128, 129], "letrec_fns": [255, 256, 257],
     "region_nesting": [63, 64, 65], "distinct_consts": [4095, 4096, 4097], "long_jump": [40000],
 }

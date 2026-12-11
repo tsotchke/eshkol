@@ -15,6 +15,7 @@ Each program is classified as one of
   vm-differs   jit == aot, one or both VM paths printed different values
   aot-differs  jit == VM paths, aot differs
   jit-differs  aot == VM paths, jit differs
+  native-error jit and aot fail the same way while the VM paths complete
   crash        an engine died on a signal, or reported a fatal error, while
                another engine completed cleanly
   timeout      an engine exceeded the per-run time limit while another finished
@@ -182,6 +183,9 @@ def classify(res: dict) -> str:
     j = keys.get("jit")
     a = keys.get("aot", j)  # the shrinker drops aot when it is not involved
     vms = [keys[k] for k in ("vm-src", "vm-eskb") if k in keys]
+    if (j == a and res["jit"].status != "ok" and vms and all(v == vms[0] for v in vms)
+            and all(res[k].status == "ok" for k in ("vm-src", "vm-eskb") if k in res)):
+        return "native-error"  # jit and aot fail the same way, the VM completes
     if j == a and j is not None and any(v != j for v in vms):
         return "vm-differs" if all(res[k].status == "ok" for k in res) else "vm-error"
     if vms and all(v == vms[0] for v in vms) and j == vms[0] and a != j:
@@ -194,7 +198,7 @@ def classify(res: dict) -> str:
 
 
 def engines_for(cls: str):
-    if cls in ("vm-differs", "vm-error"):
+    if cls in ("vm-differs", "vm-error", "native-error"):
         return ("jit", "vm-src", "vm-eskb")
     return ENGINES
 
@@ -327,10 +331,11 @@ def well_formed(res):
     (jit, else aot) completes cleanly and prints only exact integers. This
     keeps the shrinker from sliding into ill-typed programs whose error paths
     differ for unrelated reasons."""
-    for k in ("jit", "aot"):
+    for k in ("jit", "aot", "vm-src"):
         r = res.get(k)
         if r is not None and r.status == "ok":
-            err = "\n".join(ln for ln in r.err.splitlines() if not ln.startswith("[REPL]"))
+            err = "\n".join(ln for ln in r.err.splitlines()
+                            if not ln.startswith(("[REPL]", "[ESKB]", "=== ")))
             return bool(INT_LINES.match(r.out)) and not REF_DIAG.search(err)
     return False
 
