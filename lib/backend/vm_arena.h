@@ -27,6 +27,10 @@
 #define VM_ARENA_DEFAULT_BLOCK_SIZE  8192  /* 8KB blocks (matches Eshkol's arena_memory.h) */
 #define VM_ARENA_MAX_REGIONS         64    /* Max region nesting depth */
 #define VM_ARENA_ALIGNMENT           8     /* 8-byte alignment */
+/* New blocks double the block they follow, up to this ceiling, so an arena that
+ * allocated N bytes holds O(log N) blocks and every walk or sort of the block
+ * chain (region evacuation, teardown) stays proportional to that, not to N. */
+#define VM_ARENA_GROWTH_BLOCK_CEILING ((size_t)64 << 20)
 
 /* ── Poison (ADR-0010 gap A12) ──
  *
@@ -194,6 +198,11 @@ static inline void* vm_arena_alloc(VmArena* a, size_t size) {
     if (!a->current || size > a->current->size - a->current->used) {
         /* Need new block */
         size_t block_size = a->default_block_size;
+        if (a->current) {
+            size_t doubled = (a->current->size < VM_ARENA_GROWTH_BLOCK_CEILING / 2)
+                           ? a->current->size * 2 : VM_ARENA_GROWTH_BLOCK_CEILING;
+            if (doubled > block_size) block_size = doubled;
+        }
         if (size > block_size) {
             if (size > SIZE_MAX / 2) return NULL;
             block_size = size * 2;

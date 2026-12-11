@@ -55,6 +55,27 @@ extern "C" size_t eshkol_arena_block_pool_cap(void);
 // Default alignment for memory allocations
 #define DEFAULT_ALIGNMENT 8
 
+// Blocks grow geometrically: each new block is twice the size of the block it
+// follows, from the arena's default size up to this ceiling. An arena that has
+// allocated N bytes therefore holds O(log N) blocks (plus N / ceiling once the
+// ceiling is reached) instead of N / default_block_size. Every operation that
+// walks the block chain -- ownership tests during region evacuation and in the
+// region write barrier, loop-scope span measurement, scope pops, region
+// teardown -- costs that block count, so with fixed-size blocks a region that
+// allocated much paid for it on every such walk. At most half of a growth
+// block is unused when the arena stops allocating.
+static constexpr size_t kArenaGrowthBlockCeiling = (size_t)64 << 20;
+
+static size_t arena_next_block_size(const arena_t* arena, size_t min_block_size) {
+    size_t grown = arena->default_block_size;
+    if (const arena_block_t* cur = arena->current_block) {
+        const size_t doubled = (cur->size < kArenaGrowthBlockCeiling / 2)
+                             ? cur->size * 2 : kArenaGrowthBlockCeiling;
+        if (doubled > grown) grown = doubled;
+    }
+    return (min_block_size > grown) ? min_block_size : grown;
+}
+
 // Global shared arena for REPL mode (persistent across evaluations)
 // Atomic to synchronize writes (REPL init) and reads (runtime exception handlers)
 extern "C" std::atomic<arena_t*> __repl_shared_arena{nullptr};
@@ -757,8 +778,7 @@ void* arena_allocate_aligned(arena_t* arena, size_t size, size_t alignment) {
         }
         // Need a new block
         size_t min_block_size = aligned_size + alignment - 1;
-        size_t new_block_size = (min_block_size > arena->default_block_size) ?
-                               min_block_size : arena->default_block_size;
+        size_t new_block_size = arena_next_block_size(arena, min_block_size);
 
         arena_block_t* new_block = create_arena_block(new_block_size);
         if (!new_block) {

@@ -8736,6 +8736,48 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "PASS: parameter evacuation deep-walk"
             FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
 
+    # Leaving a with-region costs what leaves it, not what the body allocated,
+    # and region allocation is amortised constant time: every variant (default
+    # blocks, a 16 MiB size hint, no region) returns the same list, and the
+    # timing checks compare ratios measured inside one process.
+    set(_region_exit_cost_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_exit_cost_test.esk")
+    add_test(NAME region_exit_cost_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_exit_cost_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_exit_cost_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_exit_cost_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_exit_cost_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set(_region_exit_cost_tests region_exit_cost_jit region_exit_cost_aot)
+    if(NOT WIN32)
+        add_test(NAME region_exit_cost_vm COMMAND ${CMAKE_COMMAND}
+            "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+            "-DESHKOL_VM=$<TARGET_FILE:eshkol-vm-standalone-test>"
+            "-DESHKOL_SOURCE=${_region_exit_cost_source}"
+            "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_exit_cost.eskb"
+            "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            -DESHKOL_RUN_TIMEOUT=600
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+        list(APPEND _region_exit_cost_tests region_exit_cost_vm)
+    endif()
+    set_tests_properties(${_region_exit_cost_tests}
+        PROPERTIES
+            TIMEOUT 900
+            LABELS "memory;regions;parity"
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0;ESHKOL_VM_NO_DISASM=1"
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal")
+    if(TEST region_exit_cost_vm)
+        # The VM retires one object-table entry per object the region
+        # allocated; the test checks that against the body time instead.
+        set_tests_properties(region_exit_cost_vm PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;REGION_EXIT_COST_MODEL=per-object")
+    endif()
+
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
         add_test(NAME llvm_codegen_definition COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/codegen_definition_test.py" "${CMAKE_CURRENT_BINARY_DIR}")

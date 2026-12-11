@@ -2283,6 +2283,16 @@ struct arena {
 - **Default Block Size:** 64KB
 - **Usage:** Default allocation target outside regions
 
+#### 6.1.4 Block Growth
+An arena starts with one block of its default size. Each further block is twice
+the size of the block before it, up to 64 MiB per block, so an arena that has
+allocated N bytes holds O(log N) blocks (plus one per further 64 MiB). Region
+evacuation, the region write barrier, per-iteration loop reclamation and region
+teardown each examine the block list, so their cost follows that block count
+rather than the volume allocated. A region size hint sets the first block's
+size; a region needs no hint to stay fast. The bytecode VM's arenas grow the
+same way.
+
 ### 6.2 OALR (Ownership-Aware Lexical Regions)
 
 #### 6.2.1 `with-region` - Lexical Memory Regions
@@ -2297,7 +2307,9 @@ struct arena {
 **Semantics:**
 - Creates a dedicated arena for the body
 - Memory freed when region exits, and the body result is deep-copied out so it
-  survives (**native engine**)
+  survives (**native engine**). Leaving the region costs time proportional to
+  the result, not to what the body allocated (see 6.1.4); on the bytecode VM
+  the exit also returns one object-table entry per object the region allocated
 - Supports nesting (stack of regions)
 
 **Substrate note.** Both engines implement these semantics, by different
