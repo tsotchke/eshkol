@@ -217,6 +217,45 @@ bool block_pool_put(arena_block_t* b) {
 }
 }  // namespace
 
+/* Release pooled blocks until the pool holds at most @p keep_bytes, keeping
+ * the most recently pooled ones. Pooled blocks are already off the heap
+ * tracker (free_arena_block deallocated them on entry), so this only returns
+ * memory to the C allocator. */
+size_t arena_block_pool_trim(size_t keep_bytes) {
+    arena_block_t* release = nullptr;
+    {
+        BlockPoolLock lock;
+        size_t kept = 0;
+        for (arena_block_t** link = &g_block_pool; *link;) {
+            arena_block_t* b = *link;
+            if (kept + b->size <= keep_bytes) {
+                kept += b->size;
+                link = &b->next;
+                continue;
+            }
+            *link = b->next;
+            g_block_pool_bytes -= b->size;
+            b->next = release;
+            release = b;
+        }
+    }
+    size_t released = 0;
+    while (release) {
+        arena_block_t* next = release->next;
+        released += release->size;
+        ESHKOL_POOL_UNPOISON(release->memory, release->size);
+        free(release->memory);
+        free(release);
+        release = next;
+    }
+    return released;
+}
+
+size_t arena_block_pool_bytes(void) {
+    BlockPoolLock lock;
+    return g_block_pool_bytes;
+}
+
 // ---------------------------------------------------------------------------
 // Eshkol OS Phase U3: OALR backing page hooks.
 //

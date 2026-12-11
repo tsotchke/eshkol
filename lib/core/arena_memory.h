@@ -265,6 +265,16 @@ size_t arena_get_used_memory(const arena_t* arena);
 size_t arena_get_total_memory(const arena_t* arena);
 size_t arena_get_block_count(const arena_t* arena);
 
+// Large-block pool (blocks of 1 MiB and more released by arena teardown; see
+// ESHKOL_ARENA_BLOCK_POOL_MB). arena_block_pool_trim releases pooled blocks
+// until at most keep_bytes remain and returns the bytes released; region exit
+// calls it with ARENA_BLOCK_POOL_REGION_EXIT_RETAIN so a large region does not
+// leave the pool's whole cap resident. arena_block_pool_bytes reports what the
+// pool holds.
+#define ARENA_BLOCK_POOL_REGION_EXIT_RETAIN ((size_t)128 << 20)
+size_t arena_block_pool_trim(size_t keep_bytes);
+size_t arena_block_pool_bytes(void);
+
 /**
  * Legacy cons cell structure optimized for arena allocation, storing both
  * car and cdr as raw int64 (untagged). Superseded by arena_tagged_cons_cell_t

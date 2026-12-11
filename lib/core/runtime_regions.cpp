@@ -553,6 +553,9 @@ void region_destroy(eshkol_region_t* region) {
         eshkol_debug("Destroying region '%s', freeing %zu bytes", name, used);
         if (region->arena) {
             arena_destroy(region->arena);
+            // The region's large blocks went to the block pool; keep a bounded
+            // amount for the next region and return the rest.
+            arena_block_pool_trim(ARENA_BLOCK_POOL_REGION_EXIT_RETAIN);
         }
     }
     region->arena = nullptr;
