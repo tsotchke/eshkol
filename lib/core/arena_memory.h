@@ -947,6 +947,12 @@ void eshkol_iter_nursery_recycle(eshkol_region_t* region,
 void eshkol_region_write_barrier_into(eshkol_tagged_value_t* out,
                                       const void* dst,
                                       const eshkol_tagged_value_t* value);
+// Assignment-cell form for set! through a variable's cell: promotes as above
+// when the cell lives in a region or the global arena, and stores unchanged
+// into storage outside both (a captured stack slot).
+void eshkol_region_cell_write_barrier_into(eshkol_tagged_value_t* out,
+                                           const void* cell,
+                                           const eshkol_tagged_value_t* value);
 // Range form for bulk stores (vector-copy!, vector-fill!, tensor slots):
 // promotes n STAGED values in place, in one transaction, BEFORE the caller
 // stores them. Fast path (no region) is a single thread-local load + branch.

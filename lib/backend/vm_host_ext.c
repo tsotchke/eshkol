@@ -33,6 +33,7 @@ static Value vm_host_box(VM *vm, int type, int value_type, void *object) {
         return NIL_VAL;
     }
     vm->heap.objects[slot]->type = type;
+    heap_note_object_type(&vm->heap, slot, type);
     vm->heap.objects[slot]->opaque.ptr = object;
     return (Value){.type = value_type, .as.ptr = slot};
 }

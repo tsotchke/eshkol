@@ -2870,6 +2870,14 @@ class EshkolRuntime {
                     const o = Number(out), v = Number(value);
                     new Uint8Array(buf).copyWithin(o, v, v + 16);
                 },
+                // Assignment-cell form (set! of a captured or assigned local):
+                // same ABI, same shallow copy.
+                eshkol_region_cell_write_barrier_into: (out, _dst, value) => {
+                    const buf = rt._importedMemory?.buffer || rt.instance?.exports?.memory?.buffer;
+                    if (!buf || !out || !value) return;
+                    const o = Number(out), v = Number(value);
+                    new Uint8Array(buf).copyWithin(o, v, v + 16);
+                },
                 // Range form (vector-copy!): slots already populated by the
                 // preceding memmove; nothing to promote -> genuine no-op.
                 eshkol_region_write_barrier_range: () => {},

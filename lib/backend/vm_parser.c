@@ -1323,6 +1323,9 @@ typedef struct {
     unsigned serial; /* creation order among all bindings (g_vm_binding_serial) */
     uint32_t coverage_binding_id; /* exact exported origin; zero for user locals */
     int compiler_temporary; /* stack accounting only; never a source binding */
+    int iteration_binding; /* a `do` variable: rebound to a fresh location on
+                            * every iteration, so a closure captures its
+                            * current value (or box), never the slot itself */
 } Local;
 
 typedef struct {
@@ -1588,6 +1591,7 @@ static int add_local(FuncChunk* c, const char* name) {
     c->locals[c->n_locals].serial = ++g_vm_binding_serial;
     c->locals[c->n_locals].coverage_binding_id = 0;
     c->locals[c->n_locals].compiler_temporary = 0;
+    c->locals[c->n_locals].iteration_binding = 0;
     c->n_locals++;
     return slot;
 }

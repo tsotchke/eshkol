@@ -1671,6 +1671,40 @@ extern "C" void eshkol_region_write_barrier_into(eshkol_tagged_value_t* out,
 }
 
 /**
+ * @brief Region write barrier for a store into a variable's assignment cell.
+ *
+ * A `set!` of a variable that is not a global stores through the variable's
+ * cell. Assignment conversion places every binding that is set! from inside a
+ * nested with-region, or from a closure, in an arena cell allocated where the
+ * binding is made; such a cell lives in a region or in the global arena, and
+ * the store is promoted exactly as eshkol_region_write_barrier_into would.
+ * Any other storage reached through a captured pointer (a loop variable's
+ * stack slot, or a cell in an arena that is neither a region nor the global
+ * arena, such as a resident owner's) was bound under the same region as the
+ * store that writes it, so the value is stored unchanged.
+ */
+extern "C" void eshkol_region_cell_write_barrier_into(eshkol_tagged_value_t* out,
+                                                      const void* cell,
+                                                      const eshkol_tagged_value_t* value) {
+    if (!out) return;
+    if (!value) {
+        std::memset(out, 0, sizeof(*out));
+        return;
+    }
+    eshkol_tagged_value_t v = *value;
+    if (__region_stack_depth > 0 && region_index_owning(cell) < 0) {
+        arena_t* global = __region_stack[0] ? __region_stack[0]->escape_base : nullptr;
+        if (!global) global = get_global_arena();
+        if (!global || !arena_contains_ptr(global, cell)) {
+            *out = v;
+            return;
+        }
+    }
+    if (!region_promote_for_store(cell, &v, 1)) region_raise_promotion_failure();
+    *out = v;
+}
+
+/**
  * @brief Range form of the region write barrier: promote @p n STAGED values in
  *        place before they are stored into destination @p dst.
  *

@@ -199,6 +199,7 @@
   "eshkol_rational_to_string",
   "eshkol_rational_truncate",
   "eshkol_rational_truncate_tagged",
+  "eshkol_region_cell_write_barrier_into",
   "eshkol_region_close_builtin",
   "eshkol_region_enter",
   "eshkol_region_leave",

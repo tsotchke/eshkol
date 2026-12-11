@@ -470,6 +470,7 @@ void vm_run(VM* vm) {
             }
             vm_pop_tail_retained_handlers(vm);
             vm->frame_count--;
+            vm_close_frame_upvalues(vm, vm->fp - 1);
             if (vm->frames[vm->frame_count].return_pc == -1) {
                 vm->sp = 0;
                 vm_push(vm, result);
@@ -544,6 +545,9 @@ void vm_run(VM* vm) {
             vm->error = 1; goto vm_exit;
         }
 
+        /* The frame is reused: its slots are retired before the arguments
+         * move down over them. */
+        vm_close_frame_upvalues(vm, vm->fp);
         for (int i = 0; i < argc; i++) {
             vm->stack[vm->fp + i] = vm->stack[vm->sp - argc + i];
         }
@@ -658,7 +662,7 @@ void vm_run(VM* vm) {
     lbl_STR_P:   { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_STRING)); DISPATCH(); }
     lbl_BOOL_P:  { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_BOOL)); DISPATCH(); }
     lbl_PROC_P:  { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_CLOSURE)); DISPATCH(); }
-    lbl_VEC_P:   { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_VECTOR)); DISPATCH(); }
+    lbl_VEC_P:   { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_VECTOR || v.type == VAL_TENSOR)); DISPATCH(); }
 
     lbl_SET_CAR: vm_exec_set_car(vm); DISPATCH();
     lbl_SET_CDR: vm_exec_set_cdr(vm); DISPATCH();
@@ -975,6 +979,7 @@ vm_exit:
                 }
                 vm_pop_tail_retained_handlers(vm);
                 vm->frame_count--;
+                vm_close_frame_upvalues(vm, vm->fp - 1);
                 if (vm->frames[vm->frame_count].return_pc == -1) {
                     vm->sp = 0;
                     vm_push(vm, result);
@@ -1045,7 +1050,9 @@ vm_exit:
                 vm->error = 1; break;
             }
 
-            /* Move args to current frame position (reuse frame) */
+            /* Move args to current frame position (reuse frame); the frame's
+             * slots are retired before the arguments move down over them. */
+            vm_close_frame_upvalues(vm, vm->fp);
             for (int i = 0; i < argc; i++) {
                 vm->stack[vm->fp + i] = vm->stack[vm->sp - argc + i];
             }
@@ -1148,7 +1155,7 @@ vm_exit:
         case OP_STR_P:  { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_STRING)); break; }
         case OP_BOOL_P: { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_BOOL)); break; }
         case OP_PROC_P: { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_CLOSURE)); break; }
-        case OP_VEC_P:  { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_VECTOR)); break; }
+        case OP_VEC_P:  { Value v = vm_pop(vm); vm_push(vm, BOOL_VAL(v.type == VAL_VECTOR || v.type == VAL_TENSOR)); break; } /* a tensor is a vector, as natively */
 
         case OP_SET_CAR: vm_exec_set_car(vm); break;
         case OP_SET_CDR: vm_exec_set_cdr(vm); break;

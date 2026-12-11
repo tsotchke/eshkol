@@ -6264,6 +6264,12 @@ int eshkol_vm_host_push_int64(VM* vm, int64_t value) {
 /** @brief Host-native FFI helper: pop the top VM stack value and coerce it to
  *         a double (accepting VAL_FLOAT, VAL_INT, or VAL_BOOL as 0.0/1.0).
  *         Returns -1 on a VM error or unsupported type. */
+/** @brief Record a host store into a heap object the VM did not mediate, so the
+ *         next region exit marks from the whole heap (see vm.h). */
+void eshkol_vm_host_note_mutation(VM* vm) {
+    if (vm) heap_note_unbarriered(&vm->heap);
+}
+
 int eshkol_vm_host_pop_double(VM* vm, double* out) {
     if (!vm || !out) return -1;
     Value v = vm_pop(vm);
@@ -8875,6 +8881,7 @@ static Value vm_std_port_parameter(VM* vm, int which) {
     int32_t port_slot = heap_alloc(&vm->heap);
     if (port_slot < 0) { vm->error = 1; return NIL_VAL; }
     vm->heap.objects[port_slot]->type = HEAP_PORT;
+    heap_note_object_type(&vm->heap, port_slot, HEAP_PORT);
     vm->heap.objects[port_slot]->opaque.ptr = vm_std_port_default(which);
     Value port = (Value){.type = VAL_PORT, .as.ptr = port_slot};
     Value no_converter = NIL_VAL;
@@ -9873,6 +9880,8 @@ static void vm_dispatch_exception(VM* vm, Value exn) {
          * which errs toward retention rather than toward a freed value. */
         vm_region_bracket_unwind_to(
             vm, handler.region_bracket_mark);
+        /* Captures of slots in the abandoned frames keep their last values. */
+        vm_close_frame_upvalues(vm, handler.sp);
         vm->sp = handler.sp;
         vm->fp = handler.fp;
         vm->frame_count = handler.frame_count;
@@ -11459,7 +11468,67 @@ static void vm_dispatch_sqlite_extern(VM* vm, int fid) {
 #include "vm_ml_ext.c"
 #include "vm_dnc_ext.c"
 
+/**
+ * @brief Natives whose effect on EXISTING heap objects is fully covered by the
+ *        region write barrier: they only read, build new objects, write to the
+ *        operand stack or to VM-lifetime tables that are mark roots, or store
+ *        through heap_write_barrier. Each id below was checked against its
+ *        case in vm_dispatch_native.
+ *
+ * Any other native called while a region is open counts as an unbarriered
+ * mutation (heap_note_unbarriered), and every region open at that moment
+ * marks from the whole heap at its exit instead of from its remembered set.
+ * Adding an id here is a claim about that native's stores; an id left out
+ * costs only exit time.
+ */
+static int vm_native_store_audited(int fid) {
+    if (fid >= ESHKOL_VM_PACKED_STRING_FID_BASE && fid < ESHKOL_VM_PACKED_STRING_FID_LIMIT)
+        return 1;                           /* new string literal */
+    if (fid >= ESHKOL_VM_PACKED_SYMBOL_FID_BASE && fid < ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT)
+        return 1;                           /* new or interned symbol */
+    switch (fid) {
+    case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27:
+    case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35:
+    case 36: case 37: case 38:              /* numeric functions: new numbers */
+    case 60:                                /* newline */
+    case 71:                                /* length */
+    case 77: case 78: case 79: case 80: case 81: case 82: case 83: /* c[ad]+r */
+    case 135: case 136:                     /* append, reverse: new pairs */
+    case 140:                               /* vector->list */
+    case 146: case 147: case 148: case 149: case 150: /* numeric comparisons */
+    case 151:                               /* open-slot registration: no Value store */
+    case 152:                               /* close open slots: barriered */
+    case 186:                               /* list-ref */
+    case 200: case 201: case 202:           /* car, cdr, cons */
+    case 205:                               /* not */
+    case 211:                               /* display: malloc-backed port buffers */
+    case 213:                               /* exact->inexact */
+    case 218:                               /* make-vector */
+    case 219: case 220: case 221:           /* vector-ref, vector-set! (barriered), -length */
+    case 227:                               /* list->vector */
+    case 237: case VM_NATIVE_ERROR_WITH_IRRITANTS: /* error: raises a new object */
+    case 252:                               /* open-slot propagation: barriered */
+    case 550:                               /* string-length */
+    case 1973:                              /* current-time-ns: pushes an integer */
+    case 2213: case 2214:                   /* with-region bracket */
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static void vm_dispatch_native(VM* vm, int fid) {
+    if (vm->heap.regions.depth > 0 &&
+        (vm->active_tape || !vm_native_store_audited(fid))) {
+        /* An active AD tape grows payloads owned by objects outside the region,
+         * which no barrier sees; every native counts as unbarriered then. */
+        static int trace = -1;
+        if (trace < 0) trace = vm_host_env_flag("ESHKOL_VM_REGION_TRACE_UNBARRIERED") ? 1 : 0;
+        heap_note_unbarriered(&vm->heap);
+        if (trace)
+            fprintf(stderr, "eshkol-vm: region remembered set: native %d is not audited; "
+                            "this region exit marks from the whole heap\n", fid);
+    }
     if (vm_embed_native_gate(vm, fid)) return;
     vm_timers_poll_due(vm);
     if (vm->native_policy == ESHKOL_VM_NATIVE_POLICY_HOST_ONLY &&
@@ -15241,6 +15310,7 @@ tensor_inverse_done:
                 int32_t ptr = heap_alloc(&vm->heap);
                 if (ptr >= 0) {
                     vm->heap.objects[ptr]->type = HEAP_PORT;
+                    heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                     vm->heap.objects[ptr]->opaque.ptr = p;
                     vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                     break;
@@ -15259,6 +15329,7 @@ tensor_inverse_done:
                 int32_t ptr = heap_alloc(&vm->heap);
                 if (ptr >= 0) {
                     vm->heap.objects[ptr]->type = HEAP_PORT;
+                    heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                     vm->heap.objects[ptr]->opaque.ptr = p;
                     vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                     break;
@@ -15391,6 +15462,7 @@ tensor_inverse_done:
             int32_t ptr = heap_alloc(&vm->heap);
             if (ptr >= 0) {
                 vm->heap.objects[ptr]->type = HEAP_PORT;
+                heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                 vm->heap.objects[ptr]->opaque.ptr = p;
                 vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                 break;
@@ -15405,6 +15477,7 @@ tensor_inverse_done:
             int32_t ptr = heap_alloc(&vm->heap);
             if (ptr >= 0) {
                 vm->heap.objects[ptr]->type = HEAP_PORT;
+                heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                 vm->heap.objects[ptr]->opaque.ptr = p;
                 vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                 break;
@@ -18099,6 +18172,7 @@ tensor_inverse_done:
                 break;
             }
             vm->heap.objects[fut_ptr]->type = HEAP_FUTURE;
+            heap_note_object_type(&vm->heap, fut_ptr, HEAP_FUTURE);
             vm->heap.objects[fut_ptr]->opaque.ptr = fut;
             Value fut_value = (Value){.type = VAL_FUTURE, .as.ptr = fut_ptr};
 
@@ -19536,7 +19610,13 @@ tensor_inverse_done:
     case 207: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_STRING)); break; } /* string? */
     case 208: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_BOOL)); break; }   /* boolean? */
     case 209: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_CLOSURE)); break; }/* procedure? */
-    case 210: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_VECTOR)); break; } /* vector? */
+    case 210: { /* vector? -- a tensor is a vector of numbers (vector-ref,
+                 * vector-length and display accept it), so it answers #t, as
+                 * on the native backends. */
+        Value a = vm_pop(vm);
+        vm_push(vm, BOOL_VAL(a.type == VAL_VECTOR || a.type == VAL_TENSOR));
+        break;
+    }
     case 211: { Value a = vm_pop(vm); vm_emit_current(vm, a, 0); vm_push(vm, (Value){.type = VAL_VOID}); break; } /* display */
     case 212: { /* _write1(value) */
         Value a = vm_pop(vm);
@@ -19782,8 +19862,10 @@ tensor_inverse_done:
                 for (int i = 0; i < cl->closure.n_upvalues; i++) {
                     int32_t open_slot = cl->closure.open_slots[i];
                     if (open_slot < 0) continue;
-                    if (open_slot < STACK_SIZE)
+                    if (open_slot < STACK_SIZE) {
                         cl->closure.upvalues[i] = vm->stack[open_slot];
+                        heap_write_barrier(&vm->heap, cl_val.as.ptr, vm->stack[open_slot]);
+                    }
                     cl->closure.open_slots[i] = -1;
                 }
             }
@@ -20070,10 +20152,14 @@ tensor_inverse_done:
                     if (uv_idx >= 0 && uv_idx < cl->closure.n_upvalues &&
                         slot >= 0 && slot < parent_cl->closure.n_upvalues) {
                         int32_t parent_open = parent_cl->closure.open_slots[slot];
-                        if (parent_open >= 0)
+                        if (parent_open >= 0) {
                             cl->closure.open_slots[uv_idx] = parent_open;
-                        else
+                            vm_register_relayed_open_upvalue(vm, cl_val.as.ptr, uv_idx, parent_open);
+                        } else {
                             cl->closure.upvalues[uv_idx] = parent_cl->closure.upvalues[slot];
+                            heap_write_barrier(&vm->heap, cl_val.as.ptr,
+                                               parent_cl->closure.upvalues[slot]);
+                        }
                     }
                 }
             }

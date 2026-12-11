@@ -93,6 +93,16 @@ extern "C" void eshkol_promise_eval_begin(void* promise,
     g_promise_eval_head = promise;
 }
 
+// The memoized value outlives the force that computed it: it lives as long as
+// the promise. Promote it out of any region younger than the promise before it
+// is cached (a promise made outside a with-region and forced inside it).
+static eshkol_tagged_value_t promise_value_for_cache(void* promise,
+                                                     const eshkol_tagged_value_t* result) {
+    eshkol_tagged_value_t v = *result;
+    eshkol_region_write_barrier_into(&v, promise, result);
+    return v;
+}
+
 extern "C" void eshkol_promise_eval_commit_one(
     void* promise, const eshkol_tagged_value_t* result) {
     if (!promise || !result || g_promise_eval_head != promise) {
@@ -105,8 +115,9 @@ extern "C" void eshkol_promise_eval_commit_one(
         eshkol_error("promise evaluation commit saw invalid state");
         return;
     }
+    const eshkol_tagged_value_t cached = promise_value_for_cache(promise, result);
     g_promise_eval_head = promise_link_target(previous);
-    *promise_cached_slot(promise) = *result;
+    *promise_cached_slot(promise) = cached;
     *promise_state_slot(promise) = 1;
 }
 
@@ -119,8 +130,9 @@ extern "C" void eshkol_promise_eval_commit_to(
     while (g_promise_eval_head != mark) {
         void* promise = g_promise_eval_head;
         eshkol_tagged_value_t previous = *promise_cached_slot(promise);
+        const eshkol_tagged_value_t cached = promise_value_for_cache(promise, result);
         g_promise_eval_head = promise_link_target(previous);
-        *promise_cached_slot(promise) = *result;
+        *promise_cached_slot(promise) = cached;
         *promise_state_slot(promise) = 1;
     }
 }

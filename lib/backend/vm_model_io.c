@@ -411,6 +411,9 @@ static VmModelTransaction vm_model_transaction_begin(VM* vm, const unsigned char
     tx.ready = !tx.active;
     if (!tx.active) return tx;
     Heap* heap = &vm->heap;
+    /* The abort path restores free indices by position in `free_slots`, so
+     * the bulk-returned runs are folded into that one array first. */
+    if (!heap_flatten_free_chunks(heap)) return tx;
     uint64_t slots = (uint64_t)count * 5; /* string, tensor, pair, node, reversal */
     uint64_t need = (uint64_t)heap->next_free + (slots > (uint64_t)heap->n_free_slots
                     ? slots - (uint64_t)heap->n_free_slots : 0);
@@ -422,13 +425,7 @@ static VmModelTransaction vm_model_transaction_begin(VM* vm, const unsigned char
     uint64_t region_need = region ? (uint64_t)region->n_slots + slots : 0;
     uint64_t region_bytes = region && region_need > (uint64_t)region->cap_slots ? region_need * sizeof(int32_t) : 0;
     if (region_need > INT32_MAX || table_bytes + region_bytes > ESKM_V2_BACKEND_MEMORY - charged) return tx;
-    if (table_bytes) {
-        HeapObject** objects = (HeapObject**)realloc(heap->objects, (size_t)table_bytes);
-        if (!objects) return tx;
-        memset(objects + heap->capacity, 0, ((size_t)need - heap->capacity) * sizeof(*objects));
-        heap->objects = objects;
-        heap->capacity = (int32_t)need;
-    }
+    if (table_bytes && !heap_grow_table(heap, (int32_t)need)) return tx;
     if (region_bytes) {
         int32_t* indices = (int32_t*)realloc(region->slots, (size_t)region_bytes);
         if (!indices) return tx;
@@ -459,6 +456,7 @@ static void vm_model_transaction_commit(VM* vm, const VmModelTransaction* tx) {
     arena->total_used += tx->arena.total_used;
     arena->n_blocks += tx->arena.n_blocks;
     arena->default_block_size = tx->arena.default_block_size;
+    arena->pool = tx->arena.pool;
     vm->heap.alloc_tick = 4095;
     heap_check_budget(&vm->heap);
 }
@@ -476,6 +474,7 @@ static void vm_model_transaction_abort(VM* vm, const VmModelTransaction* tx) {
     if (heap->regions.depth) {
         VmHeapRegionSlots* region = &heap->region_slots[heap->regions.depth - 1];
         region->n_slots = tx->region.n_slots;
+        region->n_roots = tx->region.n_roots;
         region->pinned = tx->region.pinned;
         region->pin_reason = tx->region.pin_reason;
     }

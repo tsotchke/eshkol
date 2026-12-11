@@ -24,7 +24,8 @@ namespace eshkol {
 // into a longer-lived destination. Spills value + result to entry-block allocas
 // (so the pattern is safe inside loop bodies) and calls the runtime helper.
 llvm::Value* CodegenContext::emitRegionWriteBarrier(llvm::Value* dst_ptr,
-                                                    llvm::Value* tagged_value) {
+                                                    llvm::Value* tagged_value,
+                                                    const char* runtime_fn) {
     if (!tagged_value || tagged_value->getType() != taggedValueType()) {
         // Only tagged values can carry a heap pointer that might dangle.
         return tagged_value;
@@ -48,12 +49,12 @@ llvm::Value* CodegenContext::emitRegionWriteBarrier(llvm::Value* dst_ptr,
 
     builder_.CreateStore(tagged_value, val_slot);
 
-    llvm::Function* wb = module_.getFunction("eshkol_region_write_barrier_into");
+    llvm::Function* wb = module_.getFunction(runtime_fn);
     if (!wb) {
         llvm::FunctionType* wb_ty = llvm::FunctionType::get(
             voidType(), {ptr_ty, ptr_ty, ptr_ty}, false);
         wb = llvm::Function::Create(wb_ty, llvm::GlobalValue::ExternalLinkage,
-                                    "eshkol_region_write_barrier_into", &module_);
+                                    runtime_fn, &module_);
     }
 
     llvm::Value* dst_cast = dst_ptr;

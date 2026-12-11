@@ -12893,7 +12893,13 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
                         op->define_op.parameters[i].variable.id) {
                         std::string pname = op->define_op.parameters[i].variable.id;
                         if (astSetsVar(op->define_op.value, pname)) {
-                            Value* box = astHasEscapingCallCC(op->define_op.value)
+                            // A cell that a nested closure (including one made
+                            // inside a named let or a loop) captures is shared
+                            // with that closure, which can outlive this frame:
+                            // it lives in the arena from entry, so every later
+                            // read and set! on either side uses the one cell.
+                            Value* box = (astHasEscapingCallCC(op->define_op.value) ||
+                                           astVarCapturedByNestedClosure(op->define_op.value, pname))
                                 ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                                     {getArenaPtr(), sizeConst(16)}, pname + "_cell"))
                                 : static_cast<Value*>(builder->CreateAlloca(
@@ -12918,7 +12924,8 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
             if (is_variadic && box_arg_it != function->arg_end() &&
                 astSetsVar(op->define_op.value, op->define_op.rest_param)) {
                 std::string pname = op->define_op.rest_param;
-                Value* box = astHasEscapingCallCC(op->define_op.value)
+                Value* box = (astHasEscapingCallCC(op->define_op.value) ||
+                                           astVarCapturedByNestedClosure(op->define_op.value, pname))
                     ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                         {getArenaPtr(), sizeConst(16)}, pname + "_rest_cell"))
                     : static_cast<Value*>(builder->CreateAlloca(
@@ -13733,10 +13740,21 @@ Value* EshkolLLVMCodeGen::codegenSet(const eshkol_operations_t* op) {
             // avoid over-promoting values that never actually cross a region
             // boundary (see runtime_regions.cpp / PR notes). Fast path (no active
             // region) is a single load+branch in the runtime helper.
+            // A pointer-backed binding that is neither a global nor a stack
+            // slot is an assignment cell: an arena cell allocated in the arena
+            // current when the binding was made, shared with every closure
+            // that captures it. Its address names its owning region exactly,
+            // so the same barrier promotes a region value stored into a cell
+            // that outlives the region (a captured variable, or a local
+            // assigned from inside a with-region body; see astScanVar) and
+            // leaves a store into a cell of the same region alone.
             if (ctx_ && store_type == tagged_value_type &&
-                isa<GlobalVariable>(var_ptr) &&
+                !isa<AllocaInst>(var_ptr) &&
                 store_value->getType() == tagged_value_type) {
-                store_value = ctx_->emitRegionWriteBarrier(var_ptr, store_value);
+                store_value = ctx_->emitRegionWriteBarrier(
+                    var_ptr, store_value,
+                    isa<GlobalVariable>(var_ptr) ? "eshkol_region_write_barrier_into"
+                                                 : "eshkol_region_cell_write_barrier_into");
             }
 
             builder->CreateStore(store_value, var_ptr);
@@ -26526,6 +26544,13 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
         std::vector<std::string> var_names;
         std::vector<Value*> var_allocas;
         std::vector<const eshkol_ast_t*> step_exprs;
+        // R7RS 4.2.4: each iteration of `do` binds FRESH locations. A variable
+        // that a closure captures therefore gets a new arena cell at the top of
+        // every iteration, seeded from the value the previous step computed
+        // (held in `iteration_values`), so a closure made in one iteration keeps
+        // that iteration's variable instead of seeing every later step. Other
+        // variables keep one cell for the whole loop.
+        std::vector<Value*> iteration_values;
 
         // Initialize loop variables
         if (bindings_list->type == ESHKOL_OP && bindings_list->operation.op == ESHKOL_CALL_OP) {
@@ -26592,7 +26617,14 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
                         mutated, observed_after_mutation, durable);
 
                 Value* alloca = nullptr;
-                if (needs_shared_cell) {
+                Value* iteration_value = nullptr;
+                if (captured) {
+                    BasicBlock& entry_bb = current_func->getEntryBlock();
+                    IRBuilder<> entry_builder(&entry_bb, entry_bb.getFirstInsertionPt());
+                    iteration_value = entry_builder.CreateAlloca(
+                        tagged_value_type, nullptr, var_name + "_do_next");
+                    alloca = iteration_value;
+                } else if (needs_shared_cell) {
                     Value* arena_ptr = getArenaPtr();
                     alloca = builder->CreateCall(getArenaAllocateFunc(),
                                                  {arena_ptr, sizeConst(16)},
@@ -26603,6 +26635,7 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
                     alloca = builder->CreateAlloca(tagged_value_type, nullptr, var_name + "_do");
                 }
                 var_allocas.push_back(alloca);
+                iteration_values.push_back(iteration_value);
 
                 // Evaluate init expression and store
                 TypedValue init_tv = codegenTypedAST(init_ast);
@@ -26617,8 +26650,9 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
                 Value* init_val = typedValueToTaggedValue(init_tv);
                 builder->CreateStore(init_val, alloca);
 
-                // Add to symbol table
-                symbol_table[var_name] = alloca;
+                // Add to symbol table (a per-iteration variable is bound to its
+                // cell in the loop header below).
+                if (!iteration_value) symbol_table[var_name] = alloca;
             }
         }
 
@@ -26637,6 +26671,20 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
 
         // Loop header - test condition
         builder->SetInsertPoint(loop_header);
+
+        // Fresh cell per iteration for every captured variable. The header
+        // dominates the test, the body, the step and the exit, so all of them
+        // read and write this iteration's cell.
+        for (size_t i = 0; i < var_names.size() && i < iteration_values.size(); i++) {
+            if (!iteration_values[i]) continue;
+            Value* cell = builder->CreateCall(getArenaAllocateFunc(),
+                                              {getArenaPtr(), sizeConst(16)},
+                                              var_names[i] + "_do_cell");
+            builder->CreateStore(
+                builder->CreateLoad(tagged_value_type, iteration_values[i]), cell);
+            var_allocas[i] = cell;
+            symbol_table[var_names[i]] = cell;
+        }
 
         TypedValue test_tv = codegenTypedAST(test_ast);
         if (!test_tv.llvm_value) {
@@ -26722,7 +26770,15 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
             // Now update all variables simultaneously
             for (size_t i = 0; i < var_names.size(); i++) {
                 if (i < new_values.size() && new_values[i]) {
-                    builder->CreateStore(new_values[i], var_allocas[i]);
+                    Value* target = (i < iteration_values.size() && iteration_values[i])
+                        ? iteration_values[i] : var_allocas[i];
+                    builder->CreateStore(new_values[i], target);
+                } else if (i < iteration_values.size() && iteration_values[i]) {
+                    // No step: the next iteration's variable starts from this
+                    // iteration's value, including any set! made to it.
+                    builder->CreateStore(
+                        builder->CreateLoad(tagged_value_type, var_allocas[i]),
+                        iteration_values[i]);
                 }
             }
 
@@ -32631,6 +32687,19 @@ bool EshkolLLVMCodeGen::astScanVar(const eshkol_ast_t* ast, const std::string& v
                 return false;
             }
             case AstRoute::WithRegion:
+                // A set! of an enclosing binding from inside a with-region body
+                // stores a value that may live in that region into a location
+                // that outlives it. Such a binding gets an arena cell, owned by
+                // the region current at binding time, so codegenSet's region
+                // write barrier can tell from the cell's address where the
+                // value has to be promoted to. A stack slot has no owner the
+                // barrier could find.
+                if (mode == VarScanMode::ObservationContext && scope_depth == 0) {
+                    for (uint64_t i = 0; i < op->with_region_op.num_body_exprs; i++) {
+                        if (astScanVar(&op->with_region_op.body[i], var,
+                                       VarScanMode::SetTarget, scope_depth)) return true;
+                    }
+                }
                 for (uint64_t i = 0; i < op->with_region_op.num_body_exprs; i++) {
                     if (astScanVar(&op->with_region_op.body[i], var, mode, scope_depth)) return true;
                 }
@@ -34523,7 +34592,7 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         // GlobalVariable: closure contains pointer (packed as int64)
                         was_alloca_capture = true;
                         eshkol_debug("GlobalVariable capture detected for %s", var_name.c_str());
-                    } else if (mutable_loop_captures_.count(var_name) &&
+                    } else if (shared_named_let_cells_.count(outer_it->second) &&
                                isa<Argument>(outer_it->second) &&
                                outer_it->second->getType()->isPointerTy()) {
                         // CLOSURE-OVER-NAMED-LET-LOOPVAR FIX: outer scope is the
@@ -34697,7 +34766,8 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         op->lambda_op.parameters[i].variable.id) {
                         std::string pname = op->lambda_op.parameters[i].variable.id;
                         if (astSetsVar(op->lambda_op.body, pname)) {
-                            Value* box = astHasEscapingCallCC(op->lambda_op.body)
+                            Value* box = (astHasEscapingCallCC(op->lambda_op.body) ||
+                                           astVarCapturedByNestedClosure(op->lambda_op.body, pname))
                                 ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                                     {getArenaPtr(), sizeConst(16)}, pname + "_cell"))
                                 : static_cast<Value*>(builder->CreateAlloca(
@@ -34715,7 +34785,8 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
             if (is_variadic && box_arg_it != lambda_func->arg_end() &&
                 astSetsVar(op->lambda_op.body, op->lambda_op.rest_param)) {
                 std::string pname = op->lambda_op.rest_param;
-                Value* box = astHasEscapingCallCC(op->lambda_op.body)
+                Value* box = (astHasEscapingCallCC(op->lambda_op.body) ||
+                                           astVarCapturedByNestedClosure(op->lambda_op.body, pname))
                     ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                         {getArenaPtr(), sizeConst(16)}, pname + "_rest_cell"))
                     : static_cast<Value*>(builder->CreateAlloca(
@@ -35135,7 +35206,7 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                             }
                         } else if (var_value->getType()->isPointerTy()) {
                             // This is a pointer to a captured variable (from mutable capture fix)
-                            if (mutable_loop_captures_.count(var_name)) {
+                            if (shared_named_let_cells_.count(var_value)) {
                                 // CLOSURE-OVER-NAMED-LET-LOOPVAR FIX: this pointer Argument
                                 // (`<fv>_cap`) refers to arena storage codegenNamedLet moved
                                 // because the var is set!-mutated in the loop body. Pointer-pass
@@ -35532,8 +35603,21 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
         // the shared arena storage (where the loop-body closure's set! landed),
         // not the now-stale stack alloca.
         std::vector<std::pair<std::string, Value*>> arena_moved_captures;
+        // Parallel to capture_outer_ptrs: whether the cell passed for each free
+        // variable is the variable's own durable storage, which a closure in the
+        // loop body must then capture by pointer (shared_named_let_cells_).
+        std::vector<bool> capture_shared;
+        capture_shared.reserve(free_vars.size());
         for (const std::string& fv : free_vars) {
             Value* outer_val = nullptr;
+            const size_t ptrs_before = capture_outer_ptrs.size();
+            bool fv_shared = false;
+            // Every exit from this iteration records exactly one entry.
+            struct SharedRecord {
+                std::vector<bool>& flags; std::vector<Value*>& ptrs;
+                size_t before; bool& shared;
+                ~SharedRecord() { if (ptrs.size() > before) flags.push_back(shared); }
+            } shared_record{capture_shared, capture_outer_ptrs, ptrs_before, fv_shared};
 
             auto it = prev_symbols.find(fv);
             if (it != prev_symbols.end()) {
@@ -35607,7 +35691,7 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                 builder->CreateStore(
                     builder->CreateLoad(tagged_value_type, outer_val), arena_storage);
                 symbol_table[fv] = arena_storage;
-                mutable_loop_captures_.insert(fv);
+                fv_shared = true;
                 arena_moved_captures.push_back({fv, arena_storage});
                 capture_outer_ptrs.push_back(arena_storage);
                 eshkol_debug("Named let '%s': arena-moved set!-mutated capture '%s'",
@@ -35622,28 +35706,38 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
             // closure created in the body — the loop-body closure would otherwise
             // by-value-load the pointer-typed `_cap` Argument (codegenLambda's
             // Argument branch) and snapshot the value, silently dropping the
-            // mutation. Record it in mutable_loop_captures_ so codegenLambda
+            // mutation. Record it in shared_named_let_cells_ so codegenLambda
             // pointer-passes the `_cap` Argument instead, keeping the closure
             // aliased to the real cell. (The AllocaInst+set! case above already
             // arena-moves and records; these branches cover the non-alloca cells.)
             const bool body_mutates_capture = astSetsVar(op->let_op.body, fv);
 
+            // Durable shared cells: the cell a closure unpacked from its
+            // environment, arena storage (a captured set!-mutated variable
+            // lives there from its binding on), or an enclosing loop's
+            // capture parameter that is itself shared. A closure in the body
+            // shares them as they are.
+            const bool durable_cell =
+                isa<IntToPtrInst>(outer_val) ||
+                (isa<CallInst>(outer_val) && outer_val->getType()->isPointerTy()) ||
+                shared_named_let_cells_.count(outer_val) != 0;
+
             // Already a pointer we can pass directly.
             if (isa<AllocaInst>(outer_val) || isa<GlobalVariable>(outer_val) ||
                 isa<IntToPtrInst>(outer_val)) {
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
+                fv_shared = body_mutates_capture || durable_cell;
                 capture_outer_ptrs.push_back(outer_val);
                 continue;
             }
             if (isa<Argument>(outer_val) && outer_val->getType()->isPointerTy()) {
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
+                fv_shared = body_mutates_capture || durable_cell;
                 capture_outer_ptrs.push_back(outer_val);
                 continue;
             }
             if (outer_val->getType()->isPointerTy()) {
                 // Generic pointer instruction (e.g., GEP, BitCast yielding a
                 // tagged_value*). Pass directly.
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
+                fv_shared = body_mutates_capture || durable_cell;
                 capture_outer_ptrs.push_back(outer_val);
                 continue;
             }
@@ -35757,7 +35851,19 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
         }
         for (size_t i = 0; i < free_vars.size(); i++, ++arg_it) {
             arg_it->setName(free_vars[i] + "_cap");
+            if (i < capture_shared.size() && capture_shared[i]) {
+                shared_named_let_cells_.insert(&*arg_it);
+                // Direct callers outside this file (the AD operators calling
+                // an inline lambda) read the convention from the parameter.
+                loop_func->addParamAttr(arg_it->getArgNo(),
+                                        Attribute::get(*context, "eshkol.shared-cell"));
+            }
         }
+        // The loop procedure's arity is its bindings; the trailing parameters
+        // are capture cells. Operators that call it directly (gradient,
+        // jacobian, hessian) read the split from here.
+        function_arity_table[func_name] = param_names.size();
+        loop_func->addFnAttr("eshkol.user-arity", std::to_string(param_names.size()));
 
         // Bug X (Noesis 2026-04-30): save the prior bindings under
         // `loop_name` so we can restore them after the body+call have

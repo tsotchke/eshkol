@@ -6897,6 +6897,33 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
             FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
     endif()
+    # A procedure made inside a named let reads the parameters and locals of
+    # the procedure around the named let and of enclosing named lets, after
+    # those frames have returned, and sees every set! made to them; derivative,
+    # gradient, jacobian and hessian accept a named-let procedure as they
+    # accept its letrec spelling.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_vm_capture_test.esk")
+        add_test(
+            NAME named_let_vm_capture_jit
+            COMMAND $<TARGET_FILE:eshkol-run> -r
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_vm_capture_test.esk"
+                    -L"${CMAKE_CURRENT_BINARY_DIR}"
+        )
+        set_tests_properties(named_let_vm_capture_jit PROPERTIES
+            TIMEOUT 360
+            ENVIRONMENT "ESHKOL_JIT_CACHE=0"
+            PASS_REGULAR_EXPRESSION "PASS: procedures made inside a named let read every enclosing variable"
+            FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
+        add_test(
+            NAME named_let_vm_capture_aot
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -O 1 -o '${CMAKE_CURRENT_BINARY_DIR}/named_let_vm_capture_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_vm_capture_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' 2>&1 && '${CMAKE_CURRENT_BINARY_DIR}/named_let_vm_capture_aot'"
+        )
+        set_tests_properties(named_let_vm_capture_aot PROPERTIES
+            TIMEOUT 480
+            PASS_REGULAR_EXPRESSION "PASS: procedures made inside a named let read every enclosing variable"
+            FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
+    endif()
     # ESH-0369: higher-order derivatives through a VARIABLE-BOUND derivative
     # closure. `(define df (derivative f))` then `(derivative df)` returned 0.0
     # (the emitted closure unpacked its argument to a raw double, destroying an
@@ -8856,6 +8883,132 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0;ESHKOL_VM_NO_DISASM=1"
             PASS_REGULAR_EXPRESSION "RESULT: PASS"
             FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal")
+
+    # Routes by which region data can outlive its region (outer vector, hash
+    # table, pair, closure, top-level set!, continuation, nested result), with
+    # freed memory and indices reused before anything is read back. The VM also runs it with the
+    # independent post-exit audit made fatal.
+    set(_region_escape_routes_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_routes_test.esk")
+    add_test(NAME region_escape_routes_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_escape_routes_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_escape_routes_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_escape_routes_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_escape_routes_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    # Promise memo, enclosing-local and captured-variable set! routes.
+    set(_region_escape_mutable_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_mutable_state_test.esk")
+    add_test(NAME region_escape_mutable_state_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_escape_mutable_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_escape_mutable_state_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_escape_mutable_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_escape_mutable_state_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    # Captures taken in a named let inside a region, read after the exit has
+    # pruned the records of the closures it freed and the frame's slots are reused.
+    set(_region_namedlet_prune_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_namedlet_capture_prune_test.esk")
+    add_test(NAME region_namedlet_capture_prune_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_namedlet_prune_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_namedlet_capture_prune_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_namedlet_prune_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_namedlet_capture_prune_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    # An assignment cell reached other than through a closure capture: value
+    # stored into an outer vector, a continuation re-entering its scope, nested
+    # region writes, and accessors returned past the binding procedure.
+    set(_region_cell_routes_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_assignment_cell_routes_test.esk")
+    add_test(NAME region_assignment_cell_routes_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_cell_routes_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_assignment_cell_routes_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_cell_routes_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_assignment_cell_routes_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set(_region_escape_routes_tests region_escape_routes_jit region_escape_routes_aot
+        region_escape_mutable_state_jit region_escape_mutable_state_aot
+        region_namedlet_capture_prune_jit region_namedlet_capture_prune_aot
+        region_assignment_cell_routes_jit region_assignment_cell_routes_aot)
+    if(NOT WIN32)
+        add_test(NAME region_escape_routes_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
+        add_test(NAME region_escape_routes_vm_verify
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
+        set_tests_properties(region_escape_routes_vm_verify PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
+        add_test(NAME region_namedlet_capture_prune_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_namedlet_prune_source}")
+        add_test(NAME region_assignment_cell_routes_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_cell_routes_source}")
+        list(APPEND _region_escape_routes_tests region_escape_routes_vm
+             region_escape_routes_vm_verify region_namedlet_capture_prune_vm
+             region_assignment_cell_routes_vm)
+    endif()
+    set_tests_properties(${_region_escape_routes_tests}
+        PROPERTIES
+            TIMEOUT 600
+            LABELS "memory;regions;parity"
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|LLVM module verification failed|fatal signal")
+    set_tests_properties(region_escape_routes_jit region_escape_routes_aot
+        region_escape_mutable_state_jit region_escape_mutable_state_aot
+        region_namedlet_capture_prune_jit region_namedlet_capture_prune_aot
+        region_assignment_cell_routes_jit region_assignment_cell_routes_aot
+        PROPERTIES ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0")
+    if(NOT WIN32)
+        set_tests_properties(region_escape_routes_vm region_namedlet_capture_prune_vm
+            region_assignment_cell_routes_vm
+            PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
+        add_test(NAME region_escape_mutable_state_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
+        add_test(NAME region_escape_mutable_state_vm_verify
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
+        set_tests_properties(region_escape_mutable_state_vm region_escape_mutable_state_vm_verify
+            PROPERTIES
+                TIMEOUT 600
+                LABELS "memory;regions;vm"
+                PASS_REGULAR_EXPRESSION "RESULT: PASS"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal"
+                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
+        set_tests_properties(region_escape_mutable_state_vm_verify PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
+        # Same three region programs in the shipping configuration, with every
+        # remembered-set mark checked against a whole-heap mark (fatal on a miss).
+        foreach(_audit_case
+                region_escape_routes:${_region_escape_routes_source}
+                region_escape_mutable_state:${_region_escape_mutable_source}
+                region_namedlet_capture_prune:${_region_namedlet_prune_source}
+                region_assignment_cell_routes:${_region_cell_routes_source})
+            string(REGEX REPLACE ":.*" "" _audit_name "${_audit_case}")
+            string(REGEX REPLACE "^[^:]*:" "" _audit_src "${_audit_case}")
+            add_test(NAME ${_audit_name}_vm_audit
+                COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_audit_src}")
+            set_tests_properties(${_audit_name}_vm_audit PROPERTIES
+                TIMEOUT 600
+                LABELS "memory;regions;vm"
+                PASS_REGULAR_EXPRESSION "RESULT: PASS"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal"
+                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_AUDIT_REMEMBERED=1")
+        endforeach()
+    endif()
 
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
         add_test(NAME llvm_codegen_definition COMMAND "${Python3_EXECUTABLE}"
@@ -12441,6 +12594,27 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-vm-standalone-test AND NOT WIN32)
     add_test(NAME vm_process_hash_key COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/process_hash_key.py $<TARGET_FILE:vm_numeric_key_hash>)
     add_vm_runtime_test(vm_standard_port_roots)
+    # Leaving a with-region on the VM: exit work counted, never timed. The
+    # second run takes the per-object verification path and must agree.
+    add_vm_runtime_test(vm_region_exit_cost_test)
+    # Host stores into heap objects while a region is open: a registered host
+    # native, and an embedder store declared with eshkol_vm_host_note_mutation.
+    add_vm_runtime_test(vm_region_host_mutation_test)
+    set_tests_properties(vm_region_host_mutation_test PROPERTIES
+        TIMEOUT 300 LABELS "vm;memory;regions;embed"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:|AUDIT")
+    add_test(NAME vm_region_exit_cost_verify COMMAND vm_region_exit_cost_test)
+    # The shipping configuration (bulk release + remembered-set mark) with every
+    # exit's remembered-set mark checked against a whole-heap mark.
+    add_test(NAME vm_region_exit_cost_audit COMMAND vm_region_exit_cost_test)
+    set_tests_properties(vm_region_exit_cost_test vm_region_exit_cost_verify
+        vm_region_exit_cost_audit PROPERTIES
+        TIMEOUT 300 LABELS "vm;memory;regions;regression"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:|AUDIT")
+    set_tests_properties(vm_region_exit_cost_audit PROPERTIES
+        ENVIRONMENT "ESHKOL_VM_REGION_AUDIT_REMEMBERED=1")
+    set_tests_properties(vm_region_exit_cost_verify PROPERTIES
+        ENVIRONMENT "ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
     add_vm_runtime_test(gensym_shared_sequence)
     foreach(_dispatch IN ITEMS threaded switch)
         set(_dispatch_target vm_invalid_opcode_${_dispatch}_test)
@@ -12792,6 +12966,30 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
                 TIMEOUT 300
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
                 PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
+                FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_vm_capture.esk")
+        add_test(
+            NAME named_let_vm_capture_vm_source_smoke
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_vm_capture.esk"
+        )
+        set_tests_properties(named_let_vm_capture_vm_source_smoke
+            PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: procedures made inside a named let read every enclosing variable"
+                FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
+        add_test(
+            NAME named_let_vm_capture_vm_eskb_smoke
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' --profile hosted-vm --emit-eskb '${CMAKE_CURRENT_BINARY_DIR}/named_let_vm_capture.eskb' '${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_vm_capture.esk' && '$<TARGET_FILE:eshkol-vm-standalone-test>' '${CMAKE_CURRENT_BINARY_DIR}/named_let_vm_capture.eskb'"
+        )
+        set_tests_properties(named_let_vm_capture_vm_eskb_smoke
+            PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: procedures made inside a named let read every enclosing variable"
                 FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
     endif()
     add_test(
