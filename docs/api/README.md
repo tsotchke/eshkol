@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3320/8312 public symbols documented (39.9%), 4992 undocumented.
+**Coverage:** 3322/8315 public symbols documented (40.0%), 4993 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -49,7 +49,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1380/3449 symbols documented.
+1382/3452 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -77,10 +77,10 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/ir_builder.h`](backend/ir_builder.md) | 10 | 0 |
 | [`backend/libm_codegen.h`](backend/libm_codegen.md) | 5 | 5 |
 | [`backend/link_probe.h`](backend/link_probe.md) | 1 | 1 |
-| [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 1000 | 33 |
+| [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 1002 | 34 |
 | [`backend/llvm_compat.h`](backend/llvm_compat.md) | 4 | 0 |
 | [`backend/logic_workspace_codegen.h`](backend/logic_workspace_codegen.md) | 43 | 25 |
-| [`backend/map_codegen.h`](backend/map_codegen.md) | 54 | 23 |
+| [`backend/map_codegen.h`](backend/map_codegen.md) | 55 | 24 |
 | [`backend/memory_codegen.h`](backend/memory_codegen.md) | 94 | 41 |
 | [`backend/mutation_observation.h`](backend/mutation_observation.md) | 8 | 0 |
 | [`backend/noreturn_blocks.h`](backend/noreturn_blocks.md) | 6 | 0 |
