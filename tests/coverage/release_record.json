@@ -5,7 +5,7 @@
   "previous_tag": "v1.3.6-evolve",
   "release_date": "2026-12-04",
   "status": "PREPARED FOR PUBLICATION",
-  "ctest_total": 1672,
+  "ctest_total": 1703,
   "vm_parity_total": 512,
   "sources": {
     "previous_tag": "the git tag of the preceding release; must resolve in a full-history checkout and be an ancestor of the release commit (scripts/check_changelog_completeness.py)",
