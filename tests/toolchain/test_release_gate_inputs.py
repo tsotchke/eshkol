@@ -262,5 +262,22 @@ class ReleasePreflightFailFast(unittest.TestCase):
         self.assertIn("--only-doc-claims", doc_runs)
         self.assertNotIn("eshkol_lang", doc_runs)
 
+
+class ConfigureNetworkRetry(unittest.TestCase):
+    def test_retry_wrapper_self_test(self):
+        result = subprocess.run([sys.executable, SCRIPTS / "cmake_configure_retry.py", "--self-test"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("self-test: FAIL", result.stdout)
+
+    def test_every_release_configure_is_wrapped(self):
+        import re
+        text = (ROOT / ".github/workflows/release.yml").read_text()
+        configures = [line.strip() for line in text.splitlines()
+                      if re.search(r"(^|\s|&\s)cmake (-S|@cmakeArgs)", line.strip())]
+        self.assertGreaterEqual(len(configures), 5, configures)
+        for line in configures:
+            self.assertIn("cmake_configure_retry.py --", line)
+
 if __name__ == "__main__":
     unittest.main()

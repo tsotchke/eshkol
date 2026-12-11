@@ -59,6 +59,9 @@ jobs:
       - name: Fail-fast preflight tests
         run: python3 tests/toolchain/test_release_gate_inputs.py
 
+      - name: Configure retry wrapper self-test
+        run: python3 scripts/cmake_configure_retry.py --self-test
+
   # The doc-claims residual gate needs ICC, which exists only on the
   # maintainer's self-hosted `eshkol` node. Runs only when ICC is configured
   # and never for pull requests from forks (no untrusted code on that node).
