@@ -1,0 +1,114 @@
+name: Release drift
+
+# Runs the build-free release checks on every change to master, so a commit
+# that breaks a release count, a doc claim, the changelog or the oracle shape
+# fails in its own pull request instead of hours into a release run.
+#
+# No paths-ignore: doc-only changes are exactly what the doc-claim and
+# surface-count checks grade.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release-static-preflight:
+    name: release-static-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # check_changelog_completeness.py walks <previous_tag>..HEAD.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: python -m pip install --quiet pyyaml
+
+      - name: Release preflight (preparation role, static checks)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import release_target; print(release_target.project_identity()[0])')"
+          echo "release tag from CMakeLists.txt: $tag"
+          # Covers changelog completeness, surface counts, the static half of
+          # verify_v1_3_release_evidence.py, oracle wiring and the rest of the
+          # build-free battery in scripts/release_preflight.py.
+          python3 scripts/release_preflight.py --tag "$tag" --role preparation
+
+      - name: Release-evidence verifier (static half)
+        run: python3 scripts/verify_v1_3_release_evidence.py --static-only
+
+      - name: Surface counts (report)
+        run: python3 scripts/check_surface_counts.py --no-trace
+
+      - name: Fail-fast preflight tests
+        run: python3 tests/toolchain/test_release_gate_inputs.py
+
+  # The doc-claims residual gate needs ICC, which exists only on the
+  # maintainer's self-hosted `eshkol` node. Runs only when ICC is configured
+  # and never for pull requests from forks (no untrusted code on that node).
+  release-doc-claims:
+    name: release-doc-claims
+    if: >-
+      vars.ICC_BIN != '' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, Linux, X64, eshkol]
+    timeout-minutes: 30
+    concurrency:
+      # One ICC reindex at a time on the shared alias below.
+      group: release-drift-doc-claims-icc
+      cancel-in-progress: false
+    env:
+      ICC_BIN: ${{ vars.ICC_BIN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Bind a dedicated ICC alias to this checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -x "$ICC_BIN" ]]; then
+            echo "::error::ICC_BIN='$ICC_BIN' is not executable on this runner."
+            exit 1
+          fi
+          # A stable alias per runner workspace. It is never the maintainer's
+          # repository and never a release-CI alias, so a running release is
+          # not rebound.
+          key="$(printf '%s' "$GITHUB_WORKSPACE" | sha256sum | cut -c1-12)"
+          alias="eshkol-release-drift-ci-$key"
+          resolved="$("$ICC_BIN" resolve --repo "$alias" --format json 2>/dev/null \
+            | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["repo"]["path"] if v.get("ok") else "")' \
+            || true)"
+          if [[ -z "$resolved" ]]; then
+            "$ICC_BIN" register --name "$alias" --path "$GITHUB_WORKSPACE" >/dev/null
+          elif [[ "$(realpath "$resolved")" != "$(realpath "$GITHUB_WORKSPACE")" ]]; then
+            echo "::error::ICC alias $alias already names another checkout: $resolved"
+            exit 1
+          fi
+          echo "ICC_REPO=$alias" >> "$GITHUB_ENV"
+
+      - name: Doc-claims residual (reindex + grade)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import release_target; print(release_target.project_identity()[0])')"
+          python3 scripts/release_preflight.py --tag "$tag" --role preparation \
+            --only-doc-claims --icc-bin "$ICC_BIN" --icc-repo "$ICC_REPO" --reindex

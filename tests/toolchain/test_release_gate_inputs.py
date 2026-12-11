@@ -241,5 +241,26 @@ class ReleasePreflightFailFast(unittest.TestCase):
         producers = (ROOT / "scripts/run_v1_3_release_producers.sh").read_text()
         self.assertIn("scripts/check_doc_claims_residual.py", producers)
 
+    def test_master_drift_workflow_runs_static_release_checks(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/release-drift.yml").read_text())
+        triggers = workflow.get("on", workflow.get(True))
+        for event in ("push", "pull_request"):
+            self.assertEqual(triggers[event]["branches"], ["master"])
+            # Doc-only commits must still be graded.
+            self.assertNotIn("paths-ignore", triggers[event])
+            self.assertNotIn("paths", triggers[event])
+        static = workflow["jobs"]["release-static-preflight"]
+        self.assertEqual(static["runs-on"], "ubuntu-latest")
+        self.assertLessEqual(static["timeout-minutes"], 10)
+        runs = "\n".join(step.get("run", "") for step in static["steps"])
+        self.assertIn("scripts/release_preflight.py", runs)
+        self.assertIn("--role preparation", runs)
+        self.assertIn("--static-only", runs)
+        doc = workflow["jobs"]["release-doc-claims"]
+        self.assertIn("head.repo.full_name == github.repository", doc["if"])
+        doc_runs = "\n".join(step.get("run", "") for step in doc["steps"])
+        self.assertIn("--only-doc-claims", doc_runs)
+        self.assertNotIn("eshkol_lang", doc_runs)
+
 if __name__ == "__main__":
     unittest.main()
