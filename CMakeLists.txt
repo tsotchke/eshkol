@@ -8925,7 +8925,13 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
         set_tests_properties(region_escape_routes_vm_verify PROPERTIES
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
-        list(APPEND _region_escape_routes_tests region_escape_routes_vm region_escape_routes_vm_verify)
+        add_test(NAME region_namedlet_capture_prune_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_namedlet_prune_source}")
+        add_test(NAME region_assignment_cell_routes_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_cell_routes_source}")
+        list(APPEND _region_escape_routes_tests region_escape_routes_vm
+             region_escape_routes_vm_verify region_namedlet_capture_prune_vm
+             region_assignment_cell_routes_vm)
     endif()
     set_tests_properties(${_region_escape_routes_tests}
         PROPERTIES
@@ -8943,12 +8949,6 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             region_assignment_cell_routes_vm
             PROPERTIES
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
-        add_test(NAME region_namedlet_capture_prune_vm
-            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_namedlet_prune_source}")
-        add_test(NAME region_assignment_cell_routes_vm
-            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_cell_routes_source}")
-        list(APPEND _region_escape_routes_tests region_namedlet_capture_prune_vm
-             region_assignment_cell_routes_vm)
         add_test(NAME region_escape_mutable_state_vm
             COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
         add_test(NAME region_escape_mutable_state_vm_verify
