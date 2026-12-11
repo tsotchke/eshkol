@@ -920,10 +920,13 @@ void MapCodegen::loadCapturedValues(
                                 var_name.c_str(), lambda_name.c_str());
                 }
             } else {
-                // MUTABLE CAPTURE FIX: Fallback to null pointer instead of packed zero
+                // A capture with no storage is a compile error: the callee
+                // would dereference whatever cell it was handed.
+                eshkol_error("map: captured variable '%s' of '%s' is not reachable "
+                             "from the function being emitted",
+                             var_name.c_str(), lambda_name.c_str());
+                ctx_.markFatalCodegenError();
                 args.push_back(ConstantPointerNull::get(ctx_.ptrType()));
-                eshkol_warn("Map: capture '%s' not found for lambda '%s', using null pointer",
-                            var_name.c_str(), lambda_name.c_str());
             }
         }
     }

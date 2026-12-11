@@ -214,7 +214,22 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          brew install llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite
+          # Install only what is missing and never upgrade what the runner image
+          # already provides: on Intel images Homebrew has no bottles, so an
+          # upgrade rebuilds the whole dependency tree from source. The image also
+          # ships a python.org framework whose /usr/local/bin links collide with
+          # Homebrew's python (an llvm dependency); after a link conflict the
+          # formula is built and only needs its links overwritten.
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
+                 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          pkgs=(llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite)
+          if ! brew install "${pkgs[@]}"; then
+            for f in $(brew list --formula -1); do
+              brew link --overwrite "$f" >/dev/null 2>&1 || true
+            done
+            brew install "${pkgs[@]}"
+          fi
+          for f in "${pkgs[@]}"; do brew list --versions "$f" >/dev/null; done
 
       - name: Configure
         shell: bash

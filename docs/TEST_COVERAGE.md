@@ -3,7 +3,7 @@
 ## v1.4.0-connection final-source qualification contract
 
 Publication requires
-<!-- release-record:ctest -->CTest **1,670/1,670**<!-- /release-record --> and
+<!-- release-record:ctest -->CTest **1,672/1,672**<!-- /release-record --> and
 <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->
 at the final source commit, with independent exact-commit evidence, 100%
 execution-backed language coverage (1,702/1,702 constructs, 0 deficit), and an
@@ -115,7 +115,7 @@ comprehensive test suite:
 |------|--------|-------------|
 | `scripts/run_vm_tests.sh` | 50/50 source tests | Standalone VM source programs with verified output capture |
 | `build/test_vm_c_api` | 81/81 checks | Public C ABI, in-memory chunks, host native callbacks, futures |
-| `ctest --test-dir build` | <!-- release-record:ctest-cell -->1,670/1,670 tests<!-- /release-record --> required | The whole CTest suite, including the VM standalone smoke target; gated by `scripts/run_ctest_gate.sh` and read by the release oracle |
+| `ctest --test-dir build` | <!-- release-record:ctest-cell -->1,672/1,672 tests<!-- /release-record --> required | The whole CTest suite, including the VM standalone smoke target; gated by `scripts/run_ctest_gate.sh` and read by the release oracle |
 
 Primary test command:
 ```bash

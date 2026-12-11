@@ -3373,19 +3373,50 @@ private:
 
     /**
      * @brief Materialise a first-class closure for a named-let loop procedure
-     *        used as a VALUE, or nullptr when the capture cells are not
-     *        reachable from the function currently being emitted.
+     *        used as a VALUE.
      *
-     * Each capture's shared cell is located the same three ways the rest of the
-     * backend locates one: the loop function's own `<fv>_cap` pointer argument,
-     * an enclosing lambda's `captured_<fv>` slot (which holds the cell address
-     * as a tagged int64), or the symbol table when the cell is a plain alloca /
-     * global / pointer instruction of the active function. Returning nullptr
-     * (rather than guessing) keeps the old behaviour for any shape not covered,
-     * so this can never make a working program worse.
+     * Each capture cell comes from namedLetCaptureCell, the resolver a direct
+     * call into the loop uses. When a cell is not reachable from the function
+     * being emitted, a compile error is reported and nullptr returned.
      */
     Value* codegenNamedLetEscapeClosure(const std::string& loop_name,
                                         const NamedLetEscapeInfo& info);
+
+    /** @brief True when @p fn is a named-let loop function (it takes one
+     *         capture-cell pointer per free variable after its parameters). */
+    bool isNamedLetLoopFunction(const Function* fn) const;
+
+    /**
+     * @brief The cell through which a named-let loop entered from the function
+     *        being emitted reaches its free variable @p fv, or nullptr.
+     *
+     * The one capture resolver for named-let loops: direct calls
+     * (appendNamedLetCaptureArguments) and the escape closure built when the
+     * loop is used as a value both take their cells from here. The cell is
+     * the pointer codegenVariable reads @p fv through in @p active_fn (one
+     * load), a fresh cell for a raw SSA value (arena storage when
+     * @p outlives_frame), or the function's own
+     * `<fv>_cap` forward.
+     */
+    Value* namedLetCaptureCell(const std::string& fv, Function* active_fn, bool outlives_frame);
+
+    /**
+     * @brief Append the capture-cell pointers a direct call to the named-let
+     *        loop function @p callee needs, resolved at the current call site.
+     *
+     * Used by the named let's own calls; built-ins that take the procedure
+     * by name call its escape closure instead (resolveLambdaFunction). Each
+     * cell is the current scope's binding
+     * of the free variable when it belongs to the function being emitted
+     * (a raw SSA value is given a fresh cell), else the active function's own
+     * `<fv>_cap` / `captured_<fv>` parameter. A variable reachable by none of
+     * these is a compile error; no null cell is ever passed.
+     *
+     * @return true when @p callee is not a loop function or every capture was
+     *         appended; false after reporting an error.
+     */
+    bool appendNamedLetCaptureArguments(Function* callee, std::vector<Value*>& args,
+                                        const char* site);
 
     // Named let: (let loop ((var init) ...) body)
     // Transforms to: (letrec ((loop (lambda (var ...) body))) (loop init ...))
