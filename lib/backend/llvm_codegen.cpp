@@ -10950,7 +10950,8 @@ Value* EshkolLLVMCodeGen::codegenVariable(const eshkol_ast_t* ast) {
                 uint64_t packed_info = (arity & 0xFFFF) << 32;
                 Value* packed_info_val = ConstantInt::get(int64_type, packed_info);
                 Value* sexpr_ptr = intPtrConst(0);
-                uint64_t return_type_info_val = CLOSURE_RETURN_UNKNOWN | (arity << 8);
+                uint64_t return_type_info_val =
+                    ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_UNKNOWN, arity, 0);
                 Value* return_type_info = intPtrConst(return_type_info_val);
                 Value* closure_name =
                     ConstantPointerNull::get(PointerType::getUnqual(*context));
@@ -10978,7 +10979,8 @@ Value* EshkolLLVMCodeGen::codegenVariable(const eshkol_ast_t* ast) {
                 Value* packed_info_val = ConstantInt::get(int64_type, packed_info);
                 Value* sexpr_ptr = intPtrConst(0);
                 // Predicates return booleans
-                uint64_t return_type_info_val = CLOSURE_RETURN_SCALAR | (1 << 8);
+                uint64_t return_type_info_val =
+                    ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_SCALAR, 1, 0);
                 Value* return_type_info = intPtrConst(return_type_info_val);
                 Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
                 // Use with_header allocator for consolidated CALLABLE type
@@ -11002,7 +11004,8 @@ Value* EshkolLLVMCodeGen::codegenVariable(const eshkol_ast_t* ast) {
                 uint64_t packed_info = 0 | (2ULL << 32);  // no captures, arity=2
                 Value* packed_info_val = ConstantInt::get(int64_type, packed_info);
                 Value* sexpr_ptr = intPtrConst(0);
-                uint64_t return_type_info_val = CLOSURE_RETURN_SCALAR | (2 << 8);
+                uint64_t return_type_info_val =
+                    ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_SCALAR, 2, 0);
                 Value* return_type_info = intPtrConst(return_type_info_val);
                 Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
                 Value* closure_ptr = builder->CreateCall(getArenaAllocateClosureWithHeaderFunc(),
@@ -11030,7 +11033,8 @@ Value* EshkolLLVMCodeGen::codegenVariable(const eshkol_ast_t* ast) {
                 uint64_t packed_info = 0 | (1ULL << 32);  // no captures, arity=1
                 Value* packed_info_val = ConstantInt::get(int64_type, packed_info);
                 Value* sexpr_ptr = intPtrConst(0);
-                uint64_t return_type_info_val = CLOSURE_RETURN_SCALAR | (1 << 8);
+                uint64_t return_type_info_val =
+                    ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_SCALAR, 1, 0);
                 Value* return_type_info = intPtrConst(return_type_info_val);
                 Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
                 Value* closure_ptr = builder->CreateCall(getArenaAllocateClosureWithHeaderFunc(),
@@ -11086,7 +11090,8 @@ Value* EshkolLLVMCodeGen::codegenVariable(const eshkol_ast_t* ast) {
             uint64_t packed_info = 0 | (1ULL << 32); // no captures, arity=1
             Value* packed_info_val = ConstantInt::get(int64_type, packed_info);
             Value* sexpr_ptr = intPtrConst(0);
-            uint64_t return_type_info_val = CLOSURE_RETURN_UNKNOWN | (1ULL << 8);
+            uint64_t return_type_info_val =
+                ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_UNKNOWN, 1, 0);
             Value* return_type_info = intPtrConst(return_type_info_val);
             Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
             Value* closure_ptr = builder->CreateCall(getArenaAllocateClosureWithHeaderFunc(),
@@ -11116,7 +11121,8 @@ Value* EshkolLLVMCodeGen::codegenVariable(const eshkol_ast_t* ast) {
                 Value* sexpr_ptr = intPtrConst(0);
                 // cons returns a list (pair), car/cdr return unknown
                 uint64_t return_type = (var_name == "cons") ? CLOSURE_RETURN_LIST : CLOSURE_RETURN_UNKNOWN;
-                uint64_t return_type_info_val = return_type | (arity << 8);
+                uint64_t return_type_info_val =
+                    ESHKOL_CLOSURE_RETURN_TYPE_INFO(return_type, arity, 0);
                 Value* return_type_info = intPtrConst(return_type_info_val);
                 Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
                 // Use with_header allocator for consolidated CALLABLE type
@@ -11313,7 +11319,8 @@ Value* EshkolLLVMCodeGen::codegenVariable(const eshkol_ast_t* ast) {
                 Value* sexpr_ptr = intPtrConst(0);
 
                 // Return type unknown
-                uint64_t return_type_info_val = CLOSURE_RETURN_UNKNOWN | (arity_field << 8);
+                uint64_t return_type_info_val =
+                    ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_UNKNOWN, arity_field, 0);
                 Value* return_type_info = intPtrConst(return_type_info_val);
                 Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
 
@@ -35300,9 +35307,8 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                 return_type_category = closureReturnCategoryForHottType(declared_type);
                 hott_type_id = declared_type.id;
             }
-            uint64_t return_type_info = (uint64_t)return_type_category;
-            return_type_info |= ((uint64_t)(op->lambda_op.num_params & 0xFF)) << 8;
-            return_type_info |= ((uint64_t)hott_type_id) << 16;  // Pack HoTT type ID into bits 16-47
+            uint64_t return_type_info = ESHKOL_CLOSURE_RETURN_TYPE_INFO(
+                return_type_category, op->lambda_op.num_params, hott_type_id);
             Value* return_type_val = intPtrConst(return_type_info);
 
             eshkol_debug("Closure %s: packed_info=0x%llx (captures=%zu, fixed_params=%llu, variadic=%d), return_type=%d",
@@ -35582,9 +35588,8 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
             return_type_category = closureReturnCategoryForHottType(declared_type);
             hott_type_id = declared_type.id;
         }
-        uint64_t return_type_info_val = (uint64_t)return_type_category;
-        return_type_info_val |= ((uint64_t)(op->lambda_op.num_params & 0xFF)) << 8;
-        return_type_info_val |= ((uint64_t)hott_type_id) << 16;  // Pack HoTT type ID into bits 16-47
+        uint64_t return_type_info_val = ESHKOL_CLOSURE_RETURN_TYPE_INFO(
+            return_type_category, op->lambda_op.num_params, hott_type_id);
         Value* return_type_info = intPtrConst(return_type_info_val);
         Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
 
@@ -35763,7 +35768,8 @@ Value* EshkolLLVMCodeGen::codegenNamedLetEscapeClosure(const std::string& loop_n
         packed_info |= (info.arity & 0xFFFF) << 32;
         Value* packed_info_val = sizeConst(packed_info);
         Value* sexpr_ptr = intPtrConst(0);
-        uint64_t return_type_info_val = CLOSURE_RETURN_UNKNOWN | ((info.arity & 0xFF) << 8);
+        uint64_t return_type_info_val =
+            ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_UNKNOWN, info.arity, 0);
         Value* return_type_info = intPtrConst(return_type_info_val);
         Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
         Value* closure_ptr = builder->CreateCall(

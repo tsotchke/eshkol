@@ -3643,7 +3643,8 @@ llvm::Value* AutodiffCodegen::derivativeHigherOrder(const eshkol_operations_t* o
     Value* packed_captures = ConstantInt::get(ctx_.int64Type(), packed_info);
     Value* sexpr_ptr = ConstantInt::get(ctx_.int64Type(), 0);
     // Derivative function returns a scalar
-    Value* return_type_info = ConstantInt::get(ctx_.int64Type(), CLOSURE_RETURN_SCALAR | (1 << 8));
+    Value* return_type_info = ConstantInt::get(ctx_.int64Type(),
+        ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_SCALAR, 1, 0));
     Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(ctx_.context()));
 
     // Use with_header allocator for consolidated CALLABLE type
@@ -4771,7 +4772,8 @@ llvm::Value* AutodiffCodegen::gradientHigherOrder(const eshkol_operations_t* op)
     Value* packed_captures = ConstantInt::get(ctx_.int64Type(), packed_info);
     Value* sexpr_ptr = ConstantInt::get(ctx_.int64Type(), 0);
     // Gradient returns a vector
-    Value* return_type_info = ConstantInt::get(ctx_.int64Type(), CLOSURE_RETURN_VECTOR | (1 << 8));
+    Value* return_type_info = ConstantInt::get(ctx_.int64Type(),
+        ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_VECTOR, 1, 0));
     Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(ctx_.context()));
     // Use with_header allocator for consolidated CALLABLE type
     Value* closure_ptr = ctx_.builder().CreateCall(get_closure_alloc_func_(callback_context_),
