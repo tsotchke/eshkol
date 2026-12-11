@@ -38,3 +38,8 @@ The reclassified set is:
 - `write_does_not_quote.esk`
 - `sqrt_exact_negative.esk`
 - `weh_handler_return_swallows_condition.esk`
+- `internal_define_let_initializer.esk`
+- `closure_nesting_32_levels.esk`
+- `dynamic_wind_nesting_33_levels.esk`
+- `append_improper_tail.esk`
+- `argument_evaluation_order.esk`
