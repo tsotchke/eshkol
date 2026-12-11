@@ -1,5 +1,5 @@
-; FILED: an internal define whose initializer is a let, let* or named let
-; yields a value that is not the initializer's result on the VM.
+; FILED: an internal define whose initializer binds its own locals (let, let*,
+; named let, do) yields a value that is not the initializer's result on the VM.
 ; native -r : 7
 ;             (2 7)
 ; vm        : error "+: expected numeric operands" (with a single-binding

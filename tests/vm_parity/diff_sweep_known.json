@@ -10,13 +10,13 @@
     {
       "id": "vm-internal-define-let-init",
       "class": "vm-error",
-      "pattern": "\\(define [a-z]+[0-9]+ \\((let|let\\*|letrec|with-region)[ (]",
-      "note": "An internal define whose initialiser is a let/let*/named let produces a garbage value on the VM: (define (f) (define w (let ((a 5)) a)) w) (display (f)) prints an endless #(#(#(... on the VM and 5 natively."
+      "pattern": "\\(define [a-z]+[0-9]+ \\((let|let\\*|letrec|with-region|do)[ (]",
+      "note": "An internal define whose initialiser binds its own locals (let, let*, named let, do) produces a garbage value on the VM: (define (f) (define w (let ((a 5)) a)) w) (display (f)) prints an endless #(#(#(... on the VM and 5 natively."
     },
     {
       "id": "vm-internal-define-let-init-value",
       "class": "vm-differs",
-      "pattern": "\\(define [a-z]+[0-9]+ \\((let|let\\*|letrec|with-region)[ (]",
+      "pattern": "\\(define [a-z]+[0-9]+ \\((let|let\\*|letrec|with-region|do)[ (]",
       "note": "Same behaviour as vm-internal-define-let-init when the garbage value happens to print as a number."
     }
   ],

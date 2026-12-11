@@ -131,7 +131,7 @@ found by the generative sweep, `scripts/run_vm_diff_sweep.py`), alongside two
 | repro | divergence |
 |---|---|
 | `display_newline_per_call.esk` | display appends a newline per call (the newline normalization above masks exactly this) |
-| `internal_define_let_initializer.esk` | an internal `define` whose initializer is a `let`/`let*`/named let yields a wrong value on the VM |
+| `internal_define_let_initializer.esk` | an internal `define` whose initializer binds its own locals (`let`, `let*`, named let, `do`) yields a wrong value on the VM |
 | `closure_nesting_32_levels.esk` | a variable captured through 32 or more nested lambdas is reported undefined on the VM |
 | `dynamic_wind_nesting_33_levels.esk` | more than 32 nested `dynamic-wind` extents stop the VM (`WIND STACK OVERFLOW`) |
 | `append_improper_tail.esk` | `(append (list 1) 2)` drops the non-list tail on the VM |
