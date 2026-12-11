@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3304/8283 public symbols documented (39.9%), 4979 undocumented.
+**Coverage:** 3308/8293 public symbols documented (39.9%), 4985 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -16,7 +16,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### (root headers)
 
-486/1076 symbols documented.
+488/1078 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -27,7 +27,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`agent_platform.h`](agent_platform.md) | 2 | 0 |
 | [`builtin_libraries.h`](builtin_libraries.md) | 4 | 1 |
 | [`driver_output_ownership.h`](driver_output_ownership.md) | 37 | 21 |
-| [`eshkol.h`](eshkol.md) | 378 | 215 |
+| [`eshkol.h`](eshkol.md) | 380 | 217 |
 | [`eshkol_ffi.h`](eshkol_ffi.md) | 45 | 33 |
 | [`exhaustive_dispatch.h`](exhaustive_dispatch.md) | 2 | 0 |
 | [`http_request_utils.h`](http_request_utils.md) | 42 | 16 |
@@ -49,7 +49,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1371/3430 symbols documented.
+1373/3438 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -99,6 +99,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/thread_pool.h`](backend/thread_pool.md) | 61 | 48 |
 | [`backend/type_system.h`](backend/type_system.md) | 77 | 21 |
 | [`backend/vm.h`](backend/vm.md) | 72 | 1 |
+| [`backend/vm_func_arity.h`](backend/vm_func_arity.md) | 8 | 2 |
 | [`backend/vm_host_ops.h`](backend/vm_host_ops.md) | 25 | 0 |
 | [`backend/vm_limits.h`](backend/vm_limits.md) | 25 | 0 |
 | [`backend/work_stealing_deque.h`](backend/work_stealing_deque.md) | 76 | 37 |

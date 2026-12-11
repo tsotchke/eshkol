@@ -551,10 +551,13 @@ static void vm_compile_operand_list(FuncChunk* c, Node* node, int first) {
  * (inc/eshkol/backend/vm_func_arity.h) represents far more than this. */
 static int vm_check_declared_arity(int fixed_params, const char* name) {
     if (fixed_params <= ESHKOL_MAX_PARAMETERS) return 1;
-    char message[160];
+    /* One wording for every engine: the native code generator refuses the
+     * same program in the same terms (checkProcedureParameterCount). */
+    char message[192];
     snprintf(message, sizeof(message),
-             "a procedure may declare at most %d parameters; this one declares %d",
-             ESHKOL_MAX_PARAMETERS, fixed_params);
+             "A procedure takes at most %d parameters; %s declares %llu",
+             ESHKOL_MAX_PARAMETERS, name ? name : "this procedure",
+             (unsigned long long)fixed_params);
     vm_compile_error(message, name);
     return 0;
 }
