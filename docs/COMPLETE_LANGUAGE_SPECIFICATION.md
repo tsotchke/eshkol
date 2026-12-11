@@ -338,14 +338,14 @@ callee reports; applying a wider one raises. One call spells out at most
 `ESHKOL_MAX_CALL_ARGUMENTS` (65535) arguments. All three constants are in
 `inc/eshkol/eshkol.h` and both engines enforce them.
 
-`apply` reaches those same bounds through its argument list, with one further
-refusal of its own: a procedure with more than
-`ESHKOL_MAX_VALUE_CALL_PARAMETERS` fixed parameters AND a rest parameter
-cannot be applied to a list longer than that bound. The dispatch stages the
-fixed arguments in a window of exactly that width, and a longer list would
-have to hold both the staged prefix and the rest list; the call raises rather
-than pass a truncated rest list. Such a procedure is still called by name
-with any number of arguments. Practical note beside the ceilings: the
+`apply` reaches those same bounds through its argument list and adds no bound
+of its own. A procedure with a rest parameter is applied to a list of any
+length: the dispatch stages the fixed arguments in a window as wide as the
+fixed parameter counts it dispatches on, and the rest list is the original
+list's own tail, advanced past that procedure's fixed count. The tail is
+shared rather than copied, so a long list costs nothing beyond the staged
+prefix and no element is dropped or duplicated. Practical note beside the
+ceilings: the
 compiler's own cost for a very wide call is linear in the argument count, but
 the code generator's output for one is a single very large function, and
 compiling it is dominated by LLVM -- a 4096-parameter procedure measures in

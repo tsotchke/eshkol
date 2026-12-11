@@ -10221,15 +10221,17 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_iteration_non_list_argument
         tests/vm_parity/engine_answers/iteration_non_list_argument.esk
         "${_iter_non_list}" "${_iter_non_list}" "${_iter_non_list}")
-    # The last line but one is the one documented difference: a procedure with
-    # more fixed parameters than a value call dispatches on, plus a rest
-    # parameter, applied to a longer list. Native refuses it rather than pass a
-    # truncated rest list; the bytecode engine has no such window and answers.
-    set(_apply_wide_native "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\nraised\\n(0 16 83)\\n")
-    set(_apply_wide_vm "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\n(0 16 283)\\n(0 16 83)\\n")
+    set(_apply_wide "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\n(0 16 283)\\n(0 16 83)\\n")
     add_engine_answer_test(engine_apply_wide_parameter_counts
         tests/vm_parity/engine_answers/apply_wide_parameter_counts.esk
-        "${_apply_wide_native}" "${_apply_wide_native}" "${_apply_wide_vm}")
+        "${_apply_wide}" "${_apply_wide}" "${_apply_wide}")
+    # A list longer than the dispatch window, against procedures of 17, 64 and
+    # 255 fixed parameters: the fixed values, then the rest list's length and
+    # its first and last element, so no element may be dropped or duplicated.
+    set(_apply_long "out:(0 16 238 17 254)\\n(0 16 239 17 255)\\n(0 16 240 17 256)\\n(0 16 283 17 299)\\n(0 16 4983 17 4999)\\n(0 63 191 64 254)\\n(0 63 192 64 255)\\n(0 63 193 64 256)\\n(0 63 236 64 299)\\n(0 63 4936 64 4999)\\n(0 254 0 none none)\\n(0 254 1 255 255)\\n(0 254 2 255 256)\\n(0 254 45 255 299)\\n(0 254 4745 255 4999)\\n")
+    add_engine_answer_test(engine_apply_long_list_rest
+        tests/vm_parity/engine_answers/apply_long_list_rest.esk
+        "${_apply_long}" "${_apply_long}" "${_apply_long}")
     set(_wide_rest "out:16\\n65\\n100\\n255\\n256\\n1024\\n(1 5 299)\\n")
     add_engine_answer_test(engine_wide_variadic_rest_list
         tests/vm_parity/engine_answers/wide_variadic_rest_list.esk

@@ -1326,6 +1326,15 @@ private:
      * them again.
      */
     Function* getOrCreateWideVariadicDispatcher(int args_at_this_site);
+    /**
+     * @brief The module's one dispatcher for apply with a long argument list.
+     *
+     * (procedure, staged prefix, total count, list) -> result. An arm's fixed
+     * arguments come from the staged prefix; a variadic procedure's rest list
+     * is the original list's own tail, so a list of any length is passed
+     * whole, sharing its cells rather than being copied again.
+     */
+    Function* getOrCreateWideApplyDispatcher();
     /** @brief Define the dispatcher, sized to the module's widest call. */
     void finalizeWideVariadicDispatcher();
     int wide_variadic_max_args_ = 0;
