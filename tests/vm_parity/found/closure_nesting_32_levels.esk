@@ -1,0 +1,6 @@
+; FILED: a variable captured through 32 or more nested lambda levels is
+; reported as undefined on the VM (31 levels work).
+; native -r : 7
+; vm        : error "undefined variable 'x'"
+(display (let ((x 7)) ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+(newline)

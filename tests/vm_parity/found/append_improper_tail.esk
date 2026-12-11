@@ -1,0 +1,6 @@
+; FILED: append with a non-list last argument drops that argument on the VM.
+; R7RS: the result shares the last argument, giving an improper list.
+; native -r : (1 . 2)
+; vm        : (1)
+(display (append (list 1) 2))
+(newline)

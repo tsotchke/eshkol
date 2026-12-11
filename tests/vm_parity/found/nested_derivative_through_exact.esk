@@ -1,0 +1,7 @@
+; FILED: an inner derivative whose result passes through exact/round inside the
+; function an outer derivative differentiates gives an unrelated value in
+; native code (JIT and AOT; the value changes from run to run).
+; native -r : 6.6...e-310 (varies)
+; vm        : 12.0
+(display (derivative (lambda (x) (* x (exact (round (derivative (lambda (y) (* y y 2.0)) 3.0))))) 3.0))
+(newline)

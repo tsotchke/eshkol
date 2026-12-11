@@ -124,12 +124,19 @@ like a successful run to a shell or to CI.
 ## found/ — verified divergences (in-subset programs, differing answers)
 
 Every file is a minimal repro with native-vs-VM expected output in its
-header. At v1.3.6-evolve one divergence remains filed here, alongside two `CONTROL`
-fixtures:
+header. At the v1.4.0 candidate the divergences below are filed here (most were
+found by the generative sweep, `scripts/run_vm_diff_sweep.py`), alongside two
+`CONTROL` fixtures:
 
 | repro | divergence |
 |---|---|
 | `display_newline_per_call.esk` | display appends a newline per call (the newline normalization above masks exactly this) |
+| `internal_define_let_initializer.esk` | an internal `define` whose initializer is a `let`/`let*`/named let yields a wrong value on the VM |
+| `closure_nesting_32_levels.esk` | a variable captured through 32 or more nested lambdas is reported undefined on the VM |
+| `dynamic_wind_nesting_33_levels.esk` | more than 32 nested `dynamic-wind` extents stop the VM (`WIND STACK OVERFLOW`) |
+| `append_improper_tail.esk` | `(append (list 1) 2)` drops the non-list tail on the VM |
+| `argument_evaluation_order.esk` | argument evaluation order differs (native left to right, VM right to left; both permitted by R7RS) |
+| `apply_non_list_argument.esk` | `(apply + 0)` returns 0 natively and raises on the VM |
 | `vm_tail_arity_ok.esk` | `CONTROL`: mutual tail calls between procedures of different arity are O(1) on the VM |
 | `vm_tail_indirect_ok.esk` | `CONTROL`: an indirect tail call through a procedure parameter is O(1) on the VM |
 
@@ -157,6 +164,10 @@ Divergences where **native is the side that departs from the specified result**
 
 | repro | divergence |
 |---|---|
+| `do_loop_closure_binding.esk` | closures made in a `do` loop inside a procedure all see the final loop value natively; R7RS rebinds per iteration (the VM does) |
+| `lambda_more_than_16_parameters.esk` | a lambda expression with more than 16 parameters reads its parameters incorrectly in native code |
+| `letrec_mutual_tail_calls.esk` | mutual tail calls between `letrec`-bound procedures grow the native stack |
+| `nested_derivative_through_exact.esk` | an inner `derivative` passed through `exact`/`round` inside an outer `derivative` gives an unrelated value natively |
 
 These are deliberately **not** in `corpus/` (they would hold the gate red);
 each is referenced from its `PARITY.tsv` gap row. When a divergence is fixed

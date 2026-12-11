@@ -16,18 +16,20 @@ Each program is classified as one of
   aot-differs  jit == VM paths, aot differs
   jit-differs  aot == VM paths, jit differs
   native-error jit and aot fail the same way while the VM paths complete
-  crash        an engine died on a signal, or reported a fatal error, while
-               another engine completed cleanly
+  crash        an engine died on a signal while another engine completed
   timeout      an engine exceeded the per-run time limit while another finished
   invalid      no engine completed (a generator defect; counted, not a finding)
+  vm-error / aot-error / jit-error  that engine failed while the others agreed
   mixed        any other disagreement pattern
 
 For every non-agreeing program the harness isolates the first disagreeing
 result line, delta-reduces that expression (keeping the prelude) while the
-same classification still holds, and files the minimal case under
-<workdir>/findings/<signature>/ together with each engine's output. Findings
-are deduplicated by a root signature: the classification plus the sorted set
-of special-form heads left in the minimal expression.
+same classification still holds (and the reference engine still prints only
+integers), and files the original program, the minimal program and each
+engine's output under <workdir>/raw/s<seed>-i<index>/. Findings are grouped
+by a signature: the classification plus the sorted set of special-form heads
+left in the minimal program; summary.json lists each signature with its
+smallest example.
 
 Disk use: every worker overwrites its own prog.* files, failing cases are
 copied to findings/ before the next program reuses the slot, and the run stops
@@ -192,9 +194,7 @@ def classify(res: dict) -> str:
         return "aot-differs" if res["aot"].status == "ok" else "aot-error"
     if vms and all(v == vms[0] for v in vms) and a == vms[0] and j != a:
         return "jit-differs" if res["jit"].status == "ok" else "jit-error"
-    if any(s == "error" for s in statuses.values()):
-        return "crash"
-    return "mixed"
+    return "mixed"  # several engines disagree with each other
 
 
 def engines_for(cls: str):
