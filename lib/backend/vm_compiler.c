@@ -499,6 +499,16 @@ static void vm_compile_operand_list(FuncChunk* c, Node* node, int first) {
     c->n_locals = base;
 }
 
+/* A procedure's declared fixed-parameter count must fit the arity encoding
+ * (inc/eshkol/backend/vm_func_arity.h). Past it the compile is refused with
+ * a diagnostic, never accepted with the count silently dropped. */
+static int vm_check_declared_arity(int fixed_params, const char* name) {
+    if (fixed_params <= VM_FUNC_ARITY_MAX) return 1;
+    vm_compile_error("a procedure declares more fixed parameters than the "
+                     "bytecode arity encoding represents", name);
+    return 0;
+}
+
 static void vm_emit_call(FuncChunk* c, int argc, int tail) {
     if (!tail) {
         chunk_emit(c, OP_CALL, argc);
@@ -5414,6 +5424,11 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
                 break;
             }
         }
+        if (!vm_check_declared_arity(fixed_params, fname)) {
+            chunk_free_arrays(&func);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
         func.param_count = has_rest ? VM_FUNC_ARITY_VARIADIC : fixed_params;
 
         /* Add fixed parameters as locals.  Each parameter may be a bare symbol
@@ -6101,6 +6116,11 @@ static void compile_form_lambda_2(FuncChunk* c, Node* node, int tail) {
             fixed_params = i; /* params before the dot */
             break;
         }
+    }
+    if (!vm_check_declared_arity(fixed_params, "lambda")) {
+        chunk_free_arrays(&func);
+        chunk_emit(c, OP_NIL, 0);
+        return;
     }
     func.param_count = fixed_params;
 
