@@ -1275,6 +1275,29 @@ static void vm_evac_inherit_roots(Heap* h, int depth, VmHeapRegionSlots* rs) {
     rs->n_roots = 0;
 }
 
+/** @brief Drop open-upvalue records (SW-190) whose closure dies with this
+ *         region.
+ *
+ * `vm->open_uvs` names closures by heap index without keeping them alive: it
+ * only says which captures to close when a top-level slot retires. A record
+ * for a closure the exit is about to free would otherwise outlive it and, once
+ * the index is reused, close a capture of whatever object took the index.
+ * Called after the mark and before any struct is moved, so ownership is read
+ * from the struct's current address. O(open upvalue records). */
+static void vm_evac_prune_open_upvalues(VM* vm, const VmEvacBlocks* bs) {
+    Heap* h = &vm->heap;
+    for (int i = 0; i < vm->n_open_uvs;) {
+        int32_t idx = vm->open_uvs[i].obj;
+        HeapObject* o = (idx >= 0 && idx < h->capacity) ? h->objects[idx] : NULL;
+        if (o && vm_evac_block_of(bs, (uintptr_t)o) >= 0 &&
+            !(idx < h->markbits_cap && vm_evac_marked(h, idx))) {
+            vm->open_uvs[i] = vm->open_uvs[--vm->n_open_uvs];
+            continue;
+        }
+        i++;
+    }
+}
+
 /** @brief Add a freed index to the flat free list (the per-object path). */
 static void vm_evac_free_slot(Heap* h, int32_t idx) {
     if (h->n_free_slots >= h->cap_free_slots) {
@@ -1478,6 +1501,8 @@ static void vm_region_evacuate_pop(VM* vm) {
      *                          recycling. The per-object path keeps the slot of
      *                          an unmarked object whose block survives anyway.
      */
+    vm_evac_prune_open_upvalues(vm, &bs);
+
     const int poison = vm_evac_poison();
     const int recycle = vm_evac_recycle();
     const int verify = vm_evac_verify();

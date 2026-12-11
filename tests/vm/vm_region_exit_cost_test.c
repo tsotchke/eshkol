@@ -101,7 +101,9 @@ int main(void) {
         int64_t s = 0;
         ExitCounts again = one_region(vm, R, 1600000, &s);
         check(s == expect, "kept list intact on the reused indices");
-        check(again.next_free <= before, "freed indices reused by the next region");
+        /* Only the 1000 kept pairs, promoted to the global heap, need new
+         * indices; the 1.6M dropped pairs reuse the freed run. */
+        check(again.next_free <= before + R, "freed indices reused by the next region");
     }
 
     /* Nested: the inner exit hands its survivors to the outer region, which

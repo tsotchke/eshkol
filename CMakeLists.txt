@@ -8829,10 +8829,9 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "RESULT: PASS"
             FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal")
 
-    # Every route by which region data can outlive its region (outer vector,
-    # hash table, pair, promise, closure, top-level and local set!, captured
-    # variable, continuation, nested result), with freed memory and indices
-    # reused before anything is read back. The VM also runs it with the
+    # Routes by which region data can outlive its region (outer vector, hash
+    # table, pair, closure, top-level set!, continuation, nested result), with
+    # freed memory and indices reused before anything is read back. The VM also runs it with the
     # independent post-exit audit made fatal.
     set(_region_escape_routes_source
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_routes_test.esk")
@@ -8867,6 +8866,23 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     if(NOT WIN32)
         set_tests_properties(region_escape_routes_vm PROPERTIES
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
+        # Promise memo, enclosing-local and captured-variable set! routes:
+        # bytecode VM only (see the file header).
+        set(_region_escape_mutable_source
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_mutable_state_test.esk")
+        add_test(NAME region_escape_mutable_state_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
+        add_test(NAME region_escape_mutable_state_vm_verify
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
+        set_tests_properties(region_escape_mutable_state_vm region_escape_mutable_state_vm_verify
+            PROPERTIES
+                TIMEOUT 600
+                LABELS "memory;regions;vm"
+                PASS_REGULAR_EXPRESSION "RESULT: PASS"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal"
+                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
+        set_tests_properties(region_escape_mutable_state_vm_verify PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
     endif()
 
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
