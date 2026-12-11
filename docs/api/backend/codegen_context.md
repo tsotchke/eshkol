@@ -345,7 +345,9 @@ Store `tagged_value` into every slot of `sequence_tagged.`
 
 ```c
 llvm::Value* emitRegionWriteBarrier(llvm::Value* dst_ptr,
- llvm::Value* tagged_value);
+ llvm::Value* tagged_value,
+ const char* runtime_fn =
+ "eshkol_region_write_barrier_into");
 ```
 
 Emit a region write barrier for a value about to be stored into a longer-lived destination (vector-set!/set-car!/set-cdr!/hash-table-set!/ global set!). Returns the (possibly deep-promoted) tagged value to store. The value is spilled to an entry-block alloca and routed through the runtime helper eshkol_region_write_barrier_into, whose fast path (no active region) is a single thread-local load + branch. If a region is active and `tagged_value` points into a region strictly inner than the one owning `dst_ptr,` its reachable in-region subgraph is evacuated into the surviving arena so it does not dangle after region_pop.
@@ -361,7 +363,7 @@ The value to store (barriered when necessary).
 
 ### `CodegenContext::emitRaise`
 
-*Function* — line 319
+*Function* — line 321
 
 ```c
 void emitRaise(const char* message);
@@ -375,7 +377,7 @@ Emit a catchable runtime error and terminate the current basic block. This is th
 
 ### `CodegenContext::continueAfterNoReturn`
 
-*Function* — line 334
+*Function* — line 336
 
 ```c
 llvm::BasicBlock* continueAfterNoReturn(const char* name = "post_noreturn_dead");
@@ -385,7 +387,7 @@ Continue after an unconditional no-return emission. emitRaise() closes the failu
 
 ### `CodegenContext::emitRaiseFmt`
 
-*Function* — line 349
+*Function* — line 351
 
 ```c
 void emitRaiseFmt(const char* format, llvm::ArrayRef<llvm::Value*> args);
@@ -400,7 +402,7 @@ printf-style variant of emitRaise() for diagnostics that need to report a runtim
 
 ### `CodegenContext::emitConstructorAllocationCheck`
 
-*Function* — line 352
+*Function* — line 354
 
 ```c
 void emitConstructorAllocationCheck(llvm::Value* pointer);
@@ -410,7 +412,7 @@ Raise the reserved allocation condition before initializing a null result.
 
 ### `CodegenContext::globalArena`
 
-*Function* — line 357
+*Function* — line 359
 
 ```c
 llvm::GlobalVariable* globalArena() { ... }
@@ -420,7 +422,7 @@ Get/set the global arena variable
 
 ### `CodegenContext::currentArenaPtr`
 
-*Function* — line 381
+*Function* — line 383
 
 ```c
 llvm::GlobalVariable* currentArenaPtr() { ... }
@@ -430,7 +432,7 @@ Single accessor for "the arena that allocations should currently target". Every 
 
 ### `CodegenContext::arenaScopeDepth`
 
-*Function* — line 384
+*Function* — line 386
 
 ```c
 size_t arenaScopeDepth() const { ... }
@@ -440,7 +442,7 @@ Get/set arena scope depth
 
 ### `CodegenContext::adModeActive`
 
-*Function* — line 393
+*Function* — line 395
 
 ```c
 llvm::GlobalVariable* adModeActive() { ... }
@@ -450,7 +452,7 @@ Get/set the global i1 flag that is true while forward- or reverse-mode AD instru
 
 ### `CodegenContext::currentAdTape`
 
-*Function* — line 398
+*Function* — line 400
 
 ```c
 llvm::GlobalVariable* currentAdTape() { ... }
@@ -460,7 +462,7 @@ Get/set the global pointer to the AD tape currently being recorded to (reverse-m
 
 ### `CodegenContext::adTapeStack`
 
-*Function* — line 403
+*Function* — line 405
 
 ```c
 llvm::GlobalVariable* adTapeStack() { ... }
@@ -470,7 +472,7 @@ Get/set the global stack of saved AD tapes used to restore currentAdTape() when 
 
 ### `CodegenContext::adTapeDepth`
 
-*Function* — line 408
+*Function* — line 410
 
 ```c
 llvm::GlobalVariable* adTapeDepth() { ... }
@@ -480,7 +482,7 @@ Get/set the global counter tracking how many tapes are pushed on adTapeStack(), 
 
 ### `CodegenContext::sourceLocationOverrideUsable`
 
-*Function* — line 497
+*Function* — line 499
 
 ```c
 bool sourceLocationOverrideUsable() const { ... }
@@ -490,7 +492,7 @@ True when an override is installed AND the builder is currently emitting into th
 
 ### `CodegenContext::isLibraryMode`
 
-*Function* — line 514
+*Function* — line 516
 
 ```c
 bool isLibraryMode() const { ... }
@@ -500,7 +502,7 @@ Get/set whether the module is being compiled as a library (no standalone entry p
 
 ### `CodegenContext::isReplMode`
 
-*Function* — line 519
+*Function* — line 521
 
 ```c
 bool isReplMode() const { ... }
@@ -510,7 +512,7 @@ Get/set whether code is being generated for incremental REPL evaluation, which a
 
 ### `CodegenContext::modulePrefix`
 
-*Function* — line 524
+*Function* — line 526
 
 ```c
 const std::string& modulePrefix() const { ... }
@@ -520,7 +522,7 @@ Get/set the name-mangling prefix applied to this module's globals, used to disam
 
 ### `CodegenContext::deepEqualFunc`
 
-*Function* — line 532
+*Function* — line 534
 
 ```c
 llvm::Function* deepEqualFunc() { ... }
@@ -530,7 +532,7 @@ Get/set the declaration for `eshkol_deep_equal`, the runtime helper implementing
 
 ### `CodegenContext::displayValueFunc`
 
-*Function* — line 537
+*Function* — line 539
 
 ```c
 llvm::Function* displayValueFunc() { ... }
@@ -540,7 +542,7 @@ Get/set the declaration for `eshkol_display_value`, the runtime helper that prin
 
 ### `CodegenContext::lambdaRegistryInitFunc`
 
-*Function* — line 543
+*Function* — line 545
 
 ```c
 llvm::Function* lambdaRegistryInitFunc() { ... }
@@ -550,7 +552,7 @@ Get/set the declaration for `eshkol_lambda_registry_init`, which initializes the
 
 ### `CodegenContext::lambdaRegistryAddFunc`
 
-*Function* — line 548
+*Function* — line 550
 
 ```c
 llvm::Function* lambdaRegistryAddFunc() { ... }
@@ -560,7 +562,7 @@ Get/set the declaration for `eshkol_lambda_registry_add`, which registers a (fun
 
 ### `CodegenContext::lambdaRegistryLookupFunc`
 
-*Function* — line 554
+*Function* — line 556
 
 ```c
 llvm::Function* lambdaRegistryLookupFunc() { ... }
@@ -570,7 +572,7 @@ Get/set the declaration for `eshkol_lambda_registry_lookup`, which resolves a fu
 
 ### `CodegenContext::spillTaggedToEntrySlot`
 
-*Function* — line 584
+*Function* — line 586
 
 ```c
 llvm::Value* spillTaggedToEntrySlot(llvm::Value* tagged_value, const char* name);
@@ -612,119 +614,119 @@ Spill a tagged value to an entry-block slot and return its address.
 | `CodegenContext::double8Type` | Function | 106 |
 | `CodegenContext::emitDtypeIsTaggedNumeric` | Function | 227 |
 | `CodegenContext::emitTensorIsTaggedNumeric` | Function | 230 |
-| `CodegenContext::setGlobalArena` | Function | 358 |
-| `CodegenContext::currentArena` | Function | 363 |
-| `CodegenContext::setArenaScopeDepth` | Function | 385 |
-| `CodegenContext::incrementArenaScopeDepth` | Function | 386 |
-| `CodegenContext::decrementArenaScopeDepth` | Function | 387 |
-| `CodegenContext::setAdModeActive` | Function | 394 |
-| `CodegenContext::setCurrentAdTape` | Function | 399 |
-| `CodegenContext::setAdTapeStack` | Function | 404 |
-| `CodegenContext::setAdTapeDepth` | Function | 409 |
-| `CodegenContext::adPertLevel` | Function | 417 |
-| `CodegenContext::setAdPertLevel` | Function | 418 |
-| `CodegenContext::adTowerActive` | Function | 420 |
-| `CodegenContext::setAdTowerActive` | Function | 421 |
-| `CodegenContext::adTowerOrder` | Function | 422 |
-| `CodegenContext::setAdTowerOrder` | Function | 423 |
-| `CodegenContext::outerAdNodeStorage` | Function | 426 |
-| `CodegenContext::setOuterAdNodeStorage` | Function | 427 |
-| `CodegenContext::outerAdNodeToInner` | Function | 429 |
-| `CodegenContext::setOuterAdNodeToInner` | Function | 430 |
-| `CodegenContext::outerGradAccumulator` | Function | 432 |
-| `CodegenContext::setOuterGradAccumulator` | Function | 433 |
-| `CodegenContext::innerVarNodePtr` | Function | 435 |
-| `CodegenContext::setInnerVarNodePtr` | Function | 436 |
-| `CodegenContext::gradientXDegree` | Function | 438 |
-| `CodegenContext::setGradientXDegree` | Function | 439 |
-| `CodegenContext::outerAdNodeStack` | Function | 442 |
-| `CodegenContext::setOuterAdNodeStack` | Function | 443 |
-| `CodegenContext::outerAdNodeDepth` | Function | 445 |
-| `CodegenContext::setOuterAdNodeDepth` | Function | 446 |
-| `CodegenContext::currentSourceFile` | Function | 453 |
-| `CodegenContext::currentSourceLine` | Function | 454 |
-| `CodegenContext::currentSourceColumn` | Function | 455 |
-| `CodegenContext::setCurrentSourceLocation` | Function | 456 |
-| `CodegenContext::SourceLocationOverride` | Struct | 481 |
-| `CodegenContext::SourceLocationOverride::file` | Variable | 482 |
-| `CodegenContext::SourceLocationOverride::line` | Variable | 483 |
-| `CodegenContext::SourceLocationOverride::column` | Variable | 484 |
-| `CodegenContext::SourceLocationOverride::owner` | Variable | 485 |
-| `CodegenContext::setSourceLocationOverride` | Function | 487 |
-| `CodegenContext::clearSourceLocationOverride` | Function | 491 |
-| `CodegenContext::sourceLocationOverride` | Function | 492 |
-| `CodegenContext::markFatalCodegenError` | Function | 507 |
-| `CodegenContext::hasFatalCodegenError` | Function | 508 |
-| `CodegenContext::setLibraryMode` | Function | 515 |
-| `CodegenContext::setReplMode` | Function | 520 |
-| `CodegenContext::setModulePrefix` | Function | 525 |
-| `CodegenContext::setDeepEqualFunc` | Function | 533 |
-| `CodegenContext::setDisplayValueFunc` | Function | 538 |
-| `CodegenContext::setLambdaRegistryInitFunc` | Function | 544 |
-| `CodegenContext::setLambdaRegistryAddFunc` | Function | 549 |
-| `CodegenContext::setLambdaRegistryLookupFunc` | Function | 555 |
-| `CodegenContext::lengthImplFunc` | Function | 558 |
-| `CodegenContext::setLengthImplFunc` | Function | 559 |
-| `CodegenContext::appendImplFunc` | Function | 561 |
-| `CodegenContext::setAppendImplFunc` | Function | 562 |
-| `CodegenContext::reverseImplFunc` | Function | 564 |
-| `CodegenContext::setReverseImplFunc` | Function | 565 |
-| `CodegenContext::listRefImplFunc` | Function | 567 |
-| `CodegenContext::setListRefImplFunc` | Function | 568 |
-| `CodegenContext::listTailImplFunc` | Function | 570 |
-| `CodegenContext::setListTailImplFunc` | Function | 571 |
-| `CodegenContext::displayTensorRecursiveFunc` | Function | 573 |
-| `CodegenContext::setDisplayTensorRecursiveFunc` | Function | 574 |
-| `CodegenContext::emitRaiseWithMessagePtr` | Function | 576 |
-| `CodegenContext::context_` | Variable | 587 |
-| `CodegenContext::module_` | Variable | 588 |
-| `CodegenContext::builder_` | Variable | 589 |
-| `CodegenContext::types_` | Variable | 592 |
-| `CodegenContext::funcs_` | Variable | 593 |
-| `CodegenContext::memory_` | Variable | 594 |
-| `CodegenContext::hott_types_` | Variable | 597 |
-| `CodegenContext::scope_stack_` | Variable | 600 |
-| `CodegenContext::global_symbols_` | Variable | 601 |
-| `CodegenContext::function_table_` | Variable | 602 |
-| `CodegenContext::variadic_info_` | Variable | 605 |
-| `CodegenContext::function_captures_` | Variable | 606 |
-| `CodegenContext::functions_returning_lambda_` | Variable | 607 |
-| `CodegenContext::interned_strings_` | Variable | 610 |
-| `CodegenContext::headered_strings_` | Variable | 611 |
-| `CodegenContext::current_function_` | Variable | 614 |
-| `CodegenContext::main_entry_` | Variable | 615 |
-| `CodegenContext::global_arena_` | Variable | 618 |
-| `CodegenContext::arena_scope_depth_` | Variable | 619 |
-| `CodegenContext::ad_mode_active_` | Variable | 622 |
-| `CodegenContext::current_ad_tape_` | Variable | 623 |
-| `CodegenContext::ad_tape_stack_` | Variable | 624 |
-| `CodegenContext::ad_tape_depth_` | Variable | 625 |
-| `CodegenContext::ad_pert_level_` | Variable | 626 |
-| `CodegenContext::ad_tower_active_` | Variable | 627 |
-| `CodegenContext::ad_tower_order_` | Variable | 628 |
-| `CodegenContext::outer_ad_node_storage_` | Variable | 629 |
-| `CodegenContext::outer_ad_node_to_inner_` | Variable | 630 |
-| `CodegenContext::outer_grad_accumulator_` | Variable | 631 |
-| `CodegenContext::inner_var_node_ptr_` | Variable | 632 |
-| `CodegenContext::gradient_x_degree_` | Variable | 633 |
-| `CodegenContext::outer_ad_node_stack_` | Variable | 634 |
-| `CodegenContext::outer_ad_node_depth_` | Variable | 635 |
-| `CodegenContext::current_source_file_` | Variable | 638 |
-| `CodegenContext::current_source_line_` | Variable | 639 |
-| `CodegenContext::current_source_column_` | Variable | 640 |
-| `CodegenContext::source_location_override_` | Variable | 641 |
-| `CodegenContext::fatal_codegen_error_` | Variable | 642 |
-| `CodegenContext::library_mode_` | Variable | 645 |
-| `CodegenContext::repl_mode_` | Variable | 646 |
-| `CodegenContext::module_prefix_` | Variable | 647 |
-| `CodegenContext::deep_equal_func_` | Variable | 650 |
-| `CodegenContext::display_value_func_` | Variable | 651 |
-| `CodegenContext::lambda_registry_init_func_` | Variable | 652 |
-| `CodegenContext::lambda_registry_add_func_` | Variable | 653 |
-| `CodegenContext::lambda_registry_lookup_func_` | Variable | 654 |
-| `CodegenContext::length_impl_func_` | Variable | 655 |
-| `CodegenContext::append_impl_func_` | Variable | 656 |
-| `CodegenContext::reverse_impl_func_` | Variable | 657 |
-| `CodegenContext::list_ref_impl_func_` | Variable | 658 |
-| `CodegenContext::list_tail_impl_func_` | Variable | 659 |
-| `CodegenContext::display_tensor_recursive_func_` | Variable | 660 |
+| `CodegenContext::setGlobalArena` | Function | 360 |
+| `CodegenContext::currentArena` | Function | 365 |
+| `CodegenContext::setArenaScopeDepth` | Function | 387 |
+| `CodegenContext::incrementArenaScopeDepth` | Function | 388 |
+| `CodegenContext::decrementArenaScopeDepth` | Function | 389 |
+| `CodegenContext::setAdModeActive` | Function | 396 |
+| `CodegenContext::setCurrentAdTape` | Function | 401 |
+| `CodegenContext::setAdTapeStack` | Function | 406 |
+| `CodegenContext::setAdTapeDepth` | Function | 411 |
+| `CodegenContext::adPertLevel` | Function | 419 |
+| `CodegenContext::setAdPertLevel` | Function | 420 |
+| `CodegenContext::adTowerActive` | Function | 422 |
+| `CodegenContext::setAdTowerActive` | Function | 423 |
+| `CodegenContext::adTowerOrder` | Function | 424 |
+| `CodegenContext::setAdTowerOrder` | Function | 425 |
+| `CodegenContext::outerAdNodeStorage` | Function | 428 |
+| `CodegenContext::setOuterAdNodeStorage` | Function | 429 |
+| `CodegenContext::outerAdNodeToInner` | Function | 431 |
+| `CodegenContext::setOuterAdNodeToInner` | Function | 432 |
+| `CodegenContext::outerGradAccumulator` | Function | 434 |
+| `CodegenContext::setOuterGradAccumulator` | Function | 435 |
+| `CodegenContext::innerVarNodePtr` | Function | 437 |
+| `CodegenContext::setInnerVarNodePtr` | Function | 438 |
+| `CodegenContext::gradientXDegree` | Function | 440 |
+| `CodegenContext::setGradientXDegree` | Function | 441 |
+| `CodegenContext::outerAdNodeStack` | Function | 444 |
+| `CodegenContext::setOuterAdNodeStack` | Function | 445 |
+| `CodegenContext::outerAdNodeDepth` | Function | 447 |
+| `CodegenContext::setOuterAdNodeDepth` | Function | 448 |
+| `CodegenContext::currentSourceFile` | Function | 455 |
+| `CodegenContext::currentSourceLine` | Function | 456 |
+| `CodegenContext::currentSourceColumn` | Function | 457 |
+| `CodegenContext::setCurrentSourceLocation` | Function | 458 |
+| `CodegenContext::SourceLocationOverride` | Struct | 483 |
+| `CodegenContext::SourceLocationOverride::file` | Variable | 484 |
+| `CodegenContext::SourceLocationOverride::line` | Variable | 485 |
+| `CodegenContext::SourceLocationOverride::column` | Variable | 486 |
+| `CodegenContext::SourceLocationOverride::owner` | Variable | 487 |
+| `CodegenContext::setSourceLocationOverride` | Function | 489 |
+| `CodegenContext::clearSourceLocationOverride` | Function | 493 |
+| `CodegenContext::sourceLocationOverride` | Function | 494 |
+| `CodegenContext::markFatalCodegenError` | Function | 509 |
+| `CodegenContext::hasFatalCodegenError` | Function | 510 |
+| `CodegenContext::setLibraryMode` | Function | 517 |
+| `CodegenContext::setReplMode` | Function | 522 |
+| `CodegenContext::setModulePrefix` | Function | 527 |
+| `CodegenContext::setDeepEqualFunc` | Function | 535 |
+| `CodegenContext::setDisplayValueFunc` | Function | 540 |
+| `CodegenContext::setLambdaRegistryInitFunc` | Function | 546 |
+| `CodegenContext::setLambdaRegistryAddFunc` | Function | 551 |
+| `CodegenContext::setLambdaRegistryLookupFunc` | Function | 557 |
+| `CodegenContext::lengthImplFunc` | Function | 560 |
+| `CodegenContext::setLengthImplFunc` | Function | 561 |
+| `CodegenContext::appendImplFunc` | Function | 563 |
+| `CodegenContext::setAppendImplFunc` | Function | 564 |
+| `CodegenContext::reverseImplFunc` | Function | 566 |
+| `CodegenContext::setReverseImplFunc` | Function | 567 |
+| `CodegenContext::listRefImplFunc` | Function | 569 |
+| `CodegenContext::setListRefImplFunc` | Function | 570 |
+| `CodegenContext::listTailImplFunc` | Function | 572 |
+| `CodegenContext::setListTailImplFunc` | Function | 573 |
+| `CodegenContext::displayTensorRecursiveFunc` | Function | 575 |
+| `CodegenContext::setDisplayTensorRecursiveFunc` | Function | 576 |
+| `CodegenContext::emitRaiseWithMessagePtr` | Function | 578 |
+| `CodegenContext::context_` | Variable | 589 |
+| `CodegenContext::module_` | Variable | 590 |
+| `CodegenContext::builder_` | Variable | 591 |
+| `CodegenContext::types_` | Variable | 594 |
+| `CodegenContext::funcs_` | Variable | 595 |
+| `CodegenContext::memory_` | Variable | 596 |
+| `CodegenContext::hott_types_` | Variable | 599 |
+| `CodegenContext::scope_stack_` | Variable | 602 |
+| `CodegenContext::global_symbols_` | Variable | 603 |
+| `CodegenContext::function_table_` | Variable | 604 |
+| `CodegenContext::variadic_info_` | Variable | 607 |
+| `CodegenContext::function_captures_` | Variable | 608 |
+| `CodegenContext::functions_returning_lambda_` | Variable | 609 |
+| `CodegenContext::interned_strings_` | Variable | 612 |
+| `CodegenContext::headered_strings_` | Variable | 613 |
+| `CodegenContext::current_function_` | Variable | 616 |
+| `CodegenContext::main_entry_` | Variable | 617 |
+| `CodegenContext::global_arena_` | Variable | 620 |
+| `CodegenContext::arena_scope_depth_` | Variable | 621 |
+| `CodegenContext::ad_mode_active_` | Variable | 624 |
+| `CodegenContext::current_ad_tape_` | Variable | 625 |
+| `CodegenContext::ad_tape_stack_` | Variable | 626 |
+| `CodegenContext::ad_tape_depth_` | Variable | 627 |
+| `CodegenContext::ad_pert_level_` | Variable | 628 |
+| `CodegenContext::ad_tower_active_` | Variable | 629 |
+| `CodegenContext::ad_tower_order_` | Variable | 630 |
+| `CodegenContext::outer_ad_node_storage_` | Variable | 631 |
+| `CodegenContext::outer_ad_node_to_inner_` | Variable | 632 |
+| `CodegenContext::outer_grad_accumulator_` | Variable | 633 |
+| `CodegenContext::inner_var_node_ptr_` | Variable | 634 |
+| `CodegenContext::gradient_x_degree_` | Variable | 635 |
+| `CodegenContext::outer_ad_node_stack_` | Variable | 636 |
+| `CodegenContext::outer_ad_node_depth_` | Variable | 637 |
+| `CodegenContext::current_source_file_` | Variable | 640 |
+| `CodegenContext::current_source_line_` | Variable | 641 |
+| `CodegenContext::current_source_column_` | Variable | 642 |
+| `CodegenContext::source_location_override_` | Variable | 643 |
+| `CodegenContext::fatal_codegen_error_` | Variable | 644 |
+| `CodegenContext::library_mode_` | Variable | 647 |
+| `CodegenContext::repl_mode_` | Variable | 648 |
+| `CodegenContext::module_prefix_` | Variable | 649 |
+| `CodegenContext::deep_equal_func_` | Variable | 652 |
+| `CodegenContext::display_value_func_` | Variable | 653 |
+| `CodegenContext::lambda_registry_init_func_` | Variable | 654 |
+| `CodegenContext::lambda_registry_add_func_` | Variable | 655 |
+| `CodegenContext::lambda_registry_lookup_func_` | Variable | 656 |
+| `CodegenContext::length_impl_func_` | Variable | 657 |
+| `CodegenContext::append_impl_func_` | Variable | 658 |
+| `CodegenContext::reverse_impl_func_` | Variable | 659 |
+| `CodegenContext::list_ref_impl_func_` | Variable | 660 |
+| `CodegenContext::list_tail_impl_func_` | Variable | 661 |
+| `CodegenContext::display_tensor_recursive_func_` | Variable | 662 |
