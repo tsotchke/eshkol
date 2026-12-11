@@ -123,13 +123,12 @@ typedef enum {
     OP_LANGUAGE_COVERAGE_CALL = 65,
 
     /* operand = number of top-level binding slots established so far.
-     * Emitted once after each top-level form by compile_and_run(). Raises
-     * vm->global_top, the STORE/CONTROL boundary a continuation restore must
-     * not roll back across (see vm_restore_continuation_stack() in
-     * vm_control.c). The
-     * VM binds every top-level define to a stack slot, so without this marker
-     * a continuation's stack snapshot restores the *store* along with the
-     * control state and `set!` mutations are silently undone (SW-52). */
+     * Emitted before the first user form and after every top-level form.
+     * Commits the bindings the form established to the store, the stack
+     * slots below vm->global_top, which a continuation never captures and a
+     * re-entry never rolls back: running forward the boundary rises over
+     * them, and in a re-entered form the new values are stored into the
+     * bindings' own slots (vm_exec_global_mark() in vm_control.c). */
     OP_GLOBAL_MARK = 66,
 
     /* Version 2 closure encoding. The first instruction carries the full
@@ -1312,6 +1311,20 @@ typedef struct VM {
      * continuation captures and restores only the control side. */
     int global_top;
 
+    /* Top-level code addresses its own operand and `let` slots relative to
+     * the store boundary it was compiled against. control_shift is the
+     * distance from that boundary to global_top: 0 while a program runs
+     * forward, and the number of binding slots established since when a
+     * continuation re-enters an earlier top-level form. In the root frame a
+     * local operand below (global_top - control_shift) names a binding slot
+     * and is used as written; any other is a control slot and lies
+     * control_shift higher (vm_root_local_index). OP_GLOBAL_MARK lowers the
+     * shift as the re-entered code re-executes its definitions. */
+    int control_shift;
+    /* Set by the first OP_GLOBAL_MARK. A continuation captured earlier still
+     * holds binding slots in its image and is restored in place. */
+    int store_committed;
+
     /* Runaway-instruction budget. This lives on the VM, not in a vm_run()
      * local, so it accumulates across nested vm_run() calls (native->closure
      * callbacks) and across the native-escape longjmp a continuation invoke
@@ -1564,6 +1577,17 @@ typedef struct VM {
     VmLowLevelMem llmem;
 } VM;
 
+/* Stack index of root-frame local @p operand. Binding slots are absolute;
+ * a control slot of a re-entered top-level form lies control_shift above the
+ * index its bytecode names. Procedure frames (fp > 0) address their slots
+ * relative to fp and are never shifted. */
+static inline int vm_root_local_index(const VM* vm, int operand) {
+    if (vm->control_shift != 0 && vm->fp == 0 &&
+        operand >= vm->global_top - vm->control_shift)
+        return operand + vm->control_shift;
+    return operand;
+}
+
 /* The open-upvalue table is kept in ascending slot order, so retiring the
  * top of the stack (a scope's POPN, a frame's return or tail call, an
  * exception unwind) closes exactly the entries at the end of the table and
@@ -1659,6 +1683,41 @@ static void vm_close_open_upvalues_from(VM* vm, int first_dead_slot) {
             cl->closure.open_slots[e.uv] = -1;
         }
     }
+}
+
+/* The values in stack slots [from, from + count) are moving to
+ * [to, to + count), and the slots above them, up to the stack top, slide down
+ * to start at @p from. Every open capture follows its value, and the table
+ * stays in ascending slot order. Called before the values move. If the
+ * bookkeeping cannot be allocated the affected captures are closed instead,
+ * each keeping the value it reads now. */
+static void vm_retarget_open_upvalues(VM* vm, int from, int count, int to) {
+    int first = vm->n_open_uvs;
+    while (first > 0 && vm->open_uvs[first - 1].slot >= from) first--;
+    int n = vm->n_open_uvs - first;
+    if (n <= 0) return;
+    struct VmOpenUpvalue* moved =
+        (struct VmOpenUpvalue*)malloc((size_t)n * sizeof(struct VmOpenUpvalue));
+    if (!moved) {
+        vm_close_open_upvalues_from(vm, from);
+        return;
+    }
+    memcpy(moved, &vm->open_uvs[first], (size_t)n * sizeof(struct VmOpenUpvalue));
+    vm->n_open_uvs = first;
+    for (int i = 0; i < n; i++) {
+        struct VmOpenUpvalue e = moved[i];
+        HeapObject* cl = (e.obj >= 0 && e.obj < vm->heap.next_free)
+            ? vm->heap.objects[e.obj] : NULL;
+        if (!cl || cl->type != HEAP_CLOSURE || !cl->closure.open_slots ||
+            e.uv < 0 || e.uv >= cl->closure.n_upvalues ||
+            cl->closure.open_slots[e.uv] != e.slot)
+            continue;   /* no longer reads this slot */
+        int32_t slot = e.slot < from + count ? to + (e.slot - from)
+                                             : e.slot - count;
+        cl->closure.open_slots[e.uv] = slot;
+        vm_open_upvalue_insert(vm, e.obj, e.uv, slot);
+    }
+    free(moved);
 }
 
 /* A call frame whose slots start at @p first_dead_slot is going away (return,
@@ -2726,6 +2785,11 @@ typedef struct {
      * and a re-entry must therefore never roll back (SW-52). */
     struct VmCoroutine* coroutine_owner;
     int stack_base;
+    /* vm->control_shift and vm->store_committed at capture: where the
+     * captured top-level code finds its control slots relative to
+     * stack_base, and whether stack_base was a committed store boundary. */
+    int control_shift;
+    int store_committed;
     int pc, fp, sp, frame_count, n_handlers, n_winds, n_parameter_bindings;
     /* `with-region` brackets open at capture. Invoking the continuation closes
      * every bracket entered since, exactly as native's

@@ -114,18 +114,52 @@ selects the embedded variant.
 > knowledge-base persistence file format (v2) in `lib/core/kb_persistence.cpp`;
 > that is not VM bytecode.
 
-## Re-entering a top-level continuation
+## Continuations and top-level definitions
 
-The VM keeps top-level bindings in the operand stack, below the boundary a
-continuation captures (ADR-0020). A continuation captured at the top level can
-therefore be re-entered freely, with one exception: if a top-level definition
-written *after* the capture has since taken a slot above it, re-entering would
-have to overwrite that binding or move every later operand, because the
-bytecode addresses each form's operands by absolute slot index. The VM raises a
-catchable error naming the number of definitions involved instead; `guard` and
-`with-exception-handler` see it like any other condition. Writing those
-definitions above the capture, or running the program on the native engine,
-avoids it (`tests/vm_parity/found/continuation_reentry_after_later_define.esk`).
+A continuation captures control state and not the store (R7RS 6.10). On the VM
+the store is the set of top-level bindings: they occupy the operand-stack slots
+below a boundary that rises as the program defines more, and everything at or
+above the boundary is control state — operands, the `let` slots of the running
+top-level form, procedure frames. A continuation image holds only the control
+side, together with its call frames, handlers and dynamic-wind and
+`parameterize` state.
+
+The two sides are addressed independently: a binding by its own slot, control
+relative to the boundary. A continuation can therefore be re-entered wherever
+the boundary now stands, after any number of later top-level definitions, and
+whether it was captured at top level or inside a procedure. On re-entry:
+
+- every binding keeps its current value — a `set!` made since the capture is
+  not undone, and closures over a binding go on sharing it;
+- the captured top-level form resumes, and then each later form runs again in
+  order, as on the native engine. A definition reached again assigns the
+  location it established the first time (R7RS 5.3.1), so procedures that
+  already refer to that binding see the new value;
+- `dynamic-wind` before and after thunks, `parameterize` bindings, handlers and
+  `with-region` brackets are re-established or left exactly as for any other
+  re-entry.
+
+The embedding API and the REPL follow the same rule across calls: a
+continuation captured by one `eshkol_vm_eval_source` call and invoked from a
+later one resumes the earlier input, then runs every input evaluated since.
+
+Re-entry places the image above the current boundary, so it needs the image's
+own depth in free operand slots. The operand stack is the bound
+(`ESHKOL_VM_STACK_SIZE`); a re-entry that does not fit raises a catchable
+error naming both sizes.
+
+`OP_GLOBAL_MARK` is the commit point: the compiler emits it before the first
+form of a program and after every top-level form, including each form of a
+module or library body. Bytecode written by an earlier release marks only after
+its first form. A continuation that such a file captures inside that first
+form is restored in place rather than moved, and re-entering it after later
+definitions raises a catchable error that says to recompile; every other
+continuation in such a file behaves as described above. The ESKB format and
+version numbers are unchanged
+(`tests/vm_parity/engine_agreement/continuation_reentry_after_defines.esk`,
+`continuation_reentry_dynamic_extents.esk`,
+`continuation_reentry_stored_continuation.esk`,
+`tests/vm/embed_continuation_reentry_test.c`).
 
 ## Dynamic-extent capacity
 

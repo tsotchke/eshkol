@@ -19548,7 +19548,7 @@ tensor_inverse_done:
             HeapObject* cl = vm->heap.objects[cl_val.as.ptr];
             int idx = (int)as_number(idx_v);
             int slot = (int)as_number(slot_v);
-            int absolute_slot = vm->fp + slot;
+            int absolute_slot = vm->fp + vm_root_local_index(vm, slot);
             if (idx >= 0 && idx < cl->closure.n_upvalues &&
                 absolute_slot >= 0 && absolute_slot < vm->sp)
                 cl->closure.upvalues[idx] = vm->stack[absolute_slot];
@@ -19933,7 +19933,7 @@ tensor_inverse_done:
             HeapObject* cl = vm->heap.objects[cl_val.as.ptr];
             int uv_idx = (int)as_number(uv_idx_v);
             int slot = (int)as_number(slot_v);
-            int absolute_slot = vm->fp + slot;
+            int absolute_slot = vm->fp + vm_root_local_index(vm, slot);
             if (uv_idx >= 0 && uv_idx < cl->closure.n_upvalues &&
                 absolute_slot >= 0 && absolute_slot < vm->sp) {
                 cl->closure.open_slots[uv_idx] = absolute_slot;

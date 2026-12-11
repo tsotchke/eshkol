@@ -92,7 +92,7 @@ in `eshkol_vm.c`, and VM instance creation/destruction is in
 | 63 | VOID | Push the VM void value |
 | 64 | LANGUAGE_COVERAGE | Opt-in metadata before a native call: the builtin index whose dispatch is recorded as VM execution evidence; never emitted by normal compilation |
 | 65 | LANGUAGE_COVERAGE_CALL | Opt-in stable-hash marker before a direct Scheme call or tail call |
-| 66 | GLOBAL_MARK | Record the top-level binding count after each top-level form, the store/control boundary a continuation restore does not roll back across |
+| 66 | GLOBAL_MARK | Commit the bindings a top-level form established. The operand is the program's binding count at that point: the store/control boundary rises to it, and in a form re-entered through a continuation the new values are stored into the bindings' own slots |
 | 67-68 | CLOSURE_LONG, CLOSURE_COUNT | Version 2 closure encoding: full constant index, then a lossless capture count, so a closure may capture more than 255 values |
 | 69 | RAISE_SECONDARY | Raise the R7RS secondary condition after a non-continuable handler returns, once that handler has been removed |
 | 70 | TAIL_CALL_POPN | Tail call that first pops a counted operand window |

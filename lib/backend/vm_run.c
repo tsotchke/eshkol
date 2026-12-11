@@ -17,6 +17,18 @@ static int vm_local_slot(VM* vm, int32_t operand, int* slot) {
         return 0;
     }
     *slot = vm->fp + operand;
+    if (vm->control_shift != 0) {
+        /* A re-entered top-level form: its control slots lie above the
+         * bindings established since it was captured. */
+        int index = vm_root_local_index(vm, operand);
+        if (index < 0 || index >= STACK_SIZE) {
+            fprintf(stderr, "LOCAL: index %d out of bounds [0, %d)\n",
+                    index, STACK_SIZE);
+            vm->error = 1;
+            return 0;
+        }
+        *slot = vm->fp + index;
+    }
     return 1;
 }
 
@@ -797,16 +809,9 @@ void vm_run(VM* vm) {
     }
 
     lbl_GLOBAL_MARK: {
-        /* Raise the STORE/CONTROL boundary. Monotonic: a top-level binding,
-         * once established, stays established even if a continuation
-         * re-entry rewinds the instruction pointer past its define. */
-        if (instr.operand < 0 || instr.operand > STACK_SIZE || instr.operand > vm->sp) {
-            fprintf(stderr, "ERROR: OP_GLOBAL_MARK %d out of bounds (sp=%d)\n",
-                    instr.operand, vm->sp);
-            vm->error = 1;
-            goto vm_exit;
-        }
-        if (instr.operand > vm->global_top) vm->global_top = instr.operand;
+        /* Commit the bindings the preceding top-level form established
+         * (vm_exec_global_mark in vm_control.c). */
+        if (!vm_exec_global_mark(vm, instr.operand)) goto vm_exit;
         DISPATCH();
     }
 
@@ -1261,16 +1266,9 @@ vm_exit:
             if (vm->n_winds > 0) vm->n_winds--;
             break;
         }
-        case OP_GLOBAL_MARK: {
-            if (instr.operand < 0 || instr.operand > STACK_SIZE || instr.operand > vm->sp) {
-                fprintf(stderr, "ERROR: OP_GLOBAL_MARK %d out of bounds (sp=%d)\n",
-                        instr.operand, vm->sp);
-                vm->error = 1;
-                break;
-            }
-            if (instr.operand > vm->global_top) vm->global_top = instr.operand;
+        case OP_GLOBAL_MARK:
+            (void)vm_exec_global_mark(vm, instr.operand);
             break;
-        }
         /* OP_CLOSE_UPVALUE handled at line 720 — no duplicate */
 
         default:

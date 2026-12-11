@@ -1,0 +1,66 @@
+;; A continuation kept in a data structure (a vector, an association list, a
+;; hash table, a closure) and invoked from another top-level form after later
+;; definitions, and an escape, a tail call and a loop that run in a re-entered
+;; top-level form.
+;; STDLIB: yes
+;; OUTPUT: (1 stored)
+;; OUTPUT: (2 (via-alist 1))
+;; OUTPUT: (3 (via-alist 2))
+;; OUTPUT: (2 1 20)
+;; OUTPUT: (6 2 60)
+;; OUTPUT: (11 3 110)
+;; OUTPUT: (direct 1)
+;; OUTPUT: ((closure 1) 2)
+;; OUTPUT: ((closure 2) 3)
+;; OUTPUT: stored-done
+;; OUTPUT: ((3 4501500 (3 4 5) 4) (1 3))
+;; OUTPUT: ((4 8002000 (4 5 6 7) 5) (2 4))
+;; OUTPUT: ((5 12502500 (5 6 7 8 9) 6) (3 5))
+;; OUTPUT: control-done
+(define table (make-vector 3 #f))
+(define count 0)
+(define slot-value (call/cc (lambda (c) (vector-set! table 0 c) 'stored)))
+(set! count (+ count 1))
+(define alist (list (cons 'k (vector-ref table 0))))
+(define made-after (list count slot-value))
+(display made-after) (newline)
+(if (< count 3) ((cdr (assq 'k alist)) (list 'via-alist count)))
+
+(define h (make-hash-table))
+(define hcount 0)
+(define hv (+ 1 (call/cc (lambda (c) (hash-table-set! h 'k c) 1))))
+(set! hcount (+ hcount 1))
+(define h-after (* hv 10))
+(define (h-show) (list hv hcount h-after))
+(display (h-show)) (newline)
+(if (< hcount 3) ((hash-table-ref h 'k (lambda () #f)) (* hcount 5)))
+
+(define invoke #f)
+(define ccount 0)
+(define cv (call/cc (lambda (c) (set! invoke (lambda (x) (c (list 'closure x)))) 'direct)))
+(set! ccount (+ ccount 1))
+(define c-after (list cv ccount))
+(display c-after) (newline)
+(if (< ccount 3) (invoke ccount))
+(display 'stored-done) (newline)
+
+;; The re-entered form runs an escape, a tail-recursive loop, a named let
+;; and a closure over its own let variable, above every later binding.
+(define ek #f)
+(define en 0)
+(define (count-down i acc) (if (= i 0) acc (count-down (- i 1) (+ acc i))))
+(define ev
+  (let ((start (call/cc (lambda (c) (set! ek c) 3))))
+    (let ((add (lambda (x) (+ x start))))
+      (list start
+            (count-down (* start 1000) 0)
+            (let loop ((i 0) (acc '()))
+              (if (= i start) (reverse acc) (loop (+ i 1) (cons (add i) acc))))
+            (call/cc (lambda (escape) (for-each (lambda (x) (if (> x start) (escape x))) '(1 2 3 4 5 6)) 'none))))))
+(set! en (+ en 1))
+(define e-after-1 (car ev))
+(define (e-after-2) (list en e-after-1))
+(define e-after-3 (e-after-2))
+(display (list ev e-after-3)) (newline)
+(if (< en 3) (ek (+ 3 en)))
+(display 'control-done) (newline)

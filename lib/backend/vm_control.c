@@ -5,18 +5,29 @@
  *
  * Split out of vm_run.c: the dispatch loop decides WHICH opcode runs, this
  * file owns the VM state a `call/cc`, a `dynamic-wind` or a `guard` has to
- * save and put back. The capture/restore pair is the delicate part — R7RS
- * `call/cc` captures the control state and not the store (SW-52), so a
- * continuation snapshots only the operand slots above vm->global_top.
+ * save and put back.
  *
+ * Store and control. Stack slots [0, vm->global_top) are the top-level
+ * bindings: the store. Everything at or above the boundary is control state:
+ * operands, `let` slots of the running top-level form, procedure frames.
+ * R7RS `call/cc` captures the control state and not the store, so a
+ * continuation image holds only the slots at or above the boundary, and a
+ * re-entry leaves every binding holding whatever the program has since
+ * stored in it.
+ *
+ * The two regions are addressed independently. A binding slot is absolute and
+ * never moves. Control is relative to the boundary: procedure frames through
+ * fp, and top-level code through vm->control_shift (vm_root_local_index in
+ * vm_core.c). A continuation can therefore be re-entered wherever the
+ * boundary now stands, however many definitions were written after it was
+ * captured: its image is rebased to the current boundary
+ * (vm_continuation_rebase), and when the re-entered code reaches a
+ * definition again, OP_GLOBAL_MARK stores the new value into the binding's
+ * own slot (vm_exec_global_mark), which is the assignment R7RS 5.3.1
+ * describes.
  */
 
-/* Slots [0, vm->global_top) are top-level bindings — the store. R7RS
- * `call/cc` captures the control state, not the store, so a continuation
- * snapshots only [global_top, sp) and a re-entry leaves the bindings below
- * holding whatever the program has since `set!` into them. Capturing them
- * too is what made every mutation between capture and re-entry silently
- * revert (SW-52). */
+/* A continuation snapshots only [global_top, sp): the control state. */
 static int vm_continuation_stack_span(const VM* vm) {
     int span = vm->sp - vm->global_top;
     return span > 0 ? span : 0;
@@ -55,6 +66,10 @@ static size_t vm_continuation_allocation_size(const VM* vm) {
 static void vm_capture_continuation_stack(VM* vm, VmContinuation* cont) {
     int span = vm_continuation_stack_span(vm);
     cont->stack_base = vm->global_top;
+    /* Only the main program runs top-level code; a coroutine's image is
+     * procedure frames, which carry no shift. */
+    cont->control_shift = cont->coroutine_owner ? 0 : vm->control_shift;
+    cont->store_committed = vm->store_committed;
     cont->saved_stack = (Value*)((char*)cont + sizeof(VmContinuation));
     cont->saved_frames =
         (CallFrame*)((char*)cont->saved_stack + (size_t)span * sizeof(Value));
@@ -159,30 +174,124 @@ static int vm_capture_continuation_dynamic_state(VM* vm,
     return 1;
 }
 
-/* Restore the control half of a captured continuation: the operand slots at
- * or above the *current* store boundary, plus the call frames.
+/* Commit the bindings a top-level form established: OP_GLOBAL_MARK @p n,
+ * emitted after every top-level form with the number of binding slots the
+ * program has at that point.
  *
- * The store boundary can only have risen since capture (OP_GLOBAL_MARK is
- * monotonic), so bindings established after the capture keep their current
- * values rather than being rolled back to the snapshot — top-level `define`
- * and `set!` are store effects and R7RS re-entry does not undo them.
+ * Running forward, the form's new bindings already sit in their slots
+ * directly above the boundary, and the boundary rises over them.
  *
- * The one shape this representation cannot express is a top-level binding
- * whose slot sits *above* the resumed stack top: the bytecode addresses the
- * operands of every later form by absolute slot index, so resuming either
- * overwrites that live binding with operands or misaligns every later slot.
- * The VM keeps the store and the operand stack in one array, so there is no
- * correct answer here — it fails LOUDLY rather than resuming onto a corrupted
- * store. (A main-program continuation is restored in place; only a
- * coroutine's fp-relative slice can be relocated, which is why this is a
- * refusal rather than a shift.)
+ * In a re-entered form (control_shift > 0) the boundary already stands above
+ * those slots, because the definitions ran once before, and the form has
+ * just built the new values above the boundary instead. They are stored into
+ * the bindings' own slots, so a definition executed again assigns the
+ * location it established the first time. Captures opened on the new values
+ * follow them, any operands above them slide down, and the shift shrinks by
+ * the number of bindings committed; it reaches 0 when the re-entered code
+ * arrives at forms that have not run before.
+ *
+ * Returns 1 on success, 0 with vm->error set.
+ */
+static int vm_exec_global_mark(VM* vm, int32_t n) {
+    if (n < 0 || n > STACK_SIZE || n > vm->sp) {
+        fprintf(stderr, "ERROR: OP_GLOBAL_MARK %d out of bounds (sp=%d)\n",
+                n, vm->sp);
+        vm->error = 1;
+        return 0;
+    }
+    vm->store_committed = 1;
+    if (vm->control_shift == 0) {
+        if (n > vm->global_top) vm->global_top = n;
+        return 1;
+    }
+    int compiled_base = vm->global_top - vm->control_shift;
+    int bound = n - compiled_base;       /* bindings this form established */
+    if (bound <= 0) return 1;
+    int live = vm->sp - vm->global_top;  /* control slots in use */
+    if (n > vm->global_top || bound > live) {
+        fprintf(stderr,
+                "ERROR: OP_GLOBAL_MARK %d does not match the re-entered "
+                "top-level form (boundary=%d shift=%d sp=%d)\n",
+                n, vm->global_top, vm->control_shift, vm->sp);
+        vm->error = 1;
+        return 0;
+    }
+    int from = vm->global_top;
+    int rest = live - bound;
+    if (vm->n_open_uvs > 0)
+        vm_retarget_open_upvalues(vm, from, bound, compiled_base);
+    memmove(vm->stack + compiled_base, vm->stack + from,
+            (size_t)bound * sizeof(Value));
+    memmove(vm->ad_node_map + compiled_base, vm->ad_node_map + from,
+            (size_t)bound * sizeof(vm->ad_node_map[0]));
+    if (rest > 0) {
+        memmove(vm->stack + from, vm->stack + from + bound,
+                (size_t)rest * sizeof(Value));
+        memmove(vm->ad_node_map + from, vm->ad_node_map + from + bound,
+                (size_t)rest * sizeof(vm->ad_node_map[0]));
+    }
+    vm->sp = from + rest;
+    vm->control_shift -= bound;
+    return 1;
+}
+
+/* Move a continuation image to the current store boundary. The image holds
+ * control state only, and every index in it is either relative to a frame or
+ * counted from the boundary it was captured at, so re-entering it above
+ * bindings established since is a uniform shift: the stack top, each
+ * procedure frame's base, each handler's saved stack positions, and the
+ * offset at which the captured top-level code finds its control slots. The
+ * root frame's base is 0 and stays 0.
+ *
+ * The shifted image has to fit in the operand stack (ESHKOL_VM_STACK_SIZE);
+ * when it does not, the error is raised to the handlers installed at the
+ * invocation. Returns 1 on success, 0 with a condition raised.
+ */
+static int vm_continuation_rebase(VM* vm, VmContinuation* c) {
+    int delta = vm->global_top - c->stack_base;
+    if (delta <= 0) return 1;
+    if (c->sp > STACK_SIZE - delta) {
+        char message[256];
+        snprintf(message, sizeof(message),
+                 "stack overflow: re-entering this continuation needs %d "
+                 "operand slots above %d top-level bindings, and the operand "
+                 "stack holds %d (ESHKOL_VM_STACK_SIZE)",
+                 c->sp - c->stack_base, vm->global_top, STACK_SIZE);
+        vm_raise_error_msg(vm, message);
+        return 0;
+    }
+    c->stack_base += delta;
+    c->sp += delta;
+    if (!c->coroutine_owner) c->control_shift += delta;
+    if (c->fp > 0) c->fp += delta;
+    for (int i = 0; i < c->frame_count; ++i)
+        if (c->saved_frames[i].return_fp > 0)
+            c->saved_frames[i].return_fp += delta;
+    for (int i = 0; i < c->n_handlers; ++i) {
+        VmExceptionHandler* h = &c->saved_handlers[i];
+        h->sp += delta;
+        if (h->fp > 0) h->fp += delta;
+        h->saved_value_base += delta;
+    }
+    return 1;
+}
+
+/* Put back the control half of a captured continuation: its operand slots
+ * and its call frames. The image has been rebased, so its slots start at the
+ * current store boundary and nothing below the boundary is written; bindings
+ * keep their current values.
+ *
+ * An image captured before the program's first store mark (stack_base 0, only
+ * in bytecode that does not commit its bindings before its first form) still
+ * contains binding slots. It is restored in place, from the current boundary
+ * up, and vm_continuation_place() has already checked that this is possible.
  *
  * Returns 1 on success, 0 with vm->error set on failure.
  */
 static int vm_restore_continuation_stack(VM* vm, const VmContinuation* cont) {
     if (!vm_ensure_frame_capacity(vm, cont->frame_count)) return 0;
     int base = vm->global_top;
-    if (base < cont->stack_base) base = cont->stack_base;   /* defensive */
+    if (base < cont->stack_base) base = cont->stack_base;
     if (base > cont->sp) { vm->error = 1; return 0; }  /* checked before unwinding */
     memcpy(vm->stack + base,
            cont->saved_stack + (base - cont->stack_base),
@@ -278,50 +387,37 @@ static int vm_continuation_result(VM* vm, const Value* args, int argc,
     return 1;
 }
 
-/* Whether this continuation's snapshot can be put back under the store as it
- * now stands. Checked BEFORE anything is unwound or restored, so the raise
- * below reaches the handlers that are installed at the invocation — a `guard`
- * around the call sees it like any other condition. */
-static int vm_continuation_resumable(VM* vm, const VmContinuation* cont) {
-    int base = vm->global_top;
-    if (base < cont->stack_base) base = cont->stack_base;
-    /* A top-level binding established after the capture may have taken a slot
-     * the snapshot also covers. Slots at or above the store boundary are
-     * restored and slots below it are left alone, so this is only safe while
-     * nothing below the boundary is part of a procedure activation the
-     * snapshot has to put back: a capture made inside a procedure addresses
-     * its locals by absolute slot, and those slots are now store. */
+/* Place a continuation image for re-entry. Checked BEFORE anything is
+ * unwound or restored, so a condition raised here reaches the handlers that
+ * are installed at the invocation; a `guard` around the call sees it like any
+ * other. */
+static int vm_continuation_place(VM* vm, VmContinuation* cont) {
+    if (cont->coroutine_owner || cont->store_committed)
+        return vm_continuation_rebase(vm, cont);
+    /* Captured before any store mark: the image starts at slot 0 and holds
+     * the program's binding slots as they were. It cannot be moved, and it is
+     * restored from the current boundary up, which is only meaningful while
+     * no binding established since lies inside it. */
     if (vm->global_top > cont->stack_base && cont->frame_count > 0) {
-        char frames[256];
-        snprintf(frames, sizeof(frames),
-                 "this continuation cannot be re-entered on the bytecode VM: it "
-                 "was captured inside a procedure, and %d top-level "
-                 "definition(s) written after the capture now occupy slots that "
-                 "procedure's activation used. Write the affected top-level "
-                 "define(s) above the capture, or run the program on the native "
-                 "engine",
-                 vm->global_top - cont->stack_base);
-        vm_raise_error_msg(vm, frames);
+        vm_raise_error_msg(vm,
+            "this continuation was captured before the program committed its "
+            "top-level bindings, inside a procedure, and bindings established "
+            "since occupy that procedure's slots. Bytecode written by this "
+            "release commits its bindings first; recompile the program");
         return 0;
     }
-    if (base <= cont->sp) return 1;
-    char message[320];
-    snprintf(message, sizeof(message),
-             "this continuation cannot be re-entered on the bytecode VM: "
-             "%d top-level definition(s) written after it was captured now "
-             "occupy stack slots above it, and the VM keeps top-level bindings "
-             "in the operand stack, so resuming would either overwrite those "
-             "bindings or move every later operand. Write the affected "
-             "top-level define(s) above the capture, or run the program on the "
-             "native engine",
-             base - cont->sp);
-    vm_raise_error_msg(vm, message);
+    if (vm->global_top <= cont->sp) return 1;
+    vm_raise_error_msg(vm,
+        "this continuation was captured before the program committed its "
+        "top-level bindings, and bindings established since lie above it. "
+        "Bytecode written by this release commits its bindings first; "
+        "recompile the program");
     return 0;
 }
 
 static void vm_continuation_resume(VM* vm, VmContinuation* cont, Value val) {
     if (!vm_coroutine_continuation_gate(vm, cont)) return;
-    if (!vm_continuation_resumable(vm, cont)) return;
+    if (!vm_continuation_place(vm, cont)) return;
     if (!vm_reroot_winds(vm, cont)) { vm->error = 1; return; }
     vm_promise_eval_unwind_to(vm, cont->promise_mark);
     if (cont->sp > STACK_SIZE ||
@@ -336,9 +432,8 @@ static void vm_continuation_resume(VM* vm, VmContinuation* cont, Value val) {
     /* Every slot the restore is about to rewrite, and every slot above the
      * continuation's stack, stops being this variable's location: a capture
      * reading one keeps the value it last saw instead of the operand the
-     * restore puts there. The restore writes from max(global_top,
-     * stack_base) up (vm_restore_continuation_stack), and leaves the
-     * top-level binding slots below it alone, so captures of those stay
+     * restore puts there. The restore writes from the store boundary up and
+     * leaves the binding slots below it alone, so captures of those stay
      * open and keep sharing the binding. */
     {
         int restore_base = vm->global_top;
@@ -349,6 +444,7 @@ static void vm_continuation_resume(VM* vm, VmContinuation* cont, Value val) {
     vm->sp = cont->sp; vm->fp = cont->fp;
     vm->frame_count = cont->frame_count;
     vm->pc = cont->pc;
+    vm->control_shift = cont->control_shift;
     vm_push(vm, val);
     vm_escape_native_control(vm);
 }
