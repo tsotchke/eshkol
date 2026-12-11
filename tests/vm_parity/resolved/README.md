@@ -38,3 +38,7 @@ The reclassified set is:
 - `write_does_not_quote.esk`
 - `sqrt_exact_negative.esk`
 - `weh_handler_return_swallows_condition.esk`
+- `lambda_more_than_16_parameters.esk`
+- `letrec_mutual_tail_calls.esk`
+- `nested_derivative_through_exact.esk`
+- `apply_non_list_argument.esk`

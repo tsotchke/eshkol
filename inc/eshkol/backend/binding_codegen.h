@@ -26,6 +26,7 @@
 #include <llvm/IR/Value.h>
 #include <llvm/IR/GlobalVariable.h>
 #include <string>
+#include <vector>
 #include <set>
 #include <unordered_map>
 
@@ -191,6 +192,9 @@ private:
     // LETREC REFACTOR: Set of names to exclude from free variable capture
     // Populated before generating letrec lambda bindings, cleared after
     std::set<std::string>* letrec_excluded_capture_names_ = nullptr;
+    // See takeTailSiblings().
+    std::vector<std::string> pending_tail_siblings_;
+    std::string pending_tail_self_;
 
     /**
      * Store a value in a binding (alloca or global).
@@ -470,6 +474,19 @@ public:
      * Get the current TCO context.
      */
     TailCallContext& getTCOContext() { return tco_context_; }
+
+    /**
+     * The binding group (and own name) of the letrec/letrec* lambda about to
+     * be emitted. The lambda takes them at entry, so a lambda nested inside
+     * it never sees its parent's group.
+     */
+    std::vector<std::string> takeTailSiblings(std::string& self) {
+        self = std::move(pending_tail_self_);
+        pending_tail_self_.clear();
+        std::vector<std::string> group = std::move(pending_tail_siblings_);
+        pending_tail_siblings_.clear();
+        return group;
+    }
 
     /**
      * Check if TCO is currently active for a given function name.

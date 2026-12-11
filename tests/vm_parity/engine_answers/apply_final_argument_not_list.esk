@@ -1,0 +1,4 @@
+;; R7RS 6.10: the last operand of apply is a list. A number in that position
+;; raises on every engine.
+(display (apply + 0))
+(newline)

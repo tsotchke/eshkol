@@ -1125,7 +1125,11 @@ Value* BindingCodegen::letrec(const eshkol_operations_t* op) {
         }
 
         // Evaluate lambda (codegen will check TCO context)
+        pending_tail_siblings_ = var_names;
+        pending_tail_self_ = var_names[i];
         void* typed_ptr = codegen_typed_ast_callback_(val_ast, callback_context_);
+        pending_tail_siblings_.clear();
+        pending_tail_self_.clear();
 
         // Clear TCO context after lambda generation
         if (use_tco) {
@@ -1610,6 +1614,16 @@ Value* BindingCodegen::letrecStar(const eshkol_operations_t* op) {
         (*symbol_table_)[var_name] = storage;
     }
 
+    // Every name the group binds: a lambda among them may tail-call any other.
+    std::vector<std::string> group_names;
+    for (uint64_t i = 0; i < op->let_op.num_bindings; i++) {
+        const eshkol_ast_t* binding = &op->let_op.bindings[i];
+        if (binding->type == ESHKOL_CONS && binding->cons_cell.car &&
+            binding->cons_cell.car->type == ESHKOL_VAR && binding->cons_cell.car->variable.id) {
+            group_names.push_back(binding->cons_cell.car->variable.id);
+        }
+    }
+
     // Evaluate and store bindings left-to-right (key difference from letrec)
     for (uint64_t i = 0; i < op->let_op.num_bindings; i++) {
         const eshkol_ast_t* binding = &op->let_op.bindings[i];
@@ -1650,7 +1664,13 @@ Value* BindingCodegen::letrecStar(const eshkol_operations_t* op) {
         }
 
         // Evaluate value (can see ALL bindings, and VALUES of previous bindings)
+        if (is_lambda) {
+            pending_tail_siblings_ = group_names;
+            pending_tail_self_ = var_name;
+        }
         void* typed_ptr = codegen_typed_ast_callback_(val_ast, callback_context_);
+        pending_tail_siblings_.clear();
+        pending_tail_self_.clear();
 
         // Clear TCO context after lambda generation (only if we set it)
         if (use_tco) {

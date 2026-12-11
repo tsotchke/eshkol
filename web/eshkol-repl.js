@@ -1979,8 +1979,8 @@ class EshkolRepl {
                 // to read back. One allocation off the same bump pointer the
                 // symbol/port helpers below use, memoised so every call in a
                 // module returns the same address; sized for the C struct's
-                // widest form (two u32 and a pointer padded to the tagged-value
-                // alignment, then ESHKOL_TAIL_TRANSFER_MAX_ARGS 16-byte slots).
+                // widest form (two u32 and two pointers, the target and the handoff,
+                // 16 bytes on wasm32, then ESHKOL_TAIL_TRANSFER_MAX_ARGS 16-byte slots).
                 // Linear memory starts zeroed and the bump pointer never
                 // reuses, so `pending` reads 0 before the first transfer. One
                 // record is correct here where native needs a thread_local,
@@ -2383,6 +2383,12 @@ class EshkolRepl {
                 eshkol_raise_not_pair: () => {
                     console.error('Eshkol: car/cdr of non-pair');
                     throw new Error('not a pair');
+                },
+                // apply, list->vector and other list walks reaching a tail
+                // that is neither a pair nor ().
+                eshkol_raise_improper_list: () => {
+                    console.error('Eshkol: improper list');
+                    throw new Error('improper list');
                 },
                 // Native constructor null checks use a non-returning failure
                 // path. Browser exceptions already degrade to a host throw.

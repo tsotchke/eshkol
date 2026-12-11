@@ -136,7 +136,6 @@ found by the generative sweep, `scripts/run_vm_diff_sweep.py`), alongside two
 | `dynamic_wind_nesting_33_levels.esk` | more than 32 nested `dynamic-wind` extents stop the VM (`WIND STACK OVERFLOW`) |
 | `append_improper_tail.esk` | `(append (list 1) 2)` drops the non-list tail on the VM |
 | `argument_evaluation_order.esk` | argument evaluation order differs (native left to right, VM right to left; both permitted by R7RS) |
-| `apply_non_list_argument.esk` | `(apply + 0)` returns 0 natively and raises on the VM |
 | `vm_tail_arity_ok.esk` | `CONTROL`: mutual tail calls between procedures of different arity are O(1) on the VM |
 | `vm_tail_indirect_ok.esk` | `CONTROL`: an indirect tail call through a procedure parameter is O(1) on the VM |
 
@@ -158,6 +157,10 @@ converged, and each repro moved out of `found/`:
 | `internal_define_then_body_form.esk` | internal `define` followed by a body form lost its slot | `corpus/73_internal_define_then_body_form.esk` |
 | `sqrt_exact_negative.esk` | `(sqrt -4)` returned `+nan.0` rather than the complex `+2i` | `resolved/` |
 | `error_object_irritants_roundtrip.esk` | `error-object-irritants` ordering, empty lists and re-raise | `corpus/error_object_irritants_roundtrip.esk` |
+| `apply_non_list_argument.esk` | `(apply + 0)` returned 0 natively and raised on the VM | `resolved/` |
+| `lambda_more_than_16_parameters.esk` | a lambda expression with more than 16 parameters read its parameters incorrectly in native code | `resolved/` |
+| `letrec_mutual_tail_calls.esk` | mutual tail calls between `letrec`-bound procedures grew the native stack | `resolved/` |
+| `nested_derivative_through_exact.esk` | an inner `derivative` passed through `exact`/`round` inside an outer `derivative` gave an unrelated value natively | `resolved/` |
 
 Divergences where **native is the side that departs from the specified result**
 (filed rather than mirrored in the VM; native codegen is not VM-owned):
@@ -165,9 +168,7 @@ Divergences where **native is the side that departs from the specified result**
 | repro | divergence |
 |---|---|
 | `do_loop_closure_binding.esk` | closures made in a `do` loop inside a procedure all see the final loop value natively; R7RS rebinds per iteration (the VM does) |
-| `lambda_more_than_16_parameters.esk` | a lambda expression with more than 16 parameters reads its parameters incorrectly in native code |
-| `letrec_mutual_tail_calls.esk` | mutual tail calls between `letrec`-bound procedures grow the native stack |
-| `nested_derivative_through_exact.esk` | an inner `derivative` passed through `exact`/`round` inside an outer `derivative` gives an unrelated value natively |
+| `apply_procedure_more_than_16_parameters.esk` | `apply` refuses, with a catchable error, to pass more than 16 fixed arguments to a procedure value natively; the VM passes any number |
 
 These are deliberately **not** in `corpus/` (they would hold the gate red);
 each is referenced from its `PARITY.tsv` gap row. When a divergence is fixed

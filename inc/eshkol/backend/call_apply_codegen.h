@@ -71,6 +71,13 @@ public:
     llvm::Value* apply(const eshkol_operations_t* op);
 
     /**
+     * Emit a runtime check that @p list (a tagged value) is a proper list,
+     * raising "apply: final argument must be a proper list" otherwise.
+     * Leaves the builder in the block where the list is known proper.
+     */
+    void requireProperList(llvm::Value* list);
+
+    /**
      * Apply cons to a 2-element list: (apply cons '(a b))
      *
      * @param list_int List as i64 pointer

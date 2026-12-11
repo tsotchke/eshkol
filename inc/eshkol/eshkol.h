@@ -2025,6 +2025,10 @@ typedef struct eshkol_tail_transfer {
     uint32_t pending;   // 1 while a transfer is queued; the driver clears it
     uint32_t argc;      // Number of live slots in argv
     void* target;       // Uniform entry: eshkol_tagged_value_t (*)(const eshkol_tagged_value_t*, uint64_t)
+    void* handoff;      // Code address a closure uniform entry is about to enter; that
+                        // procedure's driver consumes it and runs its body without
+                        // driving, leaving any transfer it queues to the driver that
+                        // dispatched it. NULL otherwise.
     eshkol_tagged_value_t argv[ESHKOL_TAIL_TRANSFER_MAX_ARGS];
 } eshkol_tail_transfer_t;
 

@@ -10017,6 +10017,43 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_vm_transcript_test(vm_match_bytecode_parity tests/vm_parity/corpus/match_patterns.esk)
     add_vm_transcript_test(vm_linear_type_spelling tests/typesystem/linear_type_spelling_test.esk)
     add_vm_transcript_test(vm_linear_type_spelling_valid tests/typesystem/linear_type_spelling_valid_test.esk)
+
+    # One program, one expected answer per engine: JIT, AOT and the bytecode
+    # VM (source and .eskb). `out:` is the whole standard output (\n for a
+    # newline); `raise:` is a nonzero exit whose diagnostic contains the text.
+    function(add_engine_answer_test name source jit aot vm)
+        add_test(NAME ${name}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_engine_answers.py"
+                "$<TARGET_FILE:eshkol-run>" "$<TARGET_FILE:eshkol-vm-standalone-test>"
+                "${CMAKE_CURRENT_SOURCE_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/engine-answers"
+                --jit "${jit}" --aot "${aot}" --vm "${vm}")
+        set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 900 PASS_REGULAR_EXPRESSION "PASS: every engine" FAIL_REGULAR_EXPRESSION "FAIL:")
+    endfunction()
+    set(_lambda_wide "out:16\\n30\\n31\\n32\\n63\\n99\\n254\\n(0 8 16)\\n38\\n119\\n19\\n(16 (17 18))\\n(16 (17 18))\\n(16 ())\\n")
+    add_engine_answer_test(engine_lambda_wide_parameters
+        tests/vm_parity/engine_answers/lambda_wide_parameters.esk
+        "${_lambda_wide}" "${_lambda_wide}" "${_lambda_wide}")
+    set(_letrec_tail "out:1\\n150001\\nb\\nc\\ndone\\n11\\n")
+    add_engine_answer_test(engine_letrec_mutual_tail_calls
+        tests/vm_parity/engine_answers/letrec_mutual_tail_calls.esk
+        "${_letrec_tail}" "${_letrec_tail}" "${_letrec_tail}")
+    set(_nested_exact "out:12.0\\n12.0\\n12.0\\n0.0\\n6.0\\n")
+    add_engine_answer_test(engine_nested_derivative_exact
+        tests/vm_parity/engine_answers/nested_derivative_exact.esk
+        "${_nested_exact}" "${_nested_exact}" "${_nested_exact}")
+    set(_apply_raise "raise:apply: final argument must be a proper list")
+    add_engine_answer_test(engine_apply_final_argument_not_list
+        tests/vm_parity/engine_answers/apply_final_argument_not_list.esk
+        "${_apply_raise}" "${_apply_raise}" "${_apply_raise}")
+    set(_apply_checked "out:6\\n10\\n0\\n(1)\\nraised\\nraised\\nraised\\nraised\\n")
+    add_engine_answer_test(engine_apply_final_argument_checked
+        tests/vm_parity/engine_answers/apply_final_argument_checked.esk
+        "${_apply_checked}" "${_apply_checked}" "${_apply_checked}")
+    set(_bignum_text "out:301030\\n1606938044258990275541962092341162602522202993782792835301376\\n-100000000000000000000000000000000000000\\n10000000000000000001\\n1798465042647412146620280340569649349251249\\n")
+    add_engine_answer_test(engine_bignum_number_to_string
+        tests/vm_parity/engine_answers/bignum_number_to_string.esk
+        "${_bignum_text}" "${_bignum_text}" "${_bignum_text}")
 endif()
 
 # BI-5 gate: the linear (no-cloning) rule is enforced on BOTH engines. The

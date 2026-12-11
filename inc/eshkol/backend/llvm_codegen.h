@@ -1301,7 +1301,9 @@ private:
                               const KnownCallableTarget* known = nullptr);
 
     Value* codegenClosureSpreadCall(Value* closure, Value* slots, Value* count, int width);
-
+    // Raise for a spread call whose procedure has more fixed parameters than
+    // the call's staging width. Terminates the current block.
+    void emitSpreadTooWideRaise(int width);
     // Apply a tagged list without materialising its unbounded tail.  The
     // staging array contains only the fixed-prefix window; variadic dispatch
     // receives the original list and forwards its complete remaining tail.
@@ -2707,6 +2709,35 @@ private:
     // Every F<BODY> this module has referred to, so finalization can tell a real
     // split body from a declaration that still needs a forwarder.
     std::vector<Function*> tail_body_decls_;
+
+    // ----- Closure tail transfers (letrec / letrec* procedure groups) -----
+    //
+    // A procedure bound in a letrec group calls its siblings through their
+    // closure values, never through a known Function*, so neither lowering
+    // above applies. A sibling call in tail position is a transfer whose
+    // target is a closure uniform entry: argv[0] carries the closure and
+    // argv[1..n] its arguments, and the entry applies the closure through the
+    // ordinary dispatcher. Before applying it, the entry names the closure's
+    // code address in the record's `handoff` field; a driver whose own
+    // address is named there consumes it and runs its body without driving,
+    // so the transfer chain keeps one driver frame however long it runs.
+    //
+    // Sites offered in the lambda currently being emitted, its function, and
+    // whether a transfer was emitted (the lambda then gets a driver).
+    std::unordered_set<const eshkol_operations_t*> closure_tail_sites_;
+    Function* closure_tail_home_ = nullptr;
+    bool closure_tail_emitted_ = false;
+
+    /**
+     * @brief The closure uniform entry for calls with @p nargs arguments.
+     */
+    Function* getOrCreateClosureTailUniformEntry(unsigned nargs);
+
+    /**
+     * @brief Emit the closure tail transfer for call site @p op, or return null
+     *        when the site cannot take one (it then lowers as an ordinary call).
+     */
+    Value* emitClosureTailTransfer(const eshkol_operations_t* op);
 
     /**
      * @brief Declare eshkol_tail_transfer_slot(), the per-thread record accessor.

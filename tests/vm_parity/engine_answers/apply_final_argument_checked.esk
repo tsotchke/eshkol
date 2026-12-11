@@ -1,0 +1,12 @@
+;; apply accepts a proper list as its last operand, with or without leading
+;; operands, and raises a catchable error for anything else.
+(define (attempt thunk)
+  (guard (e (#t 'raised)) (thunk)))
+(display (apply + '(1 2 3))) (newline)
+(display (apply + 1 2 '(3 4))) (newline)
+(display (apply + '())) (newline)
+(display (apply list 1 '())) (newline)
+(display (attempt (lambda () (apply + 0)))) (newline)
+(display (attempt (lambda () (apply + 1 2)))) (newline)
+(display (attempt (lambda () (apply + '(1 2 . 3))))) (newline)
+(display (attempt (lambda () (apply (lambda args args) 1 #(2 3))))) (newline)

@@ -1,0 +1,12 @@
+;; exact and inexact->exact take the real value of a derivative carrier and
+;; give an exact number with no derivative, like round and floor do.
+(display (derivative (lambda (x) (* x (exact (round (derivative (lambda (y) (* y y 2.0)) 3.0))))) 3.0))
+(newline)
+(display (derivative (lambda (x) (* x (exact (derivative (lambda (y) (* y y 2.0)) 3.0)))) 3.0))
+(newline)
+(display (derivative (lambda (x) (* x (inexact->exact (round (derivative (lambda (y) (* y y 2.0)) 3.0))))) 3.0))
+(newline)
+(display (derivative (lambda (x) (exact (* x 2.0))) 3.0))
+(newline)
+(display (derivative (lambda (x) (+ (* x x) (exact (round x)))) 3.0))
+(newline)

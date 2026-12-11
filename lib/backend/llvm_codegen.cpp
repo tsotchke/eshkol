@@ -7477,7 +7477,21 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         Value* spread_rest_slot = nullptr;
         Value* spread_rest_acc = nullptr;
         Value* spread_rest_idx = nullptr;
-        if (spread) {
+        // A static call wider than the unrolled limit builds its rest list
+        // with the same runtime loop, reading the arguments from a staging
+        // array: an unrolled chain per fixed-arity arm would cost O(N^2)
+        // cons sites, and capping the arms at the limit left a closure with
+        // more fixed parameters than the limit without an arm to enter.
+        const int MAX_VARIADIC_FIXED_LIMIT = 16;
+        const bool static_rest_loop =
+            !spread && (int)call_args.size() > MAX_VARIADIC_FIXED_LIMIT;
+        ArrayType* static_args_type = static_rest_loop
+            ? ArrayType::get(tagged_value_type, call_args.size()) : nullptr;
+        Value* static_args_array = nullptr;
+        if (static_rest_loop) {
+            static_args_array = builder->CreateAlloca(static_args_type, nullptr, "var_static_args");
+        }
+        if (spread || static_rest_loop) {
             spread_car_slot = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_car");
             spread_rest_slot = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_cdr");
             spread_rest_acc = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_rest");
@@ -7493,9 +7507,11 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         // type must be concrete. Specialize on fixed_params first so the rest
         // list is built once per fixed-arity arm, then specialize only the
         // final call by capture count.
-        const int MAX_VARIADIC_FIXED_LIMIT = 16;
-        const int max_variadic_fixed = std::min<int>(MAX_VARIADIC_FIXED_LIMIT,
-            spread ? spread->width : (int)call_args.size());
+        // Every fixed arity a call can enter needs an arm: up to the staging
+        // width in spread mode, up to the argument count for a static call.
+        const int max_variadic_fixed = spread
+            ? std::min<int>(MAX_VARIADIC_FIXED_LIMIT, spread->width)
+            : (int)call_args.size();
 
         /* Spread mode: build the rest list ONCE, with a runtime loop bounded
          * below by the runtime `fixed_params`, instead of an unrolled cons chain
@@ -7542,12 +7558,23 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             spread_rest_list = builder->CreateSelect(
                 builder->CreateICmpEQ(tail_ptr, ConstantInt::get(int64_type, 0)),
                 tail_null, tail_heap, "var_list_tail");
-        } else if (spread) {
+        } else if (spread || static_rest_loop) {
+            ArrayType* rest_src_type = spread ? spread_args_type : static_args_type;
+            Value* rest_src = spread ? spread->args_ptr : static_args_array;
+            Value* rest_src_count = spread
+                ? spread_count : ConstantInt::get(int64_type, call_args.size());
+            if (static_rest_loop) {
+                for (size_t i = 0; i < call_args.size(); i++) {
+                    builder->CreateStore(call_args[i], builder->CreateGEP(static_args_type,
+                        static_args_array,
+                        {ConstantInt::get(int64_type, 0), ConstantInt::get(int64_type, i)}));
+                }
+            }
             Value* null_rest = packPtrToTaggedValue(
                 ConstantInt::get(int64_type, 0), ESHKOL_VALUE_NULL);
             builder->CreateStore(null_rest, spread_rest_acc);
             builder->CreateStore(
-                builder->CreateSub(spread_count, ConstantInt::get(int64_type, 1)),
+                builder->CreateSub(rest_src_count, ConstantInt::get(int64_type, 1)),
                 spread_rest_idx);
 
             BasicBlock* rest_cond = BasicBlock::Create(*context, "var_spread_rest_cond", current_func);
@@ -7566,7 +7593,7 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             Value* rest_cons = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {rest_arena});
             ctx_->emitConstructorAllocationCheck(rest_cons);
             Value* rest_elem = builder->CreateLoad(tagged_value_type,
-                builder->CreateGEP(spread_args_type, spread->args_ptr,
+                builder->CreateGEP(rest_src_type, rest_src,
                     {ConstantInt::get(int64_type, 0), rest_i}));
             builder->CreateStore(rest_elem, spread_car_slot);
             builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
@@ -7601,7 +7628,7 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             builder->SetInsertPoint(fixed_bb);
 
             Value* rest_list = spread_rest_list;
-            if (!spread) {
+            if (!spread && !static_rest_loop) {
                 rest_list = packPtrToTaggedValue(
                     ConstantInt::get(int64_type, 0), ESHKOL_VALUE_NULL);
                 for (int64_t i = (int64_t)call_args.size() - 1; i >= fixed_count; i--) {
@@ -7632,9 +7659,15 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         }
 
         builder->SetInsertPoint(variadic_switch_default);
-        Value* var_default_result = packNullToTaggedValue();
-        builder->CreateBr(merge_bb);
-        variadic_results.push_back({variadic_switch_default, var_default_result});
+        if (spread) {
+            // Same refusal as the fixed-arity path: more fixed parameters
+            // than this window has arms for.
+            emitSpreadTooWideRaise(spread->width);
+        } else {
+            Value* var_default_result = packNullToTaggedValue();
+            builder->CreateBr(merge_bb);
+            variadic_results.push_back({variadic_switch_default, var_default_result});
+        }
 
         // ===== NON-VARIADIC PATH: Call as before =====
         // (Capture-count overflow is already rejected by the shared guard before
@@ -7658,10 +7691,19 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         // Spread mode dispatches over the caller's staging width, so its arms
         // cover every arity the caller can pass — the static cushion below is
         // for call sites whose argument count is fixed.
+        // A static call site passes exactly call_args.size() values, so its
+        // arms must reach that count whatever it is: the cushion is a lower
+        // bound for padding, never an upper bound on the arguments a call
+        // carries. Clamping a 17-argument call to 16 called the entry with
+        // one argument short.
         const int max_call_args = spread
             ? spread->width
-            : std::min<int>(MAX_CALL_ARGS_LIMIT,
-                            std::max<int>((int)call_args.size(), 4));
+            : std::max<int>((int)call_args.size(),
+                            std::min<int>(MAX_CALL_ARGS_LIMIT,
+                                          std::max<int>((int)call_args.size(), 4)));
+        // The dispatch count is max(fixed parameters, static argument count),
+        // so arms below the static count can never be selected.
+        const int first_arg_arm = spread ? 0 : (int)call_args.size();
         ArrayType* padded_args_type = ArrayType::get(tagged_value_type, max_call_args);
         Value* padded_args_array = nullptr;
         if (spread) {
@@ -7706,6 +7748,17 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         // Clamp to this call site's emitted argument arms to prevent overflow
         Value* is_overflow = builder->CreateICmpUGT(actual_arg_count,
             ConstantInt::get(int64_type, max_call_args));
+        if (spread) {
+            // A procedure declaring more parameters than the staging window
+            // has arms for cannot be entered from here; clamping would enter
+            // it with too few arguments.
+            BasicBlock* wide_bb = BasicBlock::Create(*context, "spread_too_wide", current_func);
+            BasicBlock* fits_bb = BasicBlock::Create(*context, "spread_fits", current_func);
+            builder->CreateCondBr(is_overflow, wide_bb, fits_bb);
+            builder->SetInsertPoint(wide_bb);
+            emitSpreadTooWideRaise(spread->width);
+            builder->SetInsertPoint(fits_bb);
+        }
         Value* clamped_arg_count = builder->CreateSelect(is_overflow,
             ConstantInt::get(int64_type, max_call_args), actual_arg_count);
 
@@ -7725,9 +7778,9 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         }
         BasicBlock* nonvar_switch_default = BasicBlock::Create(*context, "cap_default", current_func);
         SwitchInst* sw = builder->CreateSwitch(clamped_arg_count, nonvar_switch_default,
-            max_call_args + 1);
+            max_call_args + 1 - first_arg_arm);
 
-        for (int arg_count = 0; arg_count <= max_call_args; arg_count++) {
+        for (int arg_count = first_arg_arm; arg_count <= max_call_args; arg_count++) {
             BasicBlock* case_bb = BasicBlock::Create(*context,
                 "args_" + std::to_string(arg_count), current_func);
             sw->addCase(ConstantInt::get(int64_type, arg_count), case_bb);
@@ -7839,6 +7892,12 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         }
 
         return phi;
+    }
+
+void EshkolLLVMCodeGen::emitSpreadTooWideRaise(int width) {
+        ctx_->emitRaise(("apply: the procedure declares more than " + std::to_string(width) +
+                         " fixed parameters, more than apply can pass to a procedure "
+                         "value; call it directly").c_str());
     }
 
 Value* EshkolLLVMCodeGen::codegenClosureSpreadCall(Value* closure, Value* slots, Value* count, int width) {
@@ -14290,6 +14349,13 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
 
         std::string func_name = op->call_op.func->variable.id;
 
+        // A letrec sibling called in tail position: transfer, do not call.
+        if (closure_tail_home_ && closure_tail_sites_.count(op)) {
+            if (Value* transferred = emitClosureTailTransfer(op)) {
+                co_return transferred;
+            }
+        }
+
         // Compiler-private calls to the separately compiled Eshkol runtime.
         // Identity, not source spelling or the caller's lexical environment,
         // selects these internal-ABI entry points.
@@ -15584,11 +15650,16 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* arg = typedValueToTaggedValue(tv);
             Value* type = getTaggedValueType(arg);
             Value* base_type = getBaseType(type);
-            Value* data = builder->CreateExtractValue(arg, {4});
-            // If already exact (int64, bignum, or rational), return as-is
+            // If already exact (int64, bignum, or rational), return as-is.
+            // A Taylor tower is a heap object too, but it is a derivative
+            // carrier like a dual number or an AD node: all three convert
+            // their primal below, and the exact result carries no derivative
+            // (exact is piecewise constant, as round and floor are).
             Value* is_int = builder->CreateICmpEQ(base_type, ConstantInt::get(int8_type, ESHKOL_VALUE_INT64));
             Value* is_heap = builder->CreateICmpEQ(base_type, ConstantInt::get(int8_type, ESHKOL_VALUE_HEAP_PTR));
-            Value* already_exact = builder->CreateOr(is_int, is_heap);
+            Value* is_tower = isHeapSubtype(arg, HEAP_SUBTYPE_TAYLOR);
+            Value* already_exact = builder->CreateOr(
+                is_int, builder->CreateAnd(is_heap, builder->CreateNot(is_tower)));
             BasicBlock* cur_block = builder->GetInsertBlock();
             Function* cur_func = cur_block->getParent();
             BasicBlock* convert_bb = BasicBlock::Create(*context, "inexact_to_exact", cur_func);
@@ -15610,7 +15681,10 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             // call one runtime entry point that reads the operand's actual
             // mantissa and exponent and picks int64 / bignum / rational there.
             builder->SetInsertPoint(convert_bb);
-            Value* dbl_val = builder->CreateBitCast(data, double_type);
+            // The operand's real value: a flonum's own bits, or the primal of
+            // a dual number, AD node or Taylor tower. Reading a carrier's
+            // payload as a double would convert its heap address instead.
+            Value* dbl_val = arith_->extractAsDouble(arg);
             Value* exact_slot = builder->CreateAlloca(tagged_value_type, nullptr, "i2e_slot");
             FunctionType* d2e_ft = FunctionType::get(
                 void_type,
@@ -28967,6 +29041,163 @@ Value* EshkolLLVMCodeGen::emitTailTransfer(Function* callee, const std::vector<V
         return packNullToTaggedValue();
     }
 
+Function* EshkolLLVMCodeGen::getOrCreateClosureTailUniformEntry(unsigned nargs) {
+        const std::string name = "__eshkol_closure_tail_uniform_" + std::to_string(nargs);
+        if (Function* existing = module->getFunction(name)) {
+            return existing->getFunctionType() == tailUniformEntryType() ? existing : nullptr;
+        }
+        Function* uniform = Function::Create(tailUniformEntryType(),
+                                             Function::InternalLinkage, name, module.get());
+        uniform->addFnAttr(Attribute::NoInline);
+
+        IRBuilder<>::InsertPointGuard guard(*builder);
+        auto saved_debug_loc = builder->getCurrentDebugLocation();
+        builder->SetCurrentDebugLocation(DebugLoc());
+        Function* prev_function = current_function;
+        current_function = uniform;
+
+        BasicBlock* entry = BasicBlock::Create(*context, "entry", uniform);
+        builder->SetInsertPoint(entry);
+        Argument* argv = uniform->getArg(0);
+        argv->setName("tt_argv");
+        uniform->getArg(1)->setName("tt_argc");
+
+        // Every value leaves the record before anything runs: the procedure
+        // entered below may queue the next transfer into the same buffer.
+        Value* closure = builder->CreateLoad(tagged_value_type, argv, "tt_closure");
+        std::vector<Value*> args;
+        for (unsigned i = 0; i < nargs; ++i) {
+            args.push_back(builder->CreateLoad(tagged_value_type,
+                builder->CreateGEP(tagged_value_type, argv, ConstantInt::get(int64_type, i + 1)),
+                "tt_arg"));
+        }
+
+        // Name the code address the dispatcher will enter, but only for a
+        // closure whose declared arity takes exactly these arguments: then
+        // nothing between here and that entry can raise, so the name is
+        // consumed by the entry it names and never outlives this call.
+        Value* slot = builder->CreateCall(getTailTransferSlotFunc(), {}, "tt_slot");
+        Value* handoff_p = tailTransferField(
+            slot, offsetof(eshkol_tail_transfer_t, handoff), "tt_handoff_p");
+        BasicBlock* is_closure_bb = BasicBlock::Create(*context, "tt_is_closure", uniform);
+        BasicBlock* env_bb = BasicBlock::Create(*context, "tt_env", uniform);
+        BasicBlock* no_env_bb = BasicBlock::Create(*context, "tt_no_env", uniform);
+        BasicBlock* name_bb = BasicBlock::Create(*context, "tt_name", uniform);
+        BasicBlock* call_bb = BasicBlock::Create(*context, "tt_call", uniform);
+        Value* callable = builder->CreateICmpEQ(getBaseType(getTaggedValueType(closure)),
+            ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
+        builder->CreateCondBr(callable, is_closure_bb, call_bb);
+
+        builder->SetInsertPoint(is_closure_bb);
+        Value* closure_ptr = builder->CreateIntToPtr(unpackInt64FromTaggedValue(closure),
+                                                     builder->getPtrTy());
+        Value* subtype = builder->CreateLoad(int8_type,
+            builder->CreateGEP(int8_type, closure_ptr, ConstantInt::get(int64_type, -8)));
+        Value* env_ptr = builder->CreateLoad(builder->getPtrTy(),
+            builder->CreateGEP(int8_type, closure_ptr,
+                ConstantInt::get(int64_type, offsetof(eshkol_closure_t, env))));
+        Value* is_plain_closure = builder->CreateICmpEQ(subtype,
+            ConstantInt::get(int8_type, CALLABLE_SUBTYPE_CLOSURE));
+        BasicBlock* closure_ok_bb = BasicBlock::Create(*context, "tt_closure_ok", uniform);
+        builder->CreateCondBr(is_plain_closure, closure_ok_bb, call_bb);
+        builder->SetInsertPoint(closure_ok_bb);
+        builder->CreateCondBr(builder->CreateIsNull(env_ptr), no_env_bb, env_bb);
+
+        // Arity exactly as the dispatcher reads it: the environment's packed
+        // word, or the closure's own fields when it has no environment.
+        builder->SetInsertPoint(env_bb);
+        Value* packed = builder->CreateLoad(int64_type, env_ptr, "tt_packed");
+        Value* env_fixed = builder->CreateAnd(builder->CreateLShr(packed, 32),
+                                              ConstantInt::get(int64_type, 0xFFFF));
+        Value* env_variadic = builder->CreateICmpNE(builder->CreateLShr(packed, 63),
+                                                    ConstantInt::get(int64_type, 0));
+        builder->CreateBr(name_bb);
+        builder->SetInsertPoint(no_env_bb);
+        Value* own_fixed = builder->CreateZExt(builder->CreateLoad(int8_type,
+            builder->CreateGEP(int8_type, closure_ptr,
+                ConstantInt::get(int64_type, offsetof(eshkol_closure_t, input_arity)))), int64_type);
+        Value* own_flags = builder->CreateLoad(int8_type,
+            builder->CreateGEP(int8_type, closure_ptr,
+                ConstantInt::get(int64_type, offsetof(eshkol_closure_t, flags))));
+        Value* own_variadic = builder->CreateICmpNE(
+            builder->CreateAnd(own_flags, ConstantInt::get(int8_type, CLOSURE_FLAG_VARIADIC)),
+            ConstantInt::get(int8_type, 0));
+        builder->CreateBr(name_bb);
+
+        builder->SetInsertPoint(name_bb);
+        PHINode* fixed = builder->CreatePHI(int64_type, 2, "tt_fixed");
+        fixed->addIncoming(env_fixed, env_bb);
+        fixed->addIncoming(own_fixed, no_env_bb);
+        PHINode* variadic = builder->CreatePHI(int1_type, 2, "tt_variadic");
+        variadic->addIncoming(env_variadic, env_bb);
+        variadic->addIncoming(own_variadic, no_env_bb);
+        Value* exact = builder->CreateAnd(
+            builder->CreateNot(variadic),
+            builder->CreateICmpEQ(fixed, ConstantInt::get(int64_type, nargs)));
+        BasicBlock* store_bb = BasicBlock::Create(*context, "tt_store_handoff", uniform);
+        builder->CreateCondBr(exact, store_bb, call_bb);
+        builder->SetInsertPoint(store_bb);
+        builder->CreateStore(builder->CreateLoad(builder->getPtrTy(), closure_ptr, "tt_code"),
+                             handoff_p);
+        builder->CreateBr(call_bb);
+
+        builder->SetInsertPoint(call_bb);
+        Value* result = codegenClosureCall(closure, args, "tail-call");
+        if (!eshkol::llvm_compat::terminatorOrNull(builder->GetInsertBlock())) {
+            builder->CreateStore(ConstantPointerNull::get(builder->getPtrTy()), handoff_p);
+            builder->CreateRet(result);
+        }
+
+        current_function = prev_function;
+        builder->SetCurrentDebugLocation(saved_debug_loc);
+        return uniform;
+    }
+
+Value* EshkolLLVMCodeGen::emitClosureTailTransfer(const eshkol_operations_t* op) {
+        BasicBlock* here = builder->GetInsertBlock();
+        if (!closure_tail_home_ || !here || here->getParent() != closure_tail_home_) return nullptr;
+        // argv[0] holds the closure, so one slot fewer remains for arguments.
+        if (op->call_op.num_vars + 1 > (uint64_t)ESHKOL_TAIL_TRANSFER_MAX_ARGS) return nullptr;
+        Function* uniform = getOrCreateClosureTailUniformEntry((unsigned)op->call_op.num_vars);
+        if (!uniform) return nullptr;
+
+        // The operator first, then the operands left to right: the order the
+        // ordinary closure call evaluates them in.
+        Value* callee = codegenAST(op->call_op.func);
+        if (!callee || eshkol::llvm_compat::terminatorOrNull(builder->GetInsertBlock())) {
+            return callee ? UndefValue::get(tagged_value_type) : nullptr;
+        }
+        callee = ensureTaggedValue(callee);
+        std::vector<Value*> args;
+        for (uint64_t i = 0; i < op->call_op.num_vars; ++i) {
+            Value* arg = codegenAST(&op->call_op.variables[i]);
+            if (eshkol::llvm_compat::terminatorOrNull(builder->GetInsertBlock())) {
+                return UndefValue::get(tagged_value_type);
+            }
+            args.push_back(arg ? ensureTaggedValue(arg) : packNullToTaggedValue());
+        }
+
+        Value* slot = builder->CreateCall(getTailTransferSlotFunc(), {}, "tt_slot");
+        auto store_slot = [&](unsigned i, Value* v) {
+            builder->CreateStore(v, tailTransferField(
+                slot, offsetof(eshkol_tail_transfer_t, argv) + i * sizeof(eshkol_tagged_value_t),
+                "tt_argv_slot"));
+        };
+        store_slot(0, callee);
+        for (size_t i = 0; i < args.size(); ++i) store_slot((unsigned)i + 1, args[i]);
+        builder->CreateStore(
+            ConstantInt::get(int32_type, (uint32_t)(args.size() + 1)),
+            tailTransferField(slot, offsetof(eshkol_tail_transfer_t, argc), "tt_argc_p"));
+        builder->CreateStore(
+            uniform,
+            tailTransferField(slot, offsetof(eshkol_tail_transfer_t, target), "tt_target_p"));
+        builder->CreateStore(
+            ConstantInt::get(int32_type, 1),
+            tailTransferField(slot, offsetof(eshkol_tail_transfer_t, pending), "tt_pending_p"));
+        closure_tail_emitted_ = true;
+        return packNullToTaggedValue();
+    }
+
 bool EshkolLLVMCodeGen::splitFunctionForTailDriver(Function* f) {
         if (!f || f->isDeclaration()) return false;
         Function* body = getOrDeclareTailBody(f);
@@ -29003,8 +29234,21 @@ bool EshkolLLVMCodeGen::splitFunctionForTailDriver(Function* f) {
         std::vector<Value*> fwd;
         fwd.reserve(f->arg_size());
         for (Argument& a : f->args()) fwd.push_back(&a);
-        Value* first = builder->CreateCall(body, fwd, "tt_first");
         Value* slot = builder->CreateCall(getTailTransferSlotFunc(), {}, "tt_slot");
+        // Entered by a closure uniform entry on behalf of a driver further
+        // out: run the body and return, leaving any transfer it queues for
+        // that driver. Driving here too would add a driver frame per hop.
+        Value* handoff_p = tailTransferField(
+            slot, offsetof(eshkol_tail_transfer_t, handoff), "tt_handoff_p");
+        BasicBlock* handoff_bb = BasicBlock::Create(*context, "tt_handoff", f);
+        BasicBlock* first_bb = BasicBlock::Create(*context, "tt_first_call", f);
+        Value* handoff = builder->CreateLoad(builder->getPtrTy(), handoff_p, "tt_handoff");
+        builder->CreateCondBr(builder->CreateICmpEQ(handoff, f), handoff_bb, first_bb);
+        builder->SetInsertPoint(handoff_bb);
+        builder->CreateStore(ConstantPointerNull::get(builder->getPtrTy()), handoff_p);
+        builder->CreateRet(builder->CreateCall(body, fwd, "tt_handed_off"));
+        builder->SetInsertPoint(first_bb);
+        Value* first = builder->CreateCall(body, fwd, "tt_first");
         Value* pending_p = tailTransferField(
             slot, offsetof(eshkol_tail_transfer_t, pending), "tt_pending_p");
         Value* target_p = tailTransferField(
@@ -29017,7 +29261,7 @@ bool EshkolLLVMCodeGen::splitFunctionForTailDriver(Function* f) {
 
         builder->SetInsertPoint(loop);
         PHINode* result = builder->CreatePHI(tagged_value_type, 2, "tt_result");
-        result->addIncoming(first, entry);
+        result->addIncoming(first, first_bb);
         Value* pending = builder->CreateLoad(int32_type, pending_p, "tt_pending");
         builder->CreateCondBr(
             builder->CreateICmpNE(pending, ConstantInt::get(int32_type, 0)), drive, done);
@@ -34053,6 +34297,11 @@ void EshkolLLVMCodeGen::findFreeVariables(const eshkol_ast_t* ast,
     }
 
 Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
+        // Taken first, so no lambda nested in this one inherits the group.
+        std::string tail_self;
+        std::vector<std::string> tail_group = binding_
+            ? binding_->takeTailSiblings(tail_self)
+            : std::vector<std::string>{};
         // Generate anonymous function for lambda expression
         static int lambda_counter = 0;
         // Use module prefix to prevent symbol collisions when linking with stdlib.o
@@ -34726,11 +34975,41 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
             }
         }
 
+        // Sibling calls in tail position become closure tail transfers.
+        // The walker is the one the define path uses, so the tail rules
+        // (guard, dynamic-wind, parameterize stay ordinary calls) are shared.
+        auto prev_closure_tail_sites = std::move(closure_tail_sites_);
+        closure_tail_sites_.clear();
+        Function* prev_closure_tail_home = closure_tail_home_;
+        const bool prev_closure_tail_emitted = closure_tail_emitted_;
+        closure_tail_home_ = nullptr;
+        closure_tail_emitted_ = false;
+        if (!tail_group.empty() && op->lambda_op.body && !freestanding_codegen_) {
+            auto saved_mutual_sites = std::move(mutual_tail_call_sites_);
+            mutual_tail_call_sites_.clear();
+            collectMutualTailCallSites(op->lambda_op.body, op->lambda_op.body, tail_self);
+            for (const eshkol_operations_t* site : mutual_tail_call_sites_) {
+                const eshkol_ast_t* callee = site->call_op.func;
+                if (!callee || callee->type != ESHKOL_VAR || !callee->variable.id) continue;
+                const std::string name = callee->variable.id;
+                if (name == tail_self) continue;
+                if (std::find(tail_group.begin(), tail_group.end(), name) != tail_group.end()) {
+                    closure_tail_sites_.insert(site);
+                }
+            }
+            mutual_tail_call_sites_ = std::move(saved_mutual_sites);
+            if (!closure_tail_sites_.empty()) closure_tail_home_ = lambda_func;
+        }
+
         // Generate lambda body
         Value* body_result = nullptr;
         if (op->lambda_op.body) {
             body_result = codegenAST(op->lambda_op.body);
         }
+        const bool lambda_needs_tail_driver = closure_tail_emitted_;
+        closure_tail_sites_ = std::move(prev_closure_tail_sites);
+        closure_tail_home_ = prev_closure_tail_home;
+        closure_tail_emitted_ = prev_closure_tail_emitted;
 
         // Helper: get or declare eshkol_decrement_recursion_depth
         auto getDecrDepthFunc = [&]() -> Function* {
@@ -34790,6 +35069,11 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
             }
         }
         
+        // A lambda that queued a closure tail transfer gets a driver.
+        if (lambda_needs_tail_driver) {
+            splitFunctionForTailDriver(lambda_func);
+        }
+
         // Restore previous state
         symbol_table = prev_symbols;
         current_function = prev_function;
