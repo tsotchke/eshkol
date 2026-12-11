@@ -10057,6 +10057,10 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_apply_final_argument_checked
         tests/vm_parity/engine_answers/apply_final_argument_checked.esk
         "${_apply_checked}" "${_apply_checked}" "${_apply_checked}")
+    set(_apply_wide "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\n")
+    add_engine_answer_test(engine_apply_wide_parameter_counts
+        tests/vm_parity/engine_answers/apply_wide_parameter_counts.esk
+        "${_apply_wide}" "${_apply_wide}" "${_apply_wide}")
     set(_wide_rest "out:16\\n65\\n100\\n255\\n256\\n1024\\n(1 5 299)\\n")
     add_engine_answer_test(engine_wide_variadic_rest_list
         tests/vm_parity/engine_answers/wide_variadic_rest_list.esk

@@ -8160,14 +8160,78 @@ Value* EshkolLLVMCodeGen::codegenClosureListCall(Value* closure, Value* list_int
         builder->CreateBr(total_cond);
         builder->SetInsertPoint(total_done);
         Value* total = builder->CreateLoad(int64_type, total_ptr);
+
+        // A list longer than the inline window may be the fixed arguments of a
+        // procedure that declares more of them than this window has arms for.
+        // Those go through the module's one dispatcher, which carries an arm
+        // for every arity a value call admits: without it, applying a
+        // procedure of twenty parameters to twenty arguments raised, while
+        // calling the same procedure directly, or by name, passed them.
+        BasicBlock* wide_bb = BasicBlock::Create(*context, "apply_list_wide", function);
+        BasicBlock* narrow_bb = BasicBlock::Create(*context, "apply_list_narrow", function);
+        Value* wide_enough = builder->CreateAnd(
+            builder->CreateICmpUGT(total, ConstantInt::get(int64_type, PREFIX_WINDOW)),
+            builder->CreateICmpULE(total,
+                ConstantInt::get(int64_type, kMaxVariadicFixedArms)));
+        builder->CreateCondBr(wide_enough, wide_bb, narrow_bb);
+
+        builder->SetInsertPoint(wide_bb);
+        // The dispatcher reads its arguments from one staging array as wide as
+        // the arities it dispatches on, so the list is copied into one here.
+        // Beyond that width a call keeps the path below, where a variadic
+        // procedure's rest list comes from the list itself.
+        ArrayType* wide_type = ArrayType::get(tagged_value_type, kMaxVariadicFixedArms);
+        IRBuilderBase::InsertPoint wide_saved = builder->saveIP();
+        builder->SetInsertPoint(&function->getEntryBlock(), function->getEntryBlock().begin());
+        Value* wide_args = builder->CreateAlloca(wide_type, nullptr, "apply_list_wide_args");
+        builder->restoreIP(wide_saved);
+        builder->CreateStore(Constant::getNullValue(wide_type), wide_args);
+        BasicBlock* wide_cond = BasicBlock::Create(*context, "apply_wide_cond", function);
+        BasicBlock* wide_body = BasicBlock::Create(*context, "apply_wide_body", function);
+        BasicBlock* wide_call = BasicBlock::Create(*context, "apply_wide_call", function);
+        BasicBlock* wide_pre = builder->GetInsertBlock();
+        builder->CreateBr(wide_cond);
+        builder->SetInsertPoint(wide_cond);
+        PHINode* wide_i = builder->CreatePHI(int64_type, 2, "apply_wide_i");
+        PHINode* wide_cur = builder->CreatePHI(int64_type, 2, "apply_wide_cur");
+        wide_i->addIncoming(ConstantInt::get(int64_type, 0), wide_pre);
+        wide_cur->addIncoming(list_int, wide_pre);
+        builder->CreateCondBr(
+            builder->CreateAnd(builder->CreateICmpULT(wide_i, total),
+                               builder->CreateICmpNE(wide_cur,
+                                   ConstantInt::get(int64_type, 0))),
+            wide_body, wide_call);
+        builder->SetInsertPoint(wide_body);
+        Value* wide_cell = builder->CreateIntToPtr(wide_cur, builder->getPtrTy());
+        builder->CreateStore(extractConsCarAsTaggedValue(wide_cell),
+            builder->CreateGEP(wide_type, wide_args,
+                {ConstantInt::get(int64_type, 0), wide_i}));
+        Value* wide_next = builder->CreateCall(getTaggedConsGetPtrFunc(),
+            {wide_cell, ConstantInt::getTrue(*context)});
+        // Both incoming values are built before the branch: an instruction
+        // created afterwards would land past the block's terminator.
+        Value* wide_next_i = builder->CreateAdd(wide_i, ConstantInt::get(int64_type, 1));
+        BasicBlock* wide_back = builder->GetInsertBlock();
+        builder->CreateBr(wide_cond);
+        wide_i->addIncoming(wide_next_i, wide_back);
+        wide_cur->addIncoming(wide_next, wide_back);
+        builder->SetInsertPoint(wide_call);
+        Value* wide_result = builder->CreateCall(
+            getOrCreateWideVariadicDispatcher(kMaxVariadicFixedArms),
+            {ensureTaggedValue(closure), wide_args, total}, "apply_wide_result");
+        BasicBlock* wide_exit = builder->GetInsertBlock();
+        builder->CreateBr(merge_call);
+
+        builder->SetInsertPoint(narrow_bb);
         ClosureSpreadArgs spread{args, i, PREFIX_WINDOW, list_int, total};
         Value* spread_result = codegenClosureCall(closure, {}, "apply-list", true, &spread);
         BasicBlock* spread_exit = builder->GetInsertBlock();
         builder->CreateBr(merge_call);
         builder->SetInsertPoint(merge_call);
-        PHINode* result = builder->CreatePHI(tagged_value_type, 2, "apply_list_result");
+        PHINode* result = builder->CreatePHI(tagged_value_type, 3, "apply_list_result");
         result->addIncoming(empty_result, empty_exit);
         result->addIncoming(spread_result, spread_exit);
+        result->addIncoming(wide_result, wide_exit);
         return result;
     }
 

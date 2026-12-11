@@ -158,6 +158,7 @@ converged, and each repro moved out of `found/`:
 | `sqrt_exact_negative.esk` | `(sqrt -4)` returned `+nan.0` rather than the complex `+2i` | `resolved/` |
 | `error_object_irritants_roundtrip.esk` | `error-object-irritants` ordering, empty lists and re-raise | `corpus/error_object_irritants_roundtrip.esk` |
 | `apply_non_list_argument.esk` | `(apply + 0)` returned 0 natively and raised on the VM | `resolved/` |
+| `apply_procedure_more_than_16_parameters.esk` | `apply` refused to pass more than 16 fixed arguments to a procedure value natively | `resolved/` |
 | `lambda_more_than_16_parameters.esk` | a lambda expression with more than 16 parameters read its parameters incorrectly in native code | `resolved/` |
 | `letrec_mutual_tail_calls.esk` | mutual tail calls between `letrec`-bound procedures grew the native stack | `resolved/` |
 | `nested_derivative_through_exact.esk` | an inner `derivative` passed through `exact`/`round` inside an outer `derivative` gave an unrelated value natively | `resolved/` |
@@ -168,7 +169,6 @@ Divergences where **native is the side that departs from the specified result**
 | repro | divergence |
 |---|---|
 | `do_loop_closure_binding.esk` | closures made in a `do` loop inside a procedure all see the final loop value natively; R7RS rebinds per iteration (the VM does) |
-| `apply_procedure_more_than_16_parameters.esk` | `apply` refuses, with a catchable error, to pass more than 16 fixed arguments to a procedure value natively; the VM passes any number |
 
 These are deliberately **not** in `corpus/` (they would hold the gate red);
 each is referenced from its `PARITY.tsv` gap row. When a divergence is fixed

@@ -86,7 +86,14 @@ with tempfile.TemporaryDirectory(prefix=source.stem + "-", dir=opts.workdir) as 
     binary = Path(work) / "program"
     aot_compile = [opts.runner, source, lib, "-o", binary]
     if parse(opts.aot)[0] == "raise":
-        check("aot", run(aot_compile), opts.aot)
+        # A refusal can come from either step: the compiler rejects the
+        # program, or the compiled program raises when it runs. Whichever
+        # happens, that step's diagnostic is the one checked.
+        compiled = run(aot_compile)
+        if compiled.returncode != 0 or not os.path.exists(binary):
+            check("aot", compiled, opts.aot)
+        else:
+            check("aot", run([binary]), opts.aot)
     elif compile_step("aot", aot_compile):
         check("aot", run([binary]), opts.aot)
     check("vm", run([opts.vm, source]), opts.vm_answer)
