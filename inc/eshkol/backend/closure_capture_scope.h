@@ -74,17 +74,23 @@ inline std::string valueOwnerName(const llvm::Value* v) {
 }
 
 /**
- * @brief True when @p fn takes closure-capture parameters.
+ * @brief True when @p fn takes capture parameters.
  *
- * Capture parameters are the pointer parameters a lambda or local define is
- * lowered with, one per free variable; they are the only parameters named
- * with the `captured_` prefix.
- * A direct call to such a function must supply them.
+ * Capture parameters are the pointer parameters a procedure is lowered with,
+ * one per free variable: `captured_<var>` for a lambda or local define, and
+ * `<var>_cap` for a named-let loop function (named `named_let_...`).
+ * A direct call to such a function must supply them; a caller that cannot
+ * calls the procedure's closure value instead.
  */
 inline bool functionHasCaptureParameters(const llvm::Function* fn) {
     if (!fn) return false;
+    const bool named_let_loop = fn->getName().starts_with("named_let_");
     for (const llvm::Argument& arg : fn->args()) {
         if (arg.getName().starts_with("captured_")) return true;
+        if (named_let_loop && arg.getType()->isPointerTy() &&
+            arg.getName().ends_with("_cap")) {
+            return true;
+        }
     }
     return false;
 }

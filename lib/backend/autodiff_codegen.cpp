@@ -6253,6 +6253,14 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
                 closure_val = var_value;
             }
 
+            // A name with no storage binding of its own -- a named-let
+            // procedure, which resolve_lambda_callback_ leaves to its closure
+            // value -- evaluates through the ordinary expression codegen.
+            if (!closure_val && !var_value) {
+                closure_val = resolveDifferentiandClosure(func_ast, "gradient");
+                if (!closure_val) return nullptr;
+            }
+
             // Step 2: Shared forward-mode gradient computation
             if (closure_val) {
                 Function* current_func = ctx_.builder().GetInsertBlock()->getParent();
@@ -8634,6 +8642,12 @@ llvm::Value* AutodiffCodegen::jacobian(const eshkol_operations_t* op) {
                     closure_val = var_value;
                 }
             }
+        }
+        // A name with no storage binding of its own -- a named-let procedure,
+        // which resolve_lambda_callback_ leaves to its closure value --
+        // evaluates through the ordinary expression codegen.
+        if (!closure_val && func_ast && func_ast->type == ESHKOL_VAR) {
+            closure_val = resolveDifferentiandClosure(func_ast, "jacobian");
         }
         if (!closure_val) {
             eshkol_error("Failed to resolve function for Jacobian computation");
@@ -11330,6 +11344,12 @@ llvm::Value* AutodiffCodegen::hessianJetPath(const eshkol_operations_t* op) {
                         : var_value;
                 }
             }
+        }
+        // A name with no storage binding of its own -- a named-let procedure,
+        // which resolve_lambda_callback_ leaves to its closure value --
+        // evaluates through the ordinary expression codegen.
+        if (!hessian_closure_val && func_ast && func_ast->type == ESHKOL_VAR) {
+            hessian_closure_val = resolveDifferentiandClosure(func_ast, "hessian");
         }
         if (!hessian_closure_val) {
             eshkol_error("Failed to resolve function for Hessian computation");

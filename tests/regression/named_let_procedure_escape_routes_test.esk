@@ -1,0 +1,146 @@
+;; A named-let procedure with free variables, reached by every route a
+;; procedure value can take: passed to built-ins from inside a lambda created
+;; in its body, with let-bound, set!-mutated and arena-moved captures; returned
+;; upward and called later; stored in a vector and called; passed to call/cc,
+;; string-for-each and the autodiff operators.
+;;
+;; Every route must see the same variables the named let's own calls see
+;; (R7RS 4.2.4): the value of a let-bound variable, and every set! made
+;; through the procedure.
+
+(define failures 0)
+
+(define (check name got want)
+  (if (equal? got want)
+      #t
+      (begin
+        (set! failures (+ failures 1))
+        (display "FAIL: ") (display name)
+        (display " expected ") (display want)
+        (display " got ") (display got) (newline)
+        #f)))
+
+;; Let-bound capture; the loop escapes (map), map called from a lambda.
+(define (p1 xs)
+  (let ((offset 100))
+    (let step ((x xs))
+      (if (pair? x) ((lambda (ys) (map step ys)) x) (+ x offset)))))
+(check "let-bound capture, map from a lambda" (p1 '(1 2 3)) '(101 102 103))
+
+;; set! through the loop when it is entered from a lambda via map.
+(define (p2 base xs)
+  (let ((sum 0))
+    (let walk ((x xs))
+      (if (pair? x) ((lambda (ys) (map walk ys)) x) (set! sum (+ sum x base))))
+    sum))
+(check "set! capture, map from a lambda" (p2 1 '(1 (2 3))) 9)
+
+;; By-value capture, procedure value built inside a lambda (filter).
+(define (p3 limit xs)
+  (let pick ((x xs))
+    (if (pair? x) ((lambda (ys) (filter pick ys)) x) (> x limit))))
+(check "parameter capture, filter from a lambda" (p3 2 '(1 2 3 4)) '(3 4))
+
+;; set!-mutated capture, read back through the loop after map.
+(define (count-leaves tree)
+  (let ((n 0))
+    (let walk ((x tree))
+      (if (pair? x) (map walk x) (set! n (+ n 1))))
+    n))
+(check "set! capture through map" (count-leaves '(a (b c) ((d)))) 4)
+
+;; The loop itself set!s an enclosing parameter (arena-moved) and is mapped.
+(define (running-total start xs)
+  (let step ((x xs))
+    (if (pair? x)
+        (begin (map step x) start)
+        (begin (set! start (+ start x)) start))))
+;; (map's order of application is unspecified; the final total is not.)
+(check "arena-moved parameter capture through map" (running-total 10 '(1 2 3)) 16)
+
+;; Let-bound capture, two lists, from a lambda.
+(define (p1-two xs ys)
+  (let ((k 1000))
+    (let add2 ((a xs) (b ys))
+      (if (pair? a) ((lambda (u v) (map add2 u v)) a b) (+ a b k)))))
+(check "let-bound capture, two-list map from a lambda" (p1-two '(1 2) '(10 20)) '(1011 1022))
+
+;; reduce from a lambda, set!-mutated capture.
+(define (reduce-count xs)
+  (let ((calls 0))
+    (let add ((a xs) (b 0))
+      (if (pair? a)
+          ((lambda (zs) (reduce add 0 zs)) a)
+          (begin (set! calls (+ calls 1)) (+ a b calls))))))
+(check "reduce from a lambda, set! capture" (reduce-count '(1 2 3)) 12)
+
+;; Returned upward and called later.
+(define (make-adder offset)
+  (let step ((x '()))
+    (if (null? x) step (+ x offset))))
+(define add7 (make-adder 7))
+(check "returned upward" (add7 5) 12)
+(check "returned upward, through map" (map add7 '(1 2)) '(8 9))
+
+;; Stored in a vector and called.
+(define (boxed offset)
+  (let step ((x '()))
+    (if (null? x) (vector step) (* x offset))))
+(check "stored in a vector" ((vector-ref (boxed 3) 0) 5) 15)
+
+;; call/cc receives the named-let procedure's continuation use.
+(define (first-above limit xs)
+  (call-with-current-continuation
+    (lambda (return)
+      (let scan ((x xs))
+        (if (pair? x) (for-each scan x) (if (> x limit) (return x) #f)))
+      #f)))
+(check "call/cc escape from a mapped named let" (first-above 2 '(1 (2 5) 7)) 5)
+
+;; string-for-each with a set!-mutated capture.
+(define (count-char c s)
+  (let ((n 0))
+    (let step ((x s))
+      (if (string? x) (string-for-each step x) (if (char=? x c) (set! n (+ n 1)) #f)))
+    n))
+(check "string-for-each" (count-char #\a "banana") 3)
+
+;; Autodiff operators applied to a named-let procedure with a free variable.
+(define (slope k at)
+  (let f ((x 0.0))
+    (if (= x 0.0) (derivative f at) (* k x x))))
+(check "derivative of a named-let procedure" (slope 3.0 2.0) 12.0)
+
+;; Second derivative, gradient, jacobian and hessian of named-let procedures.
+(define (cube-curvature k at)
+  (let f ((x 0.0))
+    (if (= x 0.0) ((derivative (derivative f)) at) (* k x x x))))
+(check "nested derivative" (cube-curvature 1.0 2.0) 12.0)
+
+(define (grad-at k)
+  (let g ((v #f))
+    (if (not v)
+        (gradient g (vector 1.0 2.0))
+        (* k (+ (* (vector-ref v 0) (vector-ref v 0)) (vector-ref v 1))))))
+(let ((gr (grad-at 3.0)))
+  (check "gradient" (list (vector-ref gr 0) (vector-ref gr 1)) '(6.0 3.0)))
+
+(define (jac-at k)
+  (let f ((v #f))
+    (if (not v)
+        (jacobian f (vector 1.0 2.0))
+        (vector (* k (vector-ref v 0)) (* (vector-ref v 0) (vector-ref v 1))))))
+(let ((j (jac-at 3.0)))
+  (check "jacobian" (list (vector-ref j 0) (vector-ref j 1)) (list (vector 3.0 0.0) (vector 2.0 1.0))))
+
+(define (hes-at k)
+  (let f ((v #f))
+    (if (not v)
+        (hessian f (vector 1.0 2.0))
+        (* k (vector-ref v 0) (vector-ref v 0) (vector-ref v 1)))))
+(let ((h (hes-at 3.0)))
+  (check "hessian" (list (vector-ref h 0) (vector-ref h 1)) (list (vector 12.0 6.0) (vector 6.0 0.0))))
+
+(if (= failures 0)
+    (begin (display "PASS: named-let procedures keep their free variables on every escape route") (newline))
+    (begin (display "FAIL: ") (display failures) (display " check(s) failed") (newline)))

@@ -6817,9 +6817,9 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     # procedure (map, for-each, vector-map, filter, fold, reduce, sort, apply,
     # ...) keeps every free variable of its body: a parameter of the enclosing
     # procedure, a top-level definition, an enclosing let binding, a parameter
-    # of an enclosing named let. Built-in map calls such a procedure directly
-    # with the same capture cells the named let's own calls pass; a capture
-    # that cannot be reached is a compile error, never a null cell.
+    # of an enclosing named let. Built-ins call the procedure's closure over
+    # the capture cells the named let's own calls pass; a capture that cannot
+    # be reached is a compile error, never a null cell.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_procedure_to_builtin_test.esk")
         add_test(
             NAME named_let_procedure_to_builtin_jit
@@ -6840,6 +6840,33 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         set_tests_properties(named_let_procedure_to_builtin_aot PROPERTIES
             TIMEOUT 480
             PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables through built-in higher-order procedures"
+            FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
+    endif()
+    # Every escape route of a named-let procedure with free variables: built-ins
+    # entered from a lambda in its body (let-bound, set!-mutated and
+    # arena-moved captures), returned upward, stored in a vector, call/cc,
+    # string-for-each and derivative. All routes take the capture cells from
+    # the resolver the named let's own calls use.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_procedure_escape_routes_test.esk")
+        add_test(
+            NAME named_let_procedure_escape_routes_jit
+            COMMAND $<TARGET_FILE:eshkol-run> -r
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_procedure_escape_routes_test.esk"
+                    -L"${CMAKE_CURRENT_BINARY_DIR}"
+        )
+        set_tests_properties(named_let_procedure_escape_routes_jit PROPERTIES
+            TIMEOUT 360
+            ENVIRONMENT "ESHKOL_JIT_CACHE=0"
+            PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
+            FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
+        add_test(
+            NAME named_let_procedure_escape_routes_aot
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -O 1 -o '${CMAKE_CURRENT_BINARY_DIR}/named_let_procedure_escape_routes_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/named_let_procedure_escape_routes_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' 2>&1 && '${CMAKE_CURRENT_BINARY_DIR}/named_let_procedure_escape_routes_aot'"
+        )
+        set_tests_properties(named_let_procedure_escape_routes_aot PROPERTIES
+            TIMEOUT 480
+            PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
             FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
     endif()
     # ESH-0369: higher-order derivatives through a VARIABLE-BOUND derivative
@@ -12628,6 +12655,30 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
                 TIMEOUT 300
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
                 PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables through built-in higher-order procedures"
+                FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_procedure_escape_routes.esk")
+        add_test(
+            NAME named_let_procedure_escape_routes_vm_source_smoke
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_procedure_escape_routes.esk"
+        )
+        set_tests_properties(named_let_procedure_escape_routes_vm_source_smoke
+            PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
+                FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
+        add_test(
+            NAME named_let_procedure_escape_routes_vm_eskb_smoke
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' --profile hosted-vm --emit-eskb '${CMAKE_CURRENT_BINARY_DIR}/named_let_procedure_escape_routes.eskb' '${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_procedure_escape_routes.esk' && '$<TARGET_FILE:eshkol-vm-standalone-test>' '${CMAKE_CURRENT_BINARY_DIR}/named_let_procedure_escape_routes.eskb'"
+        )
+        set_tests_properties(named_let_procedure_escape_routes_vm_eskb_smoke
+            PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: named-let procedures keep their free variables on every escape route"
                 FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
     endif()
     add_test(
