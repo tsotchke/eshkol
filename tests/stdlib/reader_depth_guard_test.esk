@@ -1,6 +1,6 @@
-;;; reader_depth_guard_test.esk — regression for the reader's
-;;; ESHKOL_READ_MAX_DEPTH (4096) recursion guard, and for two bugs found
-;;; by tests/fuzz/reader_fuzz_driver.cpp while hardening the reader:
+;;; reader_depth_guard_test.esk — regression for deeply nested runtime reads
+;;; and for two bugs found by tests/fuzz/reader_fuzz_driver.cpp while
+;;; hardening the reader:
 ;;;
 ;;; 1. read_vector (lib/core/runtime_reader_hosted.cpp) used to hold its
 ;;;    elements in a 1024-entry array living on read_vector's own native
@@ -8,89 +8,105 @@
 ;;;    read_datum -> read_atom -> read_vector -> read_datum once per
 ;;;    level (the same shape as `(` list nesting), every level of `#(`
 ;;;    nesting paid that frame — a few hundred nested `#(` was enough to
-;;;    overflow an 8 MB default stack, deep under the intentional 4096
-;;;    recursion cap. Fixed by switching to a realloc-grown heap buffer
+;;;    overflow an 8 MB default stack. Fixed by switching to a realloc-grown
+;;;    heap buffer
 ;;;    (mirroring read_list's Bug 2 fix) and by shrinking read_atom's own
 ;;;    frame (its large string/symbol buffers used to be reserved even on
 ;;;    the `#(` fast-dispatch path that never touches them).
 ;;;
-;;; 2. Once the depth guard *did* fire correctly, read_vector didn't
-;;;    check for the 0xFF EOF/depth-error sentinel the way read_list
-;;;    does — it stored the sentinel as an ordinary vector element and
-;;;    kept looping, so a `#(` nest deep enough to trip the guard didn't
-;;;    report an error: it silently produced a "successful"-looking
-;;;    vector containing a poisoned EOF-shaped value, desyncing the
-;;;    stream for any subsequent read on the same port.
+;;; 2. Once a malformed nested read did fail, read_vector didn't check for
+;;;    the 0xFF EOF/error sentinel the way read_list does — it stored the
+;;;    sentinel as an ordinary vector element and kept looping, so a `#(`
+;;;    nest deep enough to trip the old guard didn't report an error: it
+;;;    silently produced a "successful"-looking vector containing a poisoned
+;;;    EOF-shaped value, desyncing the stream for any subsequent read on the
+;;;    same port.
 ;;;
-;;; Both fixes mean: reading a datum nested deeper than the 4096 cap must
-;;; come back as an eof-object (the documented "reuse EOF sentinel"
-;;; contract — see make_reader_depth_error() in
-;;; runtime_reader_hosted.cpp) rather than crashing, hanging, or handing
-;;; back a malformed "successful" structure. This test checks lists,
-;;; vectors, and mixed vector/list nesting, all comfortably over the cap,
-;;; at the process's default stack size (ESHKOL_STACK_SIZE deliberately
-;;; left unset, matching reader_long_list_test.esk's convention).
+;;; The runtime readers now carry nesting on explicit heap frame stacks: there
+;;; is no reader depth cap, so these 8000-level datums must be returned as
+;;; complete structures rather than crashing, hanging, or handing back a
+;;; malformed structure. This test checks lists, vectors, and mixed
+;;; vector/list nesting at the process's default stack size (ESHKOL_STACK_SIZE
+;;; deliberately left unset, matching reader_long_list_test.esk's convention).
 
-(define OVER-CAP-DEPTH 8000) ; > ESHKOL_READ_MAX_DEPTH (4096)
-
-(define list-file "/tmp/eshkol_reader_depth_guard_test_list.txt")
-(define vector-file "/tmp/eshkol_reader_depth_guard_test_vector.txt")
-(define mixed-file "/tmp/eshkol_reader_depth_guard_test_mixed.txt")
+(define DEEP-DEPTH 8000)
 
 ;; --- Writers -------------------------------------------------------------
 
 (define (write-nested-list!)
-  (let ((port (open-output-file list-file)))
+  (let ((port (open-output-string)))
     (let open-loop ((i 0))
-      (if (< i OVER-CAP-DEPTH)
+      (if (< i DEEP-DEPTH)
           (begin (display "(" port) (open-loop (+ i 1)))))
     (display "1" port)
     (let close-loop ((i 0))
-      (if (< i OVER-CAP-DEPTH)
+      (if (< i DEEP-DEPTH)
           (begin (display ")" port) (close-loop (+ i 1)))))
-    (close-output-port port)))
+    (get-output-string port)))
 
 (define (write-nested-vector!)
-  (let ((port (open-output-file vector-file)))
+  (let ((port (open-output-string)))
     (let open-loop ((i 0))
-      (if (< i OVER-CAP-DEPTH)
+      (if (< i DEEP-DEPTH)
           (begin (display "#(" port) (open-loop (+ i 1)))))
     (display "1" port)
     (let close-loop ((i 0))
-      (if (< i OVER-CAP-DEPTH)
+      (if (< i DEEP-DEPTH)
           (begin (display ")" port) (close-loop (+ i 1)))))
-    (close-output-port port)))
+    (get-output-string port)))
 
 (define (write-nested-mixed!)
-  (let ((port (open-output-file mixed-file)))
+  (let ((port (open-output-string)))
     (let open-loop ((i 0))
-      (if (< i OVER-CAP-DEPTH)
+      (if (< i DEEP-DEPTH)
           (begin
             (display (if (even? i) "#(" "(") port)
             (open-loop (+ i 1)))))
     (display "1" port)
     (let close-loop ((i 0))
-      (if (< i OVER-CAP-DEPTH)
+      (if (< i DEEP-DEPTH)
           (begin (display ")" port) (close-loop (+ i 1)))))
-    (close-output-port port)))
+    (get-output-string port)))
 
-(write-nested-list!)
-(write-nested-vector!)
-(write-nested-mixed!)
+(define list-text (write-nested-list!))
+(define vector-text (write-nested-vector!))
+(define mixed-text (write-nested-mixed!))
 
 ;; --- Readers (the actual regression surface) ------------------------------
 
-(define in1 (open-input-file list-file))
-(define list-result (read in1))
-(close-input-port in1)
+(define list-result (read (open-input-string list-text)))
+(define vector-result (read (open-input-string vector-text)))
+(define mixed-result (read (open-input-string mixed-text)))
 
-(define in2 (open-input-file vector-file))
-(define vector-result (read in2))
-(close-input-port in2)
+;; --- Structural checks -----------------------------------------------------
 
-(define in3 (open-input-file mixed-file))
-(define mixed-result (read in3))
-(close-input-port in3)
+(define (list-shape-and-leaf? v)
+  (let loop ((x v) (depth 0))
+    (if (= depth DEEP-DEPTH)
+        (= x 1)
+        (and (pair? x)
+             (null? (cdr x))
+             (loop (car x) (+ depth 1))))))
+
+(define (vector-shape-and-leaf? v)
+  (let loop ((x v) (depth 0))
+    (if (= depth DEEP-DEPTH)
+        (= x 1)
+        (and (vector? x)
+             (= (vector-length x) 1)
+             (loop (vector-ref x 0) (+ depth 1))))))
+
+(define (mixed-shape-and-leaf? v)
+  (let loop ((x v) (depth 0))
+    (cond ((= depth DEEP-DEPTH) (= x 1))
+          ((even? depth)
+           (and (vector? x)
+                (= (vector-length x) 1)
+                (loop (vector-ref x 0) (+ depth 1))))
+          (else
+           (and (pair? x)
+                (null? (cdr x))
+                (loop (car x) (+ depth 1)))))))
 
 ;; --- Verdict ---------------------------------------------------------------
 
@@ -103,12 +119,12 @@
       (begin (display "FAIL: ") (display name) (newline)
              (set! failed (+ failed 1)))))
 
-(check "over-cap nested LIST returns eof-object (graceful depth error, not a crash)"
-       (eof-object? list-result))
-(check "over-cap nested VECTOR returns eof-object (graceful depth error, not a crash)"
-       (eof-object? vector-result))
-(check "over-cap MIXED vector/list nesting returns eof-object (graceful depth error, not a crash)"
-       (eof-object? mixed-result))
+(check "deep nested LIST is read completely (no stack crash)"
+       (list-shape-and-leaf? list-result))
+(check "deep nested VECTOR is read completely (no stack crash)"
+       (vector-shape-and-leaf? vector-result))
+(check "deep mixed vector/list nesting is read completely (no stack crash)"
+       (mixed-shape-and-leaf? mixed-result))
 
 (newline)
 (display "=== Summary ===") (newline)
