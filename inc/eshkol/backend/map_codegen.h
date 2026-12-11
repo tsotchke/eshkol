@@ -170,6 +170,18 @@ public:
     }
 
     /**
+     * Callback that appends the capture-cell pointers a direct call to a
+     * named-let loop function needs at the current call site (the same source
+     * the named let's own calls use).
+     * Returns -1 when the function is not a named-let loop function, 0 after
+     * reporting an unreachable capture, 1 when every capture was appended.
+     */
+    using NamedLetCapturesCallback = int (*)(llvm::Function*, std::vector<llvm::Value*>&, void*);
+    void setNamedLetCapturesCallback(NamedLetCapturesCallback callback) {
+        named_let_captures_callback_ = callback;
+    }
+
+    /**
      * Callback for function context push/pop (isolation).
      */
     using FunctionContextCallback = void (*)(void*);
@@ -203,6 +215,7 @@ private:
     GetConsAccessorCallback get_cons_set_ptr_callback_ = nullptr;
     ResolveLambdaCallback resolve_lambda_callback_ = nullptr;
     IndirectCallCallback indirect_call_callback_ = nullptr;
+    NamedLetCapturesCallback named_let_captures_callback_ = nullptr;
     FunctionContextCallback push_function_context_ = nullptr;
     FunctionContextCallback pop_function_context_ = nullptr;
 

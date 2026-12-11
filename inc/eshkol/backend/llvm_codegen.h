@@ -170,6 +170,7 @@ namespace ControlFlowCallbacks {
     llvm::Function* getClosureAllocWrapper(void* context);
     llvm::Function* getConsSetPtrWrapper(void* context);
     llvm::Value* resolveLambdaWrapper(const eshkol_ast_t* ast, size_t arity, void* context);
+    int namedLetCapturesWrapper(llvm::Function* callee, std::vector<llvm::Value*>& args, void* context);
     bool variadicLookupWrapper(const char* name, void* context);
     bool applyVariadicInfoWrapper(const char* name, uint64_t* fixed_params, void* context);
     llvm::Value* indirectCallWrapper(llvm::Value* arg, size_t arity, void* context);
@@ -247,6 +248,7 @@ class EshkolLLVMCodeGen {
     friend llvm::Value* ControlFlowCallbacks::closureCallWrapper(llvm::Value* closure, const std::vector<llvm::Value*>& args, void* context);
     friend llvm::Function* ControlFlowCallbacks::getConsSetPtrWrapper(void* context);
     friend llvm::Value* ControlFlowCallbacks::resolveLambdaWrapper(const eshkol_ast_t* ast, size_t arity, void* context);
+    friend int ControlFlowCallbacks::namedLetCapturesWrapper(llvm::Function* callee, std::vector<llvm::Value*>& args, void* context);
     friend bool ControlFlowCallbacks::variadicLookupWrapper(const char* name, void* context);
     friend bool ControlFlowCallbacks::applyVariadicInfoWrapper(const char* name, uint64_t* fixed_params, void* context);
     friend llvm::Value* ControlFlowCallbacks::indirectCallWrapper(llvm::Value* arg, size_t arity, void* context);
@@ -3386,6 +3388,28 @@ private:
      */
     Value* codegenNamedLetEscapeClosure(const std::string& loop_name,
                                         const NamedLetEscapeInfo& info);
+
+    /** @brief True when @p fn is a named-let loop function (it takes one
+     *         capture-cell pointer per free variable after its parameters). */
+    bool isNamedLetLoopFunction(const Function* fn) const;
+
+    /**
+     * @brief Append the capture-cell pointers a direct call to the named-let
+     *        loop function @p callee needs, resolved at the current call site.
+     *
+     * The one capture source for every direct entry into a loop function: the
+     * named let's own calls, and built-ins such as map and reduce that call a
+     * loop procedure passed by name. Each cell is the current scope's binding
+     * of the free variable when it belongs to the function being emitted
+     * (a raw SSA value is given a fresh cell), else the active function's own
+     * `<fv>_cap` / `captured_<fv>` parameter. A variable reachable by none of
+     * these is a compile error; no null cell is ever passed.
+     *
+     * @return true when @p callee is not a loop function or every capture was
+     *         appended; false after reporting an error.
+     */
+    bool appendNamedLetCaptureArguments(Function* callee, std::vector<Value*>& args,
+                                        const char* site);
 
     // Named let: (let loop ((var init) ...) body)
     // Transforms to: (letrec ((loop (lambda (var ...) body))) (loop init ...))

@@ -1,0 +1,200 @@
+;; A procedure bound by a named let, passed as a value to a built-in
+;; higher-order procedure, whose body refers to free variables: a parameter of
+;; the enclosing procedure, a top-level definition, an enclosing let binding,
+;; or a parameter of an enclosing named let.
+;;
+;; R7RS 4.2.4: a named let binds the name to a procedure whose body is
+;; evaluated in the environment of the let, so every free variable is visible
+;; to the procedure however it is called: directly, through map, for-each,
+;; filter, fold, reduce, sort, apply, vector-map and the other built-ins that
+;; take a procedure value. Each check below compares against the value the
+;; direct-call spelling of the same procedure gives.
+
+(define failures 0)
+
+(define (check name got want)
+  (if (equal? got want)
+      #t
+      (begin
+        (set! failures (+ failures 1))
+        (display "FAIL: ") (display name)
+        (display " expected ") (display want)
+        (display " got ") (display got) (newline)
+        #f)))
+
+;; --- map: the reported forms ------------------------------------------------
+
+;; Free variable is a parameter of the enclosing procedure.
+(define (add-each offset xs)
+  (let step ((x xs))
+    (if (pair? x) (map step x) (+ x offset))))
+(check "map, enclosing parameter" (add-each 100 '(1 2 3)) '(101 102 103))
+
+;; Recursion through map, with apply over the mapped results.
+(define (sum-tree offset tree)
+  (let walk ((node tree))
+    (cond ((number? node) (+ node offset))
+          ((pair? node) (apply + (map walk node)))
+          (else 0))))
+(check "map, recursion through map" (sum-tree 100 '(1 (2 3))) 306)
+
+;; Free variable is a top-level definition.
+(define top-offset 100)
+(define (add-each-top xs)
+  (let step ((x xs))
+    (if (pair? x) (map step x) (+ x top-offset))))
+(check "map, top-level definition" (add-each-top '(1 2 3)) '(101 102 103))
+
+;; Free variable is bound by an enclosing let.
+(define (add-each-let xs)
+  (let ((offset 100))
+    (let step ((x xs))
+      (if (pair? x) (map step x) (+ x offset)))))
+(check "map, enclosing let" (add-each-let '(1 2 3)) '(101 102 103))
+
+;; Two free variables of different origin, deep recursion through map.
+(define (scale-tree k tree)
+  (let ((bias 1))
+    (let walk ((node tree))
+      (if (pair? node) (map walk node) (+ (* node k) bias)))))
+(check "map, nested tree" (scale-tree 10 '(1 (2 (3 (4))) 5))
+       '(11 (21 (31 (41))) 51))
+
+;; map over two lists with a two-parameter named let.
+(define (add-pairs off xs ys)
+  (let add2 ((a xs) (b ys))
+    (if (pair? a) (map add2 a b) (+ a b off))))
+(check "map, two lists" (add-pairs 1000 '(1 2 3) '(10 20 30)) '(1011 1022 1033))
+
+;; --- controls from the report ----------------------------------------------
+
+(define (direct offset x)
+  (let step ((y x)) (+ y offset)))
+(check "control, direct call" (direct 100 1) 101)
+
+(define (own-param-only xs)
+  (let step ((x xs))
+    (if (pair? x) (map step x) (* x 2))))
+(check "control, own parameter only" (own-param-only '(1 2 3)) '(2 4 6))
+
+(define (wrapped offset xs)
+  (let step ((x xs))
+    (if (pair? x) (map (lambda (c) (step c)) x) (+ x offset))))
+(check "control, lambda wrapper" (wrapped 100 '(1 2 3)) '(101 102 103))
+
+(define (with-letrec offset xs)
+  (letrec ((step (lambda (x) (if (pair? x) (map step x) (+ x offset)))))
+    (step xs)))
+(check "control, letrec" (with-letrec 100 '(1 2 3)) '(101 102 103))
+
+(define (my-map f xs)
+  (if (null? xs) '() (cons (f (car xs)) (my-map f (cdr xs)))))
+(define (user-hof offset xs)
+  (let step ((x xs))
+    (if (pair? x) (my-map step x) (+ x offset))))
+(check "control, user-defined higher-order procedure" (user-hof 100 '(1 2 3)) '(101 102 103))
+
+;; --- other built-ins that take a procedure value ---------------------------
+
+;; for-each, mutating an enclosing binding through the capture.
+(define (total-of base xs)
+  (let ((sum 0))
+    (let walk ((x xs))
+      (if (pair? x) (for-each walk x) (set! sum (+ sum x base))))
+    sum))
+(check "for-each" (total-of 1 '(1 (2 3))) 9)
+
+;; vector-map and vector-for-each.
+(define (vadd offset v)
+  (let step ((x v))
+    (if (vector? x) (vector-map step x) (+ x offset))))
+(check "vector-map" (vadd 100 (vector 1 2 3)) (vector 101 102 103))
+
+(define (vsum offset v)
+  (let ((acc 0))
+    (let step ((x v))
+      (if (vector? x) (vector-for-each step x) (set! acc (+ acc x offset))))
+    acc))
+(check "vector-for-each" (vsum 10 (vector 1 2 3)) 36)
+
+;; filter, any, every, find with a named-let predicate.
+(define (keep-above limit xs)
+  (let pick ((x xs))
+    (if (pair? x) (filter pick x) (> x limit))))
+(check "filter" (keep-above 2 '(1 2 3 4)) '(3 4))
+
+(define (any-above limit xs)
+  (let pick ((x xs))
+    (if (pair? x) (any pick x) (> x limit))))
+(check "any" (any-above 3 '(1 2 3 4)) #t)
+
+(define (all-above limit xs)
+  (let pick ((x xs))
+    (if (pair? x) (every pick x) (> x limit))))
+(check "every" (all-above 0 '(1 2 3 4)) #t)
+
+(define (find-above limit xs)
+  (let pick ((x xs))
+    (if (pair? x) (find pick x) (> x limit))))
+(check "find" (find-above 2 '(1 2 3 4)) 3)
+
+;; reduce, fold-left and fold-right with a two-parameter named let.
+(define (reduce-bias bias xs)
+  (let add ((a xs) (b 0))
+    (if (pair? a) (reduce add 0 a) (+ a b bias))))
+(check "reduce" (reduce-bias 10 '(1 2 3)) 36)
+
+(define (fold-bias bias xs)
+  (let add ((a xs) (b 0))
+    (if (pair? a) (fold-left add 0 a) (+ a b bias))))
+(check "fold-left" (fold-bias 10 '(1 2 3)) 36)
+
+(define (fold-right-bias bias xs)
+  (let add ((a xs) (b 0))
+    (if (pair? a) (fold-right add 0 a) (+ a b bias))))
+(check "fold-right" (fold-right-bias 10 '(1 2 3)) 36)
+
+;; sort with a named-let comparator (distance from a captured pivot).
+(define (by-distance pivot xs)
+  (let closer ((a xs) (b '()))
+    (if (pair? a) (sort a closer) (< (abs (- a pivot)) (abs (- b pivot))))))
+(check "sort" (by-distance 5 '(1 8 4 7)) '(4 7 8 1))
+
+;; apply with a named-let procedure.
+(define (count-down offset n)
+  (let step ((x n))
+    (if (> x 0) (apply step (list (- x 1))) (+ x offset))))
+(check "apply" (count-down 100 3) 100)
+
+;; --- nested named lets -----------------------------------------------------
+
+;; The inner named let refers to the enclosing procedure's parameter and to
+;; the outer named let's parameter, and is passed to map.
+(define (grid offset n)
+  (let outer ((i 0))
+    (if (= i n)
+        '()
+        (cons (let inner ((row (list i (+ i 1))))
+                (if (pair? row) (map inner row) (+ row offset i)))
+              (outer (+ i 1))))))
+(check "nested named lets" (grid 100 2) '((100 101) (102 103)))
+
+;; The outer named let itself is passed to map from inside the inner one.
+(define (nested-walk offset tree)
+  (let outer ((node tree))
+    (if (pair? node)
+        (let inner ((ys node))
+          (if (null? ys) '() (cons (car (map outer (list (car ys)))) (inner (cdr ys)))))
+        (+ node offset))))
+(check "outer named let mapped from an inner one" (nested-walk 100 '(1 (2 3))) '(101 (102 103)))
+
+;; The named-let procedure is passed to map from inside a lambda created in
+;; its own body.
+(define (map-in-lambda offset xs)
+  (let step ((x xs))
+    (if (pair? x) ((lambda (ys) (map step ys)) x) (+ x offset))))
+(check "map from a lambda in the body" (map-in-lambda 100 '(1 (2 3))) '(101 (102 103)))
+
+(if (= failures 0)
+    (begin (display "PASS: named-let procedures keep their free variables through built-in higher-order procedures") (newline))
+    (begin (display "FAIL: ") (display failures) (display " check(s) failed") (newline)))

@@ -13403,9 +13403,15 @@ bool AutodiffCodegen::appendDifferentiandCaptures(
         }
 
         if (!storage) {
+            // A capture with no storage is a compile error: the callee would
+            // dereference whatever cell it was handed.
+            eshkol_error("%s: captured variable '%s' of '%s' is not reachable from "
+                         "the function being emitted%s",
+                         what.c_str(), var_name.c_str(), lambda_name.c_str(),
+                         captureDiagnosticLocation(func_ast).c_str());
+            ctx_.markFatalCodegenError();
             out.push_back(ConstantPointerNull::get(PointerType::getUnqual(ctx_.context())));
-            eshkol_warn("%s: capture '%s' not found, using null pointer",
-                        what.c_str(), var_name.c_str());
+            ok = false;
             continue;
         }
 

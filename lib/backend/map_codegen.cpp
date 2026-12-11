@@ -442,7 +442,19 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
     // enclosing function or a binding that shadows the captured one.
     // Evaluated once, before the loop, so the slots dominate every iteration.
     std::vector<Value*> closure_captures;
-    {
+    // A named-let loop procedure takes one capture-cell pointer per free
+    // variable (`<var>_cap`), not closure slots. Its captures come from the
+    // same source as the named let's own calls, resolved here, once.
+    bool named_let_loop = false;
+    if (!proc_is_inline_lambda && named_let_captures_callback_) {
+        int status = named_let_captures_callback_(proc_func, closure_captures, callback_context_);
+        if (status == 0) {
+            if (pop_function_context_) pop_function_context_(callback_context_);
+            return nullptr;
+        }
+        named_let_loop = (status == 1);
+    }
+    if (!named_let_loop) {
         const eshkol_ast_t& proc_ast = op->call_op.variables[0];
         size_t first_capture = num_lists;
         bool indirect = proc_func->getName().starts_with("indirect_call_");
@@ -920,10 +932,13 @@ void MapCodegen::loadCapturedValues(
                                 var_name.c_str(), lambda_name.c_str());
                 }
             } else {
-                // MUTABLE CAPTURE FIX: Fallback to null pointer instead of packed zero
+                // A capture with no storage is a compile error: the callee
+                // would dereference whatever cell it was handed.
+                eshkol_error("map: captured variable '%s' of '%s' is not reachable "
+                             "from the function being emitted",
+                             var_name.c_str(), lambda_name.c_str());
+                ctx_.markFatalCodegenError();
                 args.push_back(ConstantPointerNull::get(ctx_.ptrType()));
-                eshkol_warn("Map: capture '%s' not found for lambda '%s', using null pointer",
-                            var_name.c_str(), lambda_name.c_str());
             }
         }
     }

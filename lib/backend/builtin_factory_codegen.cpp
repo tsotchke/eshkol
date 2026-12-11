@@ -698,6 +698,7 @@ void EshkolLLVMCodeGen::createBuiltinFunctions() {
         map_->setGetConsSetPtrCallback(ControlFlowCallbacks::getConsSetPtrWrapper);
         map_->setResolveLambdaCallback(ControlFlowCallbacks::resolveLambdaWrapper);
         map_->setIndirectCallCallback(ControlFlowCallbacks::indirectCallWrapper);
+        map_->setNamedLetCapturesCallback(ControlFlowCallbacks::namedLetCapturesWrapper);
         map_->setFunctionContextCallbacks(ControlFlowCallbacks::pushFunctionContextWrapper,
                                           ControlFlowCallbacks::popFunctionContextWrapper);
         eshkol_debug("Created MapCodegen with callbacks");

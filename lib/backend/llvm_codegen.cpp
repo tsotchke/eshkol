@@ -20979,56 +20979,8 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // TCO recursive calls to the loop_header don't reach this point —
         // they're intercepted earlier and turned into a `br loop_header`
         // by codegenTailCallFromContext.
-        {
-            auto nlc_it = named_let_captures.find(callee);
-            if (nlc_it != named_let_captures.end()) {
-                for (const std::string& fv : nlc_it->second) {
-                    auto sym_it = symbol_table.find(fv);
-                    if (sym_it == symbol_table.end() || !sym_it->second) {
-                        eshkol_warn("Named-let capture forwarding: '%s' missing from symbol_table",
-                                    fv.c_str());
-                        args.push_back(
-                            ConstantPointerNull::get(PointerType::getUnqual(*context)));
-                        continue;
-                    }
-
-                    Value* cap_val = sym_it->second;
-                    if (cap_val->getType()->isPointerTy()) {
-                        args.push_back(cap_val);
-                        continue;
-                    }
-
-                    BasicBlock* current_bb = builder->GetInsertBlock();
-                    Function* current_fn = current_bb ? current_bb->getParent() : nullptr;
-                    if (!current_fn) {
-                        eshkol_warn("Named-let capture forwarding: '%s' has no current function",
-                                    fv.c_str());
-                        args.push_back(
-                            ConstantPointerNull::get(PointerType::getUnqual(*context)));
-                        continue;
-                    }
-
-                    BasicBlock& entry_bb = current_fn->getEntryBlock();
-                    IRBuilder<> entry_builder(&entry_bb, entry_bb.getFirstInsertionPt());
-                    AllocaInst* cap_slot = entry_builder.CreateAlloca(
-                        tagged_value_type, nullptr, fv + "_named_let_forward_cap");
-
-                    Value* tagged = cap_val;
-                    if (tagged->getType() != tagged_value_type) {
-                        if (tagged->getType()->isDoubleTy()) {
-                            tagged = packDoubleToTaggedValue(tagged);
-                        } else if (tagged->getType()->isIntegerTy(64)) {
-                            tagged = packInt64ToTaggedValue(tagged, true);
-                        } else if (tagged->getType()->isIntegerTy(1)) {
-                            tagged = packBoolToTaggedValue(tagged);
-                        } else {
-                            tagged = packNullToTaggedValue();
-                        }
-                    }
-                    builder->CreateStore(tagged, cap_slot);
-                    args.push_back(cap_slot);
-                }
-            }
+        if (!appendNamedLetCaptureArguments(callee, args, func_name.c_str())) {
+            co_return nullptr;
         }
 
         // MUTUAL TCO: If this call is in tail position AND has a compatible signature
@@ -33331,6 +33283,33 @@ void EshkolLLVMCodeGen::findFreeVariablesImpl(const eshkol_ast_t* ast,
                     is_parameter = true;  // Treat enclosing lambda params as bound
                 }
 
+                // A named-let loop procedure referenced by name -- called, or
+                // passed as a value to map, for-each, ... -- needs the cells of
+                // its own free variables wherever it is entered, so a lambda
+                // that refers to it captures those variables too.
+                if (!is_parameter) {
+                    auto fn_it = function_table.find(var_name);
+                    auto nlc_it = (fn_it != function_table.end())
+                        ? named_let_captures.find(fn_it->second)
+                        : named_let_captures.end();
+                    if (nlc_it != named_let_captures.end()) {
+                        for (const std::string& cap_name : nlc_it->second) {
+                            bool cap_bound = bound_vars.find(cap_name) != bound_vars.end();
+                            for (uint64_t p = 0; !cap_bound && parameters && p < num_params; p++) {
+                                if (parameters[p].type == ESHKOL_VAR && parameters[p].variable.id &&
+                                    cap_name == parameters[p].variable.id) {
+                                    cap_bound = true;
+                                }
+                            }
+                            if (!cap_bound &&
+                                current_scope.find(cap_name) != current_scope.end() &&
+                                std::find(free_vars.begin(), free_vars.end(), cap_name) == free_vars.end()) {
+                                free_vars.push_back(cap_name);
+                            }
+                        }
+                    }
+                }
+
                 // If not a parameter and exists in current scope or REPL registry, it's a free variable
                 if (!is_parameter) {
                     bool is_free_var = false;
@@ -35301,6 +35280,74 @@ Function* EshkolLLVMCodeGen::getNamedLetEscapeThunk(const NamedLetEscapeInfo& in
         builder->restoreIP(old_point);
         named_let_escape_thunks[info.loop_func] = thunk;
         return thunk;
+    }
+
+bool EshkolLLVMCodeGen::isNamedLetLoopFunction(const Function* fn) const {
+        return fn && named_let_captures.count(const_cast<Function*>(fn)) > 0;
+    }
+
+bool EshkolLLVMCodeGen::appendNamedLetCaptureArguments(Function* callee,
+                                                           std::vector<Value*>& args,
+                                                           const char* site) {
+        auto nlc_it = named_let_captures.find(callee);
+        if (nlc_it == named_let_captures.end()) return true;
+
+        BasicBlock* current_bb = builder->GetInsertBlock();
+        Function* active_fn = current_bb ? current_bb->getParent() : current_function;
+        const char* where = (site && *site) ? site : "call";
+
+        for (const std::string& fv : nlc_it->second) {
+            Value* cell = nullptr;
+
+            auto sym_it = symbol_table.find(fv);
+            Value* sym = (sym_it != symbol_table.end()) ? sym_it->second : nullptr;
+            if (sym && eshkol::valueUsableInFunction(sym, active_fn)) {
+                if (sym->getType()->isPointerTy()) {
+                    cell = sym;
+                } else if (active_fn) {
+                    // A raw value (an SSA parameter of the enclosing function):
+                    // give the loop a cell seeded with it at this call site.
+                    BasicBlock& entry_bb = active_fn->getEntryBlock();
+                    IRBuilder<> entry_builder(&entry_bb, entry_bb.getFirstInsertionPt());
+                    AllocaInst* cap_slot = entry_builder.CreateAlloca(
+                        tagged_value_type, nullptr, fv + "_named_let_forward_cap");
+                    Value* tagged = sym;
+                    if (tagged->getType() != tagged_value_type) {
+                        if (tagged->getType()->isDoubleTy()) {
+                            tagged = packDoubleToTaggedValue(tagged);
+                        } else if (tagged->getType()->isIntegerTy(64)) {
+                            tagged = packInt64ToTaggedValue(tagged, true);
+                        } else if (tagged->getType()->isIntegerTy(1)) {
+                            tagged = packBoolToTaggedValue(tagged);
+                        } else {
+                            tagged = nullptr;
+                        }
+                    }
+                    if (tagged) {
+                        builder->CreateStore(tagged, cap_slot);
+                        cell = cap_slot;
+                    }
+                }
+            }
+
+            if (!cell && active_fn) {
+                // The name resolves to a value of another function (or not at
+                // all): the active function reaches the variable only through
+                // its own capture parameter (closure_capture_scope.h).
+                cell = eshkol::currentFunctionCapturePointer(active_fn, fv);
+            }
+
+            if (!cell) {
+                eshkol_error("%s: procedure '%s' refers to variable '%s', which is not "
+                             "reachable from function '%s'",
+                             where, callee->getName().str().c_str(), fv.c_str(),
+                             active_fn ? active_fn->getName().str().c_str() : "<none>");
+                markFatalCodegenError();
+                return false;
+            }
+            args.push_back(cell);
+        }
+        return true;
     }
 
 Value* EshkolLLVMCodeGen::codegenNamedLetEscapeClosure(const std::string& loop_name,
@@ -42893,6 +42940,16 @@ Value* EshkolLLVMCodeGen::codegenReduce(const eshkol_operations_t* op) {
         if (eshkol::functionHasCaptureParameters(proc_fn)) {
             proc_fn = nullptr;
         }
+        // A named-let loop procedure is called directly with its capture
+        // cells, resolved here from the same source as the loop's own calls.
+        std::vector<Value*> loop_captures;
+        if (proc_fn && isNamedLetLoopFunction(proc_fn)) {
+            if (proc_fn->arg_size() != 2 + named_let_captures[proc_fn].size()) {
+                proc_fn = nullptr;
+            } else if (!appendNamedLetCaptureArguments(proc_fn, loop_captures, "reduce")) {
+                return nullptr;
+            }
+        }
 
         // RUNTIME CLOSURE FALLBACK (ESH-0070 class): when the procedure is
         // not statically resolvable — a function parameter, a binding that
@@ -42987,9 +43044,14 @@ Value* EshkolLLVMCodeGen::codegenReduce(const eshkol_operations_t* op) {
 
         // Call proc(acc, elem) — direct call when statically resolved,
         // closure dispatch otherwise (see fallback above).
-        Value* new_acc = proc_fn
-            ? builder->CreateCall(proc_fn, {acc, elem})
-            : codegenClosureCall(proc_closure, {acc, elem}, "reduce");
+        Value* new_acc = nullptr;
+        if (proc_fn) {
+            std::vector<Value*> call_args{acc, elem};
+            call_args.insert(call_args.end(), loop_captures.begin(), loop_captures.end());
+            new_acc = builder->CreateCall(proc_fn, call_args);
+        } else {
+            new_acc = codegenClosureCall(proc_closure, {acc, elem}, "reduce");
+        }
         if (!new_acc) {
             eshkol_error("reduce: closure dispatch failed");
             return nullptr;
@@ -46391,6 +46453,13 @@ namespace ControlFlowCallbacks {
     llvm::Function* getConsSetPtrWrapper(void* context) {
         auto* codegen = static_cast<EshkolLLVMCodeGen*>(context);
         return codegen->getTaggedConsSetPtrFunc();
+    }
+
+    int namedLetCapturesWrapper(llvm::Function* callee, std::vector<llvm::Value*>& args,
+                                void* context) {
+        auto* codegen = static_cast<EshkolLLVMCodeGen*>(context);
+        if (!codegen->isNamedLetLoopFunction(callee)) return -1;
+        return codegen->appendNamedLetCaptureArguments(callee, args, "map") ? 1 : 0;
     }
 
     llvm::Value* resolveLambdaWrapper(const eshkol_ast_t* ast, size_t arity, void* context) {
