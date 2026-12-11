@@ -67,7 +67,7 @@ bool exercise(bool registered) {
         layer->setAutoClaimResponsibilityForObjectSymbols(true);
         return std::unique_ptr<llvm::orc::ObjectLayer>(std::move(layer));
     };
-#if LLVM_VERSION_MAJOR >= 24
+#if LLVM_VERSION_MAJOR >= 23
     builder.setObjectLinkingLayerCreator(
         [create_layer](llvm::orc::ExecutionSession& session,
                        llvm::jitlink::JITLinkMemoryManager&)
