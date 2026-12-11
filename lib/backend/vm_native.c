@@ -8875,6 +8875,7 @@ static Value vm_std_port_parameter(VM* vm, int which) {
     int32_t port_slot = heap_alloc(&vm->heap);
     if (port_slot < 0) { vm->error = 1; return NIL_VAL; }
     vm->heap.objects[port_slot]->type = HEAP_PORT;
+    heap_note_object_type(&vm->heap, port_slot, HEAP_PORT);
     vm->heap.objects[port_slot]->opaque.ptr = vm_std_port_default(which);
     Value port = (Value){.type = VAL_PORT, .as.ptr = port_slot};
     Value no_converter = NIL_VAL;
@@ -15161,6 +15162,7 @@ tensor_inverse_done:
                 int32_t ptr = heap_alloc(&vm->heap);
                 if (ptr >= 0) {
                     vm->heap.objects[ptr]->type = HEAP_PORT;
+                    heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                     vm->heap.objects[ptr]->opaque.ptr = p;
                     vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                     break;
@@ -15179,6 +15181,7 @@ tensor_inverse_done:
                 int32_t ptr = heap_alloc(&vm->heap);
                 if (ptr >= 0) {
                     vm->heap.objects[ptr]->type = HEAP_PORT;
+                    heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                     vm->heap.objects[ptr]->opaque.ptr = p;
                     vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                     break;
@@ -15311,6 +15314,7 @@ tensor_inverse_done:
             int32_t ptr = heap_alloc(&vm->heap);
             if (ptr >= 0) {
                 vm->heap.objects[ptr]->type = HEAP_PORT;
+                heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                 vm->heap.objects[ptr]->opaque.ptr = p;
                 vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                 break;
@@ -15325,6 +15329,7 @@ tensor_inverse_done:
             int32_t ptr = heap_alloc(&vm->heap);
             if (ptr >= 0) {
                 vm->heap.objects[ptr]->type = HEAP_PORT;
+                heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                 vm->heap.objects[ptr]->opaque.ptr = p;
                 vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                 break;
@@ -18019,6 +18024,7 @@ tensor_inverse_done:
                 break;
             }
             vm->heap.objects[fut_ptr]->type = HEAP_FUTURE;
+            heap_note_object_type(&vm->heap, fut_ptr, HEAP_FUTURE);
             vm->heap.objects[fut_ptr]->opaque.ptr = fut;
             Value fut_value = (Value){.type = VAL_FUTURE, .as.ptr = fut_ptr};
 

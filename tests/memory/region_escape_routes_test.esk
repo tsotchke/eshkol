@@ -1,0 +1,139 @@
+;; Every route by which a value made inside a with-region can outlive it.
+;;
+;; Each case stores region data somewhere older than the region: an outer
+;; vector, a hash table, a pair, a promise, a closure, a set! of a top-level or
+;; an enclosing local variable, and a continuation that carries a value out.
+;; The body also drops plenty of garbage, and after every region `churn`
+;; allocates and drops more in another region, so object indices and arena
+;; memory a region gave back are handed out again before anything is read.
+;; A value the exit failed to keep would then read back as some other object.
+;; Every engine must print the same sums.
+
+(define failures 0)
+(define (check name expected actual)
+  (if (equal? expected actual)
+      (begin (display "PASS: ") (display name) (newline))
+      (begin (set! failures (+ failures 1))
+             (display "FAIL: ") (display name)
+             (display " expected=") (display expected)
+             (display " actual=") (display actual) (newline))))
+
+(define (numbers n base)
+  (let loop ((i 0) (acc '()))
+    (if (= i n) acc (loop (+ i 1) (cons (+ base i) acc)))))
+(define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs)))))
+(define (sum-n n base) (+ (* n base) (quotient (* n (- n 1)) 2)))
+(define (churn n) (with-region (sum (numbers n 0))))
+
+;; 1. vector-set! into a vector made outside the region.
+(define outer-vector (make-vector 6 #f))
+(do ((i 0 (+ i 1))) ((= i 6))
+  (with-region
+    (let ((dropped (numbers 4000 0)))
+      (vector-set! outer-vector i (numbers 10 (* i 100)))
+      (sum dropped)))
+  (churn 20000))
+(check "vector-set! into an outer vector"
+       (let loop ((i 0) (acc 0)) (if (= i 6) acc (loop (+ i 1) (+ acc (sum-n 10 (* i 100))))))
+       (let loop ((i 0) (acc 0)) (if (= i 6) acc (loop (+ i 1) (+ acc (sum (vector-ref outer-vector i)))))))
+
+;; 2. vector-fill! of an outer vector with one region list.
+(define filled (make-vector 4 #f))
+(with-region (vector-fill! filled (numbers 8 5)) (sum (numbers 3000 0)))
+(churn 20000)
+(check "vector-fill! into an outer vector" (* 4 (sum-n 8 5))
+       (+ (sum (vector-ref filled 0)) (sum (vector-ref filled 1))
+          (sum (vector-ref filled 2)) (sum (vector-ref filled 3))))
+
+;; 3. hash-table-set! with region keys and values.
+(define table (make-hash-table))
+(do ((i 0 (+ i 1))) ((= i 5))
+  (with-region
+    (hash-table-set! table (string-append "key-" (number->string i)) (numbers 6 (* i 10)))
+    (sum (numbers 3000 0)))
+  (churn 20000))
+(check "hash-table-set! into an outer table"
+       (let loop ((i 0) (acc 0)) (if (= i 5) acc (loop (+ i 1) (+ acc (sum-n 6 (* i 10))))))
+       (let loop ((i 0) (acc 0))
+         (if (= i 5) acc
+             (loop (+ i 1)
+                   (+ acc (sum (hash-table-ref table (string-append "key-" (number->string i)))))))))
+
+;; 4. set-car! and set-cdr! of an outer pair.
+(define outer-pair (cons #f #f))
+(with-region
+  (set-car! outer-pair (numbers 7 1))
+  (set-cdr! outer-pair (numbers 9 2))
+  (sum (numbers 3000 0)))
+(churn 20000)
+(check "set-car!/set-cdr! of an outer pair" (+ (sum-n 7 1) (sum-n 9 2))
+       (+ (sum (car outer-pair)) (sum (cdr outer-pair))))
+
+;; 5. A promise made outside and forced inside caches a region value.
+(define outer-promise (delay (numbers 12 3)))
+(with-region (sum (force outer-promise)))
+(churn 20000)
+(check "promise forced inside a region" (sum-n 12 3) (sum (force outer-promise)))
+
+;; 6. set! of a top-level variable, read through a closure made outside.
+(define captured '())
+(define (read-captured) captured)
+(with-region (set! captured (numbers 10 7)) (sum (numbers 3000 0)))
+(churn 20000)
+(check "set! of a top-level variable" (sum-n 10 7) (sum (read-captured)))
+
+;; 7. A closure made inside the region, capturing region data, kept outside.
+(define saved-procedure #f)
+(with-region
+  (let ((data (numbers 10 3)))
+    (set! saved-procedure (lambda () (sum data)))
+    (sum (numbers 3000 0))))
+(churn 20000)
+(check "closure over region data kept outside" (sum-n 10 3) (saved-procedure))
+
+;; 8. set! of an enclosing function's local variable, from inside a region.
+(define (collect-locally)
+  (let ((acc '()))
+    (do ((i 0 (+ i 1))) ((= i 5))
+      (with-region (set! acc (cons (numbers 4 i) acc)) (sum (numbers 2000 0)))
+      (churn 10000))
+    acc))
+(check "set! of an enclosing local variable"
+       (+ (sum-n 4 0) (sum-n 4 1) (sum-n 4 2) (sum-n 4 3) (sum-n 4 4))
+       (let loop ((xs (collect-locally)) (acc 0))
+         (if (null? xs) acc (loop (cdr xs) (+ acc (sum (car xs)))))))
+
+;; 9. A closure made outside whose captured variable is set! inside.
+(define make-cell
+  (lambda ()
+    (let ((value '()))
+      (cons (lambda (v) (set! value v)) (lambda () value)))))
+(define cell (make-cell))
+(with-region ((car cell) (numbers 11 4)) (sum (numbers 3000 0)))
+(churn 20000)
+(check "set! of a captured variable" (sum-n 11 4) (sum ((cdr cell))))
+
+;; 10. A continuation carries a region value out of the region.
+(define escaped
+  (call/cc (lambda (k)
+             (with-region
+               (let ((dropped (numbers 3000 0)))
+                 (k (numbers 10 11))
+                 (sum dropped))))))
+(churn 20000)
+(check "continuation escape from a region" (sum-n 10 11) (sum escaped))
+
+;; 11. The region result itself, nested two deep.
+(define nested
+  (with-region
+    (let ((inner (with-region (sum (numbers 3000 0)) (numbers 10 20))))
+      (sum (numbers 3000 0))
+      (cons inner (numbers 5 1)))))
+(churn 20000)
+(check "nested region result" (+ (sum-n 10 20) (sum-n 5 1))
+       (+ (sum (car nested)) (sum (cdr nested))))
+
+(newline)
+(if (= failures 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline)))

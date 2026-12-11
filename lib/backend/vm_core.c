@@ -372,7 +372,27 @@ typedef struct {
     int32_t  cap_slots;
     int      pinned;
     const char* pin_reason;
+    /* Objects of a subtype classified VM_EVAC_ROOT (ports, futures,
+     * manifolds) allocated in, or inherited by, this region. They are mark
+     * roots at the region's exit; listing them at creation is what lets the
+     * exit find them without walking every slot the region allocated. */
+    int32_t* roots;
+    int32_t  n_roots;
+    int32_t  cap_roots;
 } VmHeapRegionSlots;
+
+/** @brief A run of free object-table indices handed over in one piece.
+ *
+ * A region's membership list, once its survivors are taken out of it, holds
+ * exactly the indices the region frees. Leaving the region pushes that array
+ * onto this stack as it stands instead of copying it index by index, so the
+ * cost of returning the indices does not depend on how many there are. */
+typedef struct VmFreeSlotChunk {
+    int32_t* slots;
+    int32_t  n_slots;
+    int32_t  cap_slots;
+    struct VmFreeSlotChunk* next;
+} VmFreeSlotChunk;
 
 typedef struct {
     uint64_t generation;
@@ -409,6 +429,26 @@ typedef struct {
     int32_t* free_slots;         /* recycled object-table indices              */
     int32_t  n_free_slots;
     int32_t  cap_free_slots;
+    /* Further free indices, one array per region exit that returned them in
+     * bulk. heap_alloc() takes from free_slots first and adopts the next
+     * chunk's array when free_slots runs dry. */
+    VmFreeSlotChunk* free_chunks;
+    /* Position of each index in its owning region's membership list (valid
+     * only while the index is listed there), so a survivor can be taken out
+     * of the list in O(1). Sized with `objects`. */
+    int32_t* slot_pos;
+    /* Work counters of the most recent region exit, read by the count-based
+     * scaling tests: objects the mark visited, region objects that survived,
+     * and object-table entries the exit touched one by one. */
+    uint64_t last_exit_marked;
+    uint64_t last_exit_survivors;
+    uint64_t last_exit_slot_ops;
+    uint64_t last_exit_freed;
+    int      last_exit_bulk;     /* 1 when the exit returned its indices in bulk */
+    int32_t* evac_survivors;     /* region objects found live by the mark */
+    int32_t  n_evac_survivors;
+    int32_t  cap_evac_survivors;
+    int      evac_survivors_failed;
     /* Cumulative evacuator metrics, reported by `(vm-region-stats)`-style
      * diagnostics and asserted by tests/memory/vm_region_evacuator_test.sh. */
     uint64_t regions_reclaimed;
@@ -469,6 +509,15 @@ static void heap_init(Heap* h) {
     h->free_slots = NULL;
     h->n_free_slots = 0;
     h->cap_free_slots = 0;
+    h->free_chunks = NULL;
+    h->slot_pos = (int32_t*)malloc((size_t)h->capacity * sizeof(int32_t));
+    if (h->slot_pos) memset(h->slot_pos, 0xff, (size_t)h->capacity * sizeof(int32_t));
+    h->last_exit_marked = h->last_exit_survivors = 0;
+    h->last_exit_slot_ops = h->last_exit_freed = 0;
+    h->last_exit_bulk = 0;
+    h->evac_survivors = NULL;
+    h->n_evac_survivors = h->cap_evac_survivors = 0;
+    h->evac_survivors_failed = 0;
     h->regions_reclaimed = 0;
     h->regions_pinned = 0;
     h->objects_reclaimed = 0;
@@ -590,7 +639,104 @@ static void heap_region_record_slot(Heap* h, int32_t slot) {
         rs->slots = grown;
         rs->cap_slots = cap;
     }
+    if (h->slot_pos && slot >= 0 && slot < h->capacity) h->slot_pos[slot] = rs->n_slots;
     rs->slots[rs->n_slots++] = slot;
+}
+
+/** @return 1 for the heap tags whose instances own a resource whose lifetime
+ *          is not a region's (the VM_EVAC_ROOT rows of the evacuator's
+ *          coverage table; vm_evac_assert_table_total() checks the two agree). */
+static inline int heap_type_is_region_root(int type) {
+    return type == HEAP_PORT || type == HEAP_FUTURE || type == 30 /* manifold */;
+}
+
+/** @brief Register @p slot, just typed @p type, with the innermost open region
+ *         if its subtype must survive that region's exit.
+ *
+ * Every site that gives a heap object a VM_EVAC_ROOT subtype calls this right
+ * after setting the type. A registration that cannot be recorded pins the
+ * region, so a missing entry can only cost reclamation. */
+static void heap_note_object_type(Heap* h, int32_t slot, int type) {
+    if (!heap_type_is_region_root(type)) return;
+    int d = h->regions.depth - 1;
+    if (d < 0 || d >= VM_ARENA_MAX_REGIONS) return;
+    VmHeapRegionSlots* rs = &h->region_slots[d];
+    if (rs->n_roots >= rs->cap_roots) {
+        int32_t cap = rs->cap_roots > 0 ? rs->cap_roots * 2 : 16;
+        int32_t* grown = (int32_t*)realloc(rs->roots, (size_t)cap * sizeof(int32_t));
+        if (!grown) {
+            rs->pinned = 1;
+            rs->pin_reason = "region root list could not grow";
+            return;
+        }
+        rs->roots = grown;
+        rs->cap_roots = cap;
+    }
+    rs->roots[rs->n_roots++] = slot;
+}
+
+/** @brief Grow the object table (and the per-index side arrays sized with it)
+ *         to @p new_cap entries. @return 0 on allocation failure, leaving the
+ *         table as it was. */
+static int heap_grow_table(Heap* h, int32_t new_cap) {
+    if (new_cap <= h->capacity) return 1;
+    HeapObject** grown =
+        (HeapObject**)realloc(h->objects, (size_t)new_cap * sizeof(HeapObject*));
+    if (!grown) return 0;
+    memset(grown + h->capacity, 0,
+           (size_t)(new_cap - h->capacity) * sizeof(HeapObject*));
+    h->objects = grown;
+    if (h->slot_pos) {
+        int32_t* pos = (int32_t*)realloc(h->slot_pos, (size_t)new_cap * sizeof(int32_t));
+        if (pos) {
+            memset(pos + h->capacity, 0xff, (size_t)(new_cap - h->capacity) * sizeof(int32_t));
+            h->slot_pos = pos;
+        } else {
+            /* Without positions a survivor cannot be taken out of its list in
+             * O(1); region exits fall back to walking the list. */
+            free(h->slot_pos);
+            h->slot_pos = NULL;
+        }
+    }
+    h->capacity = new_cap;
+    return 1;
+}
+
+/** @brief Make the next bulk-returned run of free indices the active free
+ *         list once the current one is empty. @return 1 if one was adopted. */
+static int heap_adopt_free_chunk(Heap* h) {
+    VmFreeSlotChunk* c = h->free_chunks;
+    if (!c || h->n_free_slots > 0) return 0;
+    h->free_chunks = c->next;
+    free(h->free_slots);                 /* empty: every entry was handed out */
+    h->free_slots = c->slots;
+    h->n_free_slots = c->n_slots;
+    h->cap_free_slots = c->cap_slots;
+    free(c);
+    return 1;
+}
+
+/** @brief Fold every bulk-returned run back into the flat free list, for the
+ *         callers that snapshot and restore `free_slots` by position. */
+static int heap_flatten_free_chunks(Heap* h) {
+    while (h->free_chunks) {
+        VmFreeSlotChunk* c = h->free_chunks;
+        if (h->n_free_slots == 0) { heap_adopt_free_chunk(h); continue; }
+        int64_t need = (int64_t)h->n_free_slots + c->n_slots;
+        if (need > INT32_MAX) return 0;
+        if (need > h->cap_free_slots) {
+            int32_t* grown = (int32_t*)realloc(h->free_slots, (size_t)need * sizeof(int32_t));
+            if (!grown) return 0;
+            h->free_slots = grown;
+            h->cap_free_slots = (int32_t)need;
+        }
+        memcpy(h->free_slots + h->n_free_slots, c->slots, (size_t)c->n_slots * sizeof(int32_t));
+        h->n_free_slots += c->n_slots;
+        h->free_chunks = c->next;
+        free(c->slots);
+        free(c);
+    }
+    return 1;
 }
 
 /** @brief Allocate a new (zeroed) HeapObject slot from the arena and
@@ -599,6 +745,7 @@ static void heap_region_record_slot(Heap* h, int32_t slot) {
  *         failure.
  */
 static int32_t heap_alloc(Heap* h) {
+    if (h->n_free_slots == 0) heap_adopt_free_chunk(h);
     if (h->n_free_slots == 0 && h->next_free >= h->capacity) {
         /* The object table is a growable pointer array, not a fixed pool.
          * It used to be sized once at HEAP_SIZE, which turned any workload
@@ -616,17 +763,11 @@ static int32_t heap_alloc(Heap* h) {
         int32_t new_cap = (h->capacity > 0) ? h->capacity * 2 : 1024;
         if (new_cap > ESHKOL_VM_HEAP_MAX_SIZE || new_cap < 0)
             new_cap = ESHKOL_VM_HEAP_MAX_SIZE;
-        HeapObject** grown =
-            (HeapObject**)realloc(h->objects, (size_t)new_cap * sizeof(HeapObject*));
-        if (!grown) {
+        if (!heap_grow_table(h, new_cap)) {
             fprintf(stderr, "ERROR: VM heap object table growth to %d objects failed\n",
                     (int)new_cap);
             return -1;
         }
-        memset(grown + h->capacity, 0,
-               (size_t)(new_cap - h->capacity) * sizeof(HeapObject*));
-        h->objects = grown;
-        h->capacity = new_cap;
     }
     HeapObject* obj = (HeapObject*)vm_alloc(&h->regions, sizeof(HeapObject));
     if (!obj) { fprintf(stderr, "ARENA OOM\n"); return -1; }
@@ -663,6 +804,7 @@ static int heap_region_push(Heap* h, const char* name, size_t size_hint) {
     int d = h->regions.depth - 1;
     if (d >= 0 && d < VM_ARENA_MAX_REGIONS) {
         h->region_slots[d].n_slots = 0;
+        h->region_slots[d].n_roots = 0;
         h->region_slots[d].pinned = 0;
         h->region_slots[d].pin_reason = NULL;
     }
@@ -736,8 +878,20 @@ static void vm_evac_assert_table_total(void);
  *         table. */
 static void heap_destroy(Heap* h) {
     vm_region_stack_destroy(&h->regions);
-    for (int i = 0; i < VM_ARENA_MAX_REGIONS; i++) free(h->region_slots[i].slots);
+    for (int i = 0; i < VM_ARENA_MAX_REGIONS; i++) {
+        free(h->region_slots[i].slots);
+        free(h->region_slots[i].roots);
+    }
     memset(h->region_slots, 0, sizeof(h->region_slots));
+    while (h->free_chunks) {
+        VmFreeSlotChunk* c = h->free_chunks;
+        h->free_chunks = c->next;
+        free(c->slots);
+        free(c);
+    }
+    free(h->slot_pos); h->slot_pos = NULL;
+    free(h->evac_survivors); h->evac_survivors = NULL;
+    h->n_evac_survivors = h->cap_evac_survivors = 0;
     free(h->markbits);   h->markbits = NULL;   h->markbits_cap = 0;
     free(h->mark_stack); h->mark_stack = NULL; h->mark_stack_n = h->mark_stack_cap = 0;
     free(h->free_slots); h->free_slots = NULL; h->n_free_slots = h->cap_free_slots = 0;
@@ -2294,6 +2448,7 @@ typedef struct {
     int32_t _hp = heap_alloc(&(vm)->heap); \
     if (_hp < 0) { (vm)->error = 1; break; } \
     (vm)->heap.objects[_hp]->type = (heap_type); \
+    heap_note_object_type(&(vm)->heap, _hp, (heap_type)); \
     (vm)->heap.objects[_hp]->opaque.ptr = (ptr_val); \
     vm_push((vm), (Value){.type = (val_type), .as.ptr = _hp}); \
 } while(0)

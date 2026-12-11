@@ -8829,6 +8829,46 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "RESULT: PASS"
             FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal")
 
+    # Every route by which region data can outlive its region (outer vector,
+    # hash table, pair, promise, closure, top-level and local set!, captured
+    # variable, continuation, nested result), with freed memory and indices
+    # reused before anything is read back. The VM also runs it with the
+    # independent post-exit audit made fatal.
+    set(_region_escape_routes_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_routes_test.esk")
+    add_test(NAME region_escape_routes_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_escape_routes_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_escape_routes_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_escape_routes_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_escape_routes_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set(_region_escape_routes_tests region_escape_routes_jit region_escape_routes_aot)
+    if(NOT WIN32)
+        add_test(NAME region_escape_routes_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
+        add_test(NAME region_escape_routes_vm_verify
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
+        set_tests_properties(region_escape_routes_vm_verify PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
+        list(APPEND _region_escape_routes_tests region_escape_routes_vm region_escape_routes_vm_verify)
+    endif()
+    set_tests_properties(${_region_escape_routes_tests}
+        PROPERTIES
+            TIMEOUT 600
+            LABELS "memory;regions;parity"
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|LLVM module verification failed|fatal signal")
+    set_tests_properties(region_escape_routes_jit region_escape_routes_aot
+        PROPERTIES ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0")
+    if(NOT WIN32)
+        set_tests_properties(region_escape_routes_vm PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
+    endif()
+
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
         add_test(NAME llvm_codegen_definition COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/codegen_definition_test.py" "${CMAKE_CURRENT_BINARY_DIR}")
@@ -12394,6 +12434,15 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-vm-standalone-test AND NOT WIN32)
     add_test(NAME vm_process_hash_key COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/process_hash_key.py $<TARGET_FILE:vm_numeric_key_hash>)
     add_vm_runtime_test(vm_standard_port_roots)
+    # Leaving a with-region on the VM: exit work counted, never timed. The
+    # second run takes the per-object verification path and must agree.
+    add_vm_runtime_test(vm_region_exit_cost_test)
+    add_test(NAME vm_region_exit_cost_verify COMMAND vm_region_exit_cost_test)
+    set_tests_properties(vm_region_exit_cost_test vm_region_exit_cost_verify PROPERTIES
+        TIMEOUT 300 LABELS "vm;memory;regions;regression"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:|AUDIT")
+    set_tests_properties(vm_region_exit_cost_verify PROPERTIES
+        ENVIRONMENT "ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
     add_vm_runtime_test(gensym_shared_sequence)
     foreach(_dispatch IN ITEMS threaded switch)
         set(_dispatch_target vm_invalid_opcode_${_dispatch}_test)

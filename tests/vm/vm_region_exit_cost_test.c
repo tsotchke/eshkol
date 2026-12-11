@@ -1,0 +1,169 @@
+/* Bytecode-VM with-region exit work, checked by count and never by time.
+ *
+ * A region allocates a kept list of RESULT pairs and GARBAGE further pairs and
+ * leaves the kept list on the operand stack. Leaving the region must touch the
+ * object table once per survivor, not once per object the region allocated:
+ * the objects the mark visits, the survivors and the per-index operations are
+ * the same at 0 and at 1.6M garbage pairs, and the freed indices come back in
+ * one piece and are reused by the next region. Nested regions, root-class
+ * objects and the per-object path are checked as well: run with
+ * ESHKOL_VM_REGION_VERIFY=1 the same program takes the per-object path, whose
+ * work does scale with the garbage, and must give the same answers. */
+#define ESHKOL_VM_LIBRARY_MODE 1
+#include "../../lib/backend/eshkol_vm.c"
+
+static int failures = 0;
+
+static void check(int ok, const char* what) {
+    printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) failures++;
+}
+
+static Value build_list(VM* vm, int64_t n, int64_t base) {
+    Value acc = NIL_VAL;
+    for (int64_t i = 0; i < n; i++) acc = vm_cons_value(vm, INT_VAL(base + i), acc);
+    return acc;
+}
+
+static int64_t list_sum(VM* vm, Value v, int64_t* len) {
+    int64_t s = 0, n = 0;
+    while (v.type == VAL_PAIR && is_valid_heap_ptr(vm, v.as.ptr)) {
+        HeapObject* o = vm->heap.objects[v.as.ptr];
+        if (o->type != HEAP_CONS) break;
+        s += o->cons.car.as.i;
+        n++;
+        v = o->cons.cdr;
+    }
+    if (len) *len = n;
+    return s;
+}
+
+typedef struct {
+    uint64_t marked, survivors, slot_ops, freed;
+    int bulk;
+    int32_t next_free;
+} ExitCounts;
+
+/* One region: RESULT kept pairs, GARBAGE dropped pairs; the kept list stays on
+ * the stack across the exit, exactly as with-region's body result does. */
+static ExitCounts one_region(VM* vm, int64_t result, int64_t garbage, int64_t* sum_out) {
+    ExitCounts c = {0};
+    if (!heap_region_push(&vm->heap, NULL, 0)) { failures++; return c; }
+    Value kept = build_list(vm, result, 1);
+    vm_push(vm, kept);
+    (void)build_list(vm, garbage, 0);
+    vm_region_evacuate_pop(vm);
+    c.marked = vm->heap.last_exit_marked;
+    c.survivors = vm->heap.last_exit_survivors;
+    c.slot_ops = vm->heap.last_exit_slot_ops;
+    c.freed = vm->heap.last_exit_freed;
+    c.bulk = vm->heap.last_exit_bulk;
+    c.next_free = vm->heap.next_free;
+    int64_t len = 0;
+    *sum_out = list_sum(vm, vm->stack[vm->sp - 1], &len);
+    if (len != result) *sum_out = -1;
+    vm->sp--;
+    return c;
+}
+
+int main(void) {
+    VM* vm = vm_create();
+    if (!vm) { puts("FAIL: vm_create"); return 1; }
+    const int per_object = vm_evac_verify();
+    const int64_t R = 1000;
+    const int64_t expect = R * (R + 1) / 2;
+
+    /* Scaling: identical exit work at 0, 100k and 1.6M garbage pairs. */
+    int64_t garbage[3] = {0, 100000, 1600000};
+    ExitCounts c[3];
+    for (int i = 0; i < 3; i++) {
+        int64_t s = 0;
+        c[i] = one_region(vm, R, garbage[i], &s);
+        printf("garbage=%lld marked=%llu survivors=%llu slot_ops=%llu freed=%llu bulk=%d\n",
+               (long long)garbage[i], (unsigned long long)c[i].marked,
+               (unsigned long long)c[i].survivors, (unsigned long long)c[i].slot_ops,
+               (unsigned long long)c[i].freed, c[i].bulk);
+        check(s == expect, "kept list intact after exit");
+        check(c[i].bulk == !per_object, "exit returns indices in bulk unless verifying");
+        check(c[i].survivors == (uint64_t)R, "survivors equal the kept pairs");
+        check(c[i].slot_ops == (uint64_t)(per_object ? R + garbage[i] : R),
+              "per-index work equals the survivors (every index when verifying)");
+        if (!per_object)
+            check(c[i].freed == (uint64_t)garbage[i], "every garbage index freed");
+    }
+    check(c[0].marked == c[1].marked && c[1].marked == c[2].marked,
+          "objects marked on exit independent of garbage");
+
+    /* Reuse: a second 1.6M region draws on the freed indices, so the table's
+     * high-water mark does not move. */
+    {
+        int32_t before = vm->heap.next_free;
+        int64_t s = 0;
+        ExitCounts again = one_region(vm, R, 1600000, &s);
+        check(s == expect, "kept list intact on the reused indices");
+        check(again.next_free <= before, "freed indices reused by the next region");
+    }
+
+    /* Nested: the inner exit hands its survivors to the outer region, which
+     * frees them in bulk once they are dropped. */
+    {
+        if (!heap_region_push(&vm->heap, NULL, 0)) return 1;
+        int64_t s = 0;
+        ExitCounts inner = one_region(vm, R, 50000, &s);
+        check(s == expect && inner.bulk == !per_object, "nested inner exit keeps the result");
+        if (!per_object)
+            check(vm->heap.region_slots[0].n_slots == R, "survivors inherited by the outer region");
+        vm_region_evacuate_pop(vm);  /* result already dropped from the stack */
+        check(vm->heap.last_exit_survivors == 0 &&
+              (per_object || (vm->heap.last_exit_bulk && vm->heap.last_exit_freed == (uint64_t)R)),
+              "outer exit frees the inherited pairs");
+    }
+
+    /* Root-class objects survive unreferenced and are found without walking
+     * the region's membership list. */
+    {
+        if (!heap_region_push(&vm->heap, NULL, 0)) return 1;
+        int32_t port = heap_alloc(&vm->heap);
+        vm->heap.objects[port]->type = HEAP_PORT;
+        heap_note_object_type(&vm->heap, port, HEAP_PORT);
+        vm->heap.objects[port]->opaque.ptr = vm_port_current_output();
+        (void)build_list(vm, 100000, 0);
+        vm_region_evacuate_pop(vm);
+        check(vm->heap.objects[port] && vm->heap.objects[port]->type == HEAP_PORT,
+              "unreferenced port survives its region");
+        check(vm->heap.last_exit_survivors == 1 &&
+              (per_object || vm->heap.last_exit_slot_ops == 1),
+              "port found through the root list alone");
+    }
+
+    /* An escape the mark must see: a region list stored into a vector made
+     * outside the region (the store vector-set! performs). */
+    {
+        Value vec = NIL_VAL;
+        VmVector* v = (VmVector*)vm_alloc(&vm->heap.regions, sizeof(VmVector));
+        memset(v, 0, sizeof(*v));
+        v->items = (Value*)vm_alloc(&vm->heap.regions, 4 * sizeof(Value));
+        v->len = 4;
+        for (int i = 0; i < 4; i++) v->items[i] = NIL_VAL;
+        int32_t vp = heap_alloc(&vm->heap);
+        vm->heap.objects[vp]->type = HEAP_VECTOR;
+        vm->heap.objects[vp]->opaque.ptr = v;
+        vec = (Value){.type = VAL_VECTOR, .as.ptr = vp};
+        vm_push(vm, vec);
+        if (!heap_region_push(&vm->heap, NULL, 0)) return 1;
+        v->items[2] = build_list(vm, R, 1);
+        (void)build_list(vm, 200000, 0);
+        vm_region_evacuate_pop(vm);
+        /* Reuse every freed index before reading the escaped list back. */
+        int64_t s2 = 0;
+        (void)one_region(vm, 1, 300000, &s2);
+        int64_t len = 0;
+        check(list_sum(vm, v->items[2], &len) == expect && len == R,
+              "list stored into an outer vector survives index reuse");
+        vm->sp--;
+    }
+
+    vm_free(vm);
+    printf("RESULT: %s\n", failures ? "FAIL" : "PASS");
+    return failures ? 1 : 0;
+}
