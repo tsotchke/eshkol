@@ -298,8 +298,18 @@ static void vm_continuation_resume(VM* vm, VmContinuation* cont, Value val) {
     }
     vm_restore_continuation_handlers(vm, cont);
     if (vm->error) return;
-    /* Slots above the continuation's stack belong to no frame it resumes. */
-    vm_close_frame_upvalues(vm, cont->sp);
+    /* Every slot the restore is about to rewrite, and every slot above the
+     * continuation's stack, stops being this variable's location: a capture
+     * reading one keeps the value it last saw instead of the operand the
+     * restore puts there. The restore writes from max(global_top,
+     * stack_base) up (vm_restore_continuation_stack), and leaves the
+     * top-level binding slots below it alone, so captures of those stay
+     * open and keep sharing the binding. */
+    {
+        int restore_base = vm->global_top;
+        if (restore_base < cont->stack_base) restore_base = cont->stack_base;
+        vm_close_frame_upvalues(vm, restore_base);
+    }
     if (!vm_restore_continuation_stack(vm, cont)) return;
     vm->sp = cont->sp; vm->fp = cont->fp;
     vm->frame_count = cont->frame_count;

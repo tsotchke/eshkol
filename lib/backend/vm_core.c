@@ -1228,7 +1228,30 @@ static void vm_open_upvalue_remove_at(VM* vm, int i) {
     vm->n_open_uvs--;
 }
 
+/* Drop entries whose closure no longer reads the recorded slot: it was
+ * closed, or the heap object is no longer that closure. Keeps the table
+ * bounded by the number of LIVE captures (a procedure called a million times,
+ * each making a closure over the same enclosing variable, leaves a million
+ * dead entries otherwise). Order is preserved, so the table stays ascending
+ * in slot and closing from the end stays correct. */
+static void vm_compact_open_upvalues(VM* vm) {
+    int out = 0;
+    for (int i = 0; i < vm->n_open_uvs; i++) {
+        struct VmOpenUpvalue e = vm->open_uvs[i];
+        HeapObject* cl = (e.obj >= 0 && e.obj < vm->heap.next_free)
+            ? vm->heap.objects[e.obj] : NULL;
+        int live = cl && cl->type == HEAP_CLOSURE && cl->closure.open_slots &&
+                   e.uv >= 0 && e.uv < cl->closure.n_upvalues &&
+                   cl->closure.open_slots[e.uv] == e.slot;
+        if (live) vm->open_uvs[out++] = e;
+    }
+    vm->n_open_uvs = out;
+}
+
 static void vm_open_upvalue_insert(VM* vm, int32_t obj, int32_t uv, int32_t slot) {
+    if (vm->n_open_uvs == vm->cap_open_uvs) {
+        vm_compact_open_upvalues(vm);
+    }
     if (vm->n_open_uvs == vm->cap_open_uvs) {
         int cap = vm->cap_open_uvs ? vm->cap_open_uvs * 2 : 64;
         struct VmOpenUpvalue* grown = (struct VmOpenUpvalue*)realloc(
@@ -1257,19 +1280,15 @@ static void vm_register_open_upvalue(VM* vm, int32_t obj, int32_t uv, int32_t sl
     vm_open_upvalue_insert(vm, obj, uv, slot);
 }
 
-/* Record a capture that a freshly created closure took over from its
- * parent's open upvalue (native 252). The closure is new, so no entry for it
- * can be current. Slots of the top-level frame are not recorded: they are
- * retired only by the top-level scope cleanup, which runs for the parent's own
- * entry, and recording every relay into them would grow the table with each
- * call of a procedure that builds a closure over a top-level variable. A slot
- * in a procedure frame is recorded so that the frame's exit closes the
- * capture; without it the closure would go on reading whatever later reuses
- * the slot. */
+/* Record a capture that a freshly created closure took over from its parent's
+ * open upvalue (native 252). The closure is new, so no entry for it can be
+ * current. EVERY depth is recorded, a top-level scope's slots included:
+ * closing is per (closure, upvalue), so the parent's own entry does not cover
+ * the child's, and a child that kept reading a retired top-level `let` slot
+ * read whatever the next scope put there. The table stays bounded because a
+ * full table is compacted of dead entries before it grows. */
 static void vm_register_relayed_open_upvalue(VM* vm, int32_t obj, int32_t uv, int32_t slot) {
-    if (vm->frame_count <= 0) return;
-    int first_frame_fp = vm->frame_count > 1 ? vm->frames[1].return_fp : vm->fp;
-    if (slot < first_frame_fp) return;
+    if (slot < 0 || slot >= STACK_SIZE) return;
     vm_open_upvalue_insert(vm, obj, uv, slot);
 }
 
