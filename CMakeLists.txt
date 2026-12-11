@@ -5416,6 +5416,13 @@ if(ESHKOL_BUILD_TESTS)
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/certificates/run_ideal_invariance_qualification.py")
         set_tests_properties(ideal_invariance_qualification PROPERTIES TIMEOUT 1800
             SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "RESULT: FAILED|Traceback")
+        # Wrong checkers of ideal_invariance: each is one altered passage of
+        # tools/certcheck/eshkol_certcheck.py that the qualification must refuse.
+        # A control whose passage no longer occurs exactly once fails as STALE.
+        add_test(NAME ideal_invariance_negative_controls
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/certificates/run_negative_controls.py" ideal_invariance)
+        set_tests_properties(ideal_invariance_negative_controls PROPERTIES TIMEOUT 3600
+            SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "RESULT: FAILED|Traceback")
     endif()
 endif()
 
