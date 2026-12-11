@@ -102,10 +102,25 @@ static bool astNeedsDurableCellInScopes(
     return false;
 }
 
-/** Allocate one tagged-value cell in the live arena. */
+/** Allocate one tagged-value cell in the live arena.
+ *
+ * The arena is the one closures are allocated in (getArenaPtr): the calling
+ * thread's current allocation domain, read through eshkol_current_arena(),
+ * not the __global_arena slot, which with-region redirects only when it is
+ * safe to (arithmetic_codegen.cpp explains the same split). Read from the
+ * slot, a cell bound inside a region could land in the global arena: it was
+ * never reclaimed, and the region write barrier on set! read it as outliving
+ * the region and promoted every value stored into it. */
 static Value* allocateMutableCell(CodegenContext& ctx, const std::string& name) {
-    Value* arena = ctx.builder().CreateLoad(ctx.ptrType(), ctx.globalArena(),
-                                             name + ".assignment_arena");
+    llvm::Module& module = ctx.module();
+    llvm::FunctionCallee current_arena = module.getOrInsertFunction(
+        "eshkol_current_arena", llvm::FunctionType::get(ctx.ptrType(), {}, false));
+    llvm::FunctionCallee home_arena = module.getOrInsertFunction(
+        "eshkol_ad_home_arena",
+        llvm::FunctionType::get(ctx.ptrType(), {ctx.ptrType()}, false));
+    Value* arena = ctx.builder().CreateCall(
+        home_arena, {ctx.builder().CreateCall(current_arena)},
+        name + ".assignment_arena");
     return ctx.builder().CreateCall(
         ctx.memory().getArenaAllocate(),
         {arena, ConstantInt::get(ctx.sizeType(), 16)},
