@@ -1,0 +1,9 @@
+; FILED: the engines evaluate procedure arguments in opposite orders
+; (native left to right, VM right to left). R7RS leaves the order unspecified,
+; so both are permitted; programs whose arguments have side effects on shared
+; state print different results.
+; native -r : ((a . b) #(1 2) s 3.5 #t)
+; vm        : (#<eof> 3.5 s #(1 2) #f)
+(define p (open-input-string "(a . b) #(1 2) \"s\" 3.5"))
+(display (list (read p) (read p) (read p) (read p) (eof-object? (read p))))
+(newline)

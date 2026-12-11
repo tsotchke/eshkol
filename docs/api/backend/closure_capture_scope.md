@@ -34,17 +34,17 @@ the owner's LLVM name, or "<module>" for module-level values.
 
 ### `functionHasCaptureParameters`
 
-*Function* — line 84
+*Function* — line 85
 
 ```c
 inline bool functionHasCaptureParameters(const llvm::Function* fn) { ... }
 ```
 
-True when `fn` takes closure-capture parameters. Capture parameters are the pointer parameters a lambda or local define is lowered with, one per free variable; they are the only parameters named with the `captured_` prefix. A direct call to such a function must supply them.
+True when `fn` takes capture parameters. Capture parameters are the pointer parameters a procedure is lowered with, one per free variable: `captured_<var>` for a lambda or local define, and `<var>_cap` for a named-let loop function (named `named_let_...`). A direct call to such a function must supply them; a caller that cannot calls the procedure's closure value instead.
 
 ### `currentFunctionCapturePointer`
 
-*Function* — line 101
+*Function* — line 107
 
 ```c
 inline llvm::Value* currentFunctionCapturePointer(llvm::Function* fn,
@@ -55,7 +55,7 @@ The current function's own pointer that reaches free variable
 
 ### `captureDiagnosticLocation`
 
-*Function* — line 119
+*Function* — line 125
 
 ```c
 inline std::string captureDiagnosticLocation(const eshkol_ast_t* ast) { ... }
@@ -65,7 +65,7 @@ Source location suffix for a capture diagnostic, " (line L, column C)" or empty 
 
 ### `kClosureCallCaptureSlots`
 
-*Variable* — line 134
+*Variable* — line 140
 
 ```c
 inline constexpr size_t kClosureCallCaptureSlots = 64;
@@ -75,7 +75,7 @@ The number of capture slots a closure call passes by address. A closure call pas
 
 ### `closureBodyTakesSlotsDirectly`
 
-*Function* — line 147
+*Function* — line 153
 
 ```c
 inline bool closureBodyTakesSlotsDirectly(const llvm::Function* body, size_t num_user_args,
@@ -86,7 +86,7 @@ True when a direct call to `body` with `num_user_args` tagged arguments followed
 
 ### `emitClosureCaptureArguments`
 
-*Function* — line 183
+*Function* — line 189
 
 ```c
 inline std::vector<llvm::Value*> emitClosureCaptureArguments(

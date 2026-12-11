@@ -1,0 +1,13 @@
+; FILED: an internal define whose initializer binds its own locals (let, let*,
+; named let, do) yields a value that is not the initializer's result on the VM.
+; native -r : 7
+;             (2 7)
+; vm        : error "+: expected numeric operands" (with a single-binding
+;             variant such as (define (f) (define w (let ((a 5)) a)) w) the VM
+;             prints a self-nested vector #(#(#(... without end)
+(define (f) (define w (let ((a 5)) (+ a 1))) (+ w 1))
+(display (f))
+(newline)
+(define (g) (define u 2) (define w (let ((a 5)) (+ a u))) (list u w))
+(display (g))
+(newline)
