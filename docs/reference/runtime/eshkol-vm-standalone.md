@@ -88,6 +88,16 @@ encoding. Defined in `lib/backend/eskb_format.h`.
 - **Magic** `0x45534B42` = ASCII `"ESKB"`; **version** `2`. Version 2 adds
   `OP_CLOSURE_LONG` followed by an explicit capture-count word, so closure
   captures are not truncated at the compact operand's 255-count boundary.
+  **Version 3** differs from version 2 only in each function descriptor's
+  parameter field: one byte in version 2 (255 = variadic), a LEB128 code in
+  version 3 (0 = variadic, k + 1 = k fixed parameters). The writer emits
+  version 3 only for a module with a function of 255 or more fixed
+  parameters, so every other module keeps its version 2 bytes; the reader
+  accepts both.
+- **Procedure arity** travels in the high bits of each function's code-offset
+  constant: bit 40 with an 8-bit arity (255 = variadic) for arities below 255
+  and variadic procedures, bit 41 with a 20-bit arity at bits 42..61 for 255
+  or more fixed parameters (`inc/eshkol/backend/vm_func_arity.h`).
 - **16-byte header**: `magic`, `version`, `flags`, `checksum` (CRC32, polynomial
   `0xEDB88320`, over everything after the header).
 - **Flags**: `LITTLE_ENDIAN` (0x01), `DEBUG_INFO` (0x02).
