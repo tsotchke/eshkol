@@ -1,0 +1,124 @@
+;; A continuation captured inside a dynamic extent and re-entered after later
+;; top-level definitions: dynamic-wind (the before and after thunks run on
+;; every re-entry and exit), with-region, parameterize, an exception handler,
+;; and a generator whose producer is resumed between definitions.
+;; STDLIB: yes
+;; OUTPUT: (body 1 3 (in out))
+;; OUTPUT: ((re 1) 2 6 (in out in out))
+;; OUTPUT: ((re 2) 3 9 (in out in out in out))
+;; OUTPUT: wind-done
+;; OUTPUT: ((0 1) (outer-in inner-in inner-out outer-out))
+;; OUTPUT: ((7 2) (outer-in inner-in inner-out outer-out outer-in inner-in inner-out outer-out))
+;; OUTPUT: nested-done
+;; OUTPUT: ((16 1) #(1 16))
+;; OUTPUT: ((106 2) #(2 106))
+;; OUTPUT: ((206 3) #(3 206))
+;; OUTPUT: region-done
+;; OUTPUT: ((0 5) 1 1)
+;; OUTPUT: ((1 5) 1 2)
+;; OUTPUT: ((2 5) 1 3)
+;; OUTPUT: param-done
+;; OUTPUT: (((ok first) 1) 2)
+;; OUTPUT: (((ok second) 2) 4)
+;; OUTPUT: (((caught boom-raised) 3) 6)
+;; OUTPUT: guard-done
+;; OUTPUT: (a b c done (c (defined-after a)))
+(define log '())
+(define (note x) (set! log (cons x log)))
+(define wk #f)
+(define wn 0)
+(define wr
+  (dynamic-wind
+    (lambda () (note 'in))
+    (lambda () (call/cc (lambda (c) (set! wk c) 'body)))
+    (lambda () (note 'out))))
+(set! wn (+ wn 1))
+(define after-wind (* wn 3))
+(define (wind-report) (list wr wn after-wind (reverse log)))
+(display (wind-report)) (newline)
+(if (< wn 3) (wk (list 're wn)))
+(display 'wind-done) (newline)
+
+;; Nested extents: re-entry runs the outer before thunk first, and leaving
+;; runs the inner after thunk first.
+(define nlog '())
+(define nk #f)
+(define nn 0)
+(define nr
+  (dynamic-wind
+    (lambda () (set! nlog (cons 'outer-in nlog)))
+    (lambda ()
+      (dynamic-wind
+        (lambda () (set! nlog (cons 'inner-in nlog)))
+        (lambda () (call/cc (lambda (c) (set! nk c) 0)))
+        (lambda () (set! nlog (cons 'inner-out nlog)))))
+    (lambda () (set! nlog (cons 'outer-out nlog)))))
+(set! nn (+ nn 1))
+(define nested-after (list nr nn))
+(define (nested-report) (list nested-after (reverse nlog)))
+(display (nested-report)) (newline)
+(if (< nn 2) (nk 7))
+(display 'nested-done) (newline)
+
+(define rk #f)
+(define rn 0)
+(define rr
+  (with-region ('scratch 65536)
+    (let ((cell (list 1 2 3)))
+      (+ (apply + cell) (call/cc (lambda (c) (set! rk c) 10))))))
+(set! rn (+ rn 1))
+(define after-region (list rr rn))
+(define region-extra (vector rn rr))
+(display (list after-region region-extra)) (newline)
+(if (< rn 3) (rk (* rn 100)))
+(display 'region-done) (newline)
+
+(define p (make-parameter 1))
+(define pk #f)
+(define pn 0)
+(define pr
+  (parameterize ((p 5))
+    (let ((got (call/cc (lambda (c) (set! pk c) 0))))
+      (list got (p)))))
+(set! pn (+ pn 1))
+(define after-param (list pr (p) pn))
+(define param-extra 'x)
+(display after-param) (newline)
+(if (< pn 3) (pk pn))
+(display 'param-done) (newline)
+
+(define gk #f)
+(define gn 0)
+(define gr
+  (guard (e (#t (list 'caught e)))
+    (let ((got (call/cc (lambda (c) (set! gk c) 'first))))
+      (if (eq? got 'boom) (raise 'boom-raised) (list 'ok got)))))
+(set! gn (+ gn 1))
+(define after-guard (list gr gn))
+(define guard-extra (* gn 2))
+(display (list after-guard guard-extra)) (newline)
+(if (= gn 1) (gk 'second))
+(if (= gn 2) (gk 'boom))
+(display 'guard-done) (newline)
+
+(define (make-gen lst)
+  (define return #f)
+  (define resume #f)
+  (define (start)
+    (for-each (lambda (x)
+                (call/cc (lambda (next) (set! resume next) (return x))))
+              lst)
+    (return 'done))
+  (lambda ()
+    (call/cc (lambda (r)
+               (set! return r)
+               (if resume (resume #f) (start))))))
+(define g (make-gen '(a b c)))
+(define first (g))
+(define between-1 (list 'defined-after first))
+(define second (g))
+(define (between-2 x) (list x between-1))
+(define third (g))
+(define between-3 (between-2 third))
+(define fourth (g))
+(display (list first second third fourth between-3)) (newline)

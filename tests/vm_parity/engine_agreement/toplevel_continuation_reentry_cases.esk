@@ -1,7 +1,6 @@
 ;; A top-level definition's continuation re-entered from inside a procedure,
-;; and a re-entry that leaves and re-enters a dynamic-wind extent. A top-level
-;; define written BELOW the capture is a separate, filed divergence:
-;; found/continuation_reentry_after_later_define.esk.
+;; and a re-entry that leaves and re-enters a dynamic-wind extent. Re-entry
+;; after later top-level definitions: continuation_reentry_after_defines.esk.
 ;; STDLIB: yes
 ;; OUTPUT: (first 1 10 (4 5))
 ;; OUTPUT: (again 2 20 (4 5))

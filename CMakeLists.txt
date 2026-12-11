@@ -3591,6 +3591,16 @@ if(TARGET eshkol-vm-static)
             ENVIRONMENT "ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1"
             TIMEOUT 900 LABELS "vm;embed;regression"
             PASS_REGULAR_EXPRESSION "PASS: 6 successive embedded instances")
+        # A continuation captured by one evaluation is re-entered from a later
+        # one, across the definitions made in between.
+        add_executable(vm_embed_continuation_reentry_test
+            tests/vm/embed_continuation_reentry_test.c)
+        target_link_libraries(vm_embed_continuation_reentry_test PRIVATE eshkol::vm_embed)
+        add_test(NAME vm_embed_continuation_reentry
+            COMMAND vm_embed_continuation_reentry_test)
+        set_tests_properties(vm_embed_continuation_reentry PROPERTIES
+            TIMEOUT 600 LABELS "vm;embed;regression"
+            PASS_REGULAR_EXPRESSION "PASS: continuations re-entered across evaluations")
     endif()
 endif()
 
@@ -10297,11 +10307,14 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
             internal_define_binding_initializer append_improper_tail
             closure_nesting_depth dynamic_extent_depth
             operand_evaluation_order procedure_print toplevel_define_reentry
-            toplevel_continuation_reentry_cases closure_capture_out_of_scope)
+            toplevel_continuation_reentry_cases closure_capture_out_of_scope
+            continuation_reentry_after_defines continuation_reentry_dynamic_extents
+            continuation_reentry_stored_continuation)
         add_vm_transcript_test(vm_engine_agreement_${_agreement}
             tests/vm_parity/engine_agreement/${_agreement}.esk)
     endforeach()
-    foreach(_large long_operand_list long_operand_list_beyond_stack wide_arity)
+    foreach(_large long_operand_list long_operand_list_beyond_stack wide_arity
+            continuation_reentry_later_defines)
         add_test(NAME vm_engine_agreement_${_large}
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/large_programs_engine_agreement.py"

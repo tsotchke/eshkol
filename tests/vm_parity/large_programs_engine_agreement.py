@@ -1,7 +1,8 @@
 """Programs too large to keep as fixtures, generated and checked on every
 engine: a 300000-element literal operand list (its operand-stack cost is
-constant in the length) and procedures declared with up to
-ESHKOL_MAX_PARAMETERS parameters.
+constant in the length), procedures declared with up to
+ESHKOL_MAX_PARAMETERS parameters, and continuations re-entered after 1, 10
+and 1000 later top-level definitions.
 
 Usage: large_programs_engine_agreement.py <eshkol-run> <vm> <work-root> <case>
 """
@@ -71,6 +72,42 @@ elif case == "wide_arity":
     args = " ".join(str(i) for i in range(rest_fixed + 2))
     body.append("(define (with-rest %s . more) (list a%d more))" % (names, rest_fixed - 1))
     body.append("(display (with-rest %s)) (newline)" % args)
+elif case == "continuation_reentry_later_defines":
+    # A continuation captured at top level, and one captured inside a
+    # procedure, each re-entered twice after N later top-level definitions.
+    # Every definition is executed again on re-entry and assigns its binding.
+    counts = [1, 10, 1000]
+    body = [
+        ";; A continuation is re-entered after any number of later top-level",
+        ";; definitions; each definition below the capture runs again and",
+        ";; assigns the same location.",
+        ";; STDLIB: yes",
+    ]
+    for n in counts:
+        body += [";; OUTPUT: (top %d %d %d %d %d)" % (n, p, v, v, v + n - 1)
+                 for p, v in ((1, 0), (2, 10), (3, 20))]
+        body += [";; OUTPUT: (procedure %d %d %d %d)" % (n, p, v, v + n - 1)
+                 for p, v in ((1, 42), (2, 43), (3, 44))]
+    for n in counts:
+        body += ["(define k-%d #f)" % n,
+                 "(define passes-%d 0)" % n,
+                 "(define v-%d (call/cc (lambda (c) (set! k-%d c) 0)))" % (n, n),
+                 "(set! passes-%d (+ passes-%d 1))" % (n, n)]
+        body += ["(define d-%d-%d (+ v-%d %d))" % (n, i, n, i) for i in range(n)]
+        body += ["(display (list 'top %d passes-%d v-%d d-%d-0 d-%d-%d)) (newline)"
+                 % (n, n, n, n, n, n - 1),
+                 "(if (< passes-%d 3) (k-%d (* 10 passes-%d)))" % (n, n, n),
+                 "(define pk-%d #f)" % n,
+                 "(define ppasses-%d 0)" % n,
+                 "(define (capture-%d x)" % n,
+                 "  (let ((y (* x 2)))",
+                 "    (+ y (call/cc (lambda (c) (set! pk-%d c) 0)))))" % n,
+                 "(define pv-%d (capture-%d 21))" % (n, n),
+                 "(set! ppasses-%d (+ ppasses-%d 1))" % (n, n)]
+        body += ["(define e-%d-%d (+ pv-%d %d))" % (n, i, n, i) for i in range(n)]
+        body += ["(display (list 'procedure %d ppasses-%d pv-%d e-%d-%d)) (newline)"
+                 % (n, n, n, n, n - 1),
+                 "(if (< ppasses-%d 3) (pk-%d ppasses-%d))" % (n, n, n)]
 else:
     print("FAIL: unknown case %s" % case)
     sys.exit(2)

@@ -124,14 +124,12 @@ like a successful run to a shell or to CI.
 ## found/ — verified divergences (in-subset programs, differing answers)
 
 Every file is a minimal repro with native-vs-VM expected output in its
-header. At the v1.4.0 candidate the divergences below are filed here (most were
-found by the generative sweep, `scripts/run_vm_diff_sweep.py`), alongside two
-`CONTROL` fixtures:
+header. At the v1.4.0 candidate the divergence below is filed here, alongside
+two `CONTROL` fixtures:
 
 | repro | divergence |
 |---|---|
 | `display_newline_per_call.esk` | display appends a newline per call (the newline normalization above masks exactly this) |
-| `continuation_reentry_after_later_define.esk` | a top-level definition's continuation cannot be resumed once a later top-level define has claimed a slot above it (loud refusal on the VM) |
 | `vm_tail_arity_ok.esk` | `CONTROL`: mutual tail calls between procedures of different arity are O(1) on the VM |
 | `vm_tail_indirect_ok.esk` | `CONTROL`: an indirect tail call through a procedure parameter is O(1) on the VM |
 
@@ -163,6 +161,7 @@ converged, and each repro moved out of `found/`:
 | `lambda_more_than_16_parameters.esk` | a lambda expression with more than 16 parameters read its parameters incorrectly in native code | `resolved/` |
 | `letrec_mutual_tail_calls.esk` | mutual tail calls between `letrec`-bound procedures grew the native stack | `resolved/` |
 | `nested_derivative_through_exact.esk` | an inner `derivative` passed through `exact`/`round` inside an outer `derivative` gave an unrelated value natively | `resolved/` |
+| `continuation_reentry_after_later_define.esk` | a continuation re-entered after a later top-level definition raised an error on the VM | `resolved/`; `engine_agreement/continuation_reentry_after_defines.esk` |
 
 Divergences where **native is the side that departs from the specified result**
 (filed rather than mirrored in the VM; native codegen is not VM-owned):

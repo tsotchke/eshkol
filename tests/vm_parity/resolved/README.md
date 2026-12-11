@@ -50,3 +50,4 @@ The reclassified set is:
 - `apply_procedure_more_than_16_parameters.esk`
 - `fact_equal_structural_native.esk`
 - `for_each_non_list_argument.esk`
+- `continuation_reentry_after_later_define.esk`

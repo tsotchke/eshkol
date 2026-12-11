@@ -3088,6 +3088,12 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         vm_compile_section_enter();
         vm_module_state_restore(&module_state_before);
         vm_compile_section_leave(1);
+    } else if (echo_pending) {
+        /* The last expression left its value on the stack for the echo.
+         * A continuation that re-enters an earlier input runs this code
+         * again on its way forward, where nothing echoes: the HALT becomes
+         * the POP that drops the value there. */
+        rs->chunk.code[rs->chunk.code_len - 1] = (Instr){OP_POP, 0};
     } else {
         /* Success — remove just the HALT, keep new definitions */
         rs->chunk.code_len--;

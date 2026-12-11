@@ -1,0 +1,74 @@
+;; A continuation re-entered after later top-level definitions. Top-level
+;; bindings are the store: re-entry leaves them holding what the program has
+;; since stored, and a definition executed again assigns the same location
+;; (R7RS 5.3.1). Covered: a capture at top level and a capture inside a
+;; procedure, each followed by a later variable definition, a later procedure
+;; definition and a redefinition, and re-entered until a counter kept in a
+;; top-level variable reaches 3.
+;; STDLIB: yes
+;; OUTPUT: ((first 1 100) 101 100)
+;; OUTPUT: ((again 2 200) 102 200)
+;; OUTPUT: ((again 3 300) 103 300)
+;; OUTPUT: top-level-done
+;; OUTPUT: ((captured (p local)) 1 1007 1008)
+;; OUTPUT: (((resumed 1) (p local)) 2 1014 1015)
+;; OUTPUT: (((resumed 2) (p local)) 3 1021 1022)
+;; OUTPUT: procedure-done
+;; OUTPUT: ((start 1 1) 11 12)
+;; OUTPUT: ((again 2 13) 23 24)
+;; OUTPUT: ((again 3 25) 35 36)
+;; OUTPUT: store-done
+;; OUTPUT: (3 3 30 7 (operand (finished 30 60)))
+(define k #f)
+(define n 0)
+(define v (call/cc (lambda (c) (set! k c) 'first)))
+(set! n (+ n 1))
+(define after-capture (* 10 n))
+(define (describe tag) (list tag n after-capture))
+(define later-variable (+ n 100))
+(define after-capture (* 100 n))
+(display (list (describe v) later-variable after-capture)) (newline)
+(if (< n 3) (k 'again))
+(display 'top-level-done) (newline)
+
+(define (capture-inside tag)
+  (let ((local (list tag 'local)))
+    (let ((got (call/cc (lambda (c) (set! k c) 'captured))))
+      (list got local))))
+(define m 0)
+(define inside (capture-inside 'p))
+(set! m (+ m 1))
+(define defined-below (* m 7))
+(define (below-procedure x) (+ x defined-below))
+(define defined-below (+ defined-below 1000))
+(display (list inside m defined-below (below-procedure 1))) (newline)
+(if (< m 3) (k (list 'resumed m)))
+(display 'procedure-done) (newline)
+
+;; A set! made between capture and re-entry is not rolled back, and a
+;; closure created before the capture shares the binding it closed over.
+(define shared 0)
+(define (bump!) (set! shared (+ shared 1)) shared)
+(define passes 0)
+(define seen (call/cc (lambda (c) (set! k c) 'start)))
+(set! passes (+ passes 1))
+(bump!)
+(define snapshot (list seen passes shared))
+(define (read-shared) shared)
+(set! shared (+ shared 10))
+(display (list snapshot (read-shared) (bump!))) (newline)
+(if (< passes 3) (k 'again))
+(display 'store-done) (newline)
+
+;; Re-entry from inside a procedure called by a later top-level form, with
+;; operands of the calling form live on the stack.
+(define depth 0)
+(define base (call/cc (lambda (c) (set! k c) 1)))
+(set! depth (+ depth 1))
+(define scale (* base 10))
+(define (reenter-from-below x)
+  (let ((y (* x 2)))
+    (if (< depth 3) (k (+ base 1)) (list 'finished x y))))
+(define (twice x) (* 2 x))
+(display (list base depth scale (+ 1 (twice 3)) (list 'operand (reenter-from-below scale))))
+(newline)
