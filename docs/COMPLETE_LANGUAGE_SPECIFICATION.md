@@ -2,7 +2,7 @@
 
 **Status:** Comprehensive implementation documentation from source code
 
-**Specified release:** `v1.4.0-connection` (2026-12-04), SHIPPED. The
+**Specified release:** `v1.4.0-connection` (2026-12-11), RELEASE CANDIDATE. The
 canonical surface is 1,702 declared constructs with 1,144 built-in functions and
 122 special forms; see [FEATURE_MATRIX.md](FEATURE_MATRIX.md) for the
 per-feature matrix.

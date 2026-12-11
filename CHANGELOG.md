@@ -7,9 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.4.0-connection] - 2026-12-04
+## [1.4.0-connection] - 2026-12-11
 
-SHIPPED. Release date: Friday, December 4, 2026.
+RELEASE CANDIDATE. Planned release date: Friday, December 11, 2026.
+
+### Compiler and runtime fixes
+
+- Preserve captured named-let bindings and give each `do` iteration its own
+  observable locations (#995, #1002).
+- Read complete tokens and deeply nested values, including data beyond the
+  former token and nesting boundaries (#996, #999).
+- Index arena ownership for region exits and preserve object identity after
+  cross-region stores (#997, #1001, #1007).
+- Keep shared worker allocations live across scope rewinds (#1006).
+- Select the matching LLVM object-layer interface and macOS headers (#994, #998).
+- Check case-insensitive character ordering and release-note scope in CI (#1003).
 
 ### Added & Hardened (v1.4.0-connection integration, #981)
 

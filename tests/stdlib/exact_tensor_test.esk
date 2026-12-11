@@ -340,3 +340,4 @@
 (newline) (display "Passed: ") (display pass) (newline)
 (display "Failed: ") (display fail) (newline)
 (if (> fail 0) (begin (display "RESULT: FAIL") (newline) (exit 1)))
+(display "RESULT: PASS") (newline)

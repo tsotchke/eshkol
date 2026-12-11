@@ -1526,7 +1526,13 @@ jobs:
             -DPython3_EXECUTABLE="$ESHKOL_TEST_PYTHON" \
             -Dpybind11_DIR="$ESHKOL_PYBIND11_DIR"
           role="candidate-proof"
-          if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then role="tag-publication"; fi
+          if [[ "${GITHUB_EVENT_NAME:-}" = "push" ]]; then
+            role="tag-publication"
+          elif [[ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" && "${MEASUREMENT_PREPARATION:-}" = "true" ]]; then
+            # Measure the unqualified candidate before publishing pass totals.
+            # The build inventory and post-build smoke checks still run.
+            role="preparation"
+          fi
           python3 scripts/release_preflight.py --tag "$RELEASE_TAG" --role "$role" --build-dir build
           # Full build: run_vm_parity.sh needs the VM standalone binary, and it
           # is the canonical test_result emitter the dispatch-table invariant

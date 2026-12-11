@@ -139,4 +139,4 @@
   '(gcn sage gat))
 
 (display "gnn_test: ") (display passes) (display " passed, ") (display failures) (display " failed") (newline)
-(if (= failures 0) (begin (display "PASS: gnn_test") (newline)) (begin (display "RESULT: FAIL") (newline)))
+(if (= failures 0) (begin (display "PASS: gnn_test") (newline) (display "RESULT: PASS") (newline)) (begin (display "RESULT: FAIL") (newline) (exit 1)))

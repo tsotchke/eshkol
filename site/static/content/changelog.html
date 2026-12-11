@@ -2,8 +2,17 @@
 <p>All notable changes to Eshkol will be documented in this file.</p>
 <p>The format is based on <a href="https://keepachangelog.com/en/1.0.0/">Keep a Changelog</a>, and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
-<h2 id="140-connection---2026-12-04">[1.4.0-connection] - 2026-12-04</h2>
-<p>SHIPPED. Release date: Friday, December 4, 2026.</p>
+<h2 id="140-connection---2026-12-11">[1.4.0-connection] - 2026-12-11</h2>
+<p>RELEASE CANDIDATE. Planned release date: Friday, December 11, 2026.</p>
+<h3 id="compiler-and-runtime-fixes">Compiler and runtime fixes</h3>
+<ul>
+<li>Preserve captured named-let bindings and give each <code>do</code> iteration its own observable locations (#995, #1002).</li>
+<li>Read complete tokens and deeply nested values, including data beyond the former token and nesting boundaries (#996, #999).</li>
+<li>Index arena ownership for region exits and preserve object identity after cross-region stores (#997, #1001, #1007).</li>
+<li>Keep shared worker allocations live across scope rewinds (#1006).</li>
+<li>Select the matching LLVM object-layer interface and macOS headers (#994, #998).</li>
+<li>Check case-insensitive character ordering and release-note scope in CI (#1003).</li>
+</ul>
 <h3 id="added--hardened-v140-connection-integration-981">Added &amp; Hardened (v1.4.0-connection integration, #981)</h3>
 <ul>
 <li><strong>Zero-waiver VM parity &amp; hardware layout support:</strong> Closed all VM parity waivers (<code>1,007/1,007 vm-supported</code>, <code>0</code> waivers, <code>0</code> gaps), including all 71 provider VM/ESKB externs, exact-dtype VM tensors, Stage-2 handle-scoped VM region reclamation, <code>tensor-apply</code> reverse-mode AD, and all 33 low-level guest memory, atomic, fence, <code>define-layout</code> (<code>sizeof</code>, <code>alignof</code>, <code>offsetof</code>, <code>bit-offset</code>, <code>field-ref</code>, <code>field-set!</code>, <code>field-addr</code>, <code>volatile-field-ref</code>, <code>volatile-field-set!</code>, <code>addr-of</code>, <code>ptr-add</code>, <code>volatile-load</code>, <code>volatile-store!</code>), bitfield, and <code>unsafe-asm</code> operations across native VM and browser WASM.</li>

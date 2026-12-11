@@ -283,5 +283,7 @@
          (equal? pis (list (crossed-module-pi1-order X) (crossed-module-pi2-order X) 1))))
 
 (if (= failed 0)
-    (begin (display "PASS: nlab_simplicial_test (") (display passed) (display " claims)") (newline))
-    (begin (display "FAIL: nlab_simplicial_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)))
+    (begin (display "PASS: nlab_simplicial_test (") (display passed) (display " claims)") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: nlab_simplicial_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))

@@ -534,7 +534,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
             auto builtin = shadowable.find(op->op);
             if (builtin != shadowable.end() &&
                 value_renames_.find(builtin->second) != value_renames_.end()) {
-                auto* head = new eshkol_ast_t{};
+                auto* head = ast_storage_new<eshkol_ast_t>();
                 head->type = ESHKOL_VAR;
                 head->variable.id = eshkol_ast_string_copy(builtin->second);
                 head->line = result.line;
@@ -736,7 +736,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                 const size_t saved = value_renames_.mark();
                 pushScope();
                 const auto count = op->lambda_op.num_params;
-                auto* parameters = count ? new eshkol_ast_t[count] : nullptr;
+                auto* parameters = count ? ast_storage_new_array<eshkol_ast_t>(count) : nullptr;
                 for (uint64_t i = 0; i < count; ++i) {
                     parameters[i] = copyAst(op->lambda_op.parameters[i]);
                     if (parameters[i].type == ESHKOL_VAR && parameters[i].variable.id) {
@@ -754,7 +754,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                     op->lambda_op.rest_param = eshkol_ast_string_copy(fresh);
                 }
                 if (op->lambda_op.body) {
-                    eshkol_ast_t* new_body = new eshkol_ast_t;
+                    eshkol_ast_t* new_body = ast_storage_new<eshkol_ast_t>();
                     *new_body = co_await expandNodeTask(*op->lambda_op.body);
                     op->lambda_op.body = new_body;
                 }
@@ -814,8 +814,11 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                     value_renames_.restore(saved);
                     bind_body_scope();
                 }
-                if (op->let_op.body)
-                    op->let_op.body = new eshkol_ast_t(co_await expandNodeTask(*op->let_op.body));
+                if (op->let_op.body) {
+                    eshkol_ast_t expanded = co_await expandNodeTask(*op->let_op.body);
+                    op->let_op.body = ast_storage_new<eshkol_ast_t>();
+                    *op->let_op.body = expanded;
+                }
                 popScope();
                 value_renames_.restore(saved);
                 break;
@@ -823,7 +826,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
 
             case AstRoute::Match:
                 if (op->match_op.expr) {
-                    eshkol_ast_t* new_expr = new eshkol_ast_t;
+                    eshkol_ast_t* new_expr = ast_storage_new<eshkol_ast_t>();
                     *new_expr = co_await expandNodeTask(*op->match_op.expr);
                     op->match_op.expr = new_expr;
                 }
@@ -996,12 +999,12 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                     break;
                 }
                 if (op->call_op.func) {
-                    eshkol_ast_t* new_func = new eshkol_ast_t;
+                    eshkol_ast_t* new_func = ast_storage_new<eshkol_ast_t>();
                     *new_func = co_await expandNodeTask(*op->call_op.func);
                     op->call_op.func = new_func;
                 }
                 if (op->call_op.num_vars > 0 && op->call_op.variables) {
-                    eshkol_ast_t* new_vars = new eshkol_ast_t[op->call_op.num_vars];
+                    eshkol_ast_t* new_vars = ast_storage_new_array<eshkol_ast_t>(op->call_op.num_vars);
                     for (uint64_t i = 0; i < op->call_op.num_vars; i++) {
                         new_vars[i] = co_await expandNodeTask(op->call_op.variables[i]);
                     }
@@ -1016,7 +1019,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                         op->set_op.name = eshkol_ast_string_copy(target);
                 }
                 if (op->set_op.value) {
-                    eshkol_ast_t* new_val = new eshkol_ast_t;
+                    eshkol_ast_t* new_val = ast_storage_new<eshkol_ast_t>();
                     *new_val = co_await expandNodeTask(*op->set_op.value);
                     op->set_op.value = new_val;
                 }
@@ -1031,7 +1034,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                     op->guard_op.var_name = eshkol_ast_string_copy(fresh);
                 }
                 if (op->guard_op.num_clauses > 0 && op->guard_op.clauses) {
-                    eshkol_ast_t* new_clauses = new eshkol_ast_t[op->guard_op.num_clauses];
+                    eshkol_ast_t* new_clauses = ast_storage_new_array<eshkol_ast_t>(op->guard_op.num_clauses);
                     for (uint64_t i = 0; i < op->guard_op.num_clauses; i++) {
                         new_clauses[i] = co_await expandNodeTask(op->guard_op.clauses[i]);
                     }
@@ -1039,7 +1042,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                 }
                 value_renames_.restore(saved);
                 if (op->guard_op.num_body_exprs > 0 && op->guard_op.body) {
-                    eshkol_ast_t* new_body = new eshkol_ast_t[op->guard_op.num_body_exprs];
+                    eshkol_ast_t* new_body = ast_storage_new_array<eshkol_ast_t>(op->guard_op.num_body_exprs);
                     for (uint64_t i = 0; i < op->guard_op.num_body_exprs; i++) {
                         new_body[i] = co_await expandNodeTask(op->guard_op.body[i]);
                     }
@@ -1050,7 +1053,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
 
             case AstRoute::Raise:
                 if (op->raise_op.exception) {
-                    eshkol_ast_t* new_exc = new eshkol_ast_t;
+                    eshkol_ast_t* new_exc = ast_storage_new<eshkol_ast_t>();
                     *new_exc = co_await expandNodeTask(*op->raise_op.exception);
                     op->raise_op.exception = new_exc;
                 }
@@ -1058,7 +1061,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
 
             case AstRoute::Values:
                 if (op->values_op.num_values > 0 && op->values_op.expressions) {
-                    eshkol_ast_t* new_exprs = new eshkol_ast_t[op->values_op.num_values];
+                    eshkol_ast_t* new_exprs = ast_storage_new_array<eshkol_ast_t>(op->values_op.num_values);
                     for (uint64_t i = 0; i < op->values_op.num_values; i++) {
                         new_exprs[i] = co_await expandNodeTask(op->values_op.expressions[i]);
                     }
@@ -1068,7 +1071,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
 
             case AstRoute::CallCc:
                 if (op->call_cc_op.proc) {
-                    eshkol_ast_t* new_proc = new eshkol_ast_t;
+                    eshkol_ast_t* new_proc = ast_storage_new<eshkol_ast_t>();
                     *new_proc = co_await expandNodeTask(*op->call_cc_op.proc);
                     op->call_cc_op.proc = new_proc;
                 }
@@ -1076,17 +1079,17 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
 
             case AstRoute::DynamicWind:
                 if (op->dynamic_wind_op.before) {
-                    eshkol_ast_t* new_before = new eshkol_ast_t;
+                    eshkol_ast_t* new_before = ast_storage_new<eshkol_ast_t>();
                     *new_before = co_await expandNodeTask(*op->dynamic_wind_op.before);
                     op->dynamic_wind_op.before = new_before;
                 }
                 if (op->dynamic_wind_op.thunk) {
-                    eshkol_ast_t* new_thunk = new eshkol_ast_t;
+                    eshkol_ast_t* new_thunk = ast_storage_new<eshkol_ast_t>();
                     *new_thunk = co_await expandNodeTask(*op->dynamic_wind_op.thunk);
                     op->dynamic_wind_op.thunk = new_thunk;
                 }
                 if (op->dynamic_wind_op.after) {
-                    eshkol_ast_t* new_after = new eshkol_ast_t;
+                    eshkol_ast_t* new_after = ast_storage_new<eshkol_ast_t>();
                     *new_after = co_await expandNodeTask(*op->dynamic_wind_op.after);
                     op->dynamic_wind_op.after = new_after;
                 }

@@ -11,7 +11,12 @@
 (require core.effective)
 
 (define passes 0) (define failures 0)
-(define (check name ok)
+;; The enumeration used to decide a check is local to that check. Only
+;; its boolean result reaches the counters shared by the suite.
+(define-syntax check
+  (syntax-rules ()
+    ((_ name condition) (record-check name (with-region condition)))))
+(define (record-check name ok)
   (if ok (set! passes (+ passes 1))
       (begin (set! failures (+ failures 1)) (display "FAIL: ") (display name) (newline))))
 (define (raises? f) (guard (e (else #t)) (f) #f))

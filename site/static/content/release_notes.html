@@ -1,6 +1,6 @@
 <h1 id="eshkol-v140-connection--release-notes">Eshkol v1.4.0-connection — Release Notes</h1>
-<p><strong>Status:</strong> SHIPPED. <strong>Release date:</strong> Friday, December 4, 2026.</p>
-<p>Qualified across macOS arm64, Linux x86_64, and browser/WASM targets with 1,667 CTests, 512/512 VM parity (<code>1,007/1,007 vm-supported</code>, 0 waivers, 0 gaps), ASan+UBSan codec/bytecode fuzzing, and permanent adversarial security regression coverage.</p>
+<p><strong>Status:</strong> RELEASE CANDIDATE. <strong>Planned release date:</strong> Friday, December 11, 2026.</p>
+<p>The Linux release configuration registers 1,761 CTest cases. Full-suite, VM parity and cross-platform results are pending for this candidate.</p>
 <h3 id="highlights">Highlights</h3>
 <ul>
 <li><strong>Systems profile &amp; networking.</strong> O(1) event-loop scaling, non-blocking HTTP/WebSocket server, bounded native HTTP SSE streaming, managed-resource TCP/UDP/TLS socket leases, linear handle tracking (<code>--strict-resources</code>), deterministic socket collectives, and Darwin Seatbelt / Linux seccomp + Landlock subprocess sandboxing. (#845, #956)</li>
@@ -12,6 +12,15 @@
 <li><strong>Verified BLC linking, CE-12 Starlight &amp; exact special functions.</strong> <code>core.blc_link</code> and Lean-verified stream filters (<code>#974</code>–<code>#980</code>), finite rational independent squares (<code>#972</code>–<code>#973</code>), CE-12 Starlight (<code>#959</code>), exact nested reverse-mode <code>gradient</code> via ADR-0057 forward-column retry, and 0–1 ULP f64 <code>lib/math/special.esk</code> (<code>erfinv</code>, <code>erf</code>, <code>erfc</code>, <code>gammainc-lower</code>/<code>gammainc-upper</code>, <code>zeta</code>).</li>
 <li><strong>Pre-release security hardening (<code>v140_redteam_regression_test</code>).</strong> VM <code>is_heap_type</code> handle-forgery closure, bytecode/stack/heap bounds and capability enforcement, bignum shift/type hardening, 64 MP / 256 MiB built-in image codec caps, PCRE2 <code>\K</code>/ReDoS/SQLite/HTTP FFI hardening, Linux seccomp non-native arch and macOS Seatbelt hardening, macro billion-laughs and self-include cycle protection, and <code>eshkol-lsp</code> / <code>eshkol-pkg</code> input and path containment.</li>
 <li><strong>Documentation &amp; runtime alignment.</strong> Qualified setup, exact-arithmetic, ownership, memory, and VM AD documentation. (#870, #883, #899)</li>
+</ul>
+<h3 id="language-and-runtime-changes">Language and runtime changes</h3>
+<ul>
+<li>The reader accepts deeply nested data without using the native call stack. It reads <code>#tru</code> as a symbol. A stray <code>)</code> or unterminated list raises a catchable read error.</li>
+<li>The VM evaluates operands from left to right. Each iteration of <code>do</code> binds fresh locations, so closures retain the values from their own iteration. Mutually recursive tail calls through <code>letrec</code> use constant call stack space.</li>
+<li>Procedures print as <code>#&lt;procedure&gt;</code>. Named-let procedures and variadic lambdas retain arity information. A declaration can have 4,096 parameters, a call through a procedure value supports 255 fixed parameters, and a single call can spell out 65,535 arguments. <code>apply</code> checks its final argument for a proper list and checks the procedure’s arity.</li>
+<li><code>map</code>, <code>for-each</code>, <code>filter</code>, <code>fold</code> and <code>reduce</code> raise on a non-list. <code>(append '(1) 2)</code> returns <code>(1 . 2)</code>. Facts compare structurally under <code>equal?</code>, and the VM recognizes tensors with <code>vector?</code>.</li>
+<li>A VM continuation can resume after later top-level definitions. Bindings retain their current values when control returns to the capture point. ESKB readers accept versions 2 and 3. Writers use version 3 when long literals or wide procedure arities require it.</li>
+<li>VM region exits process roots and surviving values. The reusable block pool holds up to 128 MiB per region stack outside <code>ESHKOL_MAX_HEAP</code>. Embedders must serialize VM API calls process-wide and call <code>eshkol_vm_host_note_mutation()</code> after writing heap fields directly.</li>
 </ul>
 <hr />
 <h2 id="eshkol-v136-evolve--release-notes">Eshkol v1.3.6-evolve — Release Notes</h2>

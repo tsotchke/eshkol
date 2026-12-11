@@ -194,7 +194,7 @@
           (list (make-topos (finite-space-site (make-finite-space 4 (list (cons 0 2) (cons 1 2) (cons 0 3) (cons 1 3)))))
                 (make-topos (dense-site circle4)))))
 (define (every-stage f) ;; f T c Om -> boolean, over every stage of every case
-  (all? (lambda (T) (all? (lambda (c) (f T c (topos-closed-sieves T c))) (objects (topos-category T)))) heyting-cases))
+  (all? (lambda (T) (all? (lambda (c) (with-region (f T c (topos-closed-sieves T c)))) (objects (topos-category T)))) heyting-cases))
 (define (leq S R) (sieve-subset? S R))
 (define (stage-count) (apply + (map (lambda (T) (category-object-count (topos-category T))) heyting-cases)))
 ;; [Heyting algebra#1] "(x ∧ a) ≤ b if and only if x ≤ (a ⇒ b)"
@@ -603,5 +603,7 @@
          (and (equal? (cdr sh) ps) (= 1 (car sh)) (eq? (valid-in Tsh lem) (valid-in Tps lem)) (eq? (valid-in Tsh wlem) (valid-in Tps wlem)))))
 
 (if (= failed 0)
-    (begin (display "PASS: nlab_topos_test (") (display passed) (display " claims)") (newline))
-    (begin (display "FAIL: nlab_topos_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)))
+    (begin (display "PASS: nlab_topos_test (") (display passed) (display " claims)") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: nlab_topos_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))

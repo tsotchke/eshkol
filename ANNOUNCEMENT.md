@@ -1,6 +1,6 @@
 # Eshkol v1.4.0-connection — systems profile, exact mathematics, and verified execution
 
-SHIPPED. Release date: Friday, December 4, 2026.
+RELEASE CANDIDATE. Planned release date: Friday, December 11, 2026.
 Eshkol compiles R7RS Scheme through LLVM and runs the same language on its
 bytecode VM and in the browser.
 
@@ -48,7 +48,7 @@ and 108 in `EshkolSBLCRelaxation.lean`), joined by an expanded suite of 90
 tracked examples (50 mathematics). Built-in PNG/JPEG/BMP/WebP codecs remove all external image library
 dependencies across platforms.
 
-The final publication contract is <!-- release-record:ctest -->CTest **1,703/1,703**<!-- /release-record --> and <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->,
+The final publication contract is <!-- release-record:ctest -->CTest **1,761/1,761**<!-- /release-record --> and <!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->,
 with no failed, skipped or infrastructure-only checks, bound to the exact
 release commit.
 

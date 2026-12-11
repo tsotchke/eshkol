@@ -1,6 +1,6 @@
 # Eshkol compiler roadmap — v1.2-scale → v2.0-starlight
 
-> **Release update, 2026-12-02:** `v1.4.0-connection` is **SHIPPED**. Its
+> **Release update, 2026-12-11:** `v1.4.0-connection` is a release candidate. Its
 > integration scope and verification record are in
 > [the development plan](design/V1_4_CONNECTION_START_2026_10_19.md),
 > [`ROADMAP.md`](../ROADMAP.md), and [`RELEASE_NOTES.md`](../RELEASE_NOTES.md).
@@ -60,7 +60,7 @@ parity gates.
 
 **Release source**: `master` at the v1.4.0-connection release commit (the
 release record is `tests/coverage/release_record.json`).
-**Current release**: v1.4.0-connection (2026-12-04), SHIPPED; the previous
+**Current release**: v1.4.0-connection (2026-12-11), RELEASE CANDIDATE; the previous
 shipped tag is v1.3.6-evolve (2026-10-19), and before it v1.3.5-evolve
 (2026-09-22).
 **Status**: v1.4.0-connection carries the connection and systems track
@@ -152,7 +152,7 @@ Verification snapshot:
 | v1.3.0-evolve through v1.3.4-evolve | evolve | Jul-Aug 2026 — **SHIPPED** (v1.3.4-evolve tagged 2026-08-19, commit `694c3179`) | R7RS polish + dev-experience + stdlib surface — **plus the full arbitrary-order Taylor-tower AD matrix (P0–P12) on the LLVM backend, 34/34 R7RS conformance, and permanent adversarial-testing infrastructure, all delivered ahead of the original plan** |
 | v1.3.5-evolve | evolve | **SHIPPED 2026-09-22** | Consolidation: parser with no recursion budget, dense tensor autodiff, VM region reclamation, multi-shot continuations, certified enclosures, validated ESKM v1 |
 | v1.3.6-evolve | evolve | **SHIPPED 2026-10-19** | #727 interval containment; the documented package contract; #721 allocation checks; #722 as a gated experiment; the documented mathematics examples; exact browser numerics. Full SDK is v1.4.1. |
-| v1.4.0-connection | connection | **PREPARED FOR PUBLICATION 2026-12-04** | Networking (TCP/UDP/TLS, Unix sockets, HTTP/1.1, WebSocket, SSE) + concurrency + linear resource types; durable write-ahead persistence; deterministic socket collectives; subprocess sandboxing; zero-waiver VM parity; lazy-bitcode JIT speedup; adversarial security hardening; the full mathematics programme with 395 machine-checked Lean 4.12.0 theorems; the SBLC slice of ADR-0017 |
+| v1.4.0-connection | connection | **RELEASE CANDIDATE 2026-12-11** | Networking (TCP/UDP/TLS, Unix sockets, HTTP/1.1, WebSocket, SSE) + concurrency + linear resource types; durable write-ahead persistence; deterministic socket collectives; subprocess sandboxing; zero-waiver VM parity; lazy-bitcode JIT speedup; adversarial security hardening; the full mathematics programme with 395 machine-checked Lean 4.12.0 theorems; the SBLC slice of ADR-0017 |
 | v1.4.1 | ABI | 2026-11-06 (prior target; joint rebaseline review) | OALR ABI v2 Phase B, ADR-0012 stages 3-6, full embedding SDK |
 | v1.4.5 | accelerate | Joint rebaseline required (old target Q1 2027) | Device runtime on accelerator silicon; must publish before v1.5.0 |
 | v1.5.0 | intelligence | Conditional; joint rebaseline required (old target 2026-12-05) | The full neuro-symbolic logic system; native mesh/data-parallel gates |

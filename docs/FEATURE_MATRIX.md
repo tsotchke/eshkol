@@ -1,6 +1,6 @@
 # Eshkol Feature Matrix
 
-**Current release:** `v1.4.0-connection` (2026-12-04) — SHIPPED. See
+**Current release:** `v1.4.0-connection` (2026-12-11) — RELEASE CANDIDATE. See
 [RELEASE_NOTES.md](../RELEASE_NOTES.md) and [ROADMAP.md](../ROADMAP.md).
 
 **Status Key** (table cells): `Yes` = Production | `WIP` = In Progress | `Planned` = Planned | `No` = Not Planned | `Partial` = Partially supported
@@ -839,8 +839,8 @@ every claim about the distribution is decided rather than estimated.
 
 > This section is a historical snapshot and may lag; see the canonical,
 > continuously-updated [ROADMAP.md](../ROADMAP.md) for current status. The
-> entire v1.1-accelerate through v1.4.0-connection line has shipped
-> (`v1.4.0-connection`, SHIPPED 2026-12-04). See
+> v1.1-accelerate through v1.3.6-evolve releases are available
+> (`v1.4.0-connection`, RELEASE CANDIDATE 2026-12-11). See
 > ROADMAP.md's "Development workstreams" section for the six workstreams
 > (W1-W6, including distributed computing as a first-class W6 track) every
 > release from v1.3.5 forward draws from.
@@ -915,7 +915,7 @@ are not yet scheduled to a specific release.
 - Runtime and documentation wave on the v1.3.5 base; see
   [ROADMAP.md](../ROADMAP.md) for the shipped item list
 
-### v1.4.0-connection — the systems profile — SHIPPED (2026-12-02)
+### v1.4.0-connection — the systems profile — RELEASE CANDIDATE (2026-12-11)
 
 - **Connection & systems track**: TCP/UDP/TLS sockets, Unix domain sockets,
   HTTP/1.1 client and server on the portable event loop, WebSocket,
@@ -1095,7 +1095,7 @@ not-yet-production, and is listed above accordingly.)
 | Eshkol↔qLLM tensors | Yes | Type conversion (double↔float32) with AD integration |
 | Web Platform | Complete | WebAssembly compilation, 97 DOM bindings, browser REPL, eshkol.ai |
 | VM Dual Number AD | Complete | Forward-mode AD via dual numbers in bytecode VM |
-| VM Production | Complete (zero-waiver parity) | Zero stubs, zero stdout contamination, gated by the VM source suite, the C-API suite, and the release differential (`scripts/run_vm_parity.sh`): <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->. `tests/vm_parity/PARITY.tsv` carries 1,007 manifest rows on the v1.4.0-connection cut — **1,007 `vm-supported`, 0 `native-only-justified`, 0 `gap`**; `tests/vm_parity/SURFACE_BASELINE.tsv` and `tests/vm_parity/GAP_DISPOSITIONS.tsv` have zero remaining entries (see [VM_PARITY.md](VM_PARITY.md)) |
+| VM Production | Complete (zero-waiver parity) | Zero stubs, zero stdout contamination, gated by the VM source suite, the C-API suite, and the release differential (`scripts/run_vm_parity.sh`): <!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->. `tests/vm_parity/PARITY.tsv` carries 1,007 manifest rows on the v1.4.0-connection cut — **1,007 `vm-supported`, 0 `native-only-justified`, 0 `gap`**; `tests/vm_parity/SURFACE_BASELINE.tsv` and `tests/vm_parity/GAP_DISPOSITIONS.tsv` have zero remaining entries (see [VM_PARITY.md](VM_PARITY.md)) |
 | KB Pattern Matching | Complete | Knowledge base queries with ?-wildcard pattern matching |
 
 ## Tensor Linear Algebra (v1.1)

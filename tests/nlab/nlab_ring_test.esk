@@ -352,5 +352,7 @@
          (and (equal? sizes (map (lambda (n) (length (factor n))) '(12 30 49 60))) maps-ok)))
 
 (if (= failed 0)
-    (begin (display "PASS: nlab_ring_test (") (display passed) (display " claims)") (newline))
-    (begin (display "FAIL: nlab_ring_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)))
+    (begin (display "PASS: nlab_ring_test (") (display passed) (display " claims)") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: nlab_ring_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))

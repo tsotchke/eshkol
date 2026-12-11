@@ -195,6 +195,24 @@ class ReleaseAutomationWorkflowTests(unittest.TestCase):
         receipt = self.steps["Upload bound release-readiness receipt"]
         self.assertEqual(receipt["if"], "steps.readiness.outputs.receipt_created == 'true'")
 
+    def test_measurement_role_never_applies_to_publication(self):
+        script = self.steps["Configure and build (readiness evidence)"]["run"]
+        start = script.index('role="candidate-proof"')
+        end = script.index("python3 scripts/release_preflight.py", start)
+        selector = script[start:end] + 'printf "%s" "$role"'
+        for event, prepare, role in [
+            ("push", "true", "tag-publication"),
+            ("push", "false", "tag-publication"),
+            ("workflow_dispatch", "false", "candidate-proof"),
+            ("workflow_dispatch", "true", "preparation"),
+        ]:
+            with self.subTest(event=event, prepare=prepare):
+                got = subprocess.check_output(["bash", "-eu", "-c", selector], text=True,
+                    env={**os.environ, "GITHUB_EVENT_NAME": event, "MEASUREMENT_PREPARATION": prepare})
+                self.assertEqual(got, role)
+        self.assertIn('--role "$role" --build-dir build', script)
+        self.assertIn('--role "$role" --post-build-dir build', script)
+
     def test_measurement_preparation_fails_without_icc(self):
         step = self.steps["Resolve ICC binary (block on push, never fail-open)"]
         scratch = ROOT / ".scratch"

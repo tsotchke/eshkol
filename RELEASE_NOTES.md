@@ -1,11 +1,10 @@
 # Eshkol v1.4.0-connection — Release Notes
 
-**Status:** PREPARED FOR PUBLICATION.
-**Release date:** Friday, December 4, 2026.
+**Status:** RELEASE CANDIDATE.
+**Planned release date:** Friday, December 11, 2026.
 
-Qualified across macOS arm64, Linux x86_64, and browser/WASM targets with CTest 1703/1703,
-512/512 VM parity (`1,007/1,007 vm-supported`, 0 waivers, 0 gaps), ASan+UBSan codec/bytecode
-fuzzing, and permanent adversarial security regression coverage.
+The Linux release configuration registers 1,761 CTest cases. Full-suite,
+VM parity and cross-platform results are pending for this candidate.
 
 ### Highlights
 

@@ -717,11 +717,16 @@ def self_test_memory_cap(workdir: str) -> int:
     env = dict(os.environ, ESHKOL_JIT_CACHE="0", ESHKOL_VM_NO_DISASM="1")
     binary = os.path.join(slot, "prog.bin")
     runs = [("jit", [CFG["eshkol_run"], "-r", esk]), ("vm", [CFG["vm"], esk])]
-    st, rc, out, err = run([CFG["eshkol_run"], esk, "-o", binary], timeout * 2, slot, env)
+    # The AOT compiler writes a linked executable, not the bounded
+    # stdout of a test program. Use the same file budget as run_engines.
+    st, rc, out, err = run([CFG["eshkol_run"], esk, "-o", binary], timeout * 2, slot, env,
+                           fsize_mb=1024)
     if st == "ok" and os.path.exists(binary):
         runs.insert(1, ("aot", [binary]))
     else:
-        print(f"memory-cap self-test: aot: compile did not produce a binary ({st})")
+        print(f"FAIL: memory-cap self-test: AOT compile failed ({st}, rc={rc}): "
+              f"{(err + out)[-500:]}", file=sys.stderr)
+        return 1
 
     failures = []
     for engine, cmd in runs:

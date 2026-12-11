@@ -380,5 +380,5 @@
               (equal? (effective-nerve-boundary EN 2 x2) (list (cons (list 0 (list 0 0 (list 0 0))) 1) (cons (list 0 (list 0 0 (list 0 0 0))) -1) (cons (list 0 (list 0 0 (list 0))) 1))))))
 
 (if (= failures 0)
-    (begin (display "PASS: category_effective_test (") (display passes) (display " checks)") (newline))
-    (begin (display "RESULT: FAIL category_effective_test (") (display failures) (display " of ") (display (+ passes failures)) (display " failed)") (newline)))
+    (begin (display "PASS: category_effective_test (") (display passes) (display " checks)") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL category_effective_test (") (display failures) (display " of ") (display (+ passes failures)) (display " failed)") (newline) (exit 1)))

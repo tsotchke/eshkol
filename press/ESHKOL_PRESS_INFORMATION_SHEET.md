@@ -32,8 +32,8 @@ examples, built-in image codecs, and the SDNC paper artefact.
 |:---|:---|
 | Project | Eshkol |
 | Version | v1.4.0-connection |
-| Release status | SHIPPED (release record, `tests/coverage/release_record.json`) |
-| Release date | 4 December 2026 |
+| Release status | RELEASE CANDIDATE (release record, `tests/coverage/release_record.json`) |
+| Release date | 11 December 2026 |
 | Builds on | v1.3.6-evolve (19 October 2026), v1.3.5-evolve (22 September 2026), v1.3.4-evolve (19 August 2026), v1.3.3-evolve (16 July 2026), v1.3.2-evolve (9 July 2026), v1.3.1-evolve, v1.3.0-evolve (7 July 2026) |
 | Licence | MIT |
 | Source | https://github.com/tsotchke/eshkol |
@@ -267,7 +267,7 @@ every runtime change is pinned by the gate its pull request added.
 - **Publication requires complete, source-bound measurements.** The release
   gate validates the full configured CTest and VM parity results against
   committed metadata and the exact source, workflow run and build cohort; the
-  final contract is <!-- release-record:ctest -->CTest **1,703/1,703**<!-- /release-record --> and <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record --> with no failed, skipped
+  final contract is <!-- release-record:ctest -->CTest **1,761/1,761**<!-- /release-record --> and <!-- release-record:vm-parity -->the VM parity differential<!-- /release-record --> with no failed, skipped
   or infrastructure-only checks. [Source-bound preparation](https://github.com/tsotchke/eshkol/actions/runs/38161249190) passed all 819 configured
   CTest cases and all 411 VM parity cases. (#742, #747, #749)
 

@@ -165,5 +165,7 @@
          (all? (lambda (r) (and (= (car r) (cadr r)) (= (caddr r) (cadddr r)))) rows)))
 
 (if (= failed 0)
-    (begin (display "PASS: nlab_category_test (") (display passed) (display " claims)") (newline))
-    (begin (display "FAIL: nlab_category_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)))
+    (begin (display "PASS: nlab_category_test (") (display passed) (display " claims)") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: nlab_category_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))

@@ -1,6 +1,6 @@
 <h1 id="eshkol-language---complete-technical-specification">Eshkol Language - Complete Technical Specification</h1>
 <p><strong>Status:</strong> Comprehensive implementation documentation from source code</p>
-<p><strong>Specified release:</strong> <code>v1.4.0-connection</code> (2026-12-04), SHIPPED. The canonical surface is 1,702 declared constructs with 1,144 built-in functions and 122 special forms; see <a href="/docs#page=feature_matrix" data-url="/content/feature_matrix.html">FEATURE_MATRIX.md</a> for the per-feature matrix.</p>
+<p><strong>Specified release:</strong> <code>v1.4.0-connection</code> (2026-12-11), RELEASE CANDIDATE. The canonical surface is 1,702 declared constructs with 1,144 built-in functions and 122 special forms; see <a href="/docs#page=feature_matrix" data-url="/content/feature_matrix.html">FEATURE_MATRIX.md</a> for the per-feature matrix.</p>
 <hr />
 <h2 id="table-of-contents">Table of Contents</h2>
 <ol type="1">
@@ -266,28 +266,15 @@
     eshkol_closure_env_t* env;      // Captured environment
     uint64_t sexpr_ptr;             // S-expression for display
     uint8_t return_type;            // Return type category
-    uint8_t input_arity;            // Expected argument count
+    uint8_t input_arity;            // Low byte of the expected argument count
     uint8_t flags;                  // Variadic flag, etc.
-    uint8_t reserved;
+    uint8_t input_arity_high;       // High byte: see ESHKOL_CLOSURE_ARITY
     uint32_t hott_type_id;          // HoTT type ID
 }</code></pre></li>
-<li><p><strong>Environment Structure:</strong> <code>eshkol_closure_env_t</code></p>
-<pre class="c"><code>struct {
-    size_t num_captures;            // Packed: captures | (fixed_params &lt;&lt; 16) | (is_variadic &lt;&lt; 63)
-    eshkol_tagged_value_t captures[]; // Flexible array of captured values
-}</code></pre></li>
-<li><p><strong>Features:</strong></p>
-<ul>
-<li>Lexical scoping with variable capture</li>
-<li>First-class functions</li>
-<li>Homoiconic display (shows lambda source)</li>
-<li>Variadic support</li>
-</ul></li>
-<li><p><strong>Example:</strong></p>
-<pre class="scheme"><code>(define (make-adder n)
-  (lambda (x) (+ x n)))  ; Captures n
-((make-adder 5) 10)  ; =&gt; 15</code></pre></li>
 </ul>
+<p>A procedure declares at most <code>ESHKOL_MAX_PARAMETERS</code> (4096) parameters; a wider declaration is refused where it is written. A procedure applied as a VALUE – a closure passed, stored or returned, rather than called by name – may have at most <code>ESHKOL_MAX_VALUE_CALL_PARAMETERS</code> (255) fixed parameters before its rest parameter, because such a call dispatches on the arity the callee reports; applying a wider one raises. One call spells out at most <code>ESHKOL_MAX_CALL_ARGUMENTS</code> (65535) arguments. All three constants are in <code>inc/eshkol/eshkol.h</code> and both engines enforce them.</p>
+<p><code>apply</code> reaches those same bounds through its argument list and adds no bound of its own. A procedure with a rest parameter is applied to a list of any length: the dispatch stages the fixed arguments in a window as wide as the fixed parameter counts it dispatches on, and the rest list is the original list’s own tail, advanced past that procedure’s fixed count. The tail is shared rather than copied, so a long list costs nothing beyond the staged prefix and no element is dropped or duplicated. Practical note beside the ceilings: the compiler’s own cost for a very wide call is linear in the argument count, but the code generator’s output for one is a single very large function, and compiling it is dominated by LLVM – a 4096-parameter procedure measures in minutes of compile time for a few hundred MiB of compiler memory.</p>
+<p><code>map</code> and <code>for-each</code> iterate while their cursor is a pair and stop at the first tail that is not, so an IMPROPER list is traversed up to its improper tail and no error is raised; a value that is not a list at all is refused where the iteration starts. <code>apply</code> is stricter: its last operand must be a proper list, and an improper or circular one raises. The two rules differ because the iterations consume their input one pair at a time while <code>apply</code> must know the whole argument count before it enters the procedure. - <strong>Environment Structure:</strong> <code>eshkol_closure_env_t</code> <code>c   struct {       size_t num_captures;            // Packed: captures | (fixed_params &lt;&lt; 16) | (is_variadic &lt;&lt; 63)       eshkol_tagged_value_t captures[]; // Flexible array of captured values   }</code> - <strong>Features:</strong> - Lexical scoping with variable capture - First-class functions - Homoiconic display (shows lambda source) - Variadic support - <strong>Example:</strong> <code>scheme   (define (make-adder n)     (lambda (x) (+ x n)))  ; Captures n   ((make-adder 5) 10)  ; =&gt; 15</code></p>
 <h5 id="ad_node-computational-graph-node">AD_NODE (Computational Graph Node)</h5>
 <ul>
 <li><p><strong>Subtype:</strong> <code>CALLABLE_SUBTYPE_AD_NODE</code> (2)</p></li>
@@ -1582,13 +1569,15 @@ use-exactly-once is NOT enforced for it</code></pre>
 <li><strong>Default Block Size:</strong> 64KB</li>
 <li><strong>Usage:</strong> Default allocation target outside regions</li>
 </ul>
+<h4 id="614-block-growth">6.1.4 Block Growth</h4>
+<p>An arena starts with one block of its default size. Each further growth block is twice the size of the newest growth block, up to 64 MiB per block, so an arena that has allocated N bytes holds O(log N) blocks (plus one per further 64 MiB). A request larger than half the next growth block (and larger than 64 KiB) gets a dedicated block of exactly its size, which does not change the growth size. Per-iteration loop reclamation, scope pops and region teardown examine the block list, so their cost follows that block count rather than the volume allocated. Region evacuation and the region write barrier ask which region owns a pointer through a per-arena sorted index of block ranges, rebuilt only when the block list changes, so leaving a region costs time proportional to the result. A region size hint sets the first block’s size; a region needs no hint to stay fast. The bytecode VM’s arenas grow the same way.</p>
 <h3 id="62-oalr-ownership-aware-lexical-regions">6.2 OALR (Ownership-Aware Lexical Regions)</h3>
 <h4 id="621-with-region---lexical-memory-regions">6.2.1 <code>with-region</code> - Lexical Memory Regions</h4>
 <p><strong>Syntax:</strong> <!-- doc-example: skip pseudo-code: a grammar shape; body/name/size-hint are metavariables --></p>
 <pre class="scheme"><code>(with-region body...)
 (with-region &#39;name body...)
 (with-region (&#39;name size-hint) body...)</code></pre>
-<p><strong>Semantics:</strong> - Creates a dedicated arena for the body - Memory freed when region exits, and the body result is deep-copied out so it survives (<strong>native engine</strong>) - Supports nesting (stack of regions)</p>
+<p><strong>Semantics:</strong> - Creates a dedicated arena for the body - Memory freed when region exits, and the body result is deep-copied out so it survives (<strong>native engine</strong>). Leaving the region costs time proportional to the result, not to what the body allocated (see 6.1.4); on the bytecode VM the exit also returns one object-table entry per object the region allocated - Supports nesting (stack of regions)</p>
 <p><strong>Substrate note.</strong> Both engines implement these semantics, by different mechanisms. On the <strong>bytecode VM</strong> all three spellings evaluate the body identically and return the same value — the form is value- and effect-transparent — <strong>and reclaim</strong>, through the Stage-1 region evacuator (<code>lib/backend/vm_region_evac.c</code>): measured flat at 26 MB across 1 000/4 000/16 000 iterations against 793 MB with the evacuator disabled and 704 MB for an unwrapped control (commit <code>487c2a62</code>, #461). The VM sweeps at arena-block granularity rather than copying the escaping subgraph, so an escaping value with an out-of-line payload retains a little more there. Outside a region the VM heap still grows monotonically, and says so when the growth crosses a heap budget. The user-reachable <code>region-open</code> / <code>region-close</code> handles remain bookkeeping-only on the VM (Stage-2). See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/runtime/memory-model.md#which-engine-reclaims" target="_blank" rel="noopener noreferrer">memory model</a>.</p>
 <p><strong>Example:</strong> <!-- doc-example: skip fragment: `process` is an assumed function from the surrounding discussion --></p>
 <pre class="scheme"><code>(with-region &#39;temp

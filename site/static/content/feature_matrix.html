@@ -1,5 +1,5 @@
 <h1 id="eshkol-feature-matrix">Eshkol Feature Matrix</h1>
-<p><strong>Current release:</strong> <code>v1.4.0-connection</code> (2026-12-04) — SHIPPED. See <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a> and <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a>.</p>
+<p><strong>Current release:</strong> <code>v1.4.0-connection</code> (2026-12-11) — RELEASE CANDIDATE. See <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a> and <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a>.</p>
 <p><strong>Status Key</strong> (table cells): <code>Yes</code> = Production | <code>WIP</code> = In Progress | <code>Planned</code> = Planned | <code>No</code> = Not Planned | <code>Partial</code> = Partially supported</p>
 <p>This matrix lists every implemented and planned feature in the Eshkol ecosystem. Feature implementation status is recorded here; release verification is recorded separately, in the “Final verification” section of <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a>, and is bound to the tagged commit.</p>
 <p><strong>Language surface count (canonical):</strong> the declared language surface is <strong>1,702</strong> constructs. The generated manifest records 1,144 builtins, 122 special forms, 114 internal AST operations and 739 prelude records; the categories overlap, and the public count deduplicates names and excludes internal-only entries. See <code>tests/coverage/language_surface.json</code> and <code>scripts/language_coverage.py</code> for the exact inventory and counting rules.</p>
@@ -3183,7 +3183,7 @@
 <td>ONNX export</td>
 <td>Yes</td>
 <td>v1.2</td>
-<td><code>lib/core/onnx_export.c</code> (216 lines); <code>tests/v1_2_edge_cases/onnx_export_test.esk</code></td>
+<td><code>lib/core/onnx_export.c</code> (209 lines); <code>tests/v1_2_edge_cases/onnx_export_test.esk</code></td>
 </tr>
 <tr>
 <td><strong>Datasets</strong></td>
@@ -4226,7 +4226,7 @@
 <hr />
 <h2 id="roadmap">Roadmap</h2>
 <blockquote>
-<p>This section is a historical snapshot and may lag; see the canonical, continuously-updated <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a> for current status. The entire v1.1-accelerate through v1.4.0-connection line has shipped (<code>v1.4.0-connection</code>, SHIPPED 2026-12-04). See ROADMAP.md’s “Development workstreams” section for the six workstreams (W1-W6, including distributed computing as a first-class W6 track) every release from v1.3.5 forward draws from.</p>
+<p>This section is a historical snapshot and may lag; see the canonical, continuously-updated <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a> for current status. The v1.1-accelerate through v1.3.6-evolve releases are available (<code>v1.4.0-connection</code>, RELEASE CANDIDATE 2026-12-11). See ROADMAP.md’s “Development workstreams” section for the six workstreams (W1-W6, including distributed computing as a first-class W6 track) every release from v1.3.5 forward draws from.</p>
 </blockquote>
 <h3 id="v11-accelerate-q1-2026--completed">v1.1-accelerate (Q1 2026) — COMPLETED</h3>
 <ul>
@@ -4266,7 +4266,7 @@
 <ul>
 <li>Runtime and documentation wave on the v1.3.5 base; see <a href="/docs#page=roadmap" data-url="/content/roadmap.html">ROADMAP.md</a> for the shipped item list</li>
 </ul>
-<h3 id="v140-connection--the-systems-profile--shipped-2026-12-02">v1.4.0-connection — the systems profile — SHIPPED (2026-12-02)</h3>
+<h3 id="v140-connection--the-systems-profile--release-candidate-2026-12-11">v1.4.0-connection — the systems profile — RELEASE CANDIDATE (2026-12-11)</h3>
 <ul>
 <li><strong>Connection &amp; systems track</strong>: TCP/UDP/TLS sockets, Unix domain sockets, HTTP/1.1 client and server on the portable event loop, WebSocket, Server-Sent Events, write-ahead log and atomic persistence, deterministic socket collectives, subprocess sandboxing (Darwin Seatbelt, Linux seccomp
 <ul>
@@ -4512,7 +4512,7 @@
 <tr>
 <td>VM Production</td>
 <td>Complete (zero-waiver parity)</td>
-<td>Zero stubs, zero stdout contamination, gated by the VM source suite, the C-API suite, and the release differential (<code>scripts/run_vm_parity.sh</code>): <!-- release-record:vm-parity -->VM parity differential <strong>512/512</strong><!-- /release-record -->. <code>tests/vm_parity/PARITY.tsv</code> carries 1,007 manifest rows on the v1.4.0-connection cut — <strong>1,007 <code>vm-supported</code>, 0 <code>native-only-justified</code>, 0 <code>gap</code></strong>; <code>tests/vm_parity/SURFACE_BASELINE.tsv</code> and <code>tests/vm_parity/GAP_DISPOSITIONS.tsv</code> have zero remaining entries (see <a href="/docs#page=vm_parity" data-url="/content/vm_parity.html">VM_PARITY.md</a>)</td>
+<td>Zero stubs, zero stdout contamination, gated by the VM source suite, the C-API suite, and the release differential (<code>scripts/run_vm_parity.sh</code>): <!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->. <code>tests/vm_parity/PARITY.tsv</code> carries 1,007 manifest rows on the v1.4.0-connection cut — <strong>1,007 <code>vm-supported</code>, 0 <code>native-only-justified</code>, 0 <code>gap</code></strong>; <code>tests/vm_parity/SURFACE_BASELINE.tsv</code> and <code>tests/vm_parity/GAP_DISPOSITIONS.tsv</code> have zero remaining entries (see <a href="/docs#page=vm_parity" data-url="/content/vm_parity.html">VM_PARITY.md</a>)</td>
 </tr>
 <tr>
 <td>KB Pattern Matching</td>

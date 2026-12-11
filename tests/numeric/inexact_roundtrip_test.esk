@@ -32,4 +32,4 @@
 
 (if (or (not (= checked 10)) (> failures 0))
     (exit 1)
-    (begin (display "PASS: inexact_roundtrip_test 10/10") (newline)))
+    (begin (display "PASS: inexact_roundtrip_test 10/10") (newline) (display "RESULT: PASS") (newline)))

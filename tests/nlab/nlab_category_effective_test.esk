@@ -214,5 +214,7 @@
   (claim "matrix" 1 "law violations of Mat_Z, Mat_Q, Mat_{Z/5} on objects 0, 1" rows (equal? rows (list 0 0 0))))
 
 (if (= failed 0)
-    (begin (display "PASS: nlab_category_effective_test (") (display passed) (display " claims)") (newline))
-    (begin (display "FAIL: nlab_category_effective_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)))
+    (begin (display "PASS: nlab_category_effective_test (") (display passed) (display " claims)") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: nlab_category_effective_test (") (display failed) (display " of ") (display (+ passed failed)) (display " claims failed)") (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))
