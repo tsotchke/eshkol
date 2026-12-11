@@ -9070,8 +9070,8 @@ static void vm_reader_fail(VmReader* r, int lex, const char* fmt, ...) {
     va_copy(sizing, args);
     n = vsnprintf(NULL, 0, fmt, sizing);
     va_end(sizing);
-    free(vm_reader_message);
-    vm_reader_message = (char*)malloc(n > 0 ? (size_t)n + 1 : 1);
+    vm_process_free(vm_reader_message);
+    vm_reader_message = (char*)vm_process_realloc(NULL, n > 0 ? (size_t)n + 1 : 1);
     if (vm_reader_message) {
         if (n > 0) vsnprintf(vm_reader_message, (size_t)n + 1, fmt, args);
         else vm_reader_message[0] = '\0';
@@ -9103,7 +9103,7 @@ static int vm_reader_push(VmReader* r, int byte, int lex) {
     }
     if (r->len + 1 >= vm_reader_buf_cap) {
         size_t next_cap = vm_reader_buf_cap ? vm_reader_buf_cap * 2 : 256;
-        char* grown = (char*)realloc(vm_reader_buf, next_cap);
+        char* grown = (char*)vm_process_realloc(vm_reader_buf, next_cap);
         if (!grown) {
             vm_reader_fail(r, lex, "read: out of memory holding a %zu-byte token", r->len + 1);
             return 0;
@@ -9118,7 +9118,7 @@ static int vm_reader_push(VmReader* r, int byte, int lex) {
 
 static void vm_reader_release_buffer(void) {
     if (vm_reader_buf_cap > 1024 * 1024) {
-        free(vm_reader_buf);
+        vm_process_free(vm_reader_buf);
         vm_reader_buf = NULL;
         vm_reader_buf_cap = 0;
     }
@@ -9692,7 +9692,7 @@ static Value vm_reader_from_port(VM* vm, VmPort* port) {
     port->reader_skip_lex = r.fail_lex;
     port->reader_skip_depth = r.fail_depth;
     vm_raise_error_msg(vm, vm_reader_message ? vm_reader_message : "read: malformed input");
-    free(vm_reader_message);
+    vm_process_free(vm_reader_message);
     vm_reader_message = NULL;
     return NIL_VAL;
 }

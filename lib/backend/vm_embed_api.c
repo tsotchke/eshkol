@@ -352,7 +352,6 @@ static int vm_embed_finish(EshkolVmInstance* inst, int status, const char* fallb
 static void vm_embed_release_instance(EshkolVmInstance* inst) {
     repl_session_destroy(inst->session);
     inst->session = NULL;
-    vm_release_process_caches();
     free(inst->natives);
     vm_embed_clear_output(inst);
     /* Only compiler scratch allocations may remain after full teardown. */

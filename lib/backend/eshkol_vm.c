@@ -100,6 +100,15 @@
 #include "eshkol/backend/vm.h"
 #define VAL_ENV 38
 #define HEAP_ENV 36
+/* Process-wide caches -- the compiler's interned names and the reader's
+ * reusable token buffer -- are shared by every VM in the process, so they
+ * are allocated here, before vm_embed_api.c redirects malloc/free to one
+ * embedded instance's budget. Charged to an instance, they would be freed
+ * with it while another instance still used them. Both stay bounded: the
+ * names by the number of distinct spellings, the buffer by giving back
+ * anything past 1 MiB after each read. */
+static void* vm_process_realloc(void* p, size_t bytes) { return realloc(p, bytes); }
+static void vm_process_free(void* p) { free(p); }
 #ifndef ESHKOL_VM_WASM
 #define ESHKOL_VM_EMBED_PRELUDE 1
 #include "vm_embed_api.c"

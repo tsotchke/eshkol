@@ -50,15 +50,16 @@ static const char* vm_name_keep(const char* name) {
     if (!name) return "";
     if (g_vm_names_count * 2 >= g_vm_names_cap) {
         size_t cap = g_vm_names_cap ? g_vm_names_cap * 2 : 1024;
-        char** grown = (char**)calloc(cap, sizeof(char*));
+        char** grown = (char**)vm_process_realloc(NULL, cap * sizeof(char*));
         if (!grown) return "";
+        memset(grown, 0, cap * sizeof(char*));
         for (size_t i = 0; i < g_vm_names_cap; ++i) {
             if (!g_vm_names[i]) continue;
             size_t at = vm_name_hash(g_vm_names[i]) & (cap - 1);
             while (grown[at]) at = (at + 1) & (cap - 1);
             grown[at] = g_vm_names[i];
         }
-        free(g_vm_names);
+        vm_process_free(g_vm_names);
         g_vm_names = grown;
         g_vm_names_cap = cap;
     }
@@ -67,8 +68,10 @@ static const char* vm_name_keep(const char* name) {
         if (strcmp(g_vm_names[at], name) == 0) return g_vm_names[at];
         at = (at + 1) & (g_vm_names_cap - 1);
     }
-    char* copy = strdup(name);
+    size_t len = strlen(name);
+    char* copy = (char*)vm_process_realloc(NULL, len + 1);
     if (!copy) return "";
+    memcpy(copy, name, len + 1);
     g_vm_names[at] = copy;
     g_vm_names_count++;
     return copy;
@@ -8649,41 +8652,3 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
 /* ── Peephole Optimization (from compiler) ── */
 
-/* Releases what the compiler and the reader keep between compilations: the
- * interned names, the growable name tables, and the reader's token buffer.
- * An embedded instance (vm_embed_api.c) charges every allocation to itself
- * and frees them all at teardown, so these process-wide caches must be
- * dropped first, or the next instance would find them dangling. */
-#ifndef ESHKOL_VM_WASM
-static void vm_release_process_caches(void) {
-    g_vm_n_redefined = 0;
-    g_vm_n_forward_functions = 0;
-    g_vm_n_planned_libraries = 0;
-    g_vm_n_import_bindings = 0;
-    g_vm_n_private_imports = 0;
-    g_vm_n_public_imports = 0;
-    g_vm_n_layouts = 0;
-    g_compiler_ctx.n_unit_libraries = 0;
-    free((void*)g_vm_forward_function_names);
-    free(g_vm_forward_function_slots);
-    g_vm_forward_function_names = NULL;
-    g_vm_forward_function_slots = NULL;
-    g_vm_forward_functions_capacity = 0;
-    free((void*)g_vm_private_imports);
-    free((void*)g_vm_public_imports);
-    g_vm_private_imports = NULL;
-    g_vm_public_imports = NULL;
-    g_vm_private_imports_capacity = 0;
-    g_vm_public_imports_capacity = 0;
-    for (size_t i = 0; i < g_vm_names_cap; ++i) free(g_vm_names[i]);
-    free(g_vm_names);
-    g_vm_names = NULL;
-    g_vm_names_cap = 0;
-    g_vm_names_count = 0;
-    free(vm_reader_buf);
-    vm_reader_buf = NULL;
-    vm_reader_buf_cap = 0;
-    free(vm_reader_message);
-    vm_reader_message = NULL;
-}
-#endif /* !ESHKOL_VM_WASM */
