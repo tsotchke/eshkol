@@ -7466,9 +7466,18 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         // module needs no dispatcher at all. Above it one dispatcher carries
         // every arity, so the square is paid once per module instead of once
         // per call site.
+        //
+        // The dispatcher's staging window is the widest FIXED parameter list a
+        // value call admits, so a call that passes more arguments than that --
+        // a variadic procedure's rest list -- cannot go through it: the window
+        // would bound the rest list and the callee would receive a truncated
+        // one. Those calls keep the inline arms, whose count is bounded the
+        // same way while the rest list is built from the call's own staging
+        // array, which is as wide as the call.
         const int kInlineVariadicWindow = 64;
         const bool wide_variadic_call =
-            !spread && (int)call_args.size() > kInlineVariadicWindow;
+            !spread && (int)call_args.size() > kInlineVariadicWindow &&
+            (int)call_args.size() <= kMaxVariadicFixedArms;
 
         // ===== VARIADIC PATH: Package extra args into rest list =====
 
