@@ -93,6 +93,11 @@
    "new": "    budget = check_document.__dict__.setdefault(\"shared\", DocumentBudget())\n"
   },
   {
+   "name": "expected-subject-not-fail-closed",
+   "old": "    if not tally.get(\"subject_established\"):\n        print(f\"  SUBJECT-MISMATCH subject.unestablished",
+   "new": "    if False:\n        print(f\"  SUBJECT-MISMATCH subject.unestablished"
+  },
+  {
    "name": "output-unchecked",
    "old": "\n    if out != {\"t\": \"bool\", \"v\": True}:",
    "new": "\n    if False:"

@@ -58,6 +58,11 @@
    "new": "    return ii_subject_id(\"x\", claim[\"inputs\"])"
   },
   {
+   "name": "admission-limited-to-ideal-invariance",
+   "old": "        elif expect_subject is not None and kind in SUBJECT_KINDS and verdict == \"ACCEPTED\":",
+   "new": "        elif expect_subject is not None and kind == \"ideal_invariance\" and verdict == \"ACCEPTED\":"
+  },
+  {
    "name": "output-unchecked",
    "old": "        if out != {\"t\": \"bool\", \"v\": True}:\n            ii_reject(\"invalid.output\", \"the output of an invariance claim is the constant true\")\n        names, G, T = pmi_inputs(inp, budget)",
    "new": "        names, G, T = pmi_inputs(inp, budget)"

@@ -1,0 +1,181 @@
+{
+ "schema": "negative_controls.v1",
+ "kind": "parametric_map_invariance",
+ "controls": [
+  {
+   "name": "mismatch-counted-as-accepted",
+   "old": "    for name, kind, label, subject, evidence in tally.get(\"pending\", []):\n        if evidence not in necessary:",
+   "new": "    for name, kind, label, subject, evidence in tally.get(\"pending\", []):\n        if False:"
+  },
+  {
+   "name": "parent-remainder-ignored",
+   "old": "            if acc:\n                ii_reject(\"invalid.identity-remainder\",\n                          f\"g_{i} o T",
+   "new": "            if False:\n                ii_reject(\"invalid.identity-remainder\",\n                          f\"g_{i} o T"
+  },
+  {
+   "name": "cofactor-sign-flipped",
+   "old": "                ii_addmul(acc, M[i][k], h, -1, total, budget)",
+   "new": "                ii_addmul(acc, M[i][k], h, 1, total, budget)"
+  },
+  {
+   "name": "assumptions-not-evaluated",
+   "old": "        if inst_evaluate(h, values, p, budget):",
+   "new": "        if False:"
+  },
+  {
+   "name": "map-binding-skipped",
+   "old": "            if inst_evaluate(t, values, p, budget) != T[k]:",
+   "new": "            if False:"
+  },
+  {
+   "name": "observable-binding-skipped",
+   "old": "            if {e[p:]: c for e, c in g.items()} != G[i]:",
+   "new": "            if False:"
+  },
+  {
+   "name": "observable-count-unchecked",
+   "old": "        if len(G) != len(PG):",
+   "new": "        if len(G) < len(PG):"
+  },
+  {
+   "name": "variables-of-proposition-unchecked",
+   "old": "        if pnames != names:",
+   "new": "        if False:"
+  },
+  {
+   "name": "accepted-entry-replaced-by-forgery",
+   "old": "        if known is not None and known[\"verdict\"] == \"ACCEPTED\":\n            return verdict, detail\n",
+   "new": ""
+  },
+  {
+   "name": "parent-subject-unchecked",
+   "old": "    if entry[\"subject\"] != parent[\"subject\"]:",
+   "new": "    if False:"
+  },
+  {
+   "name": "parent-schema-unchecked",
+   "old": "    if parent[\"schema\"] not in INST_PARENT_SCHEMAS:",
+   "new": "    if False:"
+  },
+  {
+   "name": "stopped-parent-reported-as-rejected",
+   "old": "        raise Inconclusive(\"dependency.inconclusive: the check of the parent stopped at a limit\")",
+   "new": "        ii_reject(\"dependency.rejected\", \"stopped\")"
+  },
+  {
+   "name": "rejected-parent-reported-as-missing",
+   "old": "    entry = registry.entries.get(parent[\"evidence\"]) if registry is not None else None",
+   "new": "    entry = registry.entries.get(parent[\"evidence\"]) if registry is not None else None\n    entry = entry if entry is None or entry[\"verdict\"] != \"REJECTED\" else None"
+  },
+  {
+   "name": "subject-of-instance-includes-evidence-kind",
+   "old": "        return ii_subject_id(\"polynomial_map_invariance\", claim[\"inputs\"][\"proposition\"])",
+   "new": "        return ii_subject_id(INST_KIND, claim[\"inputs\"])"
+  },
+  {
+   "name": "assumption-may-involve-variables",
+   "old": "        if any(any(e[p:]) for e in h):",
+   "new": "        if False:"
+  },
+  {
+   "name": "observable-may-involve-parameters",
+   "old": "        if any(any(e[:p]) for e in g):",
+   "new": "        if False:"
+  },
+  {
+   "name": "substitution-length-unchecked",
+   "old": "    if not (isinstance(sub, list) and len(sub) == p):",
+   "new": "    if not (isinstance(sub, list) and len(sub) >= p):"
+  },
+  {
+   "name": "registry-entry-limit-unenforced",
+   "old": "            if known is None and len(self.entries) >= II_LIMITS[\"registry-entries\"]:",
+   "new": "            if False:"
+  },
+  {
+   "name": "registry-residence-limit-unenforced",
+   "old": "            elif self.residence + nbytes > II_LIMITS[\"registry-residence\"]:",
+   "new": "            elif False:"
+  },
+  {
+   "name": "parameter-exponent-ignored",
+   "old": "                value = value * values[j] ** e[j]",
+   "new": "                value = value * values[j]"
+  },
+  {
+   "name": "instance-accepted-without-registry-entry",
+   "old": "    if entry is None:\n        ii_reject(\"dependency.missing\", \"no parametric claim",
+   "new": "    if entry is None and False:\n        ii_reject(\"dependency.missing\", \"no parametric claim"
+  },
+  {
+   "name": "sign-assumption-tolerated",
+   "old": "        if not isinstance(h, list):",
+   "new": "        if False:"
+  },
+  {
+   "name": "instance-witness-extra-fields-tolerated",
+   "old": "    if not (isinstance(wit, dict) and list(wit.keys()) == [\"parent\", \"substitution\"]):",
+   "new": "    if not (isinstance(wit, dict) and list(wit.keys())[:2] == [\"parent\", \"substitution\"]):"
+  },
+  {
+   "name": "instance-output-unchecked",
+   "old": "        if out != {\"t\": \"bool\", \"v\": True}:\n            ii_reject(\"invalid.output\", \"the output of an invariance claim is the constant true\")\n        names, G, T = pmi_inputs(inp[\"proposition\"], budget)",
+   "new": "        names, G, T = pmi_inputs(inp[\"proposition\"], budget)"
+  },
+  {
+   "name": "instance-work-not-charged-to-document",
+   "old": "def inst_check(inp, out, wit, document=None, registry=None):\n    budget = IIBudget(document)",
+   "new": "def inst_check(inp, out, wit, document=None, registry=None):\n    budget = IIBudget(None)"
+  },
+  {
+   "name": "stopped-parent-not-recorded",
+   "old": "        entry = {\"verdict\": verdict, \"subject\": None, \"parsed\": None}\n",
+   "new": "        entry = {\"verdict\": verdict, \"subject\": None, \"parsed\": None}\n        if verdict == \"INCONCLUSIVE\":\n            return verdict, detail\n"
+  },
+  {
+   "name": "unrelated-dependency-admitted",
+   "old": "        if evidence not in necessary:",
+   "new": "        if False:"
+  },
+  {
+   "name": "dependency-satisfies-expectation",
+   "old": "            verdict = \"DEPENDENCY\"\n",
+   "new": "            verdict = \"DEPENDENCY\"\n            tally[\"subject_established\"] = tally.get(\"subject_established\") or subject_of(claim) == expect_subject\n"
+  },
+  {
+   "name": "dependency-of-unadmitted-claim-counts",
+   "old": "            verdict = \"DEPENDENCY\"\n",
+   "new": "            tally.setdefault(\"roots\", []).append(registry.key(claim[\"id\"]))\n            verdict = \"DEPENDENCY\"\n"
+  },
+  {
+   "name": "compact-subject-is-the-parent's",
+   "old": "        subject = ii_subject_id(\"polynomial_map_invariance\", proposition)",
+   "new": "        subject = entry[\"subject\"]"
+  },
+  {
+   "name": "compact-map-instantiated-at-ones",
+   "old": "        T = [inst_evaluate(t, values, p, budget) for t in PT]",
+   "new": "        T = [inst_evaluate(t, [Fraction(1)] * p, p, budget) for t in PT]"
+  },
+  {
+   "name": "compact-stated-proposition-tolerated",
+   "old": "        if not (isinstance(inp, dict) and list(inp.keys()) == [\"schema\"]):",
+   "new": "        if not (isinstance(inp, dict) and list(inp.keys())[:1] == [\"schema\"]):"
+  },
+  {
+   "name": "compact-schema-unchecked",
+   "old": "        if inp[\"schema\"] != COMPACT_SCHEMA:",
+   "new": "        if False:"
+  },
+  {
+   "name": "compact-output-unchecked",
+   "old": "        if out != {\"t\": \"bool\", \"v\": True}:\n            ii_reject(\"invalid.output\", \"the output of an invariance claim is the constant true\")\n        entry = inst_parent(wit, registry)\n        values = inst_discharge(entry, wit[\"substitution\"], budget)\n        params, names",
+   "new": "        entry = inst_parent(wit, registry)\n        values = inst_discharge(entry, wit[\"substitution\"], budget)\n        params, names"
+  },
+  {
+   "name": "derived-coefficient-limit-raised-to-intermediate",
+   "old": "    if max(abs(c.numerator).bit_length(), c.denominator.bit_length()) > II_LIMITS[\"input-coefficient-bits\"]:\n        ii_stop(\"input-coefficient-bits\", \"a coefficient of the derived",
+   "new": "    if max(abs(c.numerator).bit_length(), c.denominator.bit_length()) > 10 ** 9:\n        ii_stop(\"input-coefficient-bits\", \"a coefficient of the derived"
+  }
+ ]
+}
