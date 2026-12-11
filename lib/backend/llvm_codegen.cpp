@@ -35688,12 +35688,13 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
             // arena-moves and records; these branches cover the non-alloca cells.)
             const bool body_mutates_capture = astSetsVar(op->let_op.body, fv);
 
-            // Durable shared cells: a global, the cell a closure unpacked from
-            // its environment, arena storage, or an enclosing loop's capture
-            // parameter that is itself shared. A closure in the body shares
-            // them as they are.
+            // Durable shared cells: the cell a closure unpacked from its
+            // environment, arena storage (a captured set!-mutated variable
+            // lives there from its binding on), or an enclosing loop's
+            // capture parameter that is itself shared. A closure in the body
+            // shares them as they are.
             const bool durable_cell =
-                isa<GlobalVariable>(outer_val) || isa<IntToPtrInst>(outer_val) ||
+                isa<IntToPtrInst>(outer_val) ||
                 (isa<CallInst>(outer_val) && outer_val->getType()->isPointerTy()) ||
                 shared_named_let_cells_.count(outer_val) != 0;
 
@@ -35826,8 +35827,13 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
         }
         for (size_t i = 0; i < free_vars.size(); i++, ++arg_it) {
             arg_it->setName(free_vars[i] + "_cap");
-            if (i < capture_shared.size() && capture_shared[i])
+            if (i < capture_shared.size() && capture_shared[i]) {
                 shared_named_let_cells_.insert(&*arg_it);
+                // Direct callers outside this file (the AD operators calling
+                // an inline lambda) read the convention from the parameter.
+                loop_func->addParamAttr(arg_it->getArgNo(),
+                                        Attribute::get(*context, "eshkol.shared-cell"));
+            }
         }
         // The loop procedure's arity is its bindings; the trailing parameters
         // are capture cells. Operators that call it directly (gradient,

@@ -86,7 +86,7 @@
   (do ((i 0 (+ i 1)) (acc '())) ((= i 3) acc)
       (set! acc (cons (lambda () i) acc))))
 (display (length stored)) (newline)                ; 3
-(display (map (lambda (f) (f)) stored)) (newline)  ; (3 3 3)
+(display (map (lambda (f) (f)) stored)) (newline)  ; (2 1 0): a fresh i per iteration
 
 ;; controls: no closure, and a shadowing lambda parameter
 (display (do ((i 0 (+ i 1)) (a 0)) ((= i 3) a) (set! a (+ a i)))) (newline)  ; 3

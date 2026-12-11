@@ -13498,7 +13498,13 @@ bool AutodiffCodegen::appendDifferentiandCaptures(
         // ("captured_<var>") already points at the slot in the callee's
         // single-load convention: forward it (ESH-0070, ESH-0117, #296).
         if (auto* arg = dyn_cast<Argument>(storage)) {
-            if (arg->getType()->isPointerTy() &&
+            // A named-let capture parameter that closures share by pointer
+            // (codegenNamedLet marks it) takes the pointer-marker convention
+            // below, exactly as the closure built from it would.
+            const bool shared_cell = arg->getParent() &&
+                arg->getParent()->getAttributes()
+                    .getParamAttr(arg->getArgNo(), "eshkol.shared-cell").isValid();
+            if (!shared_cell && arg->getType()->isPointerTy() &&
                 (arg->getName() == (var_name + "_cap") ||
                  arg->getName() == ("captured_" + var_name))) {
                 out.push_back(storage);

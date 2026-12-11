@@ -138,6 +138,19 @@
     (if (= x 0) g (list x k))))
 (check "loop procedure escapes" ((f10 33) 4) '(4 33))
 
+;; A do loop at top level whose body stores closures over its own variables.
+(define stored-do
+  (do ((i 0 (+ i 1)) (acc '())) ((= i 3) acc)
+    (set! acc (cons (lambda () i) acc))))
+(check "do loop, closures stored from the body" (map (lambda (f) (f)) stored-do) '(2 1 0))
+
+;; derivative of a lambda, made in a named let, over a shared variable.
+(define (f-ad k)
+  (set! k (* k 2))
+  (let g ((i 0))
+    (derivative (lambda (s) (* k s s)) 3.0)))
+(check "derivative of a lambda over a shared variable" (f-ad 1) 12.0)
+
 ;; Each iteration of a do loop binds a fresh variable (R7RS 4.2.4): a lambda
 ;; made in one iteration keeps that iteration's value.
 (define (f11 k)

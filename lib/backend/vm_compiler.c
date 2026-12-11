@@ -4623,6 +4623,18 @@ static void compile_form_dynamic_wind(FuncChunk* c, Node* node) {
     c->n_locals = saved_locals;
 }
 
+/** @brief Is stack slot @p slot of chunk @p c the live binding of a `do`
+ *         variable? Such a binding is rebound to a fresh location on every
+ *         iteration (R7RS 4.2.4), so a top-level closure must capture its
+ *         current value (a box when it is mutated) and never open the slot
+ *         itself: an open slot would follow the variable into later
+ *         iterations. */
+static int vm_slot_is_iteration_binding(const FuncChunk* c, int slot) {
+    for (int li = c->n_locals - 1; li >= 0; li--)
+        if (c->locals[li].slot == slot) return c->locals[li].iteration_binding;
+    return 0;
+}
+
 /** @brief Compile `(delay expr)` / `(delay-force expr)`: builds
  *         a zero-argument thunk closure computing @p expr, inlines its
  *         bytecode into @p c, and packages it as a tagged 3-slot promise
@@ -4684,6 +4696,7 @@ static void compile_form_delay(FuncChunk* c, Node* node, int tail) {
     if (c->enclosing == NULL) {
         for (int i = 0; i < n_upvalues; ++i) {
             if (!func.upvalues[i].is_local) continue;
+            if (vm_slot_is_iteration_binding(c, func.upvalues[i].enclosing_slot)) continue;
             chunk_emit(c, OP_DUP, 0);
             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(i)));
             chunk_emit(c, OP_CONST,
@@ -5463,6 +5476,7 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             for (int i = 0; i < n_upvals; i++) {
                 if (i == self_uv_idx) continue;
                 if (!func.upvalues[i].is_local) continue;
+                if (vm_slot_is_iteration_binding(c, func.upvalues[i].enclosing_slot)) continue;
                     chunk_emit(c, OP_DUP, 0);
                 chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(i)));
                 chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(func.upvalues[i].enclosing_slot)));
@@ -5755,6 +5769,7 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
         free(local->name);
         local->name = strdup(name);
         local->compiler_temporary = 0;
+        local->iteration_binding = 1;
         local->boxed = needs_local_boxing(scope_nodes, n_scope, name);
         if (local->boxed) {
             chunk_emit(c, OP_GET_LOCAL, local->slot);
@@ -5827,11 +5842,13 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
             for (int li = c->n_locals - 1; li >= 0; li--)
                 if (c->locals[li].slot == slot && c->locals[li].boxed) { boxed = 1; break; }
             if (boxed) {
-                chunk_emit(c, OP_GET_LOCAL, slot);                       /* box   */
-                chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0))); /* index */
-                chunk_emit(c, OP_GET_LOCAL, tmp_slot);                   /* value */
-                chunk_emit(c, OP_VEC_SET, 0);
-                chunk_emit(c, OP_POP, 0);       /* VEC_SET pushes NIL */
+                /* R7RS 4.2.4: every iteration binds FRESH locations. A boxed
+                 * variable is one a closure captures, so the next iteration
+                 * gets a new box; a closure made in this iteration keeps the
+                 * old one with this iteration's value. */
+                chunk_emit(c, OP_GET_LOCAL, tmp_slot);
+                chunk_emit(c, OP_VEC_CREATE, 1);
+                chunk_emit(c, OP_SET_LOCAL, slot);
             } else {
                 chunk_emit(c, OP_GET_LOCAL, tmp_slot);
                 chunk_emit(c, OP_SET_LOCAL, slot);
@@ -5839,6 +5856,20 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
         }
         for (int i = 0; i < n_steps; i++) chunk_emit(c, OP_POP, 0);
         c->n_locals -= n_steps;
+
+        /* A boxed variable without a step is rebound to a fresh box holding
+         * its current value (its implicit step is the variable itself). */
+        for (int i = 0; i < vars->n_children; i++) {
+            Node* b = vars->children[i];
+            if (b->type == N_LIST && b->n_children >= 3) continue;
+            Local* local = &c->locals[saved_locals + i];
+            if (!local->boxed) continue;
+            chunk_emit(c, OP_GET_LOCAL, local->slot);
+            chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            chunk_emit(c, OP_VEC_REF, 0);
+            chunk_emit(c, OP_VEC_CREATE, 1);
+            chunk_emit(c, OP_SET_LOCAL, local->slot);
+        }
 
         chunk_emit(c, OP_LOOP, loop_top);
         patch(c, jexit, OP_JUMP, c->code_len);
@@ -5965,6 +5996,7 @@ static void compile_form_lambda(FuncChunk* c, Node* node, int tail) {
     if (c->enclosing == NULL) {
         for (int i = 0; i < n_upvals; i++) {
             if (!func.upvalues[i].is_local) continue;
+            if (vm_slot_is_iteration_binding(c, func.upvalues[i].enclosing_slot)) continue;
             chunk_emit(c, OP_DUP, 0);
             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(i)));
             chunk_emit(c, OP_CONST,
@@ -6092,6 +6124,7 @@ static void compile_form_lambda_2(FuncChunk* c, Node* node, int tail) {
     if (c->enclosing == NULL) {
         for (int i = 0; i < n_upvals; i++) {
             if (!func.upvalues[i].is_local) continue;
+            if (vm_slot_is_iteration_binding(c, func.upvalues[i].enclosing_slot)) continue;
             chunk_emit(c, OP_DUP, 0);
             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(i)));
             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(func.upvalues[i].enclosing_slot)));
