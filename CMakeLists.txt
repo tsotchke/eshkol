@@ -9094,6 +9094,27 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 PASS_REGULAR_EXPRESSION "PASS: v1_3_smoke_features_test"
                 FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
     endif()
+    # ESH-0003: the char-ci=? family and exact-integer-sqrt. The file was in
+    # the tree without a CTest entry, and one of its checks asserted the
+    # opposite of R7RS 6.6, so it could not have passed had it been run.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/r7rs_final_mile_test.esk")
+        add_test(
+            NAME r7rs_final_mile_jit
+            COMMAND $<TARGET_FILE:eshkol-run>
+                    -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/r7rs_final_mile_test.esk"
+                    -L"${CMAKE_CURRENT_BINARY_DIR}"
+        )
+        add_test(
+            NAME r7rs_final_mile_aot
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/r7rs_final_mile_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/r7rs_final_mile_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' && '${CMAKE_CURRENT_BINARY_DIR}/r7rs_final_mile_aot'"
+        )
+        set_tests_properties(r7rs_final_mile_jit r7rs_final_mile_aot
+            PROPERTIES
+                TIMEOUT 300
+                PASS_REGULAR_EXPRESSION "PASS: r7rs_final_mile_test"
+                FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/ad_input2_test.esk")
         add_test(
             NAME v1_3_ad_input2_runtime_smoke
@@ -10741,7 +10762,8 @@ if(ESHKOL_BUILD_TESTS AND Python3_Interpreter_FOUND)
             test_icc_smoke_scope
             test_release_harness_paths
             test_repl_smoke
-            test_native_image_io_contract)
+            test_native_image_io_contract
+            test_surface_release_notes_scope)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/${_release_invariant_test}.py")
             add_test(NAME ${_release_invariant_test}
                 COMMAND ${Python3_EXECUTABLE}
