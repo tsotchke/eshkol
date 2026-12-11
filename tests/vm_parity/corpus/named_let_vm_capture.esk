@@ -21,6 +21,14 @@
         (display " got ") (display got) (newline)
         #f)))
 
+;; A lambda in a named let that set!s a parameter named k. Every later
+;; procedure with its own parameter k is an unrelated binding.
+(define (k-setter k)
+  (let ((h (let g ((x 0)) (lambda (v) (set! k v) k))))
+    (h 5)
+    k))
+(check "set! of k from a named-let lambda" (k-setter 1) 5)
+
 ;; A lambda returned out of a named let reads the enclosing parameter.
 (define (f1 k) (let g ((x 1)) (lambda (y) (list y k x))))
 (check "enclosing parameter through a named let" ((f1 10) 5) '(5 10 1))
@@ -85,6 +93,14 @@
   (check "set! from the lambda is seen by the procedure" (car r) 5)
   (check "the lambda keeps the variable after return" ((cadr r) 8) 8))
 
+;; set! of the enclosing variable by the procedure, after the lambda was
+;; made, is seen by the lambda.
+(define (f9 k)
+  (let ((h (let g ((x 0)) (lambda () k))))
+    (set! k (+ k 1))
+    h))
+(check "lambda sees the procedure's later set!" ((f9 41)) 42)
+
 ;; A counter: the lambda mutates a variable of the enclosing procedure and
 ;; keeps state across calls after the procedure has returned.
 (define (make-counter start)
@@ -101,12 +117,27 @@
     (if (= x 0) g (list x k))))
 (check "loop procedure escapes" ((f10 33) 4) '(4 33))
 
-;; A do loop builds the lambdas, each over a let-bound copy of the index.
+;; Each iteration of a do loop binds a fresh variable (R7RS 4.2.4): a lambda
+;; made in one iteration keeps that iteration's value.
 (define (f11 k)
   (do ((i 0 (+ i 1))
-       (fs '() (cons (let ((j i)) (lambda (y) (list y k j))) fs)))
+       (fs '() (cons (lambda (y) (list y k i)) fs)))
       ((= i 2) (map (lambda (p) (p 'z)) fs))))
-(check "do loop" (f11 8) '((z 8 1) (z 8 0)))
+(check "do loop, fresh binding per iteration" (f11 8) '((z 8 1) (z 8 0)))
+
+(define (f11b)
+  (let ((fs '()))
+    (do ((i 0 (+ i 1))) ((= i 3))
+      (set! fs (cons (lambda () i) fs)))
+    (map (lambda (p) (p)) fs)))
+(check "do loop, lambda made in the body" (f11b) '(2 1 0))
+
+;; A variable without a step carries its value (and every set! of it) into
+;; the next iteration.
+(define (f11c)
+  (do ((i 0 (+ i 1)) (acc 0)) ((= i 3) acc)
+    ((lambda () (set! acc (+ acc i))))))
+(check "do loop, step-less variable set! from a lambda" (f11c) 3)
 
 ;; Internal defines around and inside the named let.
 (define (f12 k)
@@ -166,6 +197,21 @@
         (gradient g (vector 1.0 2.0))
         (* k (+ (* (vector-ref v 0) (vector-ref v 0)) (vector-ref v 1))))))
 (check "gradient with a free variable" (nl-grad-k 3.0) (vector 6.0 3.0))
+
+;; A named let with two parameters is a two-argument procedure.
+(define (nl-grad-2)
+  (let g ((a #f) (b 0.0))
+    (if (not a)
+        (gradient g (vector 1.0 2.0))
+        (+ (* a a b) b))))
+(check "gradient of a two-parameter named-let procedure" (nl-grad-2) (vector 4.0 2.0))
+
+;; jacobian and hessian results are vectors of rows (each row a vector).
+(let ((j (nl-jac)) (h (nl-hes)))
+  (check "jacobian result is a vector" (vector? j) #t)
+  (check "jacobian row is a vector" (vector? (vector-ref j 0)) #t)
+  (check "hessian result is a vector" (vector? h) #t)
+  (check "hessian row is a vector" (vector? (vector-ref h 1)) #t))
 
 (if (= failures 0)
     (begin (display "PASS: procedures made inside a named let read every enclosing variable") (newline))

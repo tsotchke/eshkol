@@ -444,12 +444,15 @@ private:
     // This is set by BindingCodegen::letrec before generating lambda bindings and cleared after
     std::set<std::string> letrec_excluded_capture_names;
 
-    // CLOSURE-OVER-NAMED-LET-LOOPVAR FIX: Set of free vars that codegenNamedLet
-    // arena-moved because they are set!-mutated inside the loop body. When
-    // codegenLambda later captures one of these (it sees the arena pointer as a
-    // pointer-typed Argument `..._cap`), it must POINTER-PASS rather than
-    // by-value load so the mutation is shared.
-    std::set<std::string> mutable_loop_captures_;
+    // Named-let capture parameters (`<fv>_cap` Arguments of a loop function)
+    // whose cell is the variable's own durable storage (arena or global), as
+    // opposed to a per-call copy of an immutable value. A closure created in
+    // the loop body captures such a parameter by POINTER, so it shares the
+    // variable with the enclosing scope (every set!, before or after the
+    // closure is made, from either side). Keyed by the Argument itself, never
+    // by the variable's name: the same name in another procedure is an
+    // unrelated binding.
+    std::unordered_set<const llvm::Value*> shared_named_let_cells_;
 
     // VARIADIC FUNCTION TRACKING: Maps function name to (fixed_param_count, is_variadic)
     // For variadic functions, when calling, extra args beyond fixed_param_count are packaged into a list
