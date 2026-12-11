@@ -3668,12 +3668,13 @@ static int test_compiler_name_pool_bounded(void) {
 static int test_repl_compile_error_then_compile(void) {
     ReplSession* rs = repl_session_create();
     int ok = rs != NULL;
-    /* A module that cannot be resolved is a compile-time refusal, and the
-     * REPL's recovery point is the error path that unwinds the sections. */
-    if (ok) ok = repl_session_eval(rs, "(import (no-such-library-here))", 0) == -1;
+    /* A synthesis hole is a compile-time refusal this compiler reports
+     * rather than completing, so the eval is discarded on the error path
+     * that has to end the compiler sections it was inside. */
+    if (ok) ok = repl_session_eval(rs, "(display ??)", 0) == -1;
     if (ok) ok = repl_session_eval(rs, "(define after-error 7)", 0) == 0;
     if (ok) ok = repl_session_eval(rs, "(display (+ after-error 1))", 0) == 0;
-    if (ok) ok = repl_session_eval(rs, "(import (still-no-such-library))", 0) == -1;
+    if (ok) ok = repl_session_eval(rs, "(display ??)", 0) == -1;
     if (ok) ok = repl_session_eval(rs, "(display after-error)", 0) == 0;
     if (rs) repl_session_destroy(rs);
     /* A fresh session proves the lock is free for the next compiler section. */

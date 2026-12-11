@@ -3573,20 +3573,24 @@ if(TARGET eshkol-vm-static)
         # compiler's process-wide state serializes them and every answer is
         # the instance's own.
         find_package(Threads REQUIRED)
-        add_executable(vm_embed_threaded_compile_test tests/vm/embed_threaded_compile_test.c)
-        target_link_libraries(vm_embed_threaded_compile_test PRIVATE
-            eshkol::vm_embed Threads::Threads)
-        add_test(NAME vm_embed_threaded_compile COMMAND vm_embed_threaded_compile_test)
-        set_tests_properties(vm_embed_threaded_compile PROPERTIES
+        # The compiler's tables are shared by every VM in the process, so one
+        # instance must not leave the next reading storage its teardown
+        # returned.
+        add_executable(vm_embed_successive_instances_test
+            tests/vm/embed_successive_instances_test.c)
+        target_link_libraries(vm_embed_successive_instances_test PRIVATE eshkol::vm_embed)
+        add_test(NAME vm_embed_successive_instances
+            COMMAND vm_embed_successive_instances_test)
+        set_tests_properties(vm_embed_successive_instances PROPERTIES
             TIMEOUT 600 LABELS "vm;embed;regression"
-            PASS_REGULAR_EXPRESSION "PASS: 4 threads")
-        # The same instances with every section end sweeping the name pool.
-        add_test(NAME vm_embed_threaded_compile_sweep_always
-            COMMAND vm_embed_threaded_compile_test)
-        set_tests_properties(vm_embed_threaded_compile_sweep_always PROPERTIES
+            PASS_REGULAR_EXPRESSION "PASS: 6 successive embedded instances")
+        # The same instances with every compiler section end sweeping the pool.
+        add_test(NAME vm_embed_successive_instances_sweep_always
+            COMMAND vm_embed_successive_instances_test)
+        set_tests_properties(vm_embed_successive_instances_sweep_always PROPERTIES
             ENVIRONMENT "ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1"
             TIMEOUT 900 LABELS "vm;embed;regression"
-            PASS_REGULAR_EXPRESSION "PASS: 4 threads")
+            PASS_REGULAR_EXPRESSION "PASS: 6 successive embedded instances")
     endif()
 endif()
 
