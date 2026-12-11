@@ -8845,7 +8845,21 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
         -DESHKOL_RUN_TIMEOUT=600
         -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
-    set(_region_escape_routes_tests region_escape_routes_jit region_escape_routes_aot)
+    # Promise memo, enclosing-local and captured-variable set! routes.
+    set(_region_escape_mutable_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_mutable_state_test.esk")
+    add_test(NAME region_escape_mutable_state_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_escape_mutable_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_escape_mutable_state_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_escape_mutable_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_escape_mutable_state_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set(_region_escape_routes_tests region_escape_routes_jit region_escape_routes_aot
+        region_escape_mutable_state_jit region_escape_mutable_state_aot)
     if(NOT WIN32)
         add_test(NAME region_escape_routes_vm
             COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
@@ -8862,14 +8876,11 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             PASS_REGULAR_EXPRESSION "RESULT: PASS"
             FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|LLVM module verification failed|fatal signal")
     set_tests_properties(region_escape_routes_jit region_escape_routes_aot
+        region_escape_mutable_state_jit region_escape_mutable_state_aot
         PROPERTIES ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0")
     if(NOT WIN32)
         set_tests_properties(region_escape_routes_vm PROPERTIES
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
-        # Promise memo, enclosing-local and captured-variable set! routes:
-        # bytecode VM only (see the file header).
-        set(_region_escape_mutable_source
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_mutable_state_test.esk")
         add_test(NAME region_escape_mutable_state_vm
             COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
         add_test(NAME region_escape_mutable_state_vm_verify

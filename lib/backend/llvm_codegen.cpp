@@ -13733,8 +13733,16 @@ Value* EshkolLLVMCodeGen::codegenSet(const eshkol_operations_t* op) {
             // avoid over-promoting values that never actually cross a region
             // boundary (see runtime_regions.cpp / PR notes). Fast path (no active
             // region) is a single load+branch in the runtime helper.
+            // A pointer-backed binding that is neither a global nor a stack
+            // slot is an assignment cell: an arena cell allocated in the arena
+            // current when the binding was made, shared with every closure
+            // that captures it. Its address names its owning region exactly,
+            // so the same barrier promotes a region value stored into a cell
+            // that outlives the region (a captured variable, or a local
+            // assigned from inside a with-region body; see astScanVar) and
+            // leaves a store into a cell of the same region alone.
             if (ctx_ && store_type == tagged_value_type &&
-                isa<GlobalVariable>(var_ptr) &&
+                !isa<AllocaInst>(var_ptr) &&
                 store_value->getType() == tagged_value_type) {
                 store_value = ctx_->emitRegionWriteBarrier(var_ptr, store_value);
             }
@@ -32631,6 +32639,19 @@ bool EshkolLLVMCodeGen::astScanVar(const eshkol_ast_t* ast, const std::string& v
                 return false;
             }
             case AstRoute::WithRegion:
+                // A set! of an enclosing binding from inside a with-region body
+                // stores a value that may live in that region into a location
+                // that outlives it. Such a binding gets an arena cell, owned by
+                // the region current at binding time, so codegenSet's region
+                // write barrier can tell from the cell's address where the
+                // value has to be promoted to. A stack slot has no owner the
+                // barrier could find.
+                if (mode == VarScanMode::ObservationContext && scope_depth == 0) {
+                    for (uint64_t i = 0; i < op->with_region_op.num_body_exprs; i++) {
+                        if (astScanVar(&op->with_region_op.body[i], var,
+                                       VarScanMode::SetTarget, scope_depth)) return true;
+                    }
+                }
                 for (uint64_t i = 0; i < op->with_region_op.num_body_exprs; i++) {
                     if (astScanVar(&op->with_region_op.body[i], var, mode, scope_depth)) return true;
                 }

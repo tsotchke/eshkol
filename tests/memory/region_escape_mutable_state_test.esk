@@ -6,10 +6,7 @@
 ;; allocates and drops more in another region, so object indices and arena
 ;; memory a region gave back are handed out again before anything is read.
 ;; A value the exit failed to keep would then read back as some other object.
-;; Runs on the bytecode VM, whose exit marks from the whole root set. The
-;; native engines do not keep these three routes today: a with-region store
-;; into a promise's memo slot or into a local or captured variable is not
-;; covered by their write barrier.
+;; Every engine must print the same sums.
 
 (define failures 0)
 (define (check name expected actual)
