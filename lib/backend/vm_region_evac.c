@@ -1494,6 +1494,11 @@ static int vm_evac_release_bulk(Heap* h, VmEvacBlocks* bs, VmArena* parent,
             int32_t idx = rs->slots[k];
             if (idx >= 0 && idx < h->capacity) h->objects[idx] = NULL;
         }
+        /* One store per freed index: the only work a bulk exit still does in
+         * proportion to the garbage, which the count test asserts. */
+        h->last_exit_cleared = (uint64_t)n_dead;
+    } else {
+        h->last_exit_cleared = 0;
     }
     if (chunk) {
         chunk->slots = rs->slots;
@@ -1548,7 +1553,7 @@ static void vm_region_evacuate_pop(VM* vm) {
     if (!vm_evac_enabled()) pin_reason = pin_reason ? pin_reason : "ESHKOL_VM_REGION_EVAC=0";
 
     h->last_exit_marked = h->last_exit_survivors = 0;
-    h->last_exit_slot_ops = h->last_exit_freed = 0;
+    h->last_exit_slot_ops = h->last_exit_freed = h->last_exit_cleared = 0;
     h->last_exit_bulk = 0;
     h->n_evac_survivors = 0;
     h->evac_survivors_failed = 0;
@@ -1592,6 +1597,10 @@ static void vm_region_evacuate_pop(VM* vm) {
     const int compact = vm_evac_compact();
     const int remembered = vm_evac_remembered_enabled() && h->slot_depth && h->rem_stamp &&
                            h->unbarriered_events == rs->unbarriered_at_push;
+    h->exits_total++;
+    if (!vm_evac_remembered_enabled())                              h->exits_full_disabled++;
+    else if (!h->slot_depth || !h->rem_stamp)                       h->exits_full_no_state++;
+    else if (h->unbarriered_events != rs->unbarriered_at_push)      h->exits_full_unbarriered++;
     if (!pin_reason && bs.n > 0) {
         if (!vm_evac_markbits_ensure(h)) {
             pin_reason = "mark bitset allocation failed";
@@ -1609,17 +1618,21 @@ static void vm_region_evacuate_pop(VM* vm) {
                     if (c >= 0 && c < h->next_free && h->objects[c])
                         vm_evac_scan_object_payload(&bs, h->objects[c]);
                 }
-                if (vm_evac_verify() || vm_evac_audit_remembered_enabled())
+                if (vm_evac_verify() || vm_evac_audit_remembered_enabled()) {
                     ok = vm_evac_audit_remembered(vm, &bs, compact);
+                    if (ok) h->exits_audited++;
+                }
             }
             if (!ok) pin_reason = "an object or value type the evacuator does not classify";
             h->last_exit_remembered = ok && remembered;
+            if (h->last_exit_remembered) h->exits_remembered++;
         }
     }
 
     if (pin_reason || bs.n == 0) {
         if (pin_reason) {
             h->regions_pinned++;
+            if (remembered) h->exits_full_pinned++;
             vm_evac_pin_notice(pin_reason);
         }
         vm_evac_promote_all_blocks(h, r, parent);

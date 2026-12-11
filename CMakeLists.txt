@@ -9087,12 +9087,16 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             string(REGEX REPLACE "^[^:]*:" "" _audit_src "${_audit_case}")
             add_test(NAME ${_audit_name}_vm_audit
                 COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_audit_src}")
+            # ESHKOL_VM_REGION_STATS makes the lane state how its exits were
+            # marked, and "audited=0" fails it: an audit lane whose exits all
+            # fell back to the whole-heap mark checked the remembered set on
+            # nothing and must not report success.
             set_tests_properties(${_audit_name}_vm_audit PROPERTIES
                 TIMEOUT 600
                 LABELS "memory;regions;vm"
                 PASS_REGULAR_EXPRESSION "RESULT: PASS"
-                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error"
-                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_AUDIT_REMEMBERED=1")
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error|audited=0 "
+                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_AUDIT_REMEMBERED=1;ESHKOL_VM_REGION_STATS=1")
         endforeach()
     endif()
 

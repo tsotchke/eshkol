@@ -11495,6 +11495,17 @@ static int vm_native_store_audited(int fid) {
     if (fid >= ESHKOL_VM_PACKED_SYMBOL_FID_BASE && fid < ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT)
         return 1;                           /* new or interned symbol */
     switch (fid) {
+    case 42: case 43: case 44:              /* odd?, even?, zero?: read a number */
+    case 51:                                /* number->string: new string */
+    case 134:                               /* equal?: deep read, no store */
+    case 203: case 204:                     /* null?, pair? */
+    case 215:                               /* string->number: new number */
+    case 551: case 553: case 554: case 555: case 560:
+                                            /* string-ref, substring, append,
+                                               contains, =?: read, or a new
+                                               string; never a store into one */
+    case 660: case 661:                     /* make-hash-table, hash-ref */
+    case 662:                               /* hash-set!: barriered above */
     case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27:
     case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35:
     case 36: case 37: case 38:              /* numeric functions: new numbers */
@@ -18392,6 +18403,11 @@ tensor_inverse_done:
         Value val = vm_pop(vm), key = vm_pop(vm), ht_val = vm_pop(vm);
         if (is_heap_type(vm, ht_val, HEAP_HASH)) {
             VmHashTable* ht = (VmHashTable*)vm->heap.objects[ht_val.as.ptr]->opaque.ptr;
+            /* A table older than the open region now names this key and value:
+             * the region's exit must mark from it, whichever branch below
+             * stores. */
+            heap_write_barrier(&vm->heap, ht_val.as.ptr, key);
+            heap_write_barrier(&vm->heap, ht_val.as.ptr, val);
             Value* stored = (Value*)vm_ht_ref(ht, &key, NULL);
             if (stored) {
                 *stored = val;   /* same key: replace the value in place */

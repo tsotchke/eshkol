@@ -106,13 +106,18 @@ open upvalues) remembers each older object that receives a reference to a
 younger region's object. At exit the mark starts from the root set and that
 remembered set and follows only the exiting region's objects, so it visits the
 region's survivors and nothing else. A native call made while a region is open
-is either on an audited list of natives whose stores are covered (arithmetic,
-list and vector access, `display`, the `with-region` bracket and a few others)
-or counts as a mutation the barrier did not see; a region exit that follows
-such a call, or one made while an AD tape is recording, marks from the whole
-heap instead, as before. `ESHKOL_VM_REGION_TRACE_UNBARRIERED=1` names the
-natives that cause it, and `ESHKOL_VM_REGION_VERIFY=1` checks every
-remembered-set mark against a whole-heap mark.
+is either on an audited list — natives that only read, only allocate something
+new, or store through the barrier: arithmetic and numeric comparison, list and
+vector access, string building (`string-append`, `substring`, `number->string`,
+`string->number`), `equal?`, hash-table construction, lookup and `hash-set!`,
+`display`, the `with-region` bracket and a few others — or it counts as a
+mutation the barrier did not see; a region exit that follows such a call, or one
+made while an AD tape is recording, marks from the whole heap instead, as
+before. `ESHKOL_VM_REGION_TRACE_UNBARRIERED=1` names the natives that cause it,
+`ESHKOL_VM_REGION_STATS=1` reports at exit how many region exits took each path
+(`total`, `remembered`, `audited`, and each fallback reason), and
+`ESHKOL_VM_REGION_VERIFY=1` checks every remembered-set mark against a
+whole-heap mark.
 
 Only the survivors are then handled one by one (promoted to the parent); the
 object-table indices of everything else are handed back to the free list as one
@@ -134,14 +139,33 @@ released block is stamped and freed there. A workload that must return every
 byte at once sets `ESHKOL_ARENA_POISON=1` (diagnostic, slow) or accepts the
 bound.
 
-**A freed object index is cleared.** The exit stores NULL into the object-table
-entry of every index it releases, so a reference the mark missed reads as an
-invalid heap pointer rather than aliasing whatever takes the index next. That
-is the one part of an exit still proportional to the garbage — a single pointer
-store per freed index, measured at [TBD] for 1.6M freed pairs against the same
-exit with `ESHKOL_VM_REGION_CLEAR_FREED=0` — and it is kept because a `Value`
-carries only an index, with no room for a generation stamp that could make the
-check O(1). `ESHKOL_VM_REGION_AUDIT_REMEMBERED=1` is the stronger check: it
+**A freed object index is cleared, and that is the one cost that still scales
+with the garbage.** The exit stores NULL into the object-table entry of every
+index it releases, so a reference the mark missed reads as an invalid heap
+pointer rather than aliasing whatever takes the index next. It is kept because
+a `Value` carries only an index, with no room for a generation stamp that could
+make the check O(1).
+
+It is not free. Exit time for a 1000-pair result (one node, gcc 13, Release,
+mean of four runs):
+
+| dropped pairs | exit, cleared (default) | exit, `ESHKOL_VM_REGION_CLEAR_FREED=0` |
+|---|---|---|
+| 0 | 85–118 µs | 85–88 µs |
+| 100 000 | 300–312 µs | 166–210 µs |
+| 400 000 | 732–885 µs | 175–190 µs |
+| 1 600 000 | 2 464–2 472 µs | 184–186 µs |
+
+So the mark, the promotion and the block release are flat in the garbage, and
+what remains is about 1.5 ns per freed index: 2.5 ms at 1.6M dropped pairs,
+against 27 ms for the same exit before this work. Strictly constant exit cost
+is available with `ESHKOL_VM_REGION_CLEAR_FREED=0`, at the price of a missed
+reference reading a live-looking object instead of failing.
+`vm_region_exit_cost_test` asserts both halves by count: the marked, survivor
+and per-index counts do not move with the garbage, and the cleared count is
+exactly the number of freed indices.
+
+`ESHKOL_VM_REGION_AUDIT_REMEMBERED=1` is the stronger correctness check: it
 runs the shipping release path and compares every remembered-set mark with a
 whole-heap mark, and a mismatch is fatal.
 
