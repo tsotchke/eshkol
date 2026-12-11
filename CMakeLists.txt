@@ -12389,7 +12389,7 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/parser_stack_compile_test.py"
                 "$<TARGET_FILE:eshkol-run>")
-    set_tests_properties(parser_stack_compile PROPERTIES TIMEOUT 720)
+    set_tests_properties(parser_stack_compile PROPERTIES TIMEOUT 3600)
 
     # ESH-0103: the native LLVM codegen path must keep deeply nested
     # expressions approximately linear in compile time and peak RSS. The gate

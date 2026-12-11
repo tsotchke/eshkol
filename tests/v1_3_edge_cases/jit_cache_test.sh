@@ -111,11 +111,20 @@ if ! eshkol_durable_enabled; then rm -rf "$depdir"; fi
 if eshkol_durable_enabled; then aotdir="$tmpdir/aot"; mkdir "$aotdir"; else aotdir="$(mktemp -d)"; fi
 printf '(define (aot-fn) (display "AOT_MARK_ORIG") (newline))\n(aot-fn)\n' > "$aotdir/a.esk"
 "$ESHKOL_RUN" --emit-object -o "$aotdir/a.o" "$aotdir/a.esk" > "$aotdir/aot1.log" 2>&1 || { echo "FAIL: AOT compile 1 failed" >&2; cat "$aotdir/aot1.log" >&2; exit 1; }
-strings "$aotdir/a.o" | grep -q 'AOT_MARK_ORIG' || { echo "FAIL: AOT object 1 missing its own string" >&2; exit 1; }
+grep -q 'AOT_MARK_ORIG' < <(strings "$aotdir/a.o") || { echo "FAIL: AOT object 1 missing its own string" >&2; exit 1; }
+# grep reads strings' output through process substitution, not a pipe: under
+# pipefail, grep -q exiting at its first match can SIGPIPE strings and fail the
+# check even though the object is correct.
 # Add a new top-level-reachable string near the end of the function, recompile.
 printf '(define (aot-fn) (display "AOT_MARK_ORIG") (newline) (display "AOT_MARK_NEW_XYZ") (newline))\n(aot-fn)\n' > "$aotdir/a.esk"
 "$ESHKOL_RUN" --emit-object -o "$aotdir/a.o" "$aotdir/a.esk" > "$aotdir/aot2.log" 2>&1 || { echo "FAIL: AOT compile 2 failed" >&2; cat "$aotdir/aot2.log" >&2; exit 1; }
-strings "$aotdir/a.o" | grep -q 'AOT_MARK_NEW_XYZ' || { echo "FAIL: AOT object did not reflect the fresh edit (stale object regression)" >&2; exit 1; }
+grep -q 'AOT_MARK_NEW_XYZ' < <(strings "$aotdir/a.o") || {
+    echo "FAIL: AOT object did not reflect the fresh edit (stale object regression)" >&2
+    ls -l "$aotdir" >&2 || true
+    echo "AOT_MARK strings in object: $(strings "$aotdir/a.o" | grep -c AOT_MARK || true)" >&2
+    cat "$aotdir/aot2.log" >&2 || true
+    exit 1
+}
 if ! eshkol_durable_enabled; then rm -rf "$aotdir"; fi
 
 echo "PASS: jit_cache_test"

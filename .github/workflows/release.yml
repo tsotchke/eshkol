@@ -223,7 +223,7 @@ jobs:
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
                  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
           pkgs=(llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite)
-          if ! brew install "${pkgs[@]}"; then
+          if ! brew install llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite; then
             for f in $(brew list --formula -1); do
               brew link --overwrite "$f" >/dev/null 2>&1 || true
             done
@@ -245,7 +245,9 @@ jobs:
             LLVM_CONFIG="/usr/bin/llvm-config-${LLVM_MAJOR}"
           fi
 
-          cmake -S . -B "$BUILD_DIR" -G Ninja \
+          # Retries only transient FetchContent network failures; any other
+          # configure error fails at once (scripts/cmake_configure_retry.py).
+          python3 scripts/cmake_configure_retry.py -- cmake -S . -B "$BUILD_DIR" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM_MAJOR}" \
             -DLLVM_CONFIG_EXECUTABLE="$LLVM_CONFIG" \
@@ -864,7 +866,9 @@ jobs:
             }
             $cmakeArgs += @('-G', $generator, '-A', $platform, '-T', 'ClangCL')
           }
-          & cmake @cmakeArgs
+          # Retries only transient FetchContent network failures (a dropped
+          # tree-sitter grammar clone); any other configure error fails at once.
+          & python scripts/cmake_configure_retry.py -- cmake @cmakeArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify real CUDA build graph
