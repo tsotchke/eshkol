@@ -98,12 +98,25 @@ missed rewrite aliases a live object and produces a wrong *value* rather than a
 crash. Marking moves nothing, so `eq?` identity, shared structure and cycles all
 survive without special handling.
 
+Exit cost does not depend on how much garbage the body dropped. The mark records
+which of the objects it reaches belong to the exiting region; only those are
+handled one by one (promoted to the parent), and the object-table indices of
+everything else are handed back to the free list as one array. Arena blocks
+nothing points into go to a per-VM block pool, bounded at 128 MiB, from which
+the next region grows. An exit therefore costs O(objects reachable from the VM
+roots + survivors + region blocks): at 1.6M dropped pairs it takes about as long
+as at none (`vm_region_exit_cost_test` checks this by count). The mark still
+starts from the whole root set, so its cost follows the live heap rather than
+the region's result alone; narrowing it to the result needs a remembered set
+fed by a write barrier, which the VM does not have.
+
 Three Stage-1 limits follow, and none of them can produce a dangling reference —
 each degrades toward retaining memory:
 
 - an escaping object with an **out-of-line payload** (a vector's element array,
-  a bignum's limbs) keeps the arena block that payload occupies; escaping
-  cons/closure structure is copied out exactly;
+  a bignum's limbs) keeps the arena block that payload occupies, and that
+  block is scanned whole for further pointers, so such an exit also costs the
+  size of the block; escaping cons/closure structure is copied out exactly;
 - a **continuation captured inside a region** pins every region open at capture
   time, so each is promoted whole rather than freed. Native narrows this to
   captures that can outlive their frame; the VM pins on region depth alone. See
