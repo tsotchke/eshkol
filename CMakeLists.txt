@@ -10368,14 +10368,19 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
         tests/vm_parity/engine_answers/fact_structural_equality.esk
         "${_fact_equal}" "${_fact_equal}" "${_fact_equal}")
     # Every engine refuses a non-list here; the VM's answers are the reference.
-    set(_iter_non_list "out:raised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\n6\\n(2 4 6)\\n(11 22)\\n()\\n")
+    set(_iter_non_list "out:raised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\n6\\n(2 4 6)\\n(11 22)\\n()\\n(2 4 6)\\n6\\n(1 3)\\n6\\n6\\n")
     add_engine_answer_test(engine_iteration_non_list_argument
         tests/vm_parity/engine_answers/iteration_non_list_argument.esk
         "${_iter_non_list}" "${_iter_non_list}" "${_iter_non_list}")
-    set(_apply_wide "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\n")
+    # The last line but one is the one documented difference: a procedure with
+    # more fixed parameters than a value call dispatches on, plus a rest
+    # parameter, applied to a longer list. Native refuses it rather than pass a
+    # truncated rest list; the bytecode engine has no such window and answers.
+    set(_apply_wide_native "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\nraised\\n(0 16 83)\\n")
+    set(_apply_wide_vm "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\n(0 16 283)\\n(0 16 83)\\n")
     add_engine_answer_test(engine_apply_wide_parameter_counts
         tests/vm_parity/engine_answers/apply_wide_parameter_counts.esk
-        "${_apply_wide}" "${_apply_wide}" "${_apply_wide}")
+        "${_apply_wide_native}" "${_apply_wide_native}" "${_apply_wide_vm}")
     set(_wide_rest "out:16\\n65\\n100\\n255\\n256\\n1024\\n(1 5 299)\\n")
     add_engine_answer_test(engine_wide_variadic_rest_list
         tests/vm_parity/engine_answers/wide_variadic_rest_list.esk

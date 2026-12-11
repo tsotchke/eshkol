@@ -141,18 +141,22 @@ void CallApplyCodegen::requireProperList(Value* list) {
     b.CreateCondBr(tagged_.isNull(fast), ok_bb, not_null_bb);
 
     b.SetInsertPoint(not_null_bb);
-    // An empty list also travels as a HEAP POINTER whose payload is zero (the
-    // rest-list tail is built that way), and reading an object header off that
-    // payload would fault. That shape is the end of the list, as it is to
-    // every other walker in the tree -- but only for a heap pointer: an
-    // integer zero is not a list, and `(apply + 0)` must still raise.
+    // A list cell carries either tag: the consolidated heap pointer with a
+    // CONS header, or the dedicated cons-pointer tag a region exit's
+    // multi-value result is built with. Under either, a zero payload is the
+    // end of the list -- reading an object header off it would fault -- while
+    // an integer zero is not a list at all, so `(apply + 0)` still raises.
+    Value* base = tagged_.getBaseType(tagged_.getType(fast));
+    Value* is_cons_tag = b.CreateICmpEQ(base,
+        ConstantInt::get(ctx_.int8Type(), ESHKOL_VALUE_CONS_PTR));
+    Value* payload = tagged_.unpackInt64(fast);
+    Value* payload_zero = b.CreateICmpEQ(payload, ConstantInt::get(ctx_.int64Type(), 0));
     BasicBlock* nonzero_bb = BasicBlock::Create(ctx_.context(), "apply_list_nonzero", fn);
-    Value* empty_heap = b.CreateAnd(
-        tagged_.isHeapPtr(fast),
-        b.CreateICmpEQ(tagged_.unpackInt64(fast), ConstantInt::get(ctx_.int64Type(), 0)));
-    b.CreateCondBr(empty_heap, ok_bb, nonzero_bb);
+    Value* empty_pointer = b.CreateAnd(
+        b.CreateOr(tagged_.isHeapPtr(fast), is_cons_tag), payload_zero);
+    b.CreateCondBr(empty_pointer, ok_bb, nonzero_bb);
     b.SetInsertPoint(nonzero_bb);
-    b.CreateCondBr(tagged_.isCons(fast), pair_bb, bad_bb);
+    b.CreateCondBr(b.CreateOr(is_cons_tag, tagged_.isCons(fast)), pair_bb, bad_bb);
 
     b.SetInsertPoint(pair_bb);
     Value* fast_cell = tagged_.unpackInt64(fast);

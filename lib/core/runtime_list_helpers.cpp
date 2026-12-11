@@ -957,12 +957,16 @@ void eshkol_require_list_argument(const eshkol_tagged_value_t* value, const char
     if (!value) return;
     const uint8_t type = ESHKOL_GET_BASE_TYPE(value->type);
     if (type == ESHKOL_VALUE_NULL) return;
-    if (type == ESHKOL_VALUE_HEAP_PTR) {
-        if (!value->data.ptr_val) return;   /* the empty list in pointer form */
-        if (ESHKOL_GET_SUBTYPE((void*)(uintptr_t)value->data.ptr_val) == HEAP_SUBTYPE_CONS) {
-            return;
-        }
+    /* The empty list also travels as a pointer-tagged zero, under either cons
+     * tag: a region exit's multi-value result is built that way. */
+    if ((type == ESHKOL_VALUE_HEAP_PTR || type == ESHKOL_VALUE_CONS_PTR) &&
+        value->data.ptr_val == 0) {
+        return;
     }
+    /* One predicate decides what a pair is, for every reader in this file: it
+     * accepts the dedicated CONS_PTR tag as well as a header-carrying
+     * HEAP_PTR, and null-checks the header before reading it. */
+    if (tagged_is_cons(value)) return;
     eshkol_runtime_fatal(ESHKOL_EXCEPTION_TYPE_ERROR,
                          "%s: argument is not a list",
                          who ? who : "iteration");

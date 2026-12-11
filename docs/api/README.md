@@ -6,11 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-<<<<<<< HEAD
-**Coverage:** 3308/8293 public symbols documented (39.9%), 4985 undocumented.
-=======
-**Coverage:** 3320/8312 public symbols documented (39.9%), 4992 undocumented.
->>>>>>> origin/fix/v140-native-diff
+**Coverage:** 3322/8315 public symbols documented (40.0%), 4993 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -20,11 +16,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### (root headers)
 
-<<<<<<< HEAD
-488/1078 symbols documented.
-=======
 493/1086 symbols documented.
->>>>>>> origin/fix/v140-native-diff
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -35,11 +27,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`agent_platform.h`](agent_platform.md) | 2 | 0 |
 | [`builtin_libraries.h`](builtin_libraries.md) | 4 | 1 |
 | [`driver_output_ownership.h`](driver_output_ownership.md) | 37 | 21 |
-<<<<<<< HEAD
-| [`eshkol.h`](eshkol.md) | 380 | 217 |
-=======
 | [`eshkol.h`](eshkol.md) | 388 | 222 |
->>>>>>> origin/fix/v140-native-diff
 | [`eshkol_ffi.h`](eshkol_ffi.md) | 45 | 33 |
 | [`exhaustive_dispatch.h`](exhaustive_dispatch.md) | 2 | 0 |
 | [`http_request_utils.h`](http_request_utils.md) | 42 | 16 |
@@ -61,11 +49,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-<<<<<<< HEAD
-1373/3438 symbols documented.
-=======
-1380/3449 symbols documented.
->>>>>>> origin/fix/v140-native-diff
+1382/3452 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -93,10 +77,10 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/ir_builder.h`](backend/ir_builder.md) | 10 | 0 |
 | [`backend/libm_codegen.h`](backend/libm_codegen.md) | 5 | 5 |
 | [`backend/link_probe.h`](backend/link_probe.md) | 1 | 1 |
-| [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 1000 | 33 |
+| [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 1002 | 34 |
 | [`backend/llvm_compat.h`](backend/llvm_compat.md) | 4 | 0 |
 | [`backend/logic_workspace_codegen.h`](backend/logic_workspace_codegen.md) | 43 | 25 |
-| [`backend/map_codegen.h`](backend/map_codegen.md) | 54 | 23 |
+| [`backend/map_codegen.h`](backend/map_codegen.md) | 55 | 24 |
 | [`backend/memory_codegen.h`](backend/memory_codegen.md) | 94 | 41 |
 | [`backend/mutation_observation.h`](backend/mutation_observation.md) | 8 | 0 |
 | [`backend/noreturn_blocks.h`](backend/noreturn_blocks.md) | 6 | 0 |
@@ -114,8 +98,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/tensorcore_codegen.h`](backend/tensorcore_codegen.md) | 7 | 0 |
 | [`backend/thread_pool.h`](backend/thread_pool.md) | 61 | 48 |
 | [`backend/type_system.h`](backend/type_system.md) | 77 | 21 |
-| [`backend/vm.h`](backend/vm.md) | 72 | 1 |
-| [`backend/vm_func_arity.h`](backend/vm_func_arity.md) | 8 | 2 |
+| [`backend/vm.h`](backend/vm.md) | 73 | 1 |
 | [`backend/vm_host_ops.h`](backend/vm_host_ops.md) | 25 | 0 |
 | [`backend/vm_limits.h`](backend/vm_limits.md) | 25 | 0 |
 | [`backend/work_stealing_deque.h`](backend/work_stealing_deque.md) | 76 | 37 |

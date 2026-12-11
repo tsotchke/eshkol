@@ -100,6 +100,9 @@ def program(n):
 
 work = Path(opts.workdir)
 work.mkdir(parents=True, exist_ok=True)
+# CTest shows a passing test's output only in Testing/Temporary/LastTest.log,
+# so the measurements are also written where they can be read directly.
+report = (work / "compile-budget-report.txt").open("w")
 env = dict(os.environ, ESHKOL_JIT_CACHE="0")
 failures = []
 
@@ -114,16 +117,23 @@ for n in opts.params:
     secs = time.time() - start
     rss = max(peak_rss_mb(), before)
     text = done.stdout.decode("utf-8", "replace")
-    print(f"params={n}: exit {done.returncode} in {secs:.1f}s, peak RSS {rss:.0f} MiB "
-          f"(budget {opts.max_seconds:.0f}s / {opts.max_rss_mb:.0f} MiB)")
+    measurement = (f"params={n}: exit {done.returncode} in {secs:.1f}s, peak RSS "
+                   f"{rss:.0f} MiB (reference {opts.max_seconds:.0f}s / budget "
+                   f"{opts.max_rss_mb:.0f} MiB)")
+    print(measurement)
+    report.write(measurement + "\n")
+    report.flush()
     if secs > opts.max_seconds:
         # Reported, not asserted: these compiles run beside the rest of the
         # suite, and the same program has been measured five times slower
         # under load than idle. The runaway bound is the test's own timeout;
         # the assertion here is the memory one below, which does not move
         # with load.
-        print(f"NOTE: params={n}: compile took {secs:.1f}s, over the "
-              f"{opts.max_seconds:.0f}s reference time")
+        note = (f"NOTE: params={n}: compile took {secs:.1f}s, over the "
+                f"{opts.max_seconds:.0f}s reference time")
+        print(note)
+        report.write(note + "\n")
+        report.flush()
     if rss > opts.max_rss_mb:
         failures.append(f"params={n}: peak RSS {rss:.0f} MiB, over the {opts.max_rss_mb:.0f} MiB budget")
     if opts.expect_refusal:
@@ -138,4 +148,7 @@ if failures:
     for f in failures:
         print("FAIL: " + f)
     sys.exit(1)
-print("PASS: every parameter count compiled within its time and memory budget")
+report.write("PASS\n")
+report.close()
+print(f"measurements written to {work / 'compile-budget-report.txt'}")
+print("PASS: every parameter count compiled within its memory budget")
