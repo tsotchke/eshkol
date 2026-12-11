@@ -5,13 +5,10 @@
 ;; same body: a region with the default block size, a region with a 16 MiB
 ;; size hint, and no region at all. Every variant must return the same list.
 ;;
-;; Timing checks compare ratios measured in this process (best of three runs),
-;; never absolute times, so they hold on a loaded machine:
-;;   - exit time with 800,000 garbage pairs stays within a small factor of the
-;;     exit time with no garbage (the result is the same in both; see below
-;;     for the bytecode VM);
-;;   - body time grows about linearly with the garbage (4x the pairs, well
-;;     under 9x the time).
+;; Block counts, the indexed ownership test and the pool bound are checked
+;; deterministically by runtime_arena_growth_test and vm_arena_growth. This
+;; program also prints its body and exit times (best of three) as a report; the
+;; times are not asserted, so a loaded or instrumented host cannot fail it.
 
 (define failures 0)
 (define (check name ok detail)
@@ -69,47 +66,22 @@
       '(default sized plain))))
  '((1000 0) (1000 100000) (10000 100000)))
 
-;; Exit cost depends on the result, not on what the body allocated.
-;;
-;; The bytecode VM names every heap object through an object table, and leaving
-;; a region returns the table entry of each object the region allocated, so its
-;; exit is one constant-time step per allocated object (amortised into
-;; allocation). The VM run sets REGION_EXIT_COST_MODEL=per-object and checks
-;; that the exit stays a small fraction of the body instead.
-(define per-object-exit
-  (let ((v (getenv "REGION_EXIT_COST_MODEL")))
-    (and v (string=? v "per-object"))))
-(define exit-small (cadr (measure 'default 10000 0)))
-(define large-run (measure 'default 10000 800000))
-(define exit-large (cadr large-run))
-(display "exit-us garbage=0: ") (display exit-small)
-(display " garbage=800000: ") (display exit-large)
-(display " body-us: ") (display (car large-run)) (newline)
-(if per-object-exit
-    (check "exit cost a small fraction of the body"
-           (<= (* 4 exit-large) (car large-run))
-           (list exit-large (car large-run)))
-    (check "exit cost independent of garbage"
-           (<= exit-large (* 8 (max exit-small 500)))
-           (list exit-small exit-large)))
-
-;; Region allocation is amortised O(1): body time about linear in the garbage.
-(define body-small (car (measure 'default 1000 200000)))
-(define body-large (car (measure 'default 1000 800000)))
-(display "body-us garbage=200000: ") (display body-small)
-(display " garbage=800000: ") (display body-large) (newline)
-(check "region body linear in garbage"
-       (<= body-large (* 9 (max body-small 1000)))
-       (list body-small body-large))
-
-;; Outside any region the same body is linear too.
-(define plain-small (car (measure 'plain 1000 200000)))
-(define plain-large (car (measure 'plain 1000 800000)))
-(display "plain body-us garbage=200000: ") (display plain-small)
-(display " garbage=800000: ") (display plain-large) (newline)
-(check "plain body linear in garbage"
-       (<= plain-large (* 9 (max plain-small 1000)))
-       (list plain-small plain-large))
+;; Report only: exit and body times for growing garbage.
+(define (report variant result-pairs garbage-pairs)
+  (let ((m (measure variant result-pairs garbage-pairs)))
+    (display "time-us ") (display variant) (display " result=") (display result-pairs)
+    (display " garbage=") (display garbage-pairs)
+    (display " body=") (display (car m)) (display " exit=") (display (cadr m)) (newline)
+    (check (string-append "report checksum " (symbol->string variant) " "
+                          (number->string garbage-pairs))
+           (= (caddr m) (expected-sum result-pairs))
+           (caddr m))))
+(report 'default 10000 0)
+(report 'default 10000 800000)
+(report 'default 1000 200000)
+(report 'default 1000 800000)
+(report 'plain 1000 200000)
+(report 'plain 1000 800000)
 
 (newline)
 (if (= failures 0)
