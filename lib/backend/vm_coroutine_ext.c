@@ -272,6 +272,12 @@ static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont) {
         vm_raise_error_msg(vm, "continuation belongs to another execution context");
         return 0;
     }
+    /* Only a coroutine's control slice is relocatable: its frames address
+     * their operands relative to fp. Main-program code addresses top-level
+     * slots absolutely, and a continuation captured there (for example in a
+     * top-level define's initializer, whose pending slot then joins the
+     * store) is restored in place above the current store boundary. */
+    if (!cont->coroutine_owner) return 1;
     return vm_coroutine_rebase(vm, cont);
 }
 

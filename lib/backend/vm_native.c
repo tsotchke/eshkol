@@ -8789,7 +8789,7 @@ static void vm_write_value_step(VM* vm, Value value, VmPort* port,
     }
     case VAL_EOF: vm_port_write_cstr(port, "#<eof>"); break;
     case VAL_VOID: break;
-    case VAL_CLOSURE: vm_print_closure(vm, value, NULL, port, write_syntax); break;
+    case VAL_CLOSURE: vm_print_closure(vm, value, port, write_syntax); break;
     default:
         snprintf(number, sizeof(number), "#<value:%d>", (int)value.type);
         vm_port_write_cstr(port, number);

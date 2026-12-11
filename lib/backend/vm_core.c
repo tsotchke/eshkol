@@ -1750,12 +1750,11 @@ static void print_value_mode(VM* vm, Value v, int write_syntax);
 
 /* A procedure prints as #<procedure>, as native prints a procedure that
  * carries no source datum. Display and write agree. */
-static void vm_print_closure(VM* vm, Value v, FILE* out, VmPort* port,
-                             int write_syntax) {
+static void vm_print_closure(VM* vm, Value v, VmPort* port, int write_syntax) {
     (void)vm; (void)v; (void)write_syntax;
     static const char text[] = "#<procedure>";
     if (port) vm_port_write_cstr(port, text);
-    else fputs(text, out);
+    else printf("%s", text);
 }
 static void print_value(VM* vm, Value v);
 
@@ -1970,7 +1969,7 @@ static void print_value_step(VM* vm, Value v, int write_syntax, PrintWorkStack* 
             }
             break;
         }
-        case VAL_CLOSURE: vm_print_closure(vm, v, stdout, NULL, write_syntax); break;
+        case VAL_CLOSURE: vm_print_closure(vm, v, NULL, write_syntax); break;
         case VAL_COMPLEX: {
             VmComplex* z = (VmComplex*)vm->heap.objects[v.as.ptr]->opaque.ptr;
             if (z) {
