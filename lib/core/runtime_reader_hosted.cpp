@@ -12,11 +12,17 @@
 #include "../../inc/eshkol/core/symbol_syntax.h"
 #include "../../inc/eshkol/core/string_escape.h"
 #include "../../inc/eshkol/core/reader_limits.h"
+#include "../../inc/eshkol/core/unicode.h"
 
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <cstdarg>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 extern "C" const char* eshkol_reader_hosted_env_lookup(const char* name) {
     return name ? std::getenv(name) : nullptr;
@@ -56,27 +62,6 @@ static bool reader_token_delimiter(int ch) {
     return ch == EOF || ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' ||
            ch == '(' || ch == ')' || ch == '\'' || ch == '`' || ch == ',' ||
            ch == '"' || ch == ';';
-}
-
-// Forward declaration
-static eshkol_tagged_value_t read_datum(arena_t* arena, FILE* fp, int first_char);
-
-/* Reader recursion-depth guard (audit C3).
- *
- * (read port) walks `(((((...)))))` via recursive C calls. We ship a
- * 512 MB linker-requested stack so 1M-deep forms happen to work in
- * practice, but that's a platform quirk, not a design. A malicious
- * input file can still exhaust stack deterministically on any build
- * with default limits (8 MB on Linux, ≈ 500 k depth). Counter is
- * thread-local so concurrent `(read)` calls don't share state. */
-#define ESHKOL_READ_MAX_DEPTH 4096
-static thread_local int g_reader_depth = 0;
-
-static inline eshkol_tagged_value_t make_reader_depth_error(void) {
-    eshkol_tagged_value_t val;
-    memset(&val, 0, sizeof(val));
-    val.type = 0xFF;  /* reuse EOF sentinel — caller treats as malformed */
-    return val;
 }
 
 static eshkol_tagged_value_t make_eof_tagged(void) {
@@ -233,224 +218,10 @@ static eshkol_tagged_value_t make_cons_tagged(arena_t* arena,
     return val;
 }
 
-// Read a list: ( datum ... ) or ( datum ... . datum )
-//
-// Bug 2 (reader stack overflow on long lists): this used to recurse via
-// read_list() for the cdr of every element — one native stack frame per
-// list element. A flat list of ~46k elements overflowed the native stack
-// during `read`, independent of ESHKOL_STACK_SIZE. Rewritten to be
-// iterative: elements are collected into a growable heap buffer (realloc,
-// like read_vector's approach) with a plain loop, then the proper/
-// improper list is consed together right-to-left over the buffer — no
-// native recursion per element. Nested lists still legitimately recurse
-// through read_datum, bounded by g_reader_depth / ESHKOL_READ_MAX_DEPTH;
-// that path is untouched.
-static eshkol_tagged_value_t read_list(arena_t* arena, FILE* fp) {
-    size_t capacity = 64;
-    size_t count = 0;
-    eshkol_tagged_value_t* elems =
-        (eshkol_tagged_value_t*)malloc(capacity * sizeof(eshkol_tagged_value_t));
-    if (!elems) return make_null_tagged(); // OOM: fail safe, mirrors make_cons_tagged's OOM path
 
-    eshkol_tagged_value_t tail = make_null_tagged();
+extern "C" void eshkol_runtime_fatal(eshkol_exception_type_t type, const char* fmt, ...);
 
-    for (;;) {
-        int ch = read_skip_whitespace(fp);
-        if (ch == EOF) {
-            // Matches original semantics: EOF before the closing ')'
-            // becomes the terminating tail rather than a hard error —
-            // e.g. an unterminated "(1 2 3" reads as (1 2 3 . #<eof>).
-            tail = make_eof_tagged();
-            break;
-        }
-        if (ch == ')') {
-            tail = make_null_tagged(); // proper list end
-            break;
-        }
-
-        eshkol_tagged_value_t car = read_datum(arena, fp, ch);
-        if (car.type == 0xFF) {
-            // Propagate EOF / reader-depth error as the terminating tail
-            // (original code returned it bare from the recursive call,
-            // which became the enclosing cons's cdr — same shape here).
-            tail = car;
-            break;
-        }
-
-        if (count == capacity) {
-            capacity *= 2;
-            eshkol_tagged_value_t* grown = (eshkol_tagged_value_t*)realloc(
-                elems, capacity * sizeof(eshkol_tagged_value_t));
-            if (!grown) {
-                free(elems);
-                return make_null_tagged(); // OOM: fail safe
-            }
-            elems = grown;
-        }
-        elems[count++] = car;
-
-        // Check for dot notation
-        ch = read_skip_whitespace(fp);
-        if (ch == '.') {
-            // Improper list: (a . b)
-            int next = fgetc(fp);
-            if (next == ' ' || next == '\t' || next == '\n' || next == '\r') {
-                int ch2 = read_skip_whitespace(fp);
-                eshkol_tagged_value_t cdr = read_datum(arena, fp, ch2);
-                // Consume closing paren
-                read_skip_whitespace(fp); // should be ')'
-                tail = cdr;
-                break;
-            }
-            // Not a dot pair, it's a symbol starting with .
-            ungetc(next, fp);
-            ungetc('.', fp);
-            // Falls through to the next loop iteration, which re-reads
-            // '.' via read_skip_whitespace as the start of the next
-            // element — same as the original's recursive re-entry.
-        } else {
-            ungetc(ch, fp);
-        }
-    }
-
-    // Cons the collected elements onto the tail, right-to-left, so the
-    // whole list is built with a plain loop instead of native recursion.
-    eshkol_tagged_value_t result = tail;
-    for (size_t i = count; i > 0; i--) {
-        result = make_cons_tagged(arena, elems[i - 1], result);
-    }
-    free(elems);
-    return result;
-}
-
-// Read a vector: #( datum ... )
-//
-// Fuzz hardening (reader-fuzz, mirrors the Bug 2 fix in read_list above):
-// this used to hold elements in a 1024-entry *stack* array
-// (`eshkol_tagged_value_t elems[1024]`, ~16 KiB at 16 bytes/entry) that
-// lived in read_vector's own frame — one such frame per level of `#(`
-// nesting, since each nested vector element still recurses through
-// read_datum -> read_atom -> read_vector. A flat run of ~500 nested
-// `#(` (well under the intentional ESHKOL_READ_MAX_DEPTH=4096 guard,
-// which bounds *recursion count* but was never sized against read_vector's
-// per-frame footprint) was enough to blow an 8 MB default stack — a
-// deterministic SIGSEGV on adversarial input, found by
-// tests/fuzz/reader_fuzz_driver.cpp's mixed_vector_list_nesting category.
-// The 1024-element cap also silently truncated any longer vector and left
-// the unread remainder sitting in the stream for the *next* read to
-// misinterpret. Switch to the same realloc-grown heap buffer read_list
-// uses: O(1) stack per frame regardless of vector length, and no silent
-// truncation.
-static eshkol_tagged_value_t read_vector(arena_t* arena, FILE* fp) {
-    size_t capacity = 64;
-    size_t count = 0;
-    eshkol_tagged_value_t* elems =
-        (eshkol_tagged_value_t*)malloc(capacity * sizeof(eshkol_tagged_value_t));
-    if (!elems) return make_null_tagged(); // OOM: fail safe
-
-    for (;;) {
-        int ch = read_skip_whitespace(fp);
-        if (ch == EOF) { free(elems); return make_eof_tagged(); }
-        if (ch == ')') break;
-
-        if (count == capacity) {
-            capacity *= 2;
-            eshkol_tagged_value_t* grown = (eshkol_tagged_value_t*)realloc(
-                elems, capacity * sizeof(eshkol_tagged_value_t));
-            if (!grown) {
-                free(elems);
-                return make_null_tagged(); // OOM: fail safe
-            }
-            elems = grown;
-        }
-
-        eshkol_tagged_value_t elem = read_datum(arena, fp, ch);
-        if (elem.type == 0xFF) {
-            /* Fuzz hardening (reader-fuzz): read_datum returns the shared
-             * 0xFF EOF/depth-error sentinel both on real EOF and when the
-             * ESHKOL_READ_MAX_DEPTH recursion guard fires. This branch
-             * used to be missing entirely — the sentinel got stored as an
-             * ordinary vector element and the loop kept going, so a
-             * `#(#(#(...` nest deep enough to trip the depth guard didn't
-             * report an error at all: it silently embedded a poisoned
-             * EOF-shaped tagged value inside otherwise-successful vector
-             * data, and the reader's stream position was left wherever
-             * the truncated inner parse abandoned it, corrupting any
-             * subsequent (read) on the same port. read_list already
-             * propagates this sentinel as its terminating tail (see
-             * above); do the analogous thing here instead of dropping it
-             * on the floor. */
-            free(elems);
-            return elem;
-        }
-        elems[count++] = elem;
-    }
-
-    // Allocate vector: [header | length(i64) | elements(tagged_value * count)]
-    size_t data_size = 8 + count * sizeof(eshkol_tagged_value_t);
-    char* vec = (char*)arena_allocate_with_header(arena, data_size, HEAP_SUBTYPE_VECTOR, 0);
-    if (!vec) {
-        /* Fuzz hardening (reader-fuzz): same NULL-deref class as
-         * make_string_tagged — arena_allocate_with_header can return
-         * NULL on OOM/overflow, and this wrote through the pointer
-         * unconditionally. A large `#(...)` read against an exhausted
-         * bounded/region arena was a crash. Fail safe like every other
-         * allocator in this file. */
-        free(elems);
-        return make_null_tagged();
-    }
-    *(int64_t*)vec = (int64_t)count; // length
-    eshkol_tagged_value_t* vec_elems = (eshkol_tagged_value_t*)(vec + 8);
-    for (size_t i = 0; i < count; i++) {
-        vec_elems[i] = elems[i];
-    }
-    free(elems);
-
-    eshkol_tagged_value_t val;
-    memset(&val, 0, sizeof(val));
-    val.type = ESHKOL_VALUE_HEAP_PTR;
-    val.data.int_val = (int64_t)(uintptr_t)vec;
-    return val;
-}
-
-/* Fuzz hardening (reader-fuzz): read_atom used to be one monolithic
- * function whose body declared several large stack buffers (a 4096-byte
- * string-literal buffer, two 256-byte symbol buffers, plus smaller
- * char-name buffers) across different branches. A C++ function's stack
- * frame reserves space for every local it declares regardless of which
- * branch actually runs at a given call — measured with
- * `-Wframe-larger-than`, the original read_atom was a 4480-byte frame
- * *even on the `#(` fast-dispatch path that touches none of those
- * buffers*. `#(` vectors recurse read_datum -> read_atom -> read_vector
- * -> read_datum once per nesting level (mirroring how `(` recurses
- * through read_list), so every level of `#(#(#(...` nesting paid that
- * full 4480 bytes. A mixed vector/list nesting depth well under the
- * intentional ESHKOL_READ_MAX_DEPTH=4096 recursion cap (~1700 levels on
- * an 8 MB default stack) was enough to overflow the native stack —
- * found by tests/fuzz/reader_fuzz_driver.cpp's mixed_vector_list_nesting
- * category (SIGSEGV, reproducible with any fixed seed).
- *
- * Split the heavy-buffer branches into their own (non-inlined) leaf
- * functions so their frames are only paid when that branch is actually
- * taken. The `#(` case is checked and dispatched directly inside the
- * thin read_atom dispatcher below, before any large buffer would be
- * declared, so the recursive vector-nesting chain now costs roughly the
- * same handful of stack bytes per level as plain list nesting does. The
- * split changes stack-layout only; every branch's logic is unchanged.
- */
-#if defined(__GNUC__) || defined(__clang__)
-#define ESHKOL_READER_NOINLINE __attribute__((noinline))
-#else
-#define ESHKOL_READER_NOINLINE
-#endif
-
-// Leaf: string literal "..." (audit C4: bound *every* write into buf).
-// Previously only the non-escape branch checked `len < 4095`; the
-// escape branch wrote buf[len++] unconditionally. A crafted source
-// with 4100+ `\\` escapes overflowed the stack buffer — stack smash
-// / return-address overwrite surface reachable via (read port) on
-// untrusted input. Apply the bound uniformly and consume-without-
-// storing past the cap so the delimiter search still terminates.
+// Decodes one string escape, called with the backslash consumed.
 static int read_hosted_string_escape(FILE* fp, unsigned char out[4], size_t* out_len) {
     unsigned char raw[16];
     size_t n = 0;
@@ -516,373 +287,620 @@ static int read_hosted_string_escape(FILE* fp, unsigned char out[4], size_t* out
     return status;
 }
 
-static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_string_literal(
-    arena_t* arena, FILE* fp) {
-    size_t cap = 64, len = 0;
-    char* buf = (char*)malloc(cap);
-    int ch;
-    if (!buf) return make_null_tagged();
-    while ((ch = fgetc(fp)) != EOF && ch != '"') {
-        if (ch == '\\') {
-            unsigned char decoded[4] = {0, 0, 0, 0};
-            size_t decoded_len = 0;
-            int status = read_hosted_string_escape(fp, decoded, &decoded_len);
-            if (status != ESHKOL_STRING_ESCAPE_OK) {
-                fprintf(stderr, "read: %s string escape\n",
-                        status == ESHKOL_STRING_ESCAPE_INCOMPLETE ? "incomplete" : "malformed");
-                free(buf);
-                return make_null_tagged();
-            }
-            for (size_t i = 0; i < decoded_len; i++) {
-                if (len == 1024 * 1024) {
-                    fprintf(stderr, "read: string literal exceeds 1048576 bytes\n");
-                    free(buf);
-                    return make_null_tagged();
-                }
-                if (len == cap) {
-                    size_t next_cap = cap * 2;
-                    char* grown = (char*)realloc(buf, next_cap);
-                    if (!grown) { free(buf); return make_null_tagged(); }
-                    buf = grown;
-                    cap = next_cap;
-                }
-                buf[len++] = (char)decoded[i];
-            }
-        } else {
-            if (len == 1024 * 1024) {
-                fprintf(stderr, "read: string literal exceeds 1048576 bytes\n");
-                free(buf);
-                return make_null_tagged();
-            }
-            if (len == cap) {
-                size_t next_cap = cap * 2;
-                char* grown = (char*)realloc(buf, next_cap);
-                if (!grown) { free(buf); return make_null_tagged(); }
-                buf = grown;
-                cap = next_cap;
-            }
-            buf[len++] = (char)ch;
-        }
-    }
-    eshkol_tagged_value_t result = make_string_tagged(arena, buf, len);
-    free(buf);
-    return result;
+/* ===== Reader structure =====
+ *
+ * `read` has no depth limit and no length limit of its own. Nesting lives on
+ * an explicit heap stack of frames (one per open list, vector or quotation),
+ * so `(((...)))` nests as deeply as memory allows and costs no native stack.
+ * The text of each token -- a number, an identifier, a |...| identifier, a
+ * string, a `#` form or a character name -- accumulates in one reusable heap
+ * buffer per thread that grows as the token does. The one bound is the
+ * documented input-size cap (eshkol_reader_max_source_bytes():
+ * ESHKOL_MAX_SOURCE_BYTES, `--max-source-bytes=N`, 0 for none), weighed
+ * against each token, since a port has no known length.
+ *
+ * Every malformed input -- a token over the cap, an unterminated string,
+ * list or |...| identifier, a malformed escape, an unknown character name,
+ * number syntax without a value, a stray `)` -- raises a read-error that
+ * `guard` catches. The reader never longjmps out of the middle of a datum:
+ * it records the failure, releases its frames and element buffers, and only
+ * then raises. A token over the cap is refused at its first byte past the
+ * cap, without waiting for the rest of it (a socket that never sends a
+ * delimiter cannot hold the reader). The port remembers where the refused
+ * datum stood, and the next `read` on it first consumes the rest of that
+ * top-level datum, then reads the one after it. */
+
+enum ReaderLex { READER_LEX_NONE = 0, READER_LEX_TOKEN, READER_LEX_STRING, READER_LEX_BAR };
+
+/* The rest of a refused datum, still to be consumed from its port: the
+ * lexical state the refusal stopped in, and how many lists or vectors were
+ * open around it. */
+struct ReaderSkip {
+    int lex;
+    size_t depth;
+};
+
+static std::mutex g_reader_skip_mutex;
+
+static std::unordered_map<FILE*, ReaderSkip>& reader_skips() {
+    static std::unordered_map<FILE*, ReaderSkip>* skips =
+        new std::unordered_map<FILE*, ReaderSkip>();
+    return *skips;
 }
 
-// Leaf: #t / #f / #\char / unknown-#-symbol. NOT #( — that is dispatched
-// directly by read_atom before any of these buffers would be reserved,
-// so the recursive #(-nesting chain never pays for this frame.
-static eshkol_tagged_value_t reader_number_or_symbol(arena_t* arena, const char* buf, int blen);
+/* A port that is opened or closed carries no unfinished datum
+ * (runtime_string_ports_hosted.cpp calls this on both). */
+extern "C" void eshkol_reader_forget_port(void* fp) {
+    std::lock_guard<std::mutex> lock(g_reader_skip_mutex);
+    reader_skips().erase(static_cast<FILE*>(fp));
+}
 
-static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_hash_non_vector(
-    arena_t* arena, FILE* fp, int ch) {
-    if (ch == 't') {
-        int next = fgetc(fp);
-        if (reader_token_delimiter(next)) {
-            if (next != EOF) ungetc(next, fp);
-            return make_bool_tagged(1);
-        }
-        ungetc(next, fp);
-        // Could be #true
-        char rest[16];
-        int rlen = 0;
-        rest[rlen++] = 'r';
-        while (rlen < 15) {
-            int c = fgetc(fp);
-            if (reader_token_delimiter(c)) {
-                if (c != EOF) ungetc(c, fp);
-                break;
-            }
-            rest[rlen++] = c;
-        }
-        rest[rlen] = '\0';
-        if (strcmp(rest, "rue") == 0) return make_bool_tagged(1);
-        return make_bool_tagged(1); // fallback
+static bool reader_take_skip(FILE* fp, ReaderSkip* out) {
+    std::lock_guard<std::mutex> lock(g_reader_skip_mutex);
+    auto it = reader_skips().find(fp);
+    if (it == reader_skips().end()) return false;
+    *out = it->second;
+    reader_skips().erase(it);
+    return true;
+}
+
+static void reader_put_skip(FILE* fp, ReaderSkip skip) {
+    if (skip.lex == READER_LEX_NONE && skip.depth == 0) return;
+    std::lock_guard<std::mutex> lock(g_reader_skip_mutex);
+    reader_skips()[fp] = skip;
+}
+
+static void reader_skip_quoted(FILE* fp, int close) {
+    for (;;) {
+        int c = fgetc(fp);
+        if (c == EOF || c == close) return;
+        if (c == '\\' && fgetc(fp) == EOF) return;
     }
-    if (ch == 'f') {
-        int next = fgetc(fp);
-        if (reader_token_delimiter(next)) {
-            if (next != EOF) ungetc(next, fp);
-            return make_bool_tagged(0);
-        }
-        ungetc(next, fp);
-        // Could be #false — consume rest and return false
-        while (1) {
-            int c = fgetc(fp);
-            if (reader_token_delimiter(c)) {
-                if (c != EOF) ungetc(c, fp);
-                break;
-            }
-        }
-        return make_bool_tagged(0);
-    }
-    if (ch == '\\') {
-        // Character literal
-        int c1 = fgetc(fp);
-        if (c1 == EOF) return make_eof_tagged();
-        int c2 = fgetc(fp);
-        if (reader_token_delimiter(c2)) {
-            if (c2 != EOF) ungetc(c2, fp);
-            return make_char_tagged(c1);
-        }
-        // Multi-char name: space, newline, tab, etc.
-        char name[32];
-        name[0] = c1;
-        name[1] = c2;
-        int nlen = 2;
-        while (nlen < 31) {
-            int c = fgetc(fp);
-            if (reader_token_delimiter(c)) {
-                if (c != EOF) ungetc(c, fp);
-                break;
-            }
-            name[nlen++] = c;
-        }
-        name[nlen] = '\0';
-        if (strcmp(name, "space") == 0) return make_char_tagged(' ');
-        if (strcmp(name, "newline") == 0) return make_char_tagged('\n');
-        if (strcmp(name, "tab") == 0) return make_char_tagged('\t');
-        if (strcmp(name, "return") == 0) return make_char_tagged('\r');
-        if (strcmp(name, "null") == 0) return make_char_tagged(0);
-        if (name[0] == 'x') {
-            // Hex character: #\x41
-            int codepoint = (int)strtol(name + 1, NULL, 16);
-            return make_char_tagged(codepoint);
-        }
-        return make_char_tagged(c1); // fallback: first char
-    }
-    // Any other # form: a prefixed number (#x1F, #e1.5, #i1/2+3i) or a symbol.
-    char buf[256];
-    buf[0] = '#';
-    buf[1] = (char)ch;
-    int blen = 2;
-    while (blen < 255) {
+}
+
+static void reader_skip_token(FILE* fp) {
+    for (;;) {
         int c = fgetc(fp);
         if (reader_token_delimiter(c)) {
             if (c != EOF) ungetc(c, fp);
-            break;
+            return;
         }
-        buf[blen++] = (char)c;
     }
-    return reader_number_or_symbol(arena, buf, blen);
 }
 
-extern "C" void eshkol_runtime_fatal(eshkol_exception_type_t type, const char* fmt, ...);
+/* Consumes what is left of a refused datum: the rest of the token it
+ * stopped in, then everything up to the `)` closing its outermost list. */
+static void reader_skip_rest(FILE* fp, ReaderSkip skip) {
+    if (skip.lex == READER_LEX_TOKEN) reader_skip_token(fp);
+    else if (skip.lex == READER_LEX_STRING) reader_skip_quoted(fp, '"');
+    else if (skip.lex == READER_LEX_BAR) reader_skip_quoted(fp, '|');
+    size_t depth = skip.depth;
+    while (depth > 0) {
+        int c = read_skip_whitespace(fp);
+        if (c == EOF) return;
+        if (c == '(') depth++;
+        else if (c == ')') depth--;
+        else if (c == '"') reader_skip_quoted(fp, '"');
+        else if (c == '|') reader_skip_quoted(fp, '|');
+        else if (c == '#') {
+            int n = fgetc(fp);
+            if (n == '(') depth++;
+            else if (n == '\\') {
+                if (fgetc(fp) != EOF) reader_skip_token(fp);
+            } else if (n != EOF) {
+                ungetc(n, fp);
+                reader_skip_token(fp);
+            }
+        } else if (c != '\'' && c != '`' && c != ',') {
+            reader_skip_token(fp);
+        }
+    }
+}
+
+/* One reusable token buffer per thread: tokens never nest, so one suffices.
+ * A buffer grown past 1 MiB by a large token is given back afterwards. */
+struct ReaderTokenBuffer {
+    char* data = nullptr;
+    size_t cap = 0;
+    ~ReaderTokenBuffer() { free(data); }
+};
+static thread_local ReaderTokenBuffer g_reader_token;
+
+/* The message of the read-error being raised. It outlives the raise (which
+ * may not return), and is reused, so raising leaks nothing. */
+static thread_local std::string g_reader_error;
+
+struct Reader {
+    arena_t* arena;
+    FILE* fp;
+    size_t limit;        /* the input-size cap, 0 for none */
+    size_t len;          /* bytes in the current token */
+    bool failed;
+    int fail_lex;        /* where in a token the failure stopped */
+    size_t fail_depth;   /* lists and vectors open at the failure */
+};
+
+static void reader_fail(Reader& r, int lex, const char* fmt, ...) {
+    if (r.failed) return;
+    r.failed = true;
+    r.fail_lex = lex;
+    va_list args;
+    va_start(args, fmt);
+    va_list copy;
+    va_copy(copy, args);
+    int n = std::vsnprintf(nullptr, 0, fmt, copy);
+    va_end(copy);
+    g_reader_error.assign(n > 0 ? (size_t)n : 0, '\0');
+    if (n > 0) std::vsnprintf(&g_reader_error[0], (size_t)n + 1, fmt, args);
+    va_end(args);
+}
+
+static const char* reader_token_text() {
+    return g_reader_token.data ? g_reader_token.data : "";
+}
+
+static void reader_token_begin(Reader& r) {
+    r.len = 0;
+    if (g_reader_token.data) g_reader_token.data[0] = '\0';
+}
+
+/* Appends one byte to the current token. At the first byte past the cap, or
+ * when memory runs out, records the failure (stopped inside a token of kind
+ * @p lex) and returns false; the caller stops reading at once. */
+static bool reader_token_push(Reader& r, char c, int lex) {
+    if (r.limit != 0 && r.len >= r.limit) {
+        reader_fail(r, lex,
+                    "read: token is longer than the %zu-byte input cap (raise it with "
+                    "ESHKOL_MAX_SOURCE_BYTES or --max-source-bytes=N; 0 removes the cap)",
+                    r.limit);
+        return false;
+    }
+    if (r.len + 1 >= g_reader_token.cap) {
+        size_t next_cap = g_reader_token.cap ? g_reader_token.cap * 2 : 256;
+        char* grown = (char*)realloc(g_reader_token.data, next_cap);
+        if (!grown) {
+            reader_fail(r, lex, "read: out of memory holding a %zu-byte token", r.len + 1);
+            return false;
+        }
+        g_reader_token.data = grown;
+        g_reader_token.cap = next_cap;
+    }
+    g_reader_token.data[r.len++] = c;
+    g_reader_token.data[r.len] = '\0';
+    return true;
+}
+
+static void reader_token_release(void) {
+    if (g_reader_token.cap > 1024 * 1024) {
+        free(g_reader_token.data);
+        g_reader_token.data = nullptr;
+        g_reader_token.cap = 0;
+    }
+}
+
+/* Reads the rest of an ordinary token -- everything up to the next delimiter
+ * -- onto the current token. The delimiter stays in the stream. */
+static bool reader_token_read_to_delimiter(Reader& r) {
+    for (;;) {
+        int c = fgetc(r.fp);
+        if (reader_token_delimiter(c)) {
+            if (c != EOF) ungetc(c, r.fp);
+            return true;
+        }
+        if (!reader_token_push(r, (char)c, READER_LEX_TOKEN)) return false;
+    }
+}
+
+static const int kReaderExcerpt = 96;
+
+static int reader_excerpt_len(size_t len) {
+    return len > (size_t)kReaderExcerpt ? kReaderExcerpt : (int)len;
+}
+
+static const char* reader_excerpt_more(size_t len) {
+    return len > (size_t)kReaderExcerpt ? "..." : "";
+}
 
 // A delimited token is a number exactly when the shared R7RS number-syntax
 // recognizer says so (inc/eshkol/core/number_syntax.h) -- the grammar the
 // source parser, string->number and the bytecode VM use -- and an identifier
 // otherwise. Number syntax with no value (1/0, #e+inf.0) is a read error, not
 // a symbol that happens to be spelled like a number.
-static eshkol_tagged_value_t reader_number_or_symbol(arena_t* arena, const char* buf, int blen) {
+static eshkol_tagged_value_t reader_number_or_symbol(Reader& r) {
+    const char* text = reader_token_text();
     eshkol_tagged_value_t value;
-    eshkol_numsyn_status_t st = eshkol_number_from_syntax(arena, buf, (size_t)blen, 10, &value);
+    eshkol_numsyn_status_t st = eshkol_number_from_syntax(r.arena, text, r.len, 10, &value);
     if (st == ESHKOL_NUMSYN_OK) return value;
-    if (st == ESHKOL_NUMSYN_NOT_A_NUMBER) return make_symbol_tagged(arena, buf, blen);
-    eshkol_runtime_fatal(ESHKOL_EXCEPTION_READ_ERROR, "read: %.*s: %s", blen, buf,
-                         eshkol_number_syntax_status_message(st));
-    return make_symbol_tagged(arena, buf, blen);
+    if (st == ESHKOL_NUMSYN_NOT_A_NUMBER) return make_symbol_tagged(r.arena, text, r.len);
+    reader_fail(r, READER_LEX_NONE, "read: %.*s%s: %s", reader_excerpt_len(r.len), text,
+                reader_excerpt_more(r.len), eshkol_number_syntax_status_message(st));
+    return make_eof_tagged();
 }
 
-// Leaf: number, rational, or symbol.
-static ESHKOL_READER_NOINLINE eshkol_tagged_value_t read_atom_number_or_symbol(
-    arena_t* arena, FILE* fp, int first_char) {
-    char buf[256];
-    buf[0] = (char)first_char;
-    int blen = 1;
-    while (blen < 255) {
-        int ch = fgetc(fp);
-        if (reader_token_delimiter(ch)) {
-            if (ch != EOF) ungetc(ch, fp);
-            break;
+// String literal "...", called with the opening quote consumed.
+static eshkol_tagged_value_t read_string_literal(Reader& r) {
+    reader_token_begin(r);
+    int ch;
+    while ((ch = fgetc(r.fp)) != '"') {
+        if (ch == EOF) {
+            reader_fail(r, READER_LEX_NONE,
+                        "read: unterminated string: end of input before the closing \"");
+            return make_eof_tagged();
         }
-        buf[blen++] = (char)ch;
+        if (ch == '\\') {
+            unsigned char decoded[4] = {0, 0, 0, 0};
+            size_t decoded_len = 0;
+            int status = read_hosted_string_escape(r.fp, decoded, &decoded_len);
+            if (status != ESHKOL_STRING_ESCAPE_OK) {
+                reader_fail(r, READER_LEX_STRING, "read: %s string escape",
+                            status == ESHKOL_STRING_ESCAPE_INCOMPLETE ? "incomplete" : "malformed");
+                return make_eof_tagged();
+            }
+            for (size_t i = 0; i < decoded_len; i++)
+                if (!reader_token_push(r, (char)decoded[i], READER_LEX_STRING))
+                    return make_eof_tagged();
+        } else if (!reader_token_push(r, (char)ch, READER_LEX_STRING)) {
+            return make_eof_tagged();
+        }
     }
-    buf[blen] = '\0';
-
-    return reader_number_or_symbol(arena, buf, blen);
+    return make_string_tagged(r.arena, reader_token_text(), r.len);
 }
 
-// Read an atom (number, symbol, string, #t, #f, #\char, #(vector).
-// Thin dispatcher — see the stack-frame-size comment above
-// read_atom_string_literal for why the heavy branches are split out.
-// Leaf: R7RS 7.1.1 vertical-line identifier, called with the opening bar
-// already consumed.
+// R7RS 7.1.1 vertical-line identifier, called with the opening bar consumed.
 //
 //   <symbol element> -> <any character other than <vertical line> or \>
 //                     | <inline hex escape> | <mnemonic escape> | \|
 //
 // `\\` is accepted too (a superset of the grammar — R7RS gives a symbol no
 // two-character backslash spelling, so `write` emits `\x5c;`, but refusing to
-// READ `\\` would reject input every other Scheme accepts). Own function, and
-// NOINLINE, for the same reason the string-literal branch is: its 4 KB buffer
-// must not be charged to every frame of a deep `(((...)))` recursion.
-//
-// A malformed or unterminated escape yields the EOF sentinel — the same
-// "malformed datum" signal the rest of this reader uses — plus one diagnostic,
-// rather than a partial symbol that would surface later as a mystery.
-static ESHKOL_READER_NOINLINE eshkol_tagged_value_t
-read_atom_vertical_line_symbol(arena_t* arena, FILE* fp) {
-    char buf[4096];
-    size_t len = 0;
-    int ch;
-
-    auto push = [&buf, &len](char c) {
-        if (len < sizeof(buf) - 1) buf[len++] = c;
-        /* else: silently drop past the cap, matching the string-literal
-         * reader's documented length ceiling. */
-    };
-
-    while ((ch = fgetc(fp)) != EOF) {
-        if (ch == '|') {
-            return make_symbol_tagged(arena, buf, len);
-        }
+// READ `\\` would reject input every other Scheme accepts).
+static eshkol_tagged_value_t read_vertical_line_symbol(Reader& r) {
+    reader_token_begin(r);
+    for (;;) {
+        int ch = fgetc(r.fp);
+        if (ch == EOF) break;
+        if (ch == '|') return make_symbol_tagged(r.arena, reader_token_text(), r.len);
         if (ch != '\\') {
-            push((char)ch);
+            if (!reader_token_push(r, (char)ch, READER_LEX_BAR)) return make_eof_tagged();
             continue;
         }
-
-        int esc = fgetc(fp);
-        if (esc == EOF) break;  // unterminated — reported below
-
+        int esc = fgetc(r.fp);
+        if (esc == EOF) break;
         if (esc == 'x' || esc == 'X') {
             unsigned long cp = 0;
             int digits = 0;
             int term = EOF;
             while (digits < 8) {
-                term = fgetc(fp);
-                int d = (term == EOF) ? -1
-                                      : eshkol_symbol_hex_value((unsigned char)term);
+                term = fgetc(r.fp);
+                int d = (term == EOF) ? -1 : eshkol_symbol_hex_value((unsigned char)term);
                 if (d < 0) break;
                 cp = (cp << 4) | (unsigned long)d;
                 digits++;
             }
             if (digits == 0 || term != ';') {
-                fprintf(stderr, "read: malformed hex escape in |...| symbol — "
-                                "expected \\x<hex digits>;\n");
+                reader_fail(r, term == '|' || term == EOF ? READER_LEX_NONE : READER_LEX_BAR,
+                            "read: malformed hex escape in |...| identifier: expected "
+                            "\\x<hex digits>;");
                 return make_eof_tagged();
             }
             char utf8[4];
             int n = eshkol_symbol_utf8_encode(cp, utf8);
             if (n == 0) {
-                fprintf(stderr, "read: hex escape \\x%lx; in |...| symbol is "
-                                "outside Unicode range (max 10FFFF)\n", cp);
+                reader_fail(r, READER_LEX_BAR,
+                            "read: hex escape \\x%lx; in |...| identifier is outside the "
+                            "Unicode range (max 10FFFF)", cp);
                 return make_eof_tagged();
             }
-            for (int i = 0; i < n; i++) push(utf8[i]);
+            for (int i = 0; i < n; i++)
+                if (!reader_token_push(r, utf8[i], READER_LEX_BAR)) return make_eof_tagged();
             continue;
         }
-
         int decoded = eshkol_symbol_escape_value((unsigned char)esc);
         if (decoded < 0) {
-            fprintf(stderr, "read: unknown escape \\%c in |...| symbol — R7RS "
-                            "7.1.1 allows \\a \\b \\t \\n \\r \\| \\\\ and "
-                            "\\x<hex>;\n", (char)esc);
+            reader_fail(r, READER_LEX_BAR,
+                        "read: unknown escape \\%c in |...| identifier: R7RS 7.1.1 allows "
+                        "\\a \\b \\t \\n \\r \\| \\\\ and \\x<hex>;", (char)esc);
             return make_eof_tagged();
         }
-        push((char)decoded);
+        if (!reader_token_push(r, (char)decoded, READER_LEX_BAR)) return make_eof_tagged();
     }
-
-    fprintf(stderr, "read: unterminated |...| symbol — no closing vertical "
-                    "line before end of input\n");
+    reader_fail(r, READER_LEX_NONE,
+                "read: unterminated |...| identifier: end of input before the closing |");
     return make_eof_tagged();
 }
 
-static eshkol_tagged_value_t read_atom(arena_t* arena, FILE* fp, int first_char) {
-    if (first_char == '"') return read_atom_string_literal(arena, fp);
-
-    // R7RS 7.1.1 production 2 — |<symbol element>*| — one symbol whatever it
-    // contains, so `(read)` accepts everything `write` can emit.
-    if (first_char == '|') return read_atom_vertical_line_symbol(arena, fp);
-
-    if (first_char == '#') {
-        int ch = fgetc(fp);
-        // #( — vector. Dispatched here, before any large buffer would be
-        // declared, so read_datum -> read_atom -> read_vector -> read_datum
-        // recursion (one frame set per nesting level) stays cheap.
-        if (ch == '(') return read_vector(arena, fp);
-        return read_atom_hash_non_vector(arena, fp, ch);
+// R7RS 7.1.1 character names.
+static int reader_character_name(const char* name, int32_t* cp) {
+    static const struct { const char* name; int32_t cp; } kNames[] = {
+        {"alarm", 7}, {"backspace", 8}, {"delete", 127}, {"escape", 27},
+        {"newline", '\n'}, {"null", 0}, {"nul", 0}, {"return", '\r'},
+        {"space", ' '}, {"tab", '\t'},
+    };
+    for (const auto& entry : kNames) {
+        if (strcmp(name, entry.name) == 0) {
+            *cp = entry.cp;
+            return 1;
+        }
     }
+    return 0;
+}
 
-    return read_atom_number_or_symbol(arena, fp, first_char);
+// #t / #f / #\char / any other # token, called with the `#` and the byte
+// after it consumed (never `(`: the vector case belongs to the frame stack).
+static eshkol_tagged_value_t read_hash_form(Reader& r, int ch) {
+    reader_token_begin(r);
+    if (ch == '\\') {
+        // Character literal. The first character after `#\` belongs to the
+        // literal even when it is a delimiter: `#\(`, `#\ `, `#\;`.
+        int c1 = fgetc(r.fp);
+        if (c1 == EOF) {
+            reader_fail(r, READER_LEX_NONE, "read: end of input after #\\");
+            return make_eof_tagged();
+        }
+        if (!reader_token_push(r, (char)c1, READER_LEX_TOKEN) ||
+            !reader_token_read_to_delimiter(r))
+            return make_eof_tagged();
+        const char* name = reader_token_text();
+        const size_t len = r.len;
+        uint32_t scalar = 0;
+        int invalid = 0;
+        int32_t cp = 0;
+        if (len == 1) return make_char_tagged((unsigned char)name[0]);
+        const size_t hex_bytes = eshkol_char_hex_literal(name, len, &scalar, &invalid);
+        if (hex_bytes == len && !invalid) return make_char_tagged((int32_t)scalar);
+        if (hex_bytes == len) {
+            reader_fail(r, READER_LEX_NONE,
+                        "read: character literal #\\%.*s%s names no Unicode scalar value",
+                        reader_excerpt_len(len), name, reader_excerpt_more(len));
+            return make_eof_tagged();
+        }
+        if (reader_character_name(name, &cp)) return make_char_tagged(cp);
+        if (eshkol_utf8_read_scalar(name, len, &scalar) == len)
+            return make_char_tagged((int32_t)scalar);  // one multi-byte character: #\λ
+        reader_fail(r, READER_LEX_NONE, "read: unknown character name #\\%.*s%s",
+                    reader_excerpt_len(len), name, reader_excerpt_more(len));
+        return make_eof_tagged();
+    }
+    // #t / #true / #f / #false, a prefixed number (#x1F, #e1.5, #i1/2+3i)
+    // or an identifier -- read whole, then classified.
+    if (!reader_token_push(r, '#', READER_LEX_TOKEN)) return make_eof_tagged();
+    if (ch != EOF && !reader_token_delimiter(ch)) {
+        if (!reader_token_push(r, (char)ch, READER_LEX_TOKEN) ||
+            !reader_token_read_to_delimiter(r))
+            return make_eof_tagged();
+    } else if (ch != EOF) {
+        ungetc(ch, r.fp);
+    }
+    const char* text = reader_token_text();
+    if (strcmp(text, "#t") == 0 || strcmp(text, "#true") == 0) return make_bool_tagged(1);
+    if (strcmp(text, "#f") == 0 || strcmp(text, "#false") == 0) return make_bool_tagged(0);
+    return reader_number_or_symbol(r);
+}
+
+// A number or an identifier starting with @p first_char.
+static eshkol_tagged_value_t read_plain_token(Reader& r, int first_char) {
+    reader_token_begin(r);
+    if (!reader_token_push(r, (char)first_char, READER_LEX_TOKEN) ||
+        !reader_token_read_to_delimiter(r))
+        return make_eof_tagged();
+    return reader_number_or_symbol(r);
 }
 
 // Wrap `datum` as (symbol_name datum) — the shared shape behind every
 // R7RS 7.1.2 <abbreviation>: 'x -> (quote x), `x -> (quasiquote x),
 // ,x -> (unquote x), ,@x -> (unquote-splicing x).
 static eshkol_tagged_value_t wrap_reader_abbreviation(
-    arena_t* arena, const char* symbol_name, size_t symbol_len,
-    eshkol_tagged_value_t datum) {
-    eshkol_tagged_value_t sym = make_symbol_tagged(arena, symbol_name, symbol_len);
+    arena_t* arena, const char* symbol_name, eshkol_tagged_value_t datum) {
+    eshkol_tagged_value_t sym = make_symbol_tagged(arena, symbol_name, strlen(symbol_name));
     eshkol_tagged_value_t inner = make_cons_tagged(arena, datum, make_null_tagged());
     return make_cons_tagged(arena, sym, inner);
 }
 
-// Read a single S-expression datum from a FILE*
-static eshkol_tagged_value_t read_datum(arena_t* arena, FILE* fp, int first_char) {
-    if (first_char == EOF) return make_eof_tagged();
+enum ReaderFrameKind { READER_FRAME_LIST, READER_FRAME_VECTOR, READER_FRAME_ABBREVIATION };
 
-    if (g_reader_depth >= ESHKOL_READ_MAX_DEPTH) {
-        return make_reader_depth_error();
-    }
-    g_reader_depth++;
-    eshkol_tagged_value_t result;
+/* One open list, vector or quotation. Its elements live in a heap vector
+ * that the frame owns, so unwinding the stack releases them. */
+struct ReaderFrame {
+    ReaderFrameKind kind;
+    const char* abbreviation;  /* quote, quasiquote, unquote, unquote-splicing */
+    std::vector<eshkol_tagged_value_t> elems;
+    bool expect_tail = false;  /* after ` . ` in a list */
+    bool has_tail = false;
+    eshkol_tagged_value_t tail;
+};
 
-    // Quote shorthand: 'x -> (quote x)
-    if (first_char == '\'') {
-        int ch = read_skip_whitespace(fp);
-        eshkol_tagged_value_t quoted = read_datum(arena, fp, ch);
-        result = wrap_reader_abbreviation(arena, "quote", 5, quoted);
-    }
-    // Quasiquote shorthand: `x -> (quasiquote x). R7RS 7.1.2. Previously
-    // absent: '`' fell through to read_atom_number_or_symbol(), which read
-    // it (and everything up to the next delimiter) as an ordinary symbol,
-    // desynchronizing the reader on every subsequent datum in the stream —
-    // this is the runtime-`read` half of the SW-54/55/56 family (parser.cpp
-    // and vm_parser.c were fixed for the same class of hole in #466; this
-    // reader was not).
-    else if (first_char == '`') {
-        int ch = read_skip_whitespace(fp);
-        eshkol_tagged_value_t quoted = read_datum(arena, fp, ch);
-        result = wrap_reader_abbreviation(arena, "quasiquote", 10, quoted);
-    }
-    // Unquote / unquote-splicing shorthand: ,x -> (unquote x),
-    // ,@x -> (unquote-splicing x). R7RS 7.1.2. Same missing-case defect as
-    // '`' above: ',' fell through to the symbol reader.
-    else if (first_char == ',') {
-        int next = fgetc(fp);
-        if (next == '@') {
-            int ch = read_skip_whitespace(fp);
-            eshkol_tagged_value_t quoted = read_datum(arena, fp, ch);
-            result = wrap_reader_abbreviation(arena, "unquote-splicing", 16, quoted);
-        } else {
-            if (next != EOF) ungetc(next, fp);
-            int ch = read_skip_whitespace(fp);
-            eshkol_tagged_value_t quoted = read_datum(arena, fp, ch);
-            result = wrap_reader_abbreviation(arena, "unquote", 7, quoted);
-        }
-    }
-    else if (first_char == '(') {
-        result = read_list(arena, fp);
-    }
-    else {
-        result = read_atom(arena, fp, first_char);
-    }
-
-    g_reader_depth--;
+static eshkol_tagged_value_t reader_build_list(Reader& r, ReaderFrame& f) {
+    eshkol_tagged_value_t result = f.has_tail ? f.tail : make_null_tagged();
+    for (size_t i = f.elems.size(); i > 0; i--)
+        result = make_cons_tagged(r.arena, f.elems[i - 1], result);
     return result;
 }
 
-// Main entry point: read one S-expression from a FILE*
+static eshkol_tagged_value_t reader_build_vector(Reader& r, ReaderFrame& f) {
+    // [header | length(i64) | elements(tagged_value * count)]
+    size_t count = f.elems.size();
+    size_t data_size = 8 + count * sizeof(eshkol_tagged_value_t);
+    char* vec = (char*)arena_allocate_with_header(r.arena, data_size, HEAP_SUBTYPE_VECTOR, 0);
+    if (!vec) {
+        reader_fail(r, READER_LEX_NONE, "read: out of memory building a %zu-element vector",
+                    count);
+        return make_eof_tagged();
+    }
+    *(int64_t*)vec = (int64_t)count;
+    eshkol_tagged_value_t* vec_elems = (eshkol_tagged_value_t*)(vec + 8);
+    for (size_t i = 0; i < count; i++) vec_elems[i] = f.elems[i];
+    eshkol_tagged_value_t val;
+    memset(&val, 0, sizeof(val));
+    val.type = ESHKOL_VALUE_HEAP_PTR;
+    val.data.int_val = (int64_t)(uintptr_t)vec;
+    return val;
+}
+
+static size_t reader_open_brackets(const std::vector<ReaderFrame>& stack) {
+    size_t n = 0;
+    for (const ReaderFrame& f : stack)
+        if (f.kind != READER_FRAME_ABBREVIATION) n++;
+    return n;
+}
+
+static const char* reader_frame_noun(const ReaderFrame& f) {
+    return f.kind == READER_FRAME_LIST ? "list"
+         : f.kind == READER_FRAME_VECTOR ? "vector" : "quotation";
+}
+
+// Reads one datum whose first non-blank byte is @p ch. Iterative: nesting
+// lives on `stack`, never on the native stack.
+static eshkol_tagged_value_t reader_read_datum(Reader& r, int ch) {
+    std::vector<ReaderFrame> stack;
+    eshkol_tagged_value_t value = make_eof_tagged();
+    for (;;) {
+        // ---- start a datum at `ch`
+        bool have = false;
+        if (ch == EOF) {
+            if (stack.empty()) return make_eof_tagged();
+            reader_fail(r, READER_LEX_NONE, "read: end of input inside a %s",
+                        reader_frame_noun(stack.back()));
+            break;
+        }
+        if (ch == '\'' || ch == '`' || ch == ',') {
+            const char* name = ch == '\'' ? "quote" : ch == '`' ? "quasiquote" : "unquote";
+            if (ch == ',') {
+                int next = fgetc(r.fp);
+                if (next == '@') name = "unquote-splicing";
+                else if (next != EOF) ungetc(next, r.fp);
+            }
+            stack.push_back(ReaderFrame{READER_FRAME_ABBREVIATION, name, {}, false, false, {}});
+            ch = read_skip_whitespace(r.fp);
+            continue;
+        } else if (ch == '(') {
+            stack.push_back(ReaderFrame{READER_FRAME_LIST, nullptr, {}, false, false, {}});
+        } else if (ch == ')') {
+            reader_fail(r, READER_LEX_NONE, "read: unexpected )");
+            // The `)` closed the innermost open list, if there was one.
+            size_t open = reader_open_brackets(stack);
+            r.fail_depth = open ? open - 1 : 0;
+            return make_eof_tagged();
+        } else if (ch == '#') {
+            int next = fgetc(r.fp);
+            if (next == '(') {
+                stack.push_back(ReaderFrame{READER_FRAME_VECTOR, nullptr, {}, false, false, {}});
+            } else {
+                value = read_hash_form(r, next);
+                have = true;
+            }
+        } else if (ch == '"') {
+            value = read_string_literal(r);
+            have = true;
+        } else if (ch == '|') {
+            value = read_vertical_line_symbol(r);
+            have = true;
+        } else {
+            value = read_plain_token(r, ch);
+            have = true;
+        }
+        if (r.failed) break;
+
+        // ---- hand finished values to their frames; read list elements
+        for (;;) {
+            if (have) {
+                if (stack.empty()) return value;
+                ReaderFrame& top = stack.back();
+                if (top.kind == READER_FRAME_ABBREVIATION) {
+                    value = wrap_reader_abbreviation(r.arena, top.abbreviation, value);
+                    stack.pop_back();
+                    continue;
+                }
+                if (top.expect_tail) {
+                    top.tail = value;
+                    top.has_tail = true;
+                    top.expect_tail = false;
+                    int c = read_skip_whitespace(r.fp);
+                    if (c != ')') {
+                        if (c != EOF) ungetc(c, r.fp);
+                        reader_fail(r, READER_LEX_NONE,
+                                    c == EOF ? "read: end of input inside a list"
+                                             : "read: expected ) after the datum following a dot");
+                        break;
+                    }
+                    value = reader_build_list(r, top);
+                    stack.pop_back();
+                    continue;
+                }
+                top.elems.push_back(value);
+                have = false;
+            }
+            ReaderFrame& top = stack.back();
+            int c = read_skip_whitespace(r.fp);
+            if (c == ')') {
+                value = top.kind == READER_FRAME_LIST ? reader_build_list(r, top)
+                                                      : reader_build_vector(r, top);
+                stack.pop_back();
+                if (r.failed) break;
+                have = true;
+                continue;
+            }
+            if (c == EOF) {
+                reader_fail(r, READER_LEX_NONE, "read: end of input inside a %s",
+                            reader_frame_noun(top));
+                break;
+            }
+            if (c == '.' && top.kind == READER_FRAME_LIST) {
+                int n = fgetc(r.fp);
+                if (reader_token_delimiter(n)) {
+                    if (n != EOF) ungetc(n, r.fp);
+                    if (top.elems.empty()) {
+                        reader_fail(r, READER_LEX_NONE,
+                                    "read: a dot in a list must follow at least one datum");
+                        break;
+                    }
+                    top.expect_tail = true;
+                    c = read_skip_whitespace(r.fp);
+                    if (c == ')') {
+                        reader_fail(r, READER_LEX_NONE, "read: expected a datum after the dot");
+                        size_t open = reader_open_brackets(stack);
+                        r.fail_depth = open ? open - 1 : 0;
+                        return make_eof_tagged();
+                    }
+                } else {
+                    // `.foo` is an identifier, not dotted-pair punctuation.
+                    if (n != EOF) ungetc(n, r.fp);
+                }
+            }
+            ch = c;
+            break;
+        }
+        if (r.failed) break;
+    }
+    r.fail_depth = reader_open_brackets(stack);
+    return make_eof_tagged();
+}
+
+// Main entry point: read one S-expression from a FILE*.
 extern "C" void eshkol_read_sexpr(void* arena_void, void* fp_void,
                                    eshkol_tagged_value_t* result) {
-    arena_t* arena = (arena_t*)arena_void;
-    FILE* fp = (FILE*)fp_void;
-    if (!fp) fp = stdin;
+    FILE* fp = fp_void ? (FILE*)fp_void : stdin;
+    Reader r;
+    r.arena = (arena_t*)arena_void;
+    r.fp = fp;
+    r.limit = eshkol_reader_max_source_bytes();
+    r.len = 0;
+    r.failed = false;
+    r.fail_lex = READER_LEX_NONE;
+    r.fail_depth = 0;
 
-    /* Reset depth counter at every top-level entry so a prior
-     * exit-via-sentinel doesn't leave a stale count. */
-    g_reader_depth = 0;
+    ReaderSkip pending;
+    if (reader_take_skip(fp, &pending)) reader_skip_rest(fp, pending);
+
     int ch = read_skip_whitespace(fp);
-    *result = read_datum(arena, fp, ch);
+    eshkol_tagged_value_t value = reader_read_datum(r, ch);
+    reader_token_release();
+    if (!r.failed) {
+        *result = value;
+        return;
+    }
+    // Every frame and element buffer is released by now; remember the rest
+    // of the refused datum for the next read, then raise.
+    reader_put_skip(fp, ReaderSkip{r.fail_lex, r.fail_depth});
+    *result = make_eof_tagged();
+    eshkol_runtime_fatal(ESHKOL_EXCEPTION_READ_ERROR, "%s", g_reader_error.c_str());
 }

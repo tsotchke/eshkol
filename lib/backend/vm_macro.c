@@ -37,7 +37,8 @@ typedef enum {
 typedef struct MacroNode {
     MacroNodeType    type;
     double           numval;
-    char             symbol[128];
+    char*            symbol;          /* symbol_inline, or a heap copy when longer */
+    char             symbol_inline[128];
     char*            string_data;
     size_t           string_len;
     struct MacroNode** children;
@@ -60,6 +61,52 @@ typedef struct MacroNode {
 
 #endif /* VM_MACRO_NODE_DEFINED */
 
+/* A node's spelling has no length limit: up to 127 bytes it lives in the
+ * node (symbol_inline), a longer one in a heap copy the node owns. Every
+ * node is born with `symbol` pointing at its own empty inline buffer. */
+static void macro_node_init_symbol(MacroNode* n) {
+    n->symbol = n->symbol_inline;
+    n->symbol_inline[0] = '\0';
+}
+
+static void macro_node_free_symbol(MacroNode* n) {
+    if (n->symbol && n->symbol != n->symbol_inline) free(n->symbol);
+    n->symbol = n->symbol_inline;
+}
+
+/** @brief Sets @p n's spelling to the @p len bytes at @p text; 0 on success,
+ *         -1 when memory runs out (the spelling is then empty). */
+static int macro_node_set_symbol_n(MacroNode* n, const char* text, size_t len) {
+    char* dest;
+    if (!text) { text = ""; len = 0; }
+    if (len < sizeof(n->symbol_inline)) {
+        dest = n->symbol_inline;
+    } else {
+        dest = (char*)malloc(len + 1);
+        if (!dest) {
+            macro_node_free_symbol(n);
+            n->symbol_inline[0] = '\0';
+            fprintf(stderr, "ERROR: out of memory holding a %zu-byte identifier\n", len);
+            return -1;
+        }
+    }
+    memmove(dest, text, len);
+    dest[len] = '\0';
+    if (dest != n->symbol) macro_node_free_symbol(n);
+    n->symbol = dest;
+    return 0;
+}
+
+static int macro_node_set_symbol(MacroNode* n, const char* text) {
+    return macro_node_set_symbol_n(n, text, text ? strlen(text) : 0);
+}
+
+/* After a whole-struct copy, gives @p dst its own spelling storage. */
+static int macro_node_own_symbol(MacroNode* dst, const MacroNode* src) {
+    dst->symbol = dst->symbol_inline;
+    return macro_node_set_symbol(dst, src->symbol);
+}
+
 /*******************************************************************************
  * Node Construction / Deep Copy / Free
  ******************************************************************************/
@@ -67,6 +114,7 @@ typedef struct MacroNode {
 static MacroNode* macro_node_new(MacroNodeType type) {
     MacroNode* n = (MacroNode*)calloc(1, sizeof(MacroNode));
     if (!n) { fprintf(stderr, "ERROR: macro_node_new: alloc failed\n"); return NULL; }
+    macro_node_init_symbol(n);
     n->type = type;
     return n;
 }
@@ -103,10 +151,11 @@ static MacroNode* macro_node_deep_copy(const MacroNode* src) {
     MacroNode* dst = (MacroNode*)calloc(1, sizeof(MacroNode));
     if (!dst) { fprintf(stderr, "ERROR: macro_node_deep_copy: alloc failed\n"); return NULL; }
     *dst = *src;                 /* every scalar field, hub-agnostic */
+    if (macro_node_own_symbol(dst, src) != 0) { free(dst); return NULL; }
     dst->string_data = NULL;
     if (src->string_data) {
         dst->string_data = (char*)malloc(src->string_len + 1);
-        if (!dst->string_data) { free(dst); return NULL; }
+        if (!dst->string_data) { macro_node_free_symbol(dst); free(dst); return NULL; }
         memcpy(dst->string_data, src->string_data, src->string_len);
         dst->string_data[src->string_len] = 0;
     }
@@ -127,6 +176,7 @@ static void macro_node_free(MacroNode* n) {
     }
     free(n->string_data);
     free(n->children);
+    macro_node_free_symbol(n);
     free(n);
 }
 
@@ -134,8 +184,7 @@ static void macro_node_free(MacroNode* n) {
 static MacroNode* macro_make_symbol(const char* name) {
     MacroNode* n = macro_node_new(N_SYMBOL);
     if (!n) return NULL;
-    strncpy(n->symbol, name, 127);
-    n->symbol[127] = '\0';
+    if (macro_node_set_symbol(n, name) != 0) { macro_node_free(n); return NULL; }
     return n;
 }
 
@@ -157,7 +206,7 @@ static MacroNode* macro_make_bool(int val) {
     MacroNode* n = macro_node_new(N_BOOL);
     if (!n) return NULL;
     n->numval = val ? 1.0 : 0.0;
-    strncpy(n->symbol, val ? "#t" : "#f", 127);
+    macro_node_set_symbol(n, val ? "#t" : "#f");
     return n;
 }
 
@@ -177,8 +226,8 @@ typedef struct {
 } MacroRule;
 
 typedef struct {
-    char         name[128];
-    char         ellipsis[128];      /* R7RS 4.3.2: `...` unless a custom one is named */
+    char*        name;               /* heap copies of any length */
+    char*        ellipsis;           /* R7RS 4.3.2: `...` unless a custom one is named */
     MacroRule*   rules;
     int          n_rules;
     char**       literals;
@@ -303,17 +352,12 @@ static MacroNode* vm_macro_from_syn(const eshkol_syn* s) {
     const MacroNode* origin = (const MacroNode*)s->origin;
     switch (s->kind) {
         case ESHKOL_SYN_SYMBOL: {
-            if (strlen(s->text) >= sizeof(((MacroNode*)0)->symbol)) {
-                fprintf(stderr, "ERROR: macro expansion produced an identifier longer than %zu bytes\n",
-                        sizeof(((MacroNode*)0)->symbol) - 1);
-                return NULL;
-            }
             /* Copy the source identifier first so its definition-site
              * annotations (scope limit, captured value) travel with it. */
             MacroNode* sym = (origin && origin->type == N_SYMBOL)
                 ? macro_node_deep_copy(origin) : macro_make_symbol("");
             if (!sym) return NULL;
-            snprintf(sym->symbol, sizeof(sym->symbol), "%s", s->text);
+            if (macro_node_set_symbol(sym, s->text) != 0) { macro_node_free(sym); return NULL; }
             return sym;
         }
         case ESHKOL_SYN_ATOM:
@@ -368,6 +412,8 @@ static void vm_macro_release(VmMacro* m) {
     free(m->literals);
     free(m->syn_patterns);
     free(m->syn_templates);
+    free(m->name);
+    free(m->ellipsis);
     memset(m, 0, sizeof(*m));
 }
 
@@ -376,7 +422,7 @@ static void vm_macro_release(VmMacro* m) {
 static int vm_macro_register(const char* name, const char* ellipsis,
                              const char* const* literals, int n_literals,
                              const MacroRule* rules, int n_rules) {
-    if (!name || strlen(name) >= sizeof(((VmMacro*)0)->name)) return 0;
+    if (!name) return 0;
     if (g_n_macros == g_macro_cap) {
         int cap = g_macro_cap ? g_macro_cap * 2 : 64;
         VmMacro* grown = (VmMacro*)realloc(g_macros, (size_t)cap * sizeof(VmMacro));
@@ -386,13 +432,14 @@ static int vm_macro_register(const char* name, const char* ellipsis,
     }
     VmMacro* m = &g_macros[g_n_macros];
     memset(m, 0, sizeof(*m));
-    snprintf(m->name, sizeof(m->name), "%s", name);
-    snprintf(m->ellipsis, sizeof(m->ellipsis), "%s", ellipsis ? ellipsis : "...");
+    m->name = strdup(name);
+    m->ellipsis = strdup(ellipsis ? ellipsis : "...");
     m->rules = (MacroRule*)calloc(n_rules > 0 ? (size_t)n_rules : 1u, sizeof(MacroRule));
     m->syn_patterns = (eshkol_syn**)calloc(n_rules > 0 ? (size_t)n_rules : 1u, sizeof(eshkol_syn*));
     m->syn_templates = (eshkol_syn**)calloc(n_rules > 0 ? (size_t)n_rules : 1u, sizeof(eshkol_syn*));
     m->literals = (char**)calloc(n_literals > 0 ? (size_t)n_literals : 1u, sizeof(char*));
-    if (!m->rules || !m->syn_patterns || !m->syn_templates || !m->literals) {
+    if (!m->name || !m->ellipsis ||
+        !m->rules || !m->syn_patterns || !m->syn_templates || !m->literals) {
         vm_macro_release(m);
         return 0;
     }
@@ -445,13 +492,13 @@ static VmMacro* vm_macro_lookup_node(const MacroNode* identifier) {
     if (!identifier || identifier->type != N_SYMBOL) return NULL;
     int limit = identifier->macro_scope_limit;
     limit = limit < 0 ? g_macro_global_limit : (limit ? limit - 1 : g_n_macros);
-    char name[sizeof(((MacroNode*)0)->symbol)];
-    snprintf(name, sizeof(name), "%s", identifier->symbol);
+    char* name = strdup(identifier->symbol);
+    if (!name) return NULL;
     for (;;) {
         VmMacro* found = vm_macro_find(name, limit);
-        if (found) return found;
+        if (found) { free(name); return found; }
         size_t prefix = 0;
-        if (!eshkol_syntax_last_color(name, &prefix)) return NULL;
+        if (!eshkol_syntax_last_color(name, &prefix)) { free(name); return NULL; }
         name[prefix] = '\0';
     }
 }

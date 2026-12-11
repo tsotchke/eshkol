@@ -100,9 +100,12 @@ static Node* vm_eval_datum(VM* vm, Value v, unsigned depth, unsigned* remaining)
         if (!s) return NULL;
         if (v.type == VAL_STRING)
             return make_string_node_n(s->data, (size_t)s->byte_len);
-        if ((size_t)s->byte_len >= sizeof(((Node*)0)->symbol) ||
-            memchr(s->data, 0, (size_t)s->byte_len)) return NULL;
-        Node* n = make_symbol_node(s->data);
+        if (memchr(s->data, 0, (size_t)s->byte_len)) return NULL;
+        Node* n = make_node(N_SYMBOL);
+        if (n && macro_node_set_symbol_n(n, s->data, (size_t)s->byte_len) != 0) {
+            free_node(n);
+            return NULL;
+        }
         if (n) n->is_verbatim = 1;
         return n;
     }
