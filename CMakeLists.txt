@@ -18925,4 +18925,16 @@ if(ESHKOL_BUILD_TESTS)
             LABELS "security;regression;numerics"
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
     endif()
+    if(TARGET eshkol-run)
+        add_test(NAME macro_budget_source_scale
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/frontend/macro_budget_source_scale_test.py"
+                    --eshkol-run $<TARGET_FILE:eshkol-run>
+                    --lib-dir "${CMAKE_CURRENT_BINARY_DIR}"
+                    --work-root "${CMAKE_CURRENT_BINARY_DIR}/qualification/macro-budget")
+        set_tests_properties(macro_budget_source_scale PROPERTIES
+            TIMEOUT 1800
+            LABELS "frontend;macro;regression"
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
 endif()

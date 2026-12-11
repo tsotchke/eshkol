@@ -29,9 +29,15 @@ constexpr unsigned kMaxMacroNestingDepth = 1000;
 
 // Compilation-unit macro expansion budgets to bound exponential blowup
 // (e.g. billion-laughs macros) where nesting depth stays shallow while
-// total expansion steps or visited AST nodes explode.
+// total expansion steps or visited AST nodes explode. Like the depth limit,
+// they count only work the source text does not bound: expansions of macro
+// uses that an earlier expansion's template introduced, and nodes inside the
+// output of an expansion. Forms and macro uses written in the source are
+// bounded by the source size limit, so a large program is not refused for
+// its size alone.
 thread_local uint64_t total_macro_expansions = 0;
 thread_local uint64_t total_expanded_nodes = 0;
+thread_local unsigned expansion_output_depth = 0;
 thread_local bool macro_budget_exceeded = false;
 constexpr uint64_t kMaxTotalExpansions = 4000;
 constexpr uint64_t kMaxTotalNodes = 200000;
@@ -39,6 +45,7 @@ constexpr uint64_t kMaxTotalNodes = 200000;
 void resetMacroBudgets() {
     total_macro_expansions = 0;
     total_expanded_nodes = 0;
+    expansion_output_depth = 0;
     macro_budget_exceeded = false;
 }
 }  // namespace
@@ -316,7 +323,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
     const bool toplevel = toplevel_form_;
     toplevel_form_ = false;
     if (macro_budget_exceeded) co_return ast;
-    if (++total_expanded_nodes > kMaxTotalNodes) {
+    if (expansion_output_depth > 0 && ++total_expanded_nodes > kMaxTotalNodes) {
         macro_budget_exceeded = true;
         eshkol_error("macro expansion node budget exceeded (>%llu nodes)",
                      static_cast<unsigned long long>(kMaxTotalNodes));
@@ -347,6 +354,9 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
     // chain that never reaches a non-macro form is an error.
     static constexpr unsigned kMaxExpansionSteps = 100000;
     unsigned expansion_steps = 0;
+    // Whether a macro use at this node was expanded: the subtree traversed
+    // below is then expansion output and counts against the node budget.
+    bool expanded_here = false;
 
     // Iterative macro re-expansion loop
     for (;;) {
@@ -428,7 +438,8 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                                      func_name.c_str(), kMaxExpansionSteps);
                         co_return current;
                     }
-                    if (++total_macro_expansions > kMaxTotalExpansions) {
+                    if (macro_nesting.entered &&
+                        ++total_macro_expansions > kMaxTotalExpansions) {
                         macro_budget_exceeded = true;
                         eshkol_error("macro expansion budget exceeded (>%llu total expansions)",
                                      static_cast<unsigned long long>(kMaxTotalExpansions));
@@ -446,6 +457,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                         expanded.operation.call_op.func == current.operation.call_op.func)
                         co_return current;          // no rule matched; already reported
                     current = expanded;
+                    expanded_here = true;
                     continue; // Re-expand iteratively
                 }
                 // The parser read this use as macro syntax, but here the
@@ -466,6 +478,12 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
         // Not a macro call — break out to do tree traversal
         break;
     }
+    struct ExpansionOutput {
+        bool entered = false;
+        void enter() { if (!entered) { entered = true; ++expansion_output_depth; } }
+        ~ExpansionOutput() { if (entered) --expansion_output_depth; }
+    } expansion_output;
+    if (expanded_here) expansion_output.enter();
 
     // A top-level begin (a sequence) and a top-level with-region pass their
     // top-level status to their forms (R7RS 5.1), so a macro use among them
