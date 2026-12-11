@@ -3687,6 +3687,27 @@ static int test_repl_compile_error_then_compile(void) {
     return ok;
 }
 
+/* Diagnostic: what does a refused `eval` leave behind in the session? */
+static int test_eval_unbound_then_define(void) {
+    ReplSession* rs = repl_session_create();
+    if (!rs) { printf("  test_eval_unbound_then_define: FAIL (no session)\n"); return 0; }
+    printf("    before: n_locals=%d n_consts=%d code_len=%d sp=%d global_top=%d user_base=%d\n",
+           rs->chunk.n_locals, rs->chunk.n_constants, rs->chunk.code_len,
+           rs->vm->sp, rs->vm->global_top, rs->user_locals_base);
+    int ok = repl_session_eval(rs, "(display (guard (e (#t \"!\")) (eval 'nope-at-all "
+                                   "(interaction-environment))))", 0) == 0;
+    printf("    after:  n_locals=%d n_consts=%d code_len=%d sp=%d global_top=%d (eval rc ok=%d)\n",
+           rs->chunk.n_locals, rs->chunk.n_constants, rs->chunk.code_len,
+           rs->vm->sp, rs->vm->global_top, ok);
+    int next = repl_session_eval(rs, "(define (after-eval x) (+ x 1)) (display (after-eval 1))", 0);
+    printf("    next define rc=%d, n_locals=%d sp=%d global_top=%d\n",
+           next, rs->chunk.n_locals, rs->vm->sp, rs->vm->global_top);
+    repl_session_destroy(rs);
+    ok = ok && next == 0;
+    printf("  test_eval_unbound_then_define: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
+
 int main(int argc, char** argv) {
     /* Engine parity: this binary links the front end, so it installs the REAL
      * linear (no-cloning) judgment — the same TypeChecker the LLVM engine uses,
@@ -3868,6 +3889,7 @@ int main(int argc, char** argv) {
         if (!test_parameter_save_refusal()) return 1;
         if (!test_compiler_name_pool_bounded()) return 1;
         if (!test_repl_compile_error_then_compile()) return 1;
+        if (!test_eval_unbound_then_define()) return 1;
         int source_failures = run_source_tests();
         if (source_failures != 0) return 1;
     }
