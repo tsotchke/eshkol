@@ -8648,3 +8648,42 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
 
 /* ── Peephole Optimization (from compiler) ── */
+
+/* Releases what the compiler and the reader keep between compilations: the
+ * interned names, the growable name tables, and the reader's token buffer.
+ * An embedded instance (vm_embed_api.c) charges every allocation to itself
+ * and frees them all at teardown, so these process-wide caches must be
+ * dropped first, or the next instance would find them dangling. */
+#ifndef ESHKOL_VM_WASM
+static void vm_release_process_caches(void) {
+    g_vm_n_redefined = 0;
+    g_vm_n_forward_functions = 0;
+    g_vm_n_planned_libraries = 0;
+    g_vm_n_import_bindings = 0;
+    g_vm_n_private_imports = 0;
+    g_vm_n_public_imports = 0;
+    g_vm_n_layouts = 0;
+    g_compiler_ctx.n_unit_libraries = 0;
+    free((void*)g_vm_forward_function_names);
+    free(g_vm_forward_function_slots);
+    g_vm_forward_function_names = NULL;
+    g_vm_forward_function_slots = NULL;
+    g_vm_forward_functions_capacity = 0;
+    free((void*)g_vm_private_imports);
+    free((void*)g_vm_public_imports);
+    g_vm_private_imports = NULL;
+    g_vm_public_imports = NULL;
+    g_vm_private_imports_capacity = 0;
+    g_vm_public_imports_capacity = 0;
+    for (size_t i = 0; i < g_vm_names_cap; ++i) free(g_vm_names[i]);
+    free(g_vm_names);
+    g_vm_names = NULL;
+    g_vm_names_cap = 0;
+    g_vm_names_count = 0;
+    free(vm_reader_buf);
+    vm_reader_buf = NULL;
+    vm_reader_buf_cap = 0;
+    free(vm_reader_message);
+    vm_reader_message = NULL;
+}
+#endif /* !ESHKOL_VM_WASM */
