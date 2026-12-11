@@ -55,25 +55,37 @@ extern "C" size_t eshkol_arena_block_pool_cap(void);
 // Default alignment for memory allocations
 #define DEFAULT_ALIGNMENT 8
 
-// Blocks grow geometrically: each new block is twice the size of the block it
-// follows, from the arena's default size up to this ceiling. An arena that has
-// allocated N bytes therefore holds O(log N) blocks (plus N / ceiling once the
-// ceiling is reached) instead of N / default_block_size. Every operation that
-// walks the block chain -- ownership tests during region evacuation and in the
-// region write barrier, loop-scope span measurement, scope pops, region
-// teardown -- costs that block count, so with fixed-size blocks a region that
-// allocated much paid for it on every such walk. At most half of a growth
-// block is unused when the arena stops allocating.
+// Blocks grow geometrically. An arena allocates from GROWTH blocks: each new
+// growth block is twice the size of the newest growth block still in the chain,
+// from the arena's default size up to kArenaGrowthBlockCeiling. An arena that
+// has allocated N bytes therefore holds O(log N) growth blocks (plus N / ceiling
+// once the ceiling is reached) instead of N / default_block_size. Every
+// operation that walks the block chain -- loop-scope span measurement, scope
+// pops, region teardown -- costs that block count. The ladder is derived from
+// the chain, so a scope pop that frees growth blocks restarts it from the
+// scope's block.
+//
+// A request larger than half the next growth block (and larger than
+// kArenaDedicatedMinBytes) gets a DEDICATED block of exactly its size. A
+// dedicated block never sets the growth size, so one large object does not make
+// every later small allocation reserve a large block, and repeated large
+// requests each cost their own size. When no scope mark lies in the current
+// block the dedicated block is linked directly behind it and bump allocation
+// continues in the current block; otherwise it is linked in front, full, so
+// that popping the innermost scope frees it like any other post-mark block.
 static constexpr size_t kArenaGrowthBlockCeiling = (size_t)64 << 20;
+static constexpr size_t kArenaDedicatedMinBytes = (size_t)64 << 10;
 
-static size_t arena_next_block_size(const arena_t* arena, size_t min_block_size) {
+static size_t arena_next_growth_size(const arena_t* arena) {
     size_t grown = arena->default_block_size;
-    if (const arena_block_t* cur = arena->current_block) {
-        const size_t doubled = (cur->size < kArenaGrowthBlockCeiling / 2)
-                             ? cur->size * 2 : kArenaGrowthBlockCeiling;
+    const arena_block_t* g = arena->current_block;
+    while (g && g->dedicated) g = g->next;
+    if (g) {
+        const size_t doubled = (g->size < kArenaGrowthBlockCeiling / 2)
+                             ? g->size * 2 : kArenaGrowthBlockCeiling;
         if (doubled > grown) grown = doubled;
     }
-    return (min_block_size > grown) ? min_block_size : grown;
+    return grown;
 }
 
 // Global shared arena for REPL mode (persistent across evaluations)
@@ -184,6 +196,7 @@ arena_block_t* block_pool_take(size_t size) {
     g_block_pool_bytes -= b->size;
     b->next = nullptr;
     b->used = 0;
+    b->dedicated = false;
     ESHKOL_POOL_UNPOISON(b->memory, b->size);
     return b;
 }
@@ -477,6 +490,7 @@ static arena_block_t* create_arena_block(size_t size) {
         block->backing_base = base;
         block->backing_pages = num_pages;
         block->page_backed = true;
+        block->dedicated = false;
         return block;
     }
 
@@ -513,6 +527,7 @@ static arena_block_t* create_arena_block(size_t size) {
     block->backing_base = nullptr;
     block->backing_pages = 0;
     block->page_backed = false;
+    block->dedicated = false;
 
     return block;
 }
@@ -776,9 +791,14 @@ void* arena_allocate_aligned(arena_t* arena, size_t size, size_t alignment) {
             arena_unlock(arena);
             return nullptr;
         }
-        // Need a new block
-        size_t min_block_size = aligned_size + alignment - 1;
-        size_t new_block_size = arena_next_block_size(arena, min_block_size);
+        // Need a new block (see kArenaGrowthBlockCeiling above).
+        const size_t min_block_size = aligned_size + alignment - 1;
+        const size_t growth_size = arena_next_growth_size(arena);
+        const bool dedicated = min_block_size > growth_size / 2 &&
+                               min_block_size > kArenaDedicatedMinBytes;
+        const size_t new_block_size = dedicated ? min_block_size
+                                    : (min_block_size > growth_size ? min_block_size
+                                                                    : growth_size);
 
         arena_block_t* new_block = create_arena_block(new_block_size);
         if (!new_block) {
@@ -786,11 +806,31 @@ void* arena_allocate_aligned(arena_t* arena, size_t size, size_t alignment) {
             arena_unlock(arena);
             return nullptr;
         }
+        new_block->dedicated = dedicated;
+        arena->total_allocated += new_block->size;  // see arena_create
 
-        // Link the new block to the front
+        if (dedicated) {
+            const size_t off = align_block_offset(new_block, 0, alignment);
+            void* ptr = new_block->memory + off;
+            const arena_scope_t* top = arena->current_scope;
+            if (!top || top->block != arena->current_block) {
+                // Every scope mark is older than current_block, so the slot
+                // directly behind it is still inside every scope's span.
+                new_block->used = off + aligned_size;
+                new_block->next = arena->current_block->next;
+                arena->current_block->next = new_block;
+            } else {
+                new_block->used = new_block->size;   // full: bump moves on
+                new_block->next = arena->current_block;
+                arena->current_block = new_block;
+            }
+            arena_unlock(arena);
+            return ptr;
+        }
+
+        // Link the new growth block to the front
         new_block->next = arena->current_block;
         arena->current_block = new_block;
-        arena->total_allocated += new_block->size;  // see arena_create
 
         block = new_block;
         current_used = align_block_offset(block, 0, alignment);
@@ -1610,21 +1650,21 @@ void arena_reset(arena_t* arena) {
     arena_block_t* first_block = nullptr;
     arena_block_t* block = arena->current_block;
 
-    // Find the last block (first allocated)
+    // Keep the oldest growth block (the arena's first block). A dedicated
+    // block linked behind the first block can sit at the tail; it is freed.
     while (block) {
-        if (block->next == nullptr) {
-            first_block = block;
-            break;
-        }
+        if (!block->dedicated) first_block = block;
         block = block->next;
     }
 
     // Free all blocks except the first
     block = arena->current_block;
-    while (block && block != first_block) {
+    while (block) {
         arena_block_t* next = block->next;
-        arena->total_allocated -= block->size;
-        free_arena_block(block);
+        if (block != first_block) {
+            arena->total_allocated -= block->size;
+            free_arena_block(block);
+        }
         block = next;
     }
 

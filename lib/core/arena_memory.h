@@ -46,6 +46,8 @@ struct arena_block {
     void* backing_base;    // OS page-hook base address (NULL when malloc-backed)
     size_t backing_pages;  // Number of OS pages owned by backing_base
     bool page_backed;      // True when allocated through eshkol_os_page_hooks_t
+    bool dedicated;        // Holds one large allocation; never a bump block and
+                           // never sets the arena's growth size
 };
 
 // Arena scope for nested allocation contexts
