@@ -21,6 +21,9 @@
 /* Version 3 stores a function's parameter field as LEB128 (0 = variadic,
  * k + 1 = k fixed parameters) instead of one byte; nothing else differs. */
 #define OS_ESKB_VERSION_WIDE_ARITY 3u
+/* Normalised descriptor arity for a variadic procedure; no parameter count
+ * can collide with it. */
+#define OS_VM_ARITY_VARIADIC 0xFFFFFFFFu
 #define OS_ESKB_SECTION_CONST    0u
 #define OS_ESKB_SECTION_CODE     1u
 #define OS_ESKB_SECTION_META     2u
@@ -260,19 +263,21 @@ static int os_eskb_read_bytes(os_eskb_reader_t* r, void* out, size_t n) {
 
 static int os_eskb_read_leb(os_eskb_reader_t* r, uint64_t* out);
 
-/* A function descriptor's parameter field, normalised so 0 means "takes no
- * arguments": version 2 stores the count in one byte (255 = variadic),
- * version 3 stores LEB128 0 = variadic, k + 1 = k parameters. */
+/* A function descriptor's parameter field, normalised to a plain count with
+ * OS_VM_ARITY_VARIADIC for a variadic procedure: version 2 stores the count
+ * in one byte (255 meaning variadic), version 3 stores LEB128 0 = variadic,
+ * k + 1 = k parameters. The normalised form keeps a procedure of exactly 255
+ * parameters distinct from a variadic one. */
 static int os_eskb_read_params(os_eskb_reader_t* r, uint32_t version, uint64_t* out) {
     if (version == OS_ESKB_VERSION) {
         uint8_t np = 0u;
         if (os_eskb_read_u8(r, &np) < 0) return -1;
-        *out = np;
+        *out = np == 255u ? OS_VM_ARITY_VARIADIC : np;
         return 0;
     }
     uint64_t code = 0u;
-    if (os_eskb_read_leb(r, &code) < 0 || code > 0xFFFFFFFFull) return -1;
-    *out = code == 0u ? 255u : code - 1u;
+    if (os_eskb_read_leb(r, &code) < 0 || code >= 0xFFFFFFFFull) return -1;
+    *out = code == 0u ? OS_VM_ARITY_VARIADIC : code - 1u;
     return 0;
 }
 
@@ -368,7 +373,7 @@ typedef struct os_vm_instr {
 
 typedef struct os_vm_func_desc {
     char* name;
-    uint32_t n_params;   /* parameter count (255 for variadic); entries need 0 */
+    uint32_t n_params;   /* parameter count, or OS_VM_ARITY_VARIADIC */
     uint32_t n_locals;
     uint32_t n_upvalues;
     uint32_t code_offset;

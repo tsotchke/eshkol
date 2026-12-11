@@ -1,5 +1,6 @@
 #include "eshkol/backend/vm_limits.h"
 #include "eshkol/backend/vm_func_arity.h"
+#include "eshkol/eshkol.h"
 #include <limits.h>
 
 /* Private packed-tail error ABI. Native 237 keeps its historical one-message
@@ -7,6 +8,9 @@
 #define VM_NATIVE_ERROR_WITH_IRRITANTS 2231
 #define VM_NATIVE_APPLY_PACKED 2232
 #define VM_NATIVE_MATCH_LITERAL 2233
+/* Reverses a freshly built, unshared list spine in place. Only the operand
+ * list the compiler just consed is ever passed to it. */
+#define VM_NATIVE_REVERSE_FRESH_LIST 2234
 
 /* Pack a function's declared arity (a fixed count of any size, or
  * VM_FUNC_ARITY_VARIADIC) into the high bits of its func-PC constant; see

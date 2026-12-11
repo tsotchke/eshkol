@@ -114,6 +114,18 @@ selects the embedded variant.
 > knowledge-base persistence file format (v2) in `lib/core/kb_persistence.cpp`;
 > that is not VM bytecode.
 
+## Dynamic-extent capacity
+
+The dynamic-wind stack and the `parameterize` binding stack grow with nesting
+depth rather than sitting at a fixed size. They are VM-owned `malloc` storage
+outside the Eshkol heap that `ESHKOL_MAX_HEAP` bounds, so their size is stated
+here: each wind entry is two tagged values (32 bytes on a 64-bit build) and
+each parameter binding one, and both stacks stop at `VM_MAX_WIND_DEPTH`
+(4194304 entries, so at most about 128 MB and 64 MB respectively). Reaching
+that ceiling, or a failed growth below it, raises a catchable error naming the
+depth; it is never a fatal overflow. In practice the operand stack
+(`ESHKOL_VM_STACK_SIZE`) bounds recursive nesting first.
+
 ## Shared runtime behavior
 
 The VM's record predicates distinguish record types, and a record accessor

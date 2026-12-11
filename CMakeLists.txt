@@ -10021,10 +10021,22 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     # on, each pinned to its expected transcript on every engine path.
     foreach(_agreement
             internal_define_binding_initializer append_improper_tail
-            closure_nesting_depth dynamic_extent_depth wide_arity
-            operand_evaluation_order procedure_print toplevel_define_reentry)
+            closure_nesting_depth dynamic_extent_depth
+            operand_evaluation_order procedure_print toplevel_define_reentry
+            toplevel_continuation_reentry_cases)
         add_vm_transcript_test(vm_engine_agreement_${_agreement}
             tests/vm_parity/engine_agreement/${_agreement}.esk)
+    endforeach()
+    foreach(_large long_operand_list long_operand_list_beyond_stack wide_arity)
+        add_test(NAME vm_engine_agreement_${_large}
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/large_programs_engine_agreement.py"
+                "$<TARGET_FILE:eshkol-run>" "$<TARGET_FILE:eshkol-vm-standalone-test>"
+                "${CMAKE_CURRENT_BINARY_DIR}" ${_large})
+        set_tests_properties(vm_engine_agreement_${_large} PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 1800
+            PASS_REGULAR_EXPRESSION "PASS: ${_large} agrees"
+            FAIL_REGULAR_EXPRESSION "FAIL:")
     endforeach()
     add_test(NAME vm_engine_agreement_large_unit
         COMMAND "${Python3_EXECUTABLE}"

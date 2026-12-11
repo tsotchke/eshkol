@@ -1476,6 +1476,34 @@ ESHKOL_STATIC_ASSERT(sizeof(eshkol_closure_env_t) == sizeof(uint64_t),
 #define ESHKOL_CLOSURE_FLAG_NAMED          CLOSURE_FLAG_NAMED     // Alias for consistency
 
 /**
+ * @brief Most parameters a procedure may declare, on every engine.
+ *
+ * A declaration wider than this is refused where it is written, by the native
+ * code generator and by the bytecode compiler, with the same diagnostic.
+ * The bound is the point up to which native compilation stays linear in the
+ * parameter count: a call passes one staged argument per parameter, and the
+ * parameter list itself costs one argument slot each.
+ */
+#define ESHKOL_MAX_PARAMETERS 4096
+
+/**
+ * @brief Most FIXED parameters a procedure may have to be called through a
+ *        procedure VALUE (a closure, rather than by name).
+ *
+ * A call through a value does not know which procedure it will enter, so it
+ * dispatches on the arity the callee reports: one arm per fixed arity, each
+ * entering the procedure with that many arguments. The arms are quadratic in
+ * this bound and nothing else at a call site is, so the bound is what keeps a
+ * wide call linear in its argument count. It is also the range a closure
+ * object records its arity in (@ref eshkol_closure_t::input_arity).
+ *
+ * A procedure with more fixed parameters than this is still declared and
+ * called by name; applying it as a value raises a catchable error that names
+ * the limit. Both engines use the same wording.
+ */
+#define ESHKOL_MAX_VALUE_CALL_PARAMETERS 255
+
+/**
  * @brief Full closure object: function pointer plus captured environment.
  *
  * Allocated whenever a closure-returning form (lambda, named let, etc.)

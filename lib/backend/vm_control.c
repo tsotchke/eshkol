@@ -168,10 +168,14 @@ static int vm_capture_continuation_dynamic_state(VM* vm,
  * and `set!` are store effects and R7RS re-entry does not undo them.
  *
  * The one shape this representation cannot express is a top-level binding
- * whose slot sits *above* the resumed stack top: restoring the snapshot would
- * have to put operands where a live binding now lives. The VM keeps the store
- * and the operand stack in one array, so there is no correct answer here —
- * it fails LOUDLY rather than resuming onto a corrupted store.
+ * whose slot sits *above* the resumed stack top: the bytecode addresses the
+ * operands of every later form by absolute slot index, so resuming either
+ * overwrites that live binding with operands or misaligns every later slot.
+ * The VM keeps the store and the operand stack in one array, so there is no
+ * correct answer here — it fails LOUDLY rather than resuming onto a corrupted
+ * store. (A main-program continuation is restored in place; only a
+ * coroutine's fp-relative slice can be relocated, which is why this is a
+ * refusal rather than a shift.)
  *
  * Returns 1 on success, 0 with vm->error set on failure.
  */

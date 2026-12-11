@@ -17,6 +17,9 @@ native_mode = [] if re.search(r"^;; STDLIB: yes$", text, re.M) else ["-n"]
 # A program that exercises a bytecode-VM capability the native engine does
 # not provide names the reason; only the two VM paths run it.
 vm_only = re.search(r"^;; VM-ONLY: .+$", text, re.M)
+# A program whose bytecode image would exceed ESHKOL_VM_MAX_CODE says so;
+# only the VM source path runs it.
+vm_source_only = re.search(r"^;; VM-SOURCE-ONLY: .+$", text, re.M)
 env = dict(os.environ, ESHKOL_VM_NO_DISASM="1", ESHKOL_JIT_CACHE="0")
 framing = re.compile(rb"^(?:\[ESKB\]|=== Eshkol VM|=== Execution complete ===|\s*\[compiled:)")
 
@@ -43,11 +46,13 @@ with tempfile.TemporaryDirectory(prefix=source.stem + "-", dir=work_root) as wor
         run([runner, *native_mode, "-O0", "-r", source, lib])
         run([runner, *native_mode, "-O0", source, lib, "-o", artifact], compile_only=True)
     run([vm, source])
-    run([runner, "--profile", "hosted-vm", "--emit-eskb", bytecode, source, lib],
-        compile_only=True)
+    if not vm_source_only:
+        run([runner, "--profile", "hosted-vm", "--emit-eskb", bytecode, source, lib],
+            compile_only=True)
     if diagnostic:
         assert not artifact.exists() and not bytecode.exists()
     else:
         if not vm_only:
             run([artifact], can_refuse=False)
-        run([vm, bytecode], can_refuse=False)
+        if not vm_source_only:
+            run([vm, bytecode], can_refuse=False)

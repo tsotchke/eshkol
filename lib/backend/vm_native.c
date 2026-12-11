@@ -19379,6 +19379,26 @@ tensor_inverse_done:
         break;
     }
 
+    case VM_NATIVE_REVERSE_FRESH_LIST: {
+        /* Reverse the spine of a list this expression just built, in place:
+         * the compiler conses an operand list in evaluation order (which
+         * yields the reverse of the written order) using one accumulator
+         * slot, so the operand stack depth stays constant however long the
+         * list is. The spine is unshared, so reversing it allocates nothing
+         * and no other value can observe the mutation. */
+        Value list = vm_pop(vm);
+        Value previous = NIL_VAL;
+        while (list.type == VAL_PAIR && is_valid_heap_ptr(vm, list.as.ptr)) {
+            HeapObject* cell = vm->heap.objects[list.as.ptr];
+            Value next = cell->cons.cdr;
+            cell->cons.cdr = previous;
+            previous = list;
+            list = next;
+        }
+        vm_push(vm, previous);
+        break;
+    }
+
     case VM_NATIVE_MATCH_LITERAL: {
         /* A literal pattern matches a value equal to it: equal?, which
          * compares numbers, characters, booleans and symbols by eqv? and

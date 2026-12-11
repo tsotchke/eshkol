@@ -1,0 +1,20 @@
+; FILED: a top-level definition's continuation, re-entered after a LATER
+; top-level define has established its own binding slot, is refused by the
+; bytecode VM: top-level bindings and operands share one array, and the
+; bytecode addresses every later form's operands by absolute slot index, so
+; the snapshot cannot be resumed under a store that has grown above it
+; (vm_restore_continuation_stack; ADR-0020 store/control boundary).
+; native -r : (first 1 10) / (again 2 20) / (again 3 30) / done
+; vm        : (first 1 10) then "cannot resume this continuation — 1 top-level
+;             binding slot(s) were established after it was captured" (a loud
+;             refusal, never a wrong answer)
+(define k #f)
+(define n 0)
+(define v (call/cc (lambda (c) (set! k c) 'first)))
+(set! n (+ n 1))
+(define after-capture (* 10 n))
+(define (resume tag) (if (< n 3) (k tag) 'done))
+(display (list v n after-capture))
+(newline)
+(display (resume 'again))
+(newline)

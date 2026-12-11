@@ -132,6 +132,7 @@ found by the generative sweep, `scripts/run_vm_diff_sweep.py`), alongside two
 |---|---|
 | `display_newline_per_call.esk` | display appends a newline per call (the newline normalization above masks exactly this) |
 | `apply_non_list_argument.esk` | `(apply + 0)` returns 0 natively and raises on the VM |
+| `continuation_reentry_after_later_define.esk` | a top-level definition's continuation cannot be resumed once a later top-level define has claimed a slot above it (loud refusal on the VM) |
 | `vm_tail_arity_ok.esk` | `CONTROL`: mutual tail calls between procedures of different arity are O(1) on the VM |
 | `vm_tail_indirect_ok.esk` | `CONTROL`: an indirect tail call through a procedure parameter is O(1) on the VM |
 

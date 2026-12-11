@@ -464,17 +464,49 @@ static void vm_predeclare_scope_definitions(FuncChunk* c, Node* node,
     }
 }
 
-/* The chunk chain from @p c (depth 0) out to the root chunk. Lambda nesting
- * has no fixed ceiling, so free-variable resolution walks it on demand. */
+/* The chunk chain from @p c (index 0) out to the root chunk, materialised
+ * once per resolution so a reference costs one walk rather than one per
+ * level examined. Lambda nesting has no fixed ceiling, so the chain is
+ * sized to the nesting actually present; the small inline buffer covers
+ * ordinary programs without allocating. */
+#define VM_CHUNK_CHAIN_INLINE 64
+typedef struct {
+    FuncChunk** items;
+    FuncChunk* inlined[VM_CHUNK_CHAIN_INLINE];
+    int depth;
+} VmChunkChain;
+
 static int vm_chunk_chain_depth(const FuncChunk* c) {
     int depth = 0;
     for (const FuncChunk* p = c; p; p = p->enclosing) depth++;
     return depth;
 }
 
-static FuncChunk* vm_chunk_ancestor(FuncChunk* c, int level) {
-    while (c && level-- > 0) c = c->enclosing;
-    return c;
+/* Fills @p chain and returns its depth, or 0 when the chain could not be
+ * materialised (the caller then resolves nothing and the name is reported
+ * as it would be with no enclosing scope). */
+static int vm_chunk_chain_open(VmChunkChain* chain, FuncChunk* c) {
+    chain->depth = vm_chunk_chain_depth(c);
+    chain->items = chain->inlined;
+    if (chain->depth > VM_CHUNK_CHAIN_INLINE) {
+        FuncChunk** grown = (FuncChunk**)malloc((size_t)chain->depth * sizeof(*grown));
+        if (!grown) {
+            vm_compile_error("unable to walk the enclosing scopes of a reference",
+                             "the compiler could not record the scope chain");
+            chain->depth = 0;
+            return 0;
+        }
+        chain->items = grown;
+    }
+    int i = 0;
+    for (FuncChunk* p = c; p; p = p->enclosing) chain->items[i++] = p;
+    return chain->depth;
+}
+
+static void vm_chunk_chain_close(VmChunkChain* chain) {
+    if (chain->items != chain->inlined) free(chain->items);
+    chain->items = chain->inlined;
+    chain->depth = 0;
 }
 
 /* Push the list of node->children[first..] with the elements evaluated left
@@ -484,28 +516,46 @@ static FuncChunk* vm_chunk_ancestor(FuncChunk* c, int level) {
  * the held values are dropped from under it. */
 static void vm_compile_operand_list(FuncChunk* c, Node* node, int first) {
     int base = c->n_locals;
-    int n = node->n_children - first;
-    int first_slot = c->n_locals;
-    for (int i = first; i < node->n_children; i++) {
-        compile_expr(c, node->children[i], 0);
-        add_operand_local(c);
-    }
+    /* One accumulator slot plus the element being consed: the operand stack
+     * depth this form needs does not grow with the list's length, however
+     * many elements are written. */
     chunk_emit(c, OP_NIL, 0);
-    for (int i = n - 1; i >= 0; i--) {
-        chunk_emit(c, OP_GET_LOCAL, first_slot + i);
-        chunk_emit(c, OP_CONS, 0);
+    int acc = add_operand_local(c);
+    if (acc < 0) {
+        vm_compile_error("unable to allocate the operand-list accumulator", NULL);
+        c->n_locals = base;
+        return;
     }
-    if (n > 0) chunk_emit(c, OP_POPN, n);
+    for (int i = first; i < node->n_children; i++) {
+        /* The copy of the accumulator sits on the stack while the element
+         * compiles, so it occupies a tracked slot: a binding form in the
+         * element then allocates above it instead of over it. */
+        int element_base = c->n_locals;
+        chunk_emit(c, OP_GET_LOCAL, acc);
+        add_operand_local(c);
+        compile_expr(c, node->children[i], 0);
+        c->n_locals = element_base;
+        chunk_emit(c, OP_CONS, 0);          /* car = this element, cdr = acc */
+        chunk_emit(c, OP_SET_LOCAL, acc);
+    }
+    chunk_emit(c, OP_GET_LOCAL, acc);
+    chunk_emit(c, OP_NATIVE_CALL, VM_NATIVE_REVERSE_FRESH_LIST);
+    chunk_emit(c, OP_POPN, 1);              /* retire the accumulator slot */
     c->n_locals = base;
 }
 
-/* A procedure's declared fixed-parameter count must fit the arity encoding
- * (inc/eshkol/backend/vm_func_arity.h). Past it the compile is refused with
- * a diagnostic, never accepted with the count silently dropped. */
+/* One parameter-count bound for every engine: ESHKOL_MAX_PARAMETERS
+ * (inc/eshkol/eshkol.h). A wider declaration is refused where it is written,
+ * in the same terms the native code generator uses, instead of being
+ * compiled with its arity silently dropped. The arity encoding
+ * (inc/eshkol/backend/vm_func_arity.h) represents far more than this. */
 static int vm_check_declared_arity(int fixed_params, const char* name) {
-    if (fixed_params <= VM_FUNC_ARITY_MAX) return 1;
-    vm_compile_error("a procedure declares more fixed parameters than the "
-                     "bytecode arity encoding represents", name);
+    if (fixed_params <= ESHKOL_MAX_PARAMETERS) return 1;
+    char message[160];
+    snprintf(message, sizeof(message),
+             "a procedure may declare at most %d parameters; this one declares %d",
+             ESHKOL_MAX_PARAMETERS, fixed_params);
+    vm_compile_error(message, name);
     return 0;
 }
 
@@ -5657,18 +5707,19 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
         const char* name = vm_macro_capture_name(identifier, capture_key,
                                                  sizeof(capture_key));
         /* Every enclosing chunk is searched, however deep the nesting. */
-        int depth = vm_chunk_chain_depth(c);
+        VmChunkChain chain;
+        int depth = vm_chunk_chain_open(&chain, c);
         int found = 0;
         /* Nearest enclosing scope first — see the read path's note. Walking
          * outermost-first made `set!` on a shadowed name assign the TOP-LEVEL
          * binding rather than the nearer one the reference reads. */
         for (int d = 1; d < depth && !found; d++) {
-            int enc_slot = resolve_macro_local(vm_chunk_ancestor(c, d), identifier);
+            int enc_slot = resolve_macro_local(chain.items[d], identifier);
             if (enc_slot >= 0) {
                 /* Check if the source variable is boxed */
                 int var_boxed = 0;
-                for (int li = vm_chunk_ancestor(c, d)->n_locals - 1; li >= 0; li--) {
-                    if (vm_chunk_ancestor(c, d)->locals[li].slot == enc_slot && vm_chunk_ancestor(c, d)->locals[li].boxed) {
+                for (int li = chain.items[d]->n_locals - 1; li >= 0; li--) {
+                    if (chain.items[d]->locals[li].slot == enc_slot && chain.items[d]->locals[li].boxed) {
                         var_boxed = 1; break;
                     }
                 }
@@ -5676,7 +5727,7 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
                 int prev_slot = enc_slot;
                 int prev_is_local = 1;
                 for (int level = d - 1; level >= 0; level--) {
-                    FuncChunk* fc = vm_chunk_ancestor(c, level);
+                    FuncChunk* fc = chain.items[level];
                     int uv_idx = -1;
                     for (int i = 0; i < fc->n_upvalues; i++) {
                         if (strcmp(fc->upvalues[i].name, name) == 0) {
@@ -5726,6 +5777,7 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
                 }
             }
         }
+        vm_chunk_chain_close(&chain);
         if (!found) {
             char detail[256];
             snprintf(detail, sizeof(detail), "set! target '%s' is not defined", name);
@@ -6623,7 +6675,8 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
          * This implements Lox-style upvalue chains. */
         {
             /* Build the chain of FuncChunks from current to root */
-            int depth = vm_chunk_chain_depth(c);
+            VmChunkChain chain;
+            int depth = vm_chunk_chain_open(&chain, c);
 
             /* Search from the NEAREST enclosing scope outward. chain[0] is the
              * current chunk and chain[depth-1] is `main`, and the VM binds every
@@ -6635,12 +6688,12 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
              * lambda captured main's `qg` rather than g's parameter. Nearest
              * binding wins, as R7RS 4.1.1 requires. */
             for (int d = 1; d < depth; d++) {
-                int enc_slot = resolve_macro_local(vm_chunk_ancestor(c, d), node);
+                int enc_slot = resolve_macro_local(chain.items[d], node);
                 if (enc_slot >= 0) {
                     /* Found at level d. Check if it's boxed at the source. */
                     int var_boxed = 0;
-                    for (int li = vm_chunk_ancestor(c, d)->n_locals - 1; li >= 0; li--) {
-                        if (vm_chunk_ancestor(c, d)->locals[li].slot == enc_slot && vm_chunk_ancestor(c, d)->locals[li].boxed) {
+                    for (int li = chain.items[d]->n_locals - 1; li >= 0; li--) {
+                        if (chain.items[d]->locals[li].slot == enc_slot && chain.items[d]->locals[li].boxed) {
                             var_boxed = 1; break;
                         }
                     }
@@ -6650,7 +6703,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
                     int prev_is_local = 1;
 
                     for (int level = d - 1; level >= 0; level--) {
-                        FuncChunk* fc = vm_chunk_ancestor(c, level);
+                        FuncChunk* fc = chain.items[level];
                         int uv_idx = -1;
                         for (int i = 0; i < fc->n_upvalues; i++) {
                             if (strcmp(fc->upvalues[i].name, capture_name) == 0) {
@@ -6686,16 +6739,18 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
                     }
                     if (final_uv >= 0) {
                         chunk_emit(c, OP_GET_UPVALUE, final_uv);
-                        vm_emit_binding_read(c, vm_local_binding_id(vm_chunk_ancestor(c, d), enc_slot));
+                        vm_emit_binding_read(c, vm_local_binding_id(chain.items[d], enc_slot));
                         /* Unbox if the captured variable is boxed */
                         if (final_boxed) {
                             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
                             chunk_emit(c, OP_VEC_REF, 0);
                         }
+                        vm_chunk_chain_close(&chain);
                         return;
                     }
                 }
             }
+            vm_chunk_chain_close(&chain);
         }
         if (strcmp(node->symbol, "??") == 0) {
             /* An unbound `??` is a synthesis hole (ADR-0052). Holes are
