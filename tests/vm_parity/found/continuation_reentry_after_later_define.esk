@@ -5,9 +5,11 @@
 ; the snapshot cannot be resumed under a store that has grown above it
 ; (vm_restore_continuation_stack; ADR-0020 store/control boundary).
 ; native -r : (first 1 10) / (again 2 20) / (again 3 30) / done
-; vm        : (first 1 10) then "cannot resume this continuation — 1 top-level
-;             binding slot(s) were established after it was captured" (a loud
-;             refusal, never a wrong answer)
+; vm        : (first 1 10) then a CATCHABLE error, "this continuation cannot
+;             be re-entered on the bytecode VM: 1 top-level definition(s)
+;             written after it was captured now occupy stack slots above it"
+;             — a guard around the call sees it; unhandled it is loud. Never a
+;             wrong answer.
 (define k #f)
 (define n 0)
 (define v (call/cc (lambda (c) (set! k c) 'first)))
@@ -18,3 +20,5 @@
 (newline)
 (display (resume 'again))
 (newline)
+; A guard around the re-entry catches it on the VM and never runs natively:
+;   (guard (e (#t 'caught)) (k 'again))

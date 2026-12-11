@@ -6,6 +6,12 @@
       "class": "vm-differs",
       "pattern": "\\(let [a-z]+[0-9]+ \\(\\([^\\n]*\\(lambda",
       "note": "A lambda created inside a named-let body reads a variable from outside the loop with the wrong value on the VM: (define (f k) (let g ((x 1)) (lambda (y) (list y k x)))) ((f 10) 5) gives (5 5 1) on the VM, (5 10 1) natively."
+    },
+    {
+      "id": "vm-continuation-reentry-after-later-define",
+      "class": "vm-error",
+      "pattern": "call/cc|call-with-current-continuation",
+      "note": "A top-level definition written below a call/cc capture takes a stack slot above it, and the VM keeps top-level bindings in the operand stack, so re-entering that continuation raises a catchable error instead of resuming (tests/vm_parity/found/continuation_reentry_after_later_define.esk)."
     }
   ],
   "quick_baseline": {

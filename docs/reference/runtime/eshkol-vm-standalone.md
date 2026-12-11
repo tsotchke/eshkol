@@ -114,6 +114,19 @@ selects the embedded variant.
 > knowledge-base persistence file format (v2) in `lib/core/kb_persistence.cpp`;
 > that is not VM bytecode.
 
+## Re-entering a top-level continuation
+
+The VM keeps top-level bindings in the operand stack, below the boundary a
+continuation captures (ADR-0020). A continuation captured at the top level can
+therefore be re-entered freely, with one exception: if a top-level definition
+written *after* the capture has since taken a slot above it, re-entering would
+have to overwrite that binding or move every later operand, because the
+bytecode addresses each form's operands by absolute slot index. The VM raises a
+catchable error naming the number of definitions involved instead; `guard` and
+`with-exception-handler` see it like any other condition. Writing those
+definitions above the capture, or running the program on the native engine,
+avoids it (`tests/vm_parity/found/continuation_reentry_after_later_define.esk`).
+
 ## Dynamic-extent capacity
 
 The dynamic-wind stack and the `parameterize` binding stack grow with nesting
