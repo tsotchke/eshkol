@@ -379,6 +379,16 @@ typedef struct {
     int32_t* roots;
     int32_t  n_roots;
     int32_t  cap_roots;
+    /* Remembered set: objects owned by an OLDER region (or the global heap)
+     * into which a store put a reference to an object of this region. With
+     * the root set, these are the only places a reference into this region
+     * can come from, so the exit marks from them instead of from the whole
+     * heap (heap_write_barrier, vm_evac_mark_roots). */
+    int32_t* remembered;
+    int32_t  n_remembered;
+    int32_t  cap_remembered;
+    uint32_t region_id;          /* stamp for remembered-set deduplication */
+    uint64_t unbarriered_at_push; /* Heap.unbarriered_events when pushed */
 } VmHeapRegionSlots;
 
 /** @brief A run of free object-table indices handed over in one piece.
@@ -445,6 +455,20 @@ typedef struct {
     uint64_t last_exit_slot_ops;
     uint64_t last_exit_freed;
     int      last_exit_bulk;     /* 1 when the exit returned its indices in bulk */
+    /* Owning region depth of each object (0 = global heap), sized with
+     * `objects`: set at allocation, lowered when an exit promotes the object.
+     * NULL after an allocation failure, which disables the remembered-set
+     * mark. */
+    uint8_t*  slot_depth;
+    uint32_t* rem_stamp;         /* region_id an object was last remembered in */
+    uint32_t  next_region_id;
+    /* Mutations the write barrier did not see: a native call outside the
+     * audited list, a store whose value could not be classified, or a
+     * remembered-set entry that could not be recorded. A region whose exit
+     * sees this counter changed since its push marks from the whole heap. */
+    uint64_t  unbarriered_events;
+    int       evac_mark_depth;   /* nonzero: the mark follows only this depth */
+    int       last_exit_remembered; /* 1 when the last exit used the remembered set */
     int32_t* evac_survivors;     /* region objects found live by the mark */
     int32_t  n_evac_survivors;
     int32_t  cap_evac_survivors;
@@ -518,6 +542,12 @@ static void heap_init(Heap* h) {
     h->evac_survivors = NULL;
     h->n_evac_survivors = h->cap_evac_survivors = 0;
     h->evac_survivors_failed = 0;
+    h->slot_depth = (uint8_t*)calloc((size_t)h->capacity, 1);
+    h->rem_stamp = (uint32_t*)calloc((size_t)h->capacity, sizeof(uint32_t));
+    h->next_region_id = 1;
+    h->unbarriered_events = 0;
+    h->evac_mark_depth = 0;
+    h->last_exit_remembered = 0;
     h->regions_reclaimed = 0;
     h->regions_pinned = 0;
     h->objects_reclaimed = 0;
@@ -698,6 +728,26 @@ static int heap_grow_table(Heap* h, int32_t new_cap) {
             h->slot_pos = NULL;
         }
     }
+    if (h->slot_depth) {
+        uint8_t* d = (uint8_t*)realloc(h->slot_depth, (size_t)new_cap);
+        if (d) {
+            memset(d + h->capacity, 0, (size_t)(new_cap - h->capacity));
+            h->slot_depth = d;
+        } else {
+            free(h->slot_depth);
+            h->slot_depth = NULL;
+        }
+    }
+    if (h->rem_stamp) {
+        uint32_t* r = (uint32_t*)realloc(h->rem_stamp, (size_t)new_cap * sizeof(uint32_t));
+        if (r) {
+            memset(r + h->capacity, 0, (size_t)(new_cap - h->capacity) * sizeof(uint32_t));
+            h->rem_stamp = r;
+        } else {
+            free(h->rem_stamp);
+            h->rem_stamp = NULL;
+        }
+    }
     h->capacity = new_cap;
     return 1;
 }
@@ -791,9 +841,83 @@ static int32_t heap_alloc(Heap* h) {
         free(h->ad_pair_nodes[slot].captures);
         h->ad_pair_nodes[slot] = (VmAdPairNodes){0, -1, -1, NULL, 0};
     }
+    if (h->slot_depth) h->slot_depth[slot] = (uint8_t)h->regions.depth;
+    if (h->rem_stamp) h->rem_stamp[slot] = 0;
     if (h->regions.depth > 0) heap_region_record_slot(h, slot);
     heap_check_budget(h);
     return slot;
+}
+
+/** @return 1 and the heap index when @p v names a heap object, 0 for an
+ *          immediate, -1 for a ValType this classification does not know.
+ *
+ * TOTAL over ValType, shared by the write barrier and the region evacuator
+ * (vm_evac_value_ref). A new ValType falls to -1, which both treat as "could
+ * be a reference": the barrier counts an unbarriered event, the evacuator
+ * pins. */
+static int heap_value_ref(Value v, int32_t* out_index) {
+    switch ((int)v.type) {
+    case VAL_NIL: case VAL_INT: case VAL_FLOAT: case VAL_BOOL:
+    case VAL_VOID: case VAL_CHAR: case VAL_EOF:
+        return 0;
+    case VAL_PAIR: case VAL_CLOSURE: case VAL_STRING: case VAL_VECTOR:
+    case VAL_TENSOR: case VAL_KB: case VAL_COMPLEX: case VAL_RATIONAL:
+    case VAL_BIGNUM: case VAL_DUAL: case VAL_FACTOR_GRAPH: case VAL_CONTINUATION:
+    case VAL_WORKSPACE: case VAL_SUBST: case VAL_HASH: case VAL_BYTEVECTOR:
+    case VAL_PARAMETER_OBJ: case VAL_AD_TAPE: case VAL_ERROR_OBJ:
+    case VAL_MANIFOLD: case VAL_PORT: case VAL_HYPER_DUAL:
+    case VAL_RIEMANNIAN_ADAM_STATE: case VAL_FUTURE: case VAL_MULTI_VALUE:
+    case VAL_SYMBOL: case VAL_I128: case VAL_PRNG:
+        *out_index = v.as.ptr;
+        return 1;
+    default:
+        return -1;
+    }
+}
+
+/** @brief Record a mutation the write barrier could not account for, so the
+ *         exit of every region open now marks from the whole heap. */
+static inline void heap_note_unbarriered(Heap* h) {
+    if (h->regions.depth > 0) h->unbarriered_events++;
+}
+
+/** @brief Add @p container to the remembered set of the region at depth
+ *         @p depth (1-based), once per region. */
+static void heap_remember(Heap* h, int depth, int32_t container) {
+    VmHeapRegionSlots* rs = &h->region_slots[depth - 1];
+    if (h->rem_stamp[container] == rs->region_id) return;
+    if (rs->n_remembered >= rs->cap_remembered) {
+        int32_t cap = rs->cap_remembered > 0 ? rs->cap_remembered * 2 : 64;
+        int32_t* grown = (int32_t*)realloc(rs->remembered, (size_t)cap * sizeof(int32_t));
+        if (!grown) { h->unbarriered_events++; return; }
+        rs->remembered = grown;
+        rs->cap_remembered = cap;
+    }
+    rs->remembered[rs->n_remembered++] = container;
+    h->rem_stamp[container] = rs->region_id;
+}
+
+/** @brief Region write barrier: @p v has just been stored into heap object
+ *         @p container.
+ *
+ * When the stored object belongs to a younger region than the container, the
+ * container is remembered by that region: at its exit the region marks from
+ * the container's fields as well as from the root set. Stores into the
+ * operand stack need no barrier (the stack is a root). Every store into an
+ * existing heap object made by VM opcodes goes through here; native calls
+ * outside the audited list count as unbarriered instead
+ * (vm_native_store_audited). */
+static void heap_write_barrier(Heap* h, int32_t container, Value v) {
+    if (h->regions.depth <= 0) return;
+    int32_t vi = -1;
+    int kind = heap_value_ref(v, &vi);
+    if (kind == 0) return;
+    if (kind < 0 || !h->slot_depth || !h->rem_stamp) { h->unbarriered_events++; return; }
+    if (vi < 0 || vi >= h->capacity || container < 0 || container >= h->capacity) return;
+    int dv = h->slot_depth[vi], dc = h->slot_depth[container];
+    if (dv <= dc) return;                      /* value lives at least as long */
+    if (dv > h->regions.depth) { h->unbarriered_events++; return; }
+    heap_remember(h, dv, container);
 }
 
 /** @brief Push a new arena region scope onto the heap (see OALR — objects
@@ -805,8 +929,20 @@ static int heap_region_push(Heap* h, const char* name, size_t size_hint) {
     if (d >= 0 && d < VM_ARENA_MAX_REGIONS) {
         h->region_slots[d].n_slots = 0;
         h->region_slots[d].n_roots = 0;
+        h->region_slots[d].n_remembered = 0;
         h->region_slots[d].pinned = 0;
         h->region_slots[d].pin_reason = NULL;
+        h->region_slots[d].unbarriered_at_push = h->unbarriered_events;
+        if (h->next_region_id == 0) {
+            /* The stamp space wrapped: forget every stamp so no object reads
+             * as already remembered by a region that merely reuses an id. */
+            if (h->rem_stamp) memset(h->rem_stamp, 0, (size_t)h->capacity * sizeof(uint32_t));
+            for (int i = 0; i < VM_ARENA_MAX_REGIONS; i++) h->region_slots[i].region_id = 0;
+            h->next_region_id = 1;
+            for (int i = 0; i <= d; i++) h->region_slots[i].region_id = h->next_region_id++;
+        } else {
+            h->region_slots[d].region_id = h->next_region_id++;
+        }
     }
     return 1;
 }
@@ -881,7 +1017,10 @@ static void heap_destroy(Heap* h) {
     for (int i = 0; i < VM_ARENA_MAX_REGIONS; i++) {
         free(h->region_slots[i].slots);
         free(h->region_slots[i].roots);
+        free(h->region_slots[i].remembered);
     }
+    free(h->slot_depth); h->slot_depth = NULL;
+    free(h->rem_stamp); h->rem_stamp = NULL;
     memset(h->region_slots, 0, sizeof(h->region_slots));
     while (h->free_chunks) {
         VmFreeSlotChunk* c = h->free_chunks;
@@ -1402,6 +1541,7 @@ static void vm_close_open_upvalues_from(VM* vm, int first_dead_slot) {
             cl->closure.open_slots && cl->closure.open_slots[e.uv] == e.slot) {
             if (e.slot >= 0 && e.slot < vm->sp) {
                 cl->closure.upvalues[e.uv] = vm->stack[e.slot];
+                heap_write_barrier(&vm->heap, e.obj, vm->stack[e.slot]);
                 if (vm->active_tape && !heap_ad_indexed_node_set(&vm->heap, e.obj,
                         vm->ad_tape_generation, e.uv, cl->closure.n_upvalues,
                         vm->ad_node_map[e.slot])) {

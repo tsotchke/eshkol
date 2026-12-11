@@ -64,6 +64,7 @@ static void vm_exec_set_upvalue(VM* vm, int32_t operand) {
                 vm->ad_node_map[open_slot] = val_node;
             } else {
                 cl->closure.upvalues[operand] = vm_peek(vm, 0);
+                heap_write_barrier(&vm->heap, closure_val.as.ptr, vm_peek(vm, 0));
                 if (vm->active_tape && !heap_ad_indexed_node_set(&vm->heap,
                         closure_val.as.ptr, vm->ad_tape_generation, operand,
                         cl->closure.n_upvalues, val_node)) {
@@ -86,6 +87,7 @@ static void vm_exec_close_upvalue(VM* vm, int32_t operand) {
         HeapObject* cl = vm->heap.objects[cl_val.as.ptr];
         if (operand >= 0 && operand < cl->closure.n_upvalues)
             cl->closure.upvalues[operand] = cl_val;
+            heap_write_barrier(&vm->heap, cl_val.as.ptr, cl_val);
     }
 }
 

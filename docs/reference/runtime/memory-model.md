@@ -98,17 +98,30 @@ missed rewrite aliases a live object and produces a wrong *value* rather than a
 crash. Marking moves nothing, so `eq?` identity, shared structure and cycles all
 survive without special handling.
 
-Exit cost does not depend on how much garbage the body dropped. The mark records
-which of the objects it reaches belong to the exiting region; only those are
-handled one by one (promoted to the parent), and the object-table indices of
-everything else are handed back to the free list as one array. Arena blocks
-nothing points into go to a per-VM block pool, bounded at 128 MiB, from which
-the next region grows. An exit therefore costs O(objects reachable from the VM
-roots + survivors + region blocks): at 1.6M dropped pairs it takes about as long
-as at none (`vm_region_exit_cost_test` checks this by count). The mark still
-starts from the whole root set, so its cost follows the live heap rather than
-the region's result alone; narrowing it to the result needs a remembered set
-fed by a write barrier, which the VM does not have.
+Exit cost does not depend on how much garbage the body dropped, nor on the size
+of the live heap outside the region. Every object records the depth of the
+region that owns it. A write barrier on the VM's stores into existing objects
+(`set-car!`, `set-cdr!`, `vector-set!`, upvalue assignment and the closing of
+open upvalues) remembers each older object that receives a reference to a
+younger region's object. At exit the mark starts from the root set and that
+remembered set and follows only the exiting region's objects, so it visits the
+region's survivors and nothing else. A native call made while a region is open
+is either on an audited list of natives whose stores are covered (arithmetic,
+list and vector access, `display`, the `with-region` bracket and a few others)
+or counts as a mutation the barrier did not see; a region exit that follows
+such a call, or one made while an AD tape is recording, marks from the whole
+heap instead, as before. `ESHKOL_VM_REGION_TRACE_UNBARRIERED=1` names the
+natives that cause it, and `ESHKOL_VM_REGION_VERIFY=1` checks every
+remembered-set mark against a whole-heap mark.
+
+Only the survivors are then handled one by one (promoted to the parent); the
+object-table indices of everything else are handed back to the free list as one
+array, and arena blocks nothing points into go to a per-VM block pool, bounded
+at 128 MiB, from which the next region grows. An exit therefore costs
+O(roots + survivors + remembered objects + region blocks): at 1.6M dropped
+pairs it takes about as long as at none, and beside a 200 000-object live heap
+it marks exactly the region's result (`vm_region_exit_cost_test` checks both by
+count).
 
 Three Stage-1 limits follow, and none of them can produce a dangling reference —
 each degrades toward retaining memory:
@@ -116,7 +129,13 @@ each degrades toward retaining memory:
 - an escaping object with an **out-of-line payload** (a vector's element array,
   a bignum's limbs) keeps the arena block that payload occupies, and that
   block is scanned whole for further pointers, so such an exit also costs the
-  size of the block; escaping cons/closure structure is copied out exactly;
+  size of the block; escaping cons/closure structure is copied out exactly.
+  Copying the payload instead is not done because a payload is addressed by
+  raw pointer and can be shared: by tensor views and slices, by a second heap
+  object built over the same buffer, and by an older object whose payload
+  grew into the region. A copy made for one survivor would split that sharing,
+  and finding every sharer needs per-subtype layout knowledge plus a
+  whole-heap search the remembered set exists to avoid;
 - a **continuation captured inside a region** pins every region open at capture
   time, so each is promoted whole rather than freed. Native narrows this to
   captures that can outlive their frame; the VM pins on region depth alone. See

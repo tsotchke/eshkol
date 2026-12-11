@@ -161,14 +161,70 @@ int main(void) {
         vm_push(vm, vec);
         if (!heap_region_push(&vm->heap, NULL, 0)) return 1;
         v->items[2] = build_list(vm, R, 1);
+        heap_write_barrier(&vm->heap, vp, v->items[2]);   /* as vector-set! does */
         (void)build_list(vm, 200000, 0);
         vm_region_evacuate_pop(vm);
+        check(vm->heap.last_exit_remembered && vm->heap.last_exit_survivors == (uint64_t)R,
+              "outer-vector store found through the remembered set");
         /* Reuse every freed index before reading the escaped list back. */
         int64_t s2 = 0;
         (void)one_region(vm, 1, 300000, &s2);
         int64_t len = 0;
         check(list_sum(vm, v->items[2], &len) == expect && len == R,
               "list stored into an outer vector survives index reuse");
+        vm->sp--;
+    }
+
+    /* Remembered set: with a large live heap outside the region, the exit
+     * marks only what the region keeps, unless a mutation went past the write
+     * barrier, in which case it marks the whole live heap. */
+    {
+        Value big = build_list(vm, 200000, 0);           /* global, live */
+        vm_push(vm, big);
+        int64_t s = 0;
+        ExitCounts c1 = one_region(vm, R, 100000, &s);
+        printf("live heap 200000: marked=%llu remembered=%d\n",
+               (unsigned long long)c1.marked, vm->heap.last_exit_remembered);
+        check(s == expect, "kept list intact beside a large live heap");
+        /* Under verification the exit re-marks from the whole heap to audit
+         * the remembered set, so only the mode is checked there. */
+        check(vm->heap.last_exit_remembered == 1 && (per_object || c1.marked == (uint64_t)R),
+              "objects marked equal the survivors, not the live heap");
+
+        if (!heap_region_push(&vm->heap, NULL, 0)) return 1;
+        Value kept = build_list(vm, R, 1);
+        vm_push(vm, kept);
+        heap_note_unbarriered(&vm->heap);                /* e.g. an unaudited native */
+        vm_region_evacuate_pop(vm);
+        check(vm->heap.last_exit_remembered == 0 &&
+              vm->heap.last_exit_marked >= (uint64_t)(200000 + R),
+              "an unbarriered mutation falls back to the whole-heap mark");
+        check(list_sum(vm, vm->stack[vm->sp - 1], NULL) == expect, "fallback keeps the result");
+        vm->sp -= 2;
+    }
+
+    /* Nested: a store from an inner region into a global pair is handed from
+     * the inner exit's remembered set to the outer region's. */
+    {
+        Value outer_pair = vm_cons_value(vm, NIL_VAL, NIL_VAL);   /* global */
+        vm_push(vm, outer_pair);
+        if (!heap_region_push(&vm->heap, NULL, 0) || !heap_region_push(&vm->heap, NULL, 0))
+            return 1;
+        Value inner = build_list(vm, R, 1);
+        vm->heap.objects[outer_pair.as.ptr]->cons.car = inner;
+        heap_write_barrier(&vm->heap, outer_pair.as.ptr, inner);   /* as set-car! does */
+        (void)build_list(vm, 50000, 0);
+        vm_region_evacuate_pop(vm);
+        check(vm->heap.last_exit_remembered && vm->heap.region_slots[0].n_remembered == 1,
+              "inner exit hands the remembered pair to the outer region");
+        (void)build_list(vm, 50000, 0);
+        vm_region_evacuate_pop(vm);
+        int64_t s3 = 0;
+        (void)one_region(vm, 1, 200000, &s3);                    /* reuse freed indices */
+        int64_t len = 0;
+        check(vm->heap.last_exit_remembered &&
+              list_sum(vm, vm->heap.objects[outer_pair.as.ptr]->cons.car, &len) == expect &&
+              len == R, "list stored from an inner region survives both exits");
         vm->sp--;
     }
 

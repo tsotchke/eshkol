@@ -11385,7 +11385,66 @@ static void vm_dispatch_sqlite_extern(VM* vm, int fid) {
 #include "vm_ml_ext.c"
 #include "vm_dnc_ext.c"
 
+/**
+ * @brief Natives whose effect on EXISTING heap objects is fully covered by the
+ *        region write barrier: they only read, build new objects, write to the
+ *        operand stack or to VM-lifetime tables that are mark roots, or store
+ *        through heap_write_barrier. Each id below was checked against its
+ *        case in vm_dispatch_native.
+ *
+ * Any other native called while a region is open counts as an unbarriered
+ * mutation (heap_note_unbarriered), and every region open at that moment
+ * marks from the whole heap at its exit instead of from its remembered set.
+ * Adding an id here is a claim about that native's stores; an id left out
+ * costs only exit time.
+ */
+static int vm_native_store_audited(int fid) {
+    if (fid >= ESHKOL_VM_PACKED_STRING_FID_BASE && fid < ESHKOL_VM_PACKED_STRING_FID_LIMIT)
+        return 1;                           /* new string literal */
+    if (fid >= ESHKOL_VM_PACKED_SYMBOL_FID_BASE && fid < ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT)
+        return 1;                           /* new or interned symbol */
+    switch (fid) {
+    case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27:
+    case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35:
+    case 36: case 37: case 38:              /* numeric functions: new numbers */
+    case 60:                                /* newline */
+    case 71:                                /* length */
+    case 77: case 78: case 79: case 80: case 81: case 82: case 83: /* c[ad]+r */
+    case 135: case 136:                     /* append, reverse: new pairs */
+    case 140:                               /* vector->list */
+    case 146: case 147: case 148: case 149: case 150: /* numeric comparisons */
+    case 151:                               /* open-slot registration: no Value store */
+    case 152:                               /* close open slots: barriered */
+    case 186:                               /* list-ref */
+    case 200: case 201: case 202:           /* car, cdr, cons */
+    case 205:                               /* not */
+    case 211:                               /* display: malloc-backed port buffers */
+    case 213:                               /* exact->inexact */
+    case 218:                               /* make-vector */
+    case 219: case 220: case 221:           /* vector-ref, vector-set! (barriered), -length */
+    case 227:                               /* list->vector */
+    case 237: case VM_NATIVE_ERROR_WITH_IRRITANTS: /* error: raises a new object */
+    case 252:                               /* open-slot propagation: barriered */
+    case 550:                               /* string-length */
+    case 2213: case 2214:                   /* with-region bracket */
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static void vm_dispatch_native(VM* vm, int fid) {
+    if (vm->heap.regions.depth > 0 &&
+        (vm->active_tape || !vm_native_store_audited(fid))) {
+        /* An active AD tape grows payloads owned by objects outside the region,
+         * which no barrier sees; every native counts as unbarriered then. */
+        static int trace = -1;
+        if (trace < 0) trace = vm_host_env_flag("ESHKOL_VM_REGION_TRACE_UNBARRIERED") ? 1 : 0;
+        heap_note_unbarriered(&vm->heap);
+        if (trace)
+            fprintf(stderr, "eshkol-vm: region remembered set: native %d is not audited; "
+                            "this region exit marks from the whole heap\n", fid);
+    }
     if (vm_embed_native_gate(vm, fid)) return;
     vm_timers_poll_due(vm);
     if (vm->native_policy == ESHKOL_VM_NATIVE_POLICY_HOST_ONLY &&
@@ -19708,8 +19767,10 @@ tensor_inverse_done:
                 for (int i = 0; i < cl->closure.n_upvalues; i++) {
                     int32_t open_slot = cl->closure.open_slots[i];
                     if (open_slot < 0) continue;
-                    if (open_slot < STACK_SIZE)
+                    if (open_slot < STACK_SIZE) {
                         cl->closure.upvalues[i] = vm->stack[open_slot];
+                        heap_write_barrier(&vm->heap, cl_val.as.ptr, vm->stack[open_slot]);
+                    }
                     cl->closure.open_slots[i] = -1;
                 }
             }
@@ -19998,8 +20059,11 @@ tensor_inverse_done:
                         int32_t parent_open = parent_cl->closure.open_slots[slot];
                         if (parent_open >= 0)
                             cl->closure.open_slots[uv_idx] = parent_open;
-                        else
+                        else {
                             cl->closure.upvalues[uv_idx] = parent_cl->closure.upvalues[slot];
+                            heap_write_barrier(&vm->heap, cl_val.as.ptr,
+                                               parent_cl->closure.upvalues[slot]);
+                        }
                     }
                 }
             }
