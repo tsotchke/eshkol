@@ -6264,6 +6264,12 @@ int eshkol_vm_host_push_int64(VM* vm, int64_t value) {
 /** @brief Host-native FFI helper: pop the top VM stack value and coerce it to
  *         a double (accepting VAL_FLOAT, VAL_INT, or VAL_BOOL as 0.0/1.0).
  *         Returns -1 on a VM error or unsupported type. */
+/** @brief Record a host store into a heap object the VM did not mediate, so the
+ *         next region exit marks from the whole heap (see vm.h). */
+void eshkol_vm_host_note_mutation(VM* vm) {
+    if (vm) heap_note_unbarriered(&vm->heap);
+}
+
 int eshkol_vm_host_pop_double(VM* vm, double* out) {
     if (!vm || !out) return -1;
     Value v = vm_pop(vm);

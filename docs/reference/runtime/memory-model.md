@@ -116,12 +116,34 @@ remembered-set mark against a whole-heap mark.
 
 Only the survivors are then handled one by one (promoted to the parent); the
 object-table indices of everything else are handed back to the free list as one
-array, and arena blocks nothing points into go to a per-VM block pool, bounded
-at 128 MiB, from which the next region grows. An exit therefore costs
+array, and arena blocks nothing points into go to a per-VM block pool from
+which the next region grows. An exit therefore costs
 O(roots + survivors + remembered objects + region blocks): at 1.6M dropped
 pairs it takes about as long as at none, and beside a 200 000-object live heap
 it marks exactly the region's result (`vm_region_exit_cost_test` checks both by
 count).
+
+Two properties of that release are worth stating plainly.
+
+**The block pool is bounded at 128 MiB per VM region stack** (one free list per
+power-of-two block size; `VM_ARENA_POOL_BYTES`). Pooled blocks are mapped and
+idle: they are *not* charged to `ESHKOL_MAX_HEAP`, and neither is the native
+runtime's own post-exit pool, so a process can hold up to that much beyond its
+heap ceiling in blocks it has already released. Poison mode never pools, so a
+released block is stamped and freed there. A workload that must return every
+byte at once sets `ESHKOL_ARENA_POISON=1` (diagnostic, slow) or accepts the
+bound.
+
+**A freed object index is cleared.** The exit stores NULL into the object-table
+entry of every index it releases, so a reference the mark missed reads as an
+invalid heap pointer rather than aliasing whatever takes the index next. That
+is the one part of an exit still proportional to the garbage — a single pointer
+store per freed index, measured at [TBD] for 1.6M freed pairs against the same
+exit with `ESHKOL_VM_REGION_CLEAR_FREED=0` — and it is kept because a `Value`
+carries only an index, with no room for a generation stamp that could make the
+check O(1). `ESHKOL_VM_REGION_AUDIT_REMEMBERED=1` is the stronger check: it
+runs the shipping release path and compares every remembered-set mark with a
+whole-heap mark, and a mismatch is fatal.
 
 Three Stage-1 limits follow, and none of them can produce a dangling reference —
 each degrades toward retaining memory:

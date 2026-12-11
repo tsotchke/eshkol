@@ -117,6 +117,9 @@ static int vm_evac_recycle(void) {
 
 /** @return 1 when each pop runs the independent post-sweep audit.
  *
+ * (ESHKOL_VM_REGION_AUDIT_REMEMBERED checks the remembered-set mark instead,
+ * and leaves the ordinary release path in place.)
+ *
  * The audit is not a restatement of the mark: it scans the WHOLE object table
  * (live or not) plus the root set for any surviving reference to an index this
  * pop is about to retire. A reference found there means the mark missed a root
@@ -1339,10 +1342,39 @@ static int vm_evac_remembered_enabled(void) {
     return cached;
 }
 
+/** @return 1 when a bulk exit clears the object-table entry of every index it
+ *          frees (the default), so a reference the mark missed reads as an
+ *          invalid heap pointer until the index is handed out again.
+ *
+ * This is one pointer store per freed index — the only part of a bulk exit
+ * that is proportional to the garbage, and far cheaper than the per-object
+ * path it replaced. ESHKOL_VM_REGION_CLEAR_FREED=0 drops it, which is how its
+ * cost is measured; the exit is then flat in the garbage but a missed
+ * reference reads a live-looking object instead of failing. */
+static int vm_evac_clear_freed(void) {
+    static int cached = -1;
+    if (cached < 0) cached = vm_host_env_long("ESHKOL_VM_REGION_CLEAR_FREED", 1) != 0;
+    return cached;
+}
+
+/** @return 1 when every remembered-set exit is checked against a whole-heap
+ *          mark, with the ordinary (bulk) release path left in place.
+ *
+ * ESHKOL_VM_REGION_VERIFY also runs the check, but it switches the exit to the
+ * per-object release path, so it cannot gate the shipping configuration. This
+ * switch exists to run the audit in exactly the configuration that ships; a
+ * mismatch in it is fatal. */
+static int vm_evac_audit_remembered_enabled(void) {
+    static int cached = -1;
+    if (cached < 0) cached = vm_host_env_flag("ESHKOL_VM_REGION_AUDIT_REMEMBERED") ? 1 : 0;
+    return cached;
+}
+
 /**
  * @brief Verification of the remembered-set mark against the whole-heap mark.
  *
- * Called under ESHKOL_VM_REGION_VERIFY after a remembered-set mark. Records the
+ * Called after a remembered-set mark, under ESHKOL_VM_REGION_VERIFY or
+ * ESHKOL_VM_REGION_AUDIT_REMEMBERED. Records the
  * region objects it reached, re-marks from the whole heap, and reports every
  * region object the whole-heap mark reaches that the remembered-set mark did
  * not: a store the write barrier missed. The exit then proceeds with the
@@ -1377,9 +1409,10 @@ static int vm_evac_audit_remembered(VM* vm, VmEvacBlocks* bs, int compact) {
         }
     }
     free(seen);
-    if (misses && vm_host_env_flag("ESHKOL_VM_REGION_VERIFY_FATAL")) {
-        fprintf(stderr, "eshkol-vm: ERROR: region remembered-set audit is fatal "
-                        "(ESHKOL_VM_REGION_VERIFY_FATAL=1); terminating.\n");
+    if (misses && (vm_evac_audit_remembered_enabled() ||
+                   vm_host_env_flag("ESHKOL_VM_REGION_VERIFY_FATAL"))) {
+        fprintf(stderr, "eshkol-vm: ERROR: a remembered-set mark missed a reachable "
+                        "object; terminating rather than freeing it.\n");
         exit(1);
     }
     return 1;
@@ -1456,6 +1489,12 @@ static int vm_evac_release_bulk(Heap* h, VmEvacBlocks* bs, VmArena* parent,
 
     /* Whatever is left in the list is unreached: hand the array over whole. */
     const int32_t n_dead = rs->n_slots;
+    if (vm_evac_clear_freed()) {
+        for (int32_t k = 0; k < n_dead; k++) {
+            int32_t idx = rs->slots[k];
+            if (idx >= 0 && idx < h->capacity) h->objects[idx] = NULL;
+        }
+    }
     if (chunk) {
         chunk->slots = rs->slots;
         chunk->n_slots = n_dead;
@@ -1570,7 +1609,8 @@ static void vm_region_evacuate_pop(VM* vm) {
                     if (c >= 0 && c < h->next_free && h->objects[c])
                         vm_evac_scan_object_payload(&bs, h->objects[c]);
                 }
-                if (vm_evac_verify()) ok = vm_evac_audit_remembered(vm, &bs, compact);
+                if (vm_evac_verify() || vm_evac_audit_remembered_enabled())
+                    ok = vm_evac_audit_remembered(vm, &bs, compact);
             }
             if (!ok) pin_reason = "an object or value type the evacuator does not classify";
             h->last_exit_remembered = ok && remembered;

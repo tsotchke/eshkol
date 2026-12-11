@@ -70,7 +70,11 @@ static ExitCounts one_region(VM* vm, int64_t result, int64_t garbage, int64_t* s
 int main(void) {
     VM* vm = vm_create();
     if (!vm) { puts("FAIL: vm_create"); return 1; }
+    /* Verification switches the exit to the per-object path; the audit mode
+     * keeps the bulk path but re-marks from the whole heap, so only its mark
+     * counts differ from the shipping configuration. */
     const int per_object = vm_evac_verify();
+    const int audit = vm_evac_audit_remembered_enabled();
     const int64_t R = 1000;
     const int64_t expect = R * (R + 1) / 2;
 
@@ -145,6 +149,18 @@ int main(void) {
               "port found through the root list alone");
     }
 
+    /* A freed index reads as an invalid heap pointer until it is handed out
+     * again, so a reference the mark missed fails loudly in the default build. */
+    {
+        if (!heap_region_push(&vm->heap, NULL, 0)) return 1;
+        Value doomed = build_list(vm, 4, 1);
+        int32_t idx = doomed.as.ptr;
+        (void)build_list(vm, 1000, 0);
+        vm_region_evacuate_pop(vm);           /* nothing keeps `doomed` */
+        check(!is_valid_heap_ptr(vm, idx) || !vm_evac_clear_freed(),
+              "an index the exit freed reads as an invalid heap pointer");
+    }
+
     /* An escape the mark must see: a region list stored into a vector made
      * outside the region (the store vector-set! performs). */
     {
@@ -188,7 +204,8 @@ int main(void) {
         check(s == expect, "kept list intact beside a large live heap");
         /* Under verification the exit re-marks from the whole heap to audit
          * the remembered set, so only the mode is checked there. */
-        check(vm->heap.last_exit_remembered == 1 && (per_object || c1.marked == (uint64_t)R),
+        check(vm->heap.last_exit_remembered == 1 &&
+              (per_object || audit || c1.marked == (uint64_t)R),
               "objects marked equal the survivors, not the live heap");
 
         if (!heap_region_push(&vm->heap, NULL, 0)) return 1;

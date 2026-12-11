@@ -8941,6 +8941,23 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
         set_tests_properties(region_escape_mutable_state_vm_verify PROPERTIES
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
+        # Same three region programs in the shipping configuration, with every
+        # remembered-set mark checked against a whole-heap mark (fatal on a miss).
+        foreach(_audit_case
+                region_escape_routes:${_region_escape_routes_source}
+                region_escape_mutable_state:${_region_escape_mutable_source}
+                region_namedlet_capture_prune:${_region_namedlet_prune_source})
+            string(REGEX REPLACE ":.*" "" _audit_name "${_audit_case}")
+            string(REGEX REPLACE "^[^:]*:" "" _audit_src "${_audit_case}")
+            add_test(NAME ${_audit_name}_vm_audit
+                COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_audit_src}")
+            set_tests_properties(${_audit_name}_vm_audit PROPERTIES
+                TIMEOUT 600
+                LABELS "memory;regions;vm"
+                PASS_REGULAR_EXPRESSION "RESULT: PASS"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal"
+                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_AUDIT_REMEMBERED=1")
+        endforeach()
     endif()
 
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
@@ -12511,10 +12528,22 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-vm-standalone-test AND NOT WIN32)
     # Leaving a with-region on the VM: exit work counted, never timed. The
     # second run takes the per-object verification path and must agree.
     add_vm_runtime_test(vm_region_exit_cost_test)
+    # Host stores into heap objects while a region is open: a registered host
+    # native, and an embedder store declared with eshkol_vm_host_note_mutation.
+    add_vm_runtime_test(vm_region_host_mutation_test)
+    set_tests_properties(vm_region_host_mutation_test PROPERTIES
+        TIMEOUT 300 LABELS "vm;memory;regions;embed"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:|AUDIT")
     add_test(NAME vm_region_exit_cost_verify COMMAND vm_region_exit_cost_test)
-    set_tests_properties(vm_region_exit_cost_test vm_region_exit_cost_verify PROPERTIES
+    # The shipping configuration (bulk release + remembered-set mark) with every
+    # exit's remembered-set mark checked against a whole-heap mark.
+    add_test(NAME vm_region_exit_cost_audit COMMAND vm_region_exit_cost_test)
+    set_tests_properties(vm_region_exit_cost_test vm_region_exit_cost_verify
+        vm_region_exit_cost_audit PROPERTIES
         TIMEOUT 300 LABELS "vm;memory;regions;regression"
         PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:|AUDIT")
+    set_tests_properties(vm_region_exit_cost_audit PROPERTIES
+        ENVIRONMENT "ESHKOL_VM_REGION_AUDIT_REMEMBERED=1")
     set_tests_properties(vm_region_exit_cost_verify PROPERTIES
         ENVIRONMENT "ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
     add_vm_runtime_test(gensym_shared_sequence)
