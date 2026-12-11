@@ -7456,236 +7456,269 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         BasicBlock* variadic_bb = BasicBlock::Create(*context, "variadic_closure", current_func);
         BasicBlock* non_variadic_bb = BasicBlock::Create(*context, "non_variadic_closure", current_func);
         builder->CreateCondBr(is_variadic_cond, variadic_bb, non_variadic_bb);
+        std::vector<std::pair<BasicBlock*, Value*>> variadic_results;
+        // A static call wider than the inline window takes the module-level
+        // dispatcher below instead of emitting one arm per fixed arity here.
+        const int kInlineVariadicWindow = 16;
+        const bool wide_variadic_call =
+            !spread && (int)call_args.size() > kInlineVariadicWindow;
 
         // ===== VARIADIC PATH: Package extra args into rest list =====
 
-        // Pre-allocate allocas at function entry to ensure dominance
-        IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
-        BasicBlock& entry_block = current_func->getEntryBlock();
-        builder->SetInsertPoint(&entry_block, entry_block.begin());
-
-        // Create allocas for each arg's car and cdr storage
-        std::vector<Value*> arg_ptrs;
-        std::vector<Value*> rest_ptrs;
-        for (size_t i = 0; i < call_args.size(); i++) {
-            arg_ptrs.push_back(builder->CreateAlloca(tagged_value_type, nullptr, "var_arg_ptr"));
-            rest_ptrs.push_back(builder->CreateAlloca(tagged_value_type, nullptr, "var_rest_ptr"));
-        }
-        // Spread mode builds the rest list with a runtime loop instead of an
-        // unrolled chain, so it needs one car slot, one accumulator and one
-        // index rather than a slot pair per static argument.
-        Value* spread_car_slot = nullptr;
-        Value* spread_rest_slot = nullptr;
-        Value* spread_rest_acc = nullptr;
-        Value* spread_rest_idx = nullptr;
-        // A static call wider than the unrolled limit builds its rest list
-        // with the same runtime loop, reading the arguments from a staging
-        // array: an unrolled chain per fixed-arity arm would cost O(N^2)
-        // cons sites, and capping the arms at the limit left a closure with
-        // more fixed parameters than the limit without an arm to enter.
-        const int MAX_VARIADIC_FIXED_LIMIT = 16;
-        const bool static_rest_loop =
-            !spread && (int)call_args.size() > MAX_VARIADIC_FIXED_LIMIT;
-        ArrayType* static_args_type = static_rest_loop
-            ? ArrayType::get(tagged_value_type, call_args.size()) : nullptr;
-        Value* static_args_array = nullptr;
-        if (static_rest_loop) {
-            static_args_array = builder->CreateAlloca(static_args_type, nullptr, "var_static_args");
-        }
-        if (spread || static_rest_loop) {
-            spread_car_slot = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_car");
-            spread_rest_slot = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_cdr");
-            spread_rest_acc = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_rest");
-            spread_rest_idx = builder->CreateAlloca(int64_type, nullptr, "var_spread_i");
-        }
-
-        // Restore insertion point
-        builder->restoreIP(saved_ip);
-        builder->SetInsertPoint(variadic_bb);
-
-        // Generate a dispatch table for variadic closure calls. The closure
-        // metadata supplies fixed_params dynamically, but the LLVM function
-        // type must be concrete. Specialize on fixed_params first so the rest
-        // list is built once per fixed-arity arm, then specialize only the
-        // final call by capture count.
-        // One arm per fixed arity the call can enter: the staging width in
-        // spread mode, the argument count for a static call, each bounded by
-        // kMaxVariadicFixedArms.
-        //
-        // The bound is what keeps this dispatch LINEAR in the argument count.
-        // Arm f enters the procedure with f arguments and gets its own cached
-        // entry thunk, so the arms alone cost O(arms^2) IR; following the
-        // argument count without a bound makes a call with tens of thousands
-        // of arguments build billions of IR operands. With the bound, a wide
-        // call costs one staging store per argument plus a fixed amount of
-        // dispatch, and the default arm refuses a procedure whose fixed
-        // parameter list is wider than the bound.
-        const int max_variadic_fixed = std::min<int>(
-            kMaxVariadicFixedArms,
-            spread ? std::min<int>(MAX_VARIADIC_FIXED_LIMIT, spread->width)
-                   : (int)call_args.size());
-
-        /* Spread mode: build the rest list ONCE, with a runtime loop bounded
-         * below by the runtime `fixed_params`, instead of an unrolled cons chain
-         * per fixed-arity arm. Arm f is reached only when fixed_params == f, so
-         * a list consed from slots [fixed_params, count) is exactly the list
-         * that arm's unrolled chain would have produced — same elements, same
-         * order, built back to front the same way. Emitting it once is also what
-         * keeps the arm count from multiplying the cons chains: the unrolled
-         * form costs O(width²) cons sites per call.
-         */
-        Value* spread_rest_list = nullptr;
-        if (spread && spread->list_int) {
-            // Preserve the complete source list.  Advance exactly the
-            // runtime fixed prefix; the resulting tagged pointer is already
-            // the proper rest list and must not be rebuilt through the
-            // bounded staging array.
-            Value* cursor_ptr = builder->CreateAlloca(int64_type, nullptr, "var_list_cursor");
-            Value* cursor_i = builder->CreateAlloca(int64_type, nullptr, "var_list_i");
-            builder->CreateStore(spread->list_int, cursor_ptr);
-            builder->CreateStore(ConstantInt::get(int64_type, 0), cursor_i);
-            BasicBlock* skip_cond = BasicBlock::Create(*context, "var_list_skip_cond", current_func);
-            BasicBlock* skip_body = BasicBlock::Create(*context, "var_list_skip_body", current_func);
-            BasicBlock* skip_done = BasicBlock::Create(*context, "var_list_skip_done", current_func);
-            builder->CreateBr(skip_cond);
-            builder->SetInsertPoint(skip_cond);
-            Value* skip_cursor = builder->CreateLoad(int64_type, cursor_ptr);
-            Value* skip_index = builder->CreateLoad(int64_type, cursor_i);
-            Value* can_skip = builder->CreateAnd(
-                builder->CreateICmpULT(skip_index, fixed_params),
-                builder->CreateICmpNE(skip_cursor, ConstantInt::get(int64_type, 0)));
-            builder->CreateCondBr(can_skip, skip_body, skip_done);
-            builder->SetInsertPoint(skip_body);
-            Value* skip_cons = builder->CreateIntToPtr(skip_cursor, builder->getPtrTy());
-            Value* skip_next = builder->CreateCall(getTaggedConsGetPtrFunc(),
-                {skip_cons, ConstantInt::getTrue(*context)});
-            builder->CreateStore(skip_next, cursor_ptr);
-            builder->CreateStore(builder->CreateAdd(skip_index, ConstantInt::get(int64_type, 1)), cursor_i);
-            builder->CreateBr(skip_cond);
-            builder->SetInsertPoint(skip_done);
-            Value* tail_ptr = builder->CreateLoad(int64_type, cursor_ptr);
-            Value* tail_heap = packPtrToTaggedValue(tail_ptr, ESHKOL_VALUE_HEAP_PTR);
-            Value* tail_null = packPtrToTaggedValue(
-                ConstantInt::get(int64_type, 0), ESHKOL_VALUE_NULL);
-            spread_rest_list = builder->CreateSelect(
-                builder->CreateICmpEQ(tail_ptr, ConstantInt::get(int64_type, 0)),
-                tail_null, tail_heap, "var_list_tail");
-        } else if (spread || static_rest_loop) {
-            ArrayType* rest_src_type = spread ? spread_args_type : static_args_type;
-            Value* rest_src = spread ? spread->args_ptr : static_args_array;
-            Value* rest_src_count = spread
-                ? spread_count : ConstantInt::get(int64_type, call_args.size());
-            if (static_rest_loop) {
-                for (size_t i = 0; i < call_args.size(); i++) {
-                    builder->CreateStore(call_args[i], builder->CreateGEP(static_args_type,
-                        static_args_array,
+        // A call wider than the inline window hands the whole dispatch to one
+        // module-level entry instead of emitting it here. The arms are
+        // quadratic in their count -- arm f enters the procedure with f
+        // arguments -- so emitting them at every wide call site made the
+        // compile cost grow with the square of the argument count; emitted
+        // once per module, that cost is paid once, and a wide call site costs
+        // one store per argument plus a call.
+        if (wide_variadic_call) {
+            builder->SetInsertPoint(variadic_bb);
+            IRBuilderBase::InsertPoint wide_ip = builder->saveIP();
+            BasicBlock& wide_entry = current_func->getEntryBlock();
+            builder->SetInsertPoint(&wide_entry, wide_entry.begin());
+            ArrayType* wide_args_type = ArrayType::get(tagged_value_type, call_args.size());
+            Value* wide_args = builder->CreateAlloca(wide_args_type, nullptr, "wide_call_args");
+            builder->restoreIP(wide_ip);
+            for (size_t i = 0; i < call_args.size(); i++) {
+                builder->CreateStore(call_args[i],
+                    builder->CreateGEP(wide_args_type, wide_args,
                         {ConstantInt::get(int64_type, 0), ConstantInt::get(int64_type, i)}));
-                }
             }
-            Value* null_rest = packPtrToTaggedValue(
-                ConstantInt::get(int64_type, 0), ESHKOL_VALUE_NULL);
-            builder->CreateStore(null_rest, spread_rest_acc);
-            builder->CreateStore(
-                builder->CreateSub(rest_src_count, ConstantInt::get(int64_type, 1)),
-                spread_rest_idx);
-
-            BasicBlock* rest_cond = BasicBlock::Create(*context, "var_spread_rest_cond", current_func);
-            BasicBlock* rest_body = BasicBlock::Create(*context, "var_spread_rest_body", current_func);
-            BasicBlock* rest_done = BasicBlock::Create(*context, "var_spread_rest_done", current_func);
-            builder->CreateBr(rest_cond);
-
-            builder->SetInsertPoint(rest_cond);
-            Value* rest_i = builder->CreateLoad(int64_type, spread_rest_idx);
-            // Signed: the index walks down to fixed_params - 1, and count may be 0.
-            builder->CreateCondBr(builder->CreateICmpSGE(rest_i, fixed_params),
-                                  rest_body, rest_done);
-
-            builder->SetInsertPoint(rest_body);
-            Value* rest_arena = getArenaPtr();
-            Value* rest_cons = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {rest_arena});
-            ctx_->emitConstructorAllocationCheck(rest_cons);
-            Value* rest_elem = builder->CreateLoad(tagged_value_type,
-                builder->CreateGEP(rest_src_type, rest_src,
-                    {ConstantInt::get(int64_type, 0), rest_i}));
-            builder->CreateStore(rest_elem, spread_car_slot);
-            builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
-                {rest_cons, ConstantInt::get(int1_type, 0), spread_car_slot});
-            builder->CreateStore(builder->CreateLoad(tagged_value_type, spread_rest_acc),
-                                 spread_rest_slot);
-            builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
-                {rest_cons, ConstantInt::get(int1_type, 1), spread_rest_slot});
-            builder->CreateStore(
-                packPtrToTaggedValue(builder->CreatePtrToInt(rest_cons, int64_type),
-                                     ESHKOL_VALUE_HEAP_PTR),
-                spread_rest_acc);
-            builder->CreateStore(builder->CreateSub(rest_i, ConstantInt::get(int64_type, 1)),
-                                 spread_rest_idx);
-            builder->CreateBr(rest_cond);
-
-            builder->SetInsertPoint(rest_done);
-            spread_rest_list = builder->CreateLoad(tagged_value_type, spread_rest_acc,
-                                                   "var_spread_rest_list");
-        }
-        BasicBlock* variadic_switch_default = BasicBlock::Create(*context, "var_cap_default", current_func);
-        SwitchInst* var_fixed_sw = builder->CreateSwitch(
-            fixed_params,
-            variadic_switch_default,
-            max_variadic_fixed + 1);
-        std::vector<std::pair<BasicBlock*, Value*>> variadic_results;
-
-        for (int fixed_count = 0; fixed_count <= max_variadic_fixed; fixed_count++) {
-            BasicBlock* fixed_bb = BasicBlock::Create(*context,
-                "var_fixed_" + std::to_string(fixed_count), current_func);
-            var_fixed_sw->addCase(ConstantInt::get(int64_type, fixed_count), fixed_bb);
-            builder->SetInsertPoint(fixed_bb);
-
-            Value* rest_list = spread_rest_list;
-            if (!spread && !static_rest_loop) {
-                rest_list = packPtrToTaggedValue(
-                    ConstantInt::get(int64_type, 0), ESHKOL_VALUE_NULL);
-                for (int64_t i = (int64_t)call_args.size() - 1; i >= fixed_count; i--) {
-                    Value* arena_ptr = getArenaPtr();
-                    Value* cons_cell = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {arena_ptr});
-                    ctx_->emitConstructorAllocationCheck(cons_cell);
-
-                    builder->CreateStore(call_args[(size_t)i], arg_ptrs[(size_t)i]);
-                    builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
-                        {cons_cell, ConstantInt::get(int1_type, 0), arg_ptrs[(size_t)i]});
-
-                    builder->CreateStore(rest_list, rest_ptrs[(size_t)i]);
-                    builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
-                        {cons_cell, ConstantInt::get(int1_type, 1), rest_ptrs[(size_t)i]});
-
-                    Value* cons_int = builder->CreatePtrToInt(cons_cell, int64_type);
-                    rest_list = packPtrToTaggedValue(cons_int, ESHKOL_VALUE_HEAP_PTR);
-                }
-            }
-
-            const auto& supplied = spread ? spread_arg_vals : call_args;
-            std::vector<Value*> user_args(supplied.begin(), supplied.begin() + fixed_count);
-            user_args.push_back(rest_list);
-            Value* result = codegenClosureEntryCall(actual_func_ptr, captures_typed,
-                                                    num_captures, user_args);
+            Value* wide_result = builder->CreateCall(
+                getOrCreateWideVariadicDispatcher(),
+                {func_result, wide_args, ConstantInt::get(int64_type, call_args.size())},
+                "wide_call_result");
             builder->CreateBr(merge_bb);
-            variadic_results.push_back({builder->GetInsertBlock(), result});
+            variadic_results.push_back({builder->GetInsertBlock(), wide_result});
         }
 
-        builder->SetInsertPoint(variadic_switch_default);
-        if (spread) {
-            // Same refusal as the fixed-arity path: more fixed parameters
-            // than this window has arms for.
-            emitSpreadTooWideRaise(spread->width);
-        } else {
-            // The arity check above has already refused a call that supplies
-            // fewer than fixed_params arguments, so the only way here is a
-            // declared fixed parameter list wider than the ceiling. Refuse it
-            // loudly; this arm used to yield tagged null, which gave the
-            // caller a wrong answer with no diagnostic.
-            ctx_->emitRaise(("call: the procedure declares more than " +
-                             std::to_string(kMaxVariadicFixedArms) +
-                             " fixed parameters before its rest parameter, "
-                             "more than a call through a procedure value "
-                             "dispatches on").c_str());
+        if (!wide_variadic_call) {
+            // Pre-allocate allocas at function entry to ensure dominance
+            IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
+            BasicBlock& entry_block = current_func->getEntryBlock();
+            builder->SetInsertPoint(&entry_block, entry_block.begin());
+
+            // Create allocas for each arg's car and cdr storage
+            std::vector<Value*> arg_ptrs;
+            std::vector<Value*> rest_ptrs;
+            for (size_t i = 0; i < call_args.size(); i++) {
+                arg_ptrs.push_back(builder->CreateAlloca(tagged_value_type, nullptr, "var_arg_ptr"));
+                rest_ptrs.push_back(builder->CreateAlloca(tagged_value_type, nullptr, "var_rest_ptr"));
+            }
+            // Spread mode builds the rest list with a runtime loop instead of an
+            // unrolled chain, so it needs one car slot, one accumulator and one
+            // index rather than a slot pair per static argument.
+            Value* spread_car_slot = nullptr;
+            Value* spread_rest_slot = nullptr;
+            Value* spread_rest_acc = nullptr;
+            Value* spread_rest_idx = nullptr;
+            // A static call wider than the unrolled limit builds its rest list
+            // with the same runtime loop, reading the arguments from a staging
+            // array: an unrolled chain per fixed-arity arm would cost O(N^2)
+            // cons sites, and capping the arms at the limit left a closure with
+            // more fixed parameters than the limit without an arm to enter.
+            const int MAX_VARIADIC_FIXED_LIMIT = 16;
+            const bool static_rest_loop =
+                !spread && (int)call_args.size() > MAX_VARIADIC_FIXED_LIMIT;
+            ArrayType* static_args_type = static_rest_loop
+                ? ArrayType::get(tagged_value_type, call_args.size()) : nullptr;
+            Value* static_args_array = nullptr;
+            if (static_rest_loop) {
+                static_args_array = builder->CreateAlloca(static_args_type, nullptr, "var_static_args");
+            }
+            if (spread || static_rest_loop) {
+                spread_car_slot = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_car");
+                spread_rest_slot = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_cdr");
+                spread_rest_acc = builder->CreateAlloca(tagged_value_type, nullptr, "var_spread_rest");
+                spread_rest_idx = builder->CreateAlloca(int64_type, nullptr, "var_spread_i");
+            }
+
+            // Restore insertion point
+            builder->restoreIP(saved_ip);
+            builder->SetInsertPoint(variadic_bb);
+
+            // Generate a dispatch table for variadic closure calls. The closure
+            // metadata supplies fixed_params dynamically, but the LLVM function
+            // type must be concrete. Specialize on fixed_params first so the rest
+            // list is built once per fixed-arity arm, then specialize only the
+            // final call by capture count.
+            // One arm per fixed arity the call can enter: the staging width in
+            // spread mode, the argument count for a static call, each bounded by
+            // kMaxVariadicFixedArms.
+            //
+            // The bound is what keeps this dispatch LINEAR in the argument count.
+            // Arm f enters the procedure with f arguments and gets its own cached
+            // entry thunk, so the arms alone cost O(arms^2) IR; following the
+            // argument count without a bound makes a call with tens of thousands
+            // of arguments build billions of IR operands. With the bound, a wide
+            // call costs one staging store per argument plus a fixed amount of
+            // dispatch, and the default arm refuses a procedure whose fixed
+            // parameter list is wider than the bound.
+            const int max_variadic_fixed = std::min<int>(
+                kMaxVariadicFixedArms, spread ? spread->width : (int)call_args.size());
+
+            /* Spread mode: build the rest list ONCE, with a runtime loop bounded
+             * below by the runtime `fixed_params`, instead of an unrolled cons chain
+             * per fixed-arity arm. Arm f is reached only when fixed_params == f, so
+             * a list consed from slots [fixed_params, count) is exactly the list
+             * that arm's unrolled chain would have produced — same elements, same
+             * order, built back to front the same way. Emitting it once is also what
+             * keeps the arm count from multiplying the cons chains: the unrolled
+             * form costs O(width²) cons sites per call.
+             */
+            Value* spread_rest_list = nullptr;
+            if (spread && spread->list_int) {
+                // Preserve the complete source list.  Advance exactly the
+                // runtime fixed prefix; the resulting tagged pointer is already
+                // the proper rest list and must not be rebuilt through the
+                // bounded staging array.
+                Value* cursor_ptr = builder->CreateAlloca(int64_type, nullptr, "var_list_cursor");
+                Value* cursor_i = builder->CreateAlloca(int64_type, nullptr, "var_list_i");
+                builder->CreateStore(spread->list_int, cursor_ptr);
+                builder->CreateStore(ConstantInt::get(int64_type, 0), cursor_i);
+                BasicBlock* skip_cond = BasicBlock::Create(*context, "var_list_skip_cond", current_func);
+                BasicBlock* skip_body = BasicBlock::Create(*context, "var_list_skip_body", current_func);
+                BasicBlock* skip_done = BasicBlock::Create(*context, "var_list_skip_done", current_func);
+                builder->CreateBr(skip_cond);
+                builder->SetInsertPoint(skip_cond);
+                Value* skip_cursor = builder->CreateLoad(int64_type, cursor_ptr);
+                Value* skip_index = builder->CreateLoad(int64_type, cursor_i);
+                Value* can_skip = builder->CreateAnd(
+                    builder->CreateICmpULT(skip_index, fixed_params),
+                    builder->CreateICmpNE(skip_cursor, ConstantInt::get(int64_type, 0)));
+                builder->CreateCondBr(can_skip, skip_body, skip_done);
+                builder->SetInsertPoint(skip_body);
+                Value* skip_cons = builder->CreateIntToPtr(skip_cursor, builder->getPtrTy());
+                Value* skip_next = builder->CreateCall(getTaggedConsGetPtrFunc(),
+                    {skip_cons, ConstantInt::getTrue(*context)});
+                builder->CreateStore(skip_next, cursor_ptr);
+                builder->CreateStore(builder->CreateAdd(skip_index, ConstantInt::get(int64_type, 1)), cursor_i);
+                builder->CreateBr(skip_cond);
+                builder->SetInsertPoint(skip_done);
+                Value* tail_ptr = builder->CreateLoad(int64_type, cursor_ptr);
+                Value* tail_heap = packPtrToTaggedValue(tail_ptr, ESHKOL_VALUE_HEAP_PTR);
+                Value* tail_null = packPtrToTaggedValue(
+                    ConstantInt::get(int64_type, 0), ESHKOL_VALUE_NULL);
+                spread_rest_list = builder->CreateSelect(
+                    builder->CreateICmpEQ(tail_ptr, ConstantInt::get(int64_type, 0)),
+                    tail_null, tail_heap, "var_list_tail");
+            } else if (spread || static_rest_loop) {
+                ArrayType* rest_src_type = spread ? spread_args_type : static_args_type;
+                Value* rest_src = spread ? spread->args_ptr : static_args_array;
+                Value* rest_src_count = spread
+                    ? spread_count : ConstantInt::get(int64_type, call_args.size());
+                if (static_rest_loop) {
+                    for (size_t i = 0; i < call_args.size(); i++) {
+                        builder->CreateStore(call_args[i], builder->CreateGEP(static_args_type,
+                            static_args_array,
+                            {ConstantInt::get(int64_type, 0), ConstantInt::get(int64_type, i)}));
+                    }
+                }
+                Value* null_rest = packPtrToTaggedValue(
+                    ConstantInt::get(int64_type, 0), ESHKOL_VALUE_NULL);
+                builder->CreateStore(null_rest, spread_rest_acc);
+                builder->CreateStore(
+                    builder->CreateSub(rest_src_count, ConstantInt::get(int64_type, 1)),
+                    spread_rest_idx);
+
+                BasicBlock* rest_cond = BasicBlock::Create(*context, "var_spread_rest_cond", current_func);
+                BasicBlock* rest_body = BasicBlock::Create(*context, "var_spread_rest_body", current_func);
+                BasicBlock* rest_done = BasicBlock::Create(*context, "var_spread_rest_done", current_func);
+                builder->CreateBr(rest_cond);
+
+                builder->SetInsertPoint(rest_cond);
+                Value* rest_i = builder->CreateLoad(int64_type, spread_rest_idx);
+                // Signed: the index walks down to fixed_params - 1, and count may be 0.
+                builder->CreateCondBr(builder->CreateICmpSGE(rest_i, fixed_params),
+                                      rest_body, rest_done);
+
+                builder->SetInsertPoint(rest_body);
+                Value* rest_arena = getArenaPtr();
+                Value* rest_cons = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {rest_arena});
+                ctx_->emitConstructorAllocationCheck(rest_cons);
+                Value* rest_elem = builder->CreateLoad(tagged_value_type,
+                    builder->CreateGEP(rest_src_type, rest_src,
+                        {ConstantInt::get(int64_type, 0), rest_i}));
+                builder->CreateStore(rest_elem, spread_car_slot);
+                builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
+                    {rest_cons, ConstantInt::get(int1_type, 0), spread_car_slot});
+                builder->CreateStore(builder->CreateLoad(tagged_value_type, spread_rest_acc),
+                                     spread_rest_slot);
+                builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
+                    {rest_cons, ConstantInt::get(int1_type, 1), spread_rest_slot});
+                builder->CreateStore(
+                    packPtrToTaggedValue(builder->CreatePtrToInt(rest_cons, int64_type),
+                                         ESHKOL_VALUE_HEAP_PTR),
+                    spread_rest_acc);
+                builder->CreateStore(builder->CreateSub(rest_i, ConstantInt::get(int64_type, 1)),
+                                     spread_rest_idx);
+                builder->CreateBr(rest_cond);
+
+                builder->SetInsertPoint(rest_done);
+                spread_rest_list = builder->CreateLoad(tagged_value_type, spread_rest_acc,
+                                                       "var_spread_rest_list");
+            }
+            BasicBlock* variadic_switch_default = BasicBlock::Create(*context, "var_cap_default", current_func);
+            SwitchInst* var_fixed_sw = builder->CreateSwitch(
+                fixed_params,
+                variadic_switch_default,
+                max_variadic_fixed + 1);
+
+            for (int fixed_count = 0; fixed_count <= max_variadic_fixed; fixed_count++) {
+                BasicBlock* fixed_bb = BasicBlock::Create(*context,
+                    "var_fixed_" + std::to_string(fixed_count), current_func);
+                var_fixed_sw->addCase(ConstantInt::get(int64_type, fixed_count), fixed_bb);
+                builder->SetInsertPoint(fixed_bb);
+
+                Value* rest_list = spread_rest_list;
+                if (!spread && !static_rest_loop) {
+                    rest_list = packPtrToTaggedValue(
+                        ConstantInt::get(int64_type, 0), ESHKOL_VALUE_NULL);
+                    for (int64_t i = (int64_t)call_args.size() - 1; i >= fixed_count; i--) {
+                        Value* arena_ptr = getArenaPtr();
+                        Value* cons_cell = builder->CreateCall(getArenaAllocateConsWithHeaderFunc(), {arena_ptr});
+                        ctx_->emitConstructorAllocationCheck(cons_cell);
+
+                        builder->CreateStore(call_args[(size_t)i], arg_ptrs[(size_t)i]);
+                        builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
+                            {cons_cell, ConstantInt::get(int1_type, 0), arg_ptrs[(size_t)i]});
+
+                        builder->CreateStore(rest_list, rest_ptrs[(size_t)i]);
+                        builder->CreateCall(getTaggedConsSetTaggedValueFunc(),
+                            {cons_cell, ConstantInt::get(int1_type, 1), rest_ptrs[(size_t)i]});
+
+                        Value* cons_int = builder->CreatePtrToInt(cons_cell, int64_type);
+                        rest_list = packPtrToTaggedValue(cons_int, ESHKOL_VALUE_HEAP_PTR);
+                    }
+                }
+
+                const auto& supplied = spread ? spread_arg_vals : call_args;
+                std::vector<Value*> user_args(supplied.begin(), supplied.begin() + fixed_count);
+                user_args.push_back(rest_list);
+                Value* result = codegenClosureEntryCall(actual_func_ptr, captures_typed,
+                                                        num_captures, user_args);
+                builder->CreateBr(merge_bb);
+                variadic_results.push_back({builder->GetInsertBlock(), result});
+            }
+
+            builder->SetInsertPoint(variadic_switch_default);
+            if (spread) {
+                // Same refusal as the fixed-arity path: more fixed parameters
+                // than this window has arms for.
+                emitSpreadTooWideRaise(spread->width);
+            } else {
+                // The arity check above has already refused a call that supplies
+                // fewer than fixed_params arguments, so the only way here is a
+                // declared fixed parameter list wider than the ceiling. Refuse it
+                // loudly; this arm used to yield tagged null, which gave the
+                // caller a wrong answer with no diagnostic.
+                ctx_->emitRaise(("call: the procedure declares more than " +
+                                 std::to_string(kMaxVariadicFixedArms) +
+                                 " fixed parameters before its rest parameter, "
+                                 "more than a call through a procedure value "
+                                 "dispatches on").c_str());
+            }
         }
 
         // ===== NON-VARIADIC PATH: Call as before =====
@@ -7731,7 +7764,8 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             padded_args_array = spread->args_ptr;
         } else {
             IRBuilderBase::InsertPoint saved_ip_nonvar = builder->saveIP();
-            builder->SetInsertPoint(&entry_block, entry_block.begin());
+            BasicBlock& nonvar_entry = current_func->getEntryBlock();
+            builder->SetInsertPoint(&nonvar_entry, nonvar_entry.begin());
 
             // Alloca array for padded arguments
             padded_args_array = builder->CreateAlloca(padded_args_type, nullptr, "padded_args");
@@ -7943,10 +7977,52 @@ Value* EshkolLLVMCodeGen::loadClosureArity(Value* closure_ptr) {
             "closure_arity");
     }
 
+Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher() {
+        const char* name = "__eshkol_wide_variadic_call";
+        FunctionType* type = FunctionType::get(
+            tagged_value_type, {tagged_value_type, ptr_type, int64_type}, false);
+        if (Function* existing = module->getFunction(name)) {
+            return existing->getFunctionType() == type ? existing : nullptr;
+        }
+        Function* dispatcher = Function::Create(type, Function::InternalLinkage, name,
+                                                module.get());
+        dispatcher->addFnAttr(Attribute::NoInline);
+        dispatcher->getArg(0)->setName("procedure");
+        dispatcher->getArg(1)->setName("argv");
+        dispatcher->getArg(2)->setName("argc");
+
+        IRBuilder<>::InsertPointGuard guard(*builder);
+        auto saved_debug_loc = builder->getCurrentDebugLocation();
+        builder->SetCurrentDebugLocation(DebugLoc());
+        Function* prev_function = current_function;
+        current_function = dispatcher;
+
+        builder->SetInsertPoint(BasicBlock::Create(*context, "entry", dispatcher));
+        // The staging array the caller filled is addressed as the widest one a
+        // value call dispatches on; `argc` says how much of it is live, and the
+        // spread path reads no further.
+        ArrayType* staging = ArrayType::get(tagged_value_type, kMaxVariadicFixedArms);
+        Value* args_ptr = builder->CreatePointerCast(dispatcher->getArg(1),
+                                                     PointerType::getUnqual(staging));
+        ClosureSpreadArgs spread{args_ptr, dispatcher->getArg(2), kMaxVariadicFixedArms,
+                                 nullptr, dispatcher->getArg(2)};
+        Value* result = codegenClosureCall(dispatcher->getArg(0), {}, "wide-variadic-call",
+                                           false, &spread);
+        if (!eshkol::llvm_compat::terminatorOrNull(builder->GetInsertBlock())) {
+            builder->CreateRet(result ? result : packNullToTaggedValue());
+        }
+
+        current_function = prev_function;
+        builder->SetCurrentDebugLocation(saved_debug_loc);
+        return dispatcher;
+    }
+
 void EshkolLLVMCodeGen::emitSpreadTooWideRaise(int width) {
-        ctx_->emitRaise(("apply: the procedure declares more than " + std::to_string(width) +
-                         " fixed parameters, more than apply passes to a procedure "
-                         "value; call it directly").c_str());
+        // Reached by apply and by any other call through a procedure value, so
+        // the wording names neither.
+        ctx_->emitRaise(("call: the procedure declares more than " + std::to_string(width) +
+                         " fixed parameters, more than a call through a procedure "
+                         "value dispatches on; call it by name").c_str());
     }
 
 Value* EshkolLLVMCodeGen::codegenClosureSpreadCall(Value* closure, Value* slots, Value* count, int width) {

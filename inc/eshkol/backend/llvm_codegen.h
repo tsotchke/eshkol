@@ -1310,6 +1310,15 @@ private:
      */
     Value* loadClosureArity(Value* closure_ptr);
     /**
+     * @brief The module's one dispatcher for a wide call to a procedure value.
+     *
+     * (procedure, argv, argc) -> result. Emitted once and shared, because the
+     * per-fixed-arity arms a value call needs are quadratic in their count:
+     * a call site stores its arguments and calls this instead of emitting
+     * them again.
+     */
+    Function* getOrCreateWideVariadicDispatcher();
+    /**
      * @brief Refuse a procedure that declares more than ESHKOL_MAX_PARAMETERS
      *        parameters, naming @p name when it has one.
      * @return true when the declaration is within the ceiling.
