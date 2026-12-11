@@ -181,35 +181,16 @@ static int vm_coroutine_save(VM* vm, VmCoroutine* co) {
     return 1;
 }
 
-/* Top-level definitions may grow the store while a coroutine is parked.
- * Shift only the saved control slice; shared bindings are never copied. */
-static int vm_coroutine_rebase(VM* vm, VmContinuation* c) {
-    int base = c->stack_base;
-    int delta = vm->global_top - base;
-    if (delta <= 0) return 1;
-    if (c->sp > STACK_SIZE - delta) { vm->error = 1; return 0; }
-    c->stack_base += delta;
-    c->sp += delta;
-    if (c->fp >= base) c->fp += delta;
-    for (int i = 0; i < c->frame_count; ++i)
-        if (c->saved_frames[i].return_fp >= base)
-            c->saved_frames[i].return_fp += delta;
-    for (int i = 0; i < c->n_handlers; ++i) {
-        VmExceptionHandler* h = &c->saved_handlers[i];
-        h->sp += delta;
-        if (h->fp >= base) h->fp += delta;
-        h->saved_value_base += delta;
-    }
-    return 1;
-}
-
 static int vm_coroutine_restore(VM* vm, VmCoroutine* co) {
     VmContinuation* c = (VmContinuation*)co->image;
-    if (!c || !vm_coroutine_rebase(vm, c)) return 0;
+    /* Top-level definitions may grow the store while a coroutine is parked.
+     * Only the saved control slice moves; shared bindings are never copied. */
+    if (!c || !vm_continuation_rebase(vm, c)) return 0;
     if (!vm_restore_continuation_stack(vm, c)) return 0;
     vm_restore_continuation_handlers(vm, c);
     if (vm->error) return 0;
     vm->sp = c->sp; vm->fp = c->fp; vm->pc = c->pc;
+    vm->control_shift = c->control_shift;
     vm->frame_count = c->frame_count;
     vm->promise_eval_head = c->promise_mark;
     vm->n_region_brackets = c->n_region_brackets;
@@ -272,13 +253,7 @@ static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont) {
         vm_raise_error_msg(vm, "continuation belongs to another execution context");
         return 0;
     }
-    /* Only a coroutine's control slice is relocatable: its frames address
-     * their operands relative to fp. Main-program code addresses top-level
-     * slots absolutely, and a continuation captured there (for example in a
-     * top-level define's initializer, whose pending slot then joins the
-     * store) is restored in place above the current store boundary. */
-    if (!cont->coroutine_owner) return 1;
-    return vm_coroutine_rebase(vm, cont);
+    return 1;
 }
 
 static int vm_coroutine_switch_allowed(VM* vm, const char* who) {
@@ -319,6 +294,7 @@ static void vm_coroutine_resume(VM* vm, VmCoroutine* co, Value value, int inject
         vm->sp = vm->global_top;
         vm->fp = 0;
         vm->frame_count = 0;
+        vm->control_shift = 0;
         vm_push(vm, CLOSURE_VAL(co->thunk));
         (void)vm_enter_call(vm, 0, -2);
     }

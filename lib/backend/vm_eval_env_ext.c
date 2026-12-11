@@ -217,9 +217,14 @@ static Value vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
 
             /* Run the compiler's closure constructor in the root frame.
              * It captures live global slots using the ordinary closure ABI. */
+            /* The constructor names binding slots only, all of them below
+             * the current boundary, so it runs unshifted even when the
+             * calling top-level form was re-entered. */
             int pc = vm->pc, fp = vm->fp, sp = vm->sp;
+            int control_shift = vm->control_shift;
             vm->pc = old_code;
             vm->fp = 0;
+            vm->control_shift = 0;
             ++vm->native_call_depth;
             vm_run(vm);
             --vm->native_call_depth;
@@ -227,6 +232,7 @@ static Value vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
             vm->sp = sp;
             vm->fp = fp;
             vm->pc = pc;
+            vm->control_shift = control_shift;
             vm->halted = 0;
             if (!vm->error && closure.type == VAL_CLOSURE)
                 return vm_call_closure_from_native(vm, closure, NULL, 0);

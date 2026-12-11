@@ -414,6 +414,15 @@ static void vm_compile_toplevel_sequence(FuncChunk* c, Node* node, int start) {
     }
 }
 
+/* Commit the binding slots a top-level form established since
+ * @p locals_before. A form that runs a file's worth of definitions (a module
+ * or library body) commits after each of them, so its later forms see the
+ * earlier bindings as store, exactly as the forms of the main program do. */
+static void vm_commit_toplevel_bindings(FuncChunk* c, int locals_before) {
+    if (c->enclosing == NULL && c->scope_depth == 0 && c->n_locals > locals_before)
+        chunk_emit(c, OP_GLOBAL_MARK, c->n_locals);
+}
+
 static void vm_end_toplevel_sequence(FuncChunk* c, int locals_before) {
     if (c->n_locals > locals_before) chunk_emit(c, OP_POP, 0);
 }
@@ -3688,7 +3697,11 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     g_vm_redefined_capacity = 0;
     vm_register_redefined_from_forms(forms, n_forms);
     vm_preregister_unit_syntax(c, forms, n_forms);
-    vm_reserve_function_slots(c, forms, n_forms);
+    {
+        int before_reserve = c->n_locals;
+        vm_reserve_function_slots(c, forms, n_forms);
+        vm_commit_toplevel_bindings(c, before_reserve);
+    }
 
     const char* boxed_names[256];
     int n_boxed = 0;
@@ -3740,6 +3753,7 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
             if (slot >= 0) c->locals[slot].coverage_binding_id = binding_ids[i];
         }
         if (c->n_locals == before) chunk_emit(c, OP_POP, 0);
+        vm_commit_toplevel_bindings(c, before);
         free_node(forms[i]);
     }
 
@@ -4168,6 +4182,7 @@ static void compile_form_define_library(FuncChunk* c, Node* node, int tail) {
                 int before = c->n_locals;
                 compile_expr(c, clause->children[b], 0);
                 if (c->n_locals == before) chunk_emit(c, OP_POP, 0);
+                vm_commit_toplevel_bindings(c, before);
             }
             continue;
         }
@@ -5551,11 +5566,12 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
              * BEFORE the initializer runs, under a name no identifier can
              * spell, so the initializer cannot see it; the name is bound once
              * the value is stored. The slot therefore sits below the stack
-             * top of any continuation the initializer captures, and
-             * re-entering `(define r (call/cc ...))` -- R7RS 5.3.1: a second
-             * definition assigns the same location -- resumes onto the store
-             * instead of being refused as a binding established after the
-             * capture (vm_restore_continuation_stack). */
+             * top of any continuation the initializer captures, so the image
+             * carries it as the definition's own control slot. Re-entering
+             * `(define r (call/cc ...))` stores the delivered value there,
+             * and the commit that follows assigns the binding -- R7RS 5.3.1:
+             * a second definition assigns the same location
+             * (vm_exec_global_mark). */
             chunk_emit(c, OP_NIL, 0);
             int slot = add_local(c, VM_TOPLEVEL_PENDING_BINDING);
             compile_expr(c, node->children[2], 0);

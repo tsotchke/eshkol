@@ -2091,7 +2091,7 @@ static int compile_program_unit(const char* source, FuncChunk* main_chunk) {
     vm_set_user_locals_base(main_chunk->n_locals);
     /* STORE/CONTROL boundary: every top-level binding slot established so
      * far is the store, which a continuation re-entry must not roll back.
-     * See OP_GLOBAL_MARK in vm_core.c and vm_restore_continuation_stack(). */
+     * See OP_GLOBAL_MARK in vm_core.c and vm_exec_global_mark(). */
     chunk_emit(main_chunk, OP_GLOBAL_MARK, main_chunk->n_locals);
     src_ptr = source;
 
@@ -2196,6 +2196,10 @@ static int compile_program_unit(const char* source, FuncChunk* main_chunk) {
      * procedure body to capture a later mutually-recursive definition even
      * when a non-definition form appears between the two definitions. */
     vm_predeclare_function_slots(main_chunk, top_exprs, n_top_exprs);
+    /* The reserved procedure locations are bindings: commit them before the
+     * first form runs, so a continuation captured in that form holds control
+     * state only. */
+    chunk_emit(main_chunk, OP_GLOBAL_MARK, main_chunk->n_locals);
 
     /* Helper: is this a function-define? (define (name ...) body) */
     #define IS_FUNC_DEFINE(e) ((e)->type == N_LIST && (e)->n_children >= 3 \
@@ -2584,6 +2588,10 @@ static void compile_source_to_chunk_with_options(const char* source,
     vm_prescan_unit_syntax(chunk, source);
     vm_set_user_locals_base(chunk->n_locals);
     vm_prescan_forward_function_slots(chunk, source);
+    /* Commit the prelude's bindings and the reserved procedure locations
+     * before the first form runs, so a continuation captured in that form
+     * holds control state only. */
+    chunk_emit(chunk, OP_GLOBAL_MARK, chunk->n_locals);
 
     int n_boxed = 0;
     const char** boxed_names = vm_prescan_boxed_toplevel_names(source, &n_boxed);
@@ -2925,6 +2933,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
     int saved_fp = rs->vm->fp;
     int saved_frame_count = rs->vm->frame_count;
     int saved_global_top = rs->vm->global_top;
+    int saved_control_shift = rs->vm->control_shift;
     VmModuleStateSnapshot module_state_before;
     vm_module_state_snapshot(&module_state_before);
 
@@ -2946,6 +2955,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
         rs->vm->global_top = saved_global_top;
+        rs->vm->control_shift = saved_control_shift;
         vm_compile_section_enter();
         vm_module_state_restore(&module_state_before);
         vm_compile_section_leave(1);
@@ -3026,6 +3036,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
         rs->vm->global_top = saved_global_top;
+        rs->vm->control_shift = saved_control_shift;
         vm_module_state_restore(&module_state_before);
         vm_clear_compile_failure();
         g_repl_jmp_active = 0;
@@ -3073,6 +3084,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
         rs->vm->global_top = saved_global_top;
+        rs->vm->control_shift = saved_control_shift;
         vm_compile_section_enter();
         vm_module_state_restore(&module_state_before);
         vm_compile_section_leave(1);
@@ -3544,6 +3556,7 @@ static void eshkol_vm_prepare_entry(EshkolVmHandle* h, int function_index) {
     vm->sp = 0;
     vm->fp = 0;
     vm->frame_count = 0;
+    vm->control_shift = 0;
     vm->halted = 0;
     vm->error = 0;
     vm_clear_handlers(vm);
