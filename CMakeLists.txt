@@ -8982,6 +8982,16 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         endforeach()
     endif()
 
+    # A build directory that was configured in another source tree keeps that
+    # tree's absolute paths in its dependency records, so a header changed here
+    # rebuilds none of its includers and the link picks up a stale object.
+    add_test(NAME build_dep_identity COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/build_dep_identity.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(build_dep_identity PROPERTIES
+        TIMEOUT 120 LABELS "toolchain;build"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
         add_test(NAME llvm_codegen_definition COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/codegen_definition_test.py" "${CMAKE_CURRENT_BINARY_DIR}")
