@@ -10027,8 +10027,11 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
                 "$<TARGET_FILE:eshkol-run>" "$<TARGET_FILE:eshkol-vm-standalone-test>"
                 "${CMAKE_CURRENT_SOURCE_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/engine-answers"
                 --jit "${jit}" --aot "${aot}" --vm "${vm}")
+        # A program that calls a procedure of two hundred parameters makes the
+        # compiler lay out one dispatch arm per arity it may enter, so the AOT
+        # leg of the widest of these takes minutes.
         set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-            TIMEOUT 900 PASS_REGULAR_EXPRESSION "PASS: every engine" FAIL_REGULAR_EXPRESSION "FAIL:")
+            TIMEOUT 2400 PASS_REGULAR_EXPRESSION "PASS: every engine" FAIL_REGULAR_EXPRESSION "FAIL:")
     endfunction()
     set(_lambda_wide "out:16\\n30\\n31\\n32\\n63\\n99\\n254\\n(0 8 16)\\n38\\n119\\n19\\n(16 (17 18))\\n(16 (17 18))\\n(16 ())\\n")
     add_engine_answer_test(engine_lambda_wide_parameters

@@ -1317,7 +1317,10 @@ private:
      * a call site stores its arguments and calls this instead of emitting
      * them again.
      */
-    Function* getOrCreateWideVariadicDispatcher();
+    Function* getOrCreateWideVariadicDispatcher(int args_at_this_site);
+    /** @brief Define the dispatcher, sized to the module's widest call. */
+    void finalizeWideVariadicDispatcher();
+    int wide_variadic_max_args_ = 0;
     /**
      * @brief Refuse a procedure that declares more than ESHKOL_MAX_PARAMETERS
      *        parameters, naming @p name when it has one.

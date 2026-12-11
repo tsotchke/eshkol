@@ -3289,6 +3289,7 @@ std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeG
             // pruneUnusedFreestandingDeclarations() and verification, both of
             // which treat a body-less internal function as an error.
             finalizeTailTransferThunks();
+            finalizeWideVariadicDispatcher();
 
             // Finalize DWARF debug info before verification
             if (emit_debug_info_ && di_builder_) {
@@ -4544,6 +4545,7 @@ void EshkolLLVMCodeGen::finalizeLibrarySymbols(const eshkol_ast_t* asts, size_t 
         // Resolve tail-transfer forwarders before shared-library or freestanding
         // export wrappers rename top-level definitions to internal ABI symbols.
         finalizeTailTransferThunks();
+        finalizeWideVariadicDispatcher();
         emitSharedLibraryExportWrappers(asts, num_asts);
         emitFreestandingScalarExportWrappers(asts, num_asts);
     }
@@ -7459,7 +7461,12 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         std::vector<std::pair<BasicBlock*, Value*>> variadic_results;
         // A static call wider than the inline window takes the module-level
         // dispatcher below instead of emitting one arm per fixed arity here.
-        const int kInlineVariadicWindow = 16;
+        // Below this width the arms stay at the call site: their cost is the
+        // square of the argument count, which is still small here, and the
+        // module needs no dispatcher at all. Above it one dispatcher carries
+        // every arity, so the square is paid once per module instead of once
+        // per call site.
+        const int kInlineVariadicWindow = 64;
         const bool wide_variadic_call =
             !spread && (int)call_args.size() > kInlineVariadicWindow;
 
@@ -7486,7 +7493,7 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
                         {ConstantInt::get(int64_type, 0), ConstantInt::get(int64_type, i)}));
             }
             Value* wide_result = builder->CreateCall(
-                getOrCreateWideVariadicDispatcher(),
+                getOrCreateWideVariadicDispatcher((int)call_args.size()),
                 {func_result, wide_args, ConstantInt::get(int64_type, call_args.size())},
                 "wide_call_result");
             builder->CreateBr(merge_bb);
@@ -7977,19 +7984,32 @@ Value* EshkolLLVMCodeGen::loadClosureArity(Value* closure_ptr) {
             "closure_arity");
     }
 
-Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher() {
+Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher(int args_at_this_site) {
         const char* name = "__eshkol_wide_variadic_call";
         FunctionType* type = FunctionType::get(
             tagged_value_type, {tagged_value_type, ptr_type, int64_type}, false);
+        wide_variadic_max_args_ = std::max(wide_variadic_max_args_, args_at_this_site);
         if (Function* existing = module->getFunction(name)) {
             return existing->getFunctionType() == type ? existing : nullptr;
         }
+        // Declared here, defined by finalizeWideVariadicDispatcher() once the
+        // module's widest call is known: the arms it needs are quadratic in
+        // their count, so a module whose widest call is a hundred arguments
+        // must not pay for the arms a two-hundred-argument call would need.
         Function* dispatcher = Function::Create(type, Function::InternalLinkage, name,
                                                 module.get());
         dispatcher->addFnAttr(Attribute::NoInline);
         dispatcher->getArg(0)->setName("procedure");
         dispatcher->getArg(1)->setName("argv");
         dispatcher->getArg(2)->setName("argc");
+        return dispatcher;
+    }
+
+void EshkolLLVMCodeGen::finalizeWideVariadicDispatcher() {
+        Function* dispatcher = module->getFunction("__eshkol_wide_variadic_call");
+        if (!dispatcher || !dispatcher->isDeclaration()) return;
+        const int width = std::min(kMaxVariadicFixedArms,
+                                   std::max(1, wide_variadic_max_args_));
 
         IRBuilder<>::InsertPointGuard guard(*builder);
         auto saved_debug_loc = builder->getCurrentDebugLocation();
@@ -7998,13 +8018,13 @@ Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher() {
         current_function = dispatcher;
 
         builder->SetInsertPoint(BasicBlock::Create(*context, "entry", dispatcher));
-        // The staging array the caller filled is addressed as the widest one a
-        // value call dispatches on; `argc` says how much of it is live, and the
-        // spread path reads no further.
-        ArrayType* staging = ArrayType::get(tagged_value_type, kMaxVariadicFixedArms);
+        // The staging array the caller filled, addressed as the widest call in
+        // this module; `argc` says how much of it is live, and the spread path
+        // reads no further.
+        ArrayType* staging = ArrayType::get(tagged_value_type, width);
         Value* args_ptr = builder->CreatePointerCast(dispatcher->getArg(1),
                                                      PointerType::getUnqual(staging));
-        ClosureSpreadArgs spread{args_ptr, dispatcher->getArg(2), kMaxVariadicFixedArms,
+        ClosureSpreadArgs spread{args_ptr, dispatcher->getArg(2), width,
                                  nullptr, dispatcher->getArg(2)};
         Value* result = codegenClosureCall(dispatcher->getArg(0), {}, "wide-variadic-call",
                                            false, &spread);
@@ -8014,7 +8034,6 @@ Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher() {
 
         current_function = prev_function;
         builder->SetCurrentDebugLocation(saved_debug_loc);
-        return dispatcher;
     }
 
 void EshkolLLVMCodeGen::emitSpreadTooWideRaise(int width) {
