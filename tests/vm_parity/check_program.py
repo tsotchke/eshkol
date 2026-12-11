@@ -17,6 +17,11 @@ native_mode = [] if re.search(r"^;; STDLIB: yes$", text, re.M) else ["-n"]
 # A program that exercises a bytecode-VM capability the native engine does
 # not provide names the reason; only the two VM paths run it.
 vm_only = re.search(r"^;; VM-ONLY: .+$", text, re.M)
+# A sanitizer run sets this: the instrumented native engine needs far more
+# arena than an ordinary run, more than a capped lane allows, and the VM is
+# what such a run is checking. The engines are compared without it.
+if os.environ.get("ESHKOL_PARITY_VM_ONLY") == "1":
+    vm_only = True
 # A program whose bytecode image would exceed ESHKOL_VM_MAX_CODE says so;
 # only the VM source path runs it.
 vm_source_only = re.search(r"^;; VM-SOURCE-ONLY: .+$", text, re.M)
