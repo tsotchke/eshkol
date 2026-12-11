@@ -373,6 +373,10 @@ int main(int argc, char** argv) {
          expect_contains(workflow,
                          "python3 scripts/stage_linux_runtime_dependencies.py",
                          "Linux archives stage their relocatable runtime-dependency directory") &&
+         expect_not_contains(workflow, "for f in $(brew list --formula -1); do\n              brew link",
+                             "release recovery must not relink unrelated LLVM versions") &&
+         expect_not_contains(ci_workflow, "do brew link --overwrite",
+                             "CI recovery must not relink unrelated LLVM versions") &&
          expect_contains(workflow,
                          "brew install llvm@${LLVM_MAJOR} openssl@3",
                          "macOS release installs the declared OpenSSL TLS provider") &&

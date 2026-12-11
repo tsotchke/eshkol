@@ -224,8 +224,10 @@ jobs:
                  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
           pkgs=(llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite)
           if ! brew install llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite; then
+            # Only repair the Python collision. Relinking every keg exposes
+            # unrelated LLVM headers in /usr/local/include on Intel runners.
             for f in $(brew list --formula -1); do
-              brew link --overwrite "$f" >/dev/null 2>&1 || true
+              case "$f" in python@*) brew link --overwrite "$f" ;; esac
             done
             brew install "${pkgs[@]}"
           fi
