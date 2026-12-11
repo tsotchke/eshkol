@@ -9864,6 +9864,8 @@ static void vm_dispatch_exception(VM* vm, Value exn) {
          * which errs toward retention rather than toward a freed value. */
         vm_region_bracket_unwind_to(
             vm, handler.region_bracket_mark);
+        /* Captures of slots in the abandoned frames keep their last values. */
+        vm_close_frame_upvalues(vm, handler.sp);
         vm->sp = handler.sp;
         vm->fp = handler.fp;
         vm->frame_count = handler.frame_count;
@@ -19522,7 +19524,13 @@ tensor_inverse_done:
     case 207: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_STRING)); break; } /* string? */
     case 208: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_BOOL)); break; }   /* boolean? */
     case 209: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_CLOSURE)); break; }/* procedure? */
-    case 210: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_VECTOR)); break; } /* vector? */
+    case 210: { /* vector? -- a tensor is a vector of numbers (vector-ref,
+                 * vector-length and display accept it), so it answers #t, as
+                 * on the native backends. */
+        Value a = vm_pop(vm);
+        vm_push(vm, BOOL_VAL(a.type == VAL_VECTOR || a.type == VAL_TENSOR));
+        break;
+    }
     case 211: { Value a = vm_pop(vm); vm_emit_current(vm, a, 0); vm_push(vm, (Value){.type = VAL_VOID}); break; } /* display */
     case 212: { /* _write1(value) */
         Value a = vm_pop(vm);
@@ -20058,9 +20066,10 @@ tensor_inverse_done:
                     if (uv_idx >= 0 && uv_idx < cl->closure.n_upvalues &&
                         slot >= 0 && slot < parent_cl->closure.n_upvalues) {
                         int32_t parent_open = parent_cl->closure.open_slots[slot];
-                        if (parent_open >= 0)
+                        if (parent_open >= 0) {
                             cl->closure.open_slots[uv_idx] = parent_open;
-                        else {
+                            vm_register_relayed_open_upvalue(vm, cl_val.as.ptr, uv_idx, parent_open);
+                        } else {
                             cl->closure.upvalues[uv_idx] = parent_cl->closure.upvalues[slot];
                             heap_write_barrier(&vm->heap, cl_val.as.ptr,
                                                parent_cl->closure.upvalues[slot]);

@@ -1511,14 +1511,17 @@ typedef struct VM {
     VmLowLevelMem llmem;
 } VM;
 
-/* Record that upvalue @p uv of closure object @p obj reads stack slot @p slot. */
-static void vm_register_open_upvalue(VM* vm, int32_t obj, int32_t uv, int32_t slot) {
-    for (int i = 0; i < vm->n_open_uvs; i++) {
-        if (vm->open_uvs[i].obj == obj && vm->open_uvs[i].uv == uv) {
-            vm->open_uvs[i].slot = slot;
-            return;
-        }
-    }
+/* The open-upvalue table is kept in ascending slot order, so retiring the
+ * top of the stack (a scope's POPN, a frame's return or tail call, an
+ * exception unwind) closes exactly the entries at the end of the table and
+ * costs nothing when no entry reaches the retired slots. */
+static void vm_open_upvalue_remove_at(VM* vm, int i) {
+    memmove(&vm->open_uvs[i], &vm->open_uvs[i + 1],
+            (size_t)(vm->n_open_uvs - i - 1) * sizeof(vm->open_uvs[0]));
+    vm->n_open_uvs--;
+}
+
+static void vm_open_upvalue_insert(VM* vm, int32_t obj, int32_t uv, int32_t slot) {
     if (vm->n_open_uvs == vm->cap_open_uvs) {
         int cap = vm->cap_open_uvs ? vm->cap_open_uvs * 2 : 64;
         struct VmOpenUpvalue* grown = (struct VmOpenUpvalue*)realloc(
@@ -1527,15 +1530,47 @@ static void vm_register_open_upvalue(VM* vm, int32_t obj, int32_t uv, int32_t sl
         vm->open_uvs = grown;
         vm->cap_open_uvs = cap;
     }
-    vm->open_uvs[vm->n_open_uvs++] = (struct VmOpenUpvalue){obj, uv, slot};
+    int at = vm->n_open_uvs;
+    while (at > 0 && vm->open_uvs[at - 1].slot > slot) at--;
+    memmove(&vm->open_uvs[at + 1], &vm->open_uvs[at],
+            (size_t)(vm->n_open_uvs - at) * sizeof(vm->open_uvs[0]));
+    vm->open_uvs[at] = (struct VmOpenUpvalue){obj, uv, slot};
+    vm->n_open_uvs++;
+}
+
+/* Record that upvalue @p uv of closure object @p obj reads stack slot @p slot. */
+static void vm_register_open_upvalue(VM* vm, int32_t obj, int32_t uv, int32_t slot) {
+    for (int i = 0; i < vm->n_open_uvs; i++) {
+        if (vm->open_uvs[i].obj == obj && vm->open_uvs[i].uv == uv) {
+            if (vm->open_uvs[i].slot == slot) return;
+            vm_open_upvalue_remove_at(vm, i);
+            break;
+        }
+    }
+    vm_open_upvalue_insert(vm, obj, uv, slot);
+}
+
+/* Record a capture that a freshly created closure took over from its
+ * parent's open upvalue (native 252). The closure is new, so no entry for it
+ * can be current. Slots of the top-level frame are not recorded: they are
+ * retired only by the top-level scope cleanup, which runs for the parent's own
+ * entry, and recording every relay into them would grow the table with each
+ * call of a procedure that builds a closure over a top-level variable. A slot
+ * in a procedure frame is recorded so that the frame's exit closes the
+ * capture; without it the closure would go on reading whatever later reuses
+ * the slot. */
+static void vm_register_relayed_open_upvalue(VM* vm, int32_t obj, int32_t uv, int32_t slot) {
+    if (vm->frame_count <= 0) return;
+    int first_frame_fp = vm->frame_count > 1 ? vm->frames[1].return_fp : vm->fp;
+    if (slot < first_frame_fp) return;
+    vm_open_upvalue_insert(vm, obj, uv, slot);
 }
 
 /* Close every open upvalue whose slot is at or above @p first_dead_slot: the
  * slot is about to be retired, so the closure keeps its last value. */
 static void vm_close_open_upvalues_from(VM* vm, int first_dead_slot) {
-    for (int i = 0; i < vm->n_open_uvs;) {
-        struct VmOpenUpvalue e = vm->open_uvs[i];
-        if (e.slot < first_dead_slot) { i++; continue; }
+    while (vm->n_open_uvs > 0 && vm->open_uvs[vm->n_open_uvs - 1].slot >= first_dead_slot) {
+        struct VmOpenUpvalue e = vm->open_uvs[--vm->n_open_uvs];
         HeapObject* cl = (e.obj >= 0 && e.obj < vm->heap.next_free) ? vm->heap.objects[e.obj] : NULL;
         if (cl && cl->type == HEAP_CLOSURE && e.uv >= 0 && e.uv < cl->closure.n_upvalues &&
             cl->closure.open_slots && cl->closure.open_slots[e.uv] == e.slot) {
@@ -1551,8 +1586,15 @@ static void vm_close_open_upvalues_from(VM* vm, int first_dead_slot) {
             }
             cl->closure.open_slots[e.uv] = -1;
         }
-        vm->open_uvs[i] = vm->open_uvs[--vm->n_open_uvs];
     }
+}
+
+/* A call frame whose slots start at @p first_dead_slot is going away (return,
+ * tail call, exception unwind): every capture still reading one of its slots
+ * keeps the slot's last value. */
+static inline void vm_close_frame_upvalues(VM* vm, int first_dead_slot) {
+    if (vm->n_open_uvs > 0 && vm->open_uvs[vm->n_open_uvs - 1].slot >= first_dead_slot)
+        vm_close_open_upvalues_from(vm, first_dead_slot);
 }
 
 /* Validate fixed-arity closure calls at the common dispatch boundary. Native
@@ -1674,6 +1716,8 @@ static int vm_tail_call_from_exception_handler(VM* vm, int argc, Value* func) {
     int target_fp = handler_frame->return_fp;
     int target_frame_count = vm->frame_count - 1;
     if (target_fp < 0 || target_fp + argc > STACK_SIZE) return 0;
+    /* The replaced frames' slots are retired before the arguments move. */
+    vm_close_frame_upvalues(vm, target_fp);
     if (handler_frame->handler_region_active) {
         /* Compact the callee and its arguments into the replacement frame
          * before evacuation. This removes the compiler-generated handler

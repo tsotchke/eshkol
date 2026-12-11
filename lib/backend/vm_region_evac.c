@@ -1304,19 +1304,26 @@ static void vm_evac_inherit_roots(Heap* h, int depth, VmHeapRegionSlots* rs) {
  * for a closure the exit is about to free would otherwise outlive it and, once
  * the index is reused, close a capture of whatever object took the index.
  * Called after the mark and before any struct is moved, so ownership is read
- * from the struct's current address. O(open upvalue records). */
+ * from the struct's current address. O(open upvalue records).
+ *
+ * The table is kept in ascending slot order, and vm_close_open_upvalues_from()
+ * closes entries only from its end, so the surviving entries are compacted in
+ * place rather than swap-removed: a swap would move a low-slot entry past a
+ * high-slot one, and every entry below it would then never be closed when its
+ * frame retired, leaving a capture reading a reused stack slot. */
 static void vm_evac_prune_open_upvalues(VM* vm, const VmEvacBlocks* bs) {
     Heap* h = &vm->heap;
-    for (int i = 0; i < vm->n_open_uvs;) {
+    int w = 0;
+    for (int i = 0; i < vm->n_open_uvs; i++) {
         int32_t idx = vm->open_uvs[i].obj;
         HeapObject* o = (idx >= 0 && idx < h->capacity) ? h->objects[idx] : NULL;
         if (o && vm_evac_block_of(bs, (uintptr_t)o) >= 0 &&
             !(idx < h->markbits_cap && vm_evac_marked(h, idx))) {
-            vm->open_uvs[i] = vm->open_uvs[--vm->n_open_uvs];
-            continue;
+            continue;                      /* the closure dies with this region */
         }
-        i++;
+        vm->open_uvs[w++] = vm->open_uvs[i];
     }
+    vm->n_open_uvs = w;
 }
 
 static int vm_evac_int32_cmp(const void* a, const void* b) {

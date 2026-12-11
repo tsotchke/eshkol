@@ -117,10 +117,29 @@
     (if (= x 0.0) ((derivative (derivative f)) at) (* k x x x))))
 (check "nested derivative" (cube-curvature 1.0 2.0) 12.0)
 
-;; gradient, jacobian and hessian of a named-let procedure are covered on the
-;; native lanes only (tests/regression/named_let_procedure_escape_routes_test.esk):
-;; the VM's vector-input AD operators do not yet accept a named-let procedure,
-;; with or without free variables.
+(define (grad-at k)
+  (let g ((v #f))
+    (if (not v)
+        (gradient g (vector 1.0 2.0))
+        (* k (+ (* (vector-ref v 0) (vector-ref v 0)) (vector-ref v 1))))))
+(let ((gr (grad-at 3.0)))
+  (check "gradient" (list (vector-ref gr 0) (vector-ref gr 1)) '(6.0 3.0)))
+
+(define (jac-at k)
+  (let f ((v #f))
+    (if (not v)
+        (jacobian f (vector 1.0 2.0))
+        (vector (* k (vector-ref v 0)) (* (vector-ref v 0) (vector-ref v 1))))))
+(let ((j (jac-at 3.0)))
+  (check "jacobian" (list (vector-ref j 0) (vector-ref j 1)) (list (vector 3.0 0.0) (vector 2.0 1.0))))
+
+(define (hes-at k)
+  (let f ((v #f))
+    (if (not v)
+        (hessian f (vector 1.0 2.0))
+        (* k (vector-ref v 0) (vector-ref v 0) (vector-ref v 1)))))
+(let ((h (hes-at 3.0)))
+  (check "hessian" (list (vector-ref h 0) (vector-ref h 1)) (list (vector 12.0 6.0) (vector 6.0 0.0))))
 
 (if (= failures 0)
     (begin (display "PASS: named-let procedures keep their free variables on every escape route") (newline))
