@@ -70,6 +70,8 @@
 #ifndef ESHKOL_CORE_NUMBER_SYNTAX_H
 #define ESHKOL_CORE_NUMBER_SYNTAX_H
 
+#include <limits.h>
+#include "reader_limits.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -105,7 +107,7 @@ typedef enum {
     ESHKOL_NUMSYN_NOT_A_NUMBER,   /* not <number>: an identifier, or garbage */
     ESHKOL_NUMSYN_DIVIDE_BY_ZERO, /* a rational part n/0 */
     ESHKOL_NUMSYN_NO_EXACT_FORM,  /* #e on <infnan>, or an exact non-real complex */
-    ESHKOL_NUMSYN_TOO_LARGE,      /* #e exponent past ESHKOL_NUMSYN_MAX_EXACT_EXPONENT */
+    ESHKOL_NUMSYN_TOO_LARGE,      /* #e expansion longer than the input cap */
     ESHKOL_NUMSYN_NO_MEMORY
 } eshkol_numsyn_status_t;
 
@@ -114,9 +116,10 @@ typedef struct {
     eshkol_numsyn_part_t part[2];
 } eshkol_numsyn_t;
 
-/* `#e1e400` spells a 401-digit integer; the exact expansion of a decimal
- * exponent is bounded so a short token cannot demand gigabytes. */
-#define ESHKOL_NUMSYN_MAX_EXACT_EXPONENT 4096
+/* `#e1e400` spells a 401-digit integer. The exact expansion of a decimal
+ * exponent has no bound of its own: its digits are weighed against the one
+ * documented input cap (reader_limits.h, ESHKOL_MAX_SOURCE_BYTES), so a short
+ * token cannot demand more text than a source could spell outright. */
 
 static inline const char* eshkol_number_syntax_status_message(eshkol_numsyn_status_t s) {
     switch (s) {
@@ -126,7 +129,9 @@ static inline const char* eshkol_number_syntax_status_message(eshkol_numsyn_stat
     case ESHKOL_NUMSYN_NO_EXACT_FORM:
         return "number has no exact representation (an infinity or NaN, or a "
                "non-real complex, whose parts are inexact)";
-    case ESHKOL_NUMSYN_TOO_LARGE:      return "exact number exponent out of range";
+    case ESHKOL_NUMSYN_TOO_LARGE:      return "exact number has more digits than the input cap allows "
+                                              "(raise it with ESHKOL_MAX_SOURCE_BYTES or "
+                                              "--max-source-bytes=N; 0 removes the cap)";
     case ESHKOL_NUMSYN_NO_MEMORY:      return "out of memory";
     }
     return "invalid number";
@@ -352,8 +357,8 @@ static inline eshkol_numsyn_status_t eshkol_numsyn_make_exact(eshkol_numsyn_part
             const char* q = e + 1;
             if (*q == '+' || *q == '-') { eneg = *q == '-'; q++; }
             for (; *q; ++q) {
+                if (v > (LONG_MAX / 4 - 9) / 10) { free(digits); return ESHKOL_NUMSYN_TOO_LARGE; }
                 v = v * 10 + (*q - '0');
-                if (v > 10L * ESHKOL_NUMSYN_MAX_EXACT_EXPONENT) break;
             }
             exp10 += eneg ? -v : v;
         }
@@ -365,9 +370,13 @@ static inline eshkol_numsyn_status_t eshkol_numsyn_make_exact(eshkol_numsyn_part
     nd -= k;
     if (nd == 0) { digits[0] = '0'; nd = 1; }
     if (nd == 1 && digits[0] == '0') exp10 = 0;   /* 0.0e999 is exactly 0 */
-    if (exp10 > ESHKOL_NUMSYN_MAX_EXACT_EXPONENT || exp10 < -ESHKOL_NUMSYN_MAX_EXACT_EXPONENT) {
-        free(digits);
-        return ESHKOL_NUMSYN_TOO_LARGE;
+    {
+        size_t cap = eshkol_reader_max_source_bytes();
+        size_t magnitude = (size_t)(exp10 < 0 ? -exp10 : exp10);
+        if ((cap != 0 && nd + magnitude > cap) || magnitude > (size_t)(LONG_MAX / 4)) {
+            free(digits);
+            return ESHKOL_NUMSYN_TOO_LARGE;
+        }
     }
 
     text = (char*)malloc(nd + (size_t)(exp10 < 0 ? -exp10 : exp10) + 8);

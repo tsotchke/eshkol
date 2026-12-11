@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3301/8281 public symbols documented (39.9%), 4980 undocumented.
+**Coverage:** 3301/8280 public symbols documented (39.9%), 4979 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -138,7 +138,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `core/`
 
-614/1559 symbols documented.
+614/1558 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -180,7 +180,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/logic.h`](core/logic.md) | 43 | 11 |
 | [`core/nars_truth.h`](core/nars_truth.md) | 20 | 0 |
 | [`core/net.h`](core/net.md) | 20 | 16 |
-| [`core/number_syntax.h`](core/number_syntax.md) | 22 | 2 |
+| [`core/number_syntax.h`](core/number_syntax.md) | 21 | 2 |
 | [`core/object_limits.h`](core/object_limits.md) | 4 | 0 |
 | [`core/onnx_export.h`](core/onnx_export.md) | 1 | 0 |
 | [`core/os_drivers_vfs.h`](core/os_drivers_vfs.md) | 66 | 66 |

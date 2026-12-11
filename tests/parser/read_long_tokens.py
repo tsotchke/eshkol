@@ -179,6 +179,10 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
     prefix = False
     if mode == "tokens":
         cases = [case for n in (255, 256, 1000, 100000) for case in token_cases(n)]
+        # Exact exponents far past 4096 digits, bounded only by the input cap.
+        cases += [("#e1e5000", number_line(10 ** 5000)),
+                  ("#e15e-5000", number_line(Fraction(15, 10 ** 5000))),
+                  ("#e1e100000", number_line(10 ** 100000))]
         data = "\n".join(token for token, _ in cases) + "\n"
         expected = [line for _, line in cases] + [f"data {len(cases)}"]
     elif mode == "cap":
@@ -222,6 +226,7 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
             "(. 1) g",
             "(1 . 2 3) h",
             "#(1 #(2 |x\\qy| 3) 4) i",
+            "#e1e99999999999 j",
             '"unterminated',
         ])
         expected = ["caught: read: 1/0: ", "symbol 1",
@@ -233,7 +238,8 @@ with tempfile.TemporaryDirectory(prefix=f"read-long-tokens-{mode}-",
                     "caught: read: a dot in a list must follow at least one datum", "symbol 1",
                     "caught: read: expected ) after the datum following a dot", "symbol 1",
                     "caught: read: unknown escape \\q in |...| identifier", "symbol 1",
-                    "caught: read: unterminated string", "data 9"]
+                    "caught: read: #e1e99999999999: exact number has more digits", "symbol 1",
+                    "caught: read: unterminated string", "data 10"]
         prefix = True
     elif mode == "depth":
         n = 100000
