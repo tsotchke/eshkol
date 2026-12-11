@@ -2,19 +2,11 @@
   "comment": "Disagreements the generative JIT/AOT/VM sweep (scripts/run_vm_diff_sweep.py) treats as already tracked. 'known' entries match a minimised program by class and regex; 'quick_baseline' lists the exact (seed:index) programs of the vm_differential_fuzz_quick seed set that disagree at the v1.4.0 candidate, with the behaviour each one exercises. The quick gate fails on any other disagreement and prints a note when a baselined program starts to agree, so the entry can be removed.",
   "known": [
     {
-      "id": "vm-named-let-lambda-capture",
-      "class": "vm-differs",
-      "pattern": "\\(let [a-z]+[0-9]+ \\(\\(|\\(let [a-z]+[0-9]+ \\([^\\n]*\\) \\(lambda",
-      "note": "A lambda created inside a named-let body reads a variable from outside the loop with the wrong value on the VM: (define (f k) (let g ((x 1)) (lambda (y) (list y k x)))) ((f 10) 5) gives (5 5 1) on the VM, (5 10 1) natively. Also seen as a VM error ('+: expected numeric operands') when the loop's value is a procedure built over the captured variable."
-    },
-    {
       "id": "vm-continuation-reentry-after-later-define",
       "class": "vm-error",
       "pattern": "call/cc|call-with-current-continuation",
       "note": "A top-level definition written below a call/cc capture takes a stack slot above it, and the VM keeps top-level bindings in the operand stack, so re-entering that continuation raises a catchable error instead of resuming (tests/vm_parity/found/continuation_reentry_after_later_define.esk)."
     }
   ],
-  "quick_baseline": {
-    "9002:0": "vm-named-let-lambda-capture"
-  }
+  "quick_baseline": {}
 }
