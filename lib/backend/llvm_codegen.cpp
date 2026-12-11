@@ -12893,7 +12893,13 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
                         op->define_op.parameters[i].variable.id) {
                         std::string pname = op->define_op.parameters[i].variable.id;
                         if (astSetsVar(op->define_op.value, pname)) {
-                            Value* box = astHasEscapingCallCC(op->define_op.value)
+                            // A cell that a nested closure (including one made
+                            // inside a named let or a loop) captures is shared
+                            // with that closure, which can outlive this frame:
+                            // it lives in the arena from entry, so every later
+                            // read and set! on either side uses the one cell.
+                            Value* box = (astHasEscapingCallCC(op->define_op.value) ||
+                                           astVarCapturedByNestedClosure(op->define_op.value, pname))
                                 ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                                     {getArenaPtr(), sizeConst(16)}, pname + "_cell"))
                                 : static_cast<Value*>(builder->CreateAlloca(
@@ -12918,7 +12924,8 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
             if (is_variadic && box_arg_it != function->arg_end() &&
                 astSetsVar(op->define_op.value, op->define_op.rest_param)) {
                 std::string pname = op->define_op.rest_param;
-                Value* box = astHasEscapingCallCC(op->define_op.value)
+                Value* box = (astHasEscapingCallCC(op->define_op.value) ||
+                                           astVarCapturedByNestedClosure(op->define_op.value, pname))
                     ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                         {getArenaPtr(), sizeConst(16)}, pname + "_rest_cell"))
                     : static_cast<Value*>(builder->CreateAlloca(
@@ -34735,7 +34742,8 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         op->lambda_op.parameters[i].variable.id) {
                         std::string pname = op->lambda_op.parameters[i].variable.id;
                         if (astSetsVar(op->lambda_op.body, pname)) {
-                            Value* box = astHasEscapingCallCC(op->lambda_op.body)
+                            Value* box = (astHasEscapingCallCC(op->lambda_op.body) ||
+                                           astVarCapturedByNestedClosure(op->lambda_op.body, pname))
                                 ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                                     {getArenaPtr(), sizeConst(16)}, pname + "_cell"))
                                 : static_cast<Value*>(builder->CreateAlloca(
@@ -34753,7 +34761,8 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
             if (is_variadic && box_arg_it != lambda_func->arg_end() &&
                 astSetsVar(op->lambda_op.body, op->lambda_op.rest_param)) {
                 std::string pname = op->lambda_op.rest_param;
-                Value* box = astHasEscapingCallCC(op->lambda_op.body)
+                Value* box = (astHasEscapingCallCC(op->lambda_op.body) ||
+                                           astVarCapturedByNestedClosure(op->lambda_op.body, pname))
                     ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                         {getArenaPtr(), sizeConst(16)}, pname + "_rest_cell"))
                     : static_cast<Value*>(builder->CreateAlloca(
@@ -35650,19 +35659,8 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
             // enclosing scope on the shared arena cell in both cases, so a later
             // set! in the enclosing scope is still visible to the leaked
             // procedure and vice versa.
-            // A closure made in the loop body that captures a mutable cell of
-            // the enclosing scope shares it with that scope: it must see a later
-            // set! made outside the loop, and its own set! must be seen there.
-            // It may also outlive this frame, so the cell moves to the arena
-            // exactly as codegenLambda moves a captured let-bound variable. A
-            // TCO parameter alloca is rebound per iteration, not shared.
-            const bool captured_by_body_closure =
-                isa<AllocaInst>(outer_val) &&
-                !cast<AllocaInst>(outer_val)->getName().ends_with("_tco") &&
-                astVarCapturedByNestedClosure(op->let_op.body, fv);
             if (isa<AllocaInst>(outer_val) &&
-                (loop_escapes || astSetsVar(op->let_op.body, fv) ||
-                 captured_by_body_closure)) {
+                (loop_escapes || astSetsVar(op->let_op.body, fv))) {
                 Value* arena_ptr = getArenaPtr();
                 Value* arena_storage = builder->CreateCall(
                     getArenaAllocateFunc(), {arena_ptr, sizeConst(16)});

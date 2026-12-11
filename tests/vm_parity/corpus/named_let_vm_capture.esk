@@ -101,6 +101,27 @@
     h))
 (check "lambda sees the procedure's later set!" ((f9 41)) 42)
 
+;; The same with a let-bound variable and with a lambda parameter.
+(define (f9-let n)
+  (let ((k n))
+    (let ((h (let g ((x 0)) (lambda () k))))
+      (set! k (+ k 1))
+      h)))
+(check "lambda sees a later set! of a let variable" ((f9-let 41)) 42)
+(define f9-lambda
+  (lambda (k)
+    (let ((h (let g ((x 0)) (lambda () k))))
+      (set! k (+ k 1))
+      h)))
+(check "lambda sees a later set! of a lambda parameter" ((f9-lambda 41)) 42)
+
+;; The set! happens on only one branch after the named let.
+(define (f9-branch k flag)
+  (let ((h (if flag (let g ((x 0)) (lambda () k)) (lambda () 'none))))
+    (if flag (set! k (* k 2)))
+    (h)))
+(check "set! on a branch after the named let" (list (f9-branch 5 #t) (f9-branch 5 #f)) '(10 none))
+
 ;; A counter: the lambda mutates a variable of the enclosing procedure and
 ;; keeps state across calls after the procedure has returned.
 (define (make-counter start)
