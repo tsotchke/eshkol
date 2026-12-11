@@ -2,7 +2,9 @@
 """Run a CMake configure command, retrying only on transient network failures.
 
 Configure populates FetchContent git dependencies (tree-sitter and its
-grammars, zlib, PCRE2, curl, yoga, Moonlab). A clone that drops mid-transfer
+grammars, zlib, PCRE2, curl, yoga, Moonlab). Most of these are fetched at
+depth 1 by pinned commit sha through cmake/EshkolFetchPinnedCommit.cmake
+rather than a full-history clone; either way, a fetch that drops mid-transfer
 fails the whole configure, and on a release run that costs a full matrix leg.
 ExternalProject's own git step retries three times back to back, which does
 not survive a short network outage.
@@ -151,6 +153,26 @@ def self_test() -> bool:
                       "Could not resolve host: github.com"), 1, 3),
             ("real configure failure is not retried",
              fake(99, "CMake Error at CMakeLists.txt:10 (message):\n  LLVM 21 not found"), 1, 1),
+            # cmake/EshkolFetchPinnedCommit.cmake's depth-1 `git fetch` wraps
+            # a dropped transfer in a CMake FATAL_ERROR; the network
+            # signature must still be found inside that wrapper text.
+            ("depth-1 pinned-commit fetch drop recovers",
+             fake(1, "CMake Error at cmake/EshkolFetchPinnedCommit.cmake:120 (message):\n"
+                     "  EshkolFetchPinnedCommit: git fetch of\n"
+                     "  cd5b087cd9f45ca6d93ab1954f6b7c8534f324d2 from\n"
+                     "  https://github.com/tree-sitter/tree-sitter.git failed:\n\n"
+                     "  error: RPC failed; curl 28 Operation too slow. Less than 1000 bytes/sec "
+                     "transferred for over 60 seconds\n  fatal: early EOF\n"
+                     "  fatal: fetch-pack: invalid index-pack output"), 0, 2),
+            # A hash/identity mismatch is a real error (the pinned sha did
+            # not materialize), not a transient network symptom -- it must
+            # be reported once, with no retry.
+            ("checked-out HEAD mismatch is not retried",
+             fake(99, "CMake Error at cmake/EshkolFetchPinnedCommit.cmake:150 (message):\n"
+                      "  EshkolFetchPinnedCommit: checked-out HEAD 'deadbeef' does not match the "
+                      "pinned revision 'cd5b087cd9f45ca6d93ab1954f6b7c8534f324d2' for "
+                      "https://github.com/tree-sitter/tree-sitter.git -- refusing to use this "
+                      "checkout"), 1, 1),
         )
         for label, cmd, want_rc, want_calls in cases:
             with open(counter, "w", encoding="utf-8") as handle:

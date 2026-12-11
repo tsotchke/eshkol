@@ -15554,6 +15554,26 @@ if(ESHKOL_BUILD_AGENT_FFI)
         set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
         set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 
+        # Every pinned dependency below is fetched by commit sha at depth 1
+        # through cmake/EshkolFetchPinnedCommit.cmake, so a configure
+        # downloads one commit per dependency and no upstream history. The
+        # pinned commit sha is itself the integrity check: the helper fails
+        # configure unless `git rev-parse HEAD` reports exactly the pinned
+        # revision after the checkout. GIT_REPOSITORY and GIT_TAG stay in each
+        # FetchContent_Declare() call so the pinned repository and revision
+        # remain visible to anything reading this file; DOWNLOAD_COMMAND
+        # performs the fetch.
+        function(eshkol_pinned_git_download_command out_var repository revision submodules)
+            set(${out_var}
+                "${CMAKE_COMMAND}"
+                "-DREPOSITORY=${repository}"
+                "-DREVISION=${revision}"
+                "-DSOURCE_DIR=<SOURCE_DIR>"
+                "-DSUBMODULES=${submodules}"
+                -P "${CMAKE_SOURCE_DIR}/cmake/EshkolFetchPinnedCommit.cmake"
+                PARENT_SCOPE)
+        endfunction()
+
         if(ESHKOL_USE_SYSTEM_PCRE2)
             # Resolve PCRE2 from an installed package (e.g. the Homebrew
             # `pcre2` formula).  Import its static 8-bit archive under the exact
@@ -15597,10 +15617,19 @@ if(ESHKOL_BUILD_AGENT_FFI)
             set(PCRE2_SUPPORT_JIT ON CACHE BOOL "" FORCE)
             set(PCRE2_STATIC_PIC ON CACHE BOOL "" FORCE)
             set(PCRE2_INSTALL OFF CACHE BOOL "" FORCE)
+            # PCRE2 carries a `.gitmodules` (sljit) at this pinned commit, so
+            # it is fetched with SUBMODULES: a plain source archive would be
+            # missing that submodule's content.
+            eshkol_pinned_git_download_command(_eshkol_pcre2_dl
+                https://github.com/PCRE2Project/pcre2.git
+                f454e231fe5006dd7ff8f4693fd2b8eb94333429
+                ON)
             FetchContent_Declare(eshkol_pcre2
                 GIT_REPOSITORY https://github.com/PCRE2Project/pcre2.git
                 GIT_TAG f454e231fe5006dd7ff8f4693fd2b8eb94333429
-                GIT_SHALLOW FALSE
+                DOWNLOAD_COMMAND ${_eshkol_pcre2_dl}
+                UPDATE_COMMAND ""
+                PATCH_COMMAND ""
             )
             FetchContent_MakeAvailable(eshkol_pcre2)
             if(NOT TARGET pcre2-8-static)
@@ -15655,10 +15684,16 @@ if(ESHKOL_BUILD_AGENT_FFI)
         # vendored dependency's own install behavior (pcre2, sqlite,
         # tree-sitter, Yoga) is unaffected.
         set(SKIP_INSTALL_ALL ON)
+        eshkol_pinned_git_download_command(_eshkol_zlib_dl
+            https://github.com/madler/zlib.git
+            51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+            OFF)
         FetchContent_Declare(eshkol_zlib
             GIT_REPOSITORY https://github.com/madler/zlib.git
             GIT_TAG 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
-            GIT_SHALLOW FALSE
+            DOWNLOAD_COMMAND ${_eshkol_zlib_dl}
+            UPDATE_COMMAND ""
+            PATCH_COMMAND ""
         )
         FetchContent_MakeAvailable(eshkol_zlib)
         unset(SKIP_INSTALL_ALL)
@@ -15677,10 +15712,16 @@ if(ESHKOL_BUILD_AGENT_FFI)
         # in parser.c files, which would make release builds host-dependent.
         set(TREE_SITTER_FEATURE_WASM OFF CACHE BOOL "" FORCE)
         set(AMALGAMATED ON CACHE BOOL "" FORCE)
+        eshkol_pinned_git_download_command(_eshkol_tree_sitter_dl
+            https://github.com/tree-sitter/tree-sitter.git
+            cd5b087cd9f45ca6d93ab1954f6b7c8534f324d2
+            OFF)
         FetchContent_Declare(eshkol_tree_sitter
             GIT_REPOSITORY https://github.com/tree-sitter/tree-sitter.git
             GIT_TAG cd5b087cd9f45ca6d93ab1954f6b7c8534f324d2
-            GIT_SHALLOW FALSE
+            DOWNLOAD_COMMAND ${_eshkol_tree_sitter_dl}
+            UPDATE_COMMAND ""
+            PATCH_COMMAND ""
         )
         FetchContent_MakeAvailable(eshkol_tree_sitter)
         if(NOT TARGET tree-sitter)
@@ -15688,11 +15729,14 @@ if(ESHKOL_BUILD_AGENT_FFI)
         endif()
 
         function(eshkol_fetch_tree_sitter_grammar dependency repository revision)
+            eshkol_pinned_git_download_command(_eshkol_grammar_dl "${repository}" "${revision}" OFF)
             if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.18")
                 FetchContent_Declare(${dependency}
                     GIT_REPOSITORY "${repository}"
                     GIT_TAG "${revision}"
-                    GIT_SHALLOW FALSE
+                    DOWNLOAD_COMMAND ${_eshkol_grammar_dl}
+                    UPDATE_COMMAND ""
+                    PATCH_COMMAND ""
                     SOURCE_SUBDIR "eshkol-source-only-no-cmakelists"
                 )
                 FetchContent_MakeAvailable(${dependency})
@@ -15702,7 +15746,9 @@ if(ESHKOL_BUILD_AGENT_FFI)
                 FetchContent_Declare(${dependency}
                     GIT_REPOSITORY "${repository}"
                     GIT_TAG "${revision}"
-                    GIT_SHALLOW FALSE
+                    DOWNLOAD_COMMAND ${_eshkol_grammar_dl}
+                    UPDATE_COMMAND ""
+                    PATCH_COMMAND ""
                 )
                 FetchContent_GetProperties(${dependency})
                 if(NOT ${dependency}_POPULATED)
@@ -15783,11 +15829,17 @@ if(ESHKOL_BUILD_AGENT_FFI)
 
         # Build only Yoga's production core (not its upstream tests/tools).
         # v3.2.1 requires C++20 and exposes a stable C ABI through Yoga.h.
+        eshkol_pinned_git_download_command(_eshkol_yoga_dl
+            https://github.com/facebook/yoga.git
+            042f5013152eb81c1552dec945b88f7b95ca350f
+            OFF)
         if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.18")
             FetchContent_Declare(eshkol_yoga
                 GIT_REPOSITORY https://github.com/facebook/yoga.git
                 GIT_TAG 042f5013152eb81c1552dec945b88f7b95ca350f
-                GIT_SHALLOW FALSE
+                DOWNLOAD_COMMAND ${_eshkol_yoga_dl}
+                UPDATE_COMMAND ""
+                PATCH_COMMAND ""
                 SOURCE_SUBDIR "eshkol-source-only-no-cmakelists"
             )
             FetchContent_MakeAvailable(eshkol_yoga)
@@ -15795,7 +15847,9 @@ if(ESHKOL_BUILD_AGENT_FFI)
             FetchContent_Declare(eshkol_yoga
                 GIT_REPOSITORY https://github.com/facebook/yoga.git
                 GIT_TAG 042f5013152eb81c1552dec945b88f7b95ca350f
-                GIT_SHALLOW FALSE
+                DOWNLOAD_COMMAND ${_eshkol_yoga_dl}
+                UPDATE_COMMAND ""
+                PATCH_COMMAND ""
             )
             FetchContent_GetProperties(eshkol_yoga)
             if(NOT eshkol_yoga_POPULATED)
@@ -15866,10 +15920,16 @@ if(ESHKOL_BUILD_AGENT_FFI)
             set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
             find_package(OpenSSL REQUIRED)
             set(CURL_USE_OPENSSL ON CACHE BOOL "" FORCE)
+            eshkol_pinned_git_download_command(_eshkol_curl_dl
+                https://github.com/curl/curl.git
+                a05f34973e6c4bb629d018f7cb51487be1c904d8
+                OFF)
             FetchContent_Declare(eshkol_curl
                 GIT_REPOSITORY https://github.com/curl/curl.git
                 GIT_TAG a05f34973e6c4bb629d018f7cb51487be1c904d8
-                GIT_SHALLOW FALSE
+                DOWNLOAD_COMMAND ${_eshkol_curl_dl}
+                UPDATE_COMMAND ""
+                PATCH_COMMAND ""
             )
             FetchContent_MakeAvailable(eshkol_curl)
             if(TARGET libcurl_static)
