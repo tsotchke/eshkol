@@ -565,6 +565,15 @@ static char** split_shell_safe_command(const char* cmd, int* out_argc) {
  * actions — ~50-100 μs per call. */
 #define ESHKOL_SPAWN_STDIN_NULL 0x1
 
+/* flags bit 1: the child leads a new process group (its pid is the group id). */
+#define ESHKOL_SPAWN_NEW_PROCESS_GROUP 0x2
+
+/* flags bit 2: the packed environment is the child's complete environment
+ * rather than an overlay on the scrubbed inherited one. Dynamic-linker
+ * injection variables are refused in both modes. An empty packed string
+ * gives the child an empty environment. */
+#define ESHKOL_SPAWN_ENV_EXACT 0x4
+
 /* Apply default resource limits to the child (audit H7).
  *
  * Problem: posix_spawn inherits the parent's (unlimited) rlimits.
@@ -848,6 +857,43 @@ static char** build_env_overlay(const char* packed_env) {
     }
     result[written] = NULL;
     free(overrides);
+    free(packed);
+    return result;
+}
+
+/* Complete child environment from a tab-packed NAME=VALUE list (see
+ * ESHKOL_SPAWN_ENV_EXACT). Returns NULL on allocation failure or malformed
+ * input; an empty list yields an environment with no entries. */
+static char** build_env_exact(const char* packed_env) {
+    size_t capacity = 1;
+    if (packed_env) for (const char* p = packed_env; *p; ++p) if (*p == '\t') capacity++;
+    char** result = (char**)calloc(capacity + 1, sizeof(char*));
+    if (!result) return NULL;
+    if (!packed_env || !packed_env[0]) return result;
+    char* packed = strdup(packed_env);
+    if (!packed) { free(result); return NULL; }
+    size_t written = 0;
+    char* cursor = packed;
+    for (;;) {
+        char* tab = strchr(cursor, '\t');
+        if (tab) *tab = '\0';
+        char* equals = strchr(cursor, '=');
+        if (!*cursor || !equals || equals == cursor) {
+            for (size_t j = 0; j < written; ++j) free(result[j]);
+            free(result); free(packed); return NULL;
+        }
+        if (!eshkol_env_entry_is_blocked(cursor)) {
+            result[written] = strdup(cursor);
+            if (!result[written]) {
+                for (size_t j = 0; j < written; ++j) free(result[j]);
+                free(result); free(packed); return NULL;
+            }
+            written++;
+        }
+        if (!tab) break;
+        cursor = tab + 1;
+    }
+    result[written] = NULL;
     free(packed);
     return result;
 }
@@ -1781,8 +1827,9 @@ static eshkol_subprocess_t* qllm_process_spawn_argv_flags_impl(
     char** owned_env = NULL;
     char** child_env = NULL;
     char** env_to_pass = environ;
-    if (packed_env && packed_env[0]) {
-        owned_env = build_env_overlay(packed_env);
+    const int env_exact = (flags & ESHKOL_SPAWN_ENV_EXACT) != 0;
+    if (env_exact || (packed_env && packed_env[0])) {
+        owned_env = env_exact ? build_env_exact(packed_env) : build_env_overlay(packed_env);
         if (!owned_env) {
             if (!stdin_null) { close(stdin_pipe[0]); close(stdin_pipe[1]); }
             else close(devnull_fd);
@@ -1814,9 +1861,9 @@ static eshkol_subprocess_t* qllm_process_spawn_argv_flags_impl(
         posix_spawnattr_t attr;
         posix_spawnattr_init(&attr);
         short attr_flags = POSIX_SPAWN_CLOEXEC_DEFAULT;
-        if (flags & 2) attr_flags |= POSIX_SPAWN_SETPGROUP;
+        if (flags & ESHKOL_SPAWN_NEW_PROCESS_GROUP) attr_flags |= POSIX_SPAWN_SETPGROUP;
         posix_spawnattr_setflags(&attr, attr_flags);
-        if (flags & 2) posix_spawnattr_setpgroup(&attr, 0);
+        if (flags & ESHKOL_SPAWN_NEW_PROCESS_GROUP) posix_spawnattr_setpgroup(&attr, 0);
         posix_spawnattr_t* attr_ptr = &attr;
 #else
         if (stdin_null) {
@@ -1924,7 +1971,7 @@ static eshkol_subprocess_t* qllm_process_spawn_argv_flags_impl(
             if (seatbelt_profile) {
                 char** sb_argv = eshkol_wrap_argv_with_seatbelt(argv, seatbelt_profile);
                 if (!sb_argv) _exit(126);
-                if (packed_env && packed_env[0]) {
+                if (owned_env) {
                     execve("/usr/bin/sandbox-exec", sb_argv, env_to_pass);
                 } else {
                     execv("/usr/bin/sandbox-exec", sb_argv);
@@ -1932,7 +1979,7 @@ static eshkol_subprocess_t* qllm_process_spawn_argv_flags_impl(
                 _exit(127);
             }
 #endif
-            if (packed_env && packed_env[0]) {
+            if (owned_env) {
                 execvp_with_env(argv[0], argv, env_to_pass);
             } else {
                 execvp(argv[0], argv);
@@ -1968,6 +2015,13 @@ static eshkol_subprocess_t* qllm_process_spawn_argv_flags_impl(
 #else
     wchar_t* cmdline = build_windows_argv_command_line(tab_packed_argv);
     if (!cmdline) { process_abort_spawn(proc); return NULL; }
+    if (flags & ESHKOL_SPAWN_ENV_EXACT) {
+        /* An exact environment block is not implemented for CreateProcess. */
+        free(cmdline);
+        process_abort_spawn(proc);
+        errno = ENOTSUP;
+        return NULL;
+    }
     wchar_t* environment = build_windows_env_block(packed_env);
     if (packed_env && packed_env[0] && !environment) {
         free(cmdline);

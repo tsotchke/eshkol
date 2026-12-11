@@ -22209,6 +22209,7 @@ tensor_inverse_done:
         Value cwd = vm_string_value(vm, ".", 1);
         Value env = NIL_VAL;
         int valid = 1;
+        int exact_refused = 0;
         if (options.type != VAL_NIL && options.type != VAL_PAIR) valid = 0;
         Value cursor = options;
         while (cursor.type == VAL_PAIR && is_valid_heap_ptr(vm, cursor.as.ptr)) {
@@ -22231,14 +22232,26 @@ tensor_inverse_done:
                 VmString* stdin_mode = vm_value_as_string(vm, value);
                 if (!stdin_mode || (strcmp(stdin_mode->data, "pipe") != 0 &&
                                     strcmp(stdin_mode->data, "null") != 0)) valid = 0;
+            } else if (strcmp(key->data, "env-mode") == 0) {
+                VmString* env_mode = vm_value_as_string(vm, value);
+                if (env_mode && strcmp(env_mode->data, "exact") == 0) {
+                    /* The VM spawns with an overlay only; refuse rather than
+                     * run the child with an inherited environment. */
+                    fprintf(stderr, "process-spawn-argv-options: env-mode exact is not available in the bytecode VM\n");
+                    exact_refused = 1;
+                    valid = 0;
+                    break;
+                }
+                if (!env_mode || strcmp(env_mode->data, "overlay") != 0) valid = 0;
             } else if (strcmp(key->data, "process-group") != 0) {
                 valid = 0;
             }
             cursor = node->cons.cdr;
         }
-        if (cursor.type != VAL_NIL) valid = 0;
+        if (!exact_refused && cursor.type != VAL_NIL) valid = 0;
         if (!valid) {
-            fprintf(stderr, "process-spawn-argv-options: invalid options alist\n");
+            if (!exact_refused)
+                fprintf(stderr, "process-spawn-argv-options: invalid options alist\n");
             vm_push(vm, BOOL_VAL(0));
             break;
         }

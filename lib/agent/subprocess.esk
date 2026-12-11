@@ -62,6 +62,8 @@
 ;; stdin immediately).
 (define PROCESS_SPAWN_STDIN_NULL 1)
 (define PROCESS_SPAWN_NEW_PROCESS_GROUP 2)
+;; The packed environment is the child's complete environment, not an overlay.
+(define PROCESS_SPAWN_ENV_EXACT 4)
 
 (define (process-normalize-handle handle)
   ;; Some FFI targets represent a NULL pointer as the empty list. Normalize
@@ -263,7 +265,11 @@
 (define (process-spawn-argv-options argv options)
   "Spawn argv directly using an options alist.
    Supported keys are `cwd` (string or #f), `env` (string alist or #f),
-   `stdin` (`pipe` or `null`), and `process-group` (#t or #f)."
+   `env-mode` (`overlay`, the default, or `exact`), `stdin` (`pipe` or
+   `null`), and `process-group` (#t or #f). With `env-mode` `exact` the child
+   receives exactly the `env` entries (an empty or absent `env` gives it an
+   empty environment) instead of the scrubbed inherited environment with
+   `env` laid over it."
   (unless (list? options)
     (error "process-spawn-argv-options: options must be an alist"))
   (unless (eq? (process-option options 'io-mode 'capture) 'capture)
@@ -272,11 +278,15 @@
          (env (process-option options 'env #f))
          (stdin (process-option options 'stdin 'pipe))
          (group (process-option options 'process-group #f))
+         (env-mode (process-option options 'env-mode 'overlay))
          (flags (+ (if (eq? stdin 'null) PROCESS_SPAWN_STDIN_NULL 0)
-                   (if group PROCESS_SPAWN_NEW_PROCESS_GROUP 0))))
+                   (if group PROCESS_SPAWN_NEW_PROCESS_GROUP 0)
+                   (if (eq? env-mode 'exact) PROCESS_SPAWN_ENV_EXACT 0))))
     (cond
       ((null? argv) #f)
       ((not (list? argv)) #f)
+      ((not (or (eq? env-mode 'overlay) (eq? env-mode 'exact)))
+       (error "process-spawn-argv-options: env-mode must be 'overlay or 'exact"))
       ((not (or (eq? stdin 'pipe) (eq? stdin 'null)))
        (error "process-spawn-argv-options: stdin must be 'pipe or 'null"))
       (else

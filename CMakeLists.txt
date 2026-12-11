@@ -18937,4 +18937,18 @@ if(ESHKOL_BUILD_TESTS)
             LABELS "frontend;macro;regression"
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
     endif()
+    # Shell and argv subprocess contracts (JIT and AOT), including the exact
+    # and overlay child-environment modes of process-spawn-argv-options.
+    if(TARGET eshkol-run AND NOT WIN32)
+        file(RELATIVE_PATH _subprocess_contract_build_dir
+             "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+        add_test(NAME subprocess_shell_argv_contract
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_2_edge_cases/subprocess_shell_argv_test.sh"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(subprocess_shell_argv_contract PROPERTIES
+            TIMEOUT 600
+            LABELS "agent;subprocess;regression"
+            FAIL_REGULAR_EXPRESSION "FAIL:"
+            ENVIRONMENT "BUILD_DIR=${_subprocess_contract_build_dir}")
+    endif()
 endif()

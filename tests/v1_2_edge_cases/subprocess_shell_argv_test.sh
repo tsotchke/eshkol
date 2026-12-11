@@ -190,6 +190,29 @@ cat > "$WORK/subprocess_api.esk" <<'EOF'
         status)
       -999))
 
+(define exact-env-result
+  (capture-spawn
+   (process-spawn-argv-options
+    (list "/usr/bin/env")
+    (list (cons 'env (list (cons "ESHKOL_EXACT_ONLY" "1")))
+          (cons 'env-mode 'exact)
+          (cons 'process-group #t)))))
+(define exact-empty-env-result
+  (capture-spawn
+   (process-spawn-argv-options
+    (list "/usr/bin/env")
+    (list (cons 'env-mode 'exact)))))
+(define overlay-env-result
+  (capture-spawn
+   (process-spawn-argv-options
+    (list "/usr/bin/env")
+    (list (cons 'env (list (cons "ESHKOL_EXACT_ONLY" "1")))
+          (cons 'env-mode 'overlay)))))
+(define bad-env-mode-raised
+  (raises? (lambda ()
+             (process-spawn-argv-options (list "/usr/bin/env")
+                                         (list (cons 'env-mode 'replace))))))
+
 (define binary-proc
   (process-spawn-shell "printf 'left\\0right'" "."))
 (define binary-result
@@ -279,6 +302,15 @@ cat > "$WORK/subprocess_api.esk" <<'EOF'
        124)
 (check "argv env overlay preserves inherited environment" env-wait 0)
 (check "argv options preserve env and lifecycle options" options-wait 0)
+(check "exact env-mode passes only the given environment"
+       (cdr (assoc 'stdout exact-env-result)) "ESHKOL_EXACT_ONLY=1\n")
+(check "exact env-mode without env gives an empty environment"
+       (cdr (assoc 'stdout exact-empty-env-result)) "")
+(check "overlay env-mode keeps the inherited environment"
+       (and (string-contains? (cdr (assoc 'stdout overlay-env-result)) "ESHKOL_EXACT_ONLY=1\n")
+            (string-contains? (cdr (assoc 'stdout overlay-env-result)) "PATH="))
+       #t)
+(check "unknown env-mode is refused" bad-env-mode-raised #t)
 (check "binary stdout keeps embedded NUL and native length"
        binary-result
        (cons "left\0right" 10))
