@@ -3205,6 +3205,10 @@ private:
                              std::set<std::string>& analyzing,
                              int depth);
 
+    // Every expression in a do iteration must be safe to reclaim.
+    bool doFormIterScopeSafe(const std::vector<const eshkol_ast_t*>& parts,
+                             bool* needs_nursery);
+
     // Gate for codegenNamedLet AND the self-tail-recursive define TCO path
     // (ESH-0214b Bug 1): is this loop body eligible for automatic
     // per-iteration scope reclamation? `loop_name` is the name whose

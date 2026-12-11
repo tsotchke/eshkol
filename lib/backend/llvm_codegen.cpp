@@ -26979,17 +26979,6 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
         // iteration-scope analysis deliberately permits leaks through the
         // loop-carried values, so it cannot decide whether a fresh cell is
         // observable -- every captured variable gets one.
-        // A `do` loop has no per-iteration arena reclamation: a body that
-        // allocates grows the arena for as long as the loop runs. The TCO and
-        // named-let loops reclaim with an iteration scope
-        // (loopBodyIterScopeSafe + eshkol_arena_iter_scope_end), and measuring
-        // that facility here held ten million iterations of a loop building one
-        // procedure per iteration at 492 MiB instead of passing 2 GiB -- but
-        // its analysis admits a mutating store of an iteration value into a
-        // structure the promotion does not reach (`(vector-set! outer i
-        // (cons ...))`, as in the qreg corpus), which then reads freed arena.
-        // Reclaiming here needs that analysis to cover stores, so it is not
-        // done yet.
 
         // Initialize loop variables
         if (bindings_list->type == ESHKOL_OP && bindings_list->operation.op == ESHKOL_CALL_OP) {
@@ -27105,11 +27094,46 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
             return UndefValue::get(tagged_value_type);
         }
 
+        // Analyze the expressions separately. The cons spine is syntax,
+        // which the escape analysis would otherwise treat as quoted data.
+        // Initializers have already run outside the iteration scope.
+        std::vector<const eshkol_ast_t*> do_parts;
+        do_parts.push_back(test_ast);
+        for (uint64_t i = 0; i < op->call_op.num_vars; i++)
+            do_parts.push_back(&op->call_op.variables[i]);
+        for (size_t i = 0; i < step_exprs.size(); i++) do_parts.push_back(step_exprs[i]);
+        if (results_list && results_list->type == ESHKOL_OP &&
+            results_list->operation.op == ESHKOL_CALL_OP) {
+            for (uint64_t i = 0; i < results_list->operation.call_op.num_vars; i++)
+                do_parts.push_back(&results_list->operation.call_op.variables[i]);
+        } else if (results_list) {
+            do_parts.push_back(results_list);
+        }
+        bool do_needs_nursery = false;
+        const bool do_iter_safe = !do_has_escaping_callcc &&
+            doFormIterScopeSafe(do_parts, &do_needs_nursery);
+        const bool do_iter_nursery = do_iter_safe && do_needs_nursery;
+        const bool do_iter_arena_scope = do_iter_safe && !do_needs_nursery;
+        eshkol::BindingCodegen::TailCallContext do_scope;
+        if (do_iter_nursery) {
+            emitIterNurseryOpen(do_scope);
+        } else if (do_iter_arena_scope) {
+            emitLoopScopeBegin();
+        }
+
         // Branch to loop header
         builder->CreateBr(loop_header);
 
         // Loop header - test condition
         builder->SetInsertPoint(loop_header);
+
+        // The arena-scope lowering marks the bump pointer at the top of every
+        // iteration; the nursery lowering needs no per-iteration opening (its
+        // region is reset on the back edge instead).
+        if (do_iter_arena_scope) {
+            Value* iter_arena_ptr = getArenaPtr();
+            if (iter_arena_ptr) builder->CreateCall(getArenaPushScopeFunc(), {iter_arena_ptr});
+        }
 
 
         // Fresh cell per iteration for every captured variable. The header
@@ -27222,6 +27246,26 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
                 }
             }
 
+            // Close this iteration: the loop variables' current values are the
+            // only ones the next iteration may read, so they are promoted out
+            // of the reclaimed storage and written back.
+            if (do_iter_nursery || do_iter_arena_scope) {
+                std::vector<Value*> carried;
+                std::vector<Value*> cells;
+                carried.reserve(var_names.size());
+                for (size_t i = 0; i < var_names.size(); i++) {
+                    Value* cell = (i < iteration_values.size() && iteration_values[i])
+                        ? iteration_values[i] : var_allocas[i];
+                    cells.push_back(cell);
+                    carried.push_back(builder->CreateLoad(tagged_value_type, cell));
+                }
+                std::vector<Value*> promoted = do_iter_nursery
+                    ? emitIterNurseryRecycle(carried, do_scope.nursery_region)
+                    : emitIterScopeEnd(carried);
+                for (size_t i = 0; i < cells.size() && i < promoted.size(); i++)
+                    builder->CreateStore(promoted[i], cells[i]);
+            }
+
             builder->CreateBr(loop_header);
         }
 
@@ -27238,6 +27282,16 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
                     result = typedValueToTaggedValue(result_tv);
                 }
             }
+        }
+
+        // The exit leaves the last iteration's storage live: reclaim it,
+        // carrying the result out. The result expressions above ran inside it,
+        // so this must follow them.
+        if (!eshkol::llvm_compat::terminatorOrNull(builder->GetInsertBlock())) {
+            if (do_iter_nursery)
+                result = emitIterNurseryClose(result, do_scope.nursery_saved_arena);
+            else if (do_iter_arena_scope)
+                result = emitIterScopeFinish(result);
         }
 
         // Remove loop variables from symbol table
@@ -32506,6 +32560,23 @@ bool EshkolLLVMCodeGen::iterScopeSafeUserFn(const std::string& name,
         iter_scope_fn_memo[name] = ok;
         iter_scope_fn_nursery_memo[name] = ok && fn_nursery;
         return ok;
+    }
+
+bool EshkolLLVMCodeGen::doFormIterScopeSafe(
+        const std::vector<const eshkol_ast_t*>& parts, bool* needs_nursery) {
+        *needs_nursery = false;
+        for (const auto* part : parts) {
+            if (!part) continue;  // omitted step
+            // Only inspect single expressions. Do not assume a direct exit
+            // can unwind an arena here: another part may require a nursery.
+            // Likewise a loop variable may shadow the tensor-dot primitive.
+            bool nursery = false;
+            if (part->type == ESHKOL_CONS ||
+                !loopBodyIterScopeSafe(part, std::string(), &nursery, true, true))
+                return false;
+            *needs_nursery |= nursery;
+        }
+        return true;
     }
 
 bool EshkolLLVMCodeGen::loopBodyIterScopeSafe(const eshkol_ast_t* body, const std::string& loop_name,

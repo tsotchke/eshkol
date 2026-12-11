@@ -6937,8 +6937,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             FAIL_REGULAR_EXPRESSION "FAIL:|not reachable|using null pointer|LLVM module verification failed|fatal signal")
     endif()
     # A `do` loop whose body builds a procedure per iteration stays within a
-    # memory budget. Capped and watchdogged; the script's docblock records the
-    # measurements and what this does not yet assert.
+    # memory budget even when unreclaimed iteration cells would exceed it.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_do_closure_memory_test.py")
         add_test(
             NAME do_closure_memory_budget
@@ -6947,7 +6946,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                     --runner $<TARGET_FILE:eshkol-run>
                     --work-dir "${CMAKE_CURRENT_BINARY_DIR}/do_closure_memory"
                     --library-dir "${CMAKE_CURRENT_BINARY_DIR}"
-                    --iterations 2000000
+                    --iterations 10000000
                     --max-rss-mb 1280
         )
         set_tests_properties(do_closure_memory_budget PROPERTIES

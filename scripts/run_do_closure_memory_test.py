@@ -7,16 +7,8 @@ check runs such a loop under a hard memory cap and a watchdog, so a change that
 makes each iteration cost materially more fails here instead of taking the
 machine down.
 
-What it does NOT yet assert is flat memory. A `do` loop has no per-iteration
-arena reclamation at all: the procedure each iteration allocates is never
-freed, so memory grows with the iteration count whatever the capture costs
-(measured on this corpus: 2 million iterations 604 MiB, 4 million 1073 MiB; ten
-million passes 2 GiB, and did so before the capture work too -- 2064 MiB at the
-v1.4.0 tag). Giving `do` the iteration scope the TCO and named-let loops use
-held ten million iterations at 492 MiB, but that facility's escape analysis
-admits a mutating store of an iteration value into a structure its promotion
-does not reach, which then reads freed arena; `--iterations 10000000` with a
-small cap is the check to run once that is fixed.
+Ten million iterations distinguish reclamation from per-iteration growth.
+The unbounded version of this workload exceeds 2 GiB at that count.
 """
 
 import argparse
