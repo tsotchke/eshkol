@@ -32,12 +32,63 @@ static char* vm_external_module_source(const char* path) {
 /* ── Identifier storage ───────────────────────────────────────────────────
  * The compiler's name tables (exports, imports, aliases, redefinitions,
  * forward references, layouts, boxed names) hold identifiers of any length:
- * each entry points at one interned copy kept for the life of the process.
- * Interning bounds the memory by the number of distinct spellings, so a REPL
- * that compiles the same names again and again does not grow. */
+ * each entry points at one interned copy in this pool, so equal spellings
+ * share one copy while a compilation is running.
+ *
+ * Ownership. The pool belongs to the compiler's registries, which are
+ * process-wide: every VM in the process -- the CLI, a REPL session, each
+ * embedded instance -- compiles through them. The pool and the registries
+ * that can outlive one compilation therefore use the process allocator
+ * (vm_process_realloc), never an embedded instance's budgeted one, so an
+ * instance's teardown can never free a name another instance still uses.
+ *
+ * Lifetime. A name is kept while a registry entry refers to it. Compilation
+ * runs in compiler sections (vm_compile_section_enter/leave): compiling a
+ * program, an ESKB unit, a REPL input, a REPL session's prelude, or one
+ * `eval`. When the outermost section ends, nothing but the registries can
+ * refer to a pool name -- every other holder is a local of the section that
+ * just returned -- so vm_names_reclaim() frees each name no registry entry
+ * refers to. The pool is bounded by the names the registries hold (plus the
+ * slack that sets how often it is swept), not by every identifier the
+ * process has ever compiled: a loop that evals fresh identifiers does not
+ * grow it.
+ *
+ * Threads. The compiler's state is shared by the whole process, so a section
+ * holds one process-wide lock; sections nest on the thread that holds it, and
+ * a second thread that compiles waits for the first to finish. Running
+ * compiled code needs no section: an `eval` performed by a running program is
+ * a section of its own, and parallel workers never compile. */
 static char** g_vm_names;
 static size_t g_vm_names_cap;
 static size_t g_vm_names_count;
+static size_t g_vm_names_kept_at_last_sweep;
+
+#ifndef ESHKOL_VM_WASM
+#include <pthread.h>
+static pthread_mutex_t g_vm_compile_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
+static _Thread_local int t_vm_compile_depth;
+
+static void vm_names_reclaim(void);
+
+/** @brief Begin a compiler section on this thread (nestable). */
+static void vm_compile_section_enter(void) {
+#ifndef ESHKOL_VM_WASM
+    if (t_vm_compile_depth == 0) pthread_mutex_lock(&g_vm_compile_lock);
+#endif
+    ++t_vm_compile_depth;
+}
+
+/** @brief End a compiler section. When the outermost one ends and
+ *         @p reclaim is set, names no registry refers to are freed. */
+static void vm_compile_section_leave(int reclaim) {
+    if (t_vm_compile_depth <= 0) return;
+    if (--t_vm_compile_depth > 0) return;
+    if (reclaim) vm_names_reclaim();
+#ifndef ESHKOL_VM_WASM
+    pthread_mutex_unlock(&g_vm_compile_lock);
+#endif
+}
 
 static size_t vm_name_hash(const char* s) {
     size_t h = 1469598103934665603u;
@@ -45,36 +96,59 @@ static size_t vm_name_hash(const char* s) {
     return h;
 }
 
-/** @brief The interned copy of @p name ("" when memory runs out). */
+/** @brief Rebuild the pool's table at @p cap slots from the names in it. */
+static int vm_names_rehash(size_t cap) {
+    char** grown = (char**)vm_process_realloc(NULL, cap * sizeof(char*));
+    if (!grown) return 0;
+    memset(grown, 0, cap * sizeof(char*));
+    for (size_t i = 0; i < g_vm_names_cap; ++i) {
+        if (!g_vm_names[i]) continue;
+        size_t at = vm_name_hash(g_vm_names[i]) & (cap - 1);
+        while (grown[at]) at = (at + 1) & (cap - 1);
+        grown[at] = g_vm_names[i];
+    }
+    vm_process_free(g_vm_names);
+    g_vm_names = grown;
+    g_vm_names_cap = cap;
+    return 1;
+}
+
+/** @brief The interned copy of @p name ("" when memory runs out). Called
+ *         from inside a compiler section; it takes the section itself, so a
+ *         caller outside one is still serialized with every compilation. */
 static const char* vm_name_keep(const char* name) {
     if (!name) return "";
-    if (g_vm_names_count * 2 >= g_vm_names_cap) {
-        size_t cap = g_vm_names_cap ? g_vm_names_cap * 2 : 1024;
-        char** grown = (char**)vm_process_realloc(NULL, cap * sizeof(char*));
-        if (!grown) return "";
-        memset(grown, 0, cap * sizeof(char*));
-        for (size_t i = 0; i < g_vm_names_cap; ++i) {
-            if (!g_vm_names[i]) continue;
-            size_t at = vm_name_hash(g_vm_names[i]) & (cap - 1);
-            while (grown[at]) at = (at + 1) & (cap - 1);
-            grown[at] = g_vm_names[i];
-        }
-        vm_process_free(g_vm_names);
-        g_vm_names = grown;
-        g_vm_names_cap = cap;
-    }
+    const char* kept = "";
+    vm_compile_section_enter();
+    if (g_vm_names_count * 2 >= g_vm_names_cap &&
+        !vm_names_rehash(g_vm_names_cap ? g_vm_names_cap * 2 : 1024))
+        goto done;
     size_t at = vm_name_hash(name) & (g_vm_names_cap - 1);
     while (g_vm_names[at]) {
-        if (strcmp(g_vm_names[at], name) == 0) return g_vm_names[at];
+        if (strcmp(g_vm_names[at], name) == 0) { kept = g_vm_names[at]; goto done; }
         at = (at + 1) & (g_vm_names_cap - 1);
     }
     size_t len = strlen(name);
     char* copy = (char*)vm_process_realloc(NULL, len + 1);
-    if (!copy) return "";
+    if (!copy) goto done;
     memcpy(copy, name, len + 1);
     g_vm_names[at] = copy;
     g_vm_names_count++;
-    return copy;
+    kept = copy;
+done:
+    vm_compile_section_leave(0);
+    return kept;
+}
+
+/** @brief The pool slot holding exactly @p name's copy, or -1. */
+static long vm_names_slot_of(const char* name) {
+    if (!name || !g_vm_names_cap) return -1;
+    size_t at = vm_name_hash(name) & (g_vm_names_cap - 1);
+    while (g_vm_names[at]) {
+        if (g_vm_names[at] == name) return (long)at;
+        at = (at + 1) & (g_vm_names_cap - 1);
+    }
+    return -1;
 }
 
 /** @brief The interned copy of a formatted name, of any length. */
@@ -597,10 +671,10 @@ static int vm_grow_forward_function_slots(int needed) {
         if (capacity > 1000000) return 0;
         capacity *= 2;
     }
-    void* names = realloc(g_vm_forward_function_names,
+    void* names = vm_process_realloc((void*)g_vm_forward_function_names,
                           (size_t)capacity * sizeof(*g_vm_forward_function_names));
     if (!names) return 0;
-    int* slots = realloc(g_vm_forward_function_slots,
+    int* slots = vm_process_realloc(g_vm_forward_function_slots,
                          (size_t)capacity * sizeof(*g_vm_forward_function_slots));
     if (!slots) {
         /* Keep the successfully-grown names allocation; the old table remains
@@ -1351,7 +1425,11 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
         return 0;
     }
 
-    VmLayoutField* fields = (VmLayoutField*)calloc((size_t)num_fields, sizeof(VmLayoutField));
+    /* Registered layouts outlive any one embedded instance (see "Identifier
+     * storage"), so their field tables use the process allocator. */
+    VmLayoutField* fields = (VmLayoutField*)vm_process_realloc(
+        NULL, (size_t)num_fields * sizeof(VmLayoutField));
+    if (fields) memset(fields, 0, (size_t)num_fields * sizeof(VmLayoutField));
     if (!fields) {
         vm_compile_error("define-layout: out of memory allocating field table", layout_name);
         return 0;
@@ -1370,7 +1448,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
         Node* fn_node = node->children[idx];
         if (!fn_node || fn_node->type != N_LIST || fn_node->n_children < 2 ||
             fn_node->children[0]->type != N_SYMBOL || !fn_node->children[0]->symbol[0]) {
-            free(fields);
+            vm_process_free(fields);
             vm_compile_error("define-layout: each field must be (<name> <type> [:bits N])", layout_name);
             return 0;
         }
@@ -1378,7 +1456,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
         const char* fname = fn_node->children[0]->symbol;
         for (int k = 0; k < n_out; k++) {
             if (strcmp(fields[k].name, fname) == 0) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: duplicate field", fname);
                 return 0;
             }
@@ -1393,34 +1471,34 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
 
         if (fn_node->n_children == 4) {
             if (!is_sym(fn_node->children[2], ":bits")) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: expected ':bits <width>'", fname);
                 return 0;
             }
             int64_t bw = 0;
             if (!vm_eval_const_layout_expr(fn_node->children[3], &bw, "define-layout") || bw <= 0) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: :bits width must be a positive integer", fname);
                 return 0;
             }
             f->is_bitfield = 1;
             f->bit_width = (uint32_t)bw;
         } else if (fn_node->n_children != 2) {
-            free(fields);
+            vm_process_free(fields);
             vm_compile_error("define-layout: invalid field descriptor", fname);
             return 0;
         }
 
         if (f->is_bitfield) {
             if (ftype_node->type != N_SYMBOL || !ftype_node->symbol[0]) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: bitfield requires an unsigned scalar integer type", fname);
                 return 0;
             }
             VmLowLevelType st = VM_LLTYPE_INVALID;
             if (vm_llmem_parse_type(ftype_node->symbol, false, &st) != VM_LLMEM_OK ||
                 !vm_llmem_type_is_integer(st) || vm_llmem_type_is_signed(st)) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: bitfield requires an unsigned integer base type", fname);
                 return 0;
             }
@@ -1428,7 +1506,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
             uint64_t unit_align = unit_size;
             uint32_t unit_bits = (uint32_t)(unit_size * 8);
             if (f->bit_width > unit_bits) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: bitfield width exceeds storage unit", fname);
                 return 0;
             }
@@ -1447,7 +1525,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
                 uint64_t eff_align = def.is_packed ? 1 : unit_align;
                 if (!vm_layout_align_up(cur_offset, eff_align, &bf_unit_offset) ||
                     unit_size > UINT64_MAX - bf_unit_offset) {
-                    free(fields);
+                    vm_process_free(fields);
                     vm_compile_error("define-layout: layout size overflow", layout_name);
                     return 0;
                 }
@@ -1466,13 +1544,13 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
             if (ftype_node->type == N_LIST && ftype_node->n_children >= 1 &&
                 is_sym(ftype_node->children[0], "array")) {
                 if (ftype_node->n_children != 3) {
-                    free(fields);
+                    vm_process_free(fields);
                     vm_compile_error("define-layout: (array T N) requires 2 arguments", fname);
                     return 0;
                 }
                 int64_t cnt = 0;
                 if (!vm_eval_const_layout_expr(ftype_node->children[2], &cnt, "define-layout") || cnt <= 0) {
-                    free(fields);
+                    vm_process_free(fields);
                     vm_compile_error("define-layout: array length must be a positive integer", fname);
                     return 0;
                 }
@@ -1482,7 +1560,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
             }
 
             if (!elem_node || elem_node->type != N_SYMBOL || !elem_node->symbol[0]) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: invalid field element type", fname);
                 return 0;
             }
@@ -1498,7 +1576,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
                 VmLowLevelType st = VM_LLTYPE_INVALID;
                 if (vm_llmem_parse_type(elem_node->symbol, false, &st) != VM_LLMEM_OK ||
                     !vm_llmem_type_is_layout_scalar(st)) {
-                    free(fields);
+                    vm_process_free(fields);
                     vm_compile_error("define-layout: unknown field type", elem_node->symbol);
                     return 0;
                 }
@@ -1509,18 +1587,18 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
 
             uint64_t eff_align = def.is_packed ? 1 : elem_align;
             if (!vm_layout_align_up(cur_offset, eff_align, &cur_offset)) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: layout alignment offset overflow", layout_name);
                 return 0;
             }
             if (elem_size != 0 && f->array_count > UINT64_MAX / elem_size) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: array field size overflow", fname);
                 return 0;
             }
             uint64_t total_size = elem_size * f->array_count;
             if (total_size > UINT64_MAX - cur_offset) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: layout size overflow", layout_name);
                 return 0;
             }
@@ -1540,7 +1618,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
         def.alignment = def.explicit_align;
     }
     if (!vm_layout_align_up(cur_offset, def.alignment, &def.size)) {
-        free(fields);
+        vm_process_free(fields);
         vm_compile_error("define-layout: final layout size overflow", layout_name);
         return 0;
     }
@@ -1548,11 +1626,11 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
     def.fields = fields;
 
     if (existing) {
-        free(existing->fields);
+        vm_process_free(existing->fields);
         *existing = def;
     } else {
         if (g_vm_n_layouts >= VM_MAX_HARDWARE_LAYOUTS) {
-            free(fields);
+            vm_process_free(fields);
             vm_compile_error("define-layout: hardware layout table full", layout_name);
             return 0;
         }
@@ -2751,7 +2829,8 @@ static int g_vm_public_imports_capacity = 0;
  * the historical silent-drop-past-the-cap behavior instead of a crash. */
 static void vm_grow_import_table(const char*** table, int* capacity) {
     int new_capacity = (*capacity == 0) ? 256 : (*capacity * 2);
-    const char** grown = (const char**)realloc((void*)*table, (size_t)new_capacity * sizeof(*grown));
+    const char** grown = (const char**)vm_process_realloc((void*)*table,
+                                                         (size_t)new_capacity * sizeof(*grown));
     if (!grown) return;
     *table = grown;
     *capacity = new_capacity;
@@ -3536,16 +3615,21 @@ static void vm_module_state_snapshot(VmModuleStateSnapshot* snapshot) {
     snapshot->n_planned_libraries = g_vm_n_planned_libraries;
 }
 
+/* A restore only ever truncates: entries past a registry's count are not
+ * referenced (vm_names_reclaim may have freed their names), so a count is
+ * never raised back over them. */
+#define VM_RESTORE_COUNT(count, saved) do { if ((saved) < (count)) (count) = (saved); } while (0)
 static void vm_module_state_restore(const VmModuleStateSnapshot* snapshot) {
     if (!snapshot) return;
-    g_vm_n_forward_functions = snapshot->n_forward_functions;
-    g_compiler_ctx.n_loaded = snapshot->n_loaded;
-    g_compiler_ctx.n_unit_libraries = snapshot->n_unit_libraries;
-    g_vm_n_private_imports = snapshot->n_private_imports;
-    g_vm_n_public_imports = snapshot->n_public_imports;
-    g_vm_n_import_bindings = snapshot->n_import_bindings;
-    g_vm_n_planned_libraries = snapshot->n_planned_libraries;
+    VM_RESTORE_COUNT(g_vm_n_forward_functions, snapshot->n_forward_functions);
+    VM_RESTORE_COUNT(g_compiler_ctx.n_loaded, snapshot->n_loaded);
+    VM_RESTORE_COUNT(g_compiler_ctx.n_unit_libraries, snapshot->n_unit_libraries);
+    VM_RESTORE_COUNT(g_vm_n_private_imports, snapshot->n_private_imports);
+    VM_RESTORE_COUNT(g_vm_n_public_imports, snapshot->n_public_imports);
+    VM_RESTORE_COUNT(g_vm_n_import_bindings, snapshot->n_import_bindings);
+    VM_RESTORE_COUNT(g_vm_n_planned_libraries, snapshot->n_planned_libraries);
 }
+#undef VM_RESTORE_COUNT
 
 /**
  * @brief Compile a `(require module.name)` form: resolves the dotted
@@ -8652,3 +8736,81 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
 /* ── Peephole Optimization (from compiler) ── */
 
+/* ── Identifier reclamation ──────────────────────────────────────────────
+ * Run when the outermost compiler section ends (see "Identifier storage").
+ * Marks every pool name a registry entry refers to, frees the rest, and
+ * rebuilds the table at a size proportional to what is kept. A sweep runs
+ * once the pool holds twice what the last one kept (and at least 1024
+ * names), so its cost is amortized over the names interned since. */
+static void vm_names_mark(unsigned char* marks, const char* name) {
+    long slot = vm_names_slot_of(name);
+    if (slot >= 0) marks[slot] = 1;
+}
+
+static void vm_names_reclaim(void) {
+    if (!g_vm_names_cap || g_vm_names_count < 1024 ||
+        g_vm_names_count < 2 * g_vm_names_kept_at_last_sweep)
+        return;
+    unsigned char* marks = (unsigned char*)vm_process_realloc(NULL, g_vm_names_cap);
+    if (!marks) return;
+    memset(marks, 0, g_vm_names_cap);
+    for (int i = 0; i < g_vm_n_redefined; ++i)
+        vm_names_mark(marks, g_vm_redefined_names[i]);
+    for (int i = 0; i < g_vm_n_forward_functions; ++i)
+        vm_names_mark(marks, g_vm_forward_function_names[i]);
+    for (int i = 0; i < g_vm_n_planned_libraries; ++i)
+        vm_names_mark(marks, g_vm_planned_libraries[i]);
+    for (int i = 0; i < g_vm_n_import_bindings; ++i) {
+        vm_names_mark(marks, g_vm_import_bindings[i].alias);
+        vm_names_mark(marks, g_vm_import_bindings[i].target);
+    }
+    for (int i = 0; i < g_vm_n_private_imports; ++i)
+        vm_names_mark(marks, g_vm_private_imports[i]);
+    for (int i = 0; i < g_vm_n_public_imports; ++i)
+        vm_names_mark(marks, g_vm_public_imports[i]);
+    for (int i = 0; i < g_vm_n_layouts; ++i) {
+        vm_names_mark(marks, g_vm_layouts[i].name);
+        for (int f = 0; f < g_vm_layouts[i].n_fields; ++f) {
+            vm_names_mark(marks, g_vm_layouts[i].fields[f].name);
+            vm_names_mark(marks, g_vm_layouts[i].fields[f].type_name);
+        }
+    }
+    for (int i = 0; i < g_compiler_ctx.n_unit_libraries; ++i) {
+        vm_names_mark(marks, g_compiler_ctx.unit_libraries[i].name);
+        for (int e = 0; e < g_compiler_ctx.unit_libraries[i].n_exports; ++e)
+            vm_names_mark(marks, g_compiler_ctx.unit_libraries[i].exports[e]);
+    }
+    size_t kept = 0;
+    for (size_t i = 0; i < g_vm_names_cap; ++i) kept += g_vm_names[i] && marks[i];
+    /* The kept names move to a table sized for them (load at most one half);
+     * when that table cannot be had, nothing is freed this time. */
+    size_t cap = 1024;
+    while (cap < 2 * kept + 2) cap *= 2;
+    char** table = (char**)vm_process_realloc(NULL, cap * sizeof(char*));
+    if (!table) {
+        vm_process_free(marks);
+        return;
+    }
+    memset(table, 0, cap * sizeof(char*));
+    for (size_t i = 0; i < g_vm_names_cap; ++i) {
+        char* name = g_vm_names[i];
+        if (!name) continue;
+        if (!marks[i]) {
+            vm_process_free(name);
+            continue;
+        }
+        size_t at = vm_name_hash(name) & (cap - 1);
+        while (table[at]) at = (at + 1) & (cap - 1);
+        table[at] = name;
+    }
+    vm_process_free(marks);
+    vm_process_free(g_vm_names);
+    g_vm_names = table;
+    g_vm_names_cap = cap;
+    g_vm_names_count = kept;
+    g_vm_names_kept_at_last_sweep = kept;
+}
+
+/* The number of names the pool holds (the VM self-test checks it stays
+ * bounded under repeated evaluation). */
+static size_t vm_names_pool_count(void) { return g_vm_names_count; }

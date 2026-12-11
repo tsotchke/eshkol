@@ -81,9 +81,23 @@ void eshkol_vm_install_tensor_limit(uint64_t max_elements, int active);
     (ESHKOL_VM_PACKED_STRING_FID_BASE + ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1)
 #define ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT \
     (ESHKOL_VM_PACKED_SYMBOL_FID_BASE + ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1)
+/* A literal longer than one piece is built in pieces of at most this many
+ * bytes: the first piece is a packed string, and each later piece is a
+ * packed append, [string, length, packs...] -> [string], which writes its
+ * bytes onto the end of the string below it. A literal of any length
+ * therefore needs at most ESHKOL_VM_PACKED_PIECE_STACK_SLOTS operand-stack
+ * slots, whatever ESHKOL_VM_STACK_SIZE is. */
+#define ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES 256
+#define ESHKOL_VM_PACKED_PIECE_STACK_SLOTS \
+    ((ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES + 7) / 8 + 2)
+#define ESHKOL_VM_PACKED_APPEND_FID_BASE 2050000000
+#define ESHKOL_VM_PACKED_APPEND_FID_LIMIT \
+    (ESHKOL_VM_PACKED_APPEND_FID_BASE + ESHKOL_VM_PACKED_LITERAL_MAX_PACKS + 1)
 #define ESHKOL_VM_IS_PACKED_LITERAL_FID(fid) \
     (((fid) >= ESHKOL_VM_PACKED_STRING_FID_BASE && \
       (fid) < ESHKOL_VM_PACKED_STRING_FID_LIMIT) || \
+     ((fid) >= ESHKOL_VM_PACKED_APPEND_FID_BASE && \
+      (fid) < ESHKOL_VM_PACKED_APPEND_FID_LIMIT) || \
      ((fid) >= ESHKOL_VM_PACKED_SYMBOL_FID_BASE && \
       (fid) < ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT))
 
@@ -141,8 +155,13 @@ void eshkol_vm_install_tensor_limit(uint64_t max_elements, int active);
 #error "ESHKOL_VM_MAX_CODE must be positive"
 #endif
 
-#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS >= 100000000
+#if ESHKOL_VM_PACKED_LITERAL_MAX_PACKS >= 50000000
 #error "ESHKOL_VM_PACKED_STRING_MAX_BYTES leaves no safe packed-fid range"
+#endif
+
+#if ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES <= 0 || \
+    ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES > ESHKOL_VM_PACKED_STRING_MAX_BYTES
+#error "ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES must be positive and fit one packed literal"
 #endif
 
 #if ESHKOL_VM_MAX_CLOSURE_UPVALUES <= 0

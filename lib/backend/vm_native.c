@@ -11059,6 +11059,69 @@ static void vm_dispatch_packed_literal(VM* vm, int n_packs, int symbol) {
     vm_push(vm, (Value){.type = symbol ? VAL_SYMBOL : VAL_STRING, .as.ptr = ptr});
 }
 
+/* Packed append: [string, length, pack0 .. packN-1] -> [string]. Writes the
+ * length bytes carried by the packs onto the end of the string below them,
+ * in place. The compiler emits it for the second and later pieces of a long
+ * literal, whose string was built a statement earlier by a packed literal and
+ * is not shared, so a literal of any length is built at a constant stack
+ * depth. The capacity doubles, so building a literal costs time linear in its
+ * length. */
+static void vm_dispatch_packed_append(VM* vm, int n_packs) {
+    if (!vm || n_packs < 0 || n_packs > ESHKOL_VM_PACKED_LITERAL_MAX_PACKS ||
+        vm->sp <= n_packs + 1) {
+        if (vm) vm->error = 1;
+        return;
+    }
+    const int len_pos = vm->sp - n_packs - 1;
+    const Value target = vm->stack[len_pos - 1];
+    if (vm->stack[len_pos].type != VAL_INT || target.type != VAL_STRING ||
+        target.as.ptr < 0 || target.as.ptr >= vm->heap.next_free ||
+        !vm->heap.objects[target.as.ptr] ||
+        vm->heap.objects[target.as.ptr]->type != HEAP_STRING) {
+        vm->error = 1;
+        return;
+    }
+    const int64_t len64 = vm->stack[len_pos].as.i;
+    VmString* s = (VmString*)vm->heap.objects[target.as.ptr]->opaque.ptr;
+    if (!s || len64 < 0 || len64 > ESHKOL_VM_PACKED_STRING_MAX_BYTES ||
+        (len64 + 7) / 8 != n_packs || s->byte_len > INT_MAX - (int)len64) {
+        vm->error = 1;
+        return;
+    }
+    const int len = (int)len64, old_len = s->byte_len, need = old_len + len;
+    if (need > s->byte_capacity) {
+        int capacity = s->byte_capacity <= INT_MAX / 2 ? s->byte_capacity * 2 : INT_MAX;
+        if (capacity < need) capacity = need;
+        char* data = (char*)vm_alloc(&vm->heap.regions, (size_t)capacity + 1);
+        if (!data) {
+            vm->error = 1;
+            return;
+        }
+        memcpy(data, s->data, (size_t)old_len);
+        s->data = data;
+        s->byte_capacity = capacity;
+    }
+    /* The packs are read in place, lowest first, and popped together once
+     * every one has been checked, so the bytes land in order through one
+     * destination pointer. */
+    unsigned char* dst = (unsigned char*)s->data + old_len;
+    const Value* packs = &vm->stack[len_pos + 1];
+    size_t remaining = (size_t)len;
+    for (int p = 0; p < n_packs; ++p, dst += 8, remaining -= 8) {
+        if (packs[p].type != VAL_INT) {
+            vm->error = 1;
+            return;
+        }
+        uint64_t pack = (uint64_t)packs[p].as.i;
+        size_t bytes = remaining < 8 ? remaining : 8;
+        for (size_t b = 0; b < bytes; ++b) dst[b] = (unsigned char)(pack >> (8 * b));
+    }
+    vm->sp = len_pos; /* the packs and the length; the string stays on top */
+    s->data[need] = 0;
+    s->byte_len = need;
+    s->char_len += vm_utf8_char_count(s->data + old_len, len);
+}
+
 /**
  * @brief Task #113 — R7RS real-to-complex promotion for `sqrt` and `log`.
  *
@@ -11413,6 +11476,11 @@ static void vm_dispatch_native(VM* vm, int fid) {
         fid < ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT) {
         vm_dispatch_packed_literal(
             vm, fid - ESHKOL_VM_PACKED_SYMBOL_FID_BASE, 1);
+        return;
+    }
+    if (fid >= ESHKOL_VM_PACKED_APPEND_FID_BASE &&
+        fid < ESHKOL_VM_PACKED_APPEND_FID_LIMIT) {
+        vm_dispatch_packed_append(vm, fid - ESHKOL_VM_PACKED_APPEND_FID_BASE);
         return;
     }
     if (fid >= ESHKOL_VM_HOST_NATIVE_BASE) {

@@ -2436,10 +2436,16 @@ foreach(_eshkol_vm_limit_name IN ITEMS
     endif()
 endforeach()
 
+# An optional second argument overrides the operand-stack slot count for one
+# target (the small-stack VM test build).
 function(eshkol_apply_vm_limit_definitions target_name)
+    set(_eshkol_vm_stack_size ${ESHKOL_VM_STACK_SIZE})
+    if(ARGC GREATER 1)
+        set(_eshkol_vm_stack_size ${ARGV1})
+    endif()
     target_compile_definitions(${target_name} PRIVATE
         ESHKOL_VM_HEAP_SIZE=${ESHKOL_VM_HEAP_SIZE}
-        ESHKOL_VM_STACK_SIZE=${ESHKOL_VM_STACK_SIZE}
+        ESHKOL_VM_STACK_SIZE=${_eshkol_vm_stack_size}
         ESHKOL_VM_MAX_FRAMES=${ESHKOL_VM_MAX_FRAMES}
         ESHKOL_VM_MAX_FRAMES_CEILING=${ESHKOL_VM_MAX_FRAMES_CEILING}
         ESHKOL_VM_MAX_CONSTS=${ESHKOL_VM_MAX_CONSTS}
@@ -3563,6 +3569,17 @@ if(TARGET eshkol-vm-static)
         add_executable(vm_embed_sdnc_test tests/vm/embed_sdnc_test.c)
         target_link_libraries(vm_embed_sdnc_test PRIVATE eshkol::vm_embed)
         add_test(NAME vm_embed_sdnc COMMAND vm_embed_sdnc_test)
+        # Embedded instances on separate threads compile concurrently; the
+        # compiler's process-wide state serializes them and every answer is
+        # the instance's own.
+        find_package(Threads REQUIRED)
+        add_executable(vm_embed_threaded_compile_test tests/vm/embed_threaded_compile_test.c)
+        target_link_libraries(vm_embed_threaded_compile_test PRIVATE
+            eshkol::vm_embed Threads::Threads)
+        add_test(NAME vm_embed_threaded_compile COMMAND vm_embed_threaded_compile_test)
+        set_tests_properties(vm_embed_threaded_compile PROPERTIES
+            TIMEOUT 600 LABELS "vm;embed;regression"
+            PASS_REGULAR_EXPRESSION "PASS: 4 threads")
     endif()
 endif()
 
@@ -12322,6 +12339,25 @@ if((ESHKOL_BUILD_TESTS OR ESHKOL_GPU_BACKEND STREQUAL "CUDA") AND NOT WIN32)
         ${LLVM_LIBS_LIST}
         ${LLVM_SYSTEM_LIBS_LIST}
     )
+    # The same VM with a 4096-slot operand stack: what a literal, a quoted
+    # datum or a vector literal needs from the stack must not grow with its
+    # length, so the long-source test runs on this build as well.
+    if(ESHKOL_BUILD_TESTS)
+        add_executable(eshkol-vm-small-stack-test lib/backend/eshkol_vm.c)
+        target_include_directories(eshkol-vm-small-stack-test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/inc
+            ${CMAKE_CURRENT_BINARY_DIR}/generated)
+        eshkol_apply_vm_limit_definitions(eshkol-vm-small-stack-test 4096)
+        if(LLVM_LIBRARY_DIRS)
+            target_link_directories(eshkol-vm-small-stack-test PRIVATE ${LLVM_LIBRARY_DIRS})
+        endif()
+        target_link_libraries(eshkol-vm-small-stack-test PRIVATE
+            eshkol-static
+            ${ESHKOL_EXTRA_LINK_LIBS}
+            ${LLVM_LIBS_LIST}
+            ${LLVM_SYSTEM_LIBS_LIST}
+        )
+    endif()
 endif()
 
 # Algebraic effects and handlers (ADR-0045): the semantics corpus on the
@@ -16974,6 +17010,18 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
                 PASS_REGULAR_EXPRESSION "PASS: ${_read_tokens_engine} ${_read_tokens_mode}")
         endforeach()
     endforeach()
+    # A string literal longer than 1 MiB on a VM whose operand stack has 4096
+    # slots: a literal is built at a constant stack depth.
+    if(TARGET eshkol-vm-small-stack-test)
+        add_test(NAME read_long_source_vm_small_stack
+            COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/read_long_tokens.py
+                $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-small-stack-test>
+                source vm)
+        set_tests_properties(read_long_source_vm_small_stack
+            PROPERTIES TIMEOUT 1200 LABELS "parser;reader;regression;vm"
+            PASS_REGULAR_EXPRESSION "PASS: vm source")
+    endif()
     add_test(NAME macro_definition_scope
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/macros/macro_definition_scope_test.py

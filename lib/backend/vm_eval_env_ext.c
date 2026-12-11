@@ -175,6 +175,9 @@ static Value vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
         return NIL_VAL;
     }
 
+    /* Compiling the datum is a compiler section of its own: an eval the
+     * program performs while it runs gives back the names it interned. */
+    vm_compile_section_enter();
     int old_code = c->code_len, old_constants = c->n_constants, old_entries = c->n_entries;
     int old_depth = c->stack_depth, old_locals = c->n_locals;
     int old_compile_failed = vm_compile_failed(), old_mode = vm_eval_compile_mode;
@@ -196,6 +199,7 @@ static Value vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
     c->n_locals = old_locals;
     c->stack_depth = old_depth;
     free_node(lambda);
+    vm_compile_section_leave(1);
 
     if (!failed && vm_ensure_const_cap(vm, c->n_constants)) {
         Instr* code = realloc(vm->code, (size_t)c->code_len * sizeof(*code));
