@@ -17,3 +17,12 @@
 (display (map (lambda (x) (* 2 x)) '(1 2 3))) (newline)
 (display (map + '(1 2) '(10 20))) (newline)
 (display (map (lambda (x) x) '())) (newline)
+;; A region exit's multi-value result is a list under the dedicated cons tag,
+;; so every one of these iterates it rather than refusing it.
+(define (exit-values)
+  (with-region 'r (values 1 2 3)))
+(display (call-with-values exit-values (lambda args (map (lambda (x) (* 2 x)) args)))) (newline)
+(display (call-with-values exit-values (lambda args (let ((n 0)) (for-each (lambda (x) (set! n (+ n x))) args) n)))) (newline)
+(display (call-with-values exit-values (lambda args (filter odd? args)))) (newline)
+(display (call-with-values exit-values (lambda args (fold + 0 args)))) (newline)
+(display (call-with-values exit-values (lambda args (reduce + 0 args)))) (newline)

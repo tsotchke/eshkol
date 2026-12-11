@@ -10217,7 +10217,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
         tests/vm_parity/engine_answers/fact_structural_equality.esk
         "${_fact_equal}" "${_fact_equal}" "${_fact_equal}")
     # Every engine refuses a non-list here; the VM's answers are the reference.
-    set(_iter_non_list "out:raised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\n6\\n(2 4 6)\\n(11 22)\\n()\\n")
+    set(_iter_non_list "out:raised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\n6\\n(2 4 6)\\n(11 22)\\n()\\n(2 4 6)\\n6\\n(1 3)\\n6\\n6\\n")
     add_engine_answer_test(engine_iteration_non_list_argument
         tests/vm_parity/engine_answers/iteration_non_list_argument.esk
         "${_iter_non_list}" "${_iter_non_list}" "${_iter_non_list}")

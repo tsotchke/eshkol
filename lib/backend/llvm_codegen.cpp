@@ -7997,23 +7997,26 @@ Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher(int args_at_this_
         const char* name = "__eshkol_wide_variadic_call";
         FunctionType* type = FunctionType::get(
             tagged_value_type, {tagged_value_type, ptr_type, int64_type}, false);
-        wide_variadic_max_args_ = std::max(wide_variadic_max_args_, args_at_this_site);
         if (Function* existing = module->getFunction(name)) {
-            // A definition is only emitted at module finalisation, by which
-            // time every wide site has been counted. If one ever appeared
-            // earlier, a later wider call would reuse arms that cannot carry
-            // it, so refuse rather than dispatch through a narrow one.
+            // The body is emitted at module finalisation, by which time every
+            // wide site has been counted. If one is ever defined earlier, a
+            // site wider than the width it was built with cannot be
+            // dispatched through it: compare against the width recorded at
+            // definition, not the running maximum, or the check can never
+            // fire.
             if (!existing->isDeclaration() &&
-                std::min(kMaxVariadicFixedArms, wide_variadic_max_args_) >
-                    std::min(kMaxVariadicFixedArms, args_at_this_site)) {
-                // Unreachable by construction; kept as a guard with a
-                // diagnostic rather than a silent mis-dispatch.
-                eshkol_error("wide-call dispatcher already defined for a narrower call");
+                std::min(kMaxVariadicFixedArms, args_at_this_site) >
+                    wide_variadic_defined_width_) {
+                eshkol_error("wide-call dispatcher was defined for %d arguments, "
+                             "too narrow for a call passing %d",
+                             wide_variadic_defined_width_, args_at_this_site);
                 markFatalCodegenError();
                 return nullptr;
             }
+            wide_variadic_max_args_ = std::max(wide_variadic_max_args_, args_at_this_site);
             return existing->getFunctionType() == type ? existing : nullptr;
         }
+        wide_variadic_max_args_ = std::max(wide_variadic_max_args_, args_at_this_site);
         // Declared here, defined by finalizeWideVariadicDispatcher() once the
         // module's widest call is known: the arms it needs are quadratic in
         // their count, so a module whose widest call is a hundred arguments
@@ -8032,6 +8035,7 @@ void EshkolLLVMCodeGen::finalizeWideVariadicDispatcher() {
         if (!dispatcher || !dispatcher->isDeclaration()) return;
         const int width = std::min(kMaxVariadicFixedArms,
                                    std::max(1, wide_variadic_max_args_));
+        wide_variadic_defined_width_ = width;
 
         IRBuilder<>::InsertPointGuard guard(*builder);
         auto saved_debug_loc = builder->getCurrentDebugLocation();
@@ -8056,6 +8060,27 @@ void EshkolLLVMCodeGen::finalizeWideVariadicDispatcher() {
 
         current_function = prev_function;
         builder->SetCurrentDebugLocation(saved_debug_loc);
+    }
+
+Value* EshkolLLVMCodeGen::requireListArgument(Value* list, const char* who) {
+        if (!list) return list;
+        // One predicate decides what a list is, in the runtime, for every
+        // caller: it accepts both cons tags, null-checks the header before
+        // reading it, and raises naming the procedure. The walkers below treat
+        // a cursor that is not a cons as the end of their input, so without
+        // this a non-list argument either answers silently or is walked as a
+        // cons address.
+        Value* tagged = ensureTaggedValue(list);
+        Value* slot = builder->CreateAlloca(tagged_value_type, nullptr, "list_arg_check");
+        builder->CreateStore(tagged, slot);
+        Function* check = module->getFunction("eshkol_require_list_argument");
+        if (!check) {
+            check = Function::Create(
+                FunctionType::get(void_type, {ptr_type, ptr_type}, false),
+                Function::ExternalLinkage, "eshkol_require_list_argument", module.get());
+        }
+        builder->CreateCall(check, {slot, builder->CreateGlobalString(who ? who : "iteration")});
+        return list;
     }
 
 void EshkolLLVMCodeGen::emitSpreadTooWideRaise(int width) {
@@ -43627,7 +43652,7 @@ Value* EshkolLLVMCodeGen::codegenReduce(const eshkol_operations_t* op) {
             list = codegenAST(&op->call_op.variables[1]);
         }
         if (!list) return nullptr;
-        list = safeExtractInt64(list);
+        list = safeExtractInt64(requireListArgument(list, "reduce"));
 
         Function* current_func = builder->GetInsertBlock()->getParent();
 

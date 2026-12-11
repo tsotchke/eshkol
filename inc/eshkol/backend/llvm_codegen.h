@@ -1308,6 +1308,11 @@ private:
     // the call's staging width. Terminates the current block.
     void emitSpreadTooWideRaise(int width);
     /**
+     * @brief Emit the shared runtime check that @p list is a list, naming
+     *        @p who, and return it unchanged.
+     */
+    Value* requireListArgument(Value* list, const char* who);
+    /**
      * @brief Load a closure object's declared argument count (both bytes).
      * @param closure_ptr Pointer to the eshkol_closure_t.
      */
@@ -1324,6 +1329,8 @@ private:
     /** @brief Define the dispatcher, sized to the module's widest call. */
     void finalizeWideVariadicDispatcher();
     int wide_variadic_max_args_ = 0;
+    // The width the dispatcher's body was built with, once it has one.
+    int wide_variadic_defined_width_ = 0;
     /**
      * @brief Refuse a procedure that declares more than ESHKOL_MAX_PARAMETERS
      *        parameters, naming @p name when it has one.
