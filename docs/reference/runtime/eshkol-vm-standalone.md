@@ -104,6 +104,21 @@ selects the embedded variant.
 > knowledge-base persistence file format (v2) in `lib/core/kb_persistence.cpp`;
 > that is not VM bytecode.
 
+## Embedding: one call at a time, process-wide
+
+`inc/eshkol/backend/vm.h` exposes `eshkol_vm_create`, `eshkol_vm_eval_source`,
+`eshkol_vm_eval_eskb`, `eshkol_vm_reset`, `eshkol_vm_set_sdnc_work_limit` and
+`eshkol_vm_destroy`. Calls into that API are serialized **process-wide**: one
+call at a time across every instance and every thread. The compiler behind the
+API keeps one set of tables for the process — its interned identifiers, its
+module registries and its macro registry — so two threads calling on two
+instances is not supported, and neither is a host callback that re-enters the
+API. Instances are otherwise independent: each has its own heap, step budget,
+memory budget and definitions, and one instance's teardown leaves the next a
+clean compiler state.
+
+A long-running host that wants parallelism runs one VM per process.
+
 ## Shared runtime behavior
 
 The VM's record predicates distinguish record types, and a record accessor

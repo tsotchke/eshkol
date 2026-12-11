@@ -238,6 +238,10 @@ typedef struct EshkolVmConfig {
 
 /* Source definitions persist until reset. ESKB executes in a fresh VM.
  * Serialize calls into the VM runtime, including calls on different instances.
+ * That serialization is PROCESS-WIDE: one call into this API at a time across
+ * every instance and every thread, because the compiler behind it keeps one
+ * set of tables for the process (its interned names, module and macro
+ * registries). Two threads calling on two instances is not supported.
  * Host callbacks must not re-enter this API. Each output pointer is optional
  * and receives an owned NUL-terminated buffer when capture succeeds. On error
  * the buffers may contain output produced before the error. Pass distinct
