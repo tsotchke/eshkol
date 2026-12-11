@@ -16793,6 +16793,25 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
             eval_input_cap jit)
     set_tests_properties(eval_input_cap_jit PROPERTIES
         ENVIRONMENT "ESHKOL_MAX_SOURCE_BYTES=65536")
+    # The runtime `read` procedure has no hidden length or depth limit: a
+    # token of any length (integer, negative integer, rational, decimal, #x
+    # integer, identifier, |...| identifier, string, character; 255, 256,
+    # 1000 and 100000 characters) is one datum, and data nest 100000 deep.
+    # A token over the input cap, and every malformed datum, raises a
+    # catchable condition; the next read resumes after the refused datum,
+    # and a pipe that never sends a delimiter is refused at once.
+    foreach(_read_tokens_engine jit aot vm)
+        foreach(_read_tokens_mode tokens cap malformed depth stream source)
+            add_test(NAME read_long_${_read_tokens_mode}_${_read_tokens_engine}
+                COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/read_long_tokens.py
+                    $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-standalone-test>
+                    ${_read_tokens_mode} ${_read_tokens_engine})
+            set_tests_properties(read_long_${_read_tokens_mode}_${_read_tokens_engine}
+                PROPERTIES TIMEOUT 1200 LABELS "parser;reader;regression"
+                PASS_REGULAR_EXPRESSION "PASS: ${_read_tokens_engine} ${_read_tokens_mode}")
+        endforeach()
+    endforeach()
     add_test(NAME macro_definition_scope
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/macros/macro_definition_scope_test.py

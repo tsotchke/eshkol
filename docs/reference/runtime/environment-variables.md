@@ -239,6 +239,31 @@ on a heap work stack and handed to the parser. The spelling is weighed against
 the same input cap, and a datum over it raises a condition a `guard` catches,
 with the same message.
 
+The runtime `read` procedure, natively and on the bytecode VM (and so in the
+browser), reads from a port that may never end, so it weighs each token -- a
+number, identifier, `|...|` identifier, string or character name -- against
+the same cap. A token has no other length limit, and a datum has no depth
+limit: a 100000-digit integer, a 100000-character identifier and a list nested
+100000 deep each read as one datum. A token over the cap is refused at its
+first byte past the cap, without waiting for the rest of it, and `read` raises
+a condition a `guard` catches:
+
+```
+read: token is longer than the 65536-byte input cap (raise it with
+ESHKOL_MAX_SOURCE_BYTES or --max-source-bytes=N; 0 removes the cap)
+```
+
+Every other malformed datum -- an unterminated string, list or `|...|`
+identifier, a malformed escape, an unknown character name, a stray `)`, a
+misplaced dot, number syntax without a value -- raises the same kind of
+condition. After any refusal, the next `read` on that port first consumes the
+rest of the refused top-level datum, then reads the one after it. On the
+bytecode VM a string holds at most 2147483647 bytes, so with the cap removed
+(`0`) a token stops there, with a condition that says so.
+
+Identifiers and string literals in program source likewise have no length limit
+of their own, natively and on the bytecode VM.
+
 `ESHKOL_MAX_PASS_DEPTH` is about **code**, not data. A thousand levels of
 nested *expression* is not something a person writes, and the passes that
 compile one — expression emission and the binding scanners — are natively

@@ -48,7 +48,7 @@ and 108 in `EshkolSBLCRelaxation.lean`), joined by an expanded suite of 90
 tracked examples (50 mathematics). Built-in PNG/JPEG/BMP/WebP codecs remove all external image library
 dependencies across platforms.
 
-The final publication contract is <!-- release-record:ctest -->CTest **1,670/1,670**<!-- /release-record --> and <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->,
+The final publication contract is <!-- release-record:ctest -->CTest **1,672/1,672**<!-- /release-record --> and <!-- release-record:vm-parity -->VM parity differential **512/512**<!-- /release-record -->,
 with no failed, skipped or infrastructure-only checks, bound to the exact
 release commit.
 

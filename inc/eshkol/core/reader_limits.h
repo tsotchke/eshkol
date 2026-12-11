@@ -21,6 +21,11 @@
  *      Default ESHKOL_READER_DEFAULT_MAX_SOURCE_BYTES (64 MiB); set by the
  *      ESHKOL_MAX_SOURCE_BYTES environment variable or the
  *      `--max-source-bytes=N` command-line option.  0 means "no cap".
+ *      The runtime `read` procedure (lib/core/runtime_reader_hosted.cpp and
+ *      the VM's reader in lib/backend/vm_native.c) reads from a port of no
+ *      known length, so it weighs each token against the cap instead: a
+ *      token has no other length limit, and one over the cap is consumed and
+ *      refused with a catchable read condition naming the cap.
  *
  *   2. EXPRESSION-NESTING BUDGET for the compiler passes that walk a form
  *      with native recursion.  Reading a 10^6-deep datum always succeeds

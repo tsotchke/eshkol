@@ -434,7 +434,7 @@ void run_seed(Stats& stats, const std::string& artifact_dir, uint64_t seed, bool
         exercise(stats, artifact_dir, "long_flat_list", seed, idx++, gen_long_flat_list(rng, n));
     }
 
-    // 2. Deeply nested lists at/over ESHKOL_READ_MAX_DEPTH (4096).
+    // 2. Deeply nested lists (the reader has no depth limit).
     for (size_t depth : std::vector<size_t>{100, 4095, 4096, 4097, (size_t)(full ? 50000 : 8000)}) {
         exercise(stats, artifact_dir, "deep_nesting", seed, idx++,
                  gen_deep_nested_list(depth, /*close_all=*/true));
@@ -527,20 +527,20 @@ void run_seed(Stats& stats, const std::string& artifact_dir, uint64_t seed, bool
 }
 
 // ---------------------------------------------------------------------
-// Deterministic regression assertions (task requirement #4): the depth
-// guard must fire gracefully, and a very long flat list must not blow
-// the native stack. These are checked structurally (child exit code),
-// not just "didn't crash", so a future regression that silently starts
-// recursing again gets caught even if it happens not to crash on this
-// machine's stack size.
+// Deterministic regression assertions: the reader has no depth limit --
+// nesting lives on its own heap stack -- so a very deep datum must come
+// back whole, and a very long flat list must not blow the native stack.
+// These are checked structurally (child exit code), not just "didn't
+// crash", so a regression that starts recursing on the native stack, or
+// starts refusing deep data, is caught on any machine.
 // ---------------------------------------------------------------------
 
 // Exit codes the child reports for the regression checks specifically
 // (distinct from the generic 0/3 used by run_child).
-constexpr int kRegressionOkDepthError = 42;
+constexpr int kRegressionOkWholeDatum = 42;
 constexpr int kRegressionUnexpectedTag = 43;
 
-void run_regression_child_depth_guard(const std::string& input) {
+void run_regression_child_deep_datum(const std::string& input) {
     struct rlimit rl_core = {0, 0};
     setrlimit(RLIMIT_CORE, &rl_core);
     struct rlimit rl_as = {kChildAddressSpaceCap, kChildAddressSpaceCap};
@@ -555,20 +555,17 @@ void run_regression_child_depth_guard(const std::string& input) {
     eshkol_read_sexpr(arena, fp, &result);
     arena_destroy(arena);
     fclose(fp);
-    // type 0xFF is the shared EOF/depth-error sentinel this reader uses;
-    // at a depth comfortably over the 4096 cap, reaching a real,
-    // fully-formed datum back would mean the guard didn't fire (or, for
-    // the vector variant, that it fired but got silently swallowed
-    // instead of propagated — see the read_vector fix).
-    _exit(result.type == 0xFF ? kRegressionOkDepthError : kRegressionUnexpectedTag);
+    // type 0xFF is the EOF object: a deep but well-formed datum must come
+    // back as itself, not as EOF.
+    _exit(result.type != 0xFF ? kRegressionOkWholeDatum : kRegressionUnexpectedTag);
 }
 
-bool run_one_depth_guard_regression(const char* label, const std::string& input) {
+bool run_one_deep_datum_regression(const char* label, const std::string& input) {
     printf("[regression] %s...\n", label);
     fflush(stdout);
     fflush(stderr);
     pid_t pid = fork();
-    if (pid == 0) { run_regression_child_depth_guard(input); _exit(99); }
+    if (pid == 0) { run_regression_child_deep_datum(input); _exit(99); }
     int status = 0;
     waitpid(pid, &status, 0);
     if (WIFSIGNALED(status)) {
@@ -576,20 +573,20 @@ bool run_one_depth_guard_regression(const char* label, const std::string& input)
                WTERMSIG(status), strsignal(WTERMSIG(status)));
         return false;
     }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != kRegressionOkDepthError) {
-        printf("  FAIL: did not report a graceful depth error (exit=%d)\n",
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != kRegressionOkWholeDatum) {
+        printf("  FAIL: did not read the deep datum whole (exit=%d)\n",
                WIFEXITED(status) ? WEXITSTATUS(status) : -1);
         return false;
     }
-    printf("  PASS: depth-error sentinel returned cleanly, no crash/hang\n");
+    printf("  PASS: deep datum read whole, no crash/hang\n");
     return true;
 }
 
 bool run_regressions() {
     bool ok = true;
 
-    ok &= run_one_depth_guard_regression(
-        "depth guard fires gracefully past ESHKOL_READ_MAX_DEPTH (nested lists)",
+    ok &= run_one_deep_datum_regression(
+        "8000-deep list nesting reads whole on a bounded native stack",
         gen_deep_nested_list(8000, /*close_all=*/true));
 
     // Regression for the read_vector stack-frame bug (SIGSEGV around
@@ -605,8 +602,8 @@ bool run_regressions() {
         for (int i = 0; i < 20000; i++) vec_input += "#(";
         vec_input += "1";
         for (int i = 0; i < 20000; i++) vec_input += ")";
-        ok &= run_one_depth_guard_regression(
-            "20000-deep #( vector nesting stays bounded-stack and reports depth error",
+        ok &= run_one_deep_datum_regression(
+            "20000-deep #( vector nesting reads whole on a bounded native stack",
             vec_input);
     }
 
