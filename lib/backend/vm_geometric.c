@@ -101,6 +101,7 @@ static void vm_push_manifold(VM* vm, void* manifold) {
     int32_t ptr = heap_alloc(&vm->heap);
     if (ptr < 0) { vm_push(vm, NIL_VAL); return; }
     vm->heap.objects[ptr]->type = HEAP_MANIFOLD;
+    heap_note_object_type(&vm->heap, ptr, HEAP_MANIFOLD);
     vm->heap.objects[ptr]->opaque.ptr = manifold;
     vm_push(vm, (Value){.type = VAL_MANIFOLD, .as.ptr = ptr});
 }

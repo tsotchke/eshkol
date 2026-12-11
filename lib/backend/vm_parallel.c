@@ -904,6 +904,7 @@ static int vm_publish_object_locked(VM* main_vm, VM* worker, Value in,
     HeapObject* dst = main_vm->heap.objects[dst_idx];
     memset(dst, 0, sizeof(HeapObject));
     dst->type = src->type;
+    heap_note_object_type(&main_vm->heap, dst_idx, (int)src->type);
 
     *out = in;
     out->as.ptr = dst_idx;

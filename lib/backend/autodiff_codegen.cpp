@@ -63,6 +63,8 @@ llvm::Value* loadClosureArity(eshkol::CodegenContext& ctx, llvm::Value* closure_
 }
 }  // namespace
 
+static uint64_t adResolveValueArity(llvm::Function* func_ptr, uint64_t table_arity);
+
 bool denseTensorADNodesEnabled() {
     static const bool enabled = [] {
         const char* raw = std::getenv("ESHKOL_DENSE_TENSOR_AD_NODES");
@@ -3903,6 +3905,25 @@ llvm::Value* AutodiffCodegen::codegenDerivativeMonolith(const eshkol_operations_
     // Build arguments for derivative lambda call
     std::vector<Value*> deriv_call_args = {x_dual_tagged};
 
+    // A procedure that does not take exactly one argument cannot be called
+    // directly with the one seeded point (its signature would not match).
+    // Call it through its closure instead: the ordinary procedure-call path
+    // reports the arity mismatch at run time, exactly as calling it with one
+    // argument anywhere else would. Reached, for example, by the exact-point
+    // arm of `gradient` on a two-parameter procedure, which only runs when the
+    // point is a scalar.
+    if (adResolveValueArity(func_ptr, 0) != 1 && closure_call_callback_ &&
+        codegen_ast_callback_) {
+        Value* closure_val = codegen_ast_callback_(op->derivative_op.function, callback_context_);
+        if (closure_val && closure_val->getType()->isPointerTy() && !isa<Function>(closure_val))
+            closure_val = ctx_.builder().CreateLoad(ctx_.taggedValueType(), closure_val);
+        if (closure_val && closure_val->getType() == ctx_.taggedValueType()) {
+            Value* via_closure = closure_call_callback_(closure_val, deriv_call_args,
+                                                        "derivative", callback_context_);
+            if (via_closure) return popAndExtractForward(via_closure, pert_level);
+        }
+    }
+
     // Supply the differentiand's captured variables. See
     // appendDifferentiandCaptures: a NAMED differentiand's captures are read
     // from its closure object, never re-resolved by name at this site.
@@ -3955,8 +3976,21 @@ llvm::Value* AutodiffCodegen::codegenDerivativeMonolith(const eshkol_operations_
  * @param table_arity arity from the AD arity table (excludes captures).
  * @return the number of leading differentiable value parameters.
  */
+/* A synthetic procedure whose trailing parameters are capture cells (a
+ * named-let loop) declares its user arity on the function itself. */
+static bool adDeclaredUserArity(const llvm::Function* func_ptr, uint64_t& arity) {
+    if (!func_ptr || !func_ptr->hasFnAttribute("eshkol.user-arity")) return false;
+    llvm::StringRef v = func_ptr->getFnAttribute("eshkol.user-arity").getValueAsString();
+    unsigned long long n = 0;
+    if (v.getAsInteger(10, n)) return false;
+    arity = n;
+    return true;
+}
+
 static uint64_t adResolveValueArity(llvm::Function* func_ptr, uint64_t table_arity) {
     if (!func_ptr) return table_arity;
+    uint64_t declared = 0;
+    if (adDeclaredUserArity(func_ptr, declared)) return declared;
     uint64_t leading_non_capture = 0;
     bool saw_capture = false;
     for (auto& arg : func_ptr->args()) {
@@ -13226,6 +13260,12 @@ std::vector<llvm::Value*> AutodiffCodegen::loadCapturesForAutodiff(
     // are user arguments, not captures. Look up the arity table (strip the
     // REPL __rv<n> suffix as elsewhere) and return empty when every parameter
     // is user-provided, instead of manufacturing null captures.
+    uint64_t declared_arity = 0;
+    if (adDeclaredUserArity(func_ptr, declared_arity)) {
+        if (declared_arity >= func_type->getNumParams()) return capture_args;
+        appendDifferentiandCaptures(func_ast, func_ptr, declared_arity, capture_args, context_name);
+        return capture_args;
+    }
     std::string lambda_name = func_ptr->getName().str();
     if (function_arity_table_) {
         std::string arity_key = lambda_name;
@@ -13472,7 +13512,13 @@ bool AutodiffCodegen::appendDifferentiandCaptures(
         // ("captured_<var>") already points at the slot in the callee's
         // single-load convention: forward it (ESH-0070, ESH-0117, #296).
         if (auto* arg = dyn_cast<Argument>(storage)) {
-            if (arg->getType()->isPointerTy() &&
+            // A named-let capture parameter that closures share by pointer
+            // (codegenNamedLet marks it) takes the pointer-marker convention
+            // below, exactly as the closure built from it would.
+            const bool shared_cell = arg->getParent() &&
+                arg->getParent()->getAttributes()
+                    .getParamAttr(arg->getArgNo(), "eshkol.shared-cell").isValid();
+            if (!shared_cell && arg->getType()->isPointerTy() &&
                 (arg->getName() == (var_name + "_cap") ||
                  arg->getName() == ("captured_" + var_name))) {
                 out.push_back(storage);

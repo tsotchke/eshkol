@@ -1,0 +1,107 @@
+;; An assignment cell reached other than through a closure capture.
+;;
+;; A binding that is set! from inside a with-region body, or captured by a
+;; closure, lives in an arena cell rather than a stack slot, and a store into
+;; that cell goes through the region write barrier. The cell can then be reached
+;; by routes other than the capture that caused it: the value it holds can be
+;; put in a vector that outlives the region, a continuation captured in the same
+;; scope can re-enter it, and the binding itself can outlive several region
+;; exits. Each route must read back what was stored.
+;;
+;; After every region, `churn` allocates and drops more region memory so the
+;; arena and the object indices the exit released are handed out again before
+;; anything is read back.
+
+(define failures 0)
+(define (check name expected actual)
+  (if (equal? expected actual)
+      (begin (display "PASS: ") (display name) (newline))
+      (begin (set! failures (+ failures 1))
+             (display "FAIL: ") (display name)
+             (display " expected=") (display expected)
+             (display " actual=") (display actual) (newline))))
+
+(define (numbers n base)
+  (let loop ((i 0) (acc '()))
+    (if (= i n) acc (loop (+ i 1) (cons (+ base i) acc)))))
+(define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs)))))
+(define (sum-n n base) (+ (* n base) (quotient (* n (- n 1)) 2)))
+(define (churn n) (with-region (sum (numbers n 0))))
+
+;; 1. The cell's value is stored into a vector that outlives the region, and
+;;    the cell itself is set! again afterwards.
+(define store (make-vector 3 #f))
+(define (vector-route)
+  (let ((cell '()))
+    (do ((i 0 (+ i 1))) ((= i 3))
+      (with-region
+        (set! cell (numbers 6 (* i 10)))
+        (vector-set! store i cell)
+        (sum (numbers 4000 0)))
+      (churn 20000))
+    cell))
+(define last-cell (vector-route))
+(churn 20000)
+(check "cell value stored into an outer vector"
+       (list (sum-n 6 0) (sum-n 6 10) (sum-n 6 20))
+       (list (sum (vector-ref store 0)) (sum (vector-ref store 1))
+             (sum (vector-ref store 2))))
+(check "the cell's own last value outlives its region"
+       (sum-n 6 20) (sum last-cell))
+
+;; 2. A continuation captured in the cell's scope re-enters it after the region
+;;    has exited; the cell must still hold what the body stored.
+(define (continuation-route)
+  (let ((cell '()) (seen '()) (again #f))
+    (let ((k (call/cc (lambda (c) c))))
+      (if again
+          (set! seen (cons (sum cell) seen))
+          (begin
+            (with-region
+              (set! cell (numbers 9 5))
+              (sum (numbers 4000 0)))
+            (churn 20000)
+            (set! seen (cons (sum cell) seen))
+            (set! again #t)
+            (k #f))))
+    seen))
+(check "cell read through a continuation re-entry"
+       (list (sum-n 9 5) (sum-n 9 5)) (continuation-route))
+
+;; 3. One cell written in several nested regions: each store must be promoted
+;;    only as far as the cell's own lifetime requires.
+(define (nested-route)
+  (let ((cell '()) (tally 0))
+    (with-region
+      (set! cell (numbers 5 1))
+      (with-region
+        (set! cell (append cell (numbers 5 100)))
+        (sum (numbers 3000 0)))
+      (set! tally (sum cell))
+      (sum (numbers 3000 0)))
+    (churn 20000)
+    (list tally (sum cell))))
+(check "cell written in nested regions"
+       (list (+ (sum-n 5 1) (sum-n 5 100)) (+ (sum-n 5 1) (sum-n 5 100)))
+       (nested-route))
+
+;; 4. The cell outlives the procedure that bound it, through a returned pair of
+;;    accessors; the region data it holds must survive both.
+(define (accessor-route)
+  (let ((cell '()))
+    (with-region
+      (set! cell (numbers 7 3))
+      (sum (numbers 4000 0)))
+    (cons (lambda () (sum cell))
+          (lambda (v) (set! cell v)))))
+(define accessors (accessor-route))
+(churn 20000)
+(check "cell reached through returned accessors" (sum-n 7 3) ((car accessors)))
+(with-region ((cdr accessors) (numbers 7 50)) (sum (numbers 3000 0)))
+(churn 20000)
+(check "cell written again through a returned setter" (sum-n 7 50) ((car accessors)))
+
+(newline)
+(if (= failures 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline)))
