@@ -454,6 +454,7 @@ typedef struct {
     uint64_t last_exit_survivors;
     uint64_t last_exit_slot_ops;
     uint64_t last_exit_freed;
+    uint64_t last_exit_cleared; /* object-table entries the exit stored NULL into */
     int      last_exit_bulk;     /* 1 when the exit returned its indices in bulk */
     /* Owning region depth of each object (0 = global heap), sized with
      * `objects`: set at allocation, lowered when an exit promotes the object.
@@ -548,7 +549,7 @@ static void heap_init(Heap* h) {
     h->slot_pos = (int32_t*)malloc((size_t)h->capacity * sizeof(int32_t));
     if (h->slot_pos) memset(h->slot_pos, 0xff, (size_t)h->capacity * sizeof(int32_t));
     h->last_exit_marked = h->last_exit_survivors = 0;
-    h->last_exit_slot_ops = h->last_exit_freed = 0;
+    h->last_exit_slot_ops = h->last_exit_freed = h->last_exit_cleared = 0;
     h->last_exit_bulk = 0;
     h->evac_survivors = NULL;
     h->n_evac_survivors = h->cap_evac_survivors = 0;

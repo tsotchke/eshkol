@@ -40,7 +40,7 @@ static int64_t list_sum(VM* vm, Value v, int64_t* len) {
 }
 
 typedef struct {
-    uint64_t marked, survivors, slot_ops, freed;
+    uint64_t marked, survivors, slot_ops, freed, cleared;
     int bulk;
     int32_t next_free;
 } ExitCounts;
@@ -58,6 +58,7 @@ static ExitCounts one_region(VM* vm, int64_t result, int64_t garbage, int64_t* s
     c.survivors = vm->heap.last_exit_survivors;
     c.slot_ops = vm->heap.last_exit_slot_ops;
     c.freed = vm->heap.last_exit_freed;
+    c.cleared = vm->heap.last_exit_cleared;
     c.bulk = vm->heap.last_exit_bulk;
     c.next_free = vm->heap.next_free;
     int64_t len = 0;
@@ -93,8 +94,16 @@ int main(void) {
         check(c[i].survivors == (uint64_t)R, "survivors equal the kept pairs");
         check(c[i].slot_ops == (uint64_t)(per_object ? R + garbage[i] : R),
               "per-index work equals the survivors (every index when verifying)");
-        if (!per_object)
+        if (!per_object) {
             check(c[i].freed == (uint64_t)garbage[i], "every garbage index freed");
+            /* What the shipping default actually does: the mark and the
+             * per-index promotion work are flat in the garbage, and the one
+             * remaining garbage-proportional step is the NULL store into each
+             * freed object-table entry (ESHKOL_VM_REGION_CLEAR_FREED=0 drops
+             * it, and then nothing scales with the garbage at all). */
+            check(c[i].cleared == (uint64_t)(vm_evac_clear_freed() ? garbage[i] : 0),
+                  "freed indices cleared exactly once each, or not at all when off");
+        }
     }
     check(c[0].marked == c[1].marked && c[1].marked == c[2].marked,
           "objects marked on exit independent of garbage");

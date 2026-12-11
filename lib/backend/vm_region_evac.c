@@ -1494,6 +1494,11 @@ static int vm_evac_release_bulk(Heap* h, VmEvacBlocks* bs, VmArena* parent,
             int32_t idx = rs->slots[k];
             if (idx >= 0 && idx < h->capacity) h->objects[idx] = NULL;
         }
+        /* One store per freed index: the only work a bulk exit still does in
+         * proportion to the garbage, which the count test asserts. */
+        h->last_exit_cleared = (uint64_t)n_dead;
+    } else {
+        h->last_exit_cleared = 0;
     }
     if (chunk) {
         chunk->slots = rs->slots;
@@ -1548,7 +1553,7 @@ static void vm_region_evacuate_pop(VM* vm) {
     if (!vm_evac_enabled()) pin_reason = pin_reason ? pin_reason : "ESHKOL_VM_REGION_EVAC=0";
 
     h->last_exit_marked = h->last_exit_survivors = 0;
-    h->last_exit_slot_ops = h->last_exit_freed = 0;
+    h->last_exit_slot_ops = h->last_exit_freed = h->last_exit_cleared = 0;
     h->last_exit_bulk = 0;
     h->n_evac_survivors = 0;
     h->evac_survivors_failed = 0;

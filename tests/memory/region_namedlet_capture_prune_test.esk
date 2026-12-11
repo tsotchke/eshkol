@@ -50,8 +50,8 @@
                            (dropped-b (lambda () (sum row)))
                            (keeper (lambda () (list (+ base i) tally (sum row)))))
                        (if (= i 3) (set! kept keeper) (set! kept kept))
-                       (+ (dropped-a) (modulo (dropped-b) 7))))))
-            (loop (+ i 1) (+ tally next))))))))
+                       (+ (dropped-a) (modulo (dropped-b) 7)))))))
+            (loop (+ i 1) (+ tally next)))))))
 
 (define r1 (round 100))
 (define r2 (round 200))
