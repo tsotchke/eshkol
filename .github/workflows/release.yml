@@ -1329,6 +1329,20 @@ jobs:
             --target "$RELEASE_TARGET" \
             --github-env "$GITHUB_ENV"
 
+      # Early copy of the final-evidence doc-claims residual gate. It needs a
+      # fresh ICC index but no build, so a wrong doc line-count claim fails
+      # here in minutes instead of hours into final-evidence. The
+      # final-evidence phase still reindexes and grades it again.
+      - name: Release preflight (ICC doc-claims residual, before any build)
+        if: env.ICC_AVAILABLE == 'true' && env.MEMORY_DIAGNOSTICS != 'true' && env.MEASUREMENT_PREPARATION != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          role="candidate-proof"
+          if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then role="tag-publication"; fi
+          python3 scripts/release_preflight.py --tag "$RELEASE_TAG" --role "$role" \
+            --only-doc-claims --icc-bin "$ICC_BIN" --icc-repo "$ICC_REPO" --reindex
+
       # Self-hosted `eshkol` node: CI does not install anything here — the
       # toolchain is provisioned once, by hand, per
       # docs/platform/SELF_HOSTED_RUNNERS.md § Provisioning, the same

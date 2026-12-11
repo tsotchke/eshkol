@@ -153,5 +153,93 @@ sys.exit(0 if mode == 'accept' else 1)
                     self.assertIn("expected package and compiler version", diagnostic.getvalue())
 
 
+
+class ReleasePreflightFailFast(unittest.TestCase):
+    """Static release checks run before any compile step (release_preflight.py)."""
+
+    def _fixture_oracles(self, root: Path, criteria: list) -> None:
+        (root / ".icc").mkdir()
+        (root / ".icc/completion-oracles.yaml").write_text(yaml.safe_dump(
+            {"oracles": [{"name": "fixture-target", "requires": criteria}]}))
+
+    def test_static_verifier_rejects_count_drift_and_unmapped_actions(self):
+        import verify_v1_3_release_evidence as verifier
+        mapped = next(iter(verifier.TEST_ACTIONS))
+        criteria = [
+            {"test_evidence": {}, "action": mapped},
+            {"test_evidence": {}, "action": "./scripts/not_a_mapped_action.sh"},
+            {"runtime_event": {"event_kinds": ["test_result"], "event_names": []}},
+            {"something_else": True},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture_oracles(root, criteria)
+            saved = dict(verifier.EXPECTED_CRITERION_COUNTS)
+            try:
+                verifier.EXPECTED_CRITERION_COUNTS["fixture-target"] = len(criteria) + 1
+                errors = verifier.static_errors(root, "fixture-target")
+                self.assertEqual(len(errors), 1)
+                self.assertIn("expected 5 authored criteria", errors[0])
+                verifier.EXPECTED_CRITERION_COUNTS["fixture-target"] = len(criteria)
+                errors = verifier.static_errors(root, "fixture-target")
+            finally:
+                verifier.EXPECTED_CRITERION_COUNTS.clear()
+                verifier.EXPECTED_CRITERION_COUNTS.update(saved)
+        self.assertEqual(len(errors), 3, errors)
+        self.assertIn("unmapped test_evidence action", errors[0])
+        self.assertIn("declares no event_names", errors[1])
+        self.assertIn("unsupported criterion shape", errors[2])
+
+    def test_static_verifier_passes_on_this_tree(self):
+        import release_target
+        import verify_v1_3_release_evidence as verifier
+        _, target = release_target.project_identity()
+        self.assertEqual(verifier.static_errors(ROOT, target), [])
+
+    def _fake_icc(self, root: Path, claims: list, reindex_rc: int = 0) -> Path:
+        payload = {"claims": claims, "claims_truncated": False}
+        script = root / "icc"
+        script.write_text(
+            "#!" + sys.executable + "\n"
+            "import json, sys\n"
+            f"if sys.argv[1] == 'reindex': sys.exit({reindex_rc})\n"
+            f"print(json.dumps({payload!r}))\n")
+        script.chmod(0o755)
+        return script
+
+    def test_doc_claims_preflight_grades_icc_result(self):
+        import release_preflight
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clean = self._fake_icc(root, [])
+            self.assertEqual(release_preflight.check_doc_claims(str(clean), "fixture", True), [])
+            wrong = self._fake_icc(root, [{
+                "claim_id": "fixture-unexplained-claim", "status": "wrong",
+                "path": "docs/FIXTURE.md", "line": 1, "claim_type": "line_count",
+                "subject": "fixture", "value": 1}])
+            errors = release_preflight.check_doc_claims(str(wrong), "fixture", False)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("check_doc_claims_residual.py failed", errors[0])
+            broken = self._fake_icc(root, [], reindex_rc=3)
+            errors = release_preflight.check_doc_claims(str(broken), "fixture", True)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("reindex", errors[0])
+        self.assertTrue(release_preflight.check_doc_claims(str(root / "missing"), "fixture", False))
+
+    def test_release_workflow_runs_doc_claims_before_any_build(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
+        steps = workflow["jobs"]["release-readiness-gate"]["steps"]
+        names = [step.get("name", "") for step in steps]
+        early = names.index("Release preflight (ICC doc-claims residual, before any build)")
+        bind = names.index("Bind ICC to this release checkout and commit")
+        build = next(i for i, name in enumerate(names) if name.startswith("Configure and build"))
+        self.assertLess(bind, early)
+        self.assertLess(early, build)
+        self.assertIn("--only-doc-claims", steps[early]["run"])
+        self.assertIn("--reindex", steps[early]["run"])
+        # The late copy stays in final-evidence.
+        producers = (ROOT / "scripts/run_v1_3_release_producers.sh").read_text()
+        self.assertIn("scripts/check_doc_claims_residual.py", producers)
+
 if __name__ == "__main__":
     unittest.main()
