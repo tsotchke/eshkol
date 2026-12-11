@@ -141,14 +141,16 @@ void CallApplyCodegen::requireProperList(Value* list) {
     b.CreateCondBr(tagged_.isNull(fast), ok_bb, not_null_bb);
 
     b.SetInsertPoint(not_null_bb);
-    // An empty list also travels as a heap pointer whose payload is zero (the
+    // An empty list also travels as a HEAP POINTER whose payload is zero (the
     // rest-list tail is built that way), and reading an object header off that
-    // payload would fault. Treat it as the end of the list, as every other
-    // walker in the tree does.
+    // payload would fault. That shape is the end of the list, as it is to
+    // every other walker in the tree -- but only for a heap pointer: an
+    // integer zero is not a list, and `(apply + 0)` must still raise.
     BasicBlock* nonzero_bb = BasicBlock::Create(ctx_.context(), "apply_list_nonzero", fn);
-    b.CreateCondBr(b.CreateICmpEQ(tagged_.unpackInt64(fast),
-                                  ConstantInt::get(ctx_.int64Type(), 0)),
-                   ok_bb, nonzero_bb);
+    Value* empty_heap = b.CreateAnd(
+        tagged_.isHeapPtr(fast),
+        b.CreateICmpEQ(tagged_.unpackInt64(fast), ConstantInt::get(ctx_.int64Type(), 0)));
+    b.CreateCondBr(empty_heap, ok_bb, nonzero_bb);
     b.SetInsertPoint(nonzero_bb);
     b.CreateCondBr(tagged_.isCons(fast), pair_bb, bad_bb);
 
