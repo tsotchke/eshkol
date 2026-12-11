@@ -2078,6 +2078,14 @@ typedef struct eshkol_tail_transfer {
 eshkol_tail_transfer_t* eshkol_tail_transfer_slot(void);
 
 /**
+ * @brief Drop any queued tail transfer and pending hand-off for this thread.
+ *
+ * Called where compiled code catches an exception or resumes a continuation:
+ * the records belong to frames that no longer exist.
+ */
+void eshkol_tail_transfer_reset(void);
+
+/**
  * @brief Enters a nullary procedure on behalf of the runtime.
  *
  * The compiler emits one of these per module. It applies the closure-call

@@ -1985,6 +1985,9 @@ class EshkolRepl {
                 // reuses, so `pending` reads 0 before the first transfer. One
                 // record is correct here where native needs a thread_local,
                 // because the browser lite runtime is single-threaded.
+                // Dropping a queued transfer: the lite runtime keeps one record,
+                // zeroed by the engine before it reads it again.
+                eshkol_tail_transfer_reset: () => {},
                 eshkol_tail_transfer_slot: () => {
                     if (!this._tailTransferSlot) {
                         this._tailTransferSlot = this._bump(16 + 32 * 16);

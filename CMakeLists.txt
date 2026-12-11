@@ -10038,6 +10038,10 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_letrec_mutual_tail_calls
         tests/vm_parity/engine_answers/letrec_mutual_tail_calls.esk
         "${_letrec_tail}" "${_letrec_tail}" "${_letrec_tail}")
+    set(_letrec_guard "out:(caught even)\\nodd\\ndone\\n")
+    add_engine_answer_test(engine_letrec_tail_calls_with_guard
+        tests/vm_parity/engine_answers/letrec_tail_calls_with_guard.esk
+        "${_letrec_guard}" "${_letrec_guard}" "${_letrec_guard}")
     set(_nested_exact "out:12.0\\n12.0\\n12.0\\n0.0\\n6.0\\n")
     add_engine_answer_test(engine_nested_derivative_exact
         tests/vm_parity/engine_answers/nested_derivative_exact.esk

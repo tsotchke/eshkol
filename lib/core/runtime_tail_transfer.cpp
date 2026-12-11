@@ -72,4 +72,21 @@ eshkol_tail_transfer_t* eshkol_tail_transfer_slot(void) {
     return &t_tail_transfer;
 }
 
+/**
+ * @brief Drop any queued transfer and any pending hand-off.
+ *
+ * A transfer is queued and consumed within one return, and a hand-off within
+ * one call, so neither outlives the frame that set it -- unless the stack is
+ * cut from under them, which is what an escaping exception or a continuation
+ * does. Compiled code calls this where it catches one, beside restoring the
+ * recursion depth: whatever the abandoned chain had recorded belongs to frames
+ * that no longer exist, and a driver entered later must not act on it.
+ */
+void eshkol_tail_transfer_reset(void) {
+    t_tail_transfer.pending = 0;
+    t_tail_transfer.argc = 0;
+    t_tail_transfer.target = NULL;
+    t_tail_transfer.handoff = NULL;
+}
+
 }  // extern "C"

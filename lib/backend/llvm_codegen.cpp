@@ -24162,9 +24162,19 @@ void EshkolLLVMCodeGen::restoreRecursionDepthAt(BasicBlock* landing, Value* slot
             restore = Function::Create(FunctionType::get(builder->getVoidTy(), {builder->getPtrTy()}, false),
                                        Function::ExternalLinkage, "eshkol_restore_recursion_depth", module.get());
         }
+        // The same landing pad drops any tail transfer the abandoned frames had
+        // queued: a driver reached later must not run a transfer, or honour a
+        // hand-off, recorded by a chain this jump just discarded.
+        Function* tt_reset = module->getFunction("eshkol_tail_transfer_reset");
+        if (!tt_reset) {
+            tt_reset = Function::Create(FunctionType::get(builder->getVoidTy(), {}, false),
+                                        Function::ExternalLinkage, "eshkol_tail_transfer_reset",
+                                        module.get());
+        }
         IRBuilderBase::InsertPoint ip = builder->saveIP();
         builder->SetInsertPoint(landing, landing->getFirstInsertionPt());
         builder->CreateCall(restore, {slot});
+        builder->CreateCall(tt_reset, {});
         builder->restoreIP(ip);
     }
 

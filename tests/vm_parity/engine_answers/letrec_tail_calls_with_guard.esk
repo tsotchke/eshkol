@@ -1,0 +1,17 @@
+;; A mutual tail-call chain through letrec interacts with the error system:
+;; a chain abandoned by a raise leaves nothing behind for a later chain, and
+;; a guard inside the loop still catches what its body raises.
+(define (chain n)
+  (letrec ((ev (lambda (m) (if (= m 0) 'even (od (- m 1)))))
+           (od (lambda (m) (if (= m 0) 'odd (ev (- m 1))))))
+    (ev n)))
+(display (guard (e (#t (list 'caught (chain 100000))))
+           (letrec ((up (lambda (m) (if (= m 50000) (raise 'stop) (down (+ m 1)))))
+                    (down (lambda (m) (up m))))
+             (up 0))))
+(newline)
+(display (chain 200001)) (newline)
+(display (letrec ((a (lambda (n) (if (= n 0) 'done (b (- n 1)))))
+                  (b (lambda (n) (guard (e (#t 'handled)) (a n)))))
+           (a 3)))
+(newline)
