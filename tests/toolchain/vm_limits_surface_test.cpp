@@ -67,7 +67,13 @@ int main(int argc, char** argv) {
                          "CMake centralizes VM limit compile definitions") &&
          expect_contains(cmake, "ESHKOL_VM_HEAP_SIZE=${ESHKOL_VM_HEAP_SIZE}",
                          "CMake propagates heap limit to VM targets") &&
-         expect_contains(cmake, "ESHKOL_VM_STACK_SIZE=${ESHKOL_VM_STACK_SIZE}",
+         expect_contains(cmake, "set(_eshkol_vm_stack_size ${ESHKOL_VM_STACK_SIZE})",
+                         "VM targets default to the configured stack limit") &&
+         expect_contains(cmake, "set(_eshkol_vm_stack_size ${ARGV1})",
+                         "a target can override the stack limit") &&
+         expect_contains(cmake, "eshkol_apply_vm_limit_definitions(eshkol-vm-small-stack-test 4096)",
+                         "the small-stack VM exercises the target override") &&
+         expect_contains(cmake, "ESHKOL_VM_STACK_SIZE=${_eshkol_vm_stack_size}",
                          "CMake propagates stack limit to VM targets") &&
          expect_contains(cmake, "ESHKOL_VM_MAX_FRAMES=${ESHKOL_VM_MAX_FRAMES}",
                          "CMake propagates frame limit to VM targets") &&

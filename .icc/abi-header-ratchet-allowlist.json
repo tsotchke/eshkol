@@ -168,6 +168,48 @@
       "from": 1,
       "to": 0,
       "reason": "The ONNX serializer allocates a transient byte buffer with checked size and frees it after its atomic file write. The byte buffer has no language-object header. Native and browser exports agree byte for byte."
+    },
+    {
+      "class": "B_header_type",
+      "path": "lib/backend/vm_logic.c",
+      "from": 4,
+      "to": 1,
+      "reason": "Ground terms distinguish interned text from object payloads directly (af64a92a7). Only the fact conversion still inspects an object header."
+    },
+    {
+      "class": "C_sizeof_header",
+      "path": "lib/backend/vm_logic.c",
+      "from": 4,
+      "to": 1,
+      "reason": "Ground terms distinguish interned text from object payloads directly (af64a92a7). Only the fact conversion still inspects an object header."
+    },
+    {
+      "class": "G_header_field_write",
+      "path": "lib/backend/vm_logic.c",
+      "from": 2,
+      "to": 1,
+      "reason": "Ground terms distinguish interned text from object payloads directly (af64a92a7). Only the fact conversion still inspects an object header."
+    },
+    {
+      "class": "S1_clang_header_member",
+      "path": "lib/backend/vm_logic.c",
+      "from": 3,
+      "to": 1,
+      "reason": "The semantic scan confirms that only fact conversion reads an object header after af64a92a7 distinguished interned text from object payloads."
+    },
+    {
+      "class": "S2_clang_sizeof",
+      "path": "lib/backend/vm_logic.c",
+      "from": 4,
+      "to": 1,
+      "reason": "The semantic scan confirms that only fact conversion reads an object header after af64a92a7 distinguished interned text from object payloads."
+    },
+    {
+      "class": "S3_clang_header_cast",
+      "path": "lib/backend/vm_logic.c",
+      "from": 4,
+      "to": 1,
+      "reason": "The semantic scan confirms that only fact conversion reads an object header after af64a92a7 distinguished interned text from object payloads."
     }
   ]
 }

@@ -3790,6 +3790,13 @@ static void vm_compile_standard_library(FuncChunk* c) {
  * reused by source, ESKB, and REPL entry points, so stale discovery here would
  * omit modules from a later program. */
 static void vm_reset_compilation_unit_modules(void) {
+    /* Forward slots and the user-binding boundary belong to the old root
+     * chunk. A fresh prelude must reserve and populate its own slots, even
+     * after another instance has loaded the same modules in this process. */
+    vm_clear_forward_function_slots();
+    vm_clear_redefined_toplevel_names();
+    vm_clear_import_bindings();
+    vm_set_user_locals_base(0);
     g_compiler_ctx.n_loaded = 0;
     g_compiler_ctx.n_unit_libraries = 0;
     g_vm_n_private_imports = 0;
@@ -6996,6 +7003,33 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
     Node* head = node->children[0];
     if (!vm_eval_allow_head(c, head)) { chunk_emit(c, OP_NIL, 0); return; }
+
+    // Check written operands before either opcode specialization or generic
+    // call lowering. Data, syntax bodies and lists passed via apply are not
+    // argument vectors. Macro expansion has already run at this point.
+    if (node->n_children - 1 > ESHKOL_MAX_CALL_ARGUMENTS) {
+        static const char* const syntax[] = {
+            "begin", "if", "cond", "case", "match", "when", "unless", "and", "or",
+            "quote", "quasiquote", "do", "lambda", "case-lambda", "define",
+            "let", "let*", "letrec", "letrec*", "let-values", "let*-values",
+            "guard", "parameterize", "with-region", "define-library", "import",
+            "export", "provide", "define-syntax", "let-syntax", "letrec-syntax",
+            "define-record-type", "define-layout", "define-type", "include", "include-ci"
+        };
+        int is_syntax = 0;
+        for (size_t i = 0; i < sizeof(syntax) / sizeof(syntax[0]); i++) {
+            if (is_sym(head, syntax[i])) { is_syntax = 1; break; }
+        }
+        if (!is_syntax || vm_head_user_rebound(c, head)) {
+            char message[128];
+            snprintf(message, sizeof(message),
+                     "A call takes at most %d arguments; this one passes %d",
+                     ESHKOL_MAX_CALL_ARGUMENTS, node->n_children - 1);
+            vm_compile_error(message, NULL);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
+    }
     if (vm_eval_ad_lower(c, node)) return;
 
     if (is_sym(head, "differentiate") && !vm_head_user_rebound(c, head) && node->n_children >= 2) {

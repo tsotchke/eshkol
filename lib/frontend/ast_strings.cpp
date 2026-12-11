@@ -19,12 +19,14 @@
  */
 
 #include <eshkol/frontend/ast_strings.h>
+#include "ast_storage.h"
 
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
@@ -119,6 +121,44 @@ Chunk* new_chunk_locked(size_t need) {
 
 }  // namespace
 
+namespace eshkol::frontend {
+namespace {
+struct AstStorageRecord {
+    void* ptr;
+    std::size_t count;
+    void (*destroy)(void*, std::size_t);
+};
+std::mutex g_ast_storage_mutex;
+std::vector<AstStorageRecord> g_ast_storage;
+}
+
+void ast_storage_adopt(void* ptr, std::size_t count,
+                       void (*destroy)(void*, std::size_t)) {
+    if (!ptr || !destroy) return;
+    std::lock_guard<std::mutex> lock(g_ast_storage_mutex);
+    g_ast_storage.push_back({ptr, count, destroy});
+}
+
+void ast_storage_release(void* ptr) {
+    if (!ptr) return;
+    std::lock_guard<std::mutex> lock(g_ast_storage_mutex);
+    for (auto it = g_ast_storage.begin(); it != g_ast_storage.end(); ++it) {
+        if (it->ptr == ptr) {
+            it->destroy(it->ptr, it->count);
+            g_ast_storage.erase(it);
+            return;
+        }
+    }
+}
+
+void ast_storage_teardown() {
+    std::lock_guard<std::mutex> lock(g_ast_storage_mutex);
+    for (auto it = g_ast_storage.rbegin(); it != g_ast_storage.rend(); ++it)
+        it->destroy(it->ptr, it->count);
+    g_ast_storage.clear();
+}
+} // namespace eshkol::frontend
+
 extern "C" char* eshkol_ast_string_alloc(size_t bytes) {
     if (bytes == 0) bytes = 1;
     const size_t need = round_up(bytes + kRedzone, kGranule);
@@ -209,7 +249,10 @@ extern "C" void eshkol_ast_strings_teardown(void) {
                      (unsigned long long)g_live_bytes_reserved);
         std::fflush(stderr);
     }
-    if (!g_head) return;
+    if (!g_head) {
+        eshkol::frontend::ast_storage_teardown();
+        return;
+    }
     Chunk* c = g_head;
     g_head = nullptr;
     while (c) {
@@ -221,4 +264,5 @@ extern "C" void eshkol_ast_strings_teardown(void) {
     g_live_chunks = 0;
     g_live_bytes_reserved = 0;
     ++g_teardowns;
+    eshkol::frontend::ast_storage_teardown();
 }

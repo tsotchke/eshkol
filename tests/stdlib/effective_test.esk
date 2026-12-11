@@ -158,4 +158,9 @@
        (raises? (lambda () (whitehead-step S2 3))))
 
 (display "core.effective: ") (display passes) (display " passed, ") (display failures) (display " failed") (newline)
-(if (= failures 0) (begin (display "PASS: effective_test") (newline)) (begin (display "FAIL: effective_test") (newline)))
+(if (= failures 0)
+    (begin (display "PASS: effective_test") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: effective_test") (newline)
+           (display "RESULT: FAIL") (newline)
+           (exit 1)))

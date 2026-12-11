@@ -31,4 +31,9 @@
 (check "the Hopf fibration: pi_k(S^2) = pi_k(S^3) for k = 3, 4, 5, from two different towers"
        (equal? (cdr s2) (cdr s3)))
 (display "core.effective homotopy: ") (display passes) (display " passed, ") (display failures) (display " failed") (newline)
-(if (= failures 0) (begin (display "PASS: effective_homotopy_test") (newline)) (begin (display "FAIL: effective_homotopy_test") (newline)))
+(if (= failures 0)
+    (begin (display "PASS: effective_homotopy_test") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: effective_homotopy_test") (newline)
+           (display "RESULT: FAIL") (newline)
+           (exit 1)))

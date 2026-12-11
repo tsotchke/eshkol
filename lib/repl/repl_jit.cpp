@@ -1225,8 +1225,8 @@ void ReplJITContext::initializeJIT() {
                     std::move(layer);
                 return std::move(object_layer);
             };
-#if LLVM_VERSION_MAJOR >= 24
-        // LLVM 24 widened LLJITBuilderState::ObjectLinkingLayerCreator to
+#if LLVM_VERSION_MAJOR >= 23
+        // LLVM 23 widened LLJITBuilderState::ObjectLinkingLayerCreator to
         //   Expected<std::unique_ptr<ObjectLayer>>(ExecutionSession &,
         //                                          jitlink::JITLinkMemoryManager &)
         // so that a creator building a JITLink-backed ObjectLinkingLayer can
@@ -1409,6 +1409,7 @@ void ReplJITContext::registerRuntimeSymbols() {
     // not make them discoverable through the process symbol generator, so keep
     // this explicit resolver closure in lockstep with the code generator.
     ADD_SYMBOL(region_escape_tagged_value_into);
+    ADD_SYMBOL(eshkol_region_resolve_payload);
     ADD_SYMBOL(eshkol_iter_nursery_recycle);
     ADD_SYMBOL(arena_reset);
     ADD_SYMBOL(arena_get_used_memory);

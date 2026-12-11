@@ -244,4 +244,5 @@
 (display "Failed: ") (display fail) (newline)
 (if (> fail 0)
     (begin (display "RESULT: FAIL") (newline) (exit 1))
-    (begin (display "PASS: symbolic_fields_test") (newline)))
+    (begin (display "PASS: symbolic_fields_test") (newline)
+           (display "RESULT: PASS") (newline)))

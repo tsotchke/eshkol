@@ -87,7 +87,9 @@ def run(args, compile_only=False, can_refuse=True):
     result = run_in_own_group(args, TIMEOUT, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE)
     if diagnostic and can_refuse:
-        assert result.returncode == 1 and b"consumed more than once" in result.stderr, (
+        detail = re.search(r"^;; EXPECT-ERROR: (.+)$", text, re.M)
+        message = detail.group(1).encode() if detail else b"consumed more than once"
+        assert result.returncode == 1 and message in result.stderr, (
             args, result.returncode, result.stderr[-2000:])
         return
     assert result.returncode == 0, (args, result.returncode, result.stderr[-2000:])

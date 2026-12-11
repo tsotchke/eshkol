@@ -10593,6 +10593,20 @@ Value* EshkolLLVMCodeGen::codegenAST(const eshkol_ast_t* ast) {
         return codegenASTTask(ast).run();
     }
 
+// Resolve a held reference at use time. The runtime only consults maps for
+// pointer-bearing tags while a region is active. Keep scalar payloads and
+// the remaining tag fields intact, including exactness and AD metadata.
+static Value* resolveRegionAlias(IRBuilder<>& b, Module& module, Type* tagged, Value* value) {
+    if (!value || value->getType() != tagged || isa<Constant>(value) ||
+        eshkol::llvm_compat::terminatorOrNull(b.GetInsertBlock())) return value;
+    auto resolve = module.getOrInsertFunction("eshkol_region_resolve_payload",
+        FunctionType::get(b.getInt64Ty(), {b.getInt64Ty(), b.getInt32Ty()}, false));
+    Value* tag = b.CreateZExt(b.CreateExtractValue(value, {0}), b.getInt32Ty());
+    Value* data = b.CreateExtractValue(value, {4});
+    Value* current = b.CreateCall(resolve, {data, tag}, "region_alias");
+    return b.CreateInsertValue(value, current, {4});
+}
+
 ContinuationTask<Value*> EshkolLLVMCodeGen::codegenASTTask(const eshkol_ast_t* ast) {
         if (!ast || codegen_depth_exceeded_) co_return nullptr;
 
@@ -10738,8 +10752,12 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenASTTask(const eshkol_ast_t* a
                 co_return packPtrToTaggedValue(str_ptr, ESHKOL_VALUE_HEAP_PTR);
             }
                 
-            case ESHKOL_VAR:
-                co_return codegenVariable(ast);
+            case ESHKOL_VAR: {
+                Value* value = codegenVariable(ast);
+                if (!freestanding_codegen_ && !wasm_codegen_)
+                    value = resolveRegionAlias(*builder, *module, tagged_value_type, value);
+                co_return value;
+            }
                 
             case ESHKOL_OP:
                 if (ast->operation.op == ESHKOL_DEFINE_OP) {
@@ -16268,6 +16286,14 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             func_val = ensureTaggedValue(func_val);
             Value* str_arg = (co_await codegenASTTask(&op->call_op.variables[1]));
             if (!str_arg) co_return nullptr;
+            str_arg = ensureTaggedValue(str_arg);
+            // Validate before unpacking the payload as a C string pointer.
+            // Without this boundary, `(string-for-each f 5)` turns the integer
+            // payload into address 0x5 and reaches strlen, producing a native
+            // SIGSEGV instead of the required catchable type error.
+            tagged_->requireContainer(str_arg,
+                tagged_->containerBit(HEAP_SUBTYPE_STRING),
+                "string-for-each", "string");
             Value* ptr_int = unpackInt64FromTaggedValue(str_arg);
             Value* str_ptr = builder->CreateIntToPtr(ptr_int, PointerType::getUnqual(*context));
             llvm::FunctionCallee strlen_fn = module->getOrInsertFunction("strlen",
@@ -28298,6 +28324,10 @@ Value* EshkolLLVMCodeGen::emitPromisePredicate(Value* arg) {
 }
 
 Value* EshkolLLVMCodeGen::emitEqTagged(Value* arg1, Value* arg2) {
+        if (!freestanding_codegen_ && !wasm_codegen_) {
+            arg1 = resolveRegionAlias(*builder, *module, tagged_value_type, arg1);
+            arg2 = resolveRegionAlias(*builder, *module, tagged_value_type, arg2);
+        }
         // Get types
         Value* type1 = getTaggedValueType(arg1);
         Value* type2 = getTaggedValueType(arg2);
@@ -44585,7 +44615,9 @@ Value* EshkolLLVMCodeGen::resolveLambdaFunction(const eshkol_ast_t* func_ast, si
                 builder->SetInsertPoint(entry);
 
                 Value* arg = &*wrapper_func->arg_begin();
-                // Use the existing extractCarAsTaggedValue which handles all types correctly
+                // The standard library maps this wrapper over the cursors
+                // of for-each. Accept both cons tags before unpacking.
+                requireListArgument(arg, "car");
                 Value* cons_ptr_int = unpackInt64FromTaggedValue(arg);
                 Value* result = extractCarAsTaggedValue(cons_ptr_int);
                 builder->CreateRet(result);
@@ -44669,6 +44701,7 @@ Value* EshkolLLVMCodeGen::resolveLambdaFunction(const eshkol_ast_t* func_ast, si
                 builder->SetInsertPoint(entry);
 
                 Value* arg = &*wrapper_func->arg_begin();
+                requireListArgument(arg, "cdr");
                 Value* cons_ptr_int = unpackInt64FromTaggedValue(arg);
                 // Use extractCdrAsTaggedValue for proper type handling
                 Value* result = extractCdrAsTaggedValue(cons_ptr_int);

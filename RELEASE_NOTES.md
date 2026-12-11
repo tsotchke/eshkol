@@ -71,6 +71,31 @@ fuzzing, and permanent adversarial security regression coverage.
 - **Documentation & runtime alignment.** Qualified setup, exact-arithmetic,
   ownership, memory, and VM AD documentation. (#870, #883, #899)
 
+### Language and runtime changes
+
+- The reader accepts deeply nested data without using the native call stack.
+  It reads `#tru` as a symbol. A stray `)` or unterminated list raises a
+  catchable read error.
+- The VM evaluates operands from left to right. Each iteration of `do` binds
+  fresh locations, so closures retain the values from their own iteration.
+  Mutually recursive tail calls through `letrec` use constant call stack space.
+- Procedures print as `#<procedure>`. Named-let procedures and variadic lambdas
+  retain arity information. A declaration can have 4,096 parameters, a call
+  through a procedure value supports 255 fixed parameters, and a single call
+  can spell out 65,535 arguments. `apply` checks its final argument for a
+  proper list and checks the procedure's arity.
+- `map`, `for-each`, `filter`, `fold` and `reduce` raise on a non-list.
+  `(append '(1) 2)` returns `(1 . 2)`. Facts compare structurally under
+  `equal?`, and the VM recognizes tensors with `vector?`.
+- A VM continuation can resume after later top-level definitions. Bindings
+  retain their current values when control returns to the capture point.
+  ESKB readers accept versions 2 and 3. Writers use version 3 when long
+  literals or wide procedure arities require it.
+- VM region exits process roots and surviving values. The reusable block
+  pool holds up to 128 MiB per region stack outside `ESHKOL_MAX_HEAP`.
+  Embedders must serialize VM API calls process-wide and call
+  `eshkol_vm_host_note_mutation()` after writing heap fields directly.
+
 ---
 
 ## Eshkol v1.3.6-evolve — Release Notes

@@ -411,7 +411,7 @@ eshkol_bignum_t* eshkol_bignum_from_overflow(arena_t* arena, int64_t a, int64_t 
  * @brief Parse a decimal string into a bignum.
  *
  * Accepts an optional leading '+'/'-' sign followed by one or more decimal
- * digits. Parses by repeated multiply-by-10-and-add over the limb array.
+ * digits. Accumulates groups of up to 19 digits over the limb array.
  *
  * @param arena Arena to allocate the result from.
  * @param str String to parse (need not be NUL-terminated).
@@ -428,34 +428,35 @@ eshkol_bignum_t* eshkol_bignum_from_string(arena_t* arena, const char* str, size
 
     if (start >= len) return nullptr;
 
-    /* Parse decimal digits: multiply by 10 and add each digit */
-    eshkol_bignum_t* result = bignum_alloc(arena, 1);
-    if (!result) return nullptr;
-
-    for (size_t i = start; i < len; i++) {
+    // Each 19-digit group fits in one 64-bit limb (10^19 < 2^64).
+    // Size the arena object once, since arena growth retains every copy.
+    while (start + 1 < len && str[start] == '0') ++start;
+    const size_t digits = len - start;
+    const size_t bound = 1 + (digits - 1) / 19;
+    const uint32_t capacity = bound > kMaxBignumLimbs ? kMaxBignumLimbs : (uint32_t)bound;
+    for (size_t i = start; i < len; ++i)
         if (str[i] < '0' || str[i] > '9') return nullptr;
-        uint8_t digit = str[i] - '0';
-
-        /* result = result * 10 + digit */
-        uint64_t* limbs = BIGNUM_LIMBS(result);
-        uint64_t carry = digit;
-        for (uint32_t j = 0; j < result->num_limbs; j++) {
-            __uint128_t prod = (__uint128_t)limbs[j] * 10 + carry;
+    eshkol_bignum_t* result = bignum_alloc(arena, capacity);
+    if (!result) return nullptr;
+    uint64_t* limbs = BIGNUM_LIMBS(result);
+    result->num_limbs = 1;
+    size_t first = 1 + (digits - 1) % 19;
+    size_t pos = start;
+    while (pos < len) {
+        const size_t end = pos + first;
+        uint64_t carry = 0;
+        while (pos < end) carry = carry * 10 + (uint64_t)(str[pos++] - '0');
+        first = 19;
+        for (uint32_t j = 0; j < result->num_limbs; ++j) {
+            const __uint128_t prod = (__uint128_t)limbs[j] * 10000000000000000000ULL + carry;
             limbs[j] = (uint64_t)prod;
             carry = (uint64_t)(prod >> 64);
         }
-        if (carry > 0) {
-            /* Need to grow — allocate new bignum */
-            eshkol_bignum_t* grown = bignum_alloc(arena, result->num_limbs + 1);
-            if (!grown) return nullptr;
-            memcpy(BIGNUM_LIMBS(grown), BIGNUM_LIMBS(result),
-                   result->num_limbs * sizeof(uint64_t));
-            grown->num_limbs = result->num_limbs + 1;
-            BIGNUM_LIMBS(grown)[result->num_limbs] = carry;
-            result = grown;
+        if (carry) {
+            if (result->num_limbs == capacity) return nullptr;
+            limbs[result->num_limbs++] = carry;
         }
     }
-
     result->sign = sign;
     bignum_normalize(result);
     return result;

@@ -14288,9 +14288,9 @@
   },
   "counts": {
     "builtins_total": 1144,
-    "builtins_in_vm_table": 1095,
+    "builtins_in_vm_table": 1097,
     "builtins_in_llvm_aot_dispatch": 825,
-    "builtins_aot_only": 27,
+    "builtins_aot_only": 25,
     "quantum_agent_ffi_builtins": 22,
     "special_forms": 122,
     "ast_ops": 114,
@@ -24951,20 +24951,26 @@
     },
     {
       "name": "set-car!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        229
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"
     },
     {
       "name": "set-cdr!",
-      "ids": [],
-      "arity": null,
-      "min_arity": null,
+      "ids": [
+        230
+      ],
+      "arity": 2,
+      "min_arity": 2,
       "backends": [
+        "vm",
         "native_llvm"
       ],
       "category": "list_pair"

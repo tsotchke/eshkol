@@ -13,6 +13,7 @@
 #include <eshkol/frontend/syntax_color.h>
 #include <eshkol/frontend/syntax_datum.h>
 #include <eshkol/frontend/syntax_rules.h>
+#include "ast_storage.h"
 #include <eshkol/logger.h>
 #include <cstring>
 #include <algorithm>
@@ -20,6 +21,9 @@
 #include <vector>
 
 namespace eshkol {
+using frontend::ast_storage_new;
+using frontend::ast_storage_new_array;
+using frontend::ast_storage_release;
 
 namespace {
 // Enclosing expansions that expanded a template-introduced macro use (see
@@ -265,10 +269,10 @@ ContinuationTask<bool> MacroExpander::expandChildTask(eshkol_ast_t*& child) {
 /** Expands each of the @p count forms of @p items (if any) into a new array. */
 ContinuationTask<bool> MacroExpander::expandArrayTask(eshkol_ast_t*& items, uint64_t count) {
     if (!items || macro_budget_exceeded) co_return true;
-    auto* fresh = new eshkol_ast_t[count];
+    auto* fresh = ast_storage_new_array<eshkol_ast_t>(count);
     for (uint64_t i = 0; i < count; ++i) {
         if (macro_budget_exceeded) {
-            delete[] fresh;
+            ast_storage_release(fresh);
             co_return true;
         }
         fresh[i] = co_await expandNodeTask(items[i]);
@@ -655,12 +659,12 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
 
 
                 if (op->call_op.func) {
-                    eshkol_ast_t* new_func = new eshkol_ast_t;
+                    eshkol_ast_t* new_func = ast_storage_new<eshkol_ast_t>();
                     *new_func = co_await expandNodeTask(*op->call_op.func);
                     op->call_op.func = new_func;
                 }
                 if (op->call_op.num_vars > 0 && op->call_op.variables) {
-                    eshkol_ast_t* new_vars = new eshkol_ast_t[op->call_op.num_vars];
+                    eshkol_ast_t* new_vars = ast_storage_new_array<eshkol_ast_t>(op->call_op.num_vars);
                     for (uint64_t i = 0; i < op->call_op.num_vars; i++) {
                         new_vars[i] = co_await expandNodeTask(op->call_op.variables[i]);
                     }
@@ -670,7 +674,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
 
             case AstRoute::Sequence:
                 if (op->sequence_op.num_expressions > 0 && op->sequence_op.expressions) {
-                    eshkol_ast_t* new_exprs = new eshkol_ast_t[op->sequence_op.num_expressions];
+                    eshkol_ast_t* new_exprs = ast_storage_new_array<eshkol_ast_t>(op->sequence_op.num_expressions);
                     for (uint64_t i = 0; i < op->sequence_op.num_expressions; i++) {
                         new_exprs[i] = co_await expandNodeTask(op->sequence_op.expressions[i]);
                     }
@@ -708,7 +712,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                         return name;
                     };
                     if (op->define_op.num_params > 0 && op->define_op.parameters) {
-                        auto* parameters = new eshkol_ast_t[op->define_op.num_params];
+                        auto* parameters = ast_storage_new_array<eshkol_ast_t>(op->define_op.num_params);
                         for (uint64_t i = 0; i < op->define_op.num_params; ++i) {
                             parameters[i] = copyAst(op->define_op.parameters[i]);
                             if (parameters[i].type == ESHKOL_VAR && parameters[i].variable.id)
@@ -720,7 +724,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                         op->define_op.rest_param = bind_formal(op->define_op.rest_param);
                 }
                 if (op->define_op.value) {
-                    eshkol_ast_t* new_val = new eshkol_ast_t;
+                    eshkol_ast_t* new_val = ast_storage_new<eshkol_ast_t>();
                     *new_val = co_await expandNodeTask(*op->define_op.value);
                     op->define_op.value = new_val;
                 }
@@ -772,7 +776,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                     op->let_op.name = eshkol_ast_string_copy(let_fresh);
                 }
                 const auto count = op->let_op.num_bindings;
-                auto* bindings = count ? new eshkol_ast_t[count] : nullptr;
+                auto* bindings = count ? ast_storage_new_array<eshkol_ast_t>(count) : nullptr;
                 std::vector<std::pair<std::string, std::string>> names(count);
                 for (uint64_t i = 0; i < count; ++i) {
                     bindings[i] = op->let_op.bindings[i];
@@ -781,7 +785,8 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                         binding.cons_cell.car->type == ESHKOL_VAR && binding.cons_cell.car->variable.id) {
                         names[i].first = binding.cons_cell.car->variable.id;
                         names[i].second = freshValueName(names[i].first);
-                        auto* variable = new eshkol_ast_t(copyAst(*binding.cons_cell.car));
+                        auto* variable = ast_storage_new<eshkol_ast_t>();
+                        *variable = copyAst(*binding.cons_cell.car);
                         variable->variable.id = eshkol_ast_string_copy(names[i].second);
                         binding.cons_cell.car = variable;
                     }
@@ -796,8 +801,11 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                 if (recursive) bind_body_scope();
                 for (uint64_t i = 0; i < count; ++i) {
                     auto& binding = bindings[i];
-                    if (binding.type == ESHKOL_CONS && binding.cons_cell.cdr)
-                        binding.cons_cell.cdr = new eshkol_ast_t(co_await expandNodeTask(*binding.cons_cell.cdr));
+                    if (binding.type == ESHKOL_CONS && binding.cons_cell.cdr) {
+                        eshkol_ast_t expanded = co_await expandNodeTask(*binding.cons_cell.cdr);
+                        binding.cons_cell.cdr = ast_storage_new<eshkol_ast_t>();
+                        *binding.cons_cell.cdr = expanded;
+                    }
                     if (sequential && !names[i].first.empty())
                         value_renames_.bind(names[i].first, names[i].second);
                 }

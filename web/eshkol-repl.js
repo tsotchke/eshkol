@@ -2789,6 +2789,7 @@ class EshkolRepl {
                 // restore); leave is a no-op for a declined enter.
                 eshkol_region_enter: (_region) => 0,
                 eshkol_region_leave: (_saved) => {},
+                eshkol_region_resolve_payload: (bits, _tag) => bits,
                 // region_escape / write-barrier: the CALLER passes an
                 // uninitialized `out` slot and reads it back after the call —
                 // the runtime fn is the SOLE writer of `out`. A no-op would

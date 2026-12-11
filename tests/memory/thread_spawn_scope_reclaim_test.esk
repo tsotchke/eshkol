@@ -1,0 +1,20 @@
+;;; A spawning thread opens and closes scopes while a live worker retains
+;;; every cell it allocates. Compare the allocating loop with an idle control.
+(require core.threads)
+(define workers (string->number (or (get-environment-variable "W") "1")))
+(define (job k)
+  (let loop ((i 0) (acc '()))
+    (if (= i 20000) (length acc) (loop (+ i 1) (cons i acc)))))
+(define (spawn n)
+  (if (= n 0) '()
+      (cons (make-thread (lambda () (job n))) (spawn (- n 1)))))
+(define (spin n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc
+        (loop (+ i 1) (+ acc (vector-ref (make-vector 4 i) 0))))))
+(define (join-all l)
+  (if (null? l) '()
+      (cons (thread-join (car l)) (join-all (cdr l)))))
+(define ts (spawn workers))
+(define s (if (equal? (get-environment-variable "V") "spin") (spin 300000) 0))
+(display "RESULT ") (display (join-all ts)) (newline)

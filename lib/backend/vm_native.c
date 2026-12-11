@@ -11525,6 +11525,7 @@ static int vm_native_store_audited(int fid) {
     case 218:                               /* make-vector */
     case 219: case 220: case 221:           /* vector-ref, vector-set! (barriered), -length */
     case 227:                               /* list->vector */
+    case 229: case 230:                    /* set-car!/set-cdr! (barriered) */
     case 237: case VM_NATIVE_ERROR_WITH_IRRITANTS: /* error: raises a new object */
     case 252:                               /* open-slot propagation: barriered */
     case 550:                               /* string-length */
@@ -11534,6 +11535,95 @@ static int vm_native_store_audited(int fid) {
     default:
         return 0;
     }
+}
+
+static void vm_apply_width_error(VM* vm) {
+    char msg[192];
+    snprintf(msg, sizeof(msg),
+             "call: the procedure declares more than %d fixed parameters, "
+             "more than a call through a procedure value dispatches on; call it by name",
+             ESHKOL_MAX_VALUE_CALL_PARAMETERS);
+    vm_raise_error_msg(vm, msg);
+}
+
+/* A variadic entry immediately packs its rest arguments. Construct that
+ * same fresh list here instead of expanding the caller's list onto the VM
+ * stack and then packing it again. Prefix operands already occupy stack
+ * slots. The result occupies only the fixed slots and one rest slot. */
+static int vm_apply_variadic(VM* vm, Value func, int prefix, Value list) {
+    if (func.type != VAL_CLOSURE || !is_heap_type(vm, func, HEAP_CLOSURE)) return 0;
+    const HeapObject* closure = vm->heap.objects[func.as.ptr];
+    const int pc = closure->closure.func_pc;
+    if (closure->closure.arity != VM_FUNC_ARITY_VARIADIC ||
+        pc < 0 || pc >= vm->code_len || vm->code[pc].op != OP_PACK_REST) return 0;
+    const int fixed = vm->code[pc].operand;
+    if (fixed < 0) return 0;
+
+    /* A proper list has at most one link per heap slot. Validate before
+     * allocating so cycles and dotted tails both raise a catchable error. */
+    int count = 0;
+    Value end = list;
+    while (end.type == VAL_PAIR && count < vm->heap.next_free &&
+           is_heap_type(vm, end, HEAP_CONS)) {
+        end = vm->heap.objects[end.as.ptr]->cons.cdr;
+        ++count;
+    }
+    if (end.type != VAL_NIL) {
+        vm_raise_error_msg(vm, "apply: final argument must be a proper list");
+        return 1;
+    }
+    if (fixed > ESHKOL_MAX_VALUE_CALL_PARAMETERS) {
+        vm_apply_width_error(vm);
+        return 1;
+    }
+    if (prefix + count < fixed) return 0; /* use the normal minimum-arity error */
+    const int base = vm->sp - prefix;
+    if (base >= STACK_SIZE - fixed) {
+        vm_raise_error_msg(vm, "apply: argument list exceeds VM stack capacity");
+        return 1;
+    }
+    Value rest = NIL_VAL;
+    int32_t last = -1;
+    for (int i = 0; i < prefix + count; ++i) {
+        Value item;
+        int ad = -1;
+        if (i < prefix) {
+            if (i < fixed) continue;
+            item = vm->stack[base + i];
+            if (vm->active_tape) ad = vm->ad_node_map[base + i];
+        } else {
+            const HeapObject* cell = vm->heap.objects[list.as.ptr];
+            if (vm->active_tape)
+                ad = heap_ad_pair_field_node(&vm->heap, list.as.ptr, vm->ad_tape_generation, 0);
+            item = cell->cons.car;
+            list = cell->cons.cdr;
+            if (i < fixed) {
+                vm->stack[base + i] = item;
+                vm->ad_node_map[base + i] = ad;
+                continue;
+            }
+        }
+        const int32_t slot = heap_alloc(&vm->heap);
+        if (slot < 0) { vm->error = 1; return 1; }
+        HeapObject* copy = vm->heap.objects[slot];
+        copy->type = HEAP_CONS;
+        copy->cons.car = item;
+        copy->cons.cdr = NIL_VAL;
+        if (vm->active_tape &&
+            !heap_ad_pair_nodes_set(&vm->heap, slot, vm->ad_tape_generation, ad, -1)) {
+            vm->error = 1;
+            return 1;
+        }
+        if (last < 0) rest = PAIR_VAL(slot);
+        else vm->heap.objects[last]->cons.cdr = PAIR_VAL(slot);
+        last = slot;
+    }
+    vm->sp = base + fixed;
+    vm->ad_node_map[vm->sp] = -1;
+    vm_push(vm, rest);
+    if (vm_enter_call(vm, fixed + 1, vm->pc) > 0)
+        ++vm->pc; /* OP_PACK_REST has already run */
+    return 1;
 }
 
 static void vm_dispatch_native(VM* vm, int fid) {
@@ -12151,6 +12241,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
             vm_raise_error_msg(vm, "apply: invalid packed argument tail");
             break;
         }
+        if (vm_apply_variadic(vm, func, argc, args_list)) break;
         Value cur = args_list;
         int invalid_tail = 0;
         /* `apply` has no language-level sixteen-argument limit.  The old
@@ -12182,6 +12273,13 @@ static void vm_dispatch_native(VM* vm, int fid) {
         }
         if (cur.type != VAL_NIL) {
             vm_raise_error_msg(vm, "apply: final argument must be a proper list");
+            break;
+        }
+        /* Match native spread dispatch. Negative arities denote variadic
+         * or legacy closures, so the rest list itself stays unbounded. */
+        if (func.type == VAL_CLOSURE && is_heap_type(vm, func, HEAP_CLOSURE) &&
+            vm->heap.objects[func.as.ptr]->closure.arity > ESHKOL_MAX_VALUE_CALL_PARAMETERS) {
+            vm_apply_width_error(vm);
             break;
         }
         /* Parameters, continuations and closures share OP_CALL's exact
@@ -12371,6 +12469,9 @@ static void vm_dispatch_native(VM* vm, int fid) {
         vm_push(vm, (Value){VAL_VECTOR, {.ptr = p}});
         break;
     }
+
+    case 229: vm_exec_set_car(vm); break; /* set-car! */
+    case 230: vm_exec_set_cdr(vm); break; /* set-cdr! */
 
     case 228: { /* char-from-int: tag an integer codepoint as a VAL_CHAR.
                  * Emitted by the compiler for #\x literals so display/char?
@@ -19579,9 +19680,19 @@ tensor_inverse_done:
             vm->heap.objects[copy]->type = HEAP_CONS;
             vm->heap.objects[copy]->cons.car = cell->cons.car;
             vm->heap.objects[copy]->cons.cdr = result;
+            /* The car comes from the original cell. Its derivative node
+             * follows the element, while the new cdr is a list, not a scalar. */
+            if (vm->active_tape && !heap_ad_pair_nodes_set(&vm->heap, copy,
+                    vm->ad_tape_generation, heap_ad_pair_field_node(&vm->heap,
+                        list.as.ptr, vm->ad_tape_generation, 0), -1)) {
+                vm_raise_error_msg(vm, "reverse-gradient: pair metadata allocation failed");
+                return;
+            }
             result = PAIR_VAL(copy);
             list = cell->cons.cdr;
         }
+        if (vm->error) break;
+        if (vm->sp >= 0 && vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = -1;
         vm_push(vm, result);
         break;
     }

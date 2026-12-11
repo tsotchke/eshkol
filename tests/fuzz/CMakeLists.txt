@@ -90,6 +90,7 @@ if(TARGET eshkol-runtime)
             TIMEOUT 180
             PASS_REGULAR_EXPRESSION "RESULT: OK"
         )
+        eshkol_check_test_exits()
     endif()
 else()
     message(WARNING "Fuzz: eshkol-runtime target not available; skipping seeded fuzz probes")

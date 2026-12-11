@@ -508,6 +508,7 @@ Value* MapCodegen::map(const eshkol_operations_t* op) {
             if (pop_function_context_) pop_function_context_(callback_context_);
             return nullptr;
         }
+        list = requireListArgument(list, "map");
         Value* result = mapSingleList(proc_func, list, closure_captures);
         if (pop_function_context_) pop_function_context_(callback_context_);
         return result;

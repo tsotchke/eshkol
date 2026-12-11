@@ -554,7 +554,7 @@ class TestComparison(unittest.TestCase):
 
     def test_default_chrome_request_does_not_trigger_explicit_minimum(self):
         failures = run.comparison_gate_failures(
-            ("wasm-chrome",), run.ALL_ORACLES, run.ALL_ORACLES, 28)
+            ("wasm-chrome",), run.ALL_ORACLES, ("jit-cached", "wasm-chrome"), 1)
         self.assertEqual(failures, [])
 
     def test_comparison_gate_rejects_zero_comparisons(self):
@@ -954,7 +954,8 @@ class TestSuiteWiring(unittest.TestCase):
     def test_the_declared_oracle_set_is_the_documented_one(self):
         self.assertEqual(run.ALL_ORACLES,
                          ("jit-cached", "jit-uncached", "aot-o0", "aot-o2",
-                          "vm-src", "vm-eskb", "wasm-node", "wasm-chrome"))
+                          "vm-src", "vm-eskb", "wasm-node", "wasm-chrome",
+                          "wasm-edge", "wasm-firefox", "wasm-webkit", "wasm-safari"))
         self.assertNotIn("wasm-chrome", run.DEFAULT_ORACLES)
         self.assertEqual(len(run.DEFAULT_ORACLES), 7)
 

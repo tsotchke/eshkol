@@ -154,17 +154,22 @@ static void vm_eval_trim(FuncChunk* c, int code, int constants, int entries) {
     c->n_constants = constants;
 }
 
-static Value vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
+/* A caught condition installs the handler's stack and clears vm->error.
+ * Push a value only on normal completion. Pushing a placeholder after the
+ * transfer would shift every later top-level binding by one slot. */
+static void vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
     if (datum.type == VAL_INT || datum.type == VAL_FLOAT || datum.type == VAL_CHAR ||
         datum.type == VAL_STRING || datum.type == VAL_BOOL || datum.type == VAL_NIL ||
         datum.type == VAL_VECTOR || datum.type == VAL_RATIONAL ||
-        datum.type == VAL_BIGNUM || datum.type == VAL_I128 || datum.type == VAL_COMPLEX)
-        return datum;
+        datum.type == VAL_BIGNUM || datum.type == VAL_I128 || datum.type == VAL_COMPLEX) {
+        vm_push(vm, datum);
+        return;
+    }
 
     FuncChunk* c = vm->eval_chunk;
     if (!c) {
         vm_raise_error_msg(vm, "eval: source environment is unavailable");
-        return NIL_VAL;
+        return;
     }
     unsigned remaining = VM_EVAL_DATUM_LIMIT;
     Node* lambda = make_call_node("lambda");
@@ -172,7 +177,7 @@ static Value vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
         !vm_eval_add(lambda, vm_eval_datum(vm, datum, 0, &remaining))) {
         free_node(lambda);
         vm_raise_error_msg(vm, "eval: unsupported, cyclic, or oversized expression datum");
-        return NIL_VAL;
+        return;
     }
 
     /* Compiling the datum is a compiler section of its own: an eval the
@@ -234,15 +239,18 @@ static Value vm_eval_in_environment(VM* vm, Value datum, int syntax_only) {
             vm->pc = pc;
             vm->control_shift = control_shift;
             vm->halted = 0;
-            if (!vm->error && closure.type == VAL_CLOSURE)
-                return vm_call_closure_from_native(vm, closure, NULL, 0);
+            if (!vm->error && closure.type == VAL_CLOSURE) {
+                Value result = vm_call_closure_from_native(vm, closure, NULL, 0);
+                if (!vm->error && vm->pc == pc) vm_push(vm, result);
+                return;
+            }
             if (!vm->error) vm_raise_error_msg(vm, "eval: closure construction failed");
-            return NIL_VAL;
+            return;
         }
     }
     vm_eval_trim(c, old_code, old_constants, old_entries);
     vm_raise_error_msg(vm, "eval: expression could not be compiled");
-    return NIL_VAL;
+    return;
 }
 
 static Value vm_env_descriptor(VM* vm, int syntax_only) {
@@ -387,8 +395,7 @@ static int vm_eval_env_ext_dispatch(VM* vm, int fid) {
         }
         syntax_only = vm->heap.objects[env.as.ptr]->cons.car.as.b;
     }
-    Value result = vm_eval_in_environment(vm, args[0], syntax_only);
-    if (!vm->error) vm_push(vm, result);
+    vm_eval_in_environment(vm, args[0], syntax_only);
     return 1;
 }
 

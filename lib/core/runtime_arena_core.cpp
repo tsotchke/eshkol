@@ -797,6 +797,10 @@ void arena_destroy(arena_t* arena) {
     }
 }
 
+// Defined with the scope helpers below; allocation calls it while holding the
+// arena mutex so worker ownership is recorded atomically with the bump.
+static inline void arena_note_foreign_allocation(arena_t* arena);
+
 // Core allocation function (thread-safe if arena was created with arena_create_threadsafe)
 void* arena_allocate_aligned(arena_t* arena, size_t size, size_t alignment) {
     if (!arena || size == 0) return nullptr;
@@ -871,6 +875,7 @@ void* arena_allocate_aligned(arena_t* arena, size_t size, size_t alignment) {
                 arena->current_block = new_block;
             }
             arena_chain_changed(arena);
+            arena_note_foreign_allocation(arena);
             arena_unlock(arena);
             return ptr;
         }
@@ -889,6 +894,7 @@ void* arena_allocate_aligned(arena_t* arena, size_t size, size_t alignment) {
     block->used = current_used + aligned_size;
 
     // Unlock if thread-safe arena
+    arena_note_foreign_allocation(arena);
     arena_unlock(arena);
 
     return ptr;
@@ -941,6 +947,16 @@ static inline bool arena_scope_ops_are_commit_only(const arena_t* arena) {
     return arena && arena->thread_safe && arena_is_worker_thread();
 }
 
+/* A worker can allocate in the process-shared arena while the spawning thread
+ * owns a destructive scope. Mark every enclosing scope before the allocation
+ * is published; a later pop must then commit the span instead of rewinding
+ * over the worker's live objects. The arena lock is held by the caller. */
+static inline void arena_note_foreign_allocation(arena_t* arena) {
+    if (!arena || !arena->thread_safe || !arena_is_worker_thread()) return;
+    for (arena_scope_t* scope = arena->current_scope; scope; scope = scope->parent)
+        scope->foreign_allocations = true;
+}
+
 // Scope management
 void arena_push_scope(arena_t* arena) {
     if (!arena) return;
@@ -949,16 +965,22 @@ void arena_push_scope(arena_t* arena) {
     // likewise a no-op, so push/pop stay balanced.
     if (arena_scope_ops_are_commit_only(arena)) return;
 
+    arena_lock(arena);
+
     arena_scope_t* scope = alloc_arena_scope(arena);
     if (!scope) {
         eshkol_error("Failed to allocate arena scope");
+        arena_unlock(arena);
         return;
     }
 
     scope->block = arena->current_block;
     scope->used = arena->current_block->used;
     scope->parent = arena->current_scope;
+    scope->foreign_allocations = false;
     arena->current_scope = scope;
+
+    arena_unlock(arena);
 
     eshkol_debug("Pushed arena scope");
 }
@@ -971,13 +993,27 @@ void arena_pop_scope(arena_t* arena) {
     // push above.
     if (arena_scope_ops_are_commit_only(arena)) return;
 
+    arena_lock(arena);
+
     if (!arena || !arena->current_scope) {
         eshkol_error("Attempted to pop arena scope with no matching push - "
                      "unbalanced scope operations risk memory corruption");
+        if (arena) arena_unlock(arena);
         return;  // Graceful: skip the pop rather than kill the process
     }
 
     arena_scope_t* scope = arena->current_scope;
+
+    /* A worker allocation landed in this scope's span. Retain the whole span
+     * and propagate the ownership fact outward; rewinding would invalidate a
+     * live object that another thread may still read or extend. */
+    if (scope->foreign_allocations) {
+        if (scope->parent) scope->parent->foreign_allocations = true;
+        arena->current_scope = scope->parent;
+        release_arena_scope(arena, scope);
+        arena_unlock(arena);
+        return;
+    }
 
     /* Bug-BB-class diagnostic: when the hosted poison hook is enabled, fill
      * the popped region with a recognisable sentinel byte (0xCB) before
@@ -1024,6 +1060,8 @@ void arena_pop_scope(arena_t* arena) {
     arena->current_scope = scope->parent;
     release_arena_scope(arena, scope);
 
+    arena_unlock(arena);
+
     eshkol_debug("Popped arena scope");
 }
 
@@ -1044,13 +1082,18 @@ void arena_commit_scope(arena_t* arena) {
     // there is nothing to do (see arena_scope_ops_are_commit_only).
     if (arena_scope_ops_are_commit_only(arena)) return;
 
+    arena_lock(arena);
     if (!arena || !arena->current_scope) {
         eshkol_error("Attempted to commit arena scope with no matching push");
+        if (arena) arena_unlock(arena);
         return;
     }
     arena_scope_t* scope = arena->current_scope;
+    if (scope->parent && scope->foreign_allocations)
+        scope->parent->foreign_allocations = true;
     arena->current_scope = scope->parent;
     release_arena_scope(arena, scope);
+    arena_unlock(arena);
     eshkol_debug("Committed arena scope (allocations kept)");
 }
 

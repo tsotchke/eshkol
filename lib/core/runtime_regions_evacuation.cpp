@@ -296,6 +296,24 @@ static bool region_value_carries_pointer(uint8_t type) {
            region_headerless_payload_size(type) != 0;
 }
 
+// A store can promote an object while its original binding is still live.
+// Its existing aliases must use the same object as the receiving slot. Follow
+// the committed forwarding relations from the youngest region outward; a
+// parent may in turn have promoted the object into its own parent. No entry
+// survives a nursery reset or the destruction of its source region.
+extern "C" uint64_t eshkol_region_resolve_payload(uint64_t payload, uint32_t tag) {
+    if (!payload || !__region_stack_depth || !region_value_carries_pointer((uint8_t)tag))
+        return payload;
+    for (uint64_t i = __region_stack_depth; i > 0; --i) {
+        const eshkol_region_t* region = __region_stack[i - 1];
+        if (!region || !region->fwd_map) continue;
+        const auto* map = static_cast<const EvacFwdMap*>(region->fwd_map);
+        const auto found = map->find(reinterpret_cast<const void*>(payload));
+        if (found != map->end()) payload = reinterpret_cast<uintptr_t>(found->second);
+    }
+    return payload;
+}
+
 // Classify an object (given its live original data pointer and the tagged value
 // referencing it) into an EvacKind. Ports are never deep-traversed (they wrap OS
 // resources / fds); they are leaf-copied with care so the escaped port struct is

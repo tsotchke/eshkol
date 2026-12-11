@@ -21,3 +21,8 @@
 (display (apply scaled '(3.0 4.0))) (newline)
 (display (apply sqrt '(16.0))) (newline)
 (display (apply max '(3 9 4))) (newline)
+;; Fixed lambda arity is known even when the argument list is computed.
+(display (apply (lambda () 42) '())) (newline)
+(display (let ((offset 7)) (apply (lambda (x y) (+ offset x y)) (iota 2 3)))) (newline)
+(display (attempt (lambda () (apply (lambda (x y) (+ x y)) '(1))))) (newline)
+(display (attempt (lambda () (apply (lambda (x) x) (iota 20))))) (newline)

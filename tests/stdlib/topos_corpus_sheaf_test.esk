@@ -168,5 +168,8 @@
 (show "corpus total (formula instances over sites, stage-environment pairs)" (list total-formulas total-instances))
 
 (if (= failed 0)
-    (begin (display "PASS: topos_corpus_sheaf_test (") (display passed) (display " checks)") (newline))
-    (begin (display "FAIL: topos_corpus_sheaf_test (") (display failed) (display " failed)") (newline)))
+    (begin (display "PASS: topos_corpus_sheaf_test (") (display passed) (display " checks)") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: topos_corpus_sheaf_test (") (display failed) (display " failed)") (newline)
+           (display "RESULT: FAIL") (newline)
+           (exit 1)))

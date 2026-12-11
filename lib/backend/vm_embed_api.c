@@ -243,6 +243,7 @@ static int vm_embed_pure_native(int fid) {
     case 596: case 597: case 598: case 618:
     case 1713: case 1714:
     case 2226: case VM_NATIVE_ERROR_WITH_IRRITANTS: case VM_NATIVE_APPLY_PACKED:
+    case VM_NATIVE_REVERSE_FRESH_LIST: case VM_NATIVE_LATE_GLOBAL_READ:
         return 1;
     default:
         return 0;

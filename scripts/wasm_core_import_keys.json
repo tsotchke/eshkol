@@ -207,6 +207,7 @@
   "eshkol_region_mark",
   "eshkol_region_open_builtin",
   "eshkol_region_open_p_builtin",
+  "eshkol_region_resolve_payload",
   "eshkol_region_unwind_for_continuation",
   "eshkol_region_unwind_to",
   "eshkol_region_write_barrier_into",

@@ -1,0 +1,16 @@
+;; set-car!/set-cdr! are available as first-class VM procedures, with the same
+;; mutation and write-barrier path as their direct opcode forms. Lexical
+;; shadowing must still replace the binding rather than the builtin.
+;; STDLIB: yes
+;; OUTPUT: (9 . 2)
+;; OUTPUT: (9 . 8)
+;; OUTPUT: (shadow-car (9 . 7))
+(define p (cons 1 2))
+(apply set-car! (list p 9))
+(display p) (newline)
+(apply set-cdr! (list p 8))
+(display p) (newline)
+(let ((set-car! (lambda (pair value) (set-cdr! pair value))))
+  (set-car! p 7)
+  (display (list 'shadow-car p))
+  (newline))

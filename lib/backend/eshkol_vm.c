@@ -272,6 +272,8 @@ static int vm_dispatch_coroutine(VM* vm, int fid);
 static int vm_coroutine_unhandled(VM* vm, Value exn);
 static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont);
 static int vm_eval_env_ext_dispatch(VM* vm, int fid);
+static void vm_exec_set_car(VM* vm);
+static void vm_exec_set_cdr(VM* vm);
 #include "vm_native.c"
 #include "../core/kernels/kernels_tensor_linalg.c"
 #include "vm_tensor_linalg_ext.c"
@@ -598,6 +600,7 @@ static const BuiltinDef BUILTINS[] = {
     {"append", 135, 2, -2}, {"reverse", 136, 1},
     {"member", 137, 2}, {"assoc", 138, 2}, {"memq", 139, 2},
     {"list->vector", 227, 1}, {"vector->list", 140, 1}, {"iota", 141, 1},
+    {"set-car!", 229, 2}, {"set-cdr!", 230, 2},
     /* Arithmetic as first-class (2-arg) — IDs 142-145 */
     {"add2", 142, 2}, {"sub2", 143, 2}, {"mul2", 144, 2}, {"div2", 145, 2},
     /* Comparison operators as first-class — IDs 146-150 */
@@ -2056,7 +2059,6 @@ static int compile_program_unit(const char* source, FuncChunk* main_chunk) {
      * code generation. A violating program must not run on ANY engine. */
     vm_clear_compile_failure();
     vm_reset_compilation_unit_modules();
-    vm_clear_import_bindings();
     vm_hott_begin_unit();
     if (vm_reject_type_violations(source, g_source_file_path)) return 1;
 
@@ -2824,6 +2826,7 @@ static ReplSession* repl_session_create_in_section(void) {
     ReplSession* rs = (ReplSession*)calloc(1, sizeof(ReplSession));
     if (!rs) return NULL;
 
+    vm_clear_compile_failure();
     vm_reset_compilation_unit_modules();
     chunk_init_arrays(&rs->chunk);
 
@@ -3719,23 +3722,19 @@ static int test_repl_compile_error_then_compile(void) {
     return ok;
 }
 
-/* Diagnostic: what does a refused `eval` leave behind in the session? */
+/* Handling a refused eval consumes exactly the original expression. */
 static int test_eval_unbound_then_define(void) {
     ReplSession* rs = repl_session_create();
-    if (!rs) { printf("  test_eval_unbound_then_define: FAIL (no session)\n"); return 0; }
-    printf("    before: n_locals=%d n_consts=%d code_len=%d sp=%d global_top=%d user_base=%d\n",
-           rs->chunk.n_locals, rs->chunk.n_constants, rs->chunk.code_len,
-           rs->vm->sp, rs->vm->global_top, rs->user_locals_base);
-    int ok = repl_session_eval(rs, "(display (guard (e (#t \"!\")) (eval 'nope-at-all "
-                                   "(interaction-environment))))", 0) == 0;
-    printf("    after:  n_locals=%d n_consts=%d code_len=%d sp=%d global_top=%d (eval rc ok=%d)\n",
-           rs->chunk.n_locals, rs->chunk.n_constants, rs->chunk.code_len,
-           rs->vm->sp, rs->vm->global_top, ok);
-    int next = repl_session_eval(rs, "(define (after-eval x) (+ x 1)) (display (after-eval 1))", 0);
-    printf("    next define rc=%d, n_locals=%d sp=%d global_top=%d\n",
-           next, rs->chunk.n_locals, rs->vm->sp, rs->vm->global_top);
+    if (!rs) return 0;
+    int base = rs->vm->sp;
+    int ok = repl_session_eval(rs, "(guard (e (#t 42)) (eval 'nope-at-all "
+                                   "(interaction-environment)))", 0) == 0 &&
+             rs->vm->sp == base && rs->vm->global_top == base;
+    if (ok) ok = repl_session_eval(rs,
+        "(define (after-eval x) (+ x 1)) (define answer (after-eval 1))", 0) == 0 &&
+        rs->vm->sp == base + 2 && rs->vm->global_top == base + 2 &&
+        rs->vm->stack[base + 1].type == VAL_INT && rs->vm->stack[base + 1].as.i == 2;
     repl_session_destroy(rs);
-    ok = ok && next == 0;
     printf("  test_eval_unbound_then_define: %s\n", ok ? "PASS" : "FAIL");
     return ok;
 }

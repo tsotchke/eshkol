@@ -1,0 +1,27 @@
+# CTest loads this before the generated add_test commands. At this point CMake
+# has resolved target paths, configurations, generator expressions and launchers.
+@registrations@
+if(NOT COMMAND _add_test)
+    function(add_test name)
+        string(SHA256 key "${name}")
+        set(prefix)
+        if(eshkol_check_${key} AND NOT "${ARGV1}" STREQUAL "NOT_AVAILABLE")
+            set(prefix [==[@Python3_EXECUTABLE@]==] [==[@PROJECT_SOURCE_DIR@/scripts/check_test_exit.py]==])
+        endif()
+        # Forward each argument separately, including empty strings, shell
+        # fragments with semicolons, and Windows backslashes. Only numeric
+        # variable references enter the generated code, never test contents.
+        if(COMMAND cmake_language)
+            set(call [=[_add_test("${name}" ${prefix}]=])
+            math(EXPR last "${ARGC} - 1")
+            foreach(i RANGE 1 ${last})
+                string(APPEND call " \"\${ARGV${i}}\"")
+            endforeach()
+            cmake_language(EVAL CODE "${call})")
+        else()
+            # CMake 3.14–3.17 has PARSE_ARGV but no cmake_language.
+            cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "")
+            _add_test("${name}" ${prefix} ${arg_UNPARSED_ARGUMENTS})
+        endif()
+    endfunction()
+endif()

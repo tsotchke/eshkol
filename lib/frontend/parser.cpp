@@ -27,6 +27,7 @@
 #include <eshkol/frontend/binding_forms.h>
 #include <eshkol/frontend/syntax_color.h>
 #include <eshkol/frontend/syntax_datum.h>
+#include "ast_storage.h"
 #include <eshkol/frontend/effect_syntax_core.h>
 #include "parser_task.h"
 #include "token_type.h"
@@ -4870,7 +4871,7 @@ static ParserTask<eshkol_ast_t> parse_function_signature(
     // Set up parameter array
     signature.eshkol_func.num_variables = params.size();
     if (signature.eshkol_func.num_variables > 0) {
-        signature.eshkol_func.variables = new eshkol_ast_t[signature.eshkol_func.num_variables];
+        signature.eshkol_func.variables = eshkol::frontend::ast_storage_new_array<eshkol_ast_t>(signature.eshkol_func.num_variables);
         signature.eshkol_func.param_types = new hott_type_expr_t*[signature.eshkol_func.num_variables];
         for (size_t i = 0; i < signature.eshkol_func.num_variables; i++) {
             signature.eshkol_func.variables[i] = params[i];
@@ -6207,12 +6208,12 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
 
         // Set up as a function call with the lambda/expression as the function
         ast.operation.op = ESHKOL_CALL_OP;
-        ast.operation.call_op.func = new eshkol_ast_t;
+        ast.operation.call_op.func = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
         *ast.operation.call_op.func = func_expr;
         
         ast.operation.call_op.num_vars = elements.size();
         if (ast.operation.call_op.num_vars > 0) {
-            ast.operation.call_op.variables = new eshkol_ast_t[ast.operation.call_op.num_vars];
+            ast.operation.call_op.variables = eshkol::frontend::ast_storage_new_array<eshkol_ast_t>(ast.operation.call_op.num_vars);
             for (size_t i = 0; i < ast.operation.call_op.num_vars; i++) {
                 ast.operation.call_op.variables[i] = elements[i];
             }
@@ -6735,7 +6736,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                 ast.operation.define_op.num_params = func_signature.eshkol_func.num_variables;
                 
                 if (ast.operation.define_op.num_params > 0) {
-                    ast.operation.define_op.parameters = new eshkol_ast_t[ast.operation.define_op.num_params];
+                    ast.operation.define_op.parameters = eshkol::frontend::ast_storage_new_array<eshkol_ast_t>(ast.operation.define_op.num_params);
                     for (size_t i = 0; i < ast.operation.define_op.num_params; i++) {
                         ast.operation.define_op.parameters[i] = func_signature.eshkol_func.variables[i];
                     }
@@ -6743,7 +6744,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
                     ast.operation.define_op.parameters = nullptr;
                 }
                 
-                ast.operation.define_op.value = new eshkol_ast_t;
+                ast.operation.define_op.value = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
                 *ast.operation.define_op.value = body;
 
                 // Copy variadic information from function signature
@@ -6756,12 +6757,12 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
 
                 // Copy HoTT type annotations from function signature
                 if (func_signature.eshkol_func.param_types && ast.operation.define_op.num_params > 0) {
-                    ast.operation.define_op.param_types = new hott_type_expr_t*[ast.operation.define_op.num_params];
+                    ast.operation.define_op.param_types = eshkol::frontend::ast_storage_new_array<hott_type_expr_t*>(ast.operation.define_op.num_params);
                     for (size_t i = 0; i < ast.operation.define_op.num_params; i++) {
                         // Transfer ownership of type expressions
                         ast.operation.define_op.param_types[i] = func_signature.eshkol_func.param_types[i];
                     }
-                    delete[] func_signature.eshkol_func.param_types;  // Free the array but not the elements
+                    delete[] func_signature.eshkol_func.param_types;  // Free the temporary array; annotations remain owned
                 } else {
                     ast.operation.define_op.param_types = nullptr;
                 }
@@ -7053,14 +7054,14 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
             ast.operation.op = ESHKOL_IF_OP;
             
             // Create function name AST node for "if"
-            ast.operation.call_op.func = new eshkol_ast_t;
+            ast.operation.call_op.func = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
             ast.operation.call_op.func->type = ESHKOL_VAR;
             ast.operation.call_op.func->variable.id = eshkol_ast_strdup("if");
             ast.operation.call_op.func->variable.data = nullptr;
             
             // Set up arguments: condition, then-expr, else-expr
             ast.operation.call_op.num_vars = 3;
-            ast.operation.call_op.variables = new eshkol_ast_t[3];
+            ast.operation.call_op.variables = eshkol::frontend::ast_storage_new_array<eshkol_ast_t>(3);
             ast.operation.call_op.variables[0] = condition;
             ast.operation.call_op.variables[1] = then_expr;
             ast.operation.call_op.variables[2] = else_expr;
@@ -7457,7 +7458,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
             // Set up let operation
             ast.operation.let_op.num_bindings = bindings.size();
             if (ast.operation.let_op.num_bindings > 0) {
-                ast.operation.let_op.bindings = new eshkol_ast_t[ast.operation.let_op.num_bindings];
+                ast.operation.let_op.bindings = eshkol::frontend::ast_storage_new_array<eshkol_ast_t>(ast.operation.let_op.num_bindings);
                 ast.operation.let_op.binding_types = new hott_type_expr_t*[ast.operation.let_op.num_bindings];
                 for (size_t i = 0; i < ast.operation.let_op.num_bindings; i++) {
                     ast.operation.let_op.bindings[i] = bindings[i];
@@ -8094,7 +8095,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
             }
 
             // Set up case operation
-            ast.operation.call_op.func = new eshkol_ast_t;
+            ast.operation.call_op.func = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
             *ast.operation.call_op.func = key;
             ast.operation.call_op.num_vars = clauses.size();
             if (clauses.size() > 0) {
@@ -11439,7 +11440,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
 
             // Allocate and copy export names
             ast.operation.provide_op.num_exports = exports.size();
-            ast.operation.provide_op.export_names = new char*[exports.size()];
+            ast.operation.provide_op.export_names = eshkol::frontend::ast_storage_new_array<char*>(exports.size());
             for (size_t i = 0; i < exports.size(); i++) {
                 ast.operation.provide_op.export_names[i] = eshkol_ast_string_copy(exports[i]);
             }
@@ -11930,7 +11931,7 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
             // For function calls, allocate variables array for arguments
             ast.operation.call_op.num_vars = elements.size();
             if (ast.operation.call_op.num_vars > 0) {
-                ast.operation.call_op.variables = new eshkol_ast_t[ast.operation.call_op.num_vars];
+                ast.operation.call_op.variables = eshkol::frontend::ast_storage_new_array<eshkol_ast_t>(ast.operation.call_op.num_vars);
                 for (size_t i = 0; i < ast.operation.call_op.num_vars; i++) {
                     ast.operation.call_op.variables[i] = elements[i];
                 }

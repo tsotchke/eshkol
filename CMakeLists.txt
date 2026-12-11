@@ -177,6 +177,7 @@ if(WIN32)
 endif()
 
 include(CTest)
+include(cmake/CheckTestExit.cmake)
 include(GNUInstallDirs)
 include(FindPkgConfig)
 include(CheckSymbolExists)
@@ -9477,6 +9478,27 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 PASS_REGULAR_EXPRESSION "PASS: v1_3_smoke_features_test"
                 FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
     endif()
+    # ESH-0003: the char-ci=? family and exact-integer-sqrt. The file was in
+    # the tree without a CTest entry, and one of its checks asserted the
+    # opposite of R7RS 6.6, so it could not have passed had it been run.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/r7rs_final_mile_test.esk")
+        add_test(
+            NAME r7rs_final_mile_jit
+            COMMAND $<TARGET_FILE:eshkol-run>
+                    -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/r7rs_final_mile_test.esk"
+                    -L"${CMAKE_CURRENT_BINARY_DIR}"
+        )
+        add_test(
+            NAME r7rs_final_mile_aot
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/r7rs_final_mile_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/r7rs_final_mile_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' && '${CMAKE_CURRENT_BINARY_DIR}/r7rs_final_mile_aot'"
+        )
+        set_tests_properties(r7rs_final_mile_jit r7rs_final_mile_aot
+            PROPERTIES
+                TIMEOUT 300
+                PASS_REGULAR_EXPRESSION "PASS: r7rs_final_mile_test"
+                FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/ad_input2_test.esk")
         add_test(
             NAME v1_3_ad_input2_runtime_smoke
@@ -10309,7 +10331,30 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_vm_transcript_test(vm_linear_type_spelling_valid tests/typesystem/linear_type_spelling_valid_test.esk)
     # Programs the generative JIT/AOT/VM sweep found the engines disagreeing
     # on, each pinned to its expected transcript on every engine path.
+    add_test(NAME tensor_edge_cases_all_engines
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/check_tensor_edges.py"
+            "$<TARGET_FILE:eshkol-run>" "$<TARGET_FILE:eshkol-vm-standalone-test>"
+            "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(tensor_edge_cases_all_engines PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 900
+        ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
+    add_test(NAME whole_lang_oracle_contract
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/test_whole_lang_fuzz_self.py"
+            TestSuiteWiring.test_the_declared_oracle_set_is_the_documented_one
+            TestComparison.test_default_chrome_request_does_not_trigger_explicit_minimum)
+    if(UNIX)
+        add_test(NAME thread_spawn_scope_reclaim
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/thread_spawn_scope_reclaim_test.py"
+                "$<TARGET_FILE:eshkol-run>" "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(thread_spawn_scope_reclaim PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 1350
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_MAX_HEAP=4G")
+    endif()
     foreach(_agreement
+            region_store_identity first_class_pair_mutators
             internal_define_binding_initializer append_improper_tail
             closure_nesting_depth dynamic_extent_depth
             operand_evaluation_order procedure_print toplevel_define_reentry
@@ -10320,7 +10365,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
         add_vm_transcript_test(vm_engine_agreement_${_agreement}
             tests/vm_parity/engine_agreement/${_agreement}.esk)
     endforeach()
-    foreach(_large long_operand_list long_operand_list_beyond_stack wide_arity
+    foreach(_large long_operand_list long_operand_list_beyond_stack call_over_limit wide_arity
             continuation_reentry_later_defines)
         add_test(NAME vm_engine_agreement_${_large}
             COMMAND "${Python3_EXECUTABLE}"
@@ -10377,7 +10422,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_apply_final_argument_not_list
         tests/vm_parity/engine_answers/apply_final_argument_not_list.esk
         "${_apply_raise}" "${_apply_raise}" "${_apply_raise}")
-    set(_apply_checked "out:6\\n10\\n0\\n(1)\\nraised\\nraised\\nraised\\nraised\\n103\\n(1 2 3)\\n24.0\\n4.0\\n9\\n")
+    set(_apply_checked "out:6\\n10\\n0\\n(1)\\nraised\\nraised\\nraised\\nraised\\n103\\n(1 2 3)\\n24.0\\n4.0\\n9\\n42\n14\nraised\nraised\n")
     add_engine_answer_test(engine_apply_final_argument_checked
         tests/vm_parity/engine_answers/apply_final_argument_checked.esk
         "${_apply_checked}" "${_apply_checked}" "${_apply_checked}")
@@ -11263,7 +11308,8 @@ if(ESHKOL_BUILD_TESTS AND Python3_Interpreter_FOUND)
             test_icc_smoke_scope
             test_release_harness_paths
             test_repl_smoke
-            test_native_image_io_contract)
+            test_native_image_io_contract
+            test_surface_release_notes_scope)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/${_release_invariant_test}.py")
             add_test(NAME ${_release_invariant_test}
                 COMMAND ${Python3_EXECUTABLE}
@@ -17641,7 +17687,7 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
         set_tests_properties(read_long_source_vm_small_stack
             PROPERTIES TIMEOUT 1200 LABELS "parser;reader;regression;vm"
             PASS_REGULAR_EXPRESSION "PASS: vm source")
-        # A 100000-element literal operand list on the same 4096-slot VM: the
+        # A maximum-width literal operand list on the same 4096-slot VM: the
         # operand depth a `list` form needs does not grow with its length.
         add_test(NAME long_operand_list_vm_small_stack
             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
@@ -19779,4 +19825,13 @@ if(ESHKOL_BUILD_TESTS)
             LABELS "security;regression;numerics"
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
     endif()
+endif()
+
+if(ESHKOL_BUILD_TESTS)
+    add_test(NAME ctest_exit_contract
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/ctest_exit/verify.py"
+            "${CMAKE_COMMAND}" "${CMAKE_CTEST_COMMAND}"
+            "${CMAKE_CURRENT_BINARY_DIR}/ctest-exit-fixture")
+    eshkol_check_test_exits()
 endif()

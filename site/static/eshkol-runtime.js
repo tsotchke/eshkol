@@ -2878,6 +2878,7 @@ class EshkolRuntime {
                 // restore); leave is a no-op for a declined enter.
                 eshkol_region_enter: (_region) => 0,
                 eshkol_region_leave: (_saved) => {},
+                eshkol_region_resolve_payload: (bits, _tag) => bits,
                 region_escape_tagged_value_into: (out, val) => {
                     const buf = rt._importedMemory?.buffer || rt.instance?.exports?.memory?.buffer;
                     if (!buf || !out || !val) return;

@@ -1,6 +1,6 @@
 """Programs too large to keep as fixtures, generated and checked on every
-engine: a 300000-element literal operand list (its operand-stack cost is
-constant in the length), procedures declared with up to
+engine: a maximum-width call, an over-width diagnostic, a 300000-element
+list assembled from bounded calls, procedures declared with up to
 ESHKOL_MAX_PARAMETERS parameters, and continuations re-entered after 1, 10
 and 1000 later top-level definitions.
 
@@ -23,6 +23,9 @@ HEADER = Path(__file__).resolve().parents[2] / "inc" / "eshkol" / "eshkol.h"
 MAX_PARAMETERS = int(re.search(r"#define ESHKOL_MAX_PARAMETERS\s+(\d+)",
                                HEADER.read_text()).group(1))
 
+MAX_CALL_ARGUMENTS = int(re.search(r"#define ESHKOL_MAX_CALL_ARGUMENTS\s+(\d+)",
+                                   HEADER.read_text()).group(1))
+
 def long_list_program(n, small, vm_only, source_only=False):
     body = [
         ";; A long literal operand list costs a constant number of operand-stack",
@@ -30,13 +33,18 @@ def long_list_program(n, small, vm_only, source_only=False):
         ";; order, so the list's length does not bound the VM's stack size.",
     ]
     if vm_only:
-        body.append(";; VM-ONLY: more datums in one form than the native node budget carries")
+        body.append(";; VM-ONLY: exercise the standalone operand stack")
     else:
         body.append(";; STDLIB: yes")
     if source_only:
         body.append(";; VM-SOURCE-ONLY: more instructions than one bytecode image carries")
+    # The bound concerns one written call, not the number of elements a
+    # list can hold. Keep testing a value larger than the default VM stack.
+    chunks = ["(list %s)" % " ".join(str(i % 7) for i in range(start, min(n, start + MAX_CALL_ARGUMENTS)))
+              for start in range(0, n, MAX_CALL_ARGUMENTS)]
+    expr = chunks[0] if len(chunks) == 1 else "(append %s)" % " ".join(chunks)
     body += [";; OUTPUT: %d" % n, ";; OUTPUT: (0 1 6)", ";; OUTPUT: %d" % small,
-             "(define long-list (list %s))" % " ".join(str(i % 7) for i in range(n)),
+             "(define long-list %s)" % expr,
              "(display (length long-list)) (newline)",
              "(display (list (car long-list) (cadr long-list) (list-ref long-list 6))) (newline)",
              "(display (apply + (list %s))) (newline)" % " ".join(["1"] * small)]
@@ -44,15 +52,16 @@ def long_list_program(n, small, vm_only, source_only=False):
 
 
 if case == "long_operand_list":
-    # Within the native macro-expansion node budget, so every engine runs it.
-    body = long_list_program(100000, 2000, vm_only=small_stack,
+    # A single maximum-width call also runs on the 4096-slot VM.
+    body = long_list_program(MAX_CALL_ARGUMENTS, 2000, vm_only=small_stack,
                              source_only=small_stack)
 elif case == "long_operand_list_beyond_stack":
-    # More elements than the VM's operand stack has slots
-    # (ESHKOL_VM_STACK_SIZE defaults to 262144): the form still runs, which
-    # it could not if each element held a slot of its own. The size stays
-    # inside ESHKOL_VM_MAX_CODE so the bytecode path carries it too.
     body = long_list_program(300000, 2000, vm_only=True, source_only=True)
+elif case == "call_over_limit":
+    n = MAX_CALL_ARGUMENTS + 1
+    body = [";; EXPECT-COMPILE: fail",
+            ";; EXPECT-ERROR: A call takes at most %d arguments; this one passes %d" % (MAX_CALL_ARGUMENTS, n),
+            "(display (list %s))" % " ".join(["1"] * n)]
 elif case == "wide_arity":
     widths = [256, 1024, MAX_PARAMETERS]
     rest_fixed = 300

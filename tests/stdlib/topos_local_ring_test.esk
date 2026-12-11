@@ -135,5 +135,8 @@
  '(12 30))
 
 (if (= failed 0)
-    (begin (display "PASS: topos_local_ring_test (") (display passed) (display " checks)") (newline))
-    (begin (display "FAIL: topos_local_ring_test (") (display failed) (display " failed)") (newline)))
+    (begin (display "PASS: topos_local_ring_test (") (display passed) (display " checks)") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: topos_local_ring_test (") (display failed) (display " failed)") (newline)
+           (display "RESULT: FAIL") (newline)
+           (exit 1)))

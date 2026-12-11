@@ -247,5 +247,8 @@
                   mixed)))
 
 (if (= failed 0)
-    (begin (display "PASS: topos_reductions_test (") (display passed) (display " checks)") (newline))
-    (begin (display "FAIL: topos_reductions_test (") (display failed) (display " failed)") (newline)))
+    (begin (display "PASS: topos_reductions_test (") (display passed) (display " checks)") (newline)
+           (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: topos_reductions_test (") (display failed) (display " failed)") (newline)
+           (display "RESULT: FAIL") (newline)
+           (exit 1)))

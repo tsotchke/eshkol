@@ -55,6 +55,11 @@ struct arena_scope {
     arena_block_t* block;  // Block at scope start
     size_t used;           // Used bytes at scope start
     arena_scope_t* parent; // Parent scope
+    // A worker may allocate into a thread-safe arena while another thread owns
+    // this scope. Such a scope must commit rather than rewind: its mark can
+    // enclose live worker objects. Set under the arena mutex and propagated to
+    // parents when the scope is committed.
+    bool foreign_allocations;
 };
 
 // Main Arena structure
@@ -930,6 +935,8 @@ void* region_escape(const void* ptr, size_t size);
 void* region_escape_string(const char* str);
 arena_tagged_cons_cell_t* region_escape_tagged_cons_cell(const arena_tagged_cons_cell_t* cell);
 eshkol_tagged_value_t region_escape_tagged_value(eshkol_tagged_value_t val);
+// Resolve an alias held before a region store promoted its referent.
+uint64_t eshkol_region_resolve_payload(uint64_t payload, uint32_t tag);
 void region_escape_tagged_value_into(eshkol_tagged_value_t* out, const eshkol_tagged_value_t* val);
 
 // Promote loop-carried values out of an automatic iteration nursery, then

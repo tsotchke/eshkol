@@ -266,6 +266,41 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
     // Safely extract i64 from possibly-tagged value
     Value* list_int = tagged_.safeExtractInt64(arg_list);
 
+    // Specialize when either the callee's declaration or an unshadowed
+    // list constructor establishes a small exact width. The argument list
+    // has already been evaluated once and checked for proper termination.
+    auto call_value = [&](Value* callable) -> Value* {
+        constexpr uint64_t inline_width = 16;
+        uint64_t width = inline_width + 1;
+        const auto& tail = op->call_op.variables[final_list_idx];
+        if (func_arg->type == ESHKOL_OP && func_arg->operation.op == ESHKOL_LAMBDA_OP &&
+            !func_arg->operation.lambda_op.is_variadic) {
+            width = func_arg->operation.lambda_op.num_params;
+        } else if (tail.type == ESHKOL_OP && tail.operation.op == ESHKOL_CALL_OP) {
+            const auto& call = tail.operation.call_op;
+            if (call.func && call.func->type == ESHKOL_VAR && call.func->variable.id &&
+                std::string(call.func->variable.id) == "list" &&
+                !(symbol_table_ && symbol_table_->count("list")) &&
+                !(global_symbol_table_ && global_symbol_table_->count("list")) &&
+                !(is_top_level_callee_reassigned_callback_ &&
+                  is_top_level_callee_reassigned_callback_("list", callback_context_)))
+                width = call.num_vars + (num_vars - 2);
+        }
+        if (width > inline_width || !closure_call_callback_) return applyCallable(callable, list_int);
+        Function* next = getTaggedConsGetPtrFunc();
+        if (!next) return applyCallable(callable, list_int);
+        emitApplyArityCheck(nullptr, list_int, width, false);
+        std::vector<Value*> args;
+        Value* cursor = list_int;
+        for (uint64_t i = 0; i < width; ++i) {
+            Value* cell = ctx_.builder().CreateIntToPtr(cursor, ctx_.ptrType());
+            args.push_back(extractConsCarAsTaggedValue(cell));
+            if (i + 1 < width)
+                cursor = ctx_.builder().CreateCall(next, {cell, ConstantInt::getTrue(ctx_.context())});
+        }
+        return closureCall(callable, args);
+    };
+
     // Check if function is a symbol (built-in or user-defined)
     if (func_arg->type == ESHKOL_VAR) {
         std::string func_name = func_arg->variable.id;
@@ -406,7 +441,7 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
         auto raw_c = [&](Function* f) { return f && f->getReturnType() != ctx_.taggedValueType(); };
         auto apply_as_value = [&]() -> Value* {
             Value* resolved = codegen_ast_callback_ ? codegen_ast_callback_(func_arg, callback_context_) : nullptr;
-            return resolved ? applyCallable(resolved, list_int) : nullptr;
+            return resolved ? call_value(resolved) : nullptr;
         };
         if (raw_c(named_func)) {
             if (Value* v = apply_as_value()) return v;
@@ -490,7 +525,7 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
             if (!isa<Function>(func_value)) {
                 Value* resolved = codegen_ast_callback_(func_arg, callback_context_);
                 if (resolved) {
-                    return applyCallable(resolved, list_int);
+                    return call_value(resolved);
                 }
             }
 
@@ -505,7 +540,7 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
             }
 
             // Treat as a closure/tagged value
-            return applyCallable(func_value, list_int);
+            return call_value(func_value);
         }
 
         // Bug P (2026-04-23): cross-file user defines (e.g. (load
@@ -588,7 +623,7 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
         if (codegen_ast_callback_) {
             llvm::Value* resolved = codegen_ast_callback_(func_arg, callback_context_);
             if (resolved) {
-                return applyCallable(resolved, list_int);
+                return call_value(resolved);
             }
         }
 
@@ -603,7 +638,7 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
             eshkol_warn("apply: Could not compile lambda");
             return tagged_.packNull();
         }
-        return applyCallable(lambda_val, list_int);
+        return call_value(lambda_val);
     }
 
     // Handle any expression that returns a function/closure (e.g., function calls like (factory-fn))
@@ -613,7 +648,7 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
             eshkol_warn("apply: Could not evaluate function expression");
             return tagged_.packNull();
         }
-        return applyCallable(func_val, list_int);
+        return call_value(func_val);
     }
 
     eshkol_warn("apply: First argument must be a function");
@@ -873,7 +908,7 @@ void CallApplyCodegen::emitApplyArityCheck(Function* func, Value* list_int,
     // with unboxed parameters, whose LLVM parameters say nothing about how
     // many Scheme arguments it takes. Leave those to the extraction below and
     // its own diagnostics rather than refuse every call to them.
-    if (!is_variadic) {
+    if (func && !is_variadic) {
         llvm::FunctionType* ft = func->getFunctionType();
         if (ft->isVarArg() || ft->getReturnType() != ctx_.taggedValueType()) return;
         bool all_tagged_prefix = ft->getNumParams() > 0;
@@ -919,12 +954,16 @@ void CallApplyCodegen::emitApplyArityCheck(Function* func, Value* list_int,
     b.SetInsertPoint(done_bb);
     // Capture storage arrives as trailing POINTER parameters, so the
     // user-visible count is the leading run of tagged values.
-    uint64_t declared = 0;
-    for (llvm::Type* t : func->getFunctionType()->params()) {
-        if (t != ctx_.taggedValueType()) break;
-        ++declared;
+    // A literal lambda supplies its source arity directly, with no LLVM
+    // function declaration to inspect.
+    uint64_t expected = fixed_params;
+    if (func && !is_variadic) {
+        expected = 0;
+        for (llvm::Type* t : func->getFunctionType()->params()) {
+            if (t != ctx_.taggedValueType()) break;
+            ++expected;
+        }
     }
-    const uint64_t expected = is_variadic ? fixed_params : declared;
     Value* expected_val = ConstantInt::get(ctx_.int64Type(), expected);
     Value* bad = is_variadic ? b.CreateICmpULT(count, expected_val)
                              : b.CreateICmpNE(count, expected_val);
