@@ -1520,11 +1520,43 @@ typedef struct eshkol_closure {
     uint64_t sexpr_ptr;                   // Pointer to S-expression representation for homoiconicity
     const char* name;                     // Bound name from (define name ...) or NULL for anonymous lambdas
     uint8_t return_type;                  // Return type category (CLOSURE_RETURN_*)
-    uint8_t input_arity;                  // Number of expected input arguments (0-255)
+    uint8_t input_arity;                  // Low 8 bits of the expected argument count
     uint8_t flags;                        // Additional flags (CLOSURE_FLAG_VARIADIC, etc.)
-    uint8_t reserved;                     // Padding for alignment
+    uint8_t input_arity_high;             // High 8 bits of that count: see ESHKOL_CLOSURE_ARITY
     uint32_t hott_type_id;                // HoTT TypeId for the return type (0 = unknown)
 } eshkol_closure_t;
+
+/**
+ * @brief A closure's declared argument count (its fixed count when variadic).
+ *
+ * The count is kept in two bytes rather than one so that it can describe
+ * every procedure up to ESHKOL_MAX_PARAMETERS. The low byte keeps the offset
+ * the field has always had, and the high byte occupies what was padding, so
+ * nothing else in the object moved.
+ */
+#define ESHKOL_CLOSURE_ARITY(closure) \
+    ((uint32_t)(closure)->input_arity | ((uint32_t)(closure)->input_arity_high << 8))
+
+/** @brief Store @p arity in a closure's two arity bytes. */
+#define ESHKOL_CLOSURE_SET_ARITY(closure, arity)                      \
+    do {                                                              \
+        (closure)->input_arity = (uint8_t)((arity) & 0xFF);           \
+        (closure)->input_arity_high = (uint8_t)(((arity) >> 8) & 0xFF); \
+    } while (0)
+
+/**
+ * @brief Pack the metadata a closure allocation carries beside its arity.
+ *
+ * return_type occupies bits 0-7, the argument count bits 8-23 (sixteen, so
+ * ESHKOL_MAX_PARAMETERS fits), and the HoTT type id the bits above it.
+ */
+#define ESHKOL_CLOSURE_RETURN_TYPE_INFO(return_type, arity, hott_type_id) \
+    ((uint64_t)((return_type) & 0xFF) |                                   \
+     (((uint64_t)(arity) & 0xFFFF) << 8) |                                \
+     ((uint64_t)(hott_type_id) << 24))
+#define ESHKOL_CLOSURE_INFO_RETURN_TYPE(info) ((uint8_t)((info) & 0xFF))
+#define ESHKOL_CLOSURE_INFO_ARITY(info) ((uint32_t)(((info) >> 8) & 0xFFFF))
+#define ESHKOL_CLOSURE_INFO_HOTT_ID(info) ((uint32_t)(((info) >> 24) & 0xFFFFFFFF))
 
 // Compile-time size validation for closure structure
 ESHKOL_STATIC_ASSERT(sizeof(eshkol_closure_t) == 40,

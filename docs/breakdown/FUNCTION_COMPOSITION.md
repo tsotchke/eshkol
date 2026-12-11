@@ -37,9 +37,9 @@ typedef struct eshkol_closure {
     eshkol_closure_env_t* env;   // Captured variable environment (may be NULL)
     uint64_t sexpr_ptr;          // S-expression representation for homoiconicity
     uint8_t return_type;         // Return type category (CLOSURE_RETURN_*)
-    uint8_t input_arity;         // Number of expected parameters (0-255)
+    uint8_t input_arity;         // Expected parameter count, low byte
     uint8_t flags;               // CLOSURE_FLAG_VARIADIC, etc.
-    uint8_t reserved;            // Padding for alignment
+    uint8_t input_arity_high;    // Expected parameter count, high byte
     uint32_t hott_type_id;       // Packed HoTT TypeId
 } eshkol_closure_t;
 ```

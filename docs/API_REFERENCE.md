@@ -2156,9 +2156,10 @@ struct eshkol_closure_t {
     void* env;                // Capture environment
     uint64_t sexpr_ptr;       // S-expression for display
     uint8_t return_type;      // Return type category
-    uint8_t input_arity;      // Number of parameters
+    uint8_t input_arity;      // Low byte of the parameter count
     uint8_t flags;            // Variadic, etc.
-    uint8_t reserved[5];
+    uint8_t input_arity_high; // High byte: see ESHKOL_CLOSURE_ARITY
+    uint32_t hott_type_id;    // HoTT type id of the return type
 };
 ```
 

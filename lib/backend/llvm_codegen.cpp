@@ -3820,8 +3820,8 @@ Value* EshkolLLVMCodeGen::emitFunctionAsCallableValue(Function* func, uint64_t n
         Value* packed_info_val = ConstantInt::get(int64_type, packed_info);
 
         Value* sexpr_ptr = intPtrConst(0);
-        // Pack: bits 0-7 = return_type, bits 8-15 = input_arity
-        uint64_t return_type_info_val = (uint64_t)return_category | (arity_field << 8);
+        uint64_t return_type_info_val =
+            ESHKOL_CLOSURE_RETURN_TYPE_INFO(return_category, arity_field, 0);
         Value* return_type_info = intPtrConst(return_type_info_val);
         Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(*context));
 
@@ -7365,16 +7365,26 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         // Null env path - 0 captures, but need to get arity and variadic flag from closure
         builder->SetInsertPoint(env_null);
         // Closure structure (eshkol_closure_t from eshkol.h):
-        //   func_ptr(8) + env(8) + sexpr_ptr(8) + name(8) + return_type(1) + input_arity(1) + flags(1) + reserved(1) + hott_type_id(4)
-        // So input_arity is at offset 33, flags is at offset 34 from closure_ptr
+        //   func_ptr(8) + env(8) + sexpr_ptr(8) + name(8) + return_type(1)
+        //   + input_arity(1) + flags(1) + input_arity_high(1) + hott_type_id(4)
+        // Offsets come from the struct itself rather than being written out.
         Value* input_arity_ptr = builder->CreateGEP(int8_type, closure_ptr,
-            ConstantInt::get(int64_type, 33));
+            ConstantInt::get(int64_type, offsetof(eshkol_closure_t, input_arity)));
         Value* input_arity_byte = builder->CreateLoad(int8_type, input_arity_ptr);
-        Value* input_arity_i64 = builder->CreateZExt(input_arity_byte, int64_type);
+        // The count is two bytes wide (ESHKOL_CLOSURE_ARITY), so a procedure
+        // with more than 255 parameters is matched against its real arity
+        // instead of that count modulo 256.
+        Value* input_arity_hi_ptr = builder->CreateGEP(int8_type, closure_ptr,
+            ConstantInt::get(int64_type, offsetof(eshkol_closure_t, input_arity_high)));
+        Value* input_arity_hi = builder->CreateLoad(int8_type, input_arity_hi_ptr);
+        Value* input_arity_i64 = builder->CreateOr(
+            builder->CreateZExt(input_arity_byte, int64_type),
+            builder->CreateShl(builder->CreateZExt(input_arity_hi, int64_type),
+                               ConstantInt::get(int64_type, 8)));
 
         // VARIADIC FIX: Read flags from closure and check for CLOSURE_FLAG_VARIADIC (0x01)
         Value* flags_ptr = builder->CreateGEP(int8_type, closure_ptr,
-            ConstantInt::get(int64_type, 34));
+            ConstantInt::get(int64_type, offsetof(eshkol_closure_t, flags)));
         Value* flags_byte = builder->CreateLoad(int8_type, flags_ptr);
         Value* flags_i64 = builder->CreateZExt(flags_byte, int64_type);
         Value* is_variadic_from_flags = builder->CreateAnd(flags_i64, ConstantInt::get(int64_type, 1)); // CLOSURE_FLAG_VARIADIC

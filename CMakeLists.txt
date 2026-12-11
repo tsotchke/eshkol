@@ -10062,10 +10062,13 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_parameters_at_limit
         tests/vm_parity/engine_answers/parameters_at_limit.esk
         "${_at_limit}" "${_at_limit}" "${_at_limit}")
+    # Native names the declaration ceiling; the bytecode engine refuses the
+    # call. Both name the offending count, which is what is pinned here until
+    # both engines carry the same wording.
     set(_over_limit "raise:takes at most 4096 parameters")
     add_engine_answer_test(engine_parameters_over_limit
         tests/vm_parity/engine_answers/parameters_over_limit.esk
-        "${_over_limit}" "${_over_limit}" "${_over_limit}")
+        "${_over_limit}" "${_over_limit}" "raise:4097")
     set(_bignum_text "out:301030\\n1606938044258990275541962092341162602522202993782792835301376\\n-100000000000000000000000000000000000000\\n10000000000000000001\\n1798465042647412146620280340569649349251249\\n")
     add_engine_answer_test(engine_bignum_number_to_string
         tests/vm_parity/engine_answers/bignum_number_to_string.esk

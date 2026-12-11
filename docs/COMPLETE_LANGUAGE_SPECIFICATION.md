@@ -322,12 +322,20 @@ All callable objects share type tag 9 with subtype in header:
       eshkol_closure_env_t* env;      // Captured environment
       uint64_t sexpr_ptr;             // S-expression for display
       uint8_t return_type;            // Return type category
-      uint8_t input_arity;            // Expected argument count
+      uint8_t input_arity;            // Low byte of the expected argument count
       uint8_t flags;                  // Variadic flag, etc.
-      uint8_t reserved;
+      uint8_t input_arity_high;       // High byte: see ESHKOL_CLOSURE_ARITY
       uint32_t hott_type_id;          // HoTT type ID
   }
   ```
+
+A procedure declares at most `ESHKOL_MAX_PARAMETERS` (4096) parameters; a
+wider declaration is refused where it is written. A procedure applied as a
+VALUE -- a closure passed, stored or returned, rather than called by name --
+may have at most `ESHKOL_MAX_VALUE_CALL_PARAMETERS` (255) fixed parameters
+before its rest parameter, because such a call dispatches on the arity the
+callee reports; applying a wider one raises. Both constants are in
+`inc/eshkol/eshkol.h` and both engines enforce them.
 - **Environment Structure:** `eshkol_closure_env_t`
   ```c
   struct {

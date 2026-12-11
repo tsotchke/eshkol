@@ -620,9 +620,9 @@ typedef struct eshkol_closure {
     eshkol_closure_env_t* env;      // Environment pointer (8 bytes)
     uint64_t sexpr_ptr;             // S-expression for homoiconicity (8 bytes)
     uint8_t return_type;            // Return type category (1 byte)
-    uint8_t input_arity;            // Input parameter count (1 byte)
+    uint8_t input_arity;            // Parameter count, low byte
     uint8_t flags;                  // CLOSURE_FLAG_VARIADIC, etc. (1 byte)
-    uint8_t reserved;               // Alignment (1 byte)
+    uint8_t input_arity_high;       // Parameter count, high byte
     uint32_t hott_type_id;          // HoTT type ID for return (4 bytes)
 } eshkol_closure_t;                 // Total: 40 bytes
 ```
