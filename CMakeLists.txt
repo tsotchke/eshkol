@@ -16799,6 +16799,25 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
         TIMEOUT 30 LABELS "serialization;parity")
 endif()
 
+# Generative JIT / AOT / VM differential over a fixed seed set. Programs are a
+# pure function of (seed, index) (scripts/gen_vm_diff_sweep.py); each runs on
+# eshkol-run -r, an AOT binary, the VM from source and the VM from .eskb, and
+# any disagreement not listed in tests/vm_parity/diff_sweep_known.json fails
+# the test with the delta-reduced program. Long runs:
+#   scripts/run_vm_diff_sweep.py --build-dir build --workdir DIR --seeds 1-400 --count 50
+if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
+   TARGET eshkol-run AND TARGET eshkol-vm-standalone-test)
+    add_test(NAME vm_differential_fuzz_quick
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_vm_diff_sweep.py
+                     --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                     --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_differential_fuzz_quick
+                     --seeds 9001-9004 --count 15 --jobs 6 --timeout 60
+                     --shrink-budget 40 --quick)
+    set_tests_properties(vm_differential_fuzz_quick PROPERTIES
+        TIMEOUT 300 LABELS "parity;fuzz")
+endif()
+
 # where to find our CMake modules
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Packing)

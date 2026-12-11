@@ -1,0 +1,9 @@
+; FILED: mutually recursive procedures bound by letrec do not run their
+; calls in tail position in constant stack natively; the same pair defined at
+; top level does.
+; native -r : fatal "Stack overflow (recursion too deep) (limit 100000 frames)"
+; vm        : 1
+(display (letrec ((ev (lambda (m) (if (= m 0) 1 (od (- m 1)))))
+                  (od (lambda (m) (if (= m 0) 0 (ev (- m 1))))))
+           (ev 200000)))
+(newline)
