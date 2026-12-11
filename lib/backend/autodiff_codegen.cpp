@@ -6253,6 +6253,14 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
                 closure_val = var_value;
             }
 
+            // A name with no storage binding of its own -- a named-let
+            // procedure, which resolve_lambda_callback_ leaves to its closure
+            // value -- evaluates through the ordinary expression codegen.
+            if (!closure_val && !var_value) {
+                closure_val = resolveDifferentiandClosure(func_ast, "gradient");
+                if (!closure_val) return nullptr;
+            }
+
             // Step 2: Shared forward-mode gradient computation
             if (closure_val) {
                 Function* current_func = ctx_.builder().GetInsertBlock()->getParent();
@@ -8634,6 +8642,12 @@ llvm::Value* AutodiffCodegen::jacobian(const eshkol_operations_t* op) {
                     closure_val = var_value;
                 }
             }
+        }
+        // A name with no storage binding of its own -- a named-let procedure,
+        // which resolve_lambda_callback_ leaves to its closure value --
+        // evaluates through the ordinary expression codegen.
+        if (!closure_val && func_ast && func_ast->type == ESHKOL_VAR) {
+            closure_val = resolveDifferentiandClosure(func_ast, "jacobian");
         }
         if (!closure_val) {
             eshkol_error("Failed to resolve function for Jacobian computation");
@@ -11331,6 +11345,12 @@ llvm::Value* AutodiffCodegen::hessianJetPath(const eshkol_operations_t* op) {
                 }
             }
         }
+        // A name with no storage binding of its own -- a named-let procedure,
+        // which resolve_lambda_callback_ leaves to its closure value --
+        // evaluates through the ordinary expression codegen.
+        if (!hessian_closure_val && func_ast && func_ast->type == ESHKOL_VAR) {
+            hessian_closure_val = resolveDifferentiandClosure(func_ast, "hessian");
+        }
         if (!hessian_closure_val) {
             eshkol_error("Failed to resolve function for Hessian computation");
             return nullptr;
@@ -13403,9 +13423,15 @@ bool AutodiffCodegen::appendDifferentiandCaptures(
         }
 
         if (!storage) {
+            // A capture with no storage is a compile error: the callee would
+            // dereference whatever cell it was handed.
+            eshkol_error("%s: captured variable '%s' of '%s' is not reachable from "
+                         "the function being emitted%s",
+                         what.c_str(), var_name.c_str(), lambda_name.c_str(),
+                         captureDiagnosticLocation(func_ast).c_str());
+            ctx_.markFatalCodegenError();
             out.push_back(ConstantPointerNull::get(PointerType::getUnqual(ctx_.context())));
-            eshkol_warn("%s: capture '%s' not found, using null pointer",
-                        what.c_str(), var_name.c_str());
+            ok = false;
             continue;
         }
 
