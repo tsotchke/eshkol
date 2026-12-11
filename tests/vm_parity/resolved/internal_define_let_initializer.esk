@@ -5,6 +5,7 @@
 ; vm        : error "+: expected numeric operands" (with a single-binding
 ;             variant such as (define (f) (define w (let ((a 5)) a)) w) the VM
 ;             prints a self-nested vector #(#(#(... without end)
+; RECLASSIFIED: current native -r and VM outputs agree: 7, then (2 7).
 (define (f) (define w (let ((a 5)) (+ a 1))) (+ w 1))
 (display (f))
 (newline)

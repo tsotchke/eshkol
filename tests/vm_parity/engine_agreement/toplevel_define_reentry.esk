@@ -1,0 +1,18 @@
+;; Re-entering a top-level definition's continuation assigns the same
+;; location (R7RS 5.3.1); the top-level forms after it see their own
+;; operands and local bindings each time.
+;; OUTPUT: (first 1 65)
+;; OUTPUT: (1 . 7)
+;; OUTPUT: (1 2 65)
+;; OUTPUT: (2 . 7)
+;; OUTPUT: (2 3 65)
+;; OUTPUT: (3 . 7)
+;; OUTPUT: (done 2 3)
+(define k #f)
+(define n 0)
+(define v (call/cc (lambda (c) (set! k c) 'first)))
+(set! n (+ n 1))
+(display (list v n (let ((z 5) (w 6)) (+ z (* 10 w))))) (newline)
+(display (cons (let ((a n)) a) (vector-ref (vector 1 (let ((b 7)) b)) 1))) (newline)
+(if (< n 3) (k n))
+(display (list 'done v n)) (newline)

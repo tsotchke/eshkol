@@ -1,0 +1,8 @@
+;; FILED: apply cannot pass more than 16 fixed arguments to a procedure value
+;; in native code (JIT and AOT): the call is refused with a catchable error.
+;; A direct call of the same procedure, and apply of a procedure named by a
+;; top-level define, pass any number.
+;; native -r : error "apply: the procedure declares more than 16 fixed parameters ..."
+;; vm        : 19
+(display (apply (lambda (p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19) (+ p0 p19)) (iota 20)))
+(newline)

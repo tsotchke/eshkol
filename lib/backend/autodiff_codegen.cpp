@@ -45,6 +45,24 @@
 
 namespace eshkol {
 
+namespace {
+// A closure's declared argument count: two bytes wide
+// (ESHKOL_CLOSURE_ARITY), read from the object the tagged value points at.
+llvm::Value* loadClosureArity(eshkol::CodegenContext& ctx, llvm::Value* closure_ptr) {
+    auto& b = ctx.builder();
+    auto byte_at = [&](size_t offset) {
+        return b.CreateZExt(
+            b.CreateLoad(ctx.int8Type(),
+                         b.CreateGEP(ctx.int8Type(), closure_ptr,
+                                     llvm::ConstantInt::get(ctx.int64Type(), offset))),
+            ctx.int64Type());
+    };
+    return b.CreateOr(byte_at(offsetof(eshkol_closure_t, input_arity)),
+                      b.CreateShl(byte_at(offsetof(eshkol_closure_t, input_arity_high)),
+                                  llvm::ConstantInt::get(ctx.int64Type(), 8)));
+}
+}  // namespace
+
 static uint64_t adResolveValueArity(llvm::Function* func_ptr, uint64_t table_arity);
 
 bool denseTensorADNodesEnabled() {
@@ -3627,7 +3645,8 @@ llvm::Value* AutodiffCodegen::derivativeHigherOrder(const eshkol_operations_t* o
     Value* packed_captures = ConstantInt::get(ctx_.int64Type(), packed_info);
     Value* sexpr_ptr = ConstantInt::get(ctx_.int64Type(), 0);
     // Derivative function returns a scalar
-    Value* return_type_info = ConstantInt::get(ctx_.int64Type(), CLOSURE_RETURN_SCALAR | (1 << 8));
+    Value* return_type_info = ConstantInt::get(ctx_.int64Type(),
+        ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_SCALAR, 1, 0));
     Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(ctx_.context()));
 
     // Use with_header allocator for consolidated CALLABLE type
@@ -4769,8 +4788,8 @@ llvm::Value* AutodiffCodegen::gradientHigherOrder(const eshkol_operations_t* op)
         uint64_t static_packed_info = (static_arity & 0xFFFF) << 32;
         Value* static_packed = ConstantInt::get(ctx_.int64Type(), static_packed_info);
         Value* static_sexpr = ConstantInt::get(ctx_.int64Type(), 0);
-        // return_type_info: bits 0-7 = return_type, bits 8-15 = input_arity
-        uint64_t static_return_type_info = CLOSURE_RETURN_UNKNOWN | ((static_arity & 0xFF) << 8);
+        uint64_t static_return_type_info =
+            ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_UNKNOWN, static_arity, 0);
         Value* static_return_type = ConstantInt::get(ctx_.int64Type(), static_return_type_info);
         Value* static_name = ConstantPointerNull::get(PointerType::getUnqual(ctx_.context()));
         Value* static_closure_ptr = ctx_.builder().CreateCall(get_closure_alloc_func_(callback_context_),
@@ -4787,7 +4806,8 @@ llvm::Value* AutodiffCodegen::gradientHigherOrder(const eshkol_operations_t* op)
     Value* packed_captures = ConstantInt::get(ctx_.int64Type(), packed_info);
     Value* sexpr_ptr = ConstantInt::get(ctx_.int64Type(), 0);
     // Gradient returns a vector
-    Value* return_type_info = ConstantInt::get(ctx_.int64Type(), CLOSURE_RETURN_VECTOR | (1 << 8));
+    Value* return_type_info = ConstantInt::get(ctx_.int64Type(),
+        ESHKOL_CLOSURE_RETURN_TYPE_INFO(CLOSURE_RETURN_VECTOR, 1, 0));
     Value* closure_name = ConstantPointerNull::get(PointerType::getUnqual(ctx_.context()));
     // Use with_header allocator for consolidated CALLABLE type
     Value* closure_ptr = ctx_.builder().CreateCall(get_closure_alloc_func_(callback_context_),
@@ -4956,7 +4976,7 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
 
                 // Recover the callable's declared input arity so the point
                 // is expanded to match the function's true signature. The closure
-                // struct carries input_arity at byte offset 33 (see
+                // struct carries its argument count in two bytes (see
                 // arena_allocate_closure_with_header / codegenClosureCall). A
                 // multi-parameter SCALAR loss — e.g. (loss x y), arity 2 — must
                 // have its N-element vector/list point UNPACKED into N separate
@@ -4968,12 +4988,9 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
                 // first-class multi-arg loss reached through a function parameter
                 // is no longer mis-called with a single tensor argument (which
                 // misdispatched its scalar body to tensor-sub/tensor-mul).
-                Value* clo_arity_val = ctx_.builder().CreateZExt(
-                    ctx_.builder().CreateLoad(ctx_.int8Type(),
-                        ctx_.builder().CreateGEP(ctx_.int8Type(),
-                            ctx_.builder().CreateIntToPtr(tagged_.unpackInt64(closure_val), ctx_.ptrType()),
-                            ConstantInt::get(ctx_.int64Type(), 33))),
-                    ctx_.int64Type());
+                Value* clo_arity_val = loadClosureArity(
+                    ctx_, ctx_.builder().CreateIntToPtr(tagged_.unpackInt64(closure_val),
+                                                        ctx_.ptrType()));
                 // A variadic callable takes the point spread (SW-241), never the
                 // whole point as one tensor argument.
                 Value* clo_variadic_rt = ctx_.builder().CreateICmpNE(
@@ -5956,18 +5973,15 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
                 // bug-OO: a runtime function value may be a multi-arg scalar function
                 // (e.g. (lambda (x y) ...)) rather than a single vectorized arg. The
                 // direct-named path knows the arity at compile time and unpacks; here we
-                // only have a runtime closure, so read its declared input arity (byte at
-                // offset 33 of the callable struct — see codegenClosureCall) and, for
+                // only have a runtime closure, so read its declared input arity (the
+                // two bytes of the callable struct — see codegenClosureCall) and, for
                 // arity k>1, pass the k dual elements as k separate scalar args. Arity 1
                 // (or unknown/variadic) keeps the vectorized single-arg form. Without this
                 // a multi-arg f was called with one vector arg, leaving its remaining
                 // params uninitialised → SIGSEGV.
                 Value* clo_ptr_i64 = tagged_.unpackInt64(closure_val);
                 Value* clo_ptr = ctx_.builder().CreateIntToPtr(clo_ptr_i64, ctx_.ptrType());
-                Value* clo_arity_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), clo_ptr,
-                    ConstantInt::get(ctx_.int64Type(), 33));
-                Value* clo_arity_declared = ctx_.builder().CreateZExt(
-                    ctx_.builder().CreateLoad(ctx_.int8Type(), clo_arity_ptr), ctx_.int64Type());
+                Value* clo_arity_declared = loadClosureArity(ctx_, clo_ptr);
                 // A variadic procedure accepts one argument per point element
                 // (SW-241; the VM spreads the same way), so it is called with
                 // the point spread, not with the whole point as one argument.

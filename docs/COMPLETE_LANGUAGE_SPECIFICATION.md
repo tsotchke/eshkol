@@ -322,12 +322,42 @@ All callable objects share type tag 9 with subtype in header:
       eshkol_closure_env_t* env;      // Captured environment
       uint64_t sexpr_ptr;             // S-expression for display
       uint8_t return_type;            // Return type category
-      uint8_t input_arity;            // Expected argument count
+      uint8_t input_arity;            // Low byte of the expected argument count
       uint8_t flags;                  // Variadic flag, etc.
-      uint8_t reserved;
+      uint8_t input_arity_high;       // High byte: see ESHKOL_CLOSURE_ARITY
       uint32_t hott_type_id;          // HoTT type ID
   }
   ```
+
+A procedure declares at most `ESHKOL_MAX_PARAMETERS` (4096) parameters; a
+wider declaration is refused where it is written. A procedure applied as a
+VALUE -- a closure passed, stored or returned, rather than called by name --
+may have at most `ESHKOL_MAX_VALUE_CALL_PARAMETERS` (255) fixed parameters
+before its rest parameter, because such a call dispatches on the arity the
+callee reports; applying a wider one raises. One call spells out at most
+`ESHKOL_MAX_CALL_ARGUMENTS` (65535) arguments. All three constants are in
+`inc/eshkol/eshkol.h` and both engines enforce them.
+
+`apply` reaches those same bounds through its argument list, with one further
+refusal of its own: a procedure with more than
+`ESHKOL_MAX_VALUE_CALL_PARAMETERS` fixed parameters AND a rest parameter
+cannot be applied to a list longer than that bound. The dispatch stages the
+fixed arguments in a window of exactly that width, and a longer list would
+have to hold both the staged prefix and the rest list; the call raises rather
+than pass a truncated rest list. Such a procedure is still called by name
+with any number of arguments. Practical note beside the ceilings: the
+compiler's own cost for a very wide call is linear in the argument count, but
+the code generator's output for one is a single very large function, and
+compiling it is dominated by LLVM -- a 4096-parameter procedure measures in
+minutes of compile time for a few hundred MiB of compiler memory.
+
+`map` and `for-each` iterate while their cursor is a pair and stop at the
+first tail that is not, so an IMPROPER list is traversed up to its improper
+tail and no error is raised; a value that is not a list at all is refused
+where the iteration starts. `apply` is stricter: its last operand must be a
+proper list, and an improper or circular one raises. The two rules differ
+because the iterations consume their input one pair at a time while `apply`
+must know the whole argument count before it enters the procedure.
 - **Environment Structure:** `eshkol_closure_env_t`
   ```c
   struct {

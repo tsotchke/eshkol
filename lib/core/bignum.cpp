@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <cerrno>
+#include <vector>
 #include <string>
 
 /* Arena functions declared in arena_memory.cpp (extern "C") */
@@ -871,26 +872,36 @@ char* eshkol_bignum_to_string(arena_t* arena, const eshkol_bignum_t* a) {
         return str;
     }
 
-    /* Estimate decimal digits: log10(2^64) ~ 19.3 per limb, plus sign */
-    size_t max_digits = (size_t)a->num_limbs * 20 + 2;
-    char* buf = (char*)arena_allocate(arena, max_digits);
-    if (!buf) return nullptr;
-
-    /* Extract digits by repeatedly dividing by 10 */
-    /* Work on a copy of the absolute value */
-    eshkol_bignum_t* temp = bignum_alloc(arena, a->num_limbs);
-    if (!temp) return nullptr;
-    memcpy(BIGNUM_LIMBS(temp), BIGNUM_LIMBS(a), a->num_limbs * sizeof(uint64_t));
-    temp->num_limbs = a->num_limbs;
-    temp->sign = 0;
+    /* Convert in one scratch copy of the magnitude, dividing it in place by
+     * 10^19 (the largest power of ten in a limb) and emitting 19 digits per
+     * pass. Memory is O(limbs) and time O(limbs^2 / 19); allocating a fresh
+     * quotient per digit from the arena was O(digits * limbs) bytes, which
+     * for (expt 2 1000000) is gigabytes of arena that is never reclaimed. */
+    static const uint64_t kChunk = 10000000000000000000ULL;  /* 10^19 */
+    static const int kChunkDigits = 19;
+    size_t n = (size_t)a->num_limbs;
+    std::vector<uint64_t> mag(BIGNUM_LIMBS(a), BIGNUM_LIMBS(a) + n);
+    while (n > 0 && mag[n - 1] == 0) n--;
+    /* log10(2^64) < 19.3, so 20 digits per limb plus the sign bounds it. */
+    std::vector<char> buf(n * 20 + 2);
 
     size_t pos = 0;
-    while (!eshkol_bignum_is_zero(temp)) {
-        uint64_t rem = 0;
-        eshkol_bignum_t* next = bignum_div_limb(arena, temp, 10, &rem);
-        if (!next) break;
-        buf[pos++] = '0' + (char)rem;
-        temp = next;
+    while (n > 0) {
+        __uint128_t rem = 0;
+        for (size_t i = n; i-- > 0;) {
+            __uint128_t cur = (rem << 64) | mag[i];
+            mag[i] = (uint64_t)(cur / kChunk);
+            rem = cur % kChunk;
+        }
+        while (n > 0 && mag[n - 1] == 0) n--;
+        uint64_t chunk = (uint64_t)rem;
+        /* Inner chunks keep their leading zeros; the most significant one
+         * (n == 0 after this pass) stops at its last nonzero digit. */
+        for (int k = 0; k < kChunkDigits; k++) {
+            if (n == 0 && chunk == 0) break;
+            buf[pos++] = (char)('0' + (chunk % 10));
+            chunk /= 10;
+        }
     }
 
     /* Add sign */
@@ -911,7 +922,7 @@ char* eshkol_bignum_to_string(arena_t* arena, const eshkol_bignum_t* a) {
      * pos+1 after the header-backed length fix. */
     char* result = (char*)arena_allocate_string_with_header(arena, pos);
     if (result) {
-        memcpy(result, buf, pos + 1);  /* copy including NUL terminator */
+        memcpy(result, buf.data(), pos + 1);  /* copy including NUL terminator */
     }
     return result;
 }

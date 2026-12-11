@@ -1,0 +1,9 @@
+;; A built-in procedure prints as #<procedure> in display and write.
+;; OUTPUT: #<procedure>
+;; OUTPUT: #<procedure>
+;; OUTPUT: (1 #<procedure>)
+;; OUTPUT: #(#<procedure>)
+(display car) (newline)
+(write car) (newline)
+(display (list 1 car)) (newline)
+(write (vector cdr)) (newline)

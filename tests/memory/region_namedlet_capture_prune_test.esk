@@ -1,0 +1,93 @@
+;; Captures taken in a named let inside a with-region, after the region exit
+;; has pruned the records of the closures it freed.
+;;
+;; A region exit drops its bookkeeping for captures whose closure dies with the
+;; region. The table is kept in slot order and closed from its end when a frame
+;; retires, so dropping an entry has to preserve that order: a swap would move
+;; a low-slot entry above a high-slot one, and every entry below it would then
+;; survive its frame unclosed and read whatever later reused the stack slot.
+;;
+;; Each round below opens a region inside a named let, keeps one closure per
+;; round and drops several others (so the exit prunes), then lets the enclosing
+;; frame return and calls `burn` to refill the retired slots with other values.
+;; Every kept closure must still report the values its own round captured.
+
+(define failures 0)
+(define (check name expected actual)
+  (if (equal? expected actual)
+      (begin (display "PASS: ") (display name) (newline))
+      (begin (set! failures (+ failures 1))
+             (display "FAIL: ") (display name)
+             (display " expected=") (display expected)
+             (display " actual=") (display actual) (newline))))
+
+(define (numbers n base)
+  (let loop ((i 0) (acc '()))
+    (if (= i n) acc (loop (+ i 1) (cons (+ base i) acc)))))
+(define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs)))))
+(define (sum-n n base) (+ (* n base) (quotient (* n (- n 1)) 2)))
+
+;; Refill retired stack slots and drop plenty of region memory.
+(define (burn n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc
+        (loop (+ i 1) (+ acc (with-region (sum (numbers 64 i))))))))
+
+;; One round: a named let whose body opens a region, builds several closures
+;; over the loop's bindings, and keeps only the last. The unkept closures are
+;; region garbage, so the exit prunes their capture records.
+(define (round base)
+  (let ((kept #f))
+    (let loop ((i 0) (tally 0))
+      (if (= i 4)
+          (begin (burn 32) (cons kept tally))
+          (let ((next
+                 (with-region
+                   (let ((row (numbers 8 (+ base i))))
+                     ;; Three closures over the loop's bindings; two are dropped
+                     ;; with the region, one is kept past the region exit.
+                     (let ((dropped-a (lambda () (+ tally i)))
+                           (dropped-b (lambda () (sum row)))
+                           (keeper (lambda () (list (+ base i) tally (sum row)))))
+                       (if (= i 3) (set! kept keeper) (set! kept kept))
+                       (+ (dropped-a) (modulo (dropped-b) 7))))))
+            (loop (+ i 1) (+ tally next))))))))
+
+(define r1 (round 100))
+(define r2 (round 200))
+(burn 64)
+(define r3 (round 300))
+(burn 64)
+
+;; Each keeper reports (base+3, the tally at its round, the sum of its row).
+;; The base and the row sum are fully determined; the tally only has to be the
+;; same integer on every read of the same keeper.
+(define (keeper-value r) ((car r)))
+(define (base-and-row r) (list (car (keeper-value r)) (caddr (keeper-value r))))
+(check "named-let capture kept across a pruning region exit (round 1)"
+       (list 103 (sum-n 8 103)) (base-and-row r1))
+(check "named-let capture kept across a pruning region exit (round 2)"
+       (list 203 (sum-n 8 203)) (base-and-row r2))
+(check "named-let capture kept across a pruning region exit (round 3)"
+       (list 303 (sum-n 8 303)) (base-and-row r3))
+(check "a kept capture's loop binding is an integer, not reused stack memory"
+       (list #t #t #t)
+       (list (integer? (cadr (keeper-value r1))) (integer? (cadr (keeper-value r2)))
+             (integer? (cadr (keeper-value r3)))))
+
+;; The rounds are independent: their captured rows must not alias each other.
+(check "kept captures do not alias between rounds"
+       (list (sum-n 8 103) (sum-n 8 203) (sum-n 8 303))
+       (list (caddr (keeper-value r1)) (caddr (keeper-value r2))
+             (caddr (keeper-value r3))))
+
+;; A capture read twice, with more region traffic in between, is stable.
+(define first-read (keeper-value r2))
+(burn 128)
+(check "a kept capture is stable across later region traffic"
+       first-read (keeper-value r2))
+
+(newline)
+(if (= failures 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline)))

@@ -1,0 +1,33 @@
+;; A top-level definition's continuation re-entered from inside a procedure,
+;; and a re-entry that leaves and re-enters a dynamic-wind extent. A top-level
+;; define written BELOW the capture is a separate, filed divergence:
+;; found/continuation_reentry_after_later_define.esk.
+;; STDLIB: yes
+;; OUTPUT: (first 1 10 (4 5))
+;; OUTPUT: (again 2 20 (4 5))
+;; OUTPUT: (again 3 30 (4 5))
+;; OUTPUT: done
+;; OUTPUT: (body 1 (in out) 7)
+;; OUTPUT: (reentered 2 (in out in out) 7)
+;; OUTPUT: (final reentered 2 (in out in out) (7 . 3))
+(define k #f)
+(define n 0)
+(define v (call/cc (lambda (c) (set! k c) 'first)))
+(set! n (+ n 1))
+(define (resume tag) (if (< n 3) (k tag) 'done))
+(display (list v n (* 10 n) (let ((z 4) (w 5)) (list z w)))) (newline)
+(display (resume 'again)) (newline)
+(define later 7)
+(define wind-log '())
+(define wind-k #f)
+(define wind-n 0)
+(define wind-result
+  (call/cc (lambda (escape)
+             (dynamic-wind
+               (lambda () (set! wind-log (cons 'in wind-log)))
+               (lambda () (call/cc (lambda (c) (set! wind-k c) 'body)))
+               (lambda () (set! wind-log (cons 'out wind-log)))))))
+(set! wind-n (+ wind-n 1))
+(display (list wind-result wind-n (reverse wind-log) later)) (newline)
+(if (< wind-n 2) (wind-k 'reentered))
+(display (list 'final wind-result wind-n (reverse wind-log) (cons later n))) (newline)

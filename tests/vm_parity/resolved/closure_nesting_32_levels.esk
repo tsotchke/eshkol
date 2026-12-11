@@ -2,5 +2,6 @@
 ; reported as undefined on the VM (31 levels work).
 ; native -r : 7
 ; vm        : error "undefined variable 'x'"
+; RECLASSIFIED: current native -r and VM outputs agree: 7.
 (display (let ((x 7)) ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () ((lambda () x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 (newline)

@@ -64,6 +64,7 @@ static void vm_exec_set_upvalue(VM* vm, int32_t operand) {
                 vm->ad_node_map[open_slot] = val_node;
             } else {
                 cl->closure.upvalues[operand] = vm_peek(vm, 0);
+                heap_write_barrier(&vm->heap, closure_val.as.ptr, vm_peek(vm, 0));
                 if (vm->active_tape && !heap_ad_indexed_node_set(&vm->heap,
                         closure_val.as.ptr, vm->ad_tape_generation, operand,
                         cl->closure.n_upvalues, val_node)) {
@@ -84,8 +85,10 @@ static void vm_exec_close_upvalue(VM* vm, int32_t operand) {
     if (cl_val.type == VAL_CLOSURE && is_valid_heap_ptr(vm, cl_val.as.ptr) &&
         vm->heap.objects[cl_val.as.ptr]->type == HEAP_CLOSURE) {
         HeapObject* cl = vm->heap.objects[cl_val.as.ptr];
-        if (operand >= 0 && operand < cl->closure.n_upvalues)
+        if (operand >= 0 && operand < cl->closure.n_upvalues) {
             cl->closure.upvalues[operand] = cl_val;
+            heap_write_barrier(&vm->heap, cl_val.as.ptr, cl_val);
+        }
     }
 }
 
@@ -116,11 +119,10 @@ static void vm_exec_closure_with_count(VM* vm, int32_t const_idx,
         vm->error = 1;
         return;
     }
-    /* Arity packed by the compiler in bits 32..40 of the func-PC constant
-     * (bit 40 = present flag); low 32 bits are the PC, so PC re-basing on
-     * inlining/ESKB load leaves the arity untouched. */
-    int32_t clo_arity = ((func_const.as.i >> 40) & 1)
-        ? (int32_t)((func_const.as.i >> 32) & 0xFF) : -1;
+    /* Arity packed by the compiler in the high bits of the func-PC constant;
+     * low 32 bits are the PC, so PC re-basing on inlining/ESKB load leaves
+     * the arity untouched. */
+    int32_t clo_arity = vm_func_arity_unpack(func_const.as.i);
     int32_t ptr = heap_alloc(&vm->heap);
     if (ptr < 0) { vm->error = 1; return; }
     vm->heap.objects[ptr]->type = HEAP_CLOSURE;

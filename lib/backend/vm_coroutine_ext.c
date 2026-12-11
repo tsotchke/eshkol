@@ -214,6 +214,11 @@ static int vm_coroutine_restore(VM* vm, VmCoroutine* co) {
     vm->promise_eval_head = c->promise_mark;
     vm->n_region_brackets = c->n_region_brackets;
     for (int i = 0; i < c->n_region_brackets; ++i) vm->region_bracket_marks[i] = -1;
+    if (!vm_ensure_wind_capacity(vm, c->n_winds) ||
+        !vm_ensure_parameter_binding_capacity(vm, c->n_parameter_bindings)) {
+        vm->error = 1;
+        return 0;
+    }
     vm->n_winds = c->n_winds;
     vm->n_parameter_bindings = 0;
     int binding = 0;
@@ -267,6 +272,12 @@ static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont) {
         vm_raise_error_msg(vm, "continuation belongs to another execution context");
         return 0;
     }
+    /* Only a coroutine's control slice is relocatable: its frames address
+     * their operands relative to fp. Main-program code addresses top-level
+     * slots absolutely, and a continuation captured there (for example in a
+     * top-level define's initializer, whose pending slot then joins the
+     * store) is restored in place above the current store boundary. */
+    if (!cont->coroutine_owner) return 1;
     return vm_coroutine_rebase(vm, cont);
 }
 

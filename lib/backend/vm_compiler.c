@@ -32,12 +32,103 @@ static char* vm_external_module_source(const char* path) {
 /* ── Identifier storage ───────────────────────────────────────────────────
  * The compiler's name tables (exports, imports, aliases, redefinitions,
  * forward references, layouts, boxed names) hold identifiers of any length:
- * each entry points at one interned copy kept for the life of the process.
- * Interning bounds the memory by the number of distinct spellings, so a REPL
- * that compiles the same names again and again does not grow. */
+ * each entry points at one interned copy in this pool, so equal spellings
+ * share one copy while a compilation is running.
+ *
+ * Ownership. The pool belongs to the compiler's registries, which are
+ * process-wide: every VM in the process -- the CLI, a REPL session, each
+ * embedded instance -- compiles through them. The pool and the registries
+ * that can outlive one compilation therefore use the process allocator
+ * (vm_process_realloc), never an embedded instance's budgeted one, so an
+ * instance's teardown can never free a name another instance still uses.
+ *
+ * Lifetime. A name is kept while a registry entry refers to it. Compilation
+ * runs in compiler sections (vm_compile_section_enter/leave): compiling a
+ * program, an ESKB unit, a REPL input, a REPL session's prelude, or one
+ * `eval`. When the outermost section ends, nothing but the registries can
+ * refer to a pool name -- every other holder is a local of the section that
+ * just returned -- so vm_names_reclaim() frees each name no registry entry
+ * refers to. The pool is bounded by the names the registries hold (plus the
+ * slack that sets how often it is swept), not by every identifier the
+ * process has ever compiled: a loop that evals fresh identifiers does not
+ * grow it.
+ *
+ * Threads. The compiler's state is shared by the whole process, so a section
+ * holds one process-wide lock; sections nest on the thread that holds it, and
+ * a second thread that compiles waits for the first to finish. Running
+ * compiled code needs no section: an `eval` performed by a running program is
+ * a section of its own, and parallel workers never compile. */
 static char** g_vm_names;
 static size_t g_vm_names_cap;
 static size_t g_vm_names_count;
+static size_t g_vm_names_kept_at_last_sweep;
+
+#ifndef ESHKOL_VM_WASM
+#include <pthread.h>
+static pthread_mutex_t g_vm_compile_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
+/* The nesting depth is per thread. ESHKOL_RUNTIME_THREAD_LOCAL is the
+ * project's spelling (inc/eshkol/eshkol.h): _Thread_local on C compilers,
+ * __declspec(thread) on MSVC, thread_local in C++. The VM is not built on
+ * native Windows (a stub stands in there), but the spelling stays portable
+ * so the Windows lane cannot be the thing that discovers it. */
+static ESHKOL_RUNTIME_THREAD_LOCAL int t_vm_compile_depth;
+
+static void vm_names_reclaim(void);
+
+/* Sweep thresholds exist to amortize the sweep, and they also hide a root
+ * the sweep does not know about until a run interns 1024 names and doubles.
+ * ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS (or a build that defines
+ * ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1) drops both thresholds to zero, so
+ * every section end sweeps and a missing root is a use-after-free the first
+ * time it is read. The sanitizer gate runs with it set. */
+static int vm_names_sweep_always(void) {
+#if defined(ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS) && ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS
+    return 1;
+#else
+    static int cached = -1;
+    if (cached < 0) {
+        const char* v = getenv("ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS");
+        cached = (v && *v && strcmp(v, "0") != 0) ? 1 : 0;
+    }
+    return cached;
+#endif
+}
+
+/** @brief Begin a compiler section on this thread (nestable). */
+static void vm_compile_section_enter(void) {
+#ifndef ESHKOL_VM_WASM
+    if (t_vm_compile_depth == 0) pthread_mutex_lock(&g_vm_compile_lock);
+#endif
+    ++t_vm_compile_depth;
+}
+
+/** @brief End a compiler section. When the outermost one ends and
+ *         @p reclaim is set, names no registry refers to are freed. */
+static void vm_compile_section_leave(int reclaim) {
+    if (t_vm_compile_depth <= 0) return;
+    if (--t_vm_compile_depth > 0) return;
+    if (reclaim) vm_names_reclaim();
+#ifndef ESHKOL_VM_WASM
+    pthread_mutex_unlock(&g_vm_compile_lock);
+#endif
+}
+
+/** @brief End every section this thread has open, however deeply nested.
+ *
+ * A fatal compile-time error does not return through the enters that are on
+ * the stack: it longjmps to the REPL's recovery point (g_repl_jmp), so the
+ * depth is whatever it had reached and the lock would stay held, deadlocking
+ * the next compile on any thread. The recovery point calls this instead of
+ * one leave. Nothing is swept here: the registries are rolled back right
+ * after, and a sweep is cheaper to postpone than to get wrong. */
+static void vm_compile_section_abort(void) {
+    if (t_vm_compile_depth <= 0) return;
+    t_vm_compile_depth = 0;
+#ifndef ESHKOL_VM_WASM
+    pthread_mutex_unlock(&g_vm_compile_lock);
+#endif
+}
 
 static size_t vm_name_hash(const char* s) {
     size_t h = 1469598103934665603u;
@@ -45,36 +136,59 @@ static size_t vm_name_hash(const char* s) {
     return h;
 }
 
-/** @brief The interned copy of @p name ("" when memory runs out). */
+/** @brief Rebuild the pool's table at @p cap slots from the names in it. */
+static int vm_names_rehash(size_t cap) {
+    char** grown = (char**)vm_process_realloc(NULL, cap * sizeof(char*));
+    if (!grown) return 0;
+    memset(grown, 0, cap * sizeof(char*));
+    for (size_t i = 0; i < g_vm_names_cap; ++i) {
+        if (!g_vm_names[i]) continue;
+        size_t at = vm_name_hash(g_vm_names[i]) & (cap - 1);
+        while (grown[at]) at = (at + 1) & (cap - 1);
+        grown[at] = g_vm_names[i];
+    }
+    vm_process_free(g_vm_names);
+    g_vm_names = grown;
+    g_vm_names_cap = cap;
+    return 1;
+}
+
+/** @brief The interned copy of @p name ("" when memory runs out). Called
+ *         from inside a compiler section; it takes the section itself, so a
+ *         caller outside one is still serialized with every compilation. */
 static const char* vm_name_keep(const char* name) {
     if (!name) return "";
-    if (g_vm_names_count * 2 >= g_vm_names_cap) {
-        size_t cap = g_vm_names_cap ? g_vm_names_cap * 2 : 1024;
-        char** grown = (char**)vm_process_realloc(NULL, cap * sizeof(char*));
-        if (!grown) return "";
-        memset(grown, 0, cap * sizeof(char*));
-        for (size_t i = 0; i < g_vm_names_cap; ++i) {
-            if (!g_vm_names[i]) continue;
-            size_t at = vm_name_hash(g_vm_names[i]) & (cap - 1);
-            while (grown[at]) at = (at + 1) & (cap - 1);
-            grown[at] = g_vm_names[i];
-        }
-        vm_process_free(g_vm_names);
-        g_vm_names = grown;
-        g_vm_names_cap = cap;
-    }
+    const char* kept = "";
+    vm_compile_section_enter();
+    if (g_vm_names_count * 2 >= g_vm_names_cap &&
+        !vm_names_rehash(g_vm_names_cap ? g_vm_names_cap * 2 : 1024))
+        goto done;
     size_t at = vm_name_hash(name) & (g_vm_names_cap - 1);
     while (g_vm_names[at]) {
-        if (strcmp(g_vm_names[at], name) == 0) return g_vm_names[at];
+        if (strcmp(g_vm_names[at], name) == 0) { kept = g_vm_names[at]; goto done; }
         at = (at + 1) & (g_vm_names_cap - 1);
     }
     size_t len = strlen(name);
     char* copy = (char*)vm_process_realloc(NULL, len + 1);
-    if (!copy) return "";
+    if (!copy) goto done;
     memcpy(copy, name, len + 1);
     g_vm_names[at] = copy;
     g_vm_names_count++;
-    return copy;
+    kept = copy;
+done:
+    vm_compile_section_leave(0);
+    return kept;
+}
+
+/** @brief The pool slot holding exactly @p name's copy, or -1. */
+static long vm_names_slot_of(const char* name) {
+    if (!name || !g_vm_names_cap) return -1;
+    size_t at = vm_name_hash(name) & (g_vm_names_cap - 1);
+    while (g_vm_names[at]) {
+        if (g_vm_names[at] == name) return (long)at;
+        at = (at + 1) & (g_vm_names_cap - 1);
+    }
+    return -1;
 }
 
 /** @brief The interned copy of a formatted name, of any length. */
@@ -440,6 +554,20 @@ static int vm_numeric_reader_vector(const Node* node) {
 static void vm_compile_scope_body(FuncChunk* c, Node* node, int body_start,
                                   int saved_locals, int tail);
 
+/** @return the slot the body prepass reserved for an internal definition of
+ *          @p name in the scope being compiled, or -1 when it reserved none.
+ *          A same-named binding from an enclosing scope, the builtin preamble
+ *          or the Scheme prelude is a different location and is not one. */
+static int vm_predeclared_definition_slot(FuncChunk* c, const char* name) {
+    if (!c || !name) return -1;
+    for (int i = c->n_locals - 1; i >= 0; i--) {
+        if (!c->locals[i].predeclared_definition) continue;
+        if (c->locals[i].depth != c->scope_depth) continue;
+        if (strcmp(c->locals[i].name, name) == 0) return c->locals[i].slot;
+    }
+    return -1;
+}
+
 /* Internal definitions are mutually visible throughout an R7RS body.  Reserve
  * their locations before compiling any initializer so an earlier procedure
  * can capture a later sibling rather than being diagnosed as a global. */
@@ -454,14 +582,119 @@ static void vm_predeclare_scope_definitions(FuncChunk* c, Node* node,
         const char* binding = name->type == N_SYMBOL ? name->symbol :
             (name->type == N_LIST && name->n_children > 0 &&
              name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
-        if (!binding || resolve_local(c, binding) >= 0) continue;
+        /* Only a location THIS prepass already reserved counts as reserved:
+         * a binding of the same name in an enclosing scope, in the preamble
+         * or in the prelude is a different location, and an internal
+         * definition establishes its own (R7RS 5.3.2). */
+        if (!binding || vm_predeclared_definition_slot(c, binding) >= 0) continue;
         /* Internal definitions are locations, and function definitions must
          * capture the same cell for self/mutual recursion. */
         chunk_emit(c, OP_NIL, 0);
         chunk_emit(c, OP_VEC_CREATE, 1);
         int slot = add_local(c, binding);
-        if (slot >= 0) c->locals[slot].boxed = 1;
+        if (slot >= 0) {
+            c->locals[slot].boxed = 1;
+            c->locals[slot].predeclared_definition = 1;
+        }
     }
+}
+
+/* The chunk chain from @p c (index 0) out to the root chunk, materialised
+ * once per resolution so a reference costs one walk rather than one per
+ * level examined. Lambda nesting has no fixed ceiling, so the chain is
+ * sized to the nesting actually present; the small inline buffer covers
+ * ordinary programs without allocating. */
+#define VM_CHUNK_CHAIN_INLINE 64
+typedef struct {
+    FuncChunk** items;
+    FuncChunk* inlined[VM_CHUNK_CHAIN_INLINE];
+    int depth;
+} VmChunkChain;
+
+static int vm_chunk_chain_depth(const FuncChunk* c) {
+    int depth = 0;
+    for (const FuncChunk* p = c; p; p = p->enclosing) depth++;
+    return depth;
+}
+
+/* Fills @p chain and returns its depth, or 0 when the chain could not be
+ * materialised (the caller then resolves nothing and the name is reported
+ * as it would be with no enclosing scope). */
+static int vm_chunk_chain_open(VmChunkChain* chain, FuncChunk* c) {
+    chain->depth = vm_chunk_chain_depth(c);
+    chain->items = chain->inlined;
+    if (chain->depth > VM_CHUNK_CHAIN_INLINE) {
+        FuncChunk** grown = (FuncChunk**)malloc((size_t)chain->depth * sizeof(*grown));
+        if (!grown) {
+            vm_compile_error("unable to walk the enclosing scopes of a reference",
+                             "the compiler could not record the scope chain");
+            chain->depth = 0;
+            return 0;
+        }
+        chain->items = grown;
+    }
+    int i = 0;
+    for (FuncChunk* p = c; p; p = p->enclosing) chain->items[i++] = p;
+    return chain->depth;
+}
+
+static void vm_chunk_chain_close(VmChunkChain* chain) {
+    if (chain->items != chain->inlined) free(chain->items);
+    chain->items = chain->inlined;
+    chain->depth = 0;
+}
+
+/* Push the list of node->children[first..] with the elements evaluated left
+ * to right, as every engine evaluates call operands. Each value is held in a
+ * tracked operand local while later elements compile (so a binding form in
+ * an element allocates above it), then the list is consed from the right and
+ * the held values are dropped from under it. */
+static void vm_compile_operand_list(FuncChunk* c, Node* node, int first) {
+    int base = c->n_locals;
+    /* One accumulator slot plus the element being consed: the operand stack
+     * depth this form needs does not grow with the list's length, however
+     * many elements are written. */
+    chunk_emit(c, OP_NIL, 0);
+    int acc = add_operand_local(c);
+    if (acc < 0) {
+        vm_compile_error("unable to allocate the operand-list accumulator", NULL);
+        c->n_locals = base;
+        return;
+    }
+    for (int i = first; i < node->n_children; i++) {
+        /* The copy of the accumulator sits on the stack while the element
+         * compiles, so it occupies a tracked slot: a binding form in the
+         * element then allocates above it instead of over it. */
+        int element_base = c->n_locals;
+        chunk_emit(c, OP_GET_LOCAL, acc);
+        add_operand_local(c);
+        compile_expr(c, node->children[i], 0);
+        c->n_locals = element_base;
+        chunk_emit(c, OP_CONS, 0);          /* car = this element, cdr = acc */
+        chunk_emit(c, OP_SET_LOCAL, acc);
+    }
+    chunk_emit(c, OP_GET_LOCAL, acc);
+    chunk_emit(c, OP_NATIVE_CALL, VM_NATIVE_REVERSE_FRESH_LIST);
+    chunk_emit(c, OP_POPN, 1);              /* retire the accumulator slot */
+    c->n_locals = base;
+}
+
+/* One parameter-count bound for every engine: ESHKOL_MAX_PARAMETERS
+ * (inc/eshkol/eshkol.h). A wider declaration is refused where it is written,
+ * in the same terms the native code generator uses, instead of being
+ * compiled with its arity silently dropped. The arity encoding
+ * (inc/eshkol/backend/vm_func_arity.h) represents far more than this. */
+static int vm_check_declared_arity(int fixed_params, const char* name) {
+    if (fixed_params <= ESHKOL_MAX_PARAMETERS) return 1;
+    /* One wording for every engine: the native code generator refuses the
+     * same program in the same terms (checkProcedureParameterCount). */
+    char message[192];
+    snprintf(message, sizeof(message),
+             "A procedure takes at most %d parameters; %s declares %llu",
+             ESHKOL_MAX_PARAMETERS, name ? name : "this procedure",
+             (unsigned long long)fixed_params);
+    vm_compile_error(message, name);
+    return 0;
 }
 
 static void vm_emit_call(FuncChunk* c, int argc, int tail) {
@@ -504,9 +737,10 @@ static void vm_emit_call(FuncChunk* c, int argc, int tail) {
  * standard library. Native keeps the stdlib in a separately compiled object
  * where that cannot happen, so matching it here also preserves parity.
  */
-#define VM_MAX_REDEFINED_NAMES 128
-static const char* g_vm_redefined_names[VM_MAX_REDEFINED_NAMES];
+/* Sized to the program: every name defined more than once is recorded. */
+static const char** g_vm_redefined_names = NULL;
 static int  g_vm_n_redefined = 0;
+static int  g_vm_redefined_capacity = 0;
 
 /** @brief Forget every registered redefined top-level name. */
 static void vm_clear_redefined_toplevel_names(void) {
@@ -528,13 +762,22 @@ static int g_vm_forward_functions_capacity = 0;
 static int g_vm_n_forward_functions = 0;
 
 /** @brief Register @p name as defined more than once at the program's top
- *         level (idempotent; silently ignored past the table capacity, which
- *         only costs the old stale-binding behaviour). */
+ *         level (idempotent). */
 static void vm_add_redefined_toplevel_name(const char* name) {
     if (!name || !name[0]) return;
     for (int i = 0; i < g_vm_n_redefined; i++)
         if (strcmp(g_vm_redefined_names[i], name) == 0) return;
-    if (g_vm_n_redefined >= VM_MAX_REDEFINED_NAMES) return;
+    if (g_vm_n_redefined >= g_vm_redefined_capacity) {
+        int capacity = g_vm_redefined_capacity ? g_vm_redefined_capacity * 2 : 64;
+        const char** grown = (const char**)vm_process_realloc(
+            (void*)g_vm_redefined_names, (size_t)capacity * sizeof(*grown));
+        if (!grown) {
+            vm_compile_error("cannot grow the redefined top-level name table", name);
+            return;
+        }
+        g_vm_redefined_names = grown;
+        g_vm_redefined_capacity = capacity;
+    }
     g_vm_redefined_names[g_vm_n_redefined] = vm_name_keep(name);
     g_vm_n_redefined++;
 }
@@ -586,6 +829,49 @@ static const char* vm_define_function_name(Node* e) {
     return NULL;
 }
 
+/** @brief Parse every top-level form of @p source into a growable array
+ *         (src_ptr is saved and restored). The caller releases it with
+ *         vm_free_source_forms(). A source unit has no fixed form ceiling. */
+static Node** vm_parse_source_forms(const char* source, int* n_out) {
+    *n_out = 0;
+    if (!source) return NULL;
+    const char* saved_src = src_ptr;
+    src_ptr = source;
+    int capacity = 256, n = 0;
+    Node** forms = (Node**)malloc((size_t)capacity * sizeof(*forms));
+    if (!forms) {
+        vm_compile_error("cannot allocate the top-level form table", NULL);
+        src_ptr = saved_src;
+        return NULL;
+    }
+    while (1) {
+        skip_ws();
+        if (!*src_ptr) break;
+        Node* expr = parse_sexp();
+        if (!expr) break;
+        if (n == capacity) {
+            Node** grown = capacity <= INT_MAX / 2
+                ? (Node**)realloc(forms, (size_t)capacity * 2 * sizeof(*forms)) : NULL;
+            if (!grown) {
+                free_node(expr);
+                vm_compile_error("cannot grow the top-level form table", NULL);
+                break;
+            }
+            forms = grown;
+            capacity *= 2;
+        }
+        forms[n++] = expr;
+    }
+    src_ptr = saved_src;
+    *n_out = n;
+    return forms;
+}
+
+static void vm_free_source_forms(Node** forms, int n) {
+    for (int i = 0; i < n; ++i) free_node(forms[i]);
+    free(forms);
+}
+
 static void vm_clear_forward_function_slots(void) {
     g_vm_n_forward_functions = 0;
 }
@@ -597,10 +883,10 @@ static int vm_grow_forward_function_slots(int needed) {
         if (capacity > 1000000) return 0;
         capacity *= 2;
     }
-    void* names = realloc(g_vm_forward_function_names,
+    void* names = vm_process_realloc((void*)g_vm_forward_function_names,
                           (size_t)capacity * sizeof(*g_vm_forward_function_names));
     if (!names) return 0;
-    int* slots = realloc(g_vm_forward_function_slots,
+    int* slots = vm_process_realloc(g_vm_forward_function_slots,
                          (size_t)capacity * sizeof(*g_vm_forward_function_slots));
     if (!slots) {
         /* Keep the successfully-grown names allocation; the old table remains
@@ -654,20 +940,10 @@ static void vm_prescan_forward_function_slots(FuncChunk* c, const char* source) 
     vm_clear_forward_function_slots();
     if (!c || !source) return;
 
-    const char* saved_src = src_ptr;
-    src_ptr = source;
-    Node* forms[VM_MAX_FORWARD_FUNCTIONS * 8];
     int n_forms = 0;
-    while (n_forms < (int)(sizeof(forms) / sizeof(forms[0]))) {
-        skip_ws();
-        if (!*src_ptr) break;
-        Node* expr = parse_sexp();
-        if (!expr) break;
-        forms[n_forms++] = expr;
-    }
+    Node** forms = vm_parse_source_forms(source, &n_forms);
     vm_predeclare_function_slots(c, forms, n_forms);
-    for (int i = 0; i < n_forms; ++i) free_node(forms[i]);
-    src_ptr = saved_src;
+    vm_free_source_forms(forms, n_forms);
 }
 
 /** @brief Register every name that @p n top-level @p forms define more than
@@ -676,7 +952,12 @@ static void vm_register_redefined_from_forms(Node** forms, int n) {
     vm_clear_redefined_toplevel_names();
     if (!forms) return;
 
-    const char* seen[VM_MAX_REDEFINED_NAMES * 4];
+    /* Every defined name is compared, however many the unit has. */
+    const char** seen = (const char**)malloc((size_t)(n > 0 ? n : 1) * sizeof(*seen));
+    if (!seen) {
+        vm_compile_error("cannot allocate the top-level definition table", NULL);
+        return;
+    }
     int n_seen = 0;
     for (int i = 0; i < n; i++) {
         const char* name = vm_define_bound_name(forms[i]);
@@ -684,13 +965,10 @@ static void vm_register_redefined_from_forms(Node** forms, int n) {
         int already = 0;
         for (int s = 0; s < n_seen; s++)
             if (strcmp(seen[s], name) == 0) { already = 1; break; }
-        if (already) {
-            vm_add_redefined_toplevel_name(name);
-        } else if (n_seen < (int)(sizeof(seen) / sizeof(seen[0]))) {
-            seen[n_seen] = vm_name_keep(name);
-            n_seen++;
-        }
+        if (already) vm_add_redefined_toplevel_name(name);
+        else seen[n_seen++] = name;
     }
+    free((void*)seen);
 }
 
 /** @brief Same as vm_register_redefined_from_forms() for a driver that has no
@@ -702,23 +980,10 @@ static void vm_prescan_redefined_toplevel_names(const char* source) {
     vm_clear_redefined_toplevel_names();
     if (!source) return;
 
-    const char* saved_src = src_ptr;
-    src_ptr = source;
-
-    Node* forms[VM_MAX_REDEFINED_NAMES * 8];
     int n_forms = 0;
-    while (n_forms < (int)(sizeof(forms) / sizeof(forms[0]))) {
-        skip_ws();
-        if (!*src_ptr) break;
-        Node* expr = parse_sexp();
-        if (!expr) break;
-        forms[n_forms++] = expr;
-    }
-
+    Node** forms = vm_parse_source_forms(source, &n_forms);
     vm_register_redefined_from_forms(forms, n_forms);
-
-    for (int i = 0; i < n_forms; i++) free_node(forms[i]);
-    src_ptr = saved_src;
+    vm_free_source_forms(forms, n_forms);
 }
 
 /* First stack slot that belongs to the user program: every slot below it was
@@ -839,7 +1104,7 @@ static int vm_head_user_rebound(FuncChunk* c, const Node* identifier) {
  * variadic fallback. An ordinary lexical or module binding takes precedence. */
 static void compile_compose_procedure(FuncChunk* c) {
     int outer_jump = placeholder(c);
-    int outer = chunk_add_const(c, INT_VAL(VM_PACK_FUNC_ARITY(c->code_len, 255)));
+    int outer = chunk_add_const(c, INT_VAL(VM_PACK_FUNC_ARITY(c->code_len, VM_FUNC_ARITY_VARIADIC)));
     chunk_emit(c, OP_PACK_REST, 0);
     chunk_emit(c, OP_GET_LOCAL, 0);
     chunk_emit(c, OP_NATIVE_CALL, 136); /* reverse the procedures once */
@@ -1351,7 +1616,11 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
         return 0;
     }
 
-    VmLayoutField* fields = (VmLayoutField*)calloc((size_t)num_fields, sizeof(VmLayoutField));
+    /* Registered layouts outlive any one embedded instance (see "Identifier
+     * storage"), so their field tables use the process allocator. */
+    VmLayoutField* fields = (VmLayoutField*)vm_process_realloc(
+        NULL, (size_t)num_fields * sizeof(VmLayoutField));
+    if (fields) memset(fields, 0, (size_t)num_fields * sizeof(VmLayoutField));
     if (!fields) {
         vm_compile_error("define-layout: out of memory allocating field table", layout_name);
         return 0;
@@ -1370,7 +1639,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
         Node* fn_node = node->children[idx];
         if (!fn_node || fn_node->type != N_LIST || fn_node->n_children < 2 ||
             fn_node->children[0]->type != N_SYMBOL || !fn_node->children[0]->symbol[0]) {
-            free(fields);
+            vm_process_free(fields);
             vm_compile_error("define-layout: each field must be (<name> <type> [:bits N])", layout_name);
             return 0;
         }
@@ -1378,7 +1647,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
         const char* fname = fn_node->children[0]->symbol;
         for (int k = 0; k < n_out; k++) {
             if (strcmp(fields[k].name, fname) == 0) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: duplicate field", fname);
                 return 0;
             }
@@ -1393,34 +1662,34 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
 
         if (fn_node->n_children == 4) {
             if (!is_sym(fn_node->children[2], ":bits")) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: expected ':bits <width>'", fname);
                 return 0;
             }
             int64_t bw = 0;
             if (!vm_eval_const_layout_expr(fn_node->children[3], &bw, "define-layout") || bw <= 0) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: :bits width must be a positive integer", fname);
                 return 0;
             }
             f->is_bitfield = 1;
             f->bit_width = (uint32_t)bw;
         } else if (fn_node->n_children != 2) {
-            free(fields);
+            vm_process_free(fields);
             vm_compile_error("define-layout: invalid field descriptor", fname);
             return 0;
         }
 
         if (f->is_bitfield) {
             if (ftype_node->type != N_SYMBOL || !ftype_node->symbol[0]) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: bitfield requires an unsigned scalar integer type", fname);
                 return 0;
             }
             VmLowLevelType st = VM_LLTYPE_INVALID;
             if (vm_llmem_parse_type(ftype_node->symbol, false, &st) != VM_LLMEM_OK ||
                 !vm_llmem_type_is_integer(st) || vm_llmem_type_is_signed(st)) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: bitfield requires an unsigned integer base type", fname);
                 return 0;
             }
@@ -1428,7 +1697,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
             uint64_t unit_align = unit_size;
             uint32_t unit_bits = (uint32_t)(unit_size * 8);
             if (f->bit_width > unit_bits) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: bitfield width exceeds storage unit", fname);
                 return 0;
             }
@@ -1447,7 +1716,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
                 uint64_t eff_align = def.is_packed ? 1 : unit_align;
                 if (!vm_layout_align_up(cur_offset, eff_align, &bf_unit_offset) ||
                     unit_size > UINT64_MAX - bf_unit_offset) {
-                    free(fields);
+                    vm_process_free(fields);
                     vm_compile_error("define-layout: layout size overflow", layout_name);
                     return 0;
                 }
@@ -1466,13 +1735,13 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
             if (ftype_node->type == N_LIST && ftype_node->n_children >= 1 &&
                 is_sym(ftype_node->children[0], "array")) {
                 if (ftype_node->n_children != 3) {
-                    free(fields);
+                    vm_process_free(fields);
                     vm_compile_error("define-layout: (array T N) requires 2 arguments", fname);
                     return 0;
                 }
                 int64_t cnt = 0;
                 if (!vm_eval_const_layout_expr(ftype_node->children[2], &cnt, "define-layout") || cnt <= 0) {
-                    free(fields);
+                    vm_process_free(fields);
                     vm_compile_error("define-layout: array length must be a positive integer", fname);
                     return 0;
                 }
@@ -1482,7 +1751,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
             }
 
             if (!elem_node || elem_node->type != N_SYMBOL || !elem_node->symbol[0]) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: invalid field element type", fname);
                 return 0;
             }
@@ -1498,7 +1767,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
                 VmLowLevelType st = VM_LLTYPE_INVALID;
                 if (vm_llmem_parse_type(elem_node->symbol, false, &st) != VM_LLMEM_OK ||
                     !vm_llmem_type_is_layout_scalar(st)) {
-                    free(fields);
+                    vm_process_free(fields);
                     vm_compile_error("define-layout: unknown field type", elem_node->symbol);
                     return 0;
                 }
@@ -1509,18 +1778,18 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
 
             uint64_t eff_align = def.is_packed ? 1 : elem_align;
             if (!vm_layout_align_up(cur_offset, eff_align, &cur_offset)) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: layout alignment offset overflow", layout_name);
                 return 0;
             }
             if (elem_size != 0 && f->array_count > UINT64_MAX / elem_size) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: array field size overflow", fname);
                 return 0;
             }
             uint64_t total_size = elem_size * f->array_count;
             if (total_size > UINT64_MAX - cur_offset) {
-                free(fields);
+                vm_process_free(fields);
                 vm_compile_error("define-layout: layout size overflow", layout_name);
                 return 0;
             }
@@ -1540,7 +1809,7 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
         def.alignment = def.explicit_align;
     }
     if (!vm_layout_align_up(cur_offset, def.alignment, &def.size)) {
-        free(fields);
+        vm_process_free(fields);
         vm_compile_error("define-layout: final layout size overflow", layout_name);
         return 0;
     }
@@ -1548,11 +1817,11 @@ static int vm_register_hardware_layout(Node* node, int allow_redefine) {
     def.fields = fields;
 
     if (existing) {
-        free(existing->fields);
+        vm_process_free(existing->fields);
         *existing = def;
     } else {
         if (g_vm_n_layouts >= VM_MAX_HARDWARE_LAYOUTS) {
-            free(fields);
+            vm_process_free(fields);
             vm_compile_error("define-layout: hardware layout table full", layout_name);
             return 0;
         }
@@ -2116,27 +2385,36 @@ static void vm_clear_compile_failure(void) { g_vm_compile_failed = 0; }
  * the ESKB emitter must make the same decision before its form-by-form pass or
  * serialized bytecode silently loses the clause's write (SW-85/SW-85b).
  */
-static int vm_prescan_boxed_toplevel_names(const char* source,
-                                           const char** names, int max_names) {
-    if (!source || !names || max_names <= 0) return 0;
+/* The table of boxed top-level names a driver is holding. Its entries are
+ * pool names, so the name-pool sweep has to see them as roots for as long as
+ * the driver uses the table (vm_names_reclaim). */
+static const char** g_vm_boxed_names = NULL;
+static int g_vm_n_boxed_names = 0;
 
-    const char* saved_src = src_ptr;
-    Node* forms[VM_MAX_FORWARD_FUNCTIONS * 8];
+/** @brief Publish @p names as the boxed top-level name table in use, or clear
+ *         it with a NULL table once the driver is done with it. */
+static void vm_set_boxed_toplevel_names(const char** names, int n) {
+    g_vm_boxed_names = names;
+    g_vm_n_boxed_names = names ? n : 0;
+}
+
+static const char** vm_prescan_boxed_toplevel_names(const char* source,
+                                                    int* n_out) {
+    *n_out = 0;
+    if (!source) return NULL;
+
     int n_forms = 0;
-    src_ptr = source;
-    while (n_forms < (int)(sizeof(forms) / sizeof(forms[0]))) {
-        skip_ws();
-        if (!*src_ptr) break;
-        Node* expr = parse_sexp();
-        if (!expr) break;
-        forms[n_forms++] = expr;
+    Node** forms = vm_parse_source_forms(source, &n_forms);
+    const char** names = (const char**)malloc(
+        (size_t)(n_forms > 0 ? n_forms : 1) * sizeof(*names));
+    if (!names) {
+        vm_compile_error("cannot allocate the boxed top-level name table", NULL);
+        vm_free_source_forms(forms, n_forms);
+        return NULL;
     }
-    skip_ws();
-    if (*src_ptr && n_forms == (int)(sizeof(forms) / sizeof(forms[0])))
-        vm_compile_error("source unit contains too many forms", NULL);
 
     int n_names = 0;
-    for (int i = 0; i < n_forms && n_names < max_names; ++i) {
+    for (int i = 0; i < n_forms; ++i) {
         Node* form = forms[i];
         if (!form || form->type != N_LIST || form->n_children < 3 ||
             form->children[0]->type != N_SYMBOL ||
@@ -2153,9 +2431,10 @@ static int vm_prescan_boxed_toplevel_names(const char* source,
         }
     }
 
-    for (int i = 0; i < n_forms; ++i) free_node(forms[i]);
-    src_ptr = saved_src;
-    return n_names;
+    vm_free_source_forms(forms, n_forms);
+    *n_out = n_names;
+    vm_set_boxed_toplevel_names(names, n_names);
+    return names;
 }
 
 /* Libraries this compilation unit defines somewhere BELOW the point currently
@@ -2538,23 +2817,10 @@ static void vm_prescan_unit_libraries(const char* source) {
     vm_clear_planned_libraries();
     if (!source) return;
 
-    const char* saved_src = src_ptr;
-    src_ptr = source;
-
-    Node* forms[VM_MAX_REDEFINED_NAMES * 8];
     int n_forms = 0;
-    while (n_forms < (int)(sizeof(forms) / sizeof(forms[0]))) {
-        skip_ws();
-        if (!*src_ptr) break;
-        Node* expr = parse_sexp();
-        if (!expr) break;
-        forms[n_forms++] = expr;
-    }
-
+    Node** forms = vm_parse_source_forms(source, &n_forms);
     vm_plan_unit_libraries(forms, n_forms);
-
-    for (int i = 0; i < n_forms; i++) free_node(forms[i]);
-    src_ptr = saved_src;
+    vm_free_source_forms(forms, n_forms);
 }
 
 /**
@@ -2751,7 +3017,8 @@ static int g_vm_public_imports_capacity = 0;
  * the historical silent-drop-past-the-cap behavior instead of a crash. */
 static void vm_grow_import_table(const char*** table, int* capacity) {
     int new_capacity = (*capacity == 0) ? 256 : (*capacity * 2);
-    const char** grown = (const char**)realloc((void*)*table, (size_t)new_capacity * sizeof(*grown));
+    const char** grown = (const char**)vm_process_realloc((void*)*table,
+                                                         (size_t)new_capacity * sizeof(*grown));
     if (!grown) return;
     *table = grown;
     *capacity = new_capacity;
@@ -3411,9 +3678,14 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
     }
 
 
-    const char* saved_redefined[VM_MAX_REDEFINED_NAMES];
+    /* The module gets its own redefined-name table; the importer's is
+     * restored once the module's forms are compiled. */
+    const char** saved_redefined = g_vm_redefined_names;
     const int saved_n_redefined = g_vm_n_redefined;
-    memcpy(saved_redefined, g_vm_redefined_names, sizeof(saved_redefined));
+    const int saved_redefined_capacity = g_vm_redefined_capacity;
+    g_vm_redefined_names = NULL;
+    g_vm_n_redefined = 0;
+    g_vm_redefined_capacity = 0;
     vm_register_redefined_from_forms(forms, n_forms);
     vm_preregister_unit_syntax(c, forms, n_forms);
     vm_reserve_function_slots(c, forms, n_forms);
@@ -3473,8 +3745,10 @@ static int vm_compile_module_by_name(FuncChunk* c, const char* mod_name,
 
     g_vm_module_predeclared_depth--;
 
+    free((void*)g_vm_redefined_names);
+    g_vm_redefined_names = saved_redefined;
     g_vm_n_redefined = saved_n_redefined;
-    memcpy(g_vm_redefined_names, saved_redefined, sizeof(saved_redefined));
+    g_vm_redefined_capacity = saved_redefined_capacity;
     src_ptr = saved_src;
     g_compiler_ctx.source_path = saved_source_path;
     free(owned_source_path);
@@ -3536,16 +3810,21 @@ static void vm_module_state_snapshot(VmModuleStateSnapshot* snapshot) {
     snapshot->n_planned_libraries = g_vm_n_planned_libraries;
 }
 
+/* A restore only ever truncates: entries past a registry's count are not
+ * referenced (vm_names_reclaim may have freed their names), so a count is
+ * never raised back over them. */
+#define VM_RESTORE_COUNT(count, saved) do { if ((saved) < (count)) (count) = (saved); } while (0)
 static void vm_module_state_restore(const VmModuleStateSnapshot* snapshot) {
     if (!snapshot) return;
-    g_vm_n_forward_functions = snapshot->n_forward_functions;
-    g_compiler_ctx.n_loaded = snapshot->n_loaded;
-    g_compiler_ctx.n_unit_libraries = snapshot->n_unit_libraries;
-    g_vm_n_private_imports = snapshot->n_private_imports;
-    g_vm_n_public_imports = snapshot->n_public_imports;
-    g_vm_n_import_bindings = snapshot->n_import_bindings;
-    g_vm_n_planned_libraries = snapshot->n_planned_libraries;
+    VM_RESTORE_COUNT(g_vm_n_forward_functions, snapshot->n_forward_functions);
+    VM_RESTORE_COUNT(g_compiler_ctx.n_loaded, snapshot->n_loaded);
+    VM_RESTORE_COUNT(g_compiler_ctx.n_unit_libraries, snapshot->n_unit_libraries);
+    VM_RESTORE_COUNT(g_vm_n_private_imports, snapshot->n_private_imports);
+    VM_RESTORE_COUNT(g_vm_n_public_imports, snapshot->n_public_imports);
+    VM_RESTORE_COUNT(g_vm_n_import_bindings, snapshot->n_import_bindings);
+    VM_RESTORE_COUNT(g_vm_n_planned_libraries, snapshot->n_planned_libraries);
 }
+#undef VM_RESTORE_COUNT
 
 /**
  * @brief Compile a `(require module.name)` form: resolves the dotted
@@ -4062,17 +4341,23 @@ oom:
 static void compile_form_parameterize(FuncChunk* c, Node* node, int tail) {
     Node* bindings = node->children[1];
     int saved_locals = c->n_locals;
-    enum { binding_limit = sizeof(((VM*)0)->wind_stack) /
-                           sizeof(((VM*)0)->wind_stack[0]) };
-    int parameter_slots[binding_limit];
-    int raw_value_slots[binding_limit];
-    int converted_value_slots[binding_limit];
     int n_bindings = bindings->n_children;
 
-    if (bindings->type != N_LIST || bindings->is_vector || n_bindings > binding_limit) {
+    if (bindings->type != N_LIST || bindings->is_vector) {
         vm_compile_error("parameterize: invalid binding list", NULL);
         return;
     }
+    /* One parameter, raw value and converted value slot per binding; the
+     * binding count has no fixed ceiling. */
+    int* binding_slots = (int*)malloc((size_t)(n_bindings > 0 ? n_bindings : 1) *
+                                      3 * sizeof(int));
+    if (!binding_slots) {
+        vm_compile_error("parameterize: unable to allocate binding slots", NULL);
+        return;
+    }
+    int* parameter_slots = binding_slots;
+    int* raw_value_slots = binding_slots + n_bindings;
+    int* converted_value_slots = binding_slots + 2 * n_bindings;
     c->scope_depth++;
     for (int i = 0; i < n_bindings; i++) {
         Node* binding = bindings->children[i];
@@ -4080,6 +4365,7 @@ static void compile_form_parameterize(FuncChunk* c, Node* node, int tail) {
             vm_compile_error("parameterize: expected a parameter and value", NULL);
             c->n_locals = saved_locals;
             c->scope_depth--;
+            free(binding_slots);
             return;
         }
         compile_expr(c, binding->children[0], 0);
@@ -4090,6 +4376,7 @@ static void compile_form_parameterize(FuncChunk* c, Node* node, int tail) {
     if (n_bindings == 0) {
         vm_compile_scope_body(c, node, 2, saved_locals, tail);
         c->scope_depth--;
+        free(binding_slots);
         return;
     }
 
@@ -4132,6 +4419,7 @@ static void compile_form_parameterize(FuncChunk* c, Node* node, int tail) {
     if (n_locals > 0) chunk_emit(c, OP_POPN, n_locals);
     c->n_locals = saved_locals;
     c->scope_depth--;
+    free(binding_slots);
 }
 
 /** @brief Emit an exact/minimum arity check for a values packet in
@@ -5018,9 +5306,13 @@ static void compile_form_letrec(FuncChunk* c, Node* node, int tail) {
                 if (c->locals[li].slot == slot && c->locals[li].boxed) { boxed = 1; break; }
             g_letrec_current_slot = slot;
             if (slot >= 0 && boxed) {
+                int operand_base = c->n_locals; /* box and index are live */
                 chunk_emit(c, OP_GET_LOCAL, slot);                      /* box    */
+                add_operand_local(c);
                 chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));/* index  */
+                add_operand_local(c);
                 compile_expr(c, b->children[1], 0);                     /* value  */
+                c->n_locals = operand_base;
                 chunk_emit(c, OP_VEC_SET, 0);
                 chunk_emit(c, OP_POP, 0);   /* VEC_SET pushes NIL; discard it */
             } else {
@@ -5095,9 +5387,13 @@ static void compile_form_letrec_star(FuncChunk* c, Node* node, int tail) {
                 if (c->locals[li].slot == slot && c->locals[li].boxed) { boxed = 1; break; }
             g_letrec_current_slot = slot;
             if (slot >= 0 && boxed) {
+                int operand_base = c->n_locals; /* box and index are live */
                 chunk_emit(c, OP_GET_LOCAL, slot);
+                add_operand_local(c);
                 chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+                add_operand_local(c);
                 compile_expr(c, b->children[1], 0);
+                c->n_locals = operand_base;
                 chunk_emit(c, OP_VEC_SET, 0);
                 chunk_emit(c, OP_POP, 0);
             } else {
@@ -5223,7 +5519,7 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
         /* Simple variable definition */
         int redef_slot = vm_redefinition_target_slot(c, node->children[1]->symbol);
         if (redef_slot < 0 && (c->enclosing != NULL || c->scope_depth > 0))
-            redef_slot = resolve_local(c, node->children[1]->symbol);
+            redef_slot = vm_predeclared_definition_slot(c, node->children[1]->symbol);
         if (redef_slot < 0 && g_vm_module_predeclared_depth > 0 &&
             c->enclosing == NULL)
             redef_slot = resolve_local(c, node->children[1]->symbol);
@@ -5231,9 +5527,17 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             /* A captured/mutated top-level variable is represented by one
              * stable vector cell. Redefinition updates that cell so closures
              * holding the original location observe the new value. */
+            /* The cell and its index sit on the stack while the initializer
+             * runs, so they are tracked as operand locals: a binding form in
+             * the initializer (let, let*, named let, do) then allocates its
+             * slots above them instead of over them. */
+            int operand_base = c->n_locals;
             chunk_emit(c, OP_GET_LOCAL, redef_slot);
+            add_operand_local(c);
             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
+            add_operand_local(c);
             compile_expr(c, node->children[2], 0);
+            c->n_locals = operand_base;
             chunk_emit(c, OP_VEC_SET, 0);
             chunk_emit(c, OP_POP, 0); /* discard VEC_SET's unspecified value */
             /* Internal definitions keep their predeclared slot as a local.
@@ -5302,7 +5606,8 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             root_definition)
             redef_slot = resolve_local(c, fname);
         int forward_slot = root_definition ? vm_forward_function_slot(c, fname) : -1;
-        int predeclared_local = !root_definition ? resolve_local(c, fname) : -1;
+        int predeclared_local = !root_definition
+            ? vm_predeclared_definition_slot(c, fname) : -1;
         /* A lexical shorthand definition is a mutable binding location, just
          * like a local variable definition.  Establish its box before
          * compiling the procedure body so self and sibling closures capture
@@ -5345,7 +5650,12 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
                 break;
             }
         }
-        func.param_count = has_rest ? 255 : fixed_params;
+        if (!vm_check_declared_arity(fixed_params, fname)) {
+            chunk_free_arrays(&func);
+            chunk_emit(c, OP_NIL, 0);
+            return;
+        }
+        func.param_count = has_rest ? VM_FUNC_ARITY_VARIADIC : fixed_params;
 
         /* Add fixed parameters as locals.  Each parameter may be a bare symbol
          * or a type-annotated (name : type) list — bind the name in both. */
@@ -5573,20 +5883,20 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
         char capture_key[192];
         const char* name = vm_macro_capture_name(identifier, capture_key,
                                                  sizeof(capture_key));
-        FuncChunk* chain[32]; int depth = 0;
-        for (FuncChunk* p = c; p && depth < 32; p = p->enclosing)
-            chain[depth++] = p;
+        /* Every enclosing chunk is searched, however deep the nesting. */
+        VmChunkChain chain;
+        int depth = vm_chunk_chain_open(&chain, c);
         int found = 0;
         /* Nearest enclosing scope first — see the read path's note. Walking
          * outermost-first made `set!` on a shadowed name assign the TOP-LEVEL
          * binding rather than the nearer one the reference reads. */
         for (int d = 1; d < depth && !found; d++) {
-            int enc_slot = resolve_macro_local(chain[d], identifier);
+            int enc_slot = resolve_macro_local(chain.items[d], identifier);
             if (enc_slot >= 0) {
                 /* Check if the source variable is boxed */
                 int var_boxed = 0;
-                for (int li = chain[d]->n_locals - 1; li >= 0; li--) {
-                    if (chain[d]->locals[li].slot == enc_slot && chain[d]->locals[li].boxed) {
+                for (int li = chain.items[d]->n_locals - 1; li >= 0; li--) {
+                    if (chain.items[d]->locals[li].slot == enc_slot && chain.items[d]->locals[li].boxed) {
                         var_boxed = 1; break;
                     }
                 }
@@ -5594,7 +5904,7 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
                 int prev_slot = enc_slot;
                 int prev_is_local = 1;
                 for (int level = d - 1; level >= 0; level--) {
-                    FuncChunk* fc = chain[level];
+                    FuncChunk* fc = chain.items[level];
                     int uv_idx = -1;
                     for (int i = 0; i < fc->n_upvalues; i++) {
                         if (strcmp(fc->upvalues[i].name, name) == 0) {
@@ -5644,6 +5954,7 @@ static void compile_form_set_bang(FuncChunk* c, Node* node, int tail) {
                 }
             }
         }
+        vm_chunk_chain_close(&chain);
         if (!found) {
             char detail[256];
             snprintf(detail, sizeof(detail), "set! target '%s' is not defined", name);
@@ -5936,7 +6247,7 @@ static void compile_form_lambda(FuncChunk* c, Node* node, int tail) {
     /* Variadic: all arguments collected into a single list parameter */
     FuncChunk func; chunk_init_arrays(&func);
     func.enclosing = c;
-    func.param_count = 255; /* sentinel: variadic, use PACK_REST at entry */
+    func.param_count = VM_FUNC_ARITY_VARIADIC; /* PACK_REST at entry */
     add_local(&func, node->children[1]->symbol); /* rest list at local 0 */
     /* Emit PACK_REST 0 at function entry: pack ALL args into list at local 0 */
     chunk_emit(&func, OP_PACK_REST, 0);
@@ -6053,6 +6364,11 @@ static void compile_form_lambda_2(FuncChunk* c, Node* node, int tail) {
             break;
         }
     }
+    if (!vm_check_declared_arity(fixed_params, "lambda")) {
+        chunk_free_arrays(&func);
+        chunk_emit(c, OP_NIL, 0);
+        return;
+    }
     func.param_count = fixed_params;
 
     for (int i = 0; i < fixed_params; i++)
@@ -6062,7 +6378,7 @@ static void compile_form_lambda_2(FuncChunk* c, Node* node, int tail) {
         add_local(&func, params->children[fixed_params + 1]->symbol);
         /* At function entry: pack extra args from fp+fixed_params to sp into list */
         chunk_emit(&func, OP_PACK_REST, fixed_params);
-        func.param_count = 255; /* sentinel: variadic */
+        func.param_count = VM_FUNC_ARITY_VARIADIC;
     }
 
     /* SW-25: box parameters that the body both `set!`s and captures. */
@@ -6555,10 +6871,8 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
          * This implements Lox-style upvalue chains. */
         {
             /* Build the chain of FuncChunks from current to root */
-            FuncChunk* chain[32];
-            int depth = 0;
-            for (FuncChunk* p = c; p && depth < 32; p = p->enclosing)
-                chain[depth++] = p;
+            VmChunkChain chain;
+            int depth = vm_chunk_chain_open(&chain, c);
 
             /* Search from the NEAREST enclosing scope outward. chain[0] is the
              * current chunk and chain[depth-1] is `main`, and the VM binds every
@@ -6570,12 +6884,12 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
              * lambda captured main's `qg` rather than g's parameter. Nearest
              * binding wins, as R7RS 4.1.1 requires. */
             for (int d = 1; d < depth; d++) {
-                int enc_slot = resolve_macro_local(chain[d], node);
+                int enc_slot = resolve_macro_local(chain.items[d], node);
                 if (enc_slot >= 0) {
                     /* Found at level d. Check if it's boxed at the source. */
                     int var_boxed = 0;
-                    for (int li = chain[d]->n_locals - 1; li >= 0; li--) {
-                        if (chain[d]->locals[li].slot == enc_slot && chain[d]->locals[li].boxed) {
+                    for (int li = chain.items[d]->n_locals - 1; li >= 0; li--) {
+                        if (chain.items[d]->locals[li].slot == enc_slot && chain.items[d]->locals[li].boxed) {
                             var_boxed = 1; break;
                         }
                     }
@@ -6585,7 +6899,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
                     int prev_is_local = 1;
 
                     for (int level = d - 1; level >= 0; level--) {
-                        FuncChunk* fc = chain[level];
+                        FuncChunk* fc = chain.items[level];
                         int uv_idx = -1;
                         for (int i = 0; i < fc->n_upvalues; i++) {
                             if (strcmp(fc->upvalues[i].name, capture_name) == 0) {
@@ -6621,16 +6935,18 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
                     }
                     if (final_uv >= 0) {
                         chunk_emit(c, OP_GET_UPVALUE, final_uv);
-                        vm_emit_binding_read(c, vm_local_binding_id(chain[d], enc_slot));
+                        vm_emit_binding_read(c, vm_local_binding_id(chain.items[d], enc_slot));
                         /* Unbox if the captured variable is boxed */
                         if (final_boxed) {
                             chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
                             chunk_emit(c, OP_VEC_REF, 0);
                         }
+                        vm_chunk_chain_close(&chain);
                         return;
                     }
                 }
             }
+            vm_chunk_chain_close(&chain);
         }
         if (strcmp(node->symbol, "??") == 0) {
             /* An unbound `??` is a synthesis hole (ADR-0052). Holes are
@@ -6775,12 +7091,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * — (reshape tensor shape-list-or-scalar) — is untouched and still goes
      * through normal variable lookup. */
     if ((is_sym(head, "reshape") || is_sym(head, "tensor-reshape")) && node->n_children >= 4) {
+        int tensor_base = c->n_locals;
         compile_expr(c, node->children[1], 0);
-        chunk_emit(c, OP_NIL, 0);
-        for (int i = node->n_children - 1; i >= 2; i--) {
-            compile_expr(c, node->children[i], 0);
-            chunk_emit(c, OP_CONS, 0);
-        }
+        add_operand_local(c);
+        vm_compile_operand_list(c, node, 2);
+        c->n_locals = tensor_base;
         chunk_emit(c, OP_NATIVE_CALL, 415);
         return;
     }
@@ -6792,11 +7107,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * native validates the shape. Through the generic call path a 2-arg call
      * was an arity error, so the malformed-shape check never ran. */
     if ((is_sym(head, "zeros") || is_sym(head, "ones")) && node->n_children >= 3) {
-        chunk_emit(c, OP_NIL, 0);
-        for (int i = node->n_children - 1; i >= 1; i--) {
-            compile_expr(c, node->children[i], 0);
-            chunk_emit(c, OP_CONS, 0);
-        }
+        vm_compile_operand_list(c, node, 1);
         chunk_emit(c, OP_NATIVE_CALL, is_sym(head, "zeros") ? 417 : 418);
         return;
     }
@@ -6934,11 +7245,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * built (). Pack the arguments into a list (exactly like the tensor-ref
      * special form below) and let native 473 apply the real rule. */
     if (is_sym(head, "tensor") && node->n_children >= 2) {
-        chunk_emit(c, OP_NIL, 0);
-        for (int i = node->n_children - 1; i >= 1; i--) {
-            compile_expr(c, node->children[i], 0);
-            chunk_emit(c, OP_CONS, 0);
-        }
+        vm_compile_operand_list(c, node, 1);
         chunk_emit(c, OP_NATIVE_CALL, 473);
         return;
     }
@@ -6959,11 +7266,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * dimensions once so the VM consumes exactly the written arguments and
      * validates the whole shape before allocating or generating output. */
     if (is_sym(head, "rand") && node->n_children >= 2) {
-        chunk_emit(c, OP_NIL, 0);
-        for (int i = node->n_children - 1; i >= 1; i--) {
-            compile_expr(c, node->children[i], 0);
-            chunk_emit(c, OP_CONS, 0);
-        }
+        vm_compile_operand_list(c, node, 1);
         chunk_emit(c, OP_NATIVE_CALL, 1865);
         return;
     }
@@ -6994,12 +7297,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * at compile time (exactly like the reshape special form). The 2-arg forms
      * — (tensor-ref C flat) and (tensor-ref C (list i j)) — are untouched. */
     if ((is_sym(head, "tensor-ref") || is_sym(head, "tensor-get")) && node->n_children >= 4) {
+        int tensor_base = c->n_locals;
         compile_expr(c, node->children[1], 0);          /* the tensor */
-        chunk_emit(c, OP_NIL, 0);
-        for (int i = node->n_children - 1; i >= 2; i--) {
-            compile_expr(c, node->children[i], 0);
-            chunk_emit(c, OP_CONS, 0);                   /* -> (i j ...) */
-        }
+        add_operand_local(c);
+        vm_compile_operand_list(c, node, 2);            /* -> (i j ...) */
+        c->n_locals = tensor_base;
         chunk_emit(c, OP_NATIVE_CALL, 411);
         return;
     }
@@ -7700,11 +8002,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
      * The builtin table only supports fixed arities; keep this variadic form
      * as a compiler surface while native 624 handles scheduling/fallbacks. */
     if (is_sym(head, "parallel-execute") && node->n_children >= 1) {
-        chunk_emit(c, OP_NIL, 0);
-        for (int i = node->n_children - 1; i >= 1; i--) {
-            compile_expr(c, node->children[i], 0);
-            chunk_emit(c, OP_CONS, 0);
-        }
+        vm_compile_operand_list(c, node, 1);
         chunk_emit(c, OP_NATIVE_CALL, 624);
         return;
     }
@@ -7843,30 +8141,23 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
     /* Pair operations */
     if (is_sym(head, "cons") && node->n_children == 3) {
+        /* Operands evaluate left to right, as on native. OP_CONS takes the
+         * car from TOS and the cdr below it, so the car is re-read last. */
         int s = c->n_locals;
-        compile_expr(c, node->children[2], 0); /* cdr first (SOS) */
+        compile_expr(c, node->children[1], 0);
+        int car_slot = add_operand_local(c);
+        compile_expr(c, node->children[2], 0);
         add_operand_local(c);
-        compile_expr(c, node->children[1], 0); /* car second (TOS) */
+        chunk_emit(c, OP_GET_LOCAL, car_slot);
+        chunk_emit(c, OP_CONS, 0);
+        chunk_emit(c, OP_POPN, 1);
         c->n_locals = s;
-        chunk_emit(c, OP_CONS, 0); return;
+        return;
     }
     if (is_sym(head, "car") && node->n_children == 2) { compile_expr(c, node->children[1], 0); chunk_emit(c, OP_CAR, 0); return; }
     if (is_sym(head, "cdr") && node->n_children == 2) { compile_expr(c, node->children[1], 0); chunk_emit(c, OP_CDR, 0); return; }
     if (is_sym(head, "list")) {
-        /* (list a b c) → cons(a, cons(b, cons(c, nil))). The growing list is
-         * an operand that stays on the stack while each element compiles, so
-         * it occupies a tracked local slot (SW-189): a binder inside an
-         * element -- (list 'a (let ((v ...)) v)) -- allocates its variables at
-         * c->n_locals, and without the slot it landed on the accumulator and
-         * the list came back as (). */
-        int s = c->n_locals;
-        chunk_emit(c, OP_NIL, 0);
-        add_operand_local(c);
-        for (int i = node->n_children - 1; i >= 1; i--) {
-            compile_expr(c, node->children[i], 0);
-            chunk_emit(c, OP_CONS, 0);
-        }
-        c->n_locals = s;
+        vm_compile_operand_list(c, node, 1);
         return;
     }
 
@@ -8688,3 +8979,85 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
 
 /* ── Peephole Optimization (from compiler) ── */
 
+/* ── Identifier reclamation ──────────────────────────────────────────────
+ * Run when the outermost compiler section ends (see "Identifier storage").
+ * Marks every pool name a registry entry refers to, frees the rest, and
+ * rebuilds the table at a size proportional to what is kept. A sweep runs
+ * once the pool holds twice what the last one kept (and at least 1024
+ * names), so its cost is amortized over the names interned since. */
+static void vm_names_mark(unsigned char* marks, const char* name) {
+    long slot = vm_names_slot_of(name);
+    if (slot >= 0) marks[slot] = 1;
+}
+
+static void vm_names_reclaim(void) {
+    if (!g_vm_names_cap) return;
+    if (!vm_names_sweep_always() &&
+        (g_vm_names_count < 1024 ||
+         g_vm_names_count < 2 * g_vm_names_kept_at_last_sweep))
+        return;
+    unsigned char* marks = (unsigned char*)vm_process_realloc(NULL, g_vm_names_cap);
+    if (!marks) return;
+    memset(marks, 0, g_vm_names_cap);
+    for (int i = 0; i < g_vm_n_redefined; ++i)
+        vm_names_mark(marks, g_vm_redefined_names[i]);
+    for (int i = 0; i < g_vm_n_boxed_names; ++i)
+        vm_names_mark(marks, g_vm_boxed_names[i]);
+    for (int i = 0; i < g_vm_n_forward_functions; ++i)
+        vm_names_mark(marks, g_vm_forward_function_names[i]);
+    for (int i = 0; i < g_vm_n_planned_libraries; ++i)
+        vm_names_mark(marks, g_vm_planned_libraries[i]);
+    for (int i = 0; i < g_vm_n_import_bindings; ++i) {
+        vm_names_mark(marks, g_vm_import_bindings[i].alias);
+        vm_names_mark(marks, g_vm_import_bindings[i].target);
+    }
+    for (int i = 0; i < g_vm_n_private_imports; ++i)
+        vm_names_mark(marks, g_vm_private_imports[i]);
+    for (int i = 0; i < g_vm_n_public_imports; ++i)
+        vm_names_mark(marks, g_vm_public_imports[i]);
+    for (int i = 0; i < g_vm_n_layouts; ++i) {
+        vm_names_mark(marks, g_vm_layouts[i].name);
+        for (int f = 0; f < g_vm_layouts[i].n_fields; ++f) {
+            vm_names_mark(marks, g_vm_layouts[i].fields[f].name);
+            vm_names_mark(marks, g_vm_layouts[i].fields[f].type_name);
+        }
+    }
+    for (int i = 0; i < g_compiler_ctx.n_unit_libraries; ++i) {
+        vm_names_mark(marks, g_compiler_ctx.unit_libraries[i].name);
+        for (int e = 0; e < g_compiler_ctx.unit_libraries[i].n_exports; ++e)
+            vm_names_mark(marks, g_compiler_ctx.unit_libraries[i].exports[e]);
+    }
+    size_t kept = 0;
+    for (size_t i = 0; i < g_vm_names_cap; ++i) kept += g_vm_names[i] && marks[i];
+    /* The kept names move to a table sized for them (load at most one half);
+     * when that table cannot be had, nothing is freed this time. */
+    size_t cap = 1024;
+    while (cap < 2 * kept + 2) cap *= 2;
+    char** table = (char**)vm_process_realloc(NULL, cap * sizeof(char*));
+    if (!table) {
+        vm_process_free(marks);
+        return;
+    }
+    memset(table, 0, cap * sizeof(char*));
+    for (size_t i = 0; i < g_vm_names_cap; ++i) {
+        char* name = g_vm_names[i];
+        if (!name) continue;
+        if (!marks[i]) {
+            vm_process_free(name);
+            continue;
+        }
+        size_t at = vm_name_hash(name) & (cap - 1);
+        while (table[at]) at = (at + 1) & (cap - 1);
+        table[at] = name;
+    }
+    vm_process_free(marks);
+    vm_process_free(g_vm_names);
+    g_vm_names = table;
+    g_vm_names_cap = cap;
+    g_vm_names_count = kept;
+    g_vm_names_kept_at_last_sweep = kept;
+}
+
+/* The number of names the pool holds (the VM self-test checks it stays
+ * bounded under repeated evaluation). */
+static size_t vm_names_pool_count(void) { return g_vm_names_count; }

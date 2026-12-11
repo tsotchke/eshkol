@@ -6264,6 +6264,12 @@ int eshkol_vm_host_push_int64(VM* vm, int64_t value) {
 /** @brief Host-native FFI helper: pop the top VM stack value and coerce it to
  *         a double (accepting VAL_FLOAT, VAL_INT, or VAL_BOOL as 0.0/1.0).
  *         Returns -1 on a VM error or unsupported type. */
+/** @brief Record a host store into a heap object the VM did not mediate, so the
+ *         next region exit marks from the whole heap (see vm.h). */
+void eshkol_vm_host_note_mutation(VM* vm) {
+    if (vm) heap_note_unbarriered(&vm->heap);
+}
+
 int eshkol_vm_host_pop_double(VM* vm, double* out) {
     if (!vm || !out) return -1;
     Value v = vm_pop(vm);
@@ -7611,9 +7617,8 @@ static void vm_unwind_parameter_bindings(VM* vm, int target_depth) {
 
 static int vm_record_parameter_binding(VM* vm, Value parameter_value) {
     if (!vm) return 0;
-    if (vm->n_parameter_bindings >=
-        (int)(sizeof(vm->parameter_bindings) / sizeof(vm->parameter_bindings[0]))) {
-        fprintf(stderr, "ERROR: parameterize binding stack overflow\n");
+    if (!vm_ensure_parameter_binding_capacity(vm, vm->n_parameter_bindings + 1)) {
+        fprintf(stderr, "ERROR: parameterize binding stack could not grow\n");
         vm->error = 1;
         return 0;
     }
@@ -8724,6 +8729,14 @@ static void vm_write_value_step(VM* vm, Value value, VmPort* port,
         break;
     }
     case VAL_PAIR: {
+        /* A fact is a heap wrapper around its `(predicate arg ...)` datum;
+         * write the datum, as the stdout printer and native both do, rather
+         * than the wrapper (which would add a level of parentheses). */
+        if (is_valid_heap_ptr(vm, value.as.ptr) &&
+            vm->heap.objects[value.as.ptr]->type == HEAP_FACT) {
+            vw_push(st, VW_VALUE, vm->heap.objects[value.as.ptr]->cons.car, 0, NULL);
+            break;
+        }
         vm_port_write_cstr(port, "(");
         vw_push(st, VW_LIST_REST, value, 0 /* this is the first element */, NULL);
         break;
@@ -8790,6 +8803,7 @@ static void vm_write_value_step(VM* vm, Value value, VmPort* port,
     }
     case VAL_EOF: vm_port_write_cstr(port, "#<eof>"); break;
     case VAL_VOID: break;
+    case VAL_CLOSURE: vm_print_closure(vm, value, port, write_syntax); break;
     default:
         snprintf(number, sizeof(number), "#<value:%d>", (int)value.type);
         vm_port_write_cstr(port, number);
@@ -8875,6 +8889,7 @@ static Value vm_std_port_parameter(VM* vm, int which) {
     int32_t port_slot = heap_alloc(&vm->heap);
     if (port_slot < 0) { vm->error = 1; return NIL_VAL; }
     vm->heap.objects[port_slot]->type = HEAP_PORT;
+    heap_note_object_type(&vm->heap, port_slot, HEAP_PORT);
     vm->heap.objects[port_slot]->opaque.ptr = vm_std_port_default(which);
     Value port = (Value){.type = VAL_PORT, .as.ptr = port_slot};
     Value no_converter = NIL_VAL;
@@ -9054,10 +9069,10 @@ typedef struct {
 } VmReader;
 
 /* One reusable token buffer per thread; tokens never nest. */
-static _Thread_local char* vm_reader_buf;
-static _Thread_local size_t vm_reader_buf_cap;
+static ESHKOL_RUNTIME_THREAD_LOCAL char* vm_reader_buf;
+static ESHKOL_RUNTIME_THREAD_LOCAL size_t vm_reader_buf_cap;
 /* The message of the condition being raised, whole. */
-static _Thread_local char* vm_reader_message;
+static ESHKOL_RUNTIME_THREAD_LOCAL char* vm_reader_message;
 
 static void vm_reader_fail(VmReader* r, int lex, const char* fmt, ...) {
     va_list args;
@@ -9376,6 +9391,13 @@ static int vm_reader_read_to_delimiter(VmReader* r) {
     return 1;
 }
 
+/* A token is classified by its length and bytes: it may contain a NUL byte,
+ * so `#t<NUL>x` is a four-byte identifier, not `#t`. */
+static int vm_reader_token_is(const char* text, size_t len, const char* word) {
+    const size_t n = strlen(word);
+    return len == n && memcmp(text, word, n) == 0;
+}
+
 static int vm_reader_excerpt(size_t len) { return len > 96 ? 96 : (int)len; }
 static const char* vm_reader_more(size_t len) { return len > 96 ? "..." : ""; }
 
@@ -9410,7 +9432,8 @@ static Value vm_reader_character(VmReader* r) {
         return NIL_VAL;
     }
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
-        if (!strcmp(name, names[i].name)) return (Value){.type = VAL_CHAR, .as.i = names[i].cp};
+        if (vm_reader_token_is(name, len, names[i].name))
+            return (Value){.type = VAL_CHAR, .as.i = names[i].cp};
     if (eshkol_utf8_read_scalar(name, len, &scalar) == len)
         return (Value){.type = VAL_CHAR, .as.i = (int64_t)scalar};  /* #\λ */
     vm_reader_fail(r, VM_READER_LEX_NONE, "read: unknown character name #\\%.*s%s",
@@ -9429,8 +9452,10 @@ static Value vm_reader_token(VmReader* r, int first) {
         return NIL_VAL;
     const char* token = vm_reader_text();
     size_t len = r->len;
-    if (!strcmp(token, "#t") || !strcmp(token, "#true")) return BOOL_VAL(1);
-    if (!strcmp(token, "#f") || !strcmp(token, "#false")) return BOOL_VAL(0);
+    if (vm_reader_token_is(token, len, "#t") || vm_reader_token_is(token, len, "#true"))
+        return BOOL_VAL(1);
+    if (vm_reader_token_is(token, len, "#f") || vm_reader_token_is(token, len, "#false"))
+        return BOOL_VAL(0);
 
     /* A number exactly when the shared R7RS recognizer says so; number
      * syntax with no value (1/0, #e+inf.0) is a read error, not a symbol. */
@@ -11051,6 +11076,71 @@ static void vm_dispatch_packed_literal(VM* vm, int n_packs, int symbol) {
     vm_push(vm, (Value){.type = symbol ? VAL_SYMBOL : VAL_STRING, .as.ptr = ptr});
 }
 
+/* Packed append: [string, length, pack0 .. packN-1] -> [string]. Writes the
+ * length bytes carried by the packs onto the end of the string below them,
+ * in place. The compiler emits it for the second and later pieces of a long
+ * literal, whose string was built a statement earlier by a packed literal and
+ * is not shared, so a literal of any length is built at a constant stack
+ * depth. The capacity doubles, so building a literal costs time linear in its
+ * length. */
+static void vm_dispatch_packed_append(VM* vm, int n_packs) {
+    if (!vm || n_packs < 0 || n_packs > ESHKOL_VM_PACKED_LITERAL_MAX_PACKS ||
+        vm->sp <= n_packs + 1) {
+        if (vm) vm->error = 1;
+        return;
+    }
+    const int len_pos = vm->sp - n_packs - 1;
+    const Value target = vm->stack[len_pos - 1];
+    if (vm->stack[len_pos].type != VAL_INT || target.type != VAL_STRING ||
+        target.as.ptr < 0 || target.as.ptr >= vm->heap.next_free ||
+        !vm->heap.objects[target.as.ptr] ||
+        vm->heap.objects[target.as.ptr]->type != HEAP_STRING) {
+        vm->error = 1;
+        return;
+    }
+    const int64_t len64 = vm->stack[len_pos].as.i;
+    VmString* s = (VmString*)vm->heap.objects[target.as.ptr]->opaque.ptr;
+    if (!s || len64 < 0 || len64 > ESHKOL_VM_PACKED_STRING_MAX_BYTES ||
+        (len64 + 7) / 8 != n_packs || s->byte_len > INT_MAX - (int)len64) {
+        vm->error = 1;
+        return;
+    }
+    const int len = (int)len64, old_len = s->byte_len, need = old_len + len;
+    if (need > s->byte_capacity) {
+        int capacity = s->byte_capacity <= INT_MAX / 2 ? s->byte_capacity * 2 : INT_MAX;
+        if (capacity < need) capacity = need;
+        char* data = (char*)vm_alloc(&vm->heap.regions, (size_t)capacity + 1);
+        if (!data) {
+            /* Out of room for the literal: a catchable condition, so a
+             * program can guard the limit instead of dying on it. */
+            vm_raise_error_msg(vm, "string literal: allocation failed");
+            return;
+        }
+        memcpy(data, s->data, (size_t)old_len);
+        s->data = data;
+        s->byte_capacity = capacity;
+    }
+    /* The packs are read in place, lowest first, and popped together once
+     * every one has been checked, so the bytes land in order through one
+     * destination pointer. */
+    unsigned char* dst = (unsigned char*)s->data + old_len;
+    const Value* packs = &vm->stack[len_pos + 1];
+    size_t remaining = (size_t)len;
+    for (int p = 0; p < n_packs; ++p, dst += 8, remaining -= 8) {
+        if (packs[p].type != VAL_INT) {
+            vm->error = 1;
+            return;
+        }
+        uint64_t pack = (uint64_t)packs[p].as.i;
+        size_t bytes = remaining < 8 ? remaining : 8;
+        for (size_t b = 0; b < bytes; ++b) dst[b] = (unsigned char)(pack >> (8 * b));
+    }
+    vm->sp = len_pos; /* the packs and the length; the string stays on top */
+    s->data[need] = 0;
+    s->byte_len = need;
+    s->char_len += vm_utf8_char_count(s->data + old_len, len);
+}
+
 /**
  * @brief Task #113 — R7RS real-to-complex promotion for `sqrt` and `log`.
  *
@@ -11386,7 +11476,67 @@ static void vm_dispatch_sqlite_extern(VM* vm, int fid) {
 #include "vm_ml_ext.c"
 #include "vm_dnc_ext.c"
 
+/**
+ * @brief Natives whose effect on EXISTING heap objects is fully covered by the
+ *        region write barrier: they only read, build new objects, write to the
+ *        operand stack or to VM-lifetime tables that are mark roots, or store
+ *        through heap_write_barrier. Each id below was checked against its
+ *        case in vm_dispatch_native.
+ *
+ * Any other native called while a region is open counts as an unbarriered
+ * mutation (heap_note_unbarriered), and every region open at that moment
+ * marks from the whole heap at its exit instead of from its remembered set.
+ * Adding an id here is a claim about that native's stores; an id left out
+ * costs only exit time.
+ */
+static int vm_native_store_audited(int fid) {
+    if (fid >= ESHKOL_VM_PACKED_STRING_FID_BASE && fid < ESHKOL_VM_PACKED_STRING_FID_LIMIT)
+        return 1;                           /* new string literal */
+    if (fid >= ESHKOL_VM_PACKED_SYMBOL_FID_BASE && fid < ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT)
+        return 1;                           /* new or interned symbol */
+    switch (fid) {
+    case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27:
+    case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35:
+    case 36: case 37: case 38:              /* numeric functions: new numbers */
+    case 60:                                /* newline */
+    case 71:                                /* length */
+    case 77: case 78: case 79: case 80: case 81: case 82: case 83: /* c[ad]+r */
+    case 135: case 136:                     /* append, reverse: new pairs */
+    case 140:                               /* vector->list */
+    case 146: case 147: case 148: case 149: case 150: /* numeric comparisons */
+    case 151:                               /* open-slot registration: no Value store */
+    case 152:                               /* close open slots: barriered */
+    case 186:                               /* list-ref */
+    case 200: case 201: case 202:           /* car, cdr, cons */
+    case 205:                               /* not */
+    case 211:                               /* display: malloc-backed port buffers */
+    case 213:                               /* exact->inexact */
+    case 218:                               /* make-vector */
+    case 219: case 220: case 221:           /* vector-ref, vector-set! (barriered), -length */
+    case 227:                               /* list->vector */
+    case 237: case VM_NATIVE_ERROR_WITH_IRRITANTS: /* error: raises a new object */
+    case 252:                               /* open-slot propagation: barriered */
+    case 550:                               /* string-length */
+    case 1973:                              /* current-time-ns: pushes an integer */
+    case 2213: case 2214:                   /* with-region bracket */
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static void vm_dispatch_native(VM* vm, int fid) {
+    if (vm->heap.regions.depth > 0 &&
+        (vm->active_tape || !vm_native_store_audited(fid))) {
+        /* An active AD tape grows payloads owned by objects outside the region,
+         * which no barrier sees; every native counts as unbarriered then. */
+        static int trace = -1;
+        if (trace < 0) trace = vm_host_env_flag("ESHKOL_VM_REGION_TRACE_UNBARRIERED") ? 1 : 0;
+        heap_note_unbarriered(&vm->heap);
+        if (trace)
+            fprintf(stderr, "eshkol-vm: region remembered set: native %d is not audited; "
+                            "this region exit marks from the whole heap\n", fid);
+    }
     if (vm_embed_native_gate(vm, fid)) return;
     vm_timers_poll_due(vm);
     if (vm->native_policy == ESHKOL_VM_NATIVE_POLICY_HOST_ONLY &&
@@ -11405,6 +11555,11 @@ static void vm_dispatch_native(VM* vm, int fid) {
         fid < ESHKOL_VM_PACKED_SYMBOL_FID_LIMIT) {
         vm_dispatch_packed_literal(
             vm, fid - ESHKOL_VM_PACKED_SYMBOL_FID_BASE, 1);
+        return;
+    }
+    if (fid >= ESHKOL_VM_PACKED_APPEND_FID_BASE &&
+        fid < ESHKOL_VM_PACKED_APPEND_FID_LIMIT) {
+        vm_dispatch_packed_append(vm, fid - ESHKOL_VM_PACKED_APPEND_FID_BASE);
         return;
     }
     if (fid >= ESHKOL_VM_HOST_NATIVE_BASE) {
@@ -15163,6 +15318,7 @@ tensor_inverse_done:
                 int32_t ptr = heap_alloc(&vm->heap);
                 if (ptr >= 0) {
                     vm->heap.objects[ptr]->type = HEAP_PORT;
+                    heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                     vm->heap.objects[ptr]->opaque.ptr = p;
                     vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                     break;
@@ -15181,6 +15337,7 @@ tensor_inverse_done:
                 int32_t ptr = heap_alloc(&vm->heap);
                 if (ptr >= 0) {
                     vm->heap.objects[ptr]->type = HEAP_PORT;
+                    heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                     vm->heap.objects[ptr]->opaque.ptr = p;
                     vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                     break;
@@ -15313,6 +15470,7 @@ tensor_inverse_done:
             int32_t ptr = heap_alloc(&vm->heap);
             if (ptr >= 0) {
                 vm->heap.objects[ptr]->type = HEAP_PORT;
+                heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                 vm->heap.objects[ptr]->opaque.ptr = p;
                 vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                 break;
@@ -15327,6 +15485,7 @@ tensor_inverse_done:
             int32_t ptr = heap_alloc(&vm->heap);
             if (ptr >= 0) {
                 vm->heap.objects[ptr]->type = HEAP_PORT;
+                heap_note_object_type(&vm->heap, ptr, HEAP_PORT);
                 vm->heap.objects[ptr]->opaque.ptr = p;
                 vm_push(vm, (Value){.type = VAL_PORT, .as.ptr = ptr});
                 break;
@@ -18021,6 +18180,7 @@ tensor_inverse_done:
                 break;
             }
             vm->heap.objects[fut_ptr]->type = HEAP_FUTURE;
+            heap_note_object_type(&vm->heap, fut_ptr, HEAP_FUTURE);
             vm->heap.objects[fut_ptr]->opaque.ptr = fut;
             Value fut_value = (Value){.type = VAL_FUTURE, .as.ptr = fut_ptr};
 
@@ -18670,10 +18830,10 @@ tensor_inverse_done:
         VmParameter* p = vm_parameter_from_value(vm, p_val);
         if (!p) {
             vm->error = 1;
-        } else if (vm->n_winds >=
-                   (int)(sizeof(vm->wind_stack) / sizeof(vm->wind_stack[0]))) {
-            fprintf(stderr, "ERROR: parameterize dynamic stack overflow\n");
-            vm->error = 1;
+        } else if (!vm_ensure_wind_capacity(vm, vm->n_winds + 1) ||
+                   !vm_ensure_parameter_binding_capacity(vm, vm->n_parameter_bindings + 1)) {
+            vm_raise_error_msg(vm, "parameterize: dynamic extent nesting exceeds the supported depth");
+            break;
         } else if (!vm_param_push(&vm->heap.regions, p, &val)) {
             fprintf(stderr, "ERROR: parameterize could not save the current binding\n");
             vm->error = 1;
@@ -19381,6 +19541,35 @@ tensor_inverse_done:
         break;
     }
 
+    case VM_NATIVE_REVERSE_FRESH_LIST: {
+        /* Reverse a list the compiler just consed for an operand list, into
+         * FRESH cells. The compiler conses the operands in evaluation order
+         * through one accumulator slot — which yields the written order
+         * reversed — so the operand stack depth stays constant however long
+         * the list is, and this call puts the order back.
+         *
+         * The reversal copies rather than re-links: an operand may capture a
+         * continuation, and re-entering it restores the accumulator and
+         * conses a second time onto cells the first pass already produced.
+         * Re-linking those cells would rewrite a list that has already been
+         * returned to the program. Copying leaves every list this form
+         * returns unchanged from the moment it is returned. */
+        Value list = vm_pop(vm);
+        Value result = NIL_VAL;
+        while (list.type == VAL_PAIR && is_valid_heap_ptr(vm, list.as.ptr)) {
+            HeapObject* cell = vm->heap.objects[list.as.ptr];
+            int32_t copy = heap_alloc(&vm->heap);
+            if (copy < 0) { vm->error = 1; break; }
+            vm->heap.objects[copy]->type = HEAP_CONS;
+            vm->heap.objects[copy]->cons.car = cell->cons.car;
+            vm->heap.objects[copy]->cons.cdr = result;
+            result = PAIR_VAL(copy);
+            list = cell->cons.cdr;
+        }
+        vm_push(vm, result);
+        break;
+    }
+
     case VM_NATIVE_MATCH_LITERAL: {
         /* A literal pattern matches a value equal to it: equal?, which
          * compares numbers, characters, booleans and symbols by eqv? and
@@ -19710,8 +19899,10 @@ tensor_inverse_done:
                 for (int i = 0; i < cl->closure.n_upvalues; i++) {
                     int32_t open_slot = cl->closure.open_slots[i];
                     if (open_slot < 0) continue;
-                    if (open_slot < STACK_SIZE)
+                    if (open_slot < STACK_SIZE) {
                         cl->closure.upvalues[i] = vm->stack[open_slot];
+                        heap_write_barrier(&vm->heap, cl_val.as.ptr, vm->stack[open_slot]);
+                    }
                     cl->closure.open_slots[i] = -1;
                 }
             }
@@ -20001,8 +20192,11 @@ tensor_inverse_done:
                         if (parent_open >= 0) {
                             cl->closure.open_slots[uv_idx] = parent_open;
                             vm_register_relayed_open_upvalue(vm, cl_val.as.ptr, uv_idx, parent_open);
-                        } else
+                        } else {
                             cl->closure.upvalues[uv_idx] = parent_cl->closure.upvalues[slot];
+                            heap_write_barrier(&vm->heap, cl_val.as.ptr,
+                                               parent_cl->closure.upvalues[slot]);
+                        }
                     }
                 }
             }

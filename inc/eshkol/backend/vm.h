@@ -53,6 +53,7 @@ typedef struct EshkolVmLoadOptions {
 
 typedef struct EshkolVmFunctionInfo {
     const char* name;
+    /* Fixed parameter count, or -2 for a variadic function. */
     int n_params;
     int n_locals;
     int n_upvalues;
@@ -238,6 +239,10 @@ typedef struct EshkolVmConfig {
 
 /* Source definitions persist until reset. ESKB executes in a fresh VM.
  * Serialize calls into the VM runtime, including calls on different instances.
+ * That serialization is PROCESS-WIDE: one call into this API at a time across
+ * every instance and every thread, because the compiler behind it keeps one
+ * set of tables for the process (its interned names, module and macro
+ * registries). Two threads calling on two instances is not supported.
  * Host callbacks must not re-enter this API. Each output pointer is optional
  * and receives an owned NUL-terminated buffer when capture succeeds. On error
  * the buffers may contain output produced before the error. Pass distinct
@@ -307,6 +312,18 @@ void eshkol_vm_install_limits(uint64_t max_insn, int active, int enforce,
 /* Helpers callable only from a registered host-native callback. */
 int eshkol_vm_host_pop_int64(VM* vm, int64_t* out);
 int eshkol_vm_host_push_int64(VM* vm, int64_t value);
+/* Tell the VM that host code has stored a value into an existing heap object
+ * without going through a VM opcode or a registered host native. A region exit
+ * then recomputes reachability from the whole heap instead of trusting its
+ * remembered set, so the stored reference cannot be freed.
+ *
+ * A callback registered through eshkol_vm_register_host_native() needs no call:
+ * every host-native dispatch already counts as such a mutation. This entry is
+ * for code that holds a VM* and writes heap objects directly (an embedder that
+ * links the VM sources). Calling it when nothing was stored only costs a
+ * region exit its remembered-set shortcut. */
+void eshkol_vm_host_note_mutation(VM* vm);
+
 int eshkol_vm_host_pop_double(VM* vm, double* out);
 int eshkol_vm_host_push_double(VM* vm, double value);
 

@@ -13,10 +13,17 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <eshkol/backend/vm_func_arity.h>
 
 /* ── ESKB v2 constants (matching lib/backend/eskb_format.h) ── */
 #define OS_ESKB_MAGIC            0x45534B42u
 #define OS_ESKB_VERSION          2u
+/* Version 3 stores a function's parameter field as LEB128 (0 = variadic,
+ * k + 1 = k fixed parameters) instead of one byte; nothing else differs. */
+#define OS_ESKB_VERSION_WIDE_ARITY 3u
+/* Normalised descriptor arity for a variadic procedure; no parameter count
+ * can collide with it. */
+#define OS_VM_ARITY_VARIADIC 0xFFFFFFFFu
 #define OS_ESKB_SECTION_CONST    0u
 #define OS_ESKB_SECTION_CODE     1u
 #define OS_ESKB_SECTION_META     2u
@@ -254,6 +261,26 @@ static int os_eskb_read_bytes(os_eskb_reader_t* r, void* out, size_t n) {
     return 0;
 }
 
+static int os_eskb_read_leb(os_eskb_reader_t* r, uint64_t* out);
+
+/* A function descriptor's parameter field, normalised to a plain count with
+ * OS_VM_ARITY_VARIADIC for a variadic procedure: version 2 stores the count
+ * in one byte (255 meaning variadic), version 3 stores LEB128 0 = variadic,
+ * k + 1 = k parameters. The normalised form keeps a procedure of exactly 255
+ * parameters distinct from a variadic one. */
+static int os_eskb_read_params(os_eskb_reader_t* r, uint32_t version, uint64_t* out) {
+    if (version == OS_ESKB_VERSION) {
+        uint8_t np = 0u;
+        if (os_eskb_read_u8(r, &np) < 0) return -1;
+        *out = np == 255u ? OS_VM_ARITY_VARIADIC : np;
+        return 0;
+    }
+    uint64_t code = 0u;
+    if (os_eskb_read_leb(r, &code) < 0 || code >= 0xFFFFFFFFull) return -1;
+    *out = code == 0u ? OS_VM_ARITY_VARIADIC : code - 1u;
+    return 0;
+}
+
 static int os_eskb_read_leb(os_eskb_reader_t* r, uint64_t* out) {
     uint64_t acc = 0u;
     unsigned shift = 0u;
@@ -346,8 +373,7 @@ typedef struct os_vm_instr {
 
 typedef struct os_vm_func_desc {
     char* name;
-    uint8_t n_params;
-    uint8_t pad[3];
+    uint32_t n_params;   /* parameter count, or OS_VM_ARITY_VARIADIC */
     uint32_t n_locals;
     uint32_t n_upvalues;
     uint32_t code_offset;
@@ -475,7 +501,8 @@ static eshkol_os_vm_status_t os_vm_decode_eskb(os_vm_arena_t* arena,
     uint32_t magic = os_vm_read_u32_le(data);
     uint32_t version = os_vm_read_u32_le(data + 4);
     uint32_t checksum = os_vm_read_u32_le(data + 12);
-    if (magic != OS_ESKB_MAGIC || version != OS_ESKB_VERSION) {
+    if (magic != OS_ESKB_MAGIC ||
+        (version != OS_ESKB_VERSION && version != OS_ESKB_VERSION_WIDE_ARITY)) {
         return ESHKOL_VM_ERR_BAD_ESKB;
     }
 
@@ -585,7 +612,7 @@ static eshkol_os_vm_status_t os_vm_decode_eskb(os_vm_arena_t* arena,
             uint64_t total_code = 0u;
             for (uint64_t fi = 0u; fi < nf; fi++) {
                 uint64_t name_len = 0u;
-                uint8_t np = 0u;
+                uint64_t np = 0u;
                 uint64_t nl = 0u, nuv = 0u, cl = 0u;
                 if (os_eskb_read_leb(&scan, &name_len) < 0 ||
                     name_len == 0u || name_len > 255u ||
@@ -593,7 +620,7 @@ static eshkol_os_vm_status_t os_vm_decode_eskb(os_vm_arena_t* arena,
                     return ESHKOL_VM_ERR_BAD_ESKB;
                 }
                 scan.pos += (size_t)name_len;
-                if (os_eskb_read_u8(&scan, &np) < 0 ||
+                if (os_eskb_read_params(&scan, version, &np) < 0 ||
                     os_eskb_read_leb(&scan, &nl) < 0 ||
                     os_eskb_read_leb(&scan, &nuv) < 0 ||
                     os_eskb_read_leb(&scan, &cl) < 0 ||
@@ -626,7 +653,7 @@ static eshkol_os_vm_status_t os_vm_decode_eskb(os_vm_arena_t* arena,
             uint32_t code_cursor = 0u;
             for (uint64_t fi = 0u; fi < nf; fi++) {
                 uint64_t name_len = 0u;
-                uint8_t np = 0u;
+                uint64_t np = 0u;
                 uint64_t nl = 0u, nuv = 0u, cl = 0u;
                 if (os_eskb_read_leb(&sr, &name_len) < 0) return ESHKOL_VM_ERR_BAD_ESKB;
                 char* fname = (char*)os_vm_arena_alloc(arena, (size_t)name_len + 1u);
@@ -635,7 +662,7 @@ static eshkol_os_vm_status_t os_vm_decode_eskb(os_vm_arena_t* arena,
                     return ESHKOL_VM_ERR_BAD_ESKB;
                 }
                 fname[name_len] = '\0';
-                if (os_eskb_read_u8(&sr, &np) < 0 ||
+                if (os_eskb_read_params(&sr, version, &np) < 0 ||
                     os_eskb_read_leb(&sr, &nl) < 0 ||
                     os_eskb_read_leb(&sr, &nuv) < 0 ||
                     os_eskb_read_leb(&sr, &cl) < 0) {
@@ -644,7 +671,7 @@ static eshkol_os_vm_status_t os_vm_decode_eskb(os_vm_arena_t* arena,
                 if (nuv > OS_VM_MAX_UPVALUES) return ESHKOL_VM_ERR_BAD_ESKB;
 
                 mod->funcs[fi].name = fname;
-                mod->funcs[fi].n_params = np;
+                mod->funcs[fi].n_params = (uint32_t)np;
                 mod->funcs[fi].n_locals = (uint32_t)nl;
                 mod->funcs[fi].n_upvalues = (uint32_t)nuv;
                 mod->funcs[fi].code_offset = code_cursor;
@@ -1404,9 +1431,7 @@ eshkol_os_vm_status_t eshkol_os_vm_eval_eskb(eshkol_os_vm_shell_t* shell,
                 break;
             }
             int32_t func_pc = (int32_t)(fconst.as.i & 0xFFFFFFFFLL);
-            int32_t arity = ((fconst.as.i >> 40) & 1LL)
-                                ? (int32_t)((fconst.as.i >> 32) & 0xFFLL)
-                                : -1;
+            int32_t arity = vm_func_arity_unpack(fconst.as.i);
             os_vm_closure_t* cl = (os_vm_closure_t*)os_vm_arena_alloc(
                 &arena, sizeof(os_vm_closure_t));
             if (!cl) { status = ESHKOL_VM_ERR_OOM; break; }

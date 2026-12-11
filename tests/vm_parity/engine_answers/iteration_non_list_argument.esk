@@ -1,0 +1,28 @@
+;; An iteration procedure handed something that is not a list raises, on every
+;; engine: the cursor these procedures walk stops at the empty list, so a
+;; non-list used to read as "already finished" and the whole call answered
+;; without doing anything.
+(define (attempt thunk) (guard (e (#t 'raised)) (thunk)))
+(display (attempt (lambda () (for-each (lambda (x) x) 0)))) (newline)
+(display (attempt (lambda () (map (lambda (x) x) 0)))) (newline)
+(display (attempt (lambda () (filter (lambda (x) #t) 0)))) (newline)
+(display (attempt (lambda () (fold + 0 7)))) (newline)
+(display (attempt (lambda () (reduce + 0 7)))) (newline)
+(display (attempt (lambda () (vector-for-each (lambda (x) x) 5)))) (newline)
+(display (attempt (lambda () (string-for-each (lambda (c) c) 5)))) (newline)
+(display (attempt (lambda () (car 0)))) (newline)
+(display (attempt (lambda () (length 0)))) (newline)
+;; The same procedures still iterate the lists they are given.
+(display (let ((n 0)) (for-each (lambda (x) (set! n (+ n x))) '(1 2 3)) n)) (newline)
+(display (map (lambda (x) (* 2 x)) '(1 2 3))) (newline)
+(display (map + '(1 2) '(10 20))) (newline)
+(display (map (lambda (x) x) '())) (newline)
+;; A region exit's multi-value result is a list under the dedicated cons tag,
+;; so every one of these iterates it rather than refusing it.
+(define (exit-values)
+  (with-region 'r (values 1 2 3)))
+(display (call-with-values exit-values (lambda args (map (lambda (x) (* 2 x)) args)))) (newline)
+(display (call-with-values exit-values (lambda args (let ((n 0)) (for-each (lambda (x) (set! n (+ n x))) args) n)))) (newline)
+(display (call-with-values exit-values (lambda args (filter odd? args)))) (newline)
+(display (call-with-values exit-values (lambda args (fold + 0 args)))) (newline)
+(display (call-with-values exit-values (lambda args (reduce + 0 args)))) (newline)

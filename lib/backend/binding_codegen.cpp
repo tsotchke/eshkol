@@ -102,10 +102,25 @@ static bool astNeedsDurableCellInScopes(
     return false;
 }
 
-/** Allocate one tagged-value cell in the live arena. */
+/** Allocate one tagged-value cell in the live arena.
+ *
+ * The arena is the one closures are allocated in (getArenaPtr): the calling
+ * thread's current allocation domain, read through eshkol_current_arena(),
+ * not the __global_arena slot, which with-region redirects only when it is
+ * safe to (arithmetic_codegen.cpp explains the same split). Read from the
+ * slot, a cell bound inside a region could land in the global arena: it was
+ * never reclaimed, and the region write barrier on set! read it as outliving
+ * the region and promoted every value stored into it. */
 static Value* allocateMutableCell(CodegenContext& ctx, const std::string& name) {
-    Value* arena = ctx.builder().CreateLoad(ctx.ptrType(), ctx.globalArena(),
-                                             name + ".assignment_arena");
+    llvm::Module& module = ctx.module();
+    llvm::FunctionCallee current_arena = module.getOrInsertFunction(
+        "eshkol_current_arena", llvm::FunctionType::get(ctx.ptrType(), {}, false));
+    llvm::FunctionCallee home_arena = module.getOrInsertFunction(
+        "eshkol_ad_home_arena",
+        llvm::FunctionType::get(ctx.ptrType(), {ctx.ptrType()}, false));
+    Value* arena = ctx.builder().CreateCall(
+        home_arena, {ctx.builder().CreateCall(current_arena)},
+        name + ".assignment_arena");
     return ctx.builder().CreateCall(
         ctx.memory().getArenaAllocate(),
         {arena, ConstantInt::get(ctx.sizeType(), 16)},
@@ -1124,8 +1139,16 @@ Value* BindingCodegen::letrec(const eshkol_operations_t* op) {
             tco_context_.loop_header = nullptr;
         }
 
-        // Evaluate lambda (codegen will check TCO context)
+        // Evaluate lambda (codegen will check TCO context). The sibling group
+        // is offered only to a lambda binding, as in letrecStar below: a
+        // non-lambda initialiser has no body whose tail calls could transfer.
+        if (is_lambda[i]) {
+            pending_tail_siblings_ = var_names;
+            pending_tail_self_ = var_names[i];
+        }
         void* typed_ptr = codegen_typed_ast_callback_(val_ast, callback_context_);
+        pending_tail_siblings_.clear();
+        pending_tail_self_.clear();
 
         // Clear TCO context after lambda generation
         if (use_tco) {
@@ -1610,6 +1633,16 @@ Value* BindingCodegen::letrecStar(const eshkol_operations_t* op) {
         (*symbol_table_)[var_name] = storage;
     }
 
+    // Every name the group binds: a lambda among them may tail-call any other.
+    std::vector<std::string> group_names;
+    for (uint64_t i = 0; i < op->let_op.num_bindings; i++) {
+        const eshkol_ast_t* binding = &op->let_op.bindings[i];
+        if (binding->type == ESHKOL_CONS && binding->cons_cell.car &&
+            binding->cons_cell.car->type == ESHKOL_VAR && binding->cons_cell.car->variable.id) {
+            group_names.push_back(binding->cons_cell.car->variable.id);
+        }
+    }
+
     // Evaluate and store bindings left-to-right (key difference from letrec)
     for (uint64_t i = 0; i < op->let_op.num_bindings; i++) {
         const eshkol_ast_t* binding = &op->let_op.bindings[i];
@@ -1650,7 +1683,13 @@ Value* BindingCodegen::letrecStar(const eshkol_operations_t* op) {
         }
 
         // Evaluate value (can see ALL bindings, and VALUES of previous bindings)
+        if (is_lambda) {
+            pending_tail_siblings_ = group_names;
+            pending_tail_self_ = var_name;
+        }
         void* typed_ptr = codegen_typed_ast_callback_(val_ast, callback_context_);
+        pending_tail_siblings_.clear();
+        pending_tail_self_.clear();
 
         // Clear TCO context after lambda generation (only if we set it)
         if (use_tco) {

@@ -1,0 +1,19 @@
+;; append shares its last argument as the tail, whatever it is (R7RS 6.4).
+;; STDLIB: yes
+;; OUTPUT: (1 . 2)
+;; OUTPUT: (1 2 3 . 4)
+;; OUTPUT: 5
+;; OUTPUT: (1 2 . 3)
+;; OUTPUT: ()
+;; OUTPUT: (1 2)
+;; OUTPUT: (7)
+;; OUTPUT: #t
+(display (append (list 1) 2)) (newline)
+(display (append '(1 2) '(3) 4)) (newline)
+(display (append '() 5)) (newline)
+(display (append '(1) '(2 . 3))) (newline)
+(display (append)) (newline)
+(display (append '(1 2))) (newline)
+(display (append '() '() '(7))) (newline)
+(let ((tail (list 8 9)))
+  (display (eq? (cdr (append '(1) tail)) tail)) (newline))

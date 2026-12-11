@@ -1,0 +1,12 @@
+;; number->string writes a bignum of any size, using memory proportional to
+;; its length.
+(display (string-length (number->string (expt 2 1000000))))
+(newline)
+(display (number->string (expt 2 200)))
+(newline)
+(display (number->string (- (expt 10 38))))
+(newline)
+(display (number->string (+ (expt 10 19) 1)))
+(newline)
+(display (expt 7 50))
+(newline)

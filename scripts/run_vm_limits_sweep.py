@@ -14,6 +14,14 @@ each engine outcome is one of
   CRASH        killed by a signal                        -> finding
   SILENT       exit 0 with no output and no diagnostic   -> finding
   timeout      exceeded the per-run limit
+  memory-cap   passed the --max-rss-mb ceiling and was killed  -> finding
+
+Every probe runs under a memory ceiling (--max-rss-mb, 4096 MiB by default):
+it sets ESHKOL_MAX_HEAP, applies RLIMIT_AS where the OS enforces it, and a
+watchdog kills a program whose resident set passes it. A probe that needs
+more than the ceiling is a finding to report, not a reason to raise it:
+these probes are deliberately extreme, and an unbounded one can exhaust the
+host it runs on.
 
 A probe size where one engine is correct and another raises a clean error is
 reported as a limit divergence (lower severity, but still a difference
@@ -21,6 +29,7 @@ between engines).
 
 Usage:
   run_vm_limits_sweep.py --build-dir build --workdir DIR [--only NAME] [--quick]
+                         [--max-rss-mb 4096] [--self-test-memory-cap]
 Copyright (C) Tsotchke Corporation. MIT License.
 SPDX-License-Identifier: MIT
 """
@@ -314,6 +323,8 @@ QUICK = {
 
 
 def outcome(r: ds.Result, expected: str) -> str:
+    if r.status == "memory-cap":
+        return "memory-cap"
     if r.status == "timeout":
         return "timeout"
     if r.status == "signal":
@@ -333,14 +344,28 @@ def main():
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--only", default="")
     ap.add_argument("--timeout", type=float, default=120)
-    ap.add_argument("--jobs", type=int, default=16)
+    # Capacity probes are deliberately extreme, so they run few at a time:
+    # rule 5 of the memory-safety addendum caps any generated-program harness
+    # at 6 parallel jobs, and 6 of these at the default ceiling already allows
+    # 24 GiB.
+    ap.add_argument("--jobs", type=int, default=6)
+    ap.add_argument("--max-rss-mb", type=int, default=ds.DEFAULT_MAX_RSS_MB,
+                    help="per-program memory ceiling: sets ESHKOL_MAX_HEAP and RLIMIT_AS, and "
+                         "kills a program whose resident set passes it (outcome `memory-cap`)")
+    ap.add_argument("--self-test-memory-cap", action="store_true",
+                    help="check that a deliberately allocating program is killed under the cap, and exit")
     ap.add_argument("--quick", action="store_true")
     a = ap.parse_args()
     a.build_dir = os.path.abspath(a.build_dir)
     wd = os.path.abspath(a.workdir)
     os.makedirs(wd, exist_ok=True)
     ds.CFG.update(eshkol_run=os.path.join(a.build_dir, "eshkol-run"), vm=os.path.join(a.build_dir, "eshkol-vm-standalone-test"),
-                  timeout=a.timeout, workdir=wd)
+                  timeout=a.timeout, workdir=wd, max_rss_mb=a.max_rss_mb)
+    if a.jobs > 6:
+        print(f"--jobs {a.jobs} exceeds the 6-job ceiling for generated-program harnesses", file=sys.stderr)
+        return 2
+    if a.self_test_memory_cap:
+        return ds.self_test_memory_cap(wd)
     table = QUICK if a.quick else {k: v[1] for k, v in PROBES.items()}
     if a.only:
         table = {k: v for k, v in table.items() if k in a.only.split(",")}
@@ -365,8 +390,10 @@ def main():
             fh.write(json.dumps(row) + "\n")
     for row in rows:
         oc = row["outcomes"]
-        bad = [k for k, v in oc.items() if v in ("WRONG", "CRASH", "SILENT", "SILENT-ERROR")]
-        div = len({v for v in oc.values() if v != "timeout"}) > 1
+        # memory-cap is a finding: the probe grew past a ceiling the engine
+        # was supposed to refuse at, so nothing in the engine bounded it.
+        bad = [k for k, v in oc.items() if v in ("WRONG", "CRASH", "SILENT", "SILENT-ERROR", "memory-cap")]
+        div = len({v for v in oc.values() if v not in ("timeout", "memory-cap")}) > 1
         flag = "FINDING" if bad else ("diverge" if div else "")
         if bad:
             findings += 1

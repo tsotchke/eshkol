@@ -29,17 +29,31 @@ static int local_refusal(const char* name, uint8_t opcode,
     return refused;
 }
 
-static int wind_refusal(void) {
+/* The dynamic-wind stack grows past its initial capacity; only the memory
+ * ceiling refuses an entry, and that refusal is a raised (catchable) error
+ * rather than a fatal overflow. */
+static int wind_growth(void) {
     VM* vm = vm_with_instruction(OP_WIND_PUSH, 0);
     if (!vm) return 0;
-    vm->n_winds = 32;
+    const int initial = vm->wind_cap;
+    for (int i = 0; i < initial; ++i) {
+        vm->wind_stack[i].before = NIL_VAL;
+        vm->wind_stack[i].after = NIL_VAL;
+    }
+    vm->n_winds = initial;
     vm_push(vm, INT_VAL(1));
     vm_push(vm, INT_VAL(2));
     vm_run(vm);
-    int refused = vm->error && vm->pc == 1 && vm->sp == 0 && vm->n_winds == 32;
-    if (!refused) fprintf(stderr, "FAIL: OP_WIND_PUSH overflow was not refused\n");
+    int grew = !vm->error && vm->halted && vm->sp == 0 &&
+        vm->n_winds == initial + 1 && vm->wind_cap > initial &&
+        vm->wind_stack[initial].before.as.i == 1 &&
+        vm->wind_stack[initial].after.as.i == 2;
+    int ceiling = !vm_ensure_wind_capacity(vm, VM_MAX_WIND_DEPTH + 1) &&
+        vm->n_winds == initial + 1;
+    if (!grew) fprintf(stderr, "FAIL: OP_WIND_PUSH did not grow the wind stack\n");
+    if (!ceiling) fprintf(stderr, "FAIL: wind stack grew past its ceiling\n");
     vm_free(vm);
-    return refused;
+    return grew && ceiling;
 }
 
 static int callcc_refusal(void) {
@@ -121,7 +135,7 @@ static int behavior_case(const char* name) {
         return local_refusal(name, OP_GET_LOCAL, 0, -1);
     if (!strcmp(name, "local_get_int32_max"))
         return local_refusal(name, OP_GET_LOCAL, 1, INT32_MAX);
-    if (!strcmp(name, "wind_overflow")) return wind_refusal();
+    if (!strcmp(name, "wind_overflow")) return wind_growth();
     if (!strcmp(name, "callcc_bad_state")) return callcc_refusal();
     if (!strcmp(name, "local_get_valid")) return local_valid(OP_GET_LOCAL);
     if (!strcmp(name, "local_set_valid")) return local_valid(OP_SET_LOCAL);

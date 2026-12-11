@@ -2436,10 +2436,16 @@ foreach(_eshkol_vm_limit_name IN ITEMS
     endif()
 endforeach()
 
+# An optional second argument overrides the operand-stack slot count for one
+# target (the small-stack VM test build).
 function(eshkol_apply_vm_limit_definitions target_name)
+    set(_eshkol_vm_stack_size ${ESHKOL_VM_STACK_SIZE})
+    if(ARGC GREATER 1)
+        set(_eshkol_vm_stack_size ${ARGV1})
+    endif()
     target_compile_definitions(${target_name} PRIVATE
         ESHKOL_VM_HEAP_SIZE=${ESHKOL_VM_HEAP_SIZE}
-        ESHKOL_VM_STACK_SIZE=${ESHKOL_VM_STACK_SIZE}
+        ESHKOL_VM_STACK_SIZE=${_eshkol_vm_stack_size}
         ESHKOL_VM_MAX_FRAMES=${ESHKOL_VM_MAX_FRAMES}
         ESHKOL_VM_MAX_FRAMES_CEILING=${ESHKOL_VM_MAX_FRAMES_CEILING}
         ESHKOL_VM_MAX_CONSTS=${ESHKOL_VM_MAX_CONSTS}
@@ -3563,6 +3569,28 @@ if(TARGET eshkol-vm-static)
         add_executable(vm_embed_sdnc_test tests/vm/embed_sdnc_test.c)
         target_link_libraries(vm_embed_sdnc_test PRIVATE eshkol::vm_embed)
         add_test(NAME vm_embed_sdnc COMMAND vm_embed_sdnc_test)
+        # Embedded instances on separate threads compile concurrently; the
+        # compiler's process-wide state serializes them and every answer is
+        # the instance's own.
+        find_package(Threads REQUIRED)
+        # The compiler's tables are shared by every VM in the process, so one
+        # instance must not leave the next reading storage its teardown
+        # returned.
+        add_executable(vm_embed_successive_instances_test
+            tests/vm/embed_successive_instances_test.c)
+        target_link_libraries(vm_embed_successive_instances_test PRIVATE eshkol::vm_embed)
+        add_test(NAME vm_embed_successive_instances
+            COMMAND vm_embed_successive_instances_test)
+        set_tests_properties(vm_embed_successive_instances PROPERTIES
+            TIMEOUT 600 LABELS "vm;embed;regression"
+            PASS_REGULAR_EXPRESSION "PASS: 6 successive embedded instances")
+        # The same instances with every compiler section end sweeping the pool.
+        add_test(NAME vm_embed_successive_instances_sweep_always
+            COMMAND vm_embed_successive_instances_test)
+        set_tests_properties(vm_embed_successive_instances_sweep_always PROPERTIES
+            ENVIRONMENT "ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1"
+            TIMEOUT 900 LABELS "vm;embed;regression"
+            PASS_REGULAR_EXPRESSION "PASS: 6 successive embedded instances")
     endif()
 endif()
 
@@ -8492,7 +8520,45 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
                 PASS_REGULAR_EXPRESSION "Failed: 0"
                 FAIL_REGULAR_EXPRESSION "FAIL:|undefined variable|fatal runtime error")
+            add_test(
+                NAME interned_term_representation_vm_smoke
+                COMMAND sh -c
+                    "cd '${CMAKE_CURRENT_SOURCE_DIR}' && '$<TARGET_FILE:eshkol-vm-standalone-test>' tests/logic/interned_term_representation_test.esk"
+            )
+            set_tests_properties(interned_term_representation_vm_smoke PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "Failed: 0"
+                FAIL_REGULAR_EXPRESSION "FAIL:|undefined variable|fatal runtime error")
+            add_test(
+                NAME interned_term_representation_vm_eskb_smoke
+                COMMAND sh -c
+                    "cd '${CMAKE_CURRENT_SOURCE_DIR}' && '$<TARGET_FILE:eshkol-run>' --profile hosted-vm --emit-eskb '${CMAKE_CURRENT_BINARY_DIR}/interned_term_representation.eskb' tests/logic/interned_term_representation_test.esk -L'${CMAKE_CURRENT_BINARY_DIR}' && '$<TARGET_FILE:eshkol-vm-standalone-test>' '${CMAKE_CURRENT_BINARY_DIR}/interned_term_representation.eskb'"
+            )
+            set_tests_properties(interned_term_representation_vm_eskb_smoke PROPERTIES
+                TIMEOUT 300
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "Failed: 0"
+                FAIL_REGULAR_EXPRESSION "FAIL:|undefined variable|fatal runtime error")
         endif()
+        add_test(
+            NAME interned_term_representation_runtime_smoke
+            COMMAND $<TARGET_FILE:eshkol-run> -r
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/interned_term_representation_test.esk"
+        )
+        set_tests_properties(interned_term_representation_runtime_smoke PROPERTIES
+            TIMEOUT 180
+            PASS_REGULAR_EXPRESSION "Failed: 0"
+            FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
+        add_test(
+            NAME interned_term_representation_aot_smoke
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/interned_term_representation_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/logic/interned_term_representation_test.esk' && '${CMAKE_CURRENT_BINARY_DIR}/interned_term_representation_aot'"
+        )
+        set_tests_properties(interned_term_representation_aot_smoke PROPERTIES
+            TIMEOUT 240
+            PASS_REGULAR_EXPRESSION "Failed: 0"
+            FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
     endif()
     # Every ML activation takes a number or a tensor (docs/tutorials/01,
     # API reference). softplus, gelu, leaky-relu, silu, swish, elu, selu, mish,
@@ -8899,7 +8965,143 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             LABELS "memory;regions;parity"
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0;ESHKOL_VM_NO_DISASM=1"
             PASS_REGULAR_EXPRESSION "RESULT: PASS"
-            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal")
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|LLVM module verification failed|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error")
+
+    # Routes by which region data can outlive its region (outer vector, hash
+    # table, pair, closure, top-level set!, continuation, nested result), with
+    # freed memory and indices reused before anything is read back. The VM also runs it with the
+    # independent post-exit audit made fatal.
+    set(_region_escape_routes_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_routes_test.esk")
+    add_test(NAME region_escape_routes_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_escape_routes_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_escape_routes_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_escape_routes_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_escape_routes_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    # Promise memo, enclosing-local and captured-variable set! routes.
+    set(_region_escape_mutable_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_escape_mutable_state_test.esk")
+    add_test(NAME region_escape_mutable_state_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_escape_mutable_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_escape_mutable_state_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_escape_mutable_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_escape_mutable_state_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    # Captures taken in a named let inside a region, read after the exit has
+    # pruned the records of the closures it freed and the frame's slots are reused.
+    set(_region_namedlet_prune_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_namedlet_capture_prune_test.esk")
+    add_test(NAME region_namedlet_capture_prune_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_namedlet_prune_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_namedlet_capture_prune_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_namedlet_prune_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_namedlet_capture_prune_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    # An assignment cell reached other than through a closure capture: value
+    # stored into an outer vector, a continuation re-entering its scope, nested
+    # region writes, and accessors returned past the binding procedure.
+    set(_region_cell_routes_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_assignment_cell_routes_test.esk")
+    add_test(NAME region_assignment_cell_routes_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${_region_cell_routes_source}"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME region_assignment_cell_routes_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${_region_cell_routes_source}"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/region_assignment_cell_routes_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -DESHKOL_RUN_TIMEOUT=600
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set(_region_escape_routes_tests region_escape_routes_jit region_escape_routes_aot
+        region_escape_mutable_state_jit region_escape_mutable_state_aot
+        region_namedlet_capture_prune_jit region_namedlet_capture_prune_aot
+        region_assignment_cell_routes_jit region_assignment_cell_routes_aot)
+    if(NOT WIN32)
+        add_test(NAME region_escape_routes_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
+        add_test(NAME region_escape_routes_vm_verify
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_routes_source}")
+        set_tests_properties(region_escape_routes_vm_verify PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
+        add_test(NAME region_namedlet_capture_prune_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_namedlet_prune_source}")
+        add_test(NAME region_assignment_cell_routes_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_cell_routes_source}")
+        list(APPEND _region_escape_routes_tests region_escape_routes_vm
+             region_escape_routes_vm_verify region_namedlet_capture_prune_vm
+             region_assignment_cell_routes_vm)
+    endif()
+    set_tests_properties(${_region_escape_routes_tests}
+        PROPERTIES
+            TIMEOUT 600
+            LABELS "memory;regions;parity"
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|LLVM module verification failed|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error")
+    set_tests_properties(region_escape_routes_jit region_escape_routes_aot
+        region_escape_mutable_state_jit region_escape_mutable_state_aot
+        region_namedlet_capture_prune_jit region_namedlet_capture_prune_aot
+        region_assignment_cell_routes_jit region_assignment_cell_routes_aot
+        PROPERTIES ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0")
+    if(NOT WIN32)
+        set_tests_properties(region_escape_routes_vm region_namedlet_capture_prune_vm
+            region_assignment_cell_routes_vm
+            PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
+        add_test(NAME region_escape_mutable_state_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
+        add_test(NAME region_escape_mutable_state_vm_verify
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_region_escape_mutable_source}")
+        set_tests_properties(region_escape_mutable_state_vm region_escape_mutable_state_vm_verify
+            PROPERTIES
+                TIMEOUT 600
+                LABELS "memory;regions;vm"
+                PASS_REGULAR_EXPRESSION "RESULT: PASS"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error"
+                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1")
+        set_tests_properties(region_escape_mutable_state_vm_verify PROPERTIES
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
+        # Same three region programs in the shipping configuration, with every
+        # remembered-set mark checked against a whole-heap mark (fatal on a miss).
+        foreach(_audit_case
+                region_escape_routes:${_region_escape_routes_source}
+                region_escape_mutable_state:${_region_escape_mutable_source}
+                region_namedlet_capture_prune:${_region_namedlet_prune_source}
+                region_assignment_cell_routes:${_region_cell_routes_source})
+            string(REGEX REPLACE ":.*" "" _audit_name "${_audit_case}")
+            string(REGEX REPLACE "^[^:]*:" "" _audit_src "${_audit_case}")
+            add_test(NAME ${_audit_name}_vm_audit
+                COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${_audit_src}")
+            set_tests_properties(${_audit_name}_vm_audit PROPERTIES
+                TIMEOUT 600
+                LABELS "memory;regions;vm"
+                PASS_REGULAR_EXPRESSION "RESULT: PASS"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|AUDIT|fatal signal|refusing to compile|Source parsing failed|Compilation refused|CMake Error"
+                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_REGION_AUDIT_REMEMBERED=1")
+        endforeach()
+    endif()
+
+    # A build directory that was configured in another source tree keeps that
+    # tree's absolute paths in its dependency records, so a header changed here
+    # rebuilds none of its includers and the link picks up a stale object.
+    add_test(NAME build_dep_identity COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/build_dep_identity.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(build_dep_identity PROPERTIES
+        TIMEOUT 120 LABELS "toolchain;build"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
 
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
         add_test(NAME llvm_codegen_definition COMMAND "${Python3_EXECUTABLE}"
@@ -10089,6 +10291,122 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_vm_transcript_test(vm_match_bytecode_parity tests/vm_parity/corpus/match_patterns.esk)
     add_vm_transcript_test(vm_linear_type_spelling tests/typesystem/linear_type_spelling_test.esk)
     add_vm_transcript_test(vm_linear_type_spelling_valid tests/typesystem/linear_type_spelling_valid_test.esk)
+    # Programs the generative JIT/AOT/VM sweep found the engines disagreeing
+    # on, each pinned to its expected transcript on every engine path.
+    foreach(_agreement
+            internal_define_binding_initializer append_improper_tail
+            closure_nesting_depth dynamic_extent_depth
+            operand_evaluation_order procedure_print toplevel_define_reentry
+            toplevel_continuation_reentry_cases closure_capture_out_of_scope)
+        add_vm_transcript_test(vm_engine_agreement_${_agreement}
+            tests/vm_parity/engine_agreement/${_agreement}.esk)
+    endforeach()
+    foreach(_large long_operand_list long_operand_list_beyond_stack wide_arity)
+        add_test(NAME vm_engine_agreement_${_large}
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/large_programs_engine_agreement.py"
+                "$<TARGET_FILE:eshkol-run>" "$<TARGET_FILE:eshkol-vm-standalone-test>"
+                "${CMAKE_CURRENT_BINARY_DIR}" ${_large})
+        set_tests_properties(vm_engine_agreement_${_large} PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 1800
+            PASS_REGULAR_EXPRESSION "PASS: ${_large} agrees"
+            FAIL_REGULAR_EXPRESSION "FAIL:")
+    endforeach()
+    add_test(NAME vm_engine_agreement_large_unit
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/large_unit_engine_agreement.py"
+            "$<TARGET_FILE:eshkol-run>" "$<TARGET_FILE:eshkol-vm-standalone-test>"
+            "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(vm_engine_agreement_large_unit PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 900
+        PASS_REGULAR_EXPRESSION "PASS: large source unit agrees"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+
+    # One program, one expected answer per engine: JIT, AOT and the bytecode
+    # VM (source and .eskb). `out:` is the whole standard output (\n for a
+    # newline); `raise:` is a nonzero exit whose diagnostic contains the text.
+    function(add_engine_answer_test name source jit aot vm)
+        add_test(NAME ${name}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_engine_answers.py"
+                "$<TARGET_FILE:eshkol-run>" "$<TARGET_FILE:eshkol-vm-standalone-test>"
+                "${CMAKE_CURRENT_SOURCE_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/engine-answers"
+                --jit "${jit}" --aot "${aot}" --vm "${vm}")
+        # A program that calls a procedure of two hundred parameters makes the
+        # compiler lay out one dispatch arm per arity it may enter, so the AOT
+        # leg of the widest of these takes minutes.
+        set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 2400 PASS_REGULAR_EXPRESSION "PASS: every engine" FAIL_REGULAR_EXPRESSION "FAIL:")
+    endfunction()
+    set(_lambda_wide "out:16\\n30\\n31\\n32\\n63\\n99\\n254\\n(0 8 16)\\n38\\n119\\n19\\n(16 (17 18))\\n(16 (17 18))\\n(16 ())\\n")
+    add_engine_answer_test(engine_lambda_wide_parameters
+        tests/vm_parity/engine_answers/lambda_wide_parameters.esk
+        "${_lambda_wide}" "${_lambda_wide}" "${_lambda_wide}")
+    set(_letrec_tail "out:1\\n150001\\nb\\nc\\ndone\\n11\\n")
+    add_engine_answer_test(engine_letrec_mutual_tail_calls
+        tests/vm_parity/engine_answers/letrec_mutual_tail_calls.esk
+        "${_letrec_tail}" "${_letrec_tail}" "${_letrec_tail}")
+    set(_letrec_guard "out:(caught even)\\nodd\\ndone\\n")
+    add_engine_answer_test(engine_letrec_tail_calls_with_guard
+        tests/vm_parity/engine_answers/letrec_tail_calls_with_guard.esk
+        "${_letrec_guard}" "${_letrec_guard}" "${_letrec_guard}")
+    set(_nested_exact "out:12.0\\n12.0\\n12.0\\n0.0\\n6.0\\n")
+    add_engine_answer_test(engine_nested_derivative_exact
+        tests/vm_parity/engine_answers/nested_derivative_exact.esk
+        "${_nested_exact}" "${_nested_exact}" "${_nested_exact}")
+    set(_apply_raise "raise:apply: final argument must be a proper list")
+    add_engine_answer_test(engine_apply_final_argument_not_list
+        tests/vm_parity/engine_answers/apply_final_argument_not_list.esk
+        "${_apply_raise}" "${_apply_raise}" "${_apply_raise}")
+    set(_apply_checked "out:6\\n10\\n0\\n(1)\\nraised\\nraised\\nraised\\nraised\\n103\\n(1 2 3)\\n24.0\\n4.0\\n9\\n")
+    add_engine_answer_test(engine_apply_final_argument_checked
+        tests/vm_parity/engine_answers/apply_final_argument_checked.esk
+        "${_apply_checked}" "${_apply_checked}" "${_apply_checked}")
+    # Structural equality on facts: same predicate and arguments is #t, any
+    # difference is #f, and eqv?/eq? stay identity-based.
+    set(_fact_equal "out:#t\\n#f\\n#f\\n#t\\n#t\\n#t\\n#t\\n#f\\n#f\\n")
+    add_engine_answer_test(engine_fact_structural_equality
+        tests/vm_parity/engine_answers/fact_structural_equality.esk
+        "${_fact_equal}" "${_fact_equal}" "${_fact_equal}")
+    # Every engine refuses a non-list here; the VM's answers are the reference.
+    set(_iter_non_list "out:raised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\nraised\\n6\\n(2 4 6)\\n(11 22)\\n()\\n(2 4 6)\\n6\\n(1 3)\\n6\\n6\\n")
+    add_engine_answer_test(engine_iteration_non_list_argument
+        tests/vm_parity/engine_answers/iteration_non_list_argument.esk
+        "${_iter_non_list}" "${_iter_non_list}" "${_iter_non_list}")
+    # The last line but one is the one documented difference: a procedure with
+    # more fixed parameters than a value call dispatches on, plus a rest
+    # parameter, applied to a longer list. Native refuses it rather than pass a
+    # truncated rest list; the bytecode engine has no such window and answers.
+    set(_apply_wide_native "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\nraised\\n(0 16 83)\\n")
+    set(_apply_wide_vm "out:15\\n16\\n63\\n64\\n254\\n(0 1 298)\\n(0 1 298)\\nraised\\n254\\n(0 16 283)\\n(0 16 83)\\n")
+    add_engine_answer_test(engine_apply_wide_parameter_counts
+        tests/vm_parity/engine_answers/apply_wide_parameter_counts.esk
+        "${_apply_wide_native}" "${_apply_wide_native}" "${_apply_wide_vm}")
+    set(_wide_rest "out:16\\n65\\n100\\n255\\n256\\n1024\\n(1 5 299)\\n")
+    add_engine_answer_test(engine_wide_variadic_rest_list
+        tests/vm_parity/engine_answers/wide_variadic_rest_list.esk
+        "${_wide_rest}" "${_wide_rest}" "${_wide_rest}")
+    set(_wide_arity "out:19\\nraised\\nraised\\n(0 19 (20 21))\\nraised\\n")
+    add_engine_answer_test(engine_wide_closure_arity_errors
+        tests/vm_parity/engine_answers/wide_closure_arity_errors.esk
+        "${_wide_arity}" "${_wide_arity}" "${_wide_arity}")
+    # Both engines carry the whole declared count and answer alike: native in
+    # its two closure arity bytes, the bytecode engine in the wide arity
+    # encoding of its func-PC constant (inc/eshkol/backend/vm_func_arity.h).
+    set(_at_limit "out:4095\\n")
+    add_engine_answer_test(engine_parameters_at_limit
+        tests/vm_parity/engine_answers/parameters_at_limit.esk
+        "${_at_limit}" "${_at_limit}" "${_at_limit}")
+    # One wording for every engine: a declaration wider than
+    # ESHKOL_MAX_PARAMETERS is refused where it is written, naming the bound
+    # and the count.
+    set(_over_limit "raise:takes at most 4096 parameters")
+    add_engine_answer_test(engine_parameters_over_limit
+        tests/vm_parity/engine_answers/parameters_over_limit.esk
+        "${_over_limit}" "${_over_limit}" "${_over_limit}")
+    set(_bignum_text "out:301030\\n1606938044258990275541962092341162602522202993782792835301376\\n-100000000000000000000000000000000000000\\n10000000000000000001\\n1798465042647412146620280340569649349251249\\n")
+    add_engine_answer_test(engine_bignum_number_to_string
+        tests/vm_parity/engine_answers/bignum_number_to_string.esk
+        "${_bignum_text}" "${_bignum_text}" "${_bignum_text}")
 endif()
 
 # BI-5 gate: the linear (no-cloning) rule is enforced on BOTH engines. The
@@ -12394,6 +12712,25 @@ if((ESHKOL_BUILD_TESTS OR ESHKOL_GPU_BACKEND STREQUAL "CUDA") AND NOT WIN32)
         ${LLVM_LIBS_LIST}
         ${LLVM_SYSTEM_LIBS_LIST}
     )
+    # The same VM with a 4096-slot operand stack: what a literal, a quoted
+    # datum or a vector literal needs from the stack must not grow with its
+    # length, so the long-source test runs on this build as well.
+    if(ESHKOL_BUILD_TESTS)
+        add_executable(eshkol-vm-small-stack-test lib/backend/eshkol_vm.c)
+        target_include_directories(eshkol-vm-small-stack-test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/inc
+            ${CMAKE_CURRENT_BINARY_DIR}/generated)
+        eshkol_apply_vm_limit_definitions(eshkol-vm-small-stack-test 4096)
+        if(LLVM_LIBRARY_DIRS)
+            target_link_directories(eshkol-vm-small-stack-test PRIVATE ${LLVM_LIBRARY_DIRS})
+        endif()
+        target_link_libraries(eshkol-vm-small-stack-test PRIVATE
+            eshkol-static
+            ${ESHKOL_EXTRA_LINK_LIBS}
+            ${LLVM_LIBS_LIST}
+            ${LLVM_SYSTEM_LIBS_LIST}
+        )
+    endif()
 endif()
 
 # Algebraic effects and handlers (ADR-0045): the semantics corpus on the
@@ -12466,6 +12803,27 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-vm-standalone-test AND NOT WIN32)
     add_test(NAME vm_process_hash_key COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/process_hash_key.py $<TARGET_FILE:vm_numeric_key_hash>)
     add_vm_runtime_test(vm_standard_port_roots)
+    # Leaving a with-region on the VM: exit work counted, never timed. The
+    # second run takes the per-object verification path and must agree.
+    add_vm_runtime_test(vm_region_exit_cost_test)
+    # Host stores into heap objects while a region is open: a registered host
+    # native, and an embedder store declared with eshkol_vm_host_note_mutation.
+    add_vm_runtime_test(vm_region_host_mutation_test)
+    set_tests_properties(vm_region_host_mutation_test PROPERTIES
+        TIMEOUT 300 LABELS "vm;memory;regions;embed"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:|AUDIT")
+    add_test(NAME vm_region_exit_cost_verify COMMAND vm_region_exit_cost_test)
+    # The shipping configuration (bulk release + remembered-set mark) with every
+    # exit's remembered-set mark checked against a whole-heap mark.
+    add_test(NAME vm_region_exit_cost_audit COMMAND vm_region_exit_cost_test)
+    set_tests_properties(vm_region_exit_cost_test vm_region_exit_cost_verify
+        vm_region_exit_cost_audit PROPERTIES
+        TIMEOUT 300 LABELS "vm;memory;regions;regression"
+        PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:|AUDIT")
+    set_tests_properties(vm_region_exit_cost_audit PROPERTIES
+        ENVIRONMENT "ESHKOL_VM_REGION_AUDIT_REMEMBERED=1")
+    set_tests_properties(vm_region_exit_cost_verify PROPERTIES
+        ENVIRONMENT "ESHKOL_VM_REGION_VERIFY=1;ESHKOL_VM_REGION_VERIFY_FATAL=1")
     add_vm_runtime_test(gensym_shared_sequence)
     foreach(_dispatch IN ITEMS threaded switch)
         set(_dispatch_target vm_invalid_opcode_${_dispatch}_test)
@@ -12562,6 +12920,18 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
         COMMAND eshkol-vm-standalone-test)
     set_tests_properties(eshkol_vm_standalone_smoke PROPERTIES
         ENVIRONMENT "ESHKOL_VM_NO_DISASM=1")
+
+    # The compiler's name pool is swept by a precise collector over the
+    # registries that can hold an interned name. With the sweep thresholds
+    # forced to zero every section end sweeps, so a holder the collector does
+    # not know about is read after it was freed on the very first compile
+    # rather than only after a thousand names and a doubling. Same binary,
+    # same suite -- only the threshold differs.
+    add_test(NAME eshkol_vm_standalone_smoke_sweep_always
+        COMMAND eshkol-vm-standalone-test)
+    set_tests_properties(eshkol_vm_standalone_smoke_sweep_always PROPERTIES
+        ENVIRONMENT "ESHKOL_VM_NO_DISASM=1;ESHKOL_VM_NAME_POOL_SWEEP_ALWAYS=1"
+        TIMEOUT 900 LABELS "vm;compiler;regression")
 
     add_executable(parser-stack-test tests/toolchain/parser_stack_test.cpp)
     target_link_libraries(parser-stack-test PRIVATE eshkol-workspace)
@@ -16957,9 +17327,74 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
                      --build-dir ${CMAKE_CURRENT_BINARY_DIR}
                      --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_differential_fuzz_quick
                      --seeds 9001-9004 --count 15 --jobs 6 --timeout 60
-                     --shrink-budget 40 --quick)
+                     --shrink-budget 40 --quick --max-rss-mb 2048)
     set_tests_properties(vm_differential_fuzz_quick PROPERTIES
         TIMEOUT 300 LABELS "parity;fuzz")
+
+    # The memory ceiling the generated-program harnesses enforce is itself
+    # checked, on JIT, AOT and the bytecode VM: a program that allocates
+    # without end must be stopped by the runtime's heap ceiling or killed by
+    # the harness watchdog, never left to run. A 1 GiB cap keeps the check
+    # cheap enough for an ordinary test run while exercising the same code
+    # path as a sweep's default ceiling. It stays well above what an engine
+    # needs to start, so a pass means the cap stopped the program rather than
+    # an allocation failing for want of address space.
+    add_test(NAME vm_sweep_memory_cap_self_test
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_vm_limits_sweep.py
+                     --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                     --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_sweep_memory_cap_self_test
+                     --max-rss-mb 1024 --timeout 120 --self-test-memory-cap)
+    set_tests_properties(vm_sweep_memory_cap_self_test PROPERTIES
+        TIMEOUT 300 LABELS "parity;fuzz;limits"
+        PASS_REGULAR_EXPRESSION "PASS: (the watchdog killed|the runtime refused)")
+    # And that a program which outlives its timeout leaves nothing behind: a
+    # child that ignores SIGTERM and forks a grandchild is the shape that used
+    # to be reparented to init and keep running.
+    add_test(NAME vm_sweep_timeout_cleanup_self_test
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_vm_diff_sweep.py
+                     --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                     --workdir ${CMAKE_CURRENT_BINARY_DIR}/vm_sweep_timeout_cleanup
+                     --self-test-timeout-cleanup)
+    set_tests_properties(vm_sweep_timeout_cleanup_self_test PROPERTIES
+        TIMEOUT 120 LABELS "parity;fuzz"
+        PASS_REGULAR_EXPRESSION "PASS: the timeout left no process of the run alive"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+
+    set_tests_properties(vm_sweep_memory_cap_self_test PROPERTIES
+        TIMEOUT 300 LABELS "parity;fuzz;limits"
+        PASS_REGULAR_EXPRESSION "PASS: the watchdog killed the program at the cap on every engine"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+
+    # A call through a procedure value dispatches on the callee's arity, so a
+    # wide call's compile cost is the one thing that must stay bounded: these
+    # pin a stated memory budget at the parameter counts where an unbounded
+    # dispatch would already be in the gigabytes, and at one count past the
+    # declaration ceiling, where the refusal has to be cheap too. The time
+    # budget alongside it is a runaway guard, not a performance assertion:
+    # these run beside the rest of the suite on a shared machine.
+    add_test(NAME compile_budget_wide_parameters
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py
+                     $<TARGET_FILE:eshkol-run>
+                     ${CMAKE_CURRENT_BINARY_DIR}/compile-budget
+                     --params 1024 4096 --max-seconds 900 --max-rss-mb 3072)
+    set_tests_properties(compile_budget_wide_parameters PROPERTIES
+        TIMEOUT 3600 LABELS "limits;codegen"
+        PASS_REGULAR_EXPRESSION "PASS: every parameter count compiled"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+    add_test(NAME compile_budget_over_limit_parameters
+             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py
+                     $<TARGET_FILE:eshkol-run>
+                     ${CMAKE_CURRENT_BINARY_DIR}/compile-budget-over
+                     --params 4097 --max-seconds 300 --max-rss-mb 2048
+                     --expect-refusal "takes at most 4096 parameters")
+    set_tests_properties(compile_budget_over_limit_parameters PROPERTIES
+        TIMEOUT 1200 LABELS "limits;codegen"
+        PASS_REGULAR_EXPRESSION "PASS: every parameter count compiled"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
 endif()
 
 # where to find our CMake modules
@@ -17158,9 +17593,11 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
     # 1000 and 100000 characters) is one datum, and data nest 100000 deep.
     # A token over the input cap, and every malformed datum, raises a
     # catchable condition; the next read resumes after the refused datum,
-    # and a pipe that never sends a delimiter is refused at once.
+    # and a pipe that never sends a delimiter is refused at once. Tokens are
+    # classified by length and bytes, so one holding a NUL byte is never
+    # read as the boolean or character name it begins with.
     foreach(_read_tokens_engine jit aot vm)
-        foreach(_read_tokens_mode tokens cap malformed depth stream source)
+        foreach(_read_tokens_mode tokens cap malformed depth stream source nul)
             add_test(NAME read_long_${_read_tokens_mode}_${_read_tokens_engine}
                 COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/read_long_tokens.py
@@ -17171,6 +17608,41 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE
                 PASS_REGULAR_EXPRESSION "PASS: ${_read_tokens_engine} ${_read_tokens_mode}")
         endforeach()
     endforeach()
+    # A string literal longer than 1 MiB on a VM whose operand stack has 4096
+    # slots: a literal is built at a constant stack depth.
+    if(TARGET eshkol-vm-small-stack-test)
+        add_test(NAME read_long_source_vm_small_stack
+            COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/parser/read_long_tokens.py
+                $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-small-stack-test>
+                source vm)
+        set_tests_properties(read_long_source_vm_small_stack
+            PROPERTIES TIMEOUT 1200 LABELS "parser;reader;regression;vm"
+            PASS_REGULAR_EXPRESSION "PASS: vm source")
+        # A 100000-element literal operand list on the same 4096-slot VM: the
+        # operand depth a `list` form needs does not grow with its length.
+        add_test(NAME long_operand_list_vm_small_stack
+            COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/large_programs_engine_agreement.py
+                $<TARGET_FILE:eshkol-run> $<TARGET_FILE:eshkol-vm-small-stack-test>
+                ${CMAKE_CURRENT_BINARY_DIR} long_operand_list small-stack)
+        set_tests_properties(long_operand_list_vm_small_stack PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 1200 LABELS "vm;regression"
+            PASS_REGULAR_EXPRESSION "PASS: long_operand_list agrees"
+            FAIL_REGULAR_EXPRESSION "FAIL:")
+    endif()
+    # Bytecode for a literal longer than one packed piece declares the
+    # version whose native ids it uses; a version-2 claim over those ids is
+    # refused by the loader.
+    add_executable(eskb_packed_literal_version_test tests/vm/eskb_packed_literal_version_test.c)
+    target_include_directories(eskb_packed_literal_version_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    add_test(NAME eskb_packed_literal_version
+        COMMAND eskb_packed_literal_version_test ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(eskb_packed_literal_version PROPERTIES
+        TIMEOUT 120 LABELS "vm;serialization;regression"
+        PASS_REGULAR_EXPRESSION "PASS: bytecode declares the version its native ids need")
     add_test(NAME macro_definition_scope
         COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/macros/macro_definition_scope_test.py

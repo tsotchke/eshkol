@@ -490,7 +490,8 @@ use it to fine-tune the constructed interpreter's gate thresholds with an exact
 forward pass ([ADR-0032](../design/adr/0032-exact-forward-control-fine-tuning.md)).
 
 ESKB (`lib/backend/eskb_format.h`) is the *bytecode* binary container,
-not the weight container — magic `0x45534B42` ("ESKB"), version 2,
+not the weight container — magic `0x45534B42` ("ESKB"), version 2
+(version 3 for modules with 255 or more fixed parameters in one function),
 section-based with CRC32 integrity check. ESKB feeds the bytecode
 *compiler* path (`eshkol-run -B program.eskb`) and is independent of
 the QLMW weight artifact. The two formats coexist because the

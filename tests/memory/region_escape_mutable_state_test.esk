@@ -1,0 +1,58 @@
+;; Region data kept alive through mutable state older than the region: a
+;; promise made outside and forced inside (its memoized value), set! of an
+;; enclosing function's local variable, and set! of a variable captured by a
+;; closure made outside. Companion of region_escape_routes_test.esk.
+;; The body also drops plenty of garbage, and after every region `churn`
+;; allocates and drops more in another region, so object indices and arena
+;; memory a region gave back are handed out again before anything is read.
+;; A value the exit failed to keep would then read back as some other object.
+;; Every engine must print the same sums.
+
+(define failures 0)
+(define (check name expected actual)
+  (if (equal? expected actual)
+      (begin (display "PASS: ") (display name) (newline))
+      (begin (set! failures (+ failures 1))
+             (display "FAIL: ") (display name)
+             (display " expected=") (display expected)
+             (display " actual=") (display actual) (newline))))
+
+(define (numbers n base)
+  (let loop ((i 0) (acc '()))
+    (if (= i n) acc (loop (+ i 1) (cons (+ base i) acc)))))
+(define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs)))))
+(define (sum-n n base) (+ (* n base) (quotient (* n (- n 1)) 2)))
+(define (churn n) (with-region (sum (numbers n 0))))
+
+;; 1. A promise made outside and forced inside caches a region value.
+(define outer-promise (delay (numbers 12 3)))
+(with-region (sum (force outer-promise)))
+(churn 20000)
+(check "promise forced inside a region" (sum-n 12 3) (sum (force outer-promise)))
+
+;; 2. set! of an enclosing function's local variable, from inside a region.
+(define (collect-locally)
+  (let ((acc '()))
+    (do ((i 0 (+ i 1))) ((= i 5))
+      (with-region (set! acc (cons (numbers 4 i) acc)) (sum (numbers 2000 0)))
+      (churn 10000))
+    acc))
+(check "set! of an enclosing local variable"
+       (+ (sum-n 4 0) (sum-n 4 1) (sum-n 4 2) (sum-n 4 3) (sum-n 4 4))
+       (let loop ((xs (collect-locally)) (acc 0))
+         (if (null? xs) acc (loop (cdr xs) (+ acc (sum (car xs)))))))
+
+;; 3. A closure made outside whose captured variable is set! inside.
+(define make-cell
+  (lambda ()
+    (let ((value '()))
+      (cons (lambda (v) (set! value v)) (lambda () value)))))
+(define cell (make-cell))
+(with-region ((car cell) (numbers 11 4)) (sum (numbers 3000 0)))
+(churn 20000)
+(check "set! of a captured variable" (sum-n 11 4) (sum ((cdr cell))))
+
+(newline)
+(if (= failures 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline)))

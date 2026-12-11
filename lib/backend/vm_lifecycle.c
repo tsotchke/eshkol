@@ -66,6 +66,14 @@ void vm_free(VM* vm) {
     vm->handler_stack = NULL;
     vm->handler_cap = 0;
     vm->n_handlers = 0;
+    free(vm->wind_stack);
+    vm->wind_stack = NULL;
+    vm->wind_cap = 0;
+    vm->n_winds = 0;
+    free(vm->parameter_bindings);
+    vm->parameter_bindings = NULL;
+    vm->parameter_binding_cap = 0;
+    vm->n_parameter_bindings = 0;
     heap_destroy(&vm->heap);
     free(vm->code);
     free(vm->constants);

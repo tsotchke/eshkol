@@ -947,6 +947,12 @@ void eshkol_iter_nursery_recycle(eshkol_region_t* region,
 void eshkol_region_write_barrier_into(eshkol_tagged_value_t* out,
                                       const void* dst,
                                       const eshkol_tagged_value_t* value);
+// Assignment-cell form for set! through a variable's cell: promotes as above
+// when the cell lives in a region or the global arena, and stores unchanged
+// into storage outside both (a captured stack slot).
+void eshkol_region_cell_write_barrier_into(eshkol_tagged_value_t* out,
+                                           const void* cell,
+                                           const eshkol_tagged_value_t* value);
 // Range form for bulk stores (vector-copy!, vector-fill!, tensor slots):
 // promotes n STAGED values in place, in one transaction, BEFORE the caller
 // stores them. Fast path (no region) is a single thread-local load + branch.
@@ -1062,7 +1068,8 @@ uint64_t region_get_depth(void);
 eshkol_closure_env_t* arena_allocate_closure_env(arena_t* arena, size_t num_captures);
 
 // Allocate full closure structure (func_ptr + environment + sexpr for homoiconicity)
-// return_type_info: packed return type metadata (return_type | (input_arity << 8) | (hott_type_id << 16))
+// return_type_info: packed return type metadata; build it with
+//                   ESHKOL_CLOSURE_RETURN_TYPE_INFO (inc/eshkol/eshkol.h)
 // name: bound procedure name from (define name ...) or NULL for anonymous lambdas
 eshkol_closure_t* arena_allocate_closure(arena_t* arena, uint64_t func_ptr, uint64_t num_captures,
                                          uint64_t sexpr_ptr, uint64_t return_type_info,

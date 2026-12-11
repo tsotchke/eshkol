@@ -1,31 +1,23 @@
+;; The VM copy of tests/regression/closure_capture_lifetime_test.esk: the
+;; same program, byte for byte below this note. The two shapes this file
+;; used to leave out -- a closure made by an internal `define` in a
+;; top-level `let`, and a closure captured inside a `dynamic-wind` extent
+;; -- now run on the bytecode VM as well.
+;;
 ;; A closure keeps the variables it captured, whatever retires the scope they
 ;; live in: an ordinary return, a scope cleanup, a raise that abandons frames,
-;; a tail call made from an exception handler, a continuation resume, a
-;; parallel worker, and the end of the program. The value a closure reads is
+;; a tail call made from an exception handler, a dynamic-wind exit, a
+;; continuation resume, and a parallel worker. The value a closure reads is
 ;; always the one its variable had, never whatever the next scope put in the
 ;; same place.
-;;
-;; SCOPE on the VM: this file is the native file
-;; (tests/regression/closure_capture_lifetime_test.esk) minus two shapes the VM
-;; cannot run AT ALL at this SHA, before and after this change, for reasons of
-;; its own that are not this file's subject:
-;;   * a top-level variable that a procedure `set!`s, together with a top-level
-;;     `let` whose body holds an internal `define`, followed by another
-;;     top-level `let` -- "vector-set!: expected a vector or tensor". The
-;;     failure counter is therefore a vector cell here, each closure is the
-;;     value of its scope rather than a `set!` out of it, and the procedure
-;;     that makes the closure is an applied lambda rather than an internal
-;;     define. The relay the file is about is the same in both spellings.
-;;   * a closure captured inside a `dynamic-wind` extent -- "Type error in
-;;     apply: expected procedure".
 
-(define state (make-vector 1 0))
+(define failures 0)
 
 (define (check name got want)
   (if (equal? got want)
       #t
       (begin
-        (vector-set! state 0 (+ 1 (vector-ref state 0)))
+        (set! failures (+ failures 1))
         (display "FAIL: ") (display name)
         (display " expected ") (display want)
         (display " got ") (display got) (newline)
@@ -35,15 +27,23 @@
 ;; top-level scope, read after that scope is gone and another scope has
 ;; reused its place. Both spellings of getting it out: the value of the scope,
 ;; and a set! of a variable outside it.
-(define g0 (let ((x 1)) ((lambda () (lambda () x)))))
+(define g0 (let ((x 1)) (define (outer) (lambda () x)) (outer)))
 (let ((y 99)) y)
 (check "capture of a retired top-level scope" (g0) 1)
 
+(define g1 #f)
+(let ((x 2))
+  (define (outer) (lambda () x))
+  (set! g1 (outer)))
+(let ((y 98)) y)
+(check "capture of a retired top-level scope, through set!" (g1) 2)
 
 ;; The same, two scopes deep and with several variables.
-(define g2 (let ((a 10) (b 20))
-             (let ((c 30))
-               ((lambda () (lambda () (list a b c)))))))
+(define g2 #f)
+(let ((a 10) (b 20))
+  (let ((c 30))
+    (define (mk) (lambda () (list a b c)))
+    (set! g2 (mk))))
 (let ((p 7) (q 8) (r 9)) (list p q r))
 (check "several variables of retired scopes" (g2) '(10 20 30))
 
@@ -70,6 +70,16 @@
        (guard (e (#t (tail-target 100))) (raiser2 11))
        111)
 
+;; A closure captured inside a dynamic-wind extent, read after the extent
+;; has been left.
+(define g5 #f)
+(define (winder k)
+  (dynamic-wind
+    (lambda () #t)
+    (lambda () (let ((inner (* k 2))) (set! g5 (lambda () inner)) inner))
+    (lambda () #t)))
+(check "capture inside a dynamic-wind extent" (list (winder 3) (g5)) '(6 6))
+
 ;; A capture created AFTER a continuation was taken, then read after that
 ;; continuation has been resumed.
 (define g6 #f)
@@ -93,9 +103,12 @@
 
 ;; A capture that is still open when the program ends: reading it last is the
 ;; only way its value is observable, so assert it at the end.
-(define g7 (let ((final 77)) ((lambda () (lambda () final)))))
+(define g7 #f)
+(let ((final 77))
+  (define (mk) (lambda () final))
+  (set! g7 (mk)))
 (check "capture open at the end of the program" (g7) 77)
 
-(if (= (vector-ref state 0) 0)
+(if (= failures 0)
     (begin (display "PASS: closures keep their captured variables past every scope exit") (newline))
-    (begin (display "FAIL: ") (display (vector-ref state 0)) (display " check(s) failed") (newline)))
+    (begin (display "FAIL: ") (display failures) (display " check(s) failed") (newline)))

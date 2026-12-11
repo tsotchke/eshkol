@@ -350,6 +350,7 @@ static void vm_exec_set_car(VM* vm) {
             return;
         }
         vm->heap.objects[pair.as.ptr]->cons.car = val;
+        heap_write_barrier(&vm->heap, pair.as.ptr, val);
         if (vm->active_tape && !heap_ad_pair_field_set(&vm->heap, pair.as.ptr,
                 vm->ad_tape_generation, 0, node)) {
             vm_raise_error_msg(vm, "reverse-gradient: pair metadata allocation failed");
@@ -372,6 +373,7 @@ static void vm_exec_set_cdr(VM* vm) {
             return;
         }
         vm->heap.objects[pair.as.ptr]->cons.cdr = val;
+        heap_write_barrier(&vm->heap, pair.as.ptr, val);
         if (vm->active_tape && !heap_ad_pair_field_set(&vm->heap, pair.as.ptr,
                 vm->ad_tape_generation, 1, node)) {
             vm_raise_error_msg(vm, "reverse-gradient: pair metadata allocation failed");
@@ -500,6 +502,7 @@ static void vm_exec_vec_set(VM* vm) {
             if (vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = -1;
         }
         vec->items[i] = val;
+        heap_write_barrier(&vm->heap, vec_val.as.ptr, val);
         /* Reader-origin numeric literals retain tensor? while every stored
          * value remains numeric. Once a successful general-vector store puts
          * a non-number in one, the native carrier has promoted to a vector;

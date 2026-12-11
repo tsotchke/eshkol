@@ -1,0 +1,12 @@
+; FILED: `equal?` on two structurally equal facts answers #t on the bytecode
+; VM and #f natively. R7RS 6.1 makes equal? structural, and both engines
+; display a fact as its `(predicate arg ...)` datum, so #t is the answer the
+; printed form implies; native compares fact objects by identity.
+; native -r : #f / #f / #t
+; vm        : #t / #f / #t
+(display (equal? (make-fact 'parent 'alice 'bob) (make-fact 'parent 'alice 'bob)))
+(newline)
+(display (equal? (make-fact 'parent 'alice 'bob) (make-fact 'parent 'alice 'carol)))
+(newline)
+(display (equal? '(parent alice bob) '(parent alice bob)))
+(newline)

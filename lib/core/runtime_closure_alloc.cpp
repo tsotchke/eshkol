@@ -116,14 +116,13 @@ eshkol_closure_t* arena_allocate_closure(arena_t* arena, uint64_t func_ptr, uint
     closure->func_ptr = func_ptr;
     closure->sexpr_ptr = sexpr_ptr;
     closure->name = name;
-    closure->return_type = (uint8_t)(return_type_info & 0xFF);
-    closure->input_arity = (uint8_t)((return_type_info >> 8) & 0xFF);
+    closure->return_type = ESHKOL_CLOSURE_INFO_RETURN_TYPE(return_type_info);
+    ESHKOL_CLOSURE_SET_ARITY(closure, ESHKOL_CLOSURE_INFO_ARITY(return_type_info));
     closure->flags = CLOSURE_ENV_IS_VARIADIC(packed_info) ? CLOSURE_FLAG_VARIADIC : 0;
     if (name) {
         closure->flags |= ESHKOL_CLOSURE_FLAG_NAMED;
     }
-    closure->reserved = 0;
-    closure->hott_type_id = (uint32_t)((return_type_info >> 16) & 0xFFFFFFFF);
+    closure->hott_type_id = ESHKOL_CLOSURE_INFO_HOTT_ID(return_type_info);
 
     if (actual_num_captures > 0) {
         closure->env = arena_allocate_closure_env(arena, actual_num_captures);
@@ -201,14 +200,13 @@ eshkol_closure_t* arena_allocate_closure_with_header(arena_t* arena, uint64_t fu
     closure->func_ptr = func_ptr;
     closure->sexpr_ptr = sexpr_ptr;
     closure->name = name;
-    closure->return_type = (uint8_t)(return_type_info & 0xFF);
-    closure->input_arity = (uint8_t)((return_type_info >> 8) & 0xFF);
+    closure->return_type = ESHKOL_CLOSURE_INFO_RETURN_TYPE(return_type_info);
+    ESHKOL_CLOSURE_SET_ARITY(closure, ESHKOL_CLOSURE_INFO_ARITY(return_type_info));
     closure->flags = CLOSURE_ENV_IS_VARIADIC(packed_info) ? CLOSURE_FLAG_VARIADIC : 0;
     if (name) {
         closure->flags |= ESHKOL_CLOSURE_FLAG_NAMED;
     }
-    closure->reserved = 0;
-    closure->hott_type_id = (uint32_t)((return_type_info >> 16) & 0xFFFFFFFF);
+    closure->hott_type_id = ESHKOL_CLOSURE_INFO_HOTT_ID(return_type_info);
 
     if (actual_num_captures > 0) {
         closure->env = arena_allocate_closure_env(arena, actual_num_captures);

@@ -1,4 +1,6 @@
 #include "eshkol/backend/vm_limits.h"
+#include "eshkol/backend/vm_func_arity.h"
+#include "eshkol/eshkol.h"
 #include <limits.h>
 
 /* Private packed-tail error ABI. Native 237 keeps its historical one-message
@@ -6,15 +8,16 @@
 #define VM_NATIVE_ERROR_WITH_IRRITANTS 2231
 #define VM_NATIVE_APPLY_PACKED 2232
 #define VM_NATIVE_MATCH_LITERAL 2233
+/* Reverses the operand list the compiler just consed, into fresh cells: a
+ * list this form has already returned is never rewritten, which an operand
+ * that captures a continuation would otherwise observe. */
+#define VM_NATIVE_REVERSE_FRESH_LIST 2234
 
-/* Pack a function's declared fixed arity into bits 32..40 of its func-PC
- * constant. The low 32 bits remain the code offset, so the metadata survives
- * ESKB serialization and code relocation. A value of 255 denotes variadic;
- * -1 means that the producer did not provide arity metadata. */
+/* Pack a function's declared arity (a fixed count of any size, or
+ * VM_FUNC_ARITY_VARIADIC) into the high bits of its func-PC constant; see
+ * eshkol/backend/vm_func_arity.h for both encodings. */
 #ifndef VM_PACK_FUNC_ARITY
-#define VM_PACK_FUNC_ARITY(pc, arity) \
-    ((int64_t)(uint32_t)(pc) | (INT64_C(1) << 40) | \
-     (((int64_t)((arity) & 0xFF)) << 32))
+#define VM_PACK_FUNC_ARITY(pc, arity) vm_func_arity_pack((int32_t)(pc), (int32_t)(arity))
 #endif
 
 #ifndef ESHKOL_VM_NATIVE_POLICY_DESKTOP
@@ -326,7 +329,7 @@ typedef struct {
              * OP_CLOSURE — so it survives ESKB serialization (the entry table's
              * offsets don't, since bodies are re-laid-out on load).  -1 means
              * unknown (an anonymous/synthesized closure); a variadic function
-             * records 255.  Read via vm_closure_arity() so `gradient` can
+             * records VM_FUNC_ARITY_VARIADIC.  Read via vm_closure_arity() so `gradient` can
              * expand a point to a callable's true signature. */
             int32_t arity;
             int32_t n_upvalues;
@@ -372,7 +375,37 @@ typedef struct {
     int32_t  cap_slots;
     int      pinned;
     const char* pin_reason;
+    /* Objects of a subtype classified VM_EVAC_ROOT (ports, futures,
+     * manifolds) allocated in, or inherited by, this region. They are mark
+     * roots at the region's exit; listing them at creation is what lets the
+     * exit find them without walking every slot the region allocated. */
+    int32_t* roots;
+    int32_t  n_roots;
+    int32_t  cap_roots;
+    /* Remembered set: objects owned by an OLDER region (or the global heap)
+     * into which a store put a reference to an object of this region. With
+     * the root set, these are the only places a reference into this region
+     * can come from, so the exit marks from them instead of from the whole
+     * heap (heap_write_barrier, vm_evac_mark_roots). */
+    int32_t* remembered;
+    int32_t  n_remembered;
+    int32_t  cap_remembered;
+    uint32_t region_id;          /* stamp for remembered-set deduplication */
+    uint64_t unbarriered_at_push; /* Heap.unbarriered_events when pushed */
 } VmHeapRegionSlots;
+
+/** @brief A run of free object-table indices handed over in one piece.
+ *
+ * A region's membership list, once its survivors are taken out of it, holds
+ * exactly the indices the region frees. Leaving the region pushes that array
+ * onto this stack as it stands instead of copying it index by index, so the
+ * cost of returning the indices does not depend on how many there are. */
+typedef struct VmFreeSlotChunk {
+    int32_t* slots;
+    int32_t  n_slots;
+    int32_t  cap_slots;
+    struct VmFreeSlotChunk* next;
+} VmFreeSlotChunk;
 
 typedef struct {
     uint64_t generation;
@@ -409,6 +442,40 @@ typedef struct {
     int32_t* free_slots;         /* recycled object-table indices              */
     int32_t  n_free_slots;
     int32_t  cap_free_slots;
+    /* Further free indices, one array per region exit that returned them in
+     * bulk. heap_alloc() takes from free_slots first and adopts the next
+     * chunk's array when free_slots runs dry. */
+    VmFreeSlotChunk* free_chunks;
+    /* Position of each index in its owning region's membership list (valid
+     * only while the index is listed there), so a survivor can be taken out
+     * of the list in O(1). Sized with `objects`. */
+    int32_t* slot_pos;
+    /* Work counters of the most recent region exit, read by the count-based
+     * scaling tests: objects the mark visited, region objects that survived,
+     * and object-table entries the exit touched one by one. */
+    uint64_t last_exit_marked;
+    uint64_t last_exit_survivors;
+    uint64_t last_exit_slot_ops;
+    uint64_t last_exit_freed;
+    int      last_exit_bulk;     /* 1 when the exit returned its indices in bulk */
+    /* Owning region depth of each object (0 = global heap), sized with
+     * `objects`: set at allocation, lowered when an exit promotes the object.
+     * NULL after an allocation failure, which disables the remembered-set
+     * mark. */
+    uint8_t*  slot_depth;
+    uint32_t* rem_stamp;         /* region_id an object was last remembered in */
+    uint32_t  next_region_id;
+    /* Mutations the write barrier did not see: a native call outside the
+     * audited list, a store whose value could not be classified, or a
+     * remembered-set entry that could not be recorded. A region whose exit
+     * sees this counter changed since its push marks from the whole heap. */
+    uint64_t  unbarriered_events;
+    int       evac_mark_depth;   /* nonzero: the mark follows only this depth */
+    int       last_exit_remembered; /* 1 when the last exit used the remembered set */
+    int32_t* evac_survivors;     /* region objects found live by the mark */
+    int32_t  n_evac_survivors;
+    int32_t  cap_evac_survivors;
+    int      evac_survivors_failed;
     /* Cumulative evacuator metrics, reported by `(vm-region-stats)`-style
      * diagnostics and asserted by tests/memory/vm_region_evacuator_test.sh. */
     uint64_t regions_reclaimed;
@@ -469,6 +536,21 @@ static void heap_init(Heap* h) {
     h->free_slots = NULL;
     h->n_free_slots = 0;
     h->cap_free_slots = 0;
+    h->free_chunks = NULL;
+    h->slot_pos = (int32_t*)malloc((size_t)h->capacity * sizeof(int32_t));
+    if (h->slot_pos) memset(h->slot_pos, 0xff, (size_t)h->capacity * sizeof(int32_t));
+    h->last_exit_marked = h->last_exit_survivors = 0;
+    h->last_exit_slot_ops = h->last_exit_freed = 0;
+    h->last_exit_bulk = 0;
+    h->evac_survivors = NULL;
+    h->n_evac_survivors = h->cap_evac_survivors = 0;
+    h->evac_survivors_failed = 0;
+    h->slot_depth = (uint8_t*)calloc((size_t)h->capacity, 1);
+    h->rem_stamp = (uint32_t*)calloc((size_t)h->capacity, sizeof(uint32_t));
+    h->next_region_id = 1;
+    h->unbarriered_events = 0;
+    h->evac_mark_depth = 0;
+    h->last_exit_remembered = 0;
     h->regions_reclaimed = 0;
     h->regions_pinned = 0;
     h->objects_reclaimed = 0;
@@ -590,7 +672,124 @@ static void heap_region_record_slot(Heap* h, int32_t slot) {
         rs->slots = grown;
         rs->cap_slots = cap;
     }
+    if (h->slot_pos && slot >= 0 && slot < h->capacity) h->slot_pos[slot] = rs->n_slots;
     rs->slots[rs->n_slots++] = slot;
+}
+
+/** @return 1 for the heap tags whose instances own a resource whose lifetime
+ *          is not a region's (the VM_EVAC_ROOT rows of the evacuator's
+ *          coverage table; vm_evac_assert_table_total() checks the two agree). */
+static inline int heap_type_is_region_root(int type) {
+    return type == HEAP_PORT || type == HEAP_FUTURE || type == 30 /* manifold */;
+}
+
+/** @brief Register @p slot, just typed @p type, with the innermost open region
+ *         if its subtype must survive that region's exit.
+ *
+ * Every site that gives a heap object a VM_EVAC_ROOT subtype calls this right
+ * after setting the type. A registration that cannot be recorded pins the
+ * region, so a missing entry can only cost reclamation. */
+static void heap_note_object_type(Heap* h, int32_t slot, int type) {
+    if (!heap_type_is_region_root(type)) return;
+    int d = h->regions.depth - 1;
+    if (d < 0 || d >= VM_ARENA_MAX_REGIONS) return;
+    VmHeapRegionSlots* rs = &h->region_slots[d];
+    if (rs->n_roots >= rs->cap_roots) {
+        int32_t cap = rs->cap_roots > 0 ? rs->cap_roots * 2 : 16;
+        int32_t* grown = (int32_t*)realloc(rs->roots, (size_t)cap * sizeof(int32_t));
+        if (!grown) {
+            rs->pinned = 1;
+            rs->pin_reason = "region root list could not grow";
+            return;
+        }
+        rs->roots = grown;
+        rs->cap_roots = cap;
+    }
+    rs->roots[rs->n_roots++] = slot;
+}
+
+/** @brief Grow the object table (and the per-index side arrays sized with it)
+ *         to @p new_cap entries. @return 0 on allocation failure, leaving the
+ *         table as it was. */
+static int heap_grow_table(Heap* h, int32_t new_cap) {
+    if (new_cap <= h->capacity) return 1;
+    HeapObject** grown =
+        (HeapObject**)realloc(h->objects, (size_t)new_cap * sizeof(HeapObject*));
+    if (!grown) return 0;
+    memset(grown + h->capacity, 0,
+           (size_t)(new_cap - h->capacity) * sizeof(HeapObject*));
+    h->objects = grown;
+    if (h->slot_pos) {
+        int32_t* pos = (int32_t*)realloc(h->slot_pos, (size_t)new_cap * sizeof(int32_t));
+        if (pos) {
+            memset(pos + h->capacity, 0xff, (size_t)(new_cap - h->capacity) * sizeof(int32_t));
+            h->slot_pos = pos;
+        } else {
+            /* Without positions a survivor cannot be taken out of its list in
+             * O(1); region exits fall back to walking the list. */
+            free(h->slot_pos);
+            h->slot_pos = NULL;
+        }
+    }
+    if (h->slot_depth) {
+        uint8_t* d = (uint8_t*)realloc(h->slot_depth, (size_t)new_cap);
+        if (d) {
+            memset(d + h->capacity, 0, (size_t)(new_cap - h->capacity));
+            h->slot_depth = d;
+        } else {
+            free(h->slot_depth);
+            h->slot_depth = NULL;
+        }
+    }
+    if (h->rem_stamp) {
+        uint32_t* r = (uint32_t*)realloc(h->rem_stamp, (size_t)new_cap * sizeof(uint32_t));
+        if (r) {
+            memset(r + h->capacity, 0, (size_t)(new_cap - h->capacity) * sizeof(uint32_t));
+            h->rem_stamp = r;
+        } else {
+            free(h->rem_stamp);
+            h->rem_stamp = NULL;
+        }
+    }
+    h->capacity = new_cap;
+    return 1;
+}
+
+/** @brief Make the next bulk-returned run of free indices the active free
+ *         list once the current one is empty. @return 1 if one was adopted. */
+static int heap_adopt_free_chunk(Heap* h) {
+    VmFreeSlotChunk* c = h->free_chunks;
+    if (!c || h->n_free_slots > 0) return 0;
+    h->free_chunks = c->next;
+    free(h->free_slots);                 /* empty: every entry was handed out */
+    h->free_slots = c->slots;
+    h->n_free_slots = c->n_slots;
+    h->cap_free_slots = c->cap_slots;
+    free(c);
+    return 1;
+}
+
+/** @brief Fold every bulk-returned run back into the flat free list, for the
+ *         callers that snapshot and restore `free_slots` by position. */
+static int heap_flatten_free_chunks(Heap* h) {
+    while (h->free_chunks) {
+        VmFreeSlotChunk* c = h->free_chunks;
+        if (h->n_free_slots == 0) { heap_adopt_free_chunk(h); continue; }
+        int64_t need = (int64_t)h->n_free_slots + c->n_slots;
+        if (need > INT32_MAX) return 0;
+        if (need > h->cap_free_slots) {
+            int32_t* grown = (int32_t*)realloc(h->free_slots, (size_t)need * sizeof(int32_t));
+            if (!grown) return 0;
+            h->free_slots = grown;
+            h->cap_free_slots = (int32_t)need;
+        }
+        memcpy(h->free_slots + h->n_free_slots, c->slots, (size_t)c->n_slots * sizeof(int32_t));
+        h->n_free_slots += c->n_slots;
+        h->free_chunks = c->next;
+        free(c->slots);
+        free(c);
+    }
+    return 1;
 }
 
 /** @brief Allocate a new (zeroed) HeapObject slot from the arena and
@@ -599,6 +798,7 @@ static void heap_region_record_slot(Heap* h, int32_t slot) {
  *         failure.
  */
 static int32_t heap_alloc(Heap* h) {
+    if (h->n_free_slots == 0) heap_adopt_free_chunk(h);
     if (h->n_free_slots == 0 && h->next_free >= h->capacity) {
         /* The object table is a growable pointer array, not a fixed pool.
          * It used to be sized once at HEAP_SIZE, which turned any workload
@@ -616,17 +816,11 @@ static int32_t heap_alloc(Heap* h) {
         int32_t new_cap = (h->capacity > 0) ? h->capacity * 2 : 1024;
         if (new_cap > ESHKOL_VM_HEAP_MAX_SIZE || new_cap < 0)
             new_cap = ESHKOL_VM_HEAP_MAX_SIZE;
-        HeapObject** grown =
-            (HeapObject**)realloc(h->objects, (size_t)new_cap * sizeof(HeapObject*));
-        if (!grown) {
+        if (!heap_grow_table(h, new_cap)) {
             fprintf(stderr, "ERROR: VM heap object table growth to %d objects failed\n",
                     (int)new_cap);
             return -1;
         }
-        memset(grown + h->capacity, 0,
-               (size_t)(new_cap - h->capacity) * sizeof(HeapObject*));
-        h->objects = grown;
-        h->capacity = new_cap;
     }
     HeapObject* obj = (HeapObject*)vm_alloc(&h->regions, sizeof(HeapObject));
     if (!obj) { fprintf(stderr, "ARENA OOM\n"); return -1; }
@@ -650,9 +844,83 @@ static int32_t heap_alloc(Heap* h) {
         free(h->ad_pair_nodes[slot].captures);
         h->ad_pair_nodes[slot] = (VmAdPairNodes){0, -1, -1, NULL, 0};
     }
+    if (h->slot_depth) h->slot_depth[slot] = (uint8_t)h->regions.depth;
+    if (h->rem_stamp) h->rem_stamp[slot] = 0;
     if (h->regions.depth > 0) heap_region_record_slot(h, slot);
     heap_check_budget(h);
     return slot;
+}
+
+/** @return 1 and the heap index when @p v names a heap object, 0 for an
+ *          immediate, -1 for a ValType this classification does not know.
+ *
+ * TOTAL over ValType, shared by the write barrier and the region evacuator
+ * (vm_evac_value_ref). A new ValType falls to -1, which both treat as "could
+ * be a reference": the barrier counts an unbarriered event, the evacuator
+ * pins. */
+static int heap_value_ref(Value v, int32_t* out_index) {
+    switch ((int)v.type) {
+    case VAL_NIL: case VAL_INT: case VAL_FLOAT: case VAL_BOOL:
+    case VAL_VOID: case VAL_CHAR: case VAL_EOF:
+        return 0;
+    case VAL_PAIR: case VAL_CLOSURE: case VAL_STRING: case VAL_VECTOR:
+    case VAL_TENSOR: case VAL_KB: case VAL_COMPLEX: case VAL_RATIONAL:
+    case VAL_BIGNUM: case VAL_DUAL: case VAL_FACTOR_GRAPH: case VAL_CONTINUATION:
+    case VAL_WORKSPACE: case VAL_SUBST: case VAL_HASH: case VAL_BYTEVECTOR:
+    case VAL_PARAMETER_OBJ: case VAL_AD_TAPE: case VAL_ERROR_OBJ:
+    case VAL_MANIFOLD: case VAL_PORT: case VAL_HYPER_DUAL:
+    case VAL_RIEMANNIAN_ADAM_STATE: case VAL_FUTURE: case VAL_MULTI_VALUE:
+    case VAL_SYMBOL: case VAL_I128: case VAL_PRNG:
+        *out_index = v.as.ptr;
+        return 1;
+    default:
+        return -1;
+    }
+}
+
+/** @brief Record a mutation the write barrier could not account for, so the
+ *         exit of every region open now marks from the whole heap. */
+static inline void heap_note_unbarriered(Heap* h) {
+    if (h->regions.depth > 0) h->unbarriered_events++;
+}
+
+/** @brief Add @p container to the remembered set of the region at depth
+ *         @p depth (1-based), once per region. */
+static void heap_remember(Heap* h, int depth, int32_t container) {
+    VmHeapRegionSlots* rs = &h->region_slots[depth - 1];
+    if (h->rem_stamp[container] == rs->region_id) return;
+    if (rs->n_remembered >= rs->cap_remembered) {
+        int32_t cap = rs->cap_remembered > 0 ? rs->cap_remembered * 2 : 64;
+        int32_t* grown = (int32_t*)realloc(rs->remembered, (size_t)cap * sizeof(int32_t));
+        if (!grown) { h->unbarriered_events++; return; }
+        rs->remembered = grown;
+        rs->cap_remembered = cap;
+    }
+    rs->remembered[rs->n_remembered++] = container;
+    h->rem_stamp[container] = rs->region_id;
+}
+
+/** @brief Region write barrier: @p v has just been stored into heap object
+ *         @p container.
+ *
+ * When the stored object belongs to a younger region than the container, the
+ * container is remembered by that region: at its exit the region marks from
+ * the container's fields as well as from the root set. Stores into the
+ * operand stack need no barrier (the stack is a root). Every store into an
+ * existing heap object made by VM opcodes goes through here; native calls
+ * outside the audited list count as unbarriered instead
+ * (vm_native_store_audited). */
+static void heap_write_barrier(Heap* h, int32_t container, Value v) {
+    if (h->regions.depth <= 0) return;
+    int32_t vi = -1;
+    int kind = heap_value_ref(v, &vi);
+    if (kind == 0) return;
+    if (kind < 0 || !h->slot_depth || !h->rem_stamp) { h->unbarriered_events++; return; }
+    if (vi < 0 || vi >= h->capacity || container < 0 || container >= h->capacity) return;
+    int dv = h->slot_depth[vi], dc = h->slot_depth[container];
+    if (dv <= dc) return;                      /* value lives at least as long */
+    if (dv > h->regions.depth) { h->unbarriered_events++; return; }
+    heap_remember(h, dv, container);
 }
 
 /** @brief Push a new arena region scope onto the heap (see OALR — objects
@@ -663,8 +931,21 @@ static int heap_region_push(Heap* h, const char* name, size_t size_hint) {
     int d = h->regions.depth - 1;
     if (d >= 0 && d < VM_ARENA_MAX_REGIONS) {
         h->region_slots[d].n_slots = 0;
+        h->region_slots[d].n_roots = 0;
+        h->region_slots[d].n_remembered = 0;
         h->region_slots[d].pinned = 0;
         h->region_slots[d].pin_reason = NULL;
+        h->region_slots[d].unbarriered_at_push = h->unbarriered_events;
+        if (h->next_region_id == 0) {
+            /* The stamp space wrapped: forget every stamp so no object reads
+             * as already remembered by a region that merely reuses an id. */
+            if (h->rem_stamp) memset(h->rem_stamp, 0, (size_t)h->capacity * sizeof(uint32_t));
+            for (int i = 0; i < VM_ARENA_MAX_REGIONS; i++) h->region_slots[i].region_id = 0;
+            h->next_region_id = 1;
+            for (int i = 0; i <= d; i++) h->region_slots[i].region_id = h->next_region_id++;
+        } else {
+            h->region_slots[d].region_id = h->next_region_id++;
+        }
     }
     return 1;
 }
@@ -736,8 +1017,23 @@ static void vm_evac_assert_table_total(void);
  *         table. */
 static void heap_destroy(Heap* h) {
     vm_region_stack_destroy(&h->regions);
-    for (int i = 0; i < VM_ARENA_MAX_REGIONS; i++) free(h->region_slots[i].slots);
+    for (int i = 0; i < VM_ARENA_MAX_REGIONS; i++) {
+        free(h->region_slots[i].slots);
+        free(h->region_slots[i].roots);
+        free(h->region_slots[i].remembered);
+    }
+    free(h->slot_depth); h->slot_depth = NULL;
+    free(h->rem_stamp); h->rem_stamp = NULL;
     memset(h->region_slots, 0, sizeof(h->region_slots));
+    while (h->free_chunks) {
+        VmFreeSlotChunk* c = h->free_chunks;
+        h->free_chunks = c->next;
+        free(c->slots);
+        free(c);
+    }
+    free(h->slot_pos); h->slot_pos = NULL;
+    free(h->evac_survivors); h->evac_survivors = NULL;
+    h->n_evac_survivors = h->cap_evac_survivors = 0;
     free(h->markbits);   h->markbits = NULL;   h->markbits_cap = 0;
     free(h->mark_stack); h->mark_stack = NULL; h->mark_stack_n = h->mark_stack_cap = 0;
     free(h->free_slots); h->free_slots = NULL; h->n_free_slots = h->cap_free_slots = 0;
@@ -860,6 +1156,13 @@ typedef struct {
 
 #define VM_INITIAL_HANDLER_CAP 16
 
+/* One active dynamic-wind extent (or parameterize binding, whose `after`
+ * names the parameter object). The stack grows with nesting depth; the
+ * ceiling only bounds memory, and reaching it raises a catchable error. */
+typedef struct { Value before; Value after; } VmWindEntry;
+#define VM_INITIAL_WIND_CAP 32
+#define VM_MAX_WIND_DEPTH (1 << 22)
+
 /*******************************************************************************
  * VM State
  ******************************************************************************/
@@ -958,8 +1261,9 @@ typedef struct VM {
     VmSymbolCacheEntry symbol_cache[64];
 
     /* Dynamic-wind stack */
-    struct { Value before; Value after; } wind_stack[32];
+    VmWindEntry* wind_stack;
     int n_winds;
+    int wind_cap;
 
     /* STORE/CONTROL boundary: stack slots [0, global_top) hold top-level
      * bindings (the store), everything at or above is operand/frame state
@@ -978,8 +1282,9 @@ typedef struct VM {
     /* Dynamic parameter bindings parallel dynamic-wind for VM exception
      * unwinding.  Each entry names a VmParameter whose stack received an
      * actual native 702 push; normal 703 and exceptional exits pop LIFO. */
-    Value parameter_bindings[64];
+    Value* parameter_bindings;
     int n_parameter_bindings;
+    int parameter_binding_cap;
 
     /* The standard port parameter objects current-input-port (0),
      * current-output-port (1) and current-error-port (2), made on first use
@@ -1302,6 +1607,7 @@ static void vm_close_open_upvalues_from(VM* vm, int first_dead_slot) {
             cl->closure.open_slots && cl->closure.open_slots[e.uv] == e.slot) {
             if (e.slot >= 0 && e.slot < vm->sp) {
                 cl->closure.upvalues[e.uv] = vm->stack[e.slot];
+                heap_write_barrier(&vm->heap, e.obj, vm->stack[e.slot]);
                 if (vm->active_tape && !heap_ad_indexed_node_set(&vm->heap, e.obj,
                         vm->ad_tape_generation, e.uv, cl->closure.n_upvalues,
                         vm->ad_node_map[e.slot])) {
@@ -1364,6 +1670,35 @@ static int vm_ensure_handler_capacity(VM* vm, int need) {
     vm->handler_stack = grown;
     vm->handler_cap = cap;
     return 1;
+}
+
+/* Grow a dynamic-extent array (wind entries, parameter bindings) to hold
+ * @p need elements. Returns 0 past VM_MAX_WIND_DEPTH or when memory runs out;
+ * the caller raises a catchable error in that case. */
+static int vm_grow_extent_array(void** items, int* cap, int need, size_t elem,
+                                int initial) {
+    if (need < 0 || need > VM_MAX_WIND_DEPTH) return 0;
+    if (need <= *cap) return 1;
+    int grown_cap = *cap > 0 ? *cap : initial;
+    while (grown_cap < need) grown_cap *= 2;
+    if (grown_cap > VM_MAX_WIND_DEPTH) grown_cap = VM_MAX_WIND_DEPTH;
+    void* grown = realloc(*items, (size_t)grown_cap * elem);
+    if (!grown) return 0;
+    *items = grown;
+    *cap = grown_cap;
+    return 1;
+}
+
+static int vm_ensure_wind_capacity(VM* vm, int need) {
+    return vm && vm_grow_extent_array((void**)&vm->wind_stack, &vm->wind_cap, need,
+                                      sizeof(*vm->wind_stack), VM_INITIAL_WIND_CAP);
+}
+
+static int vm_ensure_parameter_binding_capacity(VM* vm, int need) {
+    return vm && vm_grow_extent_array((void**)&vm->parameter_bindings,
+                                      &vm->parameter_binding_cap, need,
+                                      sizeof(*vm->parameter_bindings),
+                                      VM_INITIAL_WIND_CAP);
 }
 
 static void vm_release_handler(VmExceptionHandler* handler) {
@@ -1556,6 +1891,12 @@ static void vm_init(VM* vm) {
     vm->handler_stack = (VmExceptionHandler*)calloc(
         (size_t)vm->handler_cap, sizeof(*vm->handler_stack));
     if (!vm->handler_stack) vm->handler_cap = 0;
+    vm->wind_stack = NULL;
+    vm->wind_cap = 0;
+    (void)vm_ensure_wind_capacity(vm, VM_INITIAL_WIND_CAP);
+    vm->parameter_bindings = NULL;
+    vm->parameter_binding_cap = 0;
+    (void)vm_ensure_parameter_binding_capacity(vm, VM_INITIAL_WIND_CAP);
     vm->native_policy = ESHKOL_VM_NATIVE_POLICY_DESKTOP;
     vm->active_tape = NULL;
     memset(vm->ad_node_map, -1, sizeof(vm->ad_node_map));
@@ -1768,6 +2109,15 @@ static int add_constant(VM* vm, Value v) {
 typedef struct { Value* items; int len; int cap; } VmVector;
 
 static void print_value_mode(VM* vm, Value v, int write_syntax);
+
+/* A procedure prints as #<procedure>, as native prints a procedure that
+ * carries no source datum. Display and write agree. */
+static void vm_print_closure(VM* vm, Value v, VmPort* port, int write_syntax) {
+    (void)vm; (void)v; (void)write_syntax;
+    static const char text[] = "#<procedure>";
+    if (port) vm_port_write_cstr(port, text);
+    else printf("%s", text);
+}
 static void print_value(VM* vm, Value v);
 
 /**
@@ -1981,7 +2331,7 @@ static void print_value_step(VM* vm, Value v, int write_syntax, PrintWorkStack* 
             }
             break;
         }
-        case VAL_CLOSURE: printf("<closure@%d>", v.as.ptr); break;
+        case VAL_CLOSURE: vm_print_closure(vm, v, NULL, write_syntax); break;
         case VAL_COMPLEX: {
             VmComplex* z = (VmComplex*)vm->heap.objects[v.as.ptr]->opaque.ptr;
             if (z) {
@@ -2168,12 +2518,13 @@ static void vm_op_arith(VM* vm, char op);
 
 /* Validate fixed-arity closures at the call boundary, before their body can
  * read argument locals. Unknown metadata remains permissive for legacy
- * anonymous closures; 255 is the compiler's variadic sentinel. */
+ * anonymous closures; variadic closures check their own minimum when they
+ * pack the rest list. */
 static void vm_raise_error_msg(VM* vm, const char* msg);   /* vm_native.c */
 
 /* The one closure admission rule for argument count (SW-217): a closure is
- * entered only with exactly its declared arity (255 = variadic, checked by its
- * own rest-packing prologue). A mismatch raises a catchable condition with the
+ * entered only with exactly its declared arity (a variadic closure is checked
+ * by its own rest-packing prologue). A mismatch raises a catchable condition with the
  * shared "Arity mismatch: " wording (arity_contract.h), the same one native
  * raises at its closure call boundary; with no handler it is fatal as before.
  * Returns 0 on a mismatch: the caller does not enter the closure, and resumes
@@ -2181,7 +2532,7 @@ static void vm_raise_error_msg(VM* vm, const char* msg);   /* vm_native.c */
 static int vm_check_closure_arity(VM* vm, const HeapObject* cl, int argc) {
     if (!cl || cl->type != HEAP_CLOSURE) return 0;
     const int expected = cl->closure.arity;
-    if (expected >= 0 && expected != 255 && expected != argc) {
+    if (expected >= 0 && expected != argc) {
         char msg[192];
         eshkol_format_arity_mismatch(msg, sizeof(msg), "<procedure>", expected, argc);
         if (vm) vm_raise_error_msg(vm, msg);
@@ -2357,6 +2708,7 @@ typedef struct {
     int32_t _hp = heap_alloc(&(vm)->heap); \
     if (_hp < 0) { (vm)->error = 1; break; } \
     (vm)->heap.objects[_hp]->type = (heap_type); \
+    heap_note_object_type(&(vm)->heap, _hp, (heap_type)); \
     (vm)->heap.objects[_hp]->opaque.ptr = (ptr_val); \
     vm_push((vm), (Value){.type = (val_type), .as.ptr = _hp}); \
 } while(0)

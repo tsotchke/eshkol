@@ -758,9 +758,9 @@ struct eshkol_closure {
     uint64_t sexpr_ptr;             // S-expression for display
     const char* name;               // Bound name, or NULL
     uint8_t return_type;            // Return type category
-    uint8_t input_arity;            // Expected arguments
+    uint8_t input_arity;            // Expected arguments, low byte
     uint8_t flags;                  // Variadic, etc.
-    uint8_t reserved;
+    uint8_t input_arity_high;       // Expected arguments, high byte
     uint32_t hott_type_id;          // HoTT type ID
 }
 ```

@@ -1,0 +1,38 @@
+;; dynamic-wind and parameterize nest without a fixed depth limit, and an
+;; escape from the innermost extent runs every after thunk, innermost first.
+;; OUTPUT: 5
+;; OUTPUT: (100 100)
+;; OUTPUT: escaped
+;; OUTPUT: (200 200)
+;; OUTPUT: 150
+;; OUTPUT: 0
+;; OUTPUT: (caught 0)
+;; OUTPUT: (250 250)
+(define entered 0)
+(define left 0)
+(define (wind n thunk)
+  (if (= n 0)
+      (thunk)
+      (dynamic-wind
+        (lambda () (set! entered (+ entered 1)))
+        (lambda () (wind (- n 1) thunk))
+        (lambda () (set! left (+ left 1))))))
+(display (wind 100 (lambda () 5))) (newline)
+(display (list entered left)) (newline)
+(set! entered 0)
+(set! left 0)
+(display (call-with-current-continuation
+          (lambda (k) (wind 200 (lambda () (k 'escaped))))))
+(newline)
+(display (list entered left)) (newline)
+(define p (make-parameter 0))
+(define (bind n)
+  (if (= n 0)
+      (p)
+      (parameterize ((p (+ (p) 1))) (bind (- n 1)))))
+(display (bind 150)) (newline)
+(display (p)) (newline)
+(display (guard (e (#t (list 'caught (p))))
+           (parameterize ((p 1)) (wind 50 (lambda () (raise 'boom))))))
+(newline)
+(display (list entered left)) (newline)

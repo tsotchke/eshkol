@@ -26,7 +26,7 @@
  */
 extern "C" int64_t eshkol_closure_get_arity(const eshkol_closure_t* closure) {
     if (!closure) return -1;
-    return (int64_t)closure->input_arity;
+    return (int64_t)ESHKOL_CLOSURE_ARITY(closure);
 }
 
 /**

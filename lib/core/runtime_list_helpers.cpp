@@ -943,6 +943,35 @@ void eshkol_raise_improper_list(const char* msg) {
                          msg ? msg : "improper list");
 }
 
+/**
+ * @brief Refuse a value that an iteration procedure was handed instead of a
+ *        list, naming the procedure.
+ *
+ * The iterators stop when their cursor is the empty list, so a value that is
+ * not a list at all used to read as "already finished" and the whole call
+ * became a silent no-op: `(for-each f 0)` did nothing and answered, where the
+ * bytecode engine raised on taking the car of 0. R7RS asks these procedures
+ * for lists; this is the refusal both engines now make.
+ */
+void eshkol_require_list_argument(const eshkol_tagged_value_t* value, const char* who) {
+    if (!value) return;
+    const uint8_t type = ESHKOL_GET_BASE_TYPE(value->type);
+    if (type == ESHKOL_VALUE_NULL) return;
+    /* The empty list also travels as a pointer-tagged zero, under either cons
+     * tag: a region exit's multi-value result is built that way. */
+    if ((type == ESHKOL_VALUE_HEAP_PTR || type == ESHKOL_VALUE_CONS_PTR) &&
+        value->data.ptr_val == 0) {
+        return;
+    }
+    /* One predicate decides what a pair is, for every reader in this file: it
+     * accepts the dedicated CONS_PTR tag as well as a header-carrying
+     * HEAP_PTR, and null-checks the header before reading it. */
+    if (tagged_is_cons(value)) return;
+    eshkol_runtime_fatal(ESHKOL_EXCEPTION_TYPE_ERROR,
+                         "%s: argument is not a list",
+                         who ? who : "iteration");
+}
+
 /** @brief Reset the calling thread's recursion-depth counter to 0 (e.g. after recovering from a caught exception). */
 void eshkol_reset_recursion_depth(void) {
     __eshkol_recursion_depth = 0;

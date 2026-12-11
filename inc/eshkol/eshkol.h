@@ -1476,6 +1476,46 @@ ESHKOL_STATIC_ASSERT(sizeof(eshkol_closure_env_t) == sizeof(uint64_t),
 #define ESHKOL_CLOSURE_FLAG_NAMED          CLOSURE_FLAG_NAMED     // Alias for consistency
 
 /**
+ * @brief Most parameters a procedure may declare, on every engine.
+ *
+ * A declaration wider than this is refused where it is written, by the native
+ * code generator and by the bytecode compiler, with the same diagnostic.
+ * The bound is the point up to which native compilation stays linear in the
+ * parameter count: a call passes one staged argument per parameter, and the
+ * parameter list itself costs one argument slot each.
+ */
+#define ESHKOL_MAX_PARAMETERS 4096
+
+/**
+ * @brief Most FIXED parameters a procedure may have to be called through a
+ *        procedure VALUE (a closure, rather than by name).
+ *
+ * A call through a value does not know which procedure it will enter, so it
+ * dispatches on the arity the callee reports: one arm per fixed arity, each
+ * entering the procedure with that many arguments. The arms are quadratic in
+ * this bound and nothing else at a call site is, so the bound is what keeps a
+ * wide call linear in its argument count. It is also the range a closure
+ * object records its arity in (@ref eshkol_closure_t::input_arity).
+ *
+ * A procedure with more fixed parameters than this is still declared and
+ * called by name; applying it as a value raises a catchable error that names
+ * the limit. Both engines use the same wording.
+ */
+#define ESHKOL_MAX_VALUE_CALL_PARAMETERS 255
+
+/**
+ * @brief Most arguments one call may spell out, on every engine.
+ *
+ * A call site stages one argument slot per argument and the code generator
+ * emits one store and one load for each, so its own cost is linear; the
+ * engines' argument counts, staging widths and bytecode operands are all
+ * described in sixteen bits. A call that spells out more than this is refused
+ * where it is written, with the same diagnostic on both engines, rather than
+ * compiled into something no engine can describe.
+ */
+#define ESHKOL_MAX_CALL_ARGUMENTS 65535
+
+/**
  * @brief Full closure object: function pointer plus captured environment.
  *
  * Allocated whenever a closure-returning form (lambda, named let, etc.)
@@ -1492,15 +1532,65 @@ typedef struct eshkol_closure {
     uint64_t sexpr_ptr;                   // Pointer to S-expression representation for homoiconicity
     const char* name;                     // Bound name from (define name ...) or NULL for anonymous lambdas
     uint8_t return_type;                  // Return type category (CLOSURE_RETURN_*)
-    uint8_t input_arity;                  // Number of expected input arguments (0-255)
+    uint8_t input_arity;                  // Low 8 bits of the expected argument count
     uint8_t flags;                        // Additional flags (CLOSURE_FLAG_VARIADIC, etc.)
-    uint8_t reserved;                     // Padding for alignment
+    uint8_t input_arity_high;             // High 8 bits of that count: see ESHKOL_CLOSURE_ARITY
     uint32_t hott_type_id;                // HoTT TypeId for the return type (0 = unknown)
 } eshkol_closure_t;
+
+/**
+ * @brief A closure's declared argument count (its fixed count when variadic).
+ *
+ * The count is kept in two bytes rather than one so that it can describe
+ * every procedure up to ESHKOL_MAX_PARAMETERS. The low byte keeps the offset
+ * the field has always had, and the high byte occupies what was padding, so
+ * nothing else in the object moved.
+ */
+#define ESHKOL_CLOSURE_ARITY(closure) \
+    ((uint32_t)(closure)->input_arity | ((uint32_t)(closure)->input_arity_high << 8))
+
+/** @brief Store @p arity in a closure's two arity bytes. */
+#define ESHKOL_CLOSURE_SET_ARITY(closure, arity)                      \
+    do {                                                              \
+        (closure)->input_arity = (uint8_t)((arity) & 0xFF);           \
+        (closure)->input_arity_high = (uint8_t)(((arity) >> 8) & 0xFF); \
+    } while (0)
+
+/**
+ * @brief Pack the metadata a closure allocation carries beside its arity.
+ *
+ * return_type occupies bits 0-7, the argument count bits 8-23 (sixteen, so
+ * ESHKOL_MAX_PARAMETERS fits), and the HoTT type id the bits above it.
+ */
+#define ESHKOL_CLOSURE_RETURN_TYPE_INFO(return_type, arity, hott_type_id) \
+    ((uint64_t)((return_type) & 0xFF) |                                   \
+     (((uint64_t)(arity) & 0xFFFF) << 8) |                                \
+     ((uint64_t)(hott_type_id) << 24))
+#define ESHKOL_CLOSURE_INFO_RETURN_TYPE(info) ((uint8_t)((info) & 0xFF))
+#define ESHKOL_CLOSURE_INFO_ARITY(info) ((uint32_t)(((info) >> 8) & 0xFFFF))
+#define ESHKOL_CLOSURE_INFO_HOTT_ID(info) ((uint32_t)(((info) >> 24) & 0xFFFFFFFF))
 
 // Compile-time size validation for closure structure
 ESHKOL_STATIC_ASSERT(sizeof(eshkol_closure_t) == 40,
                      "Closure structure must be 40 bytes for alignment");
+// Generated code addresses these fields by byte offset, and the browser lite
+// runtimes write them by offset too, so a reorder has to be a compile error
+// here rather than a wrong answer there. The object-ABI fingerprint pins the
+// object HEADER, which every object shares; a single object's field order is
+// pinned here, and a stale artifact is refused by the stdlib identity digest
+// and the JIT object-cache key, both derived from this header's contents.
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, return_type) == 32,
+                     "closure return_type must stay at offset 32");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity) == 33,
+                     "closure arity low byte must stay at offset 33");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, flags) == 34,
+                     "closure flags must stay at offset 34");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity_high) == 35,
+                     "closure arity high byte must stay at offset 35");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, hott_type_id) == 36,
+                     "closure HoTT type id must stay at offset 36");
+ESHKOL_STATIC_ASSERT(ESHKOL_MAX_PARAMETERS <= 0xFFFF,
+                     "a procedure's arity must fit the two bytes the closure records it in");
 
 // Helper macros for closure type queries
 #define CLOSURE_RETURNS_VECTOR(closure) ((closure)->return_type == CLOSURE_RETURN_VECTOR)
@@ -2025,6 +2115,17 @@ typedef struct eshkol_tail_transfer {
     uint32_t pending;   // 1 while a transfer is queued; the driver clears it
     uint32_t argc;      // Number of live slots in argv
     void* target;       // Uniform entry: eshkol_tagged_value_t (*)(const eshkol_tagged_value_t*, uint64_t)
+    // Field order is part of the compiled ABI: generated code addresses argv
+    // by byte offset. A change here cannot be read by an older artifact,
+    // because both caches key on content that includes this header -- the
+    // precompiled stdlib carries an identity symbol derived from a digest of
+    // inc/eshkol/* (a stale stdlib.o or .bc is refused by name at load), and
+    // the JIT object cache keys on a hash of the bitcode those offsets are
+    // compiled into.
+    void* handoff;      // Code address a closure uniform entry is about to enter; that
+                        // procedure's driver consumes it and runs its body without
+                        // driving, leaving any transfer it queues to the driver that
+                        // dispatched it. NULL otherwise.
     eshkol_tagged_value_t argv[ESHKOL_TAIL_TRANSFER_MAX_ARGS];
 } eshkol_tail_transfer_t;
 
@@ -2037,6 +2138,14 @@ typedef struct eshkol_tail_transfer {
  * @return Never NULL.
  */
 eshkol_tail_transfer_t* eshkol_tail_transfer_slot(void);
+
+/**
+ * @brief Drop any queued tail transfer and pending hand-off for this thread.
+ *
+ * Called where compiled code catches an exception or resumes a continuation:
+ * the records belong to frames that no longer exist.
+ */
+void eshkol_tail_transfer_reset(void);
 
 /**
  * @brief Enters a nullary procedure on behalf of the runtime.

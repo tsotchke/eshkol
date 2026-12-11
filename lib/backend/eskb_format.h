@@ -21,7 +21,34 @@
 
 /* ── Magic & Version ── */
 #define ESKB_MAGIC   0x45534B42  /* "ESKB" */
+/* The version a file is written with when it needs nothing newer, and the
+ * newest version this build reads. A feature that changes what the running
+ * VM must understand raises the version of the files that use it, and only
+ * of those files: a program that uses no such feature keeps writing
+ * ESKB_VERSION so older builds go on reading it. An older build rejects a
+ * newer file by version, with its ordinary diagnostic, instead of executing
+ * instructions it has no handler for.
+ *
+ * 3: two things a version 2 reader could not take. Packed-append native ids,
+ *    emitted for a string or symbol literal longer than
+ *    ESHKOL_VM_PACKED_LITERAL_PIECE_BYTES; and a function descriptor whose
+ *    parameter field is a LEB128 code (0 = variadic, k + 1 = k fixed
+ *    parameters) rather than version 2's single byte (255 = variadic), which
+ *    cannot describe a procedure of 255 or more parameters. The field's
+ *    encoding follows the FILE's version, so a module that needs either gets
+ *    both; a module that needs neither keeps writing version 2 and older
+ *    builds go on reading it. */
 #define ESKB_VERSION 2
+#define ESKB_VERSION_PACKED_APPEND 3
+#define ESKB_VERSION_WIDE_ARITY 3
+#define ESKB_VERSION_MAX 3
+/* In-memory descriptor arity for a variadic function. */
+#define ESKB_ARITY_VARIADIC (-2)
+#define ESKB_ARITY_MAX ((1 << 20) - 1)
+
+static inline int eskb_version_supported(uint32_t version) {
+    return version >= ESKB_VERSION && version <= ESKB_VERSION_MAX;
+}
 
 /* ── Section IDs ── */
 #define ESKB_SECTION_CONST  0  /* Constant pool */
@@ -61,7 +88,7 @@ typedef struct {
 /* ── Function descriptor (in-memory, not on-disk) ── */
 typedef struct {
     char     name[128];
-    uint8_t  n_params;
+    int32_t  n_params;   /* fixed count, or ESKB_ARITY_VARIADIC */
     uint16_t n_locals;
     uint32_t n_upvalues;
     uint32_t code_offset;  /* offset into code array */

@@ -1,0 +1,34 @@
+;; A closure keeps the variable it captured after the scope that held it is
+;; gone, including when the procedure that makes it is an internal define in a
+;; top-level `let`, and when it is captured inside a dynamic-wind extent. An
+;; internal define of a name the prelude also binds establishes its own
+;; location and leaves the prelude's alone.
+;; STDLIB: yes
+;; OUTPUT: 2
+;; OUTPUT: 1
+;; OUTPUT: 5
+;; OUTPUT: 7
+;; OUTPUT: (6 6)
+;; OUTPUT: 15
+(define g1 #f)
+(let ((x 2))
+  (define (outer) (lambda () x))
+  (set! g1 (outer)))
+(display (g1)) (newline)
+(define g0 (let ((x 1)) (define (outer) (lambda () x)) (outer)))
+(let ((y 99)) y)
+(display (g0)) (newline)
+(let ((q 1)) (define car 5) (display car) (newline))
+(display (car '(7 8))) (newline)
+(define g5 #f)
+(define (w k)
+  (dynamic-wind (lambda () #t)
+                (lambda () (let ((i (* k 2))) (set! g5 (lambda () i)) i))
+                (lambda () #t)))
+(display (list (w 3) (g5))) (newline)
+(define g6 #f)
+(let ((a 10))
+  (define (make) (lambda (b) (+ a b)))
+  (define helper (make))
+  (set! g6 (lambda () (helper 5))))
+(display (g6)) (newline)
