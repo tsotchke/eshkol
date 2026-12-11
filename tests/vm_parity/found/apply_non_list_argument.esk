@@ -1,0 +1,6 @@
+; FILED: apply whose final argument is not a list returns a value natively;
+; the VM raises "apply: final argument must be a proper list".
+; native -r : 0
+; vm        : error
+(display (apply + 0))
+(newline)
