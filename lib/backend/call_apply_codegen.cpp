@@ -141,6 +141,15 @@ void CallApplyCodegen::requireProperList(Value* list) {
     b.CreateCondBr(tagged_.isNull(fast), ok_bb, not_null_bb);
 
     b.SetInsertPoint(not_null_bb);
+    // An empty list also travels as a heap pointer whose payload is zero (the
+    // rest-list tail is built that way), and reading an object header off that
+    // payload would fault. Treat it as the end of the list, as every other
+    // walker in the tree does.
+    BasicBlock* nonzero_bb = BasicBlock::Create(ctx_.context(), "apply_list_nonzero", fn);
+    b.CreateCondBr(b.CreateICmpEQ(tagged_.unpackInt64(fast),
+                                  ConstantInt::get(ctx_.int64Type(), 0)),
+                   ok_bb, nonzero_bb);
+    b.SetInsertPoint(nonzero_bb);
     b.CreateCondBr(tagged_.isCons(fast), pair_bb, bad_bb);
 
     b.SetInsertPoint(pair_bb);
@@ -879,7 +888,14 @@ void CallApplyCodegen::emitApplyArityCheck(Function* func, Value* list_int,
     count->addIncoming(next_count, step_exit);
 
     b.SetInsertPoint(done_bb);
-    const uint64_t expected = is_variadic ? fixed_params : (uint64_t)func->arg_size();
+    // Capture storage arrives as trailing POINTER parameters, so the
+    // user-visible count is the leading run of tagged values.
+    uint64_t declared = 0;
+    for (llvm::Type* t : func->getFunctionType()->params()) {
+        if (t != ctx_.taggedValueType()) break;
+        ++declared;
+    }
+    const uint64_t expected = is_variadic ? fixed_params : declared;
     Value* expected_val = ConstantInt::get(ctx_.int64Type(), expected);
     Value* bad = is_variadic ? b.CreateICmpULT(count, expected_val)
                              : b.CreateICmpNE(count, expected_val);
