@@ -16,15 +16,30 @@ Usage:
     eshkol_certcheck.py --dir DIR
     eshkol_certcheck.py --strict ...      conditional claims count as failures
     eshkol_certcheck.py --trusted-base    print the trusted-base statement
+    eshkol_certcheck.py --expect-subject sha256:HEX ...
+                                          every claim of a kind that has a
+                                          subject must be about exactly this one
+    eshkol_certcheck.py --memory-limit-mib N ...
+                                          cap the process address space
 
 Exit status 0 iff every claim in every file is ACCEPTED (or CONDITIONAL
-without --strict); 1 if any claim is REJECTED; 2 on a usage error.
+without --strict); 1 if any claim is REJECTED or its subject is not the
+expected one; 3 if none is rejected but one is INCONCLUSIVE (the checker
+ran out of a stated resource limit: nothing is asserted about the claim);
+2 on a usage error.
+
+Every document is also subject to document limits (encoded size, number of
+claims, length of a JSON integer literal, and the aggregate work and term
+products of its ideal_invariance and polynomial_map_invariance claims); a document beyond one of them is
+INCONCLUSIVE with an identifier resource.document-* or
+resource.json-integer-digits. Malformed JSON is REJECTED.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import math
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -82,6 +97,16 @@ Per kind (theorem relied on):
   cohomology_class        z = D w (coboundary); or U D V = diag(d) with U, V
                           invertible over Z and (U z)_i not divisible by d_i
                           (d_i = 0 past the rank), impossible for z in D Z^n.
+  ideal_invariance        Leibniz: X(g f) = X(g) f + g X(f) for a derivation X
+                          of Q[x1..xn]; so X(f_i) = sum_j C_ij f_j for every
+                          generator gives X(I) inside I = <f_1..f_s>. The
+                          checker differentiates the generators itself. It
+                          says nothing about flows, varieties or finite steps.
+  polynomial_map_invariance
+                          Substitution x -> T(x) is a ring homomorphism of
+                          Q[x1..xn]. The checker forms every g o T itself and
+                          requires g o T - g = 0. It says nothing about
+                          ideals, vector fields or maps with denominators.
 """
 
 
@@ -615,6 +640,436 @@ def k_cohomology_class(inp, out, wit):
     return "not a coboundary over Z"
 
 
+# ---------------------------------------------------------------------------
+# ideal_invariance: X(I) inside I for I = <f_1..f_s> in Q[x_1..x_n]
+#
+# Subject (inputs): schema, ring (coefficients, ordered variables), generators,
+# field. Witness: the cofactor matrix C. The checker computes every Lie
+# derivative X(f_i) = sum_k X_k * d f_i / d x_k itself and requires
+# X(f_i) - sum_j C_ij f_j to have no terms. Polynomials are canonical term
+# lists; a non-canonical encoding is rejected, never normalized.
+#
+# Failure classes carry stable identifiers:
+#   invalid.*      the claim is not a valid certificate          REJECTED
+#   unsupported.*  outside the version 1 arithmetic fragment     REJECTED
+#   resource.*     a stated limit was reached                    INCONCLUSIVE
+#   subject.*      true, but not the proposition expected        SUBJECT-MISMATCH
+# ---------------------------------------------------------------------------
+
+class Inconclusive(Exception):
+    pass
+
+
+II_SCHEMA = "ideal_invariance.v1"
+II_SUBJECT_DOMAIN = "eshkol.certificate.subject.v1:"
+II_LIMITS = {
+    "claim-bytes": 4 * 1024 * 1024,
+    "variables": 16,
+    "generators": 32,
+    "input-terms": 4096,                    # per input polynomial
+    "input-exponent": 64,                   # per variable
+    "input-coefficient-bits": 4096,         # numerator and denominator, each
+    "intermediate-terms": 65536,            # in the one accumulator
+    "intermediate-coefficient-bits": 16384, # numerator and denominator, each
+    "term-products": 1 << 22,               # per claim
+    "work": 1 << 34,                        # deterministic work units per claim
+    "residence": 64 * 1024 * 1024,          # estimated live bytes per claim
+}
+
+# Limits of one document, whatever kinds it holds. A document beyond one of
+# them is INCONCLUSIVE (resource.document-*): nothing is asserted about it.
+DOCUMENT_LIMITS = {
+    "document-bytes": 64 * 1024 * 1024,     # encoded file size, tested before the file is read
+    "document-claims": 4096,                # claims in one document
+    "document-work": 1 << 36,               # work units over all ideal_invariance claims of one document
+    "document-term-products": 1 << 25,      # term products over all ideal_invariance claims of one document
+    "json-integer-digits": 4300,            # decimal digits of one JSON integer literal
+}
+
+
+class DocumentBudget:
+    """Work and term products of every ideal_invariance claim of one document, summed."""
+
+    def __init__(self):
+        self.work = 0
+        self.products = 0
+
+
+class OversizedInteger(Exception):
+    """A JSON integer literal longer than the checker converts. The text is valid JSON; it is not malformed."""
+
+
+def ii_reject(ident, msg):
+    raise Reject(f"{ident}: {msg}")
+
+
+def ii_stop(ident, msg):
+    raise Inconclusive(f"resource.{ident}: {msg} (limit {II_LIMITS[ident]})")
+
+
+class IIBudget:
+    """Deterministic accounting of one claim: term products, work and residence.
+
+    Work is charged from the sizes of the operands, before the operation, so
+    transient growth is paid for even when the normalized result is small.
+    One unit is about one machine word of big-integer arithmetic. Charged:
+    decimal conversion and lowest-terms test of every input coefficient, every
+    input term, every derivative term, every operand table, and every product
+    with its accumulation and renormalization. Residence is an estimate of the
+    polynomial values this checker holds; it is not the memory of the process,
+    which also holds the parsed document (see --memory-limit-mib)."""
+
+    def __init__(self, document=None):
+        self.products = 0
+        self.work = 0
+        self.live = 0
+        self.peak = 0
+        self.document = document
+
+    def charge(self, units):
+        self.work += units
+        if self.work > II_LIMITS["work"]:
+            ii_stop("work", "arithmetic work budget exhausted")
+        if self.document is not None:
+            self.document.work += units
+            if self.document.work > DOCUMENT_LIMITS["document-work"]:
+                raise Inconclusive("resource.document-work: aggregate arithmetic work of the document exhausted "
+                                   f"(limit {DOCUMENT_LIMITS['document-work']})")
+
+    def multiply(self, count):
+        self.products += count
+        if self.products > II_LIMITS["term-products"]:
+            ii_stop("term-products", "term-product budget exhausted")
+        if self.document is not None:
+            self.document.products += count
+            if self.document.products > DOCUMENT_LIMITS["document-term-products"]:
+                raise Inconclusive("resource.document-term-products: aggregate term products of the document exhausted "
+                                   f"(limit {DOCUMENT_LIMITS['document-term-products']})")
+
+    def hold(self, nbytes):
+        self.live += nbytes
+        if self.live > self.peak:
+            self.peak = self.live
+        if self.live > II_LIMITS["residence"]:
+            ii_stop("residence", "aggregate live residence exhausted")
+
+    def release(self, nbytes):
+        self.live -= nbytes
+
+
+def ii_bits(c):
+    return c.numerator.bit_length() + c.denominator.bit_length()
+
+
+def ii_term_bytes(n, c):
+    return 96 + 8 * n + (ii_bits(c) + 7) // 8
+
+
+def ii_poly_bytes(p, n):
+    return sum(ii_term_bytes(n, c) for c in p.values())
+
+
+II_DECIMAL_DIGITS = II_LIMITS["input-coefficient-bits"] * 30103 // 100000 + 2   # digits of 2^bits, and a sign
+
+
+def ii_canonical_int(text, what, budget):
+    if not isinstance(text, str):
+        ii_reject("invalid.noncanonical", f"{what} is not a canonical decimal integer")
+    if len(text) > II_DECIMAL_DIGITS:
+        # Refused by length: converting an unbounded decimal string is itself unbounded work.
+        ii_stop("input-coefficient-bits", f"{what} has {len(text)} characters")
+    budget.charge(8 + len(text) * len(text) // 64)
+    if not (text.isascii() and (text[1:] if text.startswith("-") else text).isdigit() and str(int(text)) == text):
+        ii_reject("invalid.noncanonical", f"{what} is not a canonical decimal integer")
+    return int(text)
+
+
+def ii_coefficient(v, budget):
+    c = ii_rational(v, budget)
+    if c == 0:
+        ii_reject("invalid.noncanonical", "a zero coefficient; the zero polynomial is the empty list")
+    return c
+
+
+def ii_rational(v, budget):
+    """A canonical exact rational, zero included: {"t":"z","v"} or {"t":"q","n","d"} in lowest terms."""
+    if not (isinstance(v, dict) and v.get("t") in ("z", "q")):
+        ii_reject("unsupported.number", "a coefficient is not an exact rational (tags z and q only)")
+    if v["t"] == "z":
+        if list(v.keys()) != ["t", "v"]:
+            ii_reject("invalid.noncanonical", "integer coefficient fields")
+        num, den = ii_canonical_int(v["v"], "an integer coefficient", budget), 1
+    else:
+        if list(v.keys()) != ["t", "n", "d"]:
+            ii_reject("invalid.noncanonical", "rational coefficient fields")
+        num, den = ii_canonical_int(v["n"], "a numerator", budget), ii_canonical_int(v["d"], "a denominator", budget)
+        if den <= 1:
+            ii_reject("invalid.noncanonical", "a rational coefficient needs a denominator above one; an integer is encoded as z")
+        budget.charge(num.bit_length() * den.bit_length() // 64)
+        if math.gcd(num, den) != 1:
+            ii_reject("invalid.noncanonical", "a rational coefficient is not in lowest terms")
+    if max(abs(num).bit_length(), den.bit_length()) > II_LIMITS["input-coefficient-bits"]:
+        ii_stop("input-coefficient-bits", "an input coefficient is too long")
+    return Fraction(num, den)
+
+
+def ii_polynomial(v, n, what, budget):
+    """A canonical term list -> {exponent tuple: Fraction}."""
+    if not isinstance(v, list):
+        ii_reject("invalid.shape", f"{what} is not a term list")
+    if len(v) > II_LIMITS["input-terms"]:
+        ii_stop("input-terms", f"{what} has {len(v)} terms")
+    poly, previous = {}, None
+    for term in v:
+        if not (isinstance(term, dict) and list(term.keys()) == ["e", "c"]):
+            ii_reject("invalid.noncanonical", f"a term of {what} must be exactly {{e, c}}")
+        e = term["e"]
+        if not (isinstance(e, list) and len(e) == n and all(type(x) is int for x in e)):
+            ii_reject("invalid.shape", f"an exponent list of {what} is not {n} integers")
+        if any(x < 0 for x in e):
+            ii_reject("unsupported.negative-exponent", f"{what} has a negative exponent")
+        if any(x > II_LIMITS["input-exponent"] for x in e):
+            ii_stop("input-exponent", f"{what} has an exponent above the limit")
+        e = tuple(e)
+        if previous is not None and not previous > e:
+            ii_reject("invalid.noncanonical", f"the terms of {what} are not in strictly decreasing lexicographic order")
+        previous = e
+        budget.charge(8 + n)
+        poly[e] = ii_coefficient(term["c"], budget)
+    budget.hold(ii_poly_bytes(poly, n))
+    return poly
+
+
+def ii_subject_id(kind, inputs):
+    return "sha256:" + hashlib.sha256(
+        (II_SUBJECT_DOMAIN + canonical({"kind": kind, "inputs": inputs})).encode("utf-8")).hexdigest()
+
+
+def ii_derivative(f, k, n, budget):
+    out = {}
+    for e, c in f.items():
+        budget.charge(4 + n + ii_bits(c) // 64)
+        if e[k]:
+            out[e[:k] + (e[k] - 1,) + e[k + 1:]] = c * e[k]
+    return out
+
+
+def ii_addmul(acc, a, b, sign, n, budget):
+    """acc += sign * a * b, with every product and accumulation charged."""
+    if not a or not b:
+        return
+    budget.multiply(len(a) * len(b))
+    cap = II_LIMITS["intermediate-coefficient-bits"]
+    budget.charge(4 * len(b))
+    table = 72 * len(b)
+    budget.hold(table)
+    sizes_b = [(e, c, ii_bits(c)) for e, c in b.items()]
+    for ea, ca in a.items():
+        la = ii_bits(ca)
+        for eb, cb, lb in sizes_b:
+            m = tuple(x + y for x, y in zip(ea, eb))
+            old = acc.get(m)
+            lo = ii_bits(old) if old is not None else 0
+            # multiply (schoolbook), then add and renormalize two fractions
+            budget.charge(16 + n + (la * lb) // 64 + ((la + lb + lo) ** 2) // 4096)
+            value = ca * cb if sign > 0 else -(ca * cb)
+            if old is not None:
+                budget.release(ii_term_bytes(n, old))
+                value = old + value
+            if value == 0:
+                if old is not None:
+                    del acc[m]
+                continue
+            if max(value.numerator.bit_length(), value.denominator.bit_length()) > cap:
+                ii_stop("intermediate-coefficient-bits", "an intermediate coefficient is too long")
+            acc[m] = value
+            budget.hold(ii_term_bytes(n, value))
+            if len(acc) > II_LIMITS["intermediate-terms"]:
+                ii_stop("intermediate-terms", "an intermediate polynomial has too many terms")
+    budget.release(table)
+
+
+def k_ideal_invariance(inp, out, wit, document=None):
+    budget = IIBudget(document)
+    try:
+        return ii_check(inp, out, wit, budget)
+    except (MemoryError, RecursionError, OverflowError) as e:
+        raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
+
+
+def ii_check(inp, out, wit, budget):
+    if list(inp.keys()) != ["schema", "ring", "generators", "field"]:
+        ii_reject("invalid.shape", "inputs must be exactly schema, ring, generators, field, in this order")
+    if inp["schema"] != II_SCHEMA:
+        ii_reject("unsupported.schema", f"schema must be {II_SCHEMA}")
+    ring = inp["ring"]
+    if not (isinstance(ring, dict) and list(ring.keys()) == ["coefficients", "variables"]):
+        ii_reject("invalid.shape", "ring must be exactly coefficients, variables")
+    if ring["coefficients"] != "Q":
+        ii_reject("unsupported.coefficient-ring", "version 1 admits the rationals only")
+    names = ring["variables"]
+    if not (isinstance(names, list) and names and all(isinstance(v, str) and v for v in names)
+            and len(set(names)) == len(names)):
+        ii_reject("invalid.shape", "variables must be a non-empty list of distinct names")
+    n = len(names)
+    if n > II_LIMITS["variables"]:
+        ii_stop("variables", f"{n} variables")
+    gens, field = inp["generators"], inp["field"]
+    if not (isinstance(gens, list) and gens):
+        ii_reject("invalid.shape", "at least one generator is required")
+    s = len(gens)
+    if s > II_LIMITS["generators"]:
+        ii_stop("generators", f"{s} generators")
+    if not (isinstance(field, list) and len(field) == n):
+        ii_reject("invalid.shape", f"the field needs one component per variable ({n})")
+    if list(wit.keys()) != ["cofactors"]:
+        ii_reject("invalid.shape", "the witness must be exactly cofactors")
+    cof = wit["cofactors"]
+    if not (isinstance(cof, list) and len(cof) == s and all(isinstance(r, list) and len(r) == s for r in cof)):
+        ii_reject("invalid.shape", f"cofactors must be {s} rows of {s} polynomials")
+    if out != {"t": "bool", "v": True}:
+        ii_reject("invalid.output", "the output of an invariance claim is the constant true")
+    F = [ii_polynomial(g, n, f"generator {i}", budget) for i, g in enumerate(gens)]
+    X = [ii_polynomial(x, n, f"field component {k}", budget) for k, x in enumerate(field)]
+    C = [[ii_polynomial(c, n, f"cofactor ({i},{j})", budget) for j, c in enumerate(row)] for i, row in enumerate(cof)]
+    for i in range(s):
+        acc = {}
+        for k in range(n):
+            if X[k]:
+                d = ii_derivative(F[i], k, n, budget)
+                held = ii_poly_bytes(d, n)
+                budget.hold(held)
+                ii_addmul(acc, X[k], d, 1, n, budget)
+                budget.release(held)
+        for j in range(s):
+            ii_addmul(acc, C[i][j], F[j], -1, n, budget)
+        if acc:
+            ii_reject("invalid.identity-remainder",
+                      f"X(f_{i}) - sum_j C_{i}j f_j has {len(acc)} remaining term(s)")
+    return (f"X(I) is inside I for {s} generator(s) in {n} variable(s); "
+            f"subject={ii_subject_id('ideal_invariance', inp)} "
+            f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
+
+
+# ---------------------------------------------------------------------------
+# polynomial_map_invariance: g_i(T(x)) = g_i(x) in Q[x_1..x_n]
+#
+# Subject (inputs): schema, ring, observables, map. The witness is empty: the
+# checker forms every composition g_i o T itself and requires g_i o T - g_i to
+# have no terms. A claim has no field in which a composition could be supplied.
+# The limits, accounting and identifier classes are those of ideal_invariance,
+# with one added limit for the composition. The powers of the map's components
+# are held for the whole composition and count toward estimated residence.
+# ---------------------------------------------------------------------------
+
+PMI_SCHEMA = "polynomial_map_invariance.v1"
+II_LIMITS["composition-degree"] = 64          # degree of an observable times degree of the map
+
+
+def ii_degree(p):
+    return max((sum(e) for e in p), default=0)
+
+
+def ii_ring(ring, extra=()):
+    """The variable names of a ring object {coefficients, [parameters,] variables}; parameters first."""
+    keys = ["coefficients", *extra, "variables"]
+    if not (isinstance(ring, dict) and list(ring.keys()) == keys):
+        ii_reject("invalid.shape", "ring must be exactly " + ", ".join(keys))
+    if ring["coefficients"] != "Q":
+        ii_reject("unsupported.coefficient-ring", "version 1 admits the rationals only")
+    groups = [ring[k] for k in keys[1:]]
+    names = [v for g in groups if isinstance(g, list) for v in g]
+    if not (all(isinstance(g, list) for g in groups) and ring["variables"]
+            and all(isinstance(v, str) and v for v in names) and len(set(names)) == len(names)):
+        ii_reject("invalid.shape", "ring names must be lists of distinct non-empty names, with at least one variable")
+    if len(names) > II_LIMITS["variables"]:
+        ii_stop("variables", f"{len(names)} variables")
+    return groups
+
+
+def ii_compose(g, images, n, budget):
+    """g(images[0], .., images[n-1]) as {exponent tuple: Fraction}; every multiplication is charged.
+    images[k] is None where variable k is mapped to itself."""
+    one = {(0,) * n: Fraction(1)}
+    degree = max((ii_degree(t) for t in images if t is not None), default=1)
+    if ii_degree(g) * max(degree, 1) > II_LIMITS["composition-degree"]:
+        ii_stop("composition-degree", f"an observable of degree {ii_degree(g)} composed with a map of degree {degree}")
+    powers = {}     # (k, m) -> images[k] ** m
+
+    def unit(k, m):
+        return {tuple(m if i == k else 0 for i in range(n)): Fraction(1)}
+
+    def power(k, m):
+        if images[k] is None:
+            return unit(k, m)
+        if m == 1:
+            return images[k]
+        if (k, m) not in powers:
+            acc = {}
+            ii_addmul(acc, power(k, m - 1), images[k], 1, n, budget)
+            powers[(k, m)] = acc       # its residence stays held until the composition is complete
+        return powers[(k, m)]
+
+    out = {}
+    for e, c in g.items():
+        term, owned = {(0,) * n: c}, 0
+        for k in range(n):
+            if e[k]:
+                product = {}
+                ii_addmul(product, term, power(k, e[k]), 1, n, budget)
+                budget.release(owned)
+                term, owned = product, ii_poly_bytes(product, n)
+        ii_addmul(out, term, one, 1, n, budget)
+        budget.release(owned)
+    budget.release(sum(ii_poly_bytes(p, n) for p in powers.values()))
+    return out
+
+
+def pmi_inputs(inp, budget):
+    """Shape and canonical form of a polynomial_map_invariance proposition -> (names, observables, map)."""
+    if not (isinstance(inp, dict) and list(inp.keys()) == ["schema", "ring", "observables", "map"]):
+        ii_reject("invalid.shape", "inputs must be exactly schema, ring, observables, map, in this order")
+    if inp["schema"] != PMI_SCHEMA:
+        ii_reject("unsupported.schema", f"schema must be {PMI_SCHEMA}")
+    (names,) = ii_ring(inp["ring"])
+    n = len(names)
+    obs, tmap = inp["observables"], inp["map"]
+    if not (isinstance(obs, list) and obs):
+        ii_reject("invalid.shape", "at least one observable is required")
+    if len(obs) > II_LIMITS["generators"]:
+        ii_stop("generators", f"{len(obs)} observables")
+    if not (isinstance(tmap, list) and len(tmap) == n):
+        ii_reject("invalid.shape", f"the map needs one component per variable ({n})")
+    for k, t in enumerate(tmap):
+        if isinstance(t, dict):
+            ii_reject("unsupported.rational-map", f"map component {k} is not a polynomial term list")
+    G = [ii_polynomial(g, n, f"observable {i}", budget) for i, g in enumerate(obs)]
+    T = [ii_polynomial(t, n, f"map component {k}", budget) for k, t in enumerate(tmap)]
+    return names, G, T
+
+
+def k_polynomial_map_invariance(inp, out, wit, document=None):
+    budget = IIBudget(document)
+    try:
+        if wit != {}:
+            ii_reject("invalid.shape", "the witness of a map-invariance claim is empty; no composition is supplied")
+        if out != {"t": "bool", "v": True}:
+            ii_reject("invalid.output", "the output of an invariance claim is the constant true")
+        names, G, T = pmi_inputs(inp, budget)
+        n = len(names)
+        for i, g in enumerate(G):
+            acc = ii_compose(g, T, n, budget)
+            ii_addmul(acc, g, {(0,) * n: Fraction(1)}, -1, n, budget)
+            if acc:
+                ii_reject("invalid.invariance-remainder", f"g_{i} o T - g_{i} has {len(acc)} remaining term(s)")
+            budget.release(0)
+        return (f"g o T = g for {len(G)} observable(s) in {n} variable(s); "
+                f"subject={ii_subject_id('polynomial_map_invariance', inp)} "
+                f"term_products={budget.products} work={budget.work} peak_residence={budget.peak}")
+    except (MemoryError, RecursionError, OverflowError) as e:
+        raise Inconclusive(f"resource.checker-failure: {type(e).__name__}")
+
+
 KINDS = {
     "rank": k_rank,
     "determinant": k_determinant,
@@ -630,7 +1085,17 @@ KINDS = {
     "taylor_model_range": k_taylor_model_range,
     "cocycle": k_cocycle,
     "cohomology_class": k_cohomology_class,
+    "ideal_invariance": k_ideal_invariance,
+    "polynomial_map_invariance": k_polynomial_map_invariance,
 }
+
+# Kinds with stated limits, stable failure identifiers and a subject identifier.
+ACCOUNTED_KINDS = ("ideal_invariance", "polynomial_map_invariance")
+
+
+def subject_of(claim):
+    """The subject identifier of an accepted claim of an accounted kind: which proposition it establishes."""
+    return ii_subject_id(claim["kind"], claim["inputs"])
 
 # The premises a kind may carry: fixed here, never taken from the claim.
 PREMISES = {"taylor_model_range": ["remainder_bound"]}
@@ -662,23 +1127,39 @@ def claim_hash(claim):
     return fnv1a_64(canonical({k: claim[k] for k in FIELDS[:7]}))
 
 
-def check_claim(claim):
-    """Returns (verdict, detail); verdict is ACCEPTED, CONDITIONAL or REJECTED."""
+def check_claim(claim, document=None):
+    """Returns (verdict, detail); verdict is ACCEPTED, CONDITIONAL, REJECTED or,
+    for a kind with stated resource limits, INCONCLUSIVE. @p document, when
+    given, is the DocumentBudget the claim's work is also charged to."""
     try:
         need(isinstance(claim, dict) and list(claim.keys()) == FIELDS, "claim fields or their order")
         need(claim["id"] == claim_id(claim), "id does not match the content")
         need(claim["hash"] == claim_hash(claim), "hash does not match the content")
         kind = claim["kind"]
         need(kind in KINDS, f"unknown kind {kind!r}")
+        if kind in ACCOUNTED_KINDS and len(canonical(claim).encode("utf-8")) > II_LIMITS["claim-bytes"]:
+            ii_stop("claim-bytes", "the encoded claim is too large")
         names = [p.get("name") for p in claim["premises"]] if isinstance(claim["premises"], list) else None
         need(names == PREMISES.get(kind, []), "premises differ from the kind's fixed premises")
         need(isinstance(claim["inputs"], dict) and isinstance(claim["witness"], dict), "inputs/witness")
-        detail = KINDS[kind](claim["inputs"], claim["output"], claim["witness"])
+        if kind in ACCOUNTED_KINDS:
+            detail = KINDS[kind](claim["inputs"], claim["output"], claim["witness"], document)
+        else:
+            detail = KINDS[kind](claim["inputs"], claim["output"], claim["witness"])
         return ("CONDITIONAL" if names else "ACCEPTED", detail)
+    except Inconclusive as e:
+        return ("INCONCLUSIVE", str(e))
     except Reject as e:
-        return ("REJECTED", str(e))
+        return ("REJECTED", ii_classified(claim, str(e)))
     except (KeyError, TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError) as e:
-        return ("REJECTED", f"malformed claim: {type(e).__name__}: {e}")
+        return ("REJECTED", ii_classified(claim, f"malformed claim: {type(e).__name__}: {e}"))
+
+
+def ii_classified(claim, detail):
+    """Every rejection of a claim of an accounted kind carries a stable identifier."""
+    if not (isinstance(claim, dict) and claim.get("kind") in ACCOUNTED_KINDS):
+        return detail
+    return detail if detail.startswith(("invalid.", "unsupported.")) else f"invalid.malformed: {detail}"
 
 
 def no_duplicate_keys(pairs):
@@ -692,26 +1173,57 @@ def reject_constant(name):
     raise ValueError(f"JSON constant {name} is not allowed")
 
 
+def bounded_integer(text):
+    # The interpreter refuses to convert very long decimal strings. That safeguard is kept: the length
+    # is tested first, so an over-long literal is reported as a limit reached, not as malformed JSON.
+    digits = len(text) - text.startswith("-")
+    if digits > DOCUMENT_LIMITS["json-integer-digits"]:
+        raise OversizedInteger(f"an integer literal of {digits} digits")
+    return int(text)
+
+
 def load(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"),
-                      object_pairs_hook=no_duplicate_keys, parse_constant=reject_constant)
+    return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=no_duplicate_keys,
+                      parse_constant=reject_constant, parse_int=bounded_integer)
 
 
-def check_document(doc, name, strict=False, out=sys.stdout):
+def check_document(doc, name, strict=False, out=sys.stdout, expect_subject=None, tally=None):
+    """True iff every claim is accepted. @p tally, when given, collects
+    'inconclusive' and 'subject_established' for the caller's exit status."""
+    tally = tally if tally is not None else {}
     if not (isinstance(doc, dict) and doc.get("schema") == SCHEMA and isinstance(doc.get("claims"), list)):
         print(f"{name}: REJECTED document: schema must be {SCHEMA} with a claims list", file=out)
+        tally["rejected"] = True
         return False
     claims = doc["claims"]
+    if len(claims) > DOCUMENT_LIMITS["document-claims"]:
+        print(f"{name}: INCONCLUSIVE resource.document-claims: {len(claims)} claims "
+              f"(limit {DOCUMENT_LIMITS['document-claims']})", file=out)
+        tally["inconclusive"] = True
+        return False
     print(f"{name}: program={doc.get('program')!r} claims={len(claims)}", file=out)
+    budget = DocumentBudget()
     ok = bool(claims)
     if not claims:
         print("  REJECTED: a certificate document with no claims", file=out)
+        tally["rejected"] = True
     for i, claim in enumerate(claims):
-        verdict, detail = check_claim(claim)
+        verdict, detail = check_claim(claim, budget)
         kind = claim.get("kind", "?") if isinstance(claim, dict) else "?"
         label = claim.get("label", f"#{i}") if isinstance(claim, dict) else f"#{i}"
+        if expect_subject is not None and kind in ACCOUNTED_KINDS and verdict == "ACCEPTED":
+            subject = subject_of(claim)
+            if subject == expect_subject:
+                tally["subject_established"] = True
+            else:
+                verdict = "SUBJECT-MISMATCH"
+                detail = f"subject.mismatch: the claim holds for {subject}, not for the expected {expect_subject}"
         print(f"  {verdict} kind={kind} label={label!r}: {detail}", file=out)
-        if verdict == "REJECTED" or (strict and verdict == "CONDITIONAL"):
+        if verdict == "INCONCLUSIVE":
+            tally["inconclusive"] = True
+            ok = False
+        elif verdict in ("REJECTED", "SUBJECT-MISMATCH") or (strict and verdict == "CONDITIONAL"):
+            tally["rejected"] = True
             ok = False
     return ok
 
@@ -722,25 +1234,75 @@ def main(argv=None):
     ap.add_argument("--dir", type=Path)
     ap.add_argument("--strict", action="store_true", help="count CONDITIONAL claims as failures")
     ap.add_argument("--trusted-base", action="store_true", help="print the trusted-base statement")
+    ap.add_argument("--expect-subject", metavar="sha256:HEX",
+                    help="require every claim of a kind that has a subject to be about this one, and at least one to establish it")
+    ap.add_argument("--memory-limit-mib", type=int, metavar="N",
+                    help="cap the address space of this process (POSIX); exhaustion is INCONCLUSIVE")
     args = ap.parse_args(argv)
     if args.trusted_base:
         print(TRUSTED_BASE, end="")
         return 0
+    expect = args.expect_subject
+    if expect is not None:
+        body = expect[len("sha256:"):] if expect.startswith("sha256:") else ""
+        if not (len(body) == 64 and all(ch in "0123456789abcdef" for ch in body)):
+            ap.error("--expect-subject takes sha256: followed by 64 lower-case hexadecimal digits")
+    if args.memory_limit_mib is not None:
+        try:
+            import resource
+            limit = args.memory_limit_mib * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        except (ImportError, ValueError, OSError) as e:
+            ap.error(f"--memory-limit-mib cannot be applied here: {e}")
     files = list(args.files) + (sorted(args.dir.glob("*.json")) if args.dir else [])
     if not files:
         ap.error("no input (FILE.json ... or --dir DIR)")
     ok = True
+    tally = {}
     for f in files:
         try:
+            size = f.stat().st_size
+            if size > DOCUMENT_LIMITS["document-bytes"]:
+                print(f"{f}: INCONCLUSIVE resource.document-bytes: {size} bytes (limit {DOCUMENT_LIMITS['document-bytes']})")
+                ok = False
+                tally["inconclusive"] = True
+                continue
             doc = load(f)
+        except OversizedInteger as e:
+            print(f"{f}: INCONCLUSIVE resource.json-integer-digits: {e} (limit {DOCUMENT_LIMITS['json-integer-digits']} digits)")
+            ok = False
+            tally["inconclusive"] = True
+            continue
         except (OSError, ValueError) as e:
             print(f"{f}: REJECTED unreadable document: {e}")
             ok = False
+            tally["rejected"] = True
             continue
-        ok = check_document(doc, str(f), args.strict) and ok
-    print("RESULT: ALL ACCEPTED" if ok else "RESULT: REJECTED")
-    return 0 if ok else 1
+        except (MemoryError, RecursionError) as e:
+            print(f"{f}: INCONCLUSIVE resource.checker-failure: {type(e).__name__} while reading the document")
+            ok = False
+            tally["inconclusive"] = True
+            continue
+        ok = check_document(doc, str(f), args.strict, expect_subject=expect, tally=tally) and ok
+    if expect is not None and not tally.get("subject_established"):
+        # Fail closed: an expectation that no accepted claim meets is a failure.
+        print(f"  SUBJECT-MISMATCH subject.unestablished: no accepted claim is about {expect}")
+        ok = False
+        tally["rejected"] = True
+    if ok:
+        print("RESULT: ALL ACCEPTED")
+        return 0
+    if tally.get("rejected") or not tally.get("inconclusive"):
+        print("RESULT: REJECTED")
+        return 1
+    print("RESULT: INCONCLUSIVE")
+    return 3
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except MemoryError:
+        # Process-level containment (--memory-limit-mib or the operating system): nothing is asserted.
+        sys.stdout.write("RESULT: INCONCLUSIVE resource.checker-failure: MemoryError\n")
+        sys.exit(3)
