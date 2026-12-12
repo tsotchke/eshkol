@@ -236,6 +236,17 @@ the first map followed by the evidence for the second.
 Direct and composed proofs of the same map can share a subject identifier
 while retaining distinct evidence identifiers.
 
+## Reporting checker work
+
+```sh
+python3 tools/certcheck/eshkol_certcheck.py --report-work --dir tests/certificates/fixtures
+```
+
+The option prints per-claim counters, including work spent on refused
+and stopped claims, followed by document totals. Use these counters to
+inspect term products and estimated residence. They do not measure peak
+process memory. The default output is unchanged.
+
 ## Tests
 
 ```text
