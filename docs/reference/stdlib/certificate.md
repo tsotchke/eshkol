@@ -9,6 +9,7 @@ sources:
   - lib/core/ideal_invariance.esk
   - lib/core/polynomial_map_invariance.esk
   - lib/core/parametric_map_invariance.esk
+  - lib/core/map_invariance_composition.esk
   - tools/certcheck/eshkol_certcheck.py
   - tools/certcheck/lean_export.py
   - tools/certcheck/tamper_suite.py
@@ -212,6 +213,28 @@ substitution against the assumptions. An expanded instance states the map
 for comparison. A compact instance lets the checker derive it. Both identify
 the same proposition. Under `--expect-subject`, a family qualifies only as
 a dependency of an admitted claim. An unrelated parent fails the check.
+
+## Composing evidence
+
+Keep the premises and their dependents in one document, in dependency
+order. A later document cannot reuse an earlier document's evidence.
+For compatible maps with the same observables, supply the evidence for
+the first map followed by the evidence for the second.
+
+```scheme
+(require core.map_invariance_composition)
+(require core.parametric_map_invariance)
+(require core.polynomial_map_invariance)
+(require core.certificate)
+(define obs '((+ (expt x 2) (expt y 2))))
+(define a (direct-map-invariance-evidence '(x y) '((- y) x) obs "A"))
+(define b (direct-map-invariance-evidence '(x y) '(x (- y)) obs "B"))
+(define ba (compose-map-invariance-evidence a b "B-after-A"))
+(display (certificate-value (map-invariance-evidence-certificate ba)))
+```
+
+Direct and composed proofs of the same map can share a subject identifier
+while retaining distinct evidence identifiers.
 
 ## Tests
 
