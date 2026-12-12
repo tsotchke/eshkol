@@ -5365,7 +5365,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     endif()
 endif()
 
-# core.ideal_invariance (ADR-0066): the claim kind ideal_invariance, that a
+# core.ideal_invariance: the claim kind ideal_invariance, that a
 # polynomial vector field maps a polynomial ideal into itself, with cofactors
 # as the witness. ideal_invariance_jit/_aot run the producer's tests.
 # ideal_invariance_roundtrip_* produce the document, check it with
@@ -5426,7 +5426,7 @@ if(ESHKOL_BUILD_TESTS)
     endif()
 endif()
 
-# core.polynomial_map_invariance (ADR-0067): the claim kind
+# core.polynomial_map_invariance: the claim kind
 # polynomial_map_invariance, that a polynomial map leaves each of an ordered
 # list of polynomial observables unchanged. The claim has an empty witness; the
 # checker forms the compositions itself. The six entries mirror those of
@@ -5483,7 +5483,7 @@ if(ESHKOL_BUILD_TESTS)
     endif()
 endif()
 
-# core.parametric_map_invariance (ADR-0068): the kinds parametric_map_invariance
+# core.parametric_map_invariance: the kinds parametric_map_invariance
 # (a family of polynomial maps leaves observables unchanged wherever stated
 # parameter equalities hold) and polynomial_map_invariance_instance (one member,
 # by reference to a parent the same checker run accepted). An instance and a
@@ -5540,12 +5540,12 @@ if(ESHKOL_BUILD_TESTS)
     endif()
 endif()
 
-# core.map_invariance_composition (ADR-0070): the kind
+# core.map_invariance_composition: the kind
 # polynomial_map_invariance_composition (two maps that leave the same
 # observables unchanged compose to one that does; the checker reads both
 # premises from its own record of the document and forms the composite
 # itself). The six entries mirror those above; the corpus is replayed by the
-# runner of ADR-0068, which checks each case as one document.
+# parametric corpus runner, which checks each case as one document.
 if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     add_test(NAME map_invariance_composition_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/map_invariance_composition_test.esk")

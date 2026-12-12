@@ -667,7 +667,7 @@ def k_cohomology_class(inp, out, wit):
 
 
 # ---------------------------------------------------------------------------
-# ideal_invariance (ADR-0066): X(I) inside I for I = <f_1..f_s> in Q[x_1..x_n]
+# ideal_invariance: X(I) inside I for I = <f_1..f_s> in Q[x_1..x_n]
 #
 # Subject (inputs): schema, ring (coefficients, ordered variables), generators,
 # field. Witness: the cofactor matrix C. The checker computes every Lie
@@ -1104,7 +1104,7 @@ def k_polynomial_map_invariance(inp, out, wit, document=None, registry=None):
 
 
 # ---------------------------------------------------------------------------
-# parametric_map_invariance and polynomial_map_invariance_instance (ADR-0068)
+# parametric_map_invariance and polynomial_map_invariance_instance
 #
 # Parent: in Q[theta_1..theta_p, x_1..x_n],
 #     g_i(T_theta(x)) - g_i(x) = sum_k M_ik(theta, x) h_k(theta),
@@ -1127,7 +1127,7 @@ II_LIMITS["registry-residence"] = 64 << 20    # estimated bytes of the accepted 
 
 class ParentRegistry:
     """The dependency record of the document being checked: its parametric claims and its concrete
-    map-invariance propositions, by evidence id, with their outcomes (ADR-0071).
+    map-invariance propositions, by evidence id, with their outcomes.
 
     An entry is written only by this checker having checked the claim in the
     current document. An accepted entry is never replaced. begin_document
@@ -1376,7 +1376,7 @@ def inst_check(inp, out, wit, document=None, registry=None):
 
 
 # ---------------------------------------------------------------------------
-# polynomial_map_invariance_compact_instance (ADR-0069)
+# polynomial_map_invariance_compact_instance
 #
 # The same evidence as an instance without the stated proposition: a parent
 # reference and a substitution. The checker derives the proposition, encodes
@@ -1446,7 +1446,7 @@ def k_polynomial_map_invariance_instance(inp, out, wit, document=None):
 
 
 # ---------------------------------------------------------------------------
-# polynomial_map_invariance_composition (ADR-0070)
+# polynomial_map_invariance_composition
 #
 # From accepted evidence that g o T = g and g o U = g, the proposition
 # g o W = g for W = U o T, x -> U(T(x)):  g(U(T(x))) = (g o U)(T(x)) = g(T(x)) = g(x).

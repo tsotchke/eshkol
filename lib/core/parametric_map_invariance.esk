@@ -1,5 +1,5 @@
 ;;; core.parametric_map_invariance -- producer of parametric map-invariance certificates
-;;; and of their certified instances (ADR-0068).
+;;; and of their certified instances.
 ;;;
 ;;; Purpose: state once, with parameters, that a family of polynomial maps
 ;;; leaves observables unchanged wherever stated assumptions vanish, and state
