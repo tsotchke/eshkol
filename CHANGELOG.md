@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Compose map invariance evidence and require all certificate dependencies to appear earlier in the same document. (#1014)
+
 ## [1.4.0-connection] - 2026-12-04
 
 SHIPPED. Release date: Friday, December 4, 2026.
