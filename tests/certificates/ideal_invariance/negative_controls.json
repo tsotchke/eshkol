@@ -1,0 +1,116 @@
+{
+ "schema": "negative_controls.v1",
+ "kind": "ideal_invariance",
+ "controls": [
+  {
+   "name": "derivative-is-zero",
+   "old": "        if e[k]:\n            out[",
+   "new": "        if False:\n            out["
+  },
+  {
+   "name": "term-order-unchecked",
+   "old": "        if previous is not None and not previous > e:",
+   "new": "        if False:"
+  },
+  {
+   "name": "remainder-ignored",
+   "old": "        if acc:\n            ii_reject(\"invalid.identity-remainder\"",
+   "new": "        if False:\n            ii_reject(\"invalid.identity-remainder\""
+  },
+  {
+   "name": "lowest-terms-unchecked",
+   "old": "        if math.gcd(num, den) != 1:",
+   "new": "        if False:"
+  },
+  {
+   "name": "decimal-length-unchecked",
+   "old": "    if len(text) > II_DECIMAL_DIGITS:",
+   "new": "    if False:"
+  },
+  {
+   "name": "reading-uncharged",
+   "old": "    budget.charge(8 + len(text) * len(text) // 64)",
+   "new": "    budget.charge(0)"
+  },
+  {
+   "name": "differentiation-uncharged",
+   "old": "        budget.charge(4 + n + ii_bits(c) // 64)",
+   "new": "        budget.charge(0)"
+  },
+  {
+   "name": "transient-product-uncharged",
+   "old": "(la * lb) // 64 + ",
+   "new": ""
+  },
+  {
+   "name": "subject-omits-generators-and-field",
+   "old": "canonical({\"kind\": kind, \"inputs\": inputs})",
+   "new": "canonical({\"kind\": kind, \"inputs\": inputs[\"ring\"]})"
+  },
+  {
+   "name": "exhaustion-reported-as-rejection",
+   "old": "        return (\"INCONCLUSIVE\", str(e))",
+   "new": "        return (\"REJECTED\", str(e))"
+  },
+  {
+   "name": "cofactor-sign-flipped",
+   "old": "ii_addmul(acc, C[i][j], F[j], -1, n, budget)",
+   "new": "ii_addmul(acc, C[i][j], F[j], 1, n, budget)"
+  },
+  {
+   "name": "term-product-limit-unenforced",
+   "old": "        if self.products > II_LIMITS[\"term-products\"]:",
+   "new": "        if False:"
+  },
+  {
+   "name": "document-claims-unchecked",
+   "old": "    if len(claims) > DOCUMENT_LIMITS[\"document-claims\"]:",
+   "new": "    if False:"
+  },
+  {
+   "name": "document-bytes-unchecked",
+   "old": "            if size > DOCUMENT_LIMITS[\"document-bytes\"]:",
+   "new": "            if False:"
+  },
+  {
+   "name": "document-work-unchecked",
+   "old": "            if self.document.work > DOCUMENT_LIMITS[\"document-work\"]:",
+   "new": "            if False:"
+  },
+  {
+   "name": "document-term-products-unchecked",
+   "old": "            if self.document.products > DOCUMENT_LIMITS[\"document-term-products\"]:",
+   "new": "            if False:"
+  },
+  {
+   "name": "oversized-integer-reported-as-malformed",
+   "old": "        raise OversizedInteger(f\"an integer literal of {digits} digits\")",
+   "new": "        raise ValueError(\"integer\")"
+  },
+  {
+   "name": "document-budget-shared-between-documents",
+   "old": "    budget = DocumentBudget()\n",
+   "new": "    budget = check_document.__dict__.setdefault(\"shared\", DocumentBudget())\n"
+  },
+  {
+   "name": "expected-subject-not-fail-closed",
+   "old": "    if not tally.get(\"subject_established\"):\n        print(f\"  SUBJECT-MISMATCH subject.unestablished",
+   "new": "    if False:\n        print(f\"  SUBJECT-MISMATCH subject.unestablished"
+  },
+  {
+   "name": "output-unchecked",
+   "old": "\n    if out != {\"t\": \"bool\", \"v\": True}:",
+   "new": "\n    if False:"
+  },
+  {
+   "name": "work-uncharged",
+   "old": "        if self.work > II_LIMITS[\"work\"]:",
+   "new": "        if False:"
+  },
+  {
+   "name": "mismatch-counted-as-accepted",
+   "old": "                verdict = \"SUBJECT-MISMATCH\"",
+   "new": "                verdict = \"ACCEPTED\""
+  }
+ ]
+}
