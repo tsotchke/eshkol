@@ -1,0 +1,181 @@
+{
+ "schema": "negative_controls.v1",
+ "kind": "map_invariance_composition",
+ "controls": [
+  {
+   "name": "composite-not-compared",
+   "old": "            if component != W[k]:",
+   "new": "            if False:"
+  },
+  {
+   "name": "composite-formed-in-the-other-order",
+   "old": "            component = ii_compose(u, first[\"T\"], n, budget)       # U_k(T(x))\n",
+   "new": "            component = ii_compose(first[\"T\"][k], second[\"T\"], n, budget)\n"
+  },
+  {
+   "name": "only-first-component-compared",
+   "old": "        for k, u in enumerate(second[\"T\"]):",
+   "new": "        for k, u in enumerate(second[\"T\"][:1]):"
+  },
+  {
+   "name": "premise-observables-unchecked",
+   "old": "            if premise[\"G\"] != G:",
+   "new": "            if False:"
+  },
+  {
+   "name": "premise-observables-compared-as-sets",
+   "old": "            if premise[\"G\"] != G:",
+   "new": "            if any(g not in G for g in premise[\"G\"]) or any(g not in premise[\"G\"] for g in G):"
+  },
+  {
+   "name": "only-first-premise-observables-checked",
+   "old": "        for which, premise in ((\"first\", first), (\"second\", second)):",
+   "new": "        for which, premise in ((\"first\", first),):"
+  },
+  {
+   "name": "premise-variables-unchecked",
+   "old": "            if premise[\"names\"] != names:",
+   "new": "            if False:"
+  },
+  {
+   "name": "premise-subject-unchecked",
+   "old": "    if entry[\"subject\"] != ref[\"subject\"]:\n        ii_reject(\"dependency.subject-mismatch\", f\"{which}: the accepted premise",
+   "new": "    if False:\n        ii_reject(\"dependency.subject-mismatch\", f\"{which}: the accepted premise"
+  },
+  {
+   "name": "absent-premise-accepted-as-identity",
+   "old": "    if entry is None:\n        ii_reject(\"dependency.missing\", f\"{which}: no concrete",
+   "new": "    if entry is None and False:\n        ii_reject(\"dependency.missing\", f\"{which}: no concrete"
+  },
+  {
+   "name": "rejected-premise-reported-as-missing",
+   "old": "    entry = registry.propositions.get(ref[\"evidence\"]) if registry is not None else None",
+   "new": "    entry = registry.propositions.get(ref[\"evidence\"]) if registry is not None else None\n    entry = entry if entry is None or entry[\"verdict\"] != \"REJECTED\" else None"
+  },
+  {
+   "name": "stopped-premise-reported-as-rejected",
+   "old": "        raise Inconclusive(f\"dependency.inconclusive: {which}: the check of the premise stopped",
+   "new": "        ii_reject(\"dependency.rejected\", \"stopped\")\n        raise Inconclusive(f\"dependency.inconclusive: {which}: the check of the premise stopped"
+  },
+  {
+   "name": "depth-unlimited",
+   "old": "        if depth > II_LIMITS[\"dependency-depth\"]:",
+   "new": "        if False:"
+  },
+  {
+   "name": "depth-not-accumulated",
+   "old": "        depth = 1 + max(first[\"depth\"], second[\"depth\"])",
+   "new": "        depth = 2"
+  },
+  {
+   "name": "depth-of-first-premise-only",
+   "old": "        depth = 1 + max(first[\"depth\"], second[\"depth\"])",
+   "new": "        depth = 1 + first[\"depth\"]"
+  },
+  {
+   "name": "depth-limit-reported-as-rejection",
+   "old": "            ii_stop(\"dependency-depth\", f\"a composition at depth {depth}\")",
+   "new": "            ii_reject(\"invalid.depth\", \"too deep\")"
+  },
+  {
+   "name": "propositions-kept-across-documents",
+   "old": "        self.entries, self.propositions = {}, {}",
+   "new": "        self.entries = {}"
+  },
+  {
+   "name": "proposition-residence-not-released",
+   "old": "        self.residence = self.proposition_residence = 0",
+   "new": "        pass"
+  },
+  {
+   "name": "forgery-replaces-accepted-proposition",
+   "old": "        known = self.propositions.get(evidence)\n        if known is not None and known[\"verdict\"] == \"ACCEPTED\":\n            return",
+   "new": "        known = None"
+  },
+  {
+   "name": "unheld-proposition-reported-as-missing",
+   "old": "            if self.residence + nbytes > II_LIMITS[\"registry-residence\"]:\n                entry = {\"verdict\": \"INCONCLUSIVE\"}",
+   "new": "            if self.residence + nbytes > II_LIMITS[\"registry-residence\"]:\n                return"
+  },
+  {
+   "name": "proposition-residence-unlimited",
+   "old": "            if self.residence + nbytes > II_LIMITS[\"registry-residence\"]:\n                entry = {\"verdict\": \"INCONCLUSIVE\"}",
+   "new": "            if False:\n                entry = {\"verdict\": \"INCONCLUSIVE\"}"
+  },
+  {
+   "name": "composition-not-recorded-as-premise",
+   "old": "CONCRETE_MAP_KINDS = (\"polynomial_map_invariance\", INST_KIND, COMPACT_KIND, COMPOSITION_KIND)",
+   "new": "CONCRETE_MAP_KINDS = (\"polynomial_map_invariance\", INST_KIND, COMPACT_KIND)"
+  },
+  {
+   "name": "compact-instance-not-recorded-as-premise",
+   "old": "        if claim.get(\"kind\") in CONCRETE_MAP_KINDS:\n            registry.record_proposition(claim, verdict)",
+   "new": "        if claim.get(\"kind\") in CONCRETE_MAP_KINDS and claim.get(\"kind\") != COMPACT_KIND:\n            registry.record_proposition(claim, verdict)"
+  },
+  {
+   "name": "instance-not-recorded-as-premise",
+   "old": "        if claim.get(\"kind\") in CONCRETE_MAP_KINDS:\n            registry.record_proposition(claim, verdict)",
+   "new": "        if claim.get(\"kind\") in CONCRETE_MAP_KINDS and claim.get(\"kind\") != INST_KIND:\n            registry.record_proposition(claim, verdict)"
+  },
+  {
+   "name": "direct-claim-not-recorded-as-premise",
+   "old": "        if claim.get(\"kind\") in CONCRETE_MAP_KINDS:\n            registry.record_proposition(claim, verdict)",
+   "new": "        if claim.get(\"kind\") in CONCRETE_MAP_KINDS and claim.get(\"kind\") != \"polynomial_map_invariance\":\n            registry.record_proposition(claim, verdict)"
+  },
+  {
+   "name": "composition-dependencies-not-recorded",
+   "old": "        registry.used = [wit[\"first\"][\"evidence\"], wit[\"second\"][\"evidence\"]]\n",
+   "new": ""
+  },
+  {
+   "name": "only-first-dependency-recorded",
+   "old": "        registry.used = [wit[\"first\"][\"evidence\"], wit[\"second\"][\"evidence\"]]\n",
+   "new": "        registry.used = [wit[\"first\"][\"evidence\"]]\n"
+  },
+  {
+   "name": "premises-not-deferred-as-dependencies",
+   "old": "DEPENDENCY_KINDS = (PAR_KIND, *CONCRETE_MAP_KINDS)",
+   "new": "DEPENDENCY_KINDS = (PAR_KIND,)"
+  },
+  {
+   "name": "composition-not-held-to-the-expectation",
+   "old": "SUBJECT_KINDS = (\"ideal_invariance\", \"polynomial_map_invariance\", INST_KIND, COMPACT_KIND, COMPOSITION_KIND)",
+   "new": "SUBJECT_KINDS = (\"ideal_invariance\", \"polynomial_map_invariance\", INST_KIND, COMPACT_KIND)"
+  },
+  {
+   "name": "every-accepted-concrete-claim-a-dependency",
+   "old": "                and (kind == PAR_KIND or subject_of(claim, registry) != expect_subject)):",
+   "new": "                and True):"
+  },
+  {
+   "name": "composition-witness-extra-fields-tolerated",
+   "old": "        if not (isinstance(wit, dict) and list(wit.keys()) == [\"first\", \"second\"]):",
+   "new": "        if not (isinstance(wit, dict) and list(wit.keys())[:2] == [\"first\", \"second\"]):"
+  },
+  {
+   "name": "composition-witness-order-free",
+   "old": "        if not (isinstance(wit, dict) and list(wit.keys()) == [\"first\", \"second\"]):",
+   "new": "        if not (isinstance(wit, dict) and sorted(wit.keys()) == [\"first\", \"second\"]):"
+  },
+  {
+   "name": "composition-schema-unchecked",
+   "old": "        if inp[\"schema\"] != COMPOSITION_SCHEMA:",
+   "new": "        if False:"
+  },
+  {
+   "name": "composition-output-unchecked",
+   "old": "        if out != {\"t\": \"bool\", \"v\": True}:\n            ii_reject(\"invalid.output\", \"the output of an invariance claim is the constant true\")\n        if not (isinstance(wit, dict) and list(wit.keys()) == [\"first\", \"second\"]):",
+   "new": "        if not (isinstance(wit, dict) and list(wit.keys()) == [\"first\", \"second\"]):"
+  },
+  {
+   "name": "composition-work-not-charged-to-document",
+   "old": "def composition_check(inp, out, wit, document=None, registry=None):\n    budget = IIBudget(document)",
+   "new": "def composition_check(inp, out, wit, document=None, registry=None):\n    budget = IIBudget(None)"
+  },
+  {
+   "name": "composition-proves-by-recomputation",
+   "old": "            if component != W[k]:\n                ii_reject(\"invalid.composite-mismatch\", f\"map component {k} of the proposition is not the second map composed with the first\")",
+   "new": "            if component != W[k] and any(ii_compose(g, W, n, budget) != g for g in G):\n                ii_reject(\"invalid.composite-mismatch\", f\"map component {k} of the proposition is not the second map composed with the first\")"
+  }
+ ]
+}
