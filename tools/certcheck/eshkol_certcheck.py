@@ -635,7 +635,7 @@ def k_cohomology_class(inp, out, wit):
 
 
 # ---------------------------------------------------------------------------
-# ideal_invariance (ADR-0066): X(I) inside I for I = <f_1..f_s> in Q[x_1..x_n]
+# ideal_invariance: X(I) inside I for I = <f_1..f_s> in Q[x_1..x_n]
 #
 # Subject (inputs): schema, ring (coefficients, ordered variables), generators,
 # field. Witness: the cofactor matrix C. The checker computes every Lie
