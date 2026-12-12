@@ -1,4 +1,4 @@
-;;; core.map_invariance_composition -- producer of polynomial_map_invariance_composition certificates (ADR-0070).
+;;; core.map_invariance_composition -- producer of polynomial_map_invariance_composition certificates.
 ;;;
 ;;; Purpose: from two pieces of evidence that maps T and U leave the same
 ;;; observables unchanged, state the same of the composite x -> U(T(x)), as a

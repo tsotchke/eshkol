@@ -12,12 +12,12 @@
 #   certificate_check_fixtures                   checker on the committed documents
 #   certificate_tamper_fixtures                  every altered fixture claim rejected
 #   certificate_lean_export_current              committed Lean files match the fixtures
-#   ideal_invariance_jit / _aot                  tests/stdlib/ideal_invariance_test.esk (ADR-0066)
+#   ideal_invariance_jit / _aot                  tests/stdlib/ideal_invariance_test.esk
 #   ideal_invariance_roundtrip_jit / _aot        produce -> check -> expected-subject admission -> substitution
 #   ideal_invariance_corpus                      stored oracle-decided cases, python3 only
-#   polynomial_map_invariance_jit / _aot, _roundtrip_jit / _aot, _corpus   the same five for ADR-0067
-#   parametric_map_invariance_jit / _aot, _roundtrip_jit / _aot, _corpus   the same five for ADR-0068
-#   map_invariance_composition_jit / _aot, _roundtrip_jit / _aot, _corpus  the same five for ADR-0070
+#   polynomial_map_invariance_jit / _aot, _roundtrip_jit / _aot, _corpus   the same five for polynomial maps
+#   parametric_map_invariance_jit / _aot, _roundtrip_jit / _aot, _corpus   the same five for parametric instances
+#   map_invariance_composition_jit / _aot, _roundtrip_jit / _aot, _corpus  the same five for composition
 # ideal_invariance_qualification, polynomial_map_invariance_qualification and
 # parametric_map_invariance_qualification
 # (the same cases decided again by sympy, with

@@ -1,4 +1,4 @@
-;;; core.ideal_invariance -- producer of ideal_invariance certificates (ADR-0066).
+;;; core.ideal_invariance -- producer of ideal_invariance certificates.
 ;;;
 ;;; Purpose: state, for a polynomial vector field X and generators f_1..f_s
 ;;; over Q, that X(f_i) = sum_j C_ij f_j, as a claim the independent checker

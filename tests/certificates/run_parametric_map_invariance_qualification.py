@@ -12,7 +12,7 @@ Sections:
   corpus      parents decided by the oracle, each with instances and their mutations
   dependency  absent, rejected, stopped, mismatched, duplicated and reordered parents
   compact     compact instances: derived subject, dependency outcomes, encodings, expansion limits
-  scope       parents are dependencies within one document only (ADR-0071)
+  scope       parents are dependencies within one document only
   shape       encodings and fragments the checker must refuse
   limits      stated limits, including the registry of a run
   subject     one subject by two routes; expected-subject admission through the command line
