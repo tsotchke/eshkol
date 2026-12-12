@@ -1,0 +1,82 @@
+;;; core.canonical_polynomial -- the canonical term-list encoding of certificate claims.
+;;;
+;;; Purpose: turn polynomial expressions into core.ring elements and ring
+;;; elements into the one encoding the independent checker admits.
+;;; Hidden decision: the encoding itself (term order, coefficient form) and the
+;;; rule by which a proposition is hashed to a subject identifier.
+;;; Invariant: one polynomial has one encoding; all arithmetic is core.ring.
+;;;
+;;; A polynomial expression is an exact rational, a variable symbol, or
+;;; (+ e ...), (- e ...), (* e ...), (expt e k) with k a non-negative integer.
+;;;
+;;; (canonical-polynomial-ring names)          Q[names], lexicographic order.
+;;; (canonical-polynomial-element P e who)     The ring element of expression e;
+;;;                                            fails with "<who>: ..." otherwise.
+;;; (canonical-polynomial-terms p)             The canonical term list of p:
+;;;                                            strictly decreasing lexicographic
+;;;                                            order, zero polynomial empty.
+;;; (canonical-subject-id kind inputs-entry)   "sha256:" of the domain-separated
+;;;                                            canonical text of kind and inputs;
+;;;                                            inputs-entry is the ("inputs" . ...) pair.
+;;; (canonical-names! names who)               Fails unless names is a list of
+;;;                                            distinct symbols.
+
+(require stdlib)
+(require core.json)
+(require core.list.sort)
+(require core.transcript)
+(require agent.crypto)
+(require core.ring)
+
+(provide canonical-polynomial-ring canonical-polynomial-element canonical-polynomial-terms
+         canonical-subject-id canonical-names!)
+
+(define cp-subject-domain "eshkol.certificate.subject.v1:")
+
+(define (cp-fail who what . irritants) (apply error (cons (string-append who ": " what) irritants)))
+
+(define (cp-distinct? xs)
+  (or (null? xs) (and (not (memq (car xs) (cdr xs))) (cp-distinct? (cdr xs)))))
+
+(define (canonical-names! names who)
+  (if (not (and (list? names) (cp-distinct? names)))
+      (cp-fail who "names must be a list of distinct symbols" names))
+  (for-each (lambda (v) (if (not (symbol? v)) (cp-fail who "a name is not a symbol" v))) names))
+
+(define (canonical-polynomial-ring names) (make-polys rationals names 'lex))
+
+;; A top-level procedure with explicit arguments: a named let passed to map
+;; loses its captured variables in the current compiler.
+(define (canonical-polynomial-element P e who)
+  (cond ((number? e)
+         (if (not (and (exact? e) (rational? e))) (cp-fail who "a coefficient is not an exact rational" e))
+         (ring-admit P e))
+        ((symbol? e) (ring-poly-variable P e))
+        ((not (pair? e)) (cp-fail who "not a polynomial expression" e))
+        ((eq? (car e) '+)
+         (fold-left (lambda (a b) (r+ P a b)) (r0 P) (map (lambda (x) (canonical-polynomial-element P x who)) (cdr e))))
+        ((eq? (car e) '*)
+         (fold-left (lambda (a b) (r* P a b)) (r1 P) (map (lambda (x) (canonical-polynomial-element P x who)) (cdr e))))
+        ((eq? (car e) '-)
+         (let ((xs (map (lambda (x) (canonical-polynomial-element P x who)) (cdr e))))
+           (cond ((null? xs) (cp-fail who "empty difference" e))
+                 ((null? (cdr xs)) (r-neg P (car xs)))
+                 (else (fold-left (lambda (a b) (r- P a b)) (car xs) (cdr xs))))))
+        ((and (eq? (car e) 'expt) (= (length e) 3) (exact? (caddr e)) (integer? (caddr e)) (>= (caddr e) 0))
+         (r-expt P (canonical-polynomial-element P (cadr e) who) (caddr e)))
+        (else (cp-fail who "not a polynomial expression" e))))
+
+(define (cp-lex-greater? a b)
+  (cond ((null? a) #f)
+        ((> (car a) (car b)) #t)
+        ((< (car a) (car b)) #f)
+        (else (cp-lex-greater? (cdr a) (cdr b)))))
+
+(define (canonical-polynomial-terms p)
+  (list->vector
+    (map (lambda (t) (list (cons "e" (list->vector (cdr t))) (cons "c" (tv-rat (car t)))))
+         (sort (ring-poly-terms p) (lambda (a b) (cp-lex-greater? (cdr a) (cdr b)))))))
+
+(define (canonical-subject-id kind inputs-entry)
+  (string-append "sha256:"
+    (sha256 (string-append cp-subject-domain (json-stringify (list (cons "kind" kind) inputs-entry))))))
