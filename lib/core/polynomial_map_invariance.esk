@@ -1,4 +1,4 @@
-;;; core.polynomial_map_invariance -- producer of polynomial_map_invariance certificates (ADR-0067).
+;;; core.polynomial_map_invariance -- producer of polynomial_map_invariance certificates.
 ;;;
 ;;; Purpose: state, for a polynomial map T and observables g_1..g_m over Q,
 ;;; that g_i(T(x)) = g_i(x), as a claim the independent checker

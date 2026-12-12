@@ -5365,7 +5365,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     endif()
 endif()
 
-# core.ideal_invariance (ADR-0066): the claim kind ideal_invariance, that a
+# core.ideal_invariance: the claim kind ideal_invariance, that a
 # polynomial vector field maps a polynomial ideal into itself, with cofactors
 # as the witness. ideal_invariance_jit/_aot run the producer's tests.
 # ideal_invariance_roundtrip_* produce the document, check it with
@@ -5426,7 +5426,7 @@ if(ESHKOL_BUILD_TESTS)
     endif()
 endif()
 
-# core.polynomial_map_invariance (ADR-0067): the claim kind
+# core.polynomial_map_invariance: the claim kind
 # polynomial_map_invariance, that a polynomial map leaves each of an ordered
 # list of polynomial observables unchanged. The claim has an empty witness; the
 # checker forms the compositions itself. The six entries mirror those of
@@ -5483,7 +5483,7 @@ if(ESHKOL_BUILD_TESTS)
     endif()
 endif()
 
-# core.parametric_map_invariance (ADR-0068): the kinds parametric_map_invariance
+# core.parametric_map_invariance: the kinds parametric_map_invariance
 # (a family of polynomial maps leaves observables unchanged wherever stated
 # parameter equalities hold) and polynomial_map_invariance_instance (one member,
 # by reference to a parent the same checker run accepted). An instance and a
