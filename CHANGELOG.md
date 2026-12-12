@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Certify polynomial ideal invariance and check the expected subject with `certcheck --expect-subject`. (#1011)
+
 ## [1.4.0-connection] - 2026-12-04
 
 SHIPPED. Release date: Friday, December 4, 2026.
