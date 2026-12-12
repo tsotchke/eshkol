@@ -7,6 +7,11 @@
       "pr": 993,
       "class": "release-machinery",
       "reason": "GitHub Actions release.yml packaging and pages.yml deployment fixes with no user-facing language or runtime change"
+    },
+    {
+      "pr": 1009,
+      "class": "test-only",
+      "reason": "Checks a fixed stream plan against its Lean word and byte interpretations using test fixtures only."
     }
   ]
 }
