@@ -7,6 +7,7 @@ sources:
   - lib/core/certificate.esk
   - lib/core/transcript.esk
   - lib/core/ideal_invariance.esk
+  - lib/core/polynomial_map_invariance.esk
   - tools/certcheck/eshkol_certcheck.py
   - tools/certcheck/lean_export.py
   - tools/certcheck/tamper_suite.py
@@ -166,6 +167,25 @@ Pass `--expect-subject sha256:HEX` with an independently obtained subject
 identifier to bind the result to the intended inputs. The optional
 `--memory-limit-mib N` limits process address space on supported systems.
 An inconclusive result does not establish invariance.
+
+## Polynomial maps
+
+For a discrete map T, `certify-polynomial-map-invariance` checks the
+polynomial identity g(T(x)) = g(x) for each observable g. Supply one
+image per variable in the declared order. This rational rotation
+preserves the squared radius.
+
+```scheme
+(require core.polynomial_map_invariance)
+(require core.certificate)
+(define radius2 '(+ (expt x 2) (expt y 2)))
+(define rotation '((- (* 3/5 x) (* 4/5 y)) (+ (* 4/5 x) (* 3/5 y))))
+(display (certificate-value
+  (certify-polynomial-map-invariance '(x y) rotation (list radius2) "rotation")))
+```
+
+The producer uses `core.canonical_polynomial` to encode exact terms.
+Use `polynomial-map-invariance-subject-id` to identify the proposition.
 
 ## Tests
 
