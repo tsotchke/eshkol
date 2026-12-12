@@ -8,6 +8,7 @@ sources:
   - lib/core/transcript.esk
   - lib/core/ideal_invariance.esk
   - lib/core/polynomial_map_invariance.esk
+  - lib/core/parametric_map_invariance.esk
   - tools/certcheck/eshkol_certcheck.py
   - tools/certcheck/lean_export.py
   - tools/certcheck/tamper_suite.py
@@ -186,6 +187,31 @@ preserves the squared radius.
 
 The producer uses `core.canonical_polynomial` to encode exact terms.
 Use `polynomial-map-invariance-subject-id` to identify the proposition.
+
+## Parametric families and instances
+
+A family supplies polynomial assumptions on parameters and a cofactor
+row per observable. For a rotation, the change in squared radius equals
+the squared radius times c² + s² − 1.
+
+```scheme
+(require core.parametric_map_invariance)
+(require core.polynomial_map_invariance)
+(require core.certificate)
+(define radius2 '(+ (expt x 2) (expt y 2)))
+(define rotations
+  (make-map-invariance-family '(c s) '(x y)
+    '((- (+ (expt c 2) (expt s 2)) 1)) (list radius2)
+    '((- (* c x) (* s y)) (+ (* s x) (* c y)))
+    (list (list radius2)) "rotation"))
+(display (certificate-value (map-invariance-family-certificate rotations)))
+```
+
+Present the parent before an instance. The checker verifies each rational
+substitution against the assumptions. An expanded instance states the map
+for comparison. A compact instance lets the checker derive it. Both identify
+the same proposition. Under `--expect-subject`, a family qualifies only as
+a dependency of an admitted claim. An unrelated parent fails the check.
 
 ## Tests
 
