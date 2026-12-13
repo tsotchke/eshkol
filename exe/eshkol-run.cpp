@@ -4829,7 +4829,24 @@ static int eshkol_run_main(int argc, char **argv)
     if (!opt_level_explicit) {
         const bool builds_artifact =
             (output != nullptr) || compile_only || shared_lib;
-        opt_level = (builds_artifact && !debug_info) ? 2 : 0;
+        bool is_windows_arm64_target = false;
+        if (target_triple) {
+            std::string triple_str(target_triple);
+            std::transform(triple_str.begin(), triple_str.end(), triple_str.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            is_windows_arm64_target =
+                (triple_str.find("aarch64") != std::string::npos ||
+                 triple_str.find("arm64") != std::string::npos) &&
+                triple_str.find("windows") != std::string::npos;
+        } else {
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+            is_windows_arm64_target = true;
+#endif
+        }
+        // Windows ARM64 skips even the O0 cleanup pipeline in llvm_codegen.cpp
+        // to stay within compile budgets on stdlib-heavy modules; keep default
+        // AOT compiles at -O0 there unless the caller explicitly passes -O<n>.
+        opt_level = (builds_artifact && !debug_info && !is_windows_arm64_target) ? 2 : 0;
     }
 
     {
