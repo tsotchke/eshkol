@@ -6,12 +6,23 @@
 <p>RELEASE CANDIDATE. Planned release date: Friday, December 11, 2026.</p>
 <h3 id="compiler-and-runtime-fixes">Compiler and runtime fixes</h3>
 <ul>
-<li>Preserve captured named-let bindings and give each <code>do</code> iteration its own observable locations (#995, #1002).</li>
+<li>Preserve captured named-let bindings and give each <code>do</code> iteration fresh locations on every backend (#995, #1002).</li>
 <li>Read complete tokens and deeply nested values, including data beyond the former token and nesting boundaries (#996, #999).</li>
 <li>Index arena ownership for region exits and preserve object identity after cross-region stores (#997, #1001, #1007).</li>
 <li>Keep shared worker allocations live across scope rewinds (#1006).</li>
 <li>Select the matching LLVM object-layer interface and macOS headers (#994, #998).</li>
 <li>Check case-insensitive character ordering and release-note scope in CI (#1003).</li>
+</ul>
+<h3 id="language-and-runtime-changes">Language and runtime changes</h3>
+<ul>
+<li>The reader treats <code>#tru</code> as a symbol. A stray <code>)</code> or an unterminated list raises a catchable read error.</li>
+<li>Procedures print as <code>#&lt;procedure&gt;</code>. The VM evaluates operands from left to right. Mutual tail calls through <code>letrec</code> use constant stack space.</li>
+<li>All engines report the same diagnostics for calls and declarations that exceed the limits of 4,096 declared parameters, 255 fixed parameters through a procedure value or 65,535 arguments at a single call.</li>
+<li><code>(append '(1) 2)</code> returns <code>(1 . 2)</code>. <code>map</code>, <code>for-each</code>, <code>filter</code>, <code>fold</code> and <code>reduce</code> raise on non-list inputs. <code>apply</code> requires a proper final list and checks the procedure’s arity. <code>equal?</code> compares facts structurally.</li>
+<li>On the VM, <code>vector?</code> returns <code>#t</code> for tensors. Named-let procedures and variadic lambdas retain their arity.</li>
+<li>ESKB readers accept versions 2 and 3. Writers use version 3 only when a string or symbol literal spans multiple pieces or a procedure has at least 255 fixed parameters.</li>
+<li>VM region exits trace roots, remembered references and surviving values. By default the VM clears one table entry per released object. Each region stack can pool up to 128 MiB of blocks outside <code>ESHKOL_MAX_HEAP</code>.</li>
+<li>Embedders must serialize VM API calls process-wide and call <code>eshkol_vm_host_note_mutation()</code> after writing VM heap fields directly.</li>
 </ul>
 <h3 id="added--hardened-v140-connection-integration-981">Added &amp; Hardened (v1.4.0-connection integration, #981)</h3>
 <ul>
