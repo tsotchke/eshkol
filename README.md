@@ -10,10 +10,10 @@ Eshkol is a Scheme-based programming language that unifies functional programmin
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-v1.4.0--connection-blue.svg)](RELEASE_NOTES.md)
 
-**Release candidate** v1.4.0-connection
-**Planned release date:** Sunday, December 13, 2026.
+**Prepared for publication** v1.4.0-connection
+**Release date:** Sunday, December 13, 2026.
 
-The release profile registers 1,761 CTest cases. Publication requires the full
+The release profile registers 1,762 CTest cases. Publication requires the full
 test suite, cross-engine parity and platform checks to pass on the same commit.
 See the [latest published release](https://github.com/tsotchke/eshkol/releases/latest),
 [release notes](RELEASE_NOTES.md) and [upgrading guide](docs/UPGRADING.md).
