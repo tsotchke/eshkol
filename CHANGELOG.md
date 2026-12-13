@@ -13,8 +13,8 @@ RELEASE CANDIDATE. Planned release date: Friday, December 11, 2026.
 
 ### Compiler and runtime fixes
 
-- Preserve captured named-let bindings and give each `do` iteration its own
-  observable locations (#995, #1002).
+- Preserve captured named-let bindings and give each `do` iteration fresh
+  locations on every backend (#995, #1002).
 - Read complete tokens and deeply nested values, including data beyond the
   former token and nesting boundaries (#996, #999).
 - Index arena ownership for region exits and preserve object identity after
@@ -22,6 +22,29 @@ RELEASE CANDIDATE. Planned release date: Friday, December 11, 2026.
 - Keep shared worker allocations live across scope rewinds (#1006).
 - Select the matching LLVM object-layer interface and macOS headers (#994, #998).
 - Check case-insensitive character ordering and release-note scope in CI (#1003).
+
+### Language and runtime changes
+
+- The reader treats `#tru` as a symbol. A stray `)` or an unterminated list
+  raises a catchable read error.
+- Procedures print as `#<procedure>`. The VM evaluates operands from left
+  to right. Mutual tail calls through `letrec` use constant stack space.
+- All engines report the same diagnostics for calls and declarations that
+  exceed the limits of 4,096 declared parameters, 255 fixed parameters
+  through a procedure value or 65,535 arguments at a single call.
+- `(append '(1) 2)` returns `(1 . 2)`. `map`, `for-each`, `filter`, `fold`
+  and `reduce` raise on non-list inputs. `apply` requires a proper final
+  list and checks the procedure's arity. `equal?` compares facts structurally.
+- On the VM, `vector?` returns `#t` for tensors. Named-let procedures and
+  variadic lambdas retain their arity.
+- ESKB readers accept versions 2 and 3. Writers use version 3 only when a
+  string or symbol literal spans multiple pieces or a procedure has at
+  least 255 fixed parameters.
+- VM region exits trace roots, remembered references and surviving values.
+  By default the VM clears one table entry per released object. Each region
+  stack can pool up to 128 MiB of blocks outside `ESHKOL_MAX_HEAP`.
+- Embedders must serialize VM API calls process-wide and call
+  `eshkol_vm_host_note_mutation()` after writing VM heap fields directly.
 
 ### Added & Hardened (v1.4.0-connection integration, #981)
 

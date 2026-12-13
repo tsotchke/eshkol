@@ -75,23 +75,29 @@ VM parity and cross-platform results are pending for this candidate.
 - The reader accepts deeply nested data without using the native call stack.
   It reads `#tru` as a symbol. A stray `)` or unterminated list raises a
   catchable read error.
-- The VM evaluates operands from left to right. Each iteration of `do` binds
-  fresh locations, so closures retain the values from their own iteration.
+- The VM evaluates operands from left to right. On every backend, each
+  iteration of `do` binds fresh locations, so closures retain the values
+  from their own iteration.
   Mutually recursive tail calls through `letrec` use constant call stack space.
 - Procedures print as `#<procedure>`. Named-let procedures and variadic lambdas
   retain arity information. A declaration can have 4,096 parameters, a call
   through a procedure value supports 255 fixed parameters, and a single call
-  can spell out 65,535 arguments. `apply` checks its final argument for a
-  proper list and checks the procedure's arity.
+  can spell out 65,535 arguments. All engines report the same diagnostics
+  when a call or declaration exceeds these limits. `apply` checks that its
+  final argument is a proper list and that the procedure accepts the
+  resulting argument count.
 - `map`, `for-each`, `filter`, `fold` and `reduce` raise on a non-list.
   `(append '(1) 2)` returns `(1 . 2)`. Facts compare structurally under
-  `equal?`, and the VM recognizes tensors with `vector?`.
+  `equal?`. On the VM, `vector?` returns `#t` for tensors.
 - A VM continuation can resume after later top-level definitions. Bindings
   retain their current values when control returns to the capture point.
-  ESKB readers accept versions 2 and 3. Writers use version 3 when long
-  literals or wide procedure arities require it.
-- VM region exits process roots and surviving values. The reusable block
-  pool holds up to 128 MiB per region stack outside `ESHKOL_MAX_HEAP`.
+- ESKB readers accept versions 2 and 3. Writers use version 3 only when a
+  string or symbol literal spans multiple pieces or a procedure has at
+  least 255 fixed parameters.
+- At VM region exit, marking follows roots, remembered references and
+  surviving values. By default the VM also clears one table entry per
+  released object. The reusable block pool holds up to 128 MiB per region
+  stack outside `ESHKOL_MAX_HEAP`.
   Embedders must serialize VM API calls process-wide and call
   `eshkol_vm_host_note_mutation()` after writing heap fields directly.
 
