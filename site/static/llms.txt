@@ -1,0 +1,59 @@
+# Eshkol
+
+> Eshkol v1.4.0-connection is a Scheme-family language for mathematical computing with LLVM native compilation, a bytecode VM, and first-class automatic differentiation.
+
+### Install
+
+The one-line installers use the published release assets. They default to the `lite` SDK in the home directory's `.eshkol` folder and verify the archive's SHA-256 digest and the compiler version.
+
+- macOS or Linux — `curl -fsSL https://eshkol.ai/install.sh | sh`
+- Windows PowerShell — `irm https://eshkol.ai/install.ps1 | iex`
+- Homebrew on macOS — `brew install tsotchke/eshkol/eshkol`
+
+Choose one variant with `--variant lite|xla|cuda` on Unix or `-Variant lite|xla|cuda` in PowerShell. CUDA packages are available for Linux x64, Linux ARM64, and Windows x64. Use `--prefix` or `-Prefix` for a custom directory. Pass Unix options after `sh -s --` or pass PowerShell options to a saved copy of `install.ps1`.
+
+### Run an Eshkol program
+
+- `eshkol-repl` opens the interactive REPL.
+- `eshkol-run -r main.esk` compiles in memory and runs the file.
+- `eshkol-run main.esk -o main` builds a native executable.
+- `eshkol-run --profile hosted-vm --emit-eskb main.eskb main.esk` emits VM bytecode. Other VM profiles include `freestanding-vm` and `embedded-vm`.
+
+### Language quick reference
+
+- Use R7RS Scheme forms such as `define`, `lambda`, `if`, `cond`, `let`, and `letrec`. Check the compatibility guide for the supported subset.
+- Load a module by its dotted name, for example `(require core.list.higher_order)`.
+- Integers promote to bignums on overflow. Rational arithmetic stays exact in `(+ 1/3 1/6)`, which gives `1/2`. Complex numbers such as `(make-rectangular 3.0 4.0)` have binary64 components.
+- The AD primitives need no import. `(derivative f x)` evaluates a scalar derivative and `(derivative f)` returns a function. For a vector input `v`, use `(gradient f v)` or `(hessian f v)` for scalar output and `(jacobian f v)` for vector output.
+- `(reshape #(1 2 3 4 5 6) 2 3)` creates a matrix. Inspect its dimensions with `tensor-shape` and use `tensor-dot` for dot products.
+- Ownership-Aware Lexical Regions (OALR) use arenas. `with-region` scopes temporary allocations and preserves values that escape.
+- Type annotations are optional. Write a typed parameter as `(x : number)` and use `--strict-types` to treat type diagnostics as errors. The type system includes dependent functions and path types from homotopy type theory (HoTT).
+- Use `parallel-map` for independent list elements. For explicit threads, `(require core.threads)` provides `make-thread` and `thread-join`.
+
+## Start here
+
+- [Eshkol repository](https://github.com/tsotchke/eshkol)
+- [Language guide](https://eshkol.ai/docs#page=eshkol_language_guide)
+- [First five minutes](https://eshkol.ai/tutorials#page=tutorials_00_first_5_minutes)
+- [Release notes](https://eshkol.ai/content/release_notes.html)
+
+## Reference
+
+- [Scheme compatibility](https://eshkol.ai/content/breakdown_scheme_compatibility.html)
+- [Language specification](https://eshkol.ai/content/complete_language_specification.html)
+- [Module system](https://eshkol.ai/content/tutorials_09_module_system.html)
+- [Standard library](https://eshkol.ai/content/reference_stdlib.html)
+- [Automatic differentiation](https://eshkol.ai/content/guide_automatic_differentiation.html)
+- [Tensors and linear algebra](https://eshkol.ai/content/tutorials_11_tensors_and_linear_algebra.html)
+- [Exact arithmetic](https://eshkol.ai/content/tutorials_06_exact_arithmetic.html)
+- [Gradual typing](https://eshkol.ai/content/guide_gradual_typing.html)
+- [Parallel computing](https://eshkol.ai/content/tutorials_07_parallel_computing.html)
+- [Memory management](https://eshkol.ai/content/breakdown_memory_management.html)
+- [VM parity](https://eshkol.ai/content/vm_parity.html)
+
+## Optional
+
+- [Type system and HoTT](https://eshkol.ai/content/breakdown_type_system.html)
+- [Bytecode VM](https://eshkol.ai/content/breakdown_bytecode_vm.html)
+- [Known issues](https://eshkol.ai/content/known_issues.html)
+- [Troubleshooting](https://eshkol.ai/content/troubleshooting.html)
