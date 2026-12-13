@@ -1360,6 +1360,9 @@ typedef struct FuncChunk {
     Instr* code;         int code_len;     int code_cap;
     Value* constants;    int n_constants;  int const_cap;
     Local* locals;       int n_locals;     int local_cap;
+    /* Scope exit rewinds n_locals. A retired slot still owns its name
+     * until reuse or teardown, including during nested compilation. */
+    int initialized_locals;
     ChunkEntry* entries; int n_entries;    int entry_cap;
     Upvalue* upvalues;
     int n_upvalues;
@@ -1407,12 +1410,18 @@ static int chunk_init_arrays(FuncChunk* c) {
     return 0;
 }
 
+static void chunk_discard_locals(FuncChunk* c, int keep) {
+    while (c->initialized_locals > keep)
+        free(c->locals[--c->initialized_locals].name);
+    c->n_locals = keep;
+}
+
 /** @brief Free a FuncChunk's dynamic arrays and every strdup'd name they
  *         hold (locals, entries, upvalues), for a stack-allocated
  *         FuncChunk previously set up by chunk_init_arrays(). */
 static void chunk_free_arrays(FuncChunk* c) {
     if (!c) return;
-    for (int i = 0; i < c->n_locals; i++) free(c->locals[i].name);
+    chunk_discard_locals(c, 0);
     for (int i = 0; i < c->n_entries; i++) free(c->entries[i].name);
     for (int i = 0; i < c->n_upvalues; i++) free(c->upvalues[i].name);
     free(c->code); free(c->constants); free(c->locals); free(c->entries);
@@ -1588,7 +1597,14 @@ static int add_local(FuncChunk* c, const char* name) {
         c->local_cap = new_cap;
     }
     int slot = c->n_locals;
-    c->locals[c->n_locals].name = strdup(name);
+    char* copy = strdup(name);
+    if (!copy) {
+        vm_compile_error("cannot allocate local name", name);
+        return -1;
+    }
+    if (slot < c->initialized_locals) free(c->locals[slot].name);
+    else c->initialized_locals = slot + 1;
+    c->locals[slot].name = copy;
     c->locals[c->n_locals].slot = slot;
     c->locals[c->n_locals].depth = c->scope_depth;
     c->locals[c->n_locals].boxed = 0;

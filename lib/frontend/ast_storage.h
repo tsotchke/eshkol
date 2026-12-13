@@ -28,6 +28,13 @@ T* ast_storage_new_array(std::size_t count) {
 template <typename T>
 T* ast_storage_new() { return ast_storage_new_array<T>(1); }
 
+template <typename T>
+T* ast_storage_new(const T& value) {
+    T* slot = ast_storage_new_array<T>(1);
+    *slot = value;
+    return slot;
+}
+
 } // namespace eshkol::frontend
 
 #endif

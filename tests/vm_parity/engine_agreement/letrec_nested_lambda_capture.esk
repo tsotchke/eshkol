@@ -1,0 +1,42 @@
+;; STDLIB: yes
+;; OUTPUT: 23
+;; OUTPUT: 39
+;; OUTPUT: 43
+;; OUTPUT: 99
+;; Nested closures inside letrec / letrec* initializers capture only their
+;; own enclosing frame's locals, and binding initializers that contain a
+;; definition preserve the surrounding stack discipline.
+
+(define (run-nested-letrec seed)
+  (letrec ((step (lambda (n acc)
+                   (if (<= n 0)
+                       acc
+                       (let ((f (lambda (x) (+ (* x x) (exact->inexact acc)))))
+                         (step (- n 1)
+                               (+ acc (exact (round (derivative f 3.0))))))))))
+    (step 3 seed)))
+
+(define (run-nested-letrec-star seed)
+  (letrec* ((base (+ seed 1))
+            (step (lambda (n acc)
+                    (if (<= n 0)
+                        acc
+                        (let ((bump (lambda (k) (+ k acc base))))
+                          (step (- n 1) (bump n)))))))
+    (step 3 0)))
+
+(define (run-define-in-let-init)
+  (let ((a (define (helper n) (+ n 1))))
+    (let* ((b (define (helper2 n) (+ n 2))))
+      (+ (helper 40) (helper2 0)))))
+
+(define post-check 99)
+
+(display (run-nested-letrec 5))
+(newline)
+(display (run-nested-letrec-star 10))
+(newline)
+(display (run-define-in-let-init))
+(newline)
+(display post-check)
+(newline)

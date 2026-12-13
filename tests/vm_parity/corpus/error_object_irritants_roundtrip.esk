@@ -14,6 +14,11 @@
                  (list (vector 1 2) (list "x" 7)))
 (display (guard (e (#t (error-object-irritants e))) (error "boom" 1 2))) (newline)
 (display (guard (e (#t (error-object-irritants e))) (error "none"))) (newline)
+(define (apply-error-with-tail xs)
+  (guard (e (#t (list (error-object-message e) (error-object-irritants e))))
+    (apply error "message" 7 xs)))
+(assert-irritants (apply-error-with-tail '(8 9)) '("message" (7 8 9)))
+(assert-irritants (apply-error-with-tail '()) '("message" (7)))
 (define make-error error)
 (assert-irritants
   (guard (e (#t (error-object-irritants e))) (make-error "alias" 7 "x"))

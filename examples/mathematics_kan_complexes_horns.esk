@@ -73,8 +73,8 @@
                       (abelian-crossed-module 2 2 0 trivial-action) (abelian-crossed-module 4 4 2 sign-action)))
 (define names (list "K(Z/2,2)" "BZ/2" "split" "twisted"))
 (define nerves (map crossed-module-nerve modules))
-(define r2s (map (lambda (N) (horn-filler-report N 2)) nerves))   ;; per k: (k compatible-horns min-fillers max-fillers)
-(define r3s (map (lambda (N) (horn-filler-report N 3)) nerves))
+(define r2s (map (lambda (N) (with-region (horn-filler-report N 2))) nerves))   ;; per k: (k compatible-horns min-fillers max-fillers)
+(define r3s (map (lambda (N) (with-region (horn-filler-report N 3))) nerves))
 (let loop ((ns names) (a r2s) (b r3s))
   (if (not (null? ns))
       (begin
@@ -108,8 +108,8 @@
 
 ;; --- Kan's homotopy groups of the 2-group nerves (one vertex) --------------------------------------------
 (define (vertex-of N) (simplicial-set-nondegenerate-ref N 0 0))
-(define pi1s (map (lambda (N) (kan-homotopy-classes N (vertex-of N) 1)) nerves))
-(define pi2s (map (lambda (N) (kan-homotopy-classes N (vertex-of N) 2)) nerves))
+(define pi1s (map (lambda (N) (with-region (kan-homotopy-classes N (vertex-of N) 1))) nerves))
+(define pi2s (map (lambda (N) (with-region (kan-homotopy-classes N (vertex-of N) 2))) nerves))
 (show "|pi_1| and |pi_2| from Kan's definition: K(Z/2,2), BZ/2, split, twisted" (map3 (lambda (p1 p2 x) (list (length p1) (length p2))) pi1s pi2s modules))
 (define (equivalence-relation? N n)
   (let ((rel (kan-homotopy-relation N (vertex-of N) n)) (sp (kan-spheres N (vertex-of N) n)))
@@ -117,7 +117,7 @@
          (all? (lambda (x) (all? (lambda (y) (eq? (rel x y) (rel y x))) sp)) sp)
          (all? (lambda (x) (all? (lambda (y) (all? (lambda (z) (or (not (and (rel x y) (rel y z))) (rel x z))) sp)) sp)) sp))))
 (check "the homotopy relation is an equivalence relation on the 1-spheres and on the 2-spheres of every nerve"
-       (all? (lambda (N) (and (equivalence-relation? N 1) (equivalence-relation? N 2))) nerves))
+       (all? (lambda (N) (and (with-region (equivalence-relation? N 1)) (with-region (equivalence-relation? N 2)))) nerves))
 (check "Kan's pi_1 has |coker d| elements and pi_2 has |ker d| elements: (1,2), (2,1), (2,2), (2,2)"
        (all-lists? (lambda (X p1 p2) (and (= (length p1) (crossed-module-pi1-order X)) (= (length p2) (crossed-module-pi2-order X)))) (list modules pi1s pi2s)))
 ;; the group law on pi_1 from horn fillers: [x][y] = [d_1 z] where z fills the inner horn (d_0 = y, d_2 = x)

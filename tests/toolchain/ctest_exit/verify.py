@@ -21,15 +21,20 @@ failed = {}
 for line in failures.read_text().splitlines():
     number, name = line.split(":", 1)
     failed[name] = number
-expected = {"false_positive": 1, "false_positive_stderr": 17}
-if set(failed) != set(expected) | {"no_marker"} or "Skipped" not in run.stdout:
+exit_mismatches = {
+    "false_positive": (1, 0),
+    "false_positive_stderr": (17, 0),
+    "unexpected_success": (0, 1),
+    "wrong_status": (2, 1),
+}
+if set(failed) != set(exit_mismatches) | {"no_marker"} or "Skipped" not in run.stdout:
     raise SystemExit(run.stdout)
 # Verbose CTest prefixes each output line with its test number. Require
 # both lines from the same child even when the tests run in parallel.
 lines = set(run.stdout.splitlines())
-for name, status in expected.items():
+for name, (actual, expected) in exit_mismatches.items():
     prefix = failed[name] + ": "
-    if (prefix + f"PASS {name}!" not in lines or
-            prefix + f"ESHKOL_TEST_COMMAND_FAILED={status}" not in lines):
+    marker = f"ESHKOL_TEST_COMMAND_FAILED={actual} expected={expected}"
+    if prefix + f"PASS {name}!" not in lines or prefix + marker not in lines:
         raise SystemExit(f"Missing output or exit status for {name}\n{run.stdout}")
 print("Verified CTest exits, stdout and stderr matching, skipping, inversion and argument forwarding.")

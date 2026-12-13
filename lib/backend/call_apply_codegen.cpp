@@ -623,6 +623,14 @@ Value* CallApplyCodegen::apply(const eshkol_operations_t* op) {
         if (codegen_ast_callback_) {
             llvm::Value* resolved = codegen_ast_callback_(func_arg, callback_context_);
             if (resolved) {
+                // The built-in error wrapper consumes the entire rest list.
+                // All lexical, named and forward-reference paths have already
+                // returned. Pass the validated list intact instead of emitting
+                // a module-wide dispatcher for a known unary ABI.
+                if (func_name == "error" && !dynamic_binding) {
+                    if (Function* error = ctx_.module().getFunction("builtin_error_varargs"))
+                        return applyUserFunction(error, list_int);
+                }
                 return call_value(resolved);
             }
         }

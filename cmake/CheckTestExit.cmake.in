@@ -5,8 +5,8 @@ if(NOT COMMAND _add_test)
     function(add_test name)
         string(SHA256 key "${name}")
         set(prefix)
-        if(eshkol_check_${key} AND NOT "${ARGV1}" STREQUAL "NOT_AVAILABLE")
-            set(prefix [==[@Python3_EXECUTABLE@]==] [==[@PROJECT_SOURCE_DIR@/scripts/check_test_exit.py]==])
+        if(DEFINED eshkol_check_${key} AND NOT "${ARGV1}" STREQUAL "NOT_AVAILABLE")
+            set(prefix [==[@Python3_EXECUTABLE@]==] [==[@PROJECT_SOURCE_DIR@/scripts/check_test_exit.py]==] "${eshkol_check_${key}}")
         endif()
         # Forward each argument separately, including empty strings, shell
         # fragments with semicolons, and Windows backslashes. Only numeric

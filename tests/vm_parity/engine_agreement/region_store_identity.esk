@@ -47,3 +47,28 @@
              (vector-set! v 0 (+ i 1))
              (if (< i 3) (loop (+ i 1)) (list (slot (slot old)) (eq? v (slot old)))))))
 (newline)
+
+;; OUTPUT: (#t 2)
+;; OUTPUT: 2
+;; OUTPUT: (#t #t 3 3)
+(define box1 (vector 0))
+(define (nested)
+  (with-region 'outer
+    (let ((v (vector 1)))
+      (with-region 'inner (vector-set! box1 0 v))
+      (vector-set! v 0 2)
+      (display (list (eq? v (vector-ref box1 0)) (vector-ref (vector-ref box1 0) 0)))
+      (newline))))
+(nested)
+(display (vector-ref (vector-ref box1 0) 0)) (newline)
+(define (indirect)
+  (with-region 'r
+    (let* ((v (vector 1)) (xs (list v)))
+      (vector-set! box1 0 v)
+      (vector-set! (car xs) 0 3)
+      (display (list (eq? (car xs) (vector-ref box1 0))
+                     (eqv? (car xs) (vector-ref box1 0))
+                     (vector-ref (vector-ref box1 0) 0)
+                     (vector-ref (car xs) 0)))
+      (newline))))
+(indirect)

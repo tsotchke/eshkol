@@ -98,7 +98,7 @@
           (let* ((r (random-list s (+ 3 k))) (xs (car r)) (out (syn-eval prog (list (cons 'xs xs)))))
             (loop (+ k 1) (lcg (cdr r)) (if (syn-bottom? out) exs (cons (cons (list xs) out) exs))))))))
 (define generated (map generated-task '(11 23 37 41 53 67 71 89 97 101 113 131 149 163 179 191 211 227 233 251)))
-(define gen-results (map (lambda (t) (syn-synthesize (cadr t))) generated))
+(define gen-results (map (lambda (t) (with-region (syn-synthesize (cadr t)))) generated))
 (check "every synthesised program reproduces its examples (soundness)"
   (let loop ((ts generated) (rs gen-results))
     (or (null? ts) (and (or (not (syn-result-found? (car rs))) (syn-consistent? (syn-result-program (car rs)) (cadr (car ts))))
