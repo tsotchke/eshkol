@@ -76,6 +76,7 @@ AXIOMS = {
     "refuse_longer_candidate": CLASSICAL,
     "refuse_longer_original": CLASSICAL,
     "refuse_unchanged": CLASSICAL,
+    "refuse_wrong_body": CLASSICAL,
 }
 
 
@@ -163,9 +164,10 @@ def check(lean, work, build, run, must_reject, fail):
         "theorem refuse_longer_original :",
         "    check .identity (.octet 65) (pureFile ++ [0]) plainFile = false := rfl",
         "theorem refuse_unchanged : check .identity (.octet 65) pureFile pureFile = false := rfl",
+        "theorem refuse_wrong_body : check .identity (.octet 65) pureFile eagerPFile = false := rfl",
     ]
     theorems += ["refuse_other_stage", "refuse_other_octet", "refuse_longer_candidate",
-                 "refuse_longer_original", "refuse_unchanged"]
+                 "refuse_longer_original", "refuse_unchanged", "refuse_wrong_body"]
     (work / "Decisions.lean").write_text("\n".join(lines) + "\n")
     build(lean, work, "Decisions")
 
@@ -182,7 +184,7 @@ def check(lean, work, build, run, must_reject, fail):
         f"  cycle_diverges (m:={prefix}) (k:={period - 1}) (u:={cycle}) rfl rfl"]) + "\n")
     build(lean, work, "DivergentControl")
     print(f"Lean accepted {len(ACCEPTED)} certified rewrites and refused "
-          f"{len(RETAINED) + 5}; the diverging initializer repeats after {prefix} "
+          f"{sum(n.startswith('refuse_') for n in theorems)}; the diverging initializer repeats after {prefix} "
           f"contractions with period {period}.", flush=True)
 
     names = (["Selective." + n for n in ("administrative", "identityAdministrative", "discharge",

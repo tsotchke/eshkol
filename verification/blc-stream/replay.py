@@ -5,7 +5,6 @@ import json
 import os
 
 import lowering
-import selective
 from pathlib import Path
 import re
 import shutil
@@ -14,6 +13,7 @@ import sys
 import tempfile
 
 import resolution
+import selective
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE.parent / "blc-memo"
@@ -260,6 +260,7 @@ def main():
                     "example : qEntry modules = qEntry renamed := by decide\n")
 
         lowering.check(lean, work, build, run, must_reject, fail)
+        selective.check(lean, work, build, run, must_reject, fail)
 
         # The native Eshkol gate trusts the committed rows. They must be exactly
         # what the specification produces.
@@ -272,7 +273,6 @@ def main():
         if done.stdout != ROWS.read_text():
             fail(f"{ROWS.relative_to(HERE.parents[1])} differs from the specification")
         print(f"Committed native rows match the specification: {len(done.stdout.splitlines())}.")
-        selective.check(lean, work, build, run, must_reject, fail)
     print("BLC-STREAM REPLAY: PASS")
 
 

@@ -216,7 +216,7 @@ The eager lowering evaluates every `let` initializer, used or not. [Selective.le
 | `callback`, `benign-callback` | a call through an unknown function | refused, including the one that returns |
 | `live` | a used binding | refused |
 
-Five more refusals change one part of the first accepted submission: another stage, another octet, a longer candidate, a longer original, and an unchanged file.
+Six more refusals vary the first accepted submission. They change the stage or octet, extend either file, leave the original unchanged, or substitute the eager mapper for the identity body. For the last case, Lean checks `refuse_wrong_body` by `rfl` and the replay pins its axiom report. A misspelled file name in that theorem fails the build.
 
 [select_unused.py](select_unused.py) proposes the rewrites and is untrusted. The replay requires its five proposals to be byte-for-byte the separately compiled bodies and requires it to decline the five retained entries. Acceptance is by the Lean checker alone.
 
