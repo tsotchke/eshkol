@@ -7,6 +7,11 @@
       "pr": 993,
       "class": "release-machinery",
       "reason": "GitHub Actions release.yml packaging and pages.yml deployment fixes with no user-facing language or runtime change"
+    },
+    {
+      "pr": 1018,
+      "class": "test-only",
+      "reason": "Adds an opt-in region store identity reproducer under repro/ that exercises existing engines without changing runtime behavior or default test registration."
     }
   ]
 }
