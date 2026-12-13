@@ -2559,7 +2559,8 @@ jobs:
             export LSAN_OPTIONS="suppressions=$GITHUB_WORKSPACE/.icc/lsan-suppressions.txt:print_suppressions=0"
             export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1"
           fi
-          ${{ matrix.test_command }} 2>&1 | tee -a "$RUNNER_TEMP/eshkol-test-logs/${{ matrix.name }}.log"
+          # The pipeline reports the status and output of the entire suite chain.
+          ( ${{ matrix.test_command }} ) 2>&1 | tee -a "$RUNNER_TEMP/eshkol-test-logs/${{ matrix.name }}.log"
           test -x "${{ matrix.build_dir }}/eshkol-agent-http-test"
           "${{ matrix.build_dir }}/eshkol-agent-http-test"
           test -x "${{ matrix.build_dir }}/eshkol-agent-sse-test"

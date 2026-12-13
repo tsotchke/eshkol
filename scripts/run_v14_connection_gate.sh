@@ -238,8 +238,10 @@ probe_external_ci_evidence() {
 # GH_TOKEN / GITHUB_TOKEN is set (no gh CLI dependency on self-hosted runners),
 # falling back to gh CLI when no token is present, and fails closed if neither
 # is available or no completed/success job exists for HEAD.
+# Additional arguments name steps that must succeed together in that job.
 probe_ci_workflow_receipt() {
     local probe_id="$1" workflow_file="$2" job_pattern="$3"
+    shift 3
     local repo_slug target_sha wf_base api_token receipt_out status
     PROBE_TOTAL=$((PROBE_TOTAL + 1))
     repo_slug="${GITHUB_REPOSITORY:-tsotchke/eshkol}"
@@ -252,12 +254,30 @@ probe_ci_workflow_receipt() {
         printf '  \xE2\x9C\x97 %-42s GitHub API token and gh CLI unavailable\n' "$probe_id"
         return
     fi
-    receipt_out=$(python3 - "$repo_slug" "$wf_base" "$target_sha" "$job_pattern" 2>&1 <<'PYCI'
+    receipt_out=$(python3 - "$repo_slug" "$wf_base" "$target_sha" "$job_pattern" "$@" 2>&1 <<'PYCI'
 import json, os, re, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
-repo, wf, sha, pat = sys.argv[1:5]
+repo, wf, sha, pat, *required_steps = sys.argv[1:]
 token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
 api_base = (os.environ.get("ESHKOL_GITHUB_API_BASE") or "https://api.github.com").rstrip("/")
+
+def passing_job(job):
+    if not isinstance(job, dict) or job.get("conclusion") != "success":
+        return False
+    if not re.search(pat, str(job.get("name") or "")):
+        return False
+    if not required_steps:
+        return True
+    steps = job.get("steps")
+    if job.get("status") != "completed" or not isinstance(steps, list):
+        return False
+    for name in required_steps:
+        matches = [s for s in steps if isinstance(s, dict) and s.get("name") == name]
+        if len(matches) != 1:
+            return False
+        if matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
+            return False
+    return True
 
 if token:
     def api_get(url):
@@ -299,11 +319,8 @@ if token:
                 print(f"GitHub REST API returned invalid jobs payload for run {rid}", file=sys.stderr)
                 sys.exit(1)
             for job in page_jobs:
-                if not isinstance(job, dict):
-                    continue
-                name = str(job.get("name") or "")
-                if re.search(pat, name) and job.get("conclusion") == "success":
-                    print(f"verified run={rid} job={name!r} sha={sha[:12]} url={run_url}")
+                if passing_job(job):
+                    print(f"verified run={rid} job={job['name']!r} sha={sha[:12]} url={run_url}")
                     sys.exit(0)
             if len(page_jobs) < 100:
                 break
@@ -331,9 +348,8 @@ for run in runs:
         continue
     data = json.loads(jr.stdout or "{}")
     for job in data.get("jobs", []):
-        name = str(job.get("name") or "")
-        if re.search(pat, name) and job.get("conclusion") == "success":
-            print(f"verified run={rid} job={name!r} sha={sha[:12]} url={data.get('url', run.get('url', ''))}")
+        if passing_job(job):
+            print(f"verified run={rid} job={job['name']!r} sha={sha[:12]} url={data.get('url', run.get('url', ''))}")
             sys.exit(0)
 print(f"no passing {wf} job matching /{pat}/ found for commit {sha[:12]} (checked {len(runs)} runs)", file=sys.stderr)
 sys.exit(1)
@@ -942,7 +958,7 @@ probe_package_manifest_complete
 probe_diagnostic_corpus_clean
 probe_ci_workflow_receipt v14_assurance_a12_lsan_lane \
     '.github/workflows/ci.yml' \
-    'linux-x64-asan-ubsan'
+    '^linux-x64-asan-ubsan$' 'Build' 'Run Tests'
 probe_ci_workflow_receipt v14_assurance_a13_hosted_gpu_lane \
     '.github/workflows/gpu-execution-gate.yml' \
     'GPU execution correctness'

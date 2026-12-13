@@ -764,6 +764,36 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
             self.assertTrue(script.is_file() and os.access(script, os.X_OK), script)
 
     @unittest.skipIf(os.name == "nt", "connection gate probe uses bash")
+    def test_sanitizer_step_propagates_each_suite_exit(self):
+        ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        job = ci["jobs"]["unix-matrix"]
+        lane = next(m for m in job["strategy"]["matrix"]["include"]
+                    if m["name"] == "linux-x64-asan-ubsan")
+        command = next(s["run"] for s in job["steps"] if s.get("name") == "Run Tests")
+        for key, value in lane.items():
+            command = command.replace("${{ matrix." + key + " }}", str(value))
+        suites = ["run_v1_2_edge_cases_tests.sh", "run_ml_tests.sh", "run_ad_oracle.sh"]
+        with tempfile.TemporaryDirectory(dir=ROOT / ".scratch") as temp:
+            root = Path(temp)
+            scripts = root / "scripts"
+            build = root / lane["build_dir"]
+            scripts.mkdir()
+            build.mkdir()
+            for path in ([scripts / name for name in suites] +
+                         [build / f"eshkol-agent-{name}-test" for name in ("http", "sse", "capabilities")]):
+                path.write_text('#!/bin/sh\necho "${0##*/}"\n'
+                                'if [ "${0##*/}" = "$FAIL_SUITE" ]; then exit 23; fi\n')
+                path.chmod(0o755)
+            for fail in ["", *suites]:
+                with self.subTest(fail=fail):
+                    env = isolated_release_env(RUNNER_TEMP=temp, GITHUB_WORKSPACE=temp,
+                                               BUILD_DIR=lane["build_dir"], FAIL_SUITE=fail)
+                    result = subprocess.run(["bash", "-c", command], cwd=root, env=env,
+                                            capture_output=True, text=True, timeout=15)
+                    self.assertEqual(result.returncode, 23 if fail else 0, result.stderr)
+                    ran = [s for s in result.stdout.splitlines() if s in suites]
+                    self.assertEqual(ran, suites[:suites.index(fail) + 1] if fail else suites)
+
     def test_probe_ci_workflow_receipt_uses_rest_api_without_gh_and_fails_closed(self):
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         import re
@@ -775,6 +805,8 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
         fn_match = re.search(r"(probe_ci_workflow_receipt\(\) \{.*?\n\})", gate_src, re.S)
         self.assertIsNotNone(fn_match)
         fn_src = fn_match.group(1)
+        a12 = next(line for line in gate_src.replace("\\\n", " ").splitlines()
+                   if line.startswith("probe_ci_workflow_receipt v14_assurance_a12_lsan_lane "))
 
         target_sha = "1234567890abcdef1234567890abcdef12345678"
         wrong_sha = "fedcba0987654321fedcba0987654321fedcba09"
@@ -800,7 +832,9 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
                     }]}
                 elif parsed.path == "/repos/tsotchke/eshkol/actions/runs/4242/jobs":
                     page = int(qs.get("page", ["1"])[0])
-                    if mode["current"] == "pass":
+                    if isinstance(mode["current"], list):
+                        jobs = mode["current"]
+                    elif mode["current"] == "pass":
                         if page == 1:
                             jobs = [{"name": None, "conclusion": "success"}] + [
                                 {"name": f"other-job-{i}", "conclusion": "success"} for i in range(99)
@@ -836,14 +870,16 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
                     if resolved:
                         (no_gh_bin / tool).symlink_to(resolved)
 
-                def invoke(run_mode, token="mock-gh-token"):
+                def invoke(run_mode, token="mock-gh-token", *, cli=False):
                     mode["current"] = run_mode
+                    probe = (a12 if isinstance(run_mode, list) else
+                             'probe_ci_workflow_receipt test_probe .github/workflows/ci.yml "asan-lsan"')
                     script = (
                         'PROBE_TOTAL=0; PROBE_FAILURES=0\n'
                         f'REPO_ROOT="{ROOT}"\n'
                         'emit_event() { printf "EVENT|%s|%s|%s\\n" "$1" "$2" "$3"; }\n'
                         + fn_src
-                        + '\nprobe_ci_workflow_receipt test_probe .github/workflows/ci.yml "asan-lsan"\n'
+                        + f'\n{probe}\n'
                         + 'printf "COUNTS|%s|%s\\n" "$PROBE_TOTAL" "$PROBE_FAILURES"\n'
                     )
                     env = {
@@ -852,7 +888,10 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
                         "ESHKOL_RELEASE_COMMIT_SHA": target_sha,
                         "ESHKOL_GITHUB_API_BASE": api_base,
                     }
-                    if token is not None:
+                    if cli:
+                        env["PATH"] = str(gh_bin) + os.pathsep + env["PATH"]
+                        env["MOCK_JOBS"] = json.dumps({"jobs": run_mode})
+                    elif token is not None:
                         env["GH_TOKEN"] = token
                     return subprocess.run([bash_bin, "-c", script], capture_output=True, text=True, env=env, timeout=15)
 
@@ -879,9 +918,46 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
                 self.assertEqual(r_none.returncode, 0, r_none.stderr)
                 self.assertIn("EVENT|test_probe|FAIL|neither GH_TOKEN/GITHUB_TOKEN nor gh CLI available", r_none.stdout)
                 self.assertIn("COUNTS|1|1", r_none.stdout)
+
+                gh_bin = Path(temp) / "cli"
+                gh_bin.mkdir()
+                gh = gh_bin / "gh"
+                gh.write_text("""#!/bin/sh
+case "$1 $2" in
+    "run list") echo '[{"databaseId":4242}]' ;;
+    "run view") printf '%s\\n' "$MOCK_JOBS" ;;
+    *) exit 2 ;;
+esac
+""", encoding="utf-8")
+                gh.chmod(0o755)
+                self.check_sanitizer_receipts(invoke)
         finally:
             server.shutdown()
             server.server_close()
+
+    def check_sanitizer_receipts(self, invoke):
+        success = {"status": "completed", "conclusion": "success"}
+        build = dict(success, name="Build")
+        tests = dict(success, name="Run Tests")
+        job = dict(success, name="linux-x64-asan-ubsan", steps=[build, tests])
+        cases = {
+            "complete": ([job], True),
+            "stub": ([dict(job, steps=[dict(success, name="Docs-only")])], False),
+            "no steps": ([dict(success, name=job["name"])], False),
+            "skipped tests": ([dict(job, steps=[build, dict(tests, conclusion="skipped")])], False),
+            "failed build": ([dict(job, steps=[dict(build, conclusion="failure"), tests])], False),
+            "incomplete": ([dict(job, steps=[build, dict(tests, status="in_progress")])], False),
+            "separate jobs": ([dict(job, steps=[build]), dict(job, steps=[tests])], False),
+            "stub and real": ([dict(job, steps=[]), job], True),
+        }
+        for cli in (False, True):
+            for label, (jobs, passes) in cases.items():
+                with self.subTest(case=label, cli=cli):
+                    result = invoke(jobs, cli=cli)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    verdict = "PASS" if passes else "FAIL"
+                    self.assertIn(f"EVENT|v14_assurance_a12_lsan_lane|{verdict}|", result.stdout)
+                    self.assertIn(f"COUNTS|1|{int(not passes)}", result.stdout)
 
 
 if __name__ == "__main__":
