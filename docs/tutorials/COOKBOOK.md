@@ -1,6 +1,6 @@
 # Eshkol Cookbook
 
-30 copy-paste recipes for common tasks. Each one works in the REPL or
+24 copy-paste recipes for common tasks. Each one works in the REPL or
 as a compiled program.
 
 ---

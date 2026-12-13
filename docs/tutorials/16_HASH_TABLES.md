@@ -52,6 +52,7 @@ addressing — O(1) average lookup and insertion.
 ## Use Cases
 
 Hash tables are ideal for:
+
 - Frequency counting: `(hash-table-set! ht word (+ 1 (or (hash-table-ref ht word) 0)))`
 - Memoisation: cache expensive computation results by input
 - Symbol tables: fast lookup by name

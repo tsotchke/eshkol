@@ -85,6 +85,7 @@ three execution paths, with every canonical opcode weight-covered except the
 deliberate `OP_NATIVE_CALL` boundary.
 
 This means:
+
 - Programs are differentiable (gradient descent on program behaviour)
 - The interpreter itself is a neural network
 - You can learn to improve the interpreter via backpropagation

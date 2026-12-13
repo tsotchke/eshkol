@@ -53,11 +53,11 @@ to miss.
   one of those names stops being backed by the table.
 
   That scope is a subset of the table on purpose. `arity` in `BUILTINS[]` is
-  the OPCODE'S OPERAND COUNT, not the caller's obligation, and the VM applies
+  the opcode's operand count, not the caller's obligation, and the VM applies
   it only where the call actually reaches the raw op: a name the VM compiler
   special-cases (`round`, `string->utf8`) never does.
-- **A DOCUMENTED OPTIONAL ARGUMENT IS A LEGAL CALL ON BOTH ENGINES.** The
-  caller-minimum column the note above called for now exists, and it is
+- **Documented optional arguments are accepted on both engines.** The
+  caller-minimum column now exists, and it is
   derived rather than typed: `scripts/gen_builtin_min_arity.py` reads the
   fixed-arity macro the native dispatch expands
   (`THREE_ARG_BUILTIN(stringPadLeft, …)` is an exact arity, stated by the code
@@ -72,11 +72,11 @@ to miss.
   refuse `(substring s 1)`, `(make-vector 3)`, `(make-string 3)`,
   `(read-line)`, `(append)`, `(append lst)`, `(bytevector-append)` and
   `(hash-ref table key)` — all legal, all accepted by native. Three of them are
-  the R7RS variadic FOLDS, and they are derived from the code native runs
+  the R7RS variadic folds, and they are derived from the code native runs
   rather than from prose: `append` from the core-module definition native
   compiles (`(define (append . lists) (cond ((null? lists) '()) …))`),
   `bytevector-append` and `gcd`/`lcm` from their lowering's own `num_vars == 0`
-  case. A row DECLARED variadic was the worse half of the defect: it makes no
+  case. A row declared variadic was the worse half of the defect: it makes no
   minimum claim, so the compile-time check never fired for it, and `(gcd)` got
   all the way to the closure call and died there wanting both operands. REFUSING WAS ONLY HALF OF IT: the VM's builtin body
   loads a fixed number of operands and its runtime closure check wants exactly

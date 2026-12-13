@@ -187,10 +187,9 @@ mathematics) ship alongside them.
 
 ### What is NOT in v1.4.0-connection?
 
-Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) are later
-work, and multi-host distributed computing beyond single-host socket
-collectives is still ahead. The standalone Embedding SDK ships in v1.4.1-ABI.
-Each construct's engine coverage is listed in
+Multi-host distributed computing beyond single-host socket collectives and
+full-kernel Eshkol OS deployment are later work, and the standalone Embedding
+SDK ships in v1.4.1-ABI. Each construct's engine coverage is listed in
 [FEATURE_MATRIX.md](FEATURE_MATRIX.md).
 
 ---
@@ -207,11 +206,12 @@ No. Eshkol uses Ownership-Aware Lexical Regions (OALR) — arena-based allocatio
 
 That "no" is about Eshkol's own semantics: Eshkol values are never traced and no Eshkol program pauses for a collection. It is not a claim that no collector may run anywhere in the process. A garbage-collected guest language can be **hosted** on regions — the guest heap is a region with its own collector inside it, on a declared byte budget, with Eshkol tracing nothing. Planned; see [ADR-0011](design/adr/0011-guest-collector-adapter.md).
 
-The *automatic* nursery above is a **native-engine** capability (`eshkol-run`, JIT and AOT). The **bytecode VM** has no nursery, but `with-region` reclaims there too as of the Stage-1 region evacuator — measured flat at 26 MB across 1 000/4 000/16 000 iterations of the same fixture, against 793 MB with the evacuator disabled and 704 MB for an unwrapped control (commit `487c2a62`, #461). So a resident VM loop needs an explicit `with-region` where a native one does not, and outside a region the VM heap still grows monotonically (it says so when the growth crosses a heap budget). Handle-scoped VM reclamation (`region-open` / `region-close`, Stage-2) is also implemented in v1.4.0-connection — see [memory model](reference/runtime/memory-model.md#which-engine-reclaims).
+The *automatic* nursery above is a **native-engine** capability (`eshkol-run`, JIT and AOT). The **bytecode VM** has no nursery, but `with-region` reclaims there too as of the Stage-1 region evacuator — measured flat at 26 MB across 1,000/4,000/16,000 iterations of the same fixture, against 793 MB with the evacuator disabled and 704 MB for an unwrapped control. So a resident VM loop needs an explicit `with-region` where a native one does not, and outside a region the VM heap still grows monotonically (it says so when the growth crosses a heap budget). Handle-scoped VM reclamation (`region-open` / `region-close`, Stage-2) is also implemented in v1.4.0-connection — see [memory model](reference/runtime/memory-model.md#which-engine-reclaims).
 
 ### How does GPU dispatch work?
 
 Tensor operations dispatch through a four-tier hierarchy based on operand size:
+
 1. **SIMD** (< 64 elements): SSE/AVX/NEON micro-kernels
 2. **cBLAS/Accelerate** (64-100K elements): Optimized BLAS libraries
 3. **Metal/CUDA** (> 100K elements): GPU acceleration

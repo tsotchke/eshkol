@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Eshkol — The derivative is a compiler primitive</title>
-  <meta name="description" content="Eshkol is R7RS Scheme compiled to native code through LLVM 21, with compiler-native exact autodiff, linear networking and TLS, browser WebGPU, and a complete computational mathematics programme. Its generated language-surface manifest declares 1,651 constructs, and its parity ledger lists 997 dispositions. Release gates measure runtime coverage and differential behavior on each release candidate.">
-  <meta property="og:title" content="Eshkol — Build systems that think.">
-  <meta property="og:description" content="The derivative is a compiler primitive, not a tracing library. Linear networking and TLS, browser WebGPU, and the full Mathematics Programme. The declared surface has 1,651 constructs, with 997 parity dispositions; release gates measure runtime behavior on the exact candidate. v1.4.0-connection.">
+  <meta name="description" content="Eshkol is a compiled Lisp (R7RS Scheme) with compiler-native automatic differentiation, exact rational and bignum arithmetic, deterministic arena memory, and native LLVM 21, GPU, and WebAssembly execution.">
+  <meta property="og:title" content="Eshkol — The derivative is a compiler primitive">
+  <meta property="og:description" content="Compiled R7RS Scheme with first-class automatic differentiation, exact rational/bignum arithmetic, deterministic arena memory, linear networking, and native LLVM 21 / GPU / WebAssembly execution. v1.4.0-connection.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://eshkol.ai">
   <meta property="og:image" content="https://eshkol.ai/img/og-image.png">
@@ -14,8 +14,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Eshkol logo — a stylized grape cluster">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Eshkol — Build systems that think.">
-  <meta name="twitter:description" content="The derivative is a compiler primitive, not a tracing library. 8 differential operators lower to LLVM IR; linear networking and TLS, browser WebGPU, and the full Mathematics Programme. The declared surface lists 1,651 constructs and the parity ledger lists 997 dispositions. Release gates measure runtime behavior on the exact candidate. v1.4.0-connection.">
+  <meta name="twitter:title" content="Eshkol — The derivative is a compiler primitive">
+  <meta name="twitter:description" content="Compiled R7RS Scheme with compiler-native automatic differentiation, exact arithmetic, deterministic arena memory, and native LLVM 21 / GPU / WebAssembly execution. v1.4.0-connection.">
   <meta name="twitter:image" content="https://eshkol.ai/img/og-image.png">
   <meta name="theme-color" content="#0b0d12">
   <link rel="canonical" href="https://eshkol.ai/">
@@ -51,6 +51,14 @@
     <p>Loading Eshkol...</p>
     <p class="loading-sub">This website is written in Eshkol, compiled to WebAssembly.</p>
   </div>
+  <noscript>
+    <main style="max-width:760px;margin:48px auto;padding:0 24px;font-family:Inter,system-ui,sans-serif;color:#f3efe6;line-height:1.65">
+      <h1 style="font-family:'Instrument Serif',Georgia,serif;font-size:2.4rem;font-weight:400;margin-bottom:12px">Eshkol — The derivative is a compiler primitive</h1>
+      <p style="color:#a9a496">Eshkol is a compiled R7RS Scheme language with compiler-native automatic differentiation, exact rational and bignum arithmetic, deterministic arena memory, and native LLVM 21, GPU, and WebAssembly execution.</p>
+      <p style="margin-top:20px">Install on macOS or Linux: <code>curl -fsSL https://eshkol.ai/install.sh | sh</code></p>
+      <p style="margin-top:16px">Enable JavaScript to use the interactive WebAssembly site and browser REPL, or browse the source and documentation on <a href="https://github.com/tsotchke/eshkol" style="color:#e7c882">GitHub</a>.</p>
+    </main>
+  </noscript>
   <script src="eshkol-runtime.js"></script>
   <script src="eshkol-webgpu.js"></script>
   <script src="eshkol-vm.js"></script>
@@ -97,7 +105,9 @@
           if (anchor) anchor.scrollIntoView();
         };
 
+        let currentPathname = window.location.pathname;
         const navigate = async () => {
+          currentPathname = window.location.pathname;
           if (instance.exports.scheme_main) {
             await instance.exports.scheme_main(0);
           }
@@ -111,6 +121,24 @@
           }
         };
 
+        const syncDocFromHash = () => {
+          const area = document.getElementById('doc-content-area')
+                    || document.getElementById('tutorial-content-area');
+          if (!area) return false;
+          const request = EshkolRuntime.contentRequest(window.location.hash);
+          const defaultUrl = area.id === 'tutorial-content-area'
+            ? '/content/tutorials_00_first_5_minutes.html'
+            : '/content/eshkol_language_guide.html';
+          const targetUrl = request.url || defaultUrl;
+          if (runtime._contentUrl === targetUrl) {
+            const anchor = request.anchor ? document.getElementById(request.anchor) : null;
+            if (anchor) anchor.scrollIntoView({ behavior: 'smooth' });
+            return true;
+          }
+          runtime.loadContent(targetUrl, area, { explicit: true });
+          return true;
+        };
+
         // Initial render
         if (instance.exports.main) {
           await instance.exports.main(0, 0);
@@ -120,8 +148,26 @@
         }
         scrollToFragment();
 
-        // Back / forward
-        window.addEventListener('popstate', () => { navigate().catch(console.error); });
+        // Back / forward — swap doc content in place when staying on /docs or /tutorials
+        window.addEventListener('popstate', () => {
+          if (window.location.pathname === currentPathname &&
+              (currentPathname === '/docs' || currentPathname === '/tutorials') &&
+              syncDocFromHash()) {
+            return;
+          }
+          navigate().catch(console.error);
+        });
+        window.addEventListener('hashchange', () => {
+          if (window.location.pathname === '/docs' || window.location.pathname === '/tutorials') {
+            syncDocFromHash();
+          }
+        });
+        window._eshkolNavigate = (href) => {
+          if (window.location.pathname + window.location.hash !== href) {
+            history.pushState(null, '', href);
+          }
+          navigate().catch(console.error);
+        };
 
         // ─── Single unified click handler ──────────────────────────────
         // Priority order prevents interference between handlers:
@@ -182,15 +228,23 @@
             const area = document.getElementById('doc-content-area')
                       || document.getElementById('tutorial-content-area');
             if (area && url) {
-              // Keep the address shareable without re-running the router.
+              // Close mobile docs drawer if open
+              const sidebar = document.querySelector('.docs-sidebar');
+              if (sidebar) sidebar.classList.remove('is-mobile-open');
+              const drawerBtn = document.querySelector('.eshkol-mobile-nav-toggle');
+              if (drawerBtn) drawerBtn.setAttribute('aria-expanded', 'false');
+              // Push history entry so browser Back/Forward works across docs & tutorials.
               const hashAt = href.indexOf('#');
               if (hashAt >= 0) {
-                history.replaceState(null, '', window.location.pathname + href.slice(hashAt));
+                const nextAddress = window.location.pathname + href.slice(hashAt);
+                if (window.location.pathname + window.location.hash !== nextAddress) {
+                  history.pushState(null, '', nextAddress);
+                }
               }
               const request = EshkolRuntime.contentRequest(window.location.hash);
               const anchor = request.anchor ? document.getElementById(request.anchor) : null;
               if (runtime._contentUrl === url && anchor) {
-                anchor.scrollIntoView();
+                anchor.scrollIntoView({ behavior: 'smooth' });
               } else {
                 runtime.loadContent(url, area, { explicit: true });
               }

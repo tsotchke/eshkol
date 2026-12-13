@@ -1746,11 +1746,46 @@ class EshkolRuntime {
         return { url: '/content/' + match[1] + '.html', anchor: decodeURIComponent(match[2] || '') };
     }
 
+    static escapeHtml(str) {
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    static highlightBash(src) {
+        return src.split('\n').map((line) => {
+            if (/^\s*#/.test(line)) return `<span class="hl-com">${EshkolRuntime.escapeHtml(line)}</span>`;
+            const esc = EshkolRuntime.escapeHtml(line);
+            return esc
+                .replace(/(&quot;[^&]*?&quot;|'[^']*?')/g, '<span class="hl-str">$1</span>')
+                .replace(/\b(eshkol-run|eshkol-repl|eshkol-vm-standalone|curl|brew|cmake|ctest|git|mkdir|cd|python3|sh|bash|export|irm|iex)\b/g, '<span class="hl-cmd">$1</span>')
+                .replace(/(^|\s)(--?[a-zA-Z0-9_-]+)/g, '$1<span class="hl-flag">$2</span>');
+        }).join('\n');
+    }
+
+    static highlightC(src) {
+        const esc = EshkolRuntime.escapeHtml(src);
+        return esc
+            .replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g, '<span class="hl-com">$1</span>')
+            .replace(/("(?:[^"\\]|\\.)*")/g, '<span class="hl-str">$1</span>')
+            .replace(/\b(int|void|char|double|float|const|static|struct|enum|return|if|else|for|while|switch|case|break|size_t|uint64_t|int64_t|bool|true|false|nullptr|NULL|auto|namespace|class|template)\b/g, '<span class="hl-kw">$1</span>')
+            .replace(/\b(0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b/g, '<span class="hl-num">$1</span>');
+    }
+
+    static highlightData(src) {
+        const esc = EshkolRuntime.escapeHtml(src);
+        return esc
+            .replace(/(#[^\n]*)/g, '<span class="hl-com">$1</span>')
+            .replace(/("(?:[^"\\]|\\.)*")(\s*:)/g, '<span class="hl-key">$1</span>$2')
+            .replace(/^(\s*[a-zA-Z0-9_.-]+)(\s*:)/gm, '<span class="hl-key">$1</span>$2')
+            .replace(/:\s*("(?:[^"\\]|\\.)*")/g, ': <span class="hl-str">$1</span>')
+            .replace(/\b(true|false|null)\b/g, '<span class="hl-kw">$1</span>')
+            .replace(/(:\s*)(-?\d+(?:\.\d+)?)/g, '$1<span class="hl-num">$2</span>');
+    }
+
     // Load `url` into `target`. `.html` URLs are generated fragments and are
-    // inserted as they are (Scheme code blocks are highlighted here, because
-    // the fragments are rendered without a highlighter); anything else is
-    // fetched as Markdown and rendered client-side. When `url` is a view's
-    // default page and the address names another page, that page is loaded.
+    // inserted as they are (code blocks are highlighted here, because the
+    // fragments are rendered without a highlighter); anything else is fetched
+    // as Markdown and rendered client-side. When `url` is a view's default page
+    // and the address names another page, that page is loaded.
     loadContent(url, target, options) {
         const isDefault = !(options && options.explicit);
         const isNav = /\/nav-[a-z0-9_]+\.html$/.test(url);
@@ -1759,35 +1794,81 @@ class EshkolRuntime {
         if (!isNav) this._contentUrl = url;
         const markActive = () => {
             document.querySelectorAll('.docs-sidebar-item[data-url]').forEach((el) => {
-                el.classList.toggle('active', el.getAttribute('data-url') === this._contentUrl);
+                const isAct = el.getAttribute('data-url') === this._contentUrl;
+                el.classList.toggle('active', isAct);
+                if (isAct) {
+                    const details = el.closest('details');
+                    if (details) details.open = true;
+                }
             });
         };
-        target.innerHTML = '<p style="color:#606078;font-style:italic">Loading...</p>';
+        let mountTarget = target;
+        if (isNav) {
+            mountTarget = target.querySelector('.docs-sidebar-nav');
+            if (!mountTarget) {
+                mountTarget = document.createElement('div');
+                mountTarget.className = 'docs-sidebar-nav';
+                target.appendChild(mountTarget);
+            }
+            mountTarget.innerHTML = '<p style="color:#78746a;font-style:italic;padding:8px 12px">Loading navigation\u2026</p>';
+        } else {
+            target.innerHTML = '<p style="color:#78746a;font-style:italic">Loading\u2026</p>';
+        }
         return fetch(url).then((r) => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             return r.text();
         }).then((text) => {
             if (!isNav && this._contentUrl !== url) return;  // superseded by a later click
             if (/\.html$/.test(url)) {
-                target.innerHTML = text;
-                const SCHEME_LANGS = ['scheme', 'eshkol', 'lisp', 'scm'];
-                target.querySelectorAll('pre > code').forEach((code) => {
-                    const classes = (code.parentElement.className + ' ' + code.className).split(/\s+/);
-                    if (classes.some((name) => SCHEME_LANGS.includes(name))) {
-                        code.innerHTML = EshkolRuntime.highlightScheme(code.textContent);
-                    }
-                });
+                mountTarget.innerHTML = text;
+                if (!isNav) {
+                    const SCHEME_LANGS = ['scheme', 'eshkol', 'lisp', 'scm'];
+                    const BASH_LANGS = ['bash', 'sh', 'shell', 'zsh'];
+                    const C_LANGS = ['c', 'cpp', 'c++', 'cc', 'h'];
+                    const DATA_LANGS = ['json', 'yaml', 'yml'];
+                    mountTarget.querySelectorAll('pre > code').forEach((code) => {
+                        const pre = code.parentElement;
+                        const raw = code.textContent || '';
+                        pre.dataset.rawCode = raw;
+                        const classes = (pre.className + ' ' + code.className).toLowerCase().split(/\s+/);
+                        const matchLang = (list) => classes.find((n) => list.includes(n) || list.includes(n.replace(/^language-/, '')));
+                        if (matchLang(SCHEME_LANGS)) {
+                            pre.dataset.lang = 'eshkol';
+                            code.innerHTML = EshkolRuntime.highlightScheme(raw);
+                        } else if (matchLang(BASH_LANGS)) {
+                            pre.dataset.lang = 'bash';
+                            code.innerHTML = EshkolRuntime.highlightBash(raw);
+                        } else if (matchLang(C_LANGS)) {
+                            pre.dataset.lang = 'c';
+                            code.innerHTML = EshkolRuntime.highlightC(raw);
+                        } else if (matchLang(DATA_LANGS)) {
+                            pre.dataset.lang = matchLang(DATA_LANGS).replace(/^language-/, '');
+                            code.innerHTML = EshkolRuntime.highlightData(raw);
+                        } else {
+                            const explicit = classes.find((n) => n && n !== 'sourcecode' && n !== 'hljs');
+                            if (explicit) pre.dataset.lang = explicit.replace(/^language-/, '');
+                        }
+                    });
+                }
             } else {
-                target.innerHTML = this.renderMarkdown(text);
+                mountTarget.innerHTML = this.renderMarkdown(text);
             }
             markActive();
-            if (isNav) return;
+            if (isNav) {
+                if (typeof EshkolSiteEnhancer !== 'undefined' && EshkolSiteEnhancer.onNavLoaded) {
+                    EshkolSiteEnhancer.onNavLoaded(target);
+                }
+                return;
+            }
+            if (typeof EshkolSiteEnhancer !== 'undefined' && EshkolSiteEnhancer.onDocLoaded) {
+                EshkolSiteEnhancer.onDocLoaded(target, url);
+            }
             // The anchor only exists after this async load, so scroll now.
             const anchor = request.anchor ? document.getElementById(request.anchor) : null;
             if (anchor) anchor.scrollIntoView();
             else if (!isDefault) window.scrollTo(0, 0);
         }).catch((e) => {
-            target.innerHTML = '<p style="color:#ff4444">Failed to load: ' + e.message + '</p>';
+            mountTarget.innerHTML = '<p style="color:#ff4444">Failed to load: ' + e.message + '</p>';
         });
     }
 
@@ -3704,6 +3785,25 @@ const EshkolSiteEnhancer = (() => {
       (* (- 1.0 damp)
          (+ (- (* 2.0 (grid-ref u i j)) (grid-ref prev i j))
             (* c2 lap))))))`
+        },
+        lorenz: {
+            label: 'Lorenz Strange Attractor',
+            desc: '3D chaotic Lorenz flow dx/dt = σ(y−x), dy/dt = x(ρ−z)−y, dz/dt = xy−βz integrated with 4th-order Runge-Kutta and exact-AD Jacobian sensitivity.',
+            hint: 'Drag horizontally to rotate the 3D phase portrait.',
+            params: [
+                { key: 'rho', label: 'Rayleigh ρ', min: 14.0, max: 36.0, step: 0.5, value: 28.0 },
+                { key: 'sigma', label: 'Prandtl σ', min: 5.0, max: 16.0, step: 0.5, value: 10.0 },
+                { key: 'beta', label: 'Aspect β', min: 1.0, max: 4.0, step: 0.1, value: 2.67 }
+            ],
+            code: `;; Lorenz system RK4 step in Eshkol
+(define (lorenz-rhs s rho sigma beta)
+  (let ((x (vector-ref s 0)) (y (vector-ref s 1)) (z (vector-ref s 2)))
+    (vector (* sigma (- y x))
+            (- (* x (- rho z)) y)
+            (- (* x y) (* beta z)))))
+
+;; Sensitivity wrt Rayleigh number ρ via exact forward-mode AD:
+(derivative (lambda (r) (vector-ref (lorenz-rhs #(1.0 1.0 1.0) r 10.0 8/3) 1)) 28.0)`
         }
     };
 
@@ -3743,6 +3843,7 @@ const EshkolSiteEnhancer = (() => {
               <button type="button" class="eshkol-studio-tab active" data-studio-mode="sdf">Exact-AD SDF Geometry</button>
               <button type="button" class="eshkol-studio-tab" data-studio-mode="hamiltonian">Symplectic Phase Portrait</button>
               <button type="button" class="eshkol-studio-tab" data-studio-mode="pde">Wave PDE Field</button>
+              <button type="button" class="eshkol-studio-tab" data-studio-mode="lorenz">Lorenz Attractor</button>
             </div>
             <div class="eshkol-studio-body">
               <div class="eshkol-studio-stage">
@@ -3758,6 +3859,7 @@ const EshkolSiteEnhancer = (() => {
                 <div class="eshkol-studio-actions">
                   <button type="button" class="eshkol-mini-btn" data-studio-code-toggle>Hide Eshkol Source</button>
                   <button type="button" class="eshkol-mini-btn" data-studio-copy>Copy Eshkol</button>
+                  <button type="button" class="eshkol-mini-btn eshkol-mini-btn-accent" data-studio-try>Try in Playground &#x2197;</button>
                 </div>
                 <pre class="eshkol-studio-source" data-studio-source></pre>
               </div>
@@ -3779,6 +3881,7 @@ const EshkolSiteEnhancer = (() => {
         const toggleBtn = section.querySelector('[data-studio-toggle]');
         const codeToggleBtn = section.querySelector('[data-studio-code-toggle]');
         const copyBtn = section.querySelector('[data-studio-copy]');
+        const tryBtn = section.querySelector('[data-studio-try]');
 
         let mode = 'sdf';
         let running = true;
@@ -3789,8 +3892,11 @@ const EshkolSiteEnhancer = (() => {
         const state = {
             sdf: { k: 0.34, speed: 0.85, contours: 14 },
             hamiltonian: { alpha: 0.35, dt: 0.035, density: 16 },
-            pde: { c: 0.36, damp: 0.012, radius: 4 }
+            pde: { c: 0.36, damp: 0.012, radius: 4 },
+            lorenz: { rho: 28.0, sigma: 10.0, beta: 2.67 }
         };
+        let lorenzPts = [[0.1, 0.0, 0.0]];
+        let lorenzYaw = 0.55;
 
         // Offscreen raster buffer for crisp 60 FPS SDF & PDE rendering
         const bufW = 240, bufH = 135;
@@ -3883,6 +3989,11 @@ const EshkolSiteEnhancer = (() => {
         copyBtn.addEventListener('click', () => {
             copyText(STUDIO_MODES[mode].code, copyBtn, 'Copy Eshkol');
         });
+        if (tryBtn) {
+            tryBtn.addEventListener('click', () => {
+                openInPlayground(STUDIO_MODES[mode].code);
+            });
+        }
 
         const handlePointer = (e, inject) => {
             const rect = canvas.getBoundingClientRect();
@@ -4063,6 +4174,56 @@ const EshkolSiteEnhancer = (() => {
             ctx.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
         };
 
+        const drawLorenz = (t) => {
+            const { rho, sigma, beta } = state.lorenz;
+            const W = canvas.width, H = canvas.height;
+            ctx.fillStyle = '#07090d';
+            ctx.fillRect(0, 0, W, H);
+            const dt = 0.008;
+            const rhs = (x, y, z) => [sigma * (y - x), x * (rho - z) - y, x * y - beta * z];
+            for (let step = 0; step < 6; step++) {
+                const last = lorenzPts[lorenzPts.length - 1];
+                const [x, y, z] = last;
+                const k1 = rhs(x, y, z);
+                const k2 = rhs(x + 0.5 * dt * k1[0], y + 0.5 * dt * k1[1], z + 0.5 * dt * k1[2]);
+                const k3 = rhs(x + 0.5 * dt * k2[0], y + 0.5 * dt * k2[1], z + 0.5 * dt * k2[2]);
+                const k4 = rhs(x + dt * k3[0], y + dt * k3[1], z + dt * k3[2]);
+                const nx = x + (dt / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+                const ny = y + (dt / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+                const nz = z + (dt / 6) * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
+                if (!Number.isFinite(nx) || Math.abs(nx) > 1e3) {
+                    lorenzPts = [[0.1, 0.0, 0.0]];
+                    break;
+                }
+                lorenzPts.push([nx, ny, nz]);
+                if (lorenzPts.length > 900) lorenzPts.shift();
+            }
+            const yaw = pointer.active ? pointer.x * 1.4 : lorenzYaw + t * 0.28;
+            const cy = Math.cos(yaw), sy = Math.sin(yaw);
+            const scale = 7.4;
+            for (let i = 1; i < lorenzPts.length; i++) {
+                const a = lorenzPts[i - 1], b = lorenzPts[i];
+                const ax = a[0] * cy - a[1] * sy, az = a[2] - 25;
+                const bx = b[0] * cy - b[1] * sy, bz = b[2] - 25;
+                const frac = i / lorenzPts.length;
+                const r = Math.round(79 + frac * (231 - 79));
+                const g = Math.round(209 + frac * (200 - 209));
+                const bl = Math.round(197 + frac * (130 - 197));
+                ctx.strokeStyle = `rgba(${r},${g},${bl},${0.15 + frac * 0.85})`;
+                ctx.lineWidth = 1.2 + frac * 1.1;
+                ctx.beginPath();
+                ctx.moveTo(W * 0.5 + ax * scale, H * 0.54 - az * scale);
+                ctx.lineTo(W * 0.5 + bx * scale, H * 0.54 - bz * scale);
+                ctx.stroke();
+            }
+            const head = lorenzPts[lorenzPts.length - 1];
+            const hx = head[0] * cy - head[1] * sy, hz = head[2] - 25;
+            ctx.fillStyle = '#f3efe6';
+            ctx.beginPath();
+            ctx.arc(W * 0.5 + hx * scale, H * 0.54 - hz * scale, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+        };
+
         renderControls();
 
         let lastTs = performance.now();
@@ -4080,6 +4241,7 @@ const EshkolSiteEnhancer = (() => {
                 simTime += dt * (mode === 'sdf' ? state.sdf.speed : 1.0);
                 if (mode === 'sdf') drawSDF(simTime);
                 else if (mode === 'hamiltonian') drawHamiltonian();
+                else if (mode === 'lorenz') drawLorenz(simTime);
                 else drawPDE(simTime);
             }
             fpsFrames++;
@@ -4168,9 +4330,44 @@ const EshkolSiteEnhancer = (() => {
             presets.appendChild(chip);
         }
         output.insertAdjacentElement('beforebegin', presets);
+
+        // Load snippet passed via "Try in Playground" (sessionStorage or #code=...)
+        let pendingCode = null;
+        try {
+            pendingCode = sessionStorage.getItem('eshkol_playground_snippet');
+            if (pendingCode) sessionStorage.removeItem('eshkol_playground_snippet');
+        } catch (_) {}
+        if (!pendingCode && window.location && window.location.hash && window.location.hash.startsWith('#code=')) {
+            try { pendingCode = decodeURIComponent(window.location.hash.slice(6)); } catch (_) {}
+        }
+        if (pendingCode) {
+            ta.value = pendingCode;
+            autoSize();
+            ta.focus();
+            let tries = 0;
+            const tryAutoEval = () => {
+                if (!document.body.contains(ta)) return;
+                if (window._eshkolVM) {
+                    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                } else if (tries++ < 40) {
+                    setTimeout(tryAutoEval, 200);
+                }
+            };
+            setTimeout(tryAutoEval, 120);
+        }
     };
 
-    // ── 4. Instant Docs Search over /content/pages.json ───────────────────────
+    const openInPlayground = (code) => {
+        try { sessionStorage.setItem('eshkol_playground_snippet', code); } catch (_) {}
+        if (typeof window._eshkolNavigate === 'function') {
+            window._eshkolNavigate('/playground');
+        } else {
+            window.location.href = '/playground#code=' + encodeURIComponent(code);
+        }
+    };
+
+    // ── 4. Instant Docs Search, Mobile Drawer & Reading UX ────────────────────
+    let tocObserver = null;
     const loadPagesIndex = () => {
         if (!pagesIndexPromise && typeof fetch === 'function') {
             pagesIndexPromise = fetch('/content/pages.json')
@@ -4180,48 +4377,314 @@ const EshkolSiteEnhancer = (() => {
         return pagesIndexPromise || Promise.resolve(null);
     };
 
+    const mountMobileNavDrawer = (sidebar) => {
+        const layout = sidebar && sidebar.closest('.docs-layout');
+        if (!layout || layout.querySelector('.eshkol-mobile-nav-toggle')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'eshkol-mobile-nav-toggle';
+        btn.setAttribute('aria-expanded', 'false');
+        btn.innerHTML = '<span>Browse Navigation</span><span class="eshkol-mobile-nav-chevron">\u25be</span>';
+        btn.addEventListener('click', () => {
+            const open = sidebar.classList.toggle('is-mobile-open');
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        layout.insertBefore(btn, sidebar);
+    };
+
     const mountDocsSearch = () => {
         const sidebar = document.querySelector('.docs-sidebar');
-        if (!sidebar || sidebar.querySelector('.eshkol-docs-search')) return;
+        if (!sidebar) return;
+        mountMobileNavDrawer(sidebar);
+        let wrap = sidebar.querySelector('.eshkol-docs-search');
+        if (!wrap) {
+            wrap = document.createElement('div');
+            wrap.className = 'eshkol-docs-search';
+            wrap.innerHTML =
+                '<input type="search" placeholder="Filter documentation\u2026" aria-label="Filter documentation" autocomplete="off">' +
+                '<kbd>/</kbd>' +
+                '<div class="eshkol-docs-search-meta" aria-live="polite"></div>';
+            sidebar.insertBefore(wrap, sidebar.firstChild);
 
-        const wrap = document.createElement('div');
-        wrap.className = 'eshkol-docs-search';
-        wrap.innerHTML =
-            '<input type="search" placeholder="Filter documentation\u2026" aria-label="Filter documentation" autocomplete="off">' +
-            '<kbd>/</kbd>' +
-            '<div class="eshkol-docs-search-meta" aria-live="polite"></div>';
-        sidebar.insertBefore(wrap, sidebar.firstChild);
+            const input = wrap.querySelector('input');
+            const meta = wrap.querySelector('.eshkol-docs-search-meta');
+            let pageLookup = new Map();
 
-        const input = wrap.querySelector('input');
-        const meta = wrap.querySelector('.eshkol-docs-search-meta');
-        let pageLookup = new Map();
+            loadPagesIndex().then((data) => {
+                if (!data || !Array.isArray(data.pages)) return;
+                for (const p of data.pages) {
+                    pageLookup.set(
+                        `/content/${p.slug}.html`,
+                        `${p.title || ''} ${p.section || ''} ${p.slug || ''} ${p.source || ''}`.toLowerCase()
+                    );
+                }
+            });
 
-        loadPagesIndex().then((data) => {
-            if (!data || !Array.isArray(data.pages)) return;
-            for (const p of data.pages) {
-                pageLookup.set(`/content/${p.slug}.html`, `${p.title || ''} ${p.group || ''} ${p.slug || ''}`.toLowerCase());
+            const applyFilter = () => {
+                const q = input.value.trim().toLowerCase();
+                const items = sidebar.querySelectorAll('.docs-sidebar-item[data-url]');
+                let visible = 0;
+                for (const item of items) {
+                    const url = item.getAttribute('data-url') || '';
+                    const groupEl = item.closest('.docs-sidebar-group');
+                    const groupTitle = groupEl ? (groupEl.querySelector('.docs-sidebar-group-title')?.textContent || '') : '';
+                    const haystack = (item.textContent + ' ' + groupTitle + ' ' + (pageLookup.get(url) || url)).toLowerCase();
+                    const match = !q || haystack.includes(q);
+                    item.classList.toggle('is-hidden', !match);
+                    if (match) visible++;
+                }
+                for (const group of sidebar.querySelectorAll('.docs-sidebar-group')) {
+                    const anyVisible = Boolean(group.querySelector('.docs-sidebar-item:not(.is-hidden)'));
+                    group.classList.toggle('is-hidden', Boolean(q) && !anyVisible);
+                    if (group.tagName === 'DETAILS' && q && anyVisible) {
+                        group.open = true;
+                    }
+                }
+                meta.textContent = q ? `${visible} of ${items.length} pages` : '';
+            };
+
+            input.addEventListener('input', applyFilter);
+            wrap._applyFilter = applyFilter;
+        } else if (typeof wrap._applyFilter === 'function') {
+            wrap._applyFilter();
+        }
+    };
+
+    const enhanceCodeBlocks = (root) => {
+        if (!root) return;
+        for (const pre of root.querySelectorAll('pre')) {
+            if (pre.closest('.eshkol-code-wrap') || pre.closest('.runnable-code')) continue;
+            const code = pre.querySelector('code');
+            const raw = pre.dataset.rawCode != null ? pre.dataset.rawCode : (code ? code.textContent : pre.textContent) || '';
+            const lang = (pre.dataset.lang || '').toLowerCase();
+            const isScheme = lang === 'eshkol' || lang === 'scheme' || lang === 'lisp' || lang === 'scm';
+
+            const wrap = document.createElement('div');
+            wrap.className = 'eshkol-code-wrap';
+            const bar = document.createElement('div');
+            bar.className = 'eshkol-code-bar';
+
+            const langEl = document.createElement('span');
+            langEl.className = 'eshkol-code-lang';
+            langEl.textContent = lang || 'code';
+
+            const actions = document.createElement('div');
+            actions.className = 'eshkol-code-actions';
+
+            if (isScheme && raw.trim().length > 0 && raw.trim().length < 4000) {
+                const tryBtn = document.createElement('button');
+                tryBtn.type = 'button';
+                tryBtn.className = 'eshkol-code-btn eshkol-code-try';
+                tryBtn.textContent = 'Try in Playground \u2197';
+                tryBtn.addEventListener('click', () => openInPlayground(raw.trim()));
+                actions.appendChild(tryBtn);
             }
+
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'eshkol-code-btn eshkol-code-copy';
+            copyBtn.textContent = 'Copy';
+            copyBtn.addEventListener('click', () => copyText(raw, copyBtn, 'Copy'));
+            actions.appendChild(copyBtn);
+
+            bar.appendChild(langEl);
+            bar.appendChild(actions);
+
+            pre.parentNode.insertBefore(wrap, pre);
+            wrap.appendChild(bar);
+            wrap.appendChild(pre);
+        }
+    };
+
+    const mountRightToc = (docArea) => {
+        if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
+        const layout = docArea && docArea.closest('.docs-layout');
+        if (!layout) return;
+        const prev = layout.querySelector('.eshkol-toc');
+        if (prev) prev.remove();
+
+        const headings = Array.from(docArea.querySelectorAll('h2, h3'))
+            .filter((h) => !h.closest('details') && h.textContent.trim().length > 0);
+        if (headings.length < 2) {
+            layout.classList.remove('has-toc');
+            return;
+        }
+        layout.classList.add('has-toc');
+
+        const used = new Set();
+        headings.forEach((h, idx) => {
+            if (!h.id) {
+                let id = h.textContent.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-') || `sec-${idx}`;
+                while (used.has(id) || document.getElementById(id)) id += '-' + idx;
+                h.id = id;
+            }
+            used.add(h.id);
         });
 
-        const applyFilter = () => {
-            const q = input.value.trim().toLowerCase();
-            const items = sidebar.querySelectorAll('.docs-sidebar-item[data-url]');
-            let visible = 0;
-            for (const item of items) {
-                const url = item.getAttribute('data-url') || '';
-                const haystack = (item.textContent + ' ' + (pageLookup.get(url) || url)).toLowerCase();
-                const match = !q || haystack.includes(q);
-                item.classList.toggle('is-hidden', !match);
-                if (match) visible++;
-            }
-            for (const group of sidebar.querySelectorAll('.docs-sidebar-group')) {
-                const anyVisible = group.querySelector('.docs-sidebar-item:not(.is-hidden)');
-                group.classList.toggle('is-hidden', Boolean(q) && !anyVisible);
-            }
-            meta.textContent = q ? `${visible} of ${items.length} pages` : '';
-        };
+        const toc = document.createElement('aside');
+        toc.className = 'eshkol-toc';
+        toc.setAttribute('aria-label', 'On this page');
+        const title = document.createElement('div');
+        title.className = 'eshkol-toc-title';
+        title.textContent = 'On this page';
+        toc.appendChild(title);
 
-        input.addEventListener('input', applyFilter);
+        const nav = document.createElement('nav');
+        nav.className = 'eshkol-toc-list';
+        const linkById = new Map();
+        const capped = headings.slice(0, 60);
+        for (const h of capped) {
+            const a = document.createElement('a');
+            a.className = 'eshkol-toc-link' + (h.tagName === 'H3' ? ' is-sub' : '');
+            a.href = '#' + h.id;
+            a.textContent = h.textContent.trim();
+            a.addEventListener('click', (e) => {
+                e.preventDefault();
+                h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            nav.appendChild(a);
+            linkById.set(h.id, a);
+        }
+        toc.appendChild(nav);
+        layout.appendChild(toc);
+
+        if (typeof IntersectionObserver !== 'undefined') {
+            tocObserver = new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    if (entry.isIntersecting) {
+                        const active = linkById.get(entry.target.id);
+                        if (active) {
+                            nav.querySelectorAll('.eshkol-toc-link.active').forEach((el) => el.classList.remove('active'));
+                            active.classList.add('active');
+                        }
+                        break;
+                    }
+                }
+            }, { rootMargin: '-80px 0px -70% 0px', threshold: 0 });
+            for (const h of capped) tocObserver.observe(h);
+        }
+    };
+
+    const mountExamplesFilter = (docArea, url) => {
+        const isExamplePage = /\/content\/(examples|mathematics_examples|mathematics_navier_stokes|ai_mathematics_examples)\.html$/.test(url || '');
+        if (!isExamplePage || !docArea || docArea.querySelector('.eshkol-examples-filter')) return;
+        const firstTable = docArea.querySelector('table');
+        if (!firstTable) return;
+
+        const rows = Array.from(firstTable.querySelectorAll('tbody tr'));
+        if (rows.length < 3) return;
+
+        const domains = new Set();
+        for (const row of rows) {
+            const cells = row.querySelectorAll('td');
+            if (cells.length >= 2) {
+                const dom = cells[1].textContent.trim();
+                if (dom && dom.length < 40) domains.add(dom);
+            }
+        }
+
+        const bar = document.createElement('div');
+        bar.className = 'eshkol-examples-filter';
+        const input = document.createElement('input');
+        input.type = 'search';
+        input.className = 'eshkol-examples-search';
+        input.placeholder = `Filter ${rows.length} examples by keyword, theorem, or module\u2026`;
+        input.setAttribute('aria-label', 'Filter examples');
+        bar.appendChild(input);
+
+        let selectedDomain = 'All';
+        const pillsWrap = document.createElement('div');
+        pillsWrap.className = 'eshkol-filter-pills';
+        const allDomains = ['All', ...Array.from(domains).sort()];
+        const apply = () => {
+            const q = input.value.trim().toLowerCase();
+            let shown = 0;
+            for (const row of rows) {
+                const cells = row.querySelectorAll('td');
+                const dom = cells.length >= 2 ? cells[1].textContent.trim() : '';
+                const text = row.textContent.toLowerCase();
+                const ok = (selectedDomain === 'All' || dom === selectedDomain) && (!q || text.includes(q));
+                row.style.display = ok ? '' : 'none';
+                if (ok) shown++;
+            }
+            countEl.textContent = `${shown} of ${rows.length} shown`;
+        };
+        if (domains.size >= 2) {
+            for (const dom of allDomains) {
+                const pill = document.createElement('button');
+                pill.type = 'button';
+                pill.className = 'eshkol-filter-pill' + (dom === 'All' ? ' active' : '');
+                pill.textContent = dom;
+                pill.addEventListener('click', () => {
+                    selectedDomain = dom;
+                    pillsWrap.querySelectorAll('.eshkol-filter-pill').forEach((p) => p.classList.toggle('active', p === pill));
+                    apply();
+                });
+                pillsWrap.appendChild(pill);
+            }
+            bar.appendChild(pillsWrap);
+        }
+        const countEl = document.createElement('div');
+        countEl.className = 'eshkol-examples-count';
+        countEl.textContent = `${rows.length} of ${rows.length} shown`;
+        bar.appendChild(countEl);
+        input.addEventListener('input', apply);
+
+        firstTable.parentNode.insertBefore(bar, firstTable);
+    };
+
+    const mountPrevNextPager = (docArea, url) => {
+        if (!docArea || !url) return;
+        const old = docArea.querySelector('.eshkol-doc-pager');
+        if (old) old.remove();
+        loadPagesIndex().then((data) => {
+            if (!data || !Array.isArray(data.pages) || !document.body.contains(docArea)) return;
+            const current = data.pages.find((p) => p.url === url);
+            if (!current) return;
+            const siblings = data.pages.filter((p) => p.view === current.view);
+            const idx = siblings.findIndex((p) => p.slug === current.slug);
+            if (idx < 0) return;
+            const prev = idx > 0 ? siblings[idx - 1] : null;
+            const next = idx < siblings.length - 1 ? siblings[idx + 1] : null;
+            if (!prev && !next) return;
+            const route = (data.views && data.views[current.view] && data.views[current.view].route) || '/docs';
+
+            const pager = document.createElement('nav');
+            pager.className = 'eshkol-doc-pager';
+            pager.setAttribute('aria-label', 'Page navigation');
+            if (prev) {
+                const a = document.createElement('a');
+                a.className = 'eshkol-pager-link is-prev';
+                a.href = `${route}#page=${prev.slug}`;
+                a.setAttribute('data-url', prev.url);
+                a.innerHTML = `<span class="eshkol-pager-dir">\u2190 Previous</span><span class="eshkol-pager-title">${EshkolRuntime.escapeHtml(prev.title)}</span><span class="eshkol-pager-sec">${EshkolRuntime.escapeHtml(prev.section)}</span>`;
+                pager.appendChild(a);
+            } else {
+                pager.appendChild(document.createElement('div'));
+            }
+            if (next) {
+                const a = document.createElement('a');
+                a.className = 'eshkol-pager-link is-next';
+                a.href = `${route}#page=${next.slug}`;
+                a.setAttribute('data-url', next.url);
+                a.innerHTML = `<span class="eshkol-pager-dir">Next \u2192</span><span class="eshkol-pager-title">${EshkolRuntime.escapeHtml(next.title)}</span><span class="eshkol-pager-sec">${EshkolRuntime.escapeHtml(next.section)}</span>`;
+                pager.appendChild(a);
+            }
+            docArea.appendChild(pager);
+        });
+    };
+
+    const onNavLoaded = (sidebar) => {
+        if (!sidebar) return;
+        mountDocsSearch();
+    };
+
+    const onDocLoaded = (docArea, url) => {
+        if (!docArea) return;
+        enhanceCodeBlocks(docArea);
+        mountExamplesFilter(docArea, url);
+        mountRightToc(docArea);
+        mountPrevNextPager(docArea, url);
     };
 
     // Global '/' shortcut to focus docs search when present
@@ -4241,6 +4704,7 @@ const EshkolSiteEnhancer = (() => {
     const hydrate = (runtime) => {
         if (typeof document === 'undefined' || typeof window === 'undefined') return;
         if (activeCleanup) { activeCleanup(); activeCleanup = null; }
+        if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
         const path = (window.location && window.location.pathname || '/').replace(/\/$/, '') || '/';
         updateActiveNav(path);
         remapInlinePalette(document.getElementById('content'));
@@ -4250,5 +4714,5 @@ const EshkolSiteEnhancer = (() => {
         if (path === '/docs' || path === '/tutorials') mountDocsSearch();
     };
 
-    return { hydrate };
+    return { hydrate, onNavLoaded, onDocLoaded };
 })();
