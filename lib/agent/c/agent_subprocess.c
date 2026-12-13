@@ -102,7 +102,7 @@ static int subprocess_enforce_capability(const char* capability, const char* ope
  * our WNOHANG-based wait times out with exit 124 even though the child
  * would have finished in milliseconds given somewhere to put its
  * output. See Noesis v5 audit BUG A (2026-04-19). */
-typedef struct {
+typedef struct eshkol_subprocess {
     uint64_t magic;
     int closed;
     int spawn_slot_reserved;
@@ -134,6 +134,7 @@ typedef struct {
     int stderr_eof;
     size_t last_stdout_read_len;
     size_t last_stderr_read_len;
+    struct eshkol_subprocess* next_closed;
 } eshkol_subprocess_t;
 
 #define ESHKOL_PROCESS_HANDLE_MAGIC UINT64_C(0x4553484b4f4c5052)
@@ -142,8 +143,59 @@ typedef struct {
 static pthread_mutex_t g_spawn_limit_mu = PTHREAD_MUTEX_INITIALIZER;
 static size_t g_active_spawn_count = 0;
 #else
+static SRWLOCK g_closed_procs_mu = SRWLOCK_INIT;
 static volatile LONG g_active_spawn_count = 0;
 #endif
+static eshkol_subprocess_t* g_closed_procs = NULL;
+static int g_closed_procs_atexit_registered = 0;
+
+static void eshkol_closed_procs_teardown(void) {
+    eshkol_subprocess_t* head = NULL;
+#ifndef _WIN32
+    pthread_mutex_lock(&g_spawn_limit_mu);
+    head = g_closed_procs;
+    g_closed_procs = NULL;
+    pthread_mutex_unlock(&g_spawn_limit_mu);
+#else
+    AcquireSRWLockExclusive(&g_closed_procs_mu);
+    head = g_closed_procs;
+    g_closed_procs = NULL;
+    ReleaseSRWLockExclusive(&g_closed_procs_mu);
+#endif
+    while (head) {
+        eshkol_subprocess_t* next = head->next_closed;
+        head->magic = 0;
+        free(head);
+        head = next;
+    }
+}
+
+static void eshkol_closed_proc_register(eshkol_subprocess_t* proc) {
+    if (!proc) return;
+    int need_atexit = 0;
+#ifndef _WIN32
+    pthread_mutex_lock(&g_spawn_limit_mu);
+    proc->next_closed = g_closed_procs;
+    g_closed_procs = proc;
+    if (!g_closed_procs_atexit_registered) {
+        g_closed_procs_atexit_registered = 1;
+        need_atexit = 1;
+    }
+    pthread_mutex_unlock(&g_spawn_limit_mu);
+#else
+    AcquireSRWLockExclusive(&g_closed_procs_mu);
+    proc->next_closed = g_closed_procs;
+    g_closed_procs = proc;
+    if (!g_closed_procs_atexit_registered) {
+        g_closed_procs_atexit_registered = 1;
+        need_atexit = 1;
+    }
+    ReleaseSRWLockExclusive(&g_closed_procs_mu);
+#endif
+    if (need_atexit) {
+        atexit(eshkol_closed_procs_teardown);
+    }
+}
 
 static size_t eshkol_spawn_limit(void) {
     const char* value = getenv("ESHKOL_SUBPROC_MAX_CONCURRENT");
@@ -3079,6 +3131,7 @@ void qllm_process_destroy(eshkol_subprocess_t* proc) {
     eshkol_spawn_slot_release(proc);
     proc->pid = 0;
     proc->closed = 1;
+    eshkol_closed_proc_register(proc);
 }
 
 /* Scoped streaming shares the launcher above, but never starts its capture
