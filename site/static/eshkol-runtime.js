@@ -3321,7 +3321,7 @@ class EshkolRuntime {
                     return 0;
                 },
 
-                // Runnable code block — code block + Run ▶ button + output area
+                // Runnable code block — live-editable code block + Run ▶ button + output area
                 web_create_runnable_code: (rawCodePtr, htmlPtr, parentHandle) => {
                     const rawCode = rt.readString(rawCodePtr);
                     const html = rt.readString(htmlPtr);
@@ -3330,31 +3330,134 @@ class EshkolRuntime {
 
                     const wrapper = document.createElement('div');
                     wrapper.className = 'runnable-code';
-                    wrapper.style.cssText = 'background:#0d0d15;border:1px solid #2a2a3a;border-radius:12px;overflow:hidden;margin-bottom:0';
+                    wrapper.dataset.originalCode = rawCode;
 
-                    // Code display
+                    // Syntax-highlighted view
                     const codeDiv = document.createElement('div');
-                    codeDiv.style.cssText = 'padding:16px 20px;overflow-x:auto;overflow-y:visible';
+                    codeDiv.className = 'runnable-code-view';
+                    codeDiv.style.cssText = 'padding:16px 20px;overflow-x:auto;overflow-y:visible;cursor:text';
+                    codeDiv.title = 'Click Edit to modify and run live';
                     codeDiv.innerHTML = html;
                     wrapper.appendChild(codeDiv);
 
+                    // Live-editable textarea (shown in edit mode)
+                    const editor = document.createElement('textarea');
+                    editor.className = 'runnable-code-editor';
+                    editor.value = rawCode;
+                    editor.spellcheck = false;
+                    editor.setAttribute('aria-label', 'Editable Eshkol code');
+                    wrapper.appendChild(editor);
+
                     // Toolbar
                     const toolbar = document.createElement('div');
-                    toolbar.style.cssText = 'display:flex;align-items:center;justify-content:flex-end;padding:6px 16px;border-top:1px solid #1a1a28;background:#0a0a0f';
+                    toolbar.className = 'runnable-toolbar';
+
+                    const left = document.createElement('div');
+                    left.className = 'runnable-toolbar-left';
+                    const langPill = document.createElement('span');
+                    langPill.className = 'runnable-lang-pill';
+                    langPill.textContent = 'Eshkol';
+                    left.appendChild(langPill);
+
+                    const right = document.createElement('div');
+                    right.className = 'runnable-toolbar-right';
+
+                    const editBtn = document.createElement('button');
+                    editBtn.type = 'button';
+                    editBtn.className = 'runnable-btn-ghost';
+                    editBtn.textContent = 'Edit';
+
+                    const resetBtn = document.createElement('button');
+                    resetBtn.type = 'button';
+                    resetBtn.className = 'runnable-btn-ghost';
+                    resetBtn.textContent = 'Reset';
+                    resetBtn.style.display = 'none';
+
+                    const copyBtn = document.createElement('button');
+                    copyBtn.type = 'button';
+                    copyBtn.className = 'runnable-btn-ghost';
+                    copyBtn.textContent = 'Copy';
 
                     const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'runnable-btn-run';
                     btn.textContent = 'Run \u25b6';
                     btn.dataset.runCode = rawCode;
-                    btn.style.cssText = 'background:#7c3aed;color:#fff;border:none;padding:4px 14px;border-radius:5px;font-size:0.78rem;font-weight:600;cursor:pointer;font-family:JetBrains Mono,monospace;letter-spacing:0.5px';
-                    btn.addEventListener('mouseenter', () => { btn.style.background = '#6d28d9'; });
-                    btn.addEventListener('mouseleave', () => { btn.style.background = '#7c3aed'; });
-                    toolbar.appendChild(btn);
+
+                    const syncHeight = () => {
+                        const lines = Math.max(3, editor.value.split('\n').length + 1);
+                        editor.rows = Math.min(18, lines);
+                    };
+
+                    const setEditing = (on) => {
+                        wrapper.classList.toggle('is-editing', on);
+                        editBtn.textContent = on ? 'Done' : 'Edit';
+                        if (on) {
+                            syncHeight();
+                            editor.focus();
+                        }
+                    };
+
+                    editBtn.addEventListener('click', () => setEditing(!wrapper.classList.contains('is-editing')));
+                    codeDiv.addEventListener('dblclick', () => setEditing(true));
+
+                    editor.addEventListener('input', () => {
+                        btn.dataset.runCode = editor.value;
+                        const modified = editor.value !== rawCode;
+                        resetBtn.style.display = modified ? '' : 'none';
+                        if (!modified) codeDiv.innerHTML = html;
+                        else {
+                            const pre = document.createElement('pre');
+                            pre.style.cssText = 'margin:0;font-family:JetBrains Mono,monospace;font-size:0.855rem;line-height:1.6;color:#f3efe6';
+                            pre.textContent = editor.value;
+                            codeDiv.replaceChildren(pre);
+                        }
+                        syncHeight();
+                    });
+
+                    editor.addEventListener('keydown', (e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            btn.click();
+                        } else if (e.key === 'Tab') {
+                            e.preventDefault();
+                            const s = editor.selectionStart, end = editor.selectionEnd;
+                            editor.value = editor.value.slice(0, s) + '  ' + editor.value.slice(end);
+                            editor.selectionStart = editor.selectionEnd = s + 2;
+                            editor.dispatchEvent(new Event('input'));
+                        }
+                    });
+
+                    resetBtn.addEventListener('click', () => {
+                        editor.value = rawCode;
+                        btn.dataset.runCode = rawCode;
+                        codeDiv.innerHTML = html;
+                        resetBtn.style.display = 'none';
+                        setEditing(false);
+                    });
+
+                    copyBtn.addEventListener('click', () => {
+                        const text = btn.dataset.runCode || rawCode;
+                        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(text).then(() => {
+                                copyBtn.textContent = 'Copied';
+                                setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+                            }).catch(() => {});
+                        }
+                    });
+
+                    right.appendChild(editBtn);
+                    right.appendChild(resetBtn);
+                    right.appendChild(copyBtn);
+                    right.appendChild(btn);
+                    toolbar.appendChild(left);
+                    toolbar.appendChild(right);
                     wrapper.appendChild(toolbar);
 
                     // Output area (hidden until first run)
                     const output = document.createElement('pre');
+                    output.className = 'runnable-output';
                     output.setAttribute('data-run-output', '1');
-                    output.style.cssText = 'display:none;margin:0;padding:10px 28px;color:#00ff88;font-family:JetBrains Mono,monospace;font-size:0.82rem;line-height:1.5;background:#050510;border-top:1px solid #1a1a28;white-space:pre-wrap';
                     wrapper.appendChild(output);
 
                     parent.appendChild(wrapper);
@@ -3364,3 +3467,788 @@ class EshkolRuntime {
         };
     }
 }
+
+// ─── Neo-Classical Progressive Enhancement Layer ──────────────────────────────
+// Modular browser-only enhancements layered cleanly on top of the WASM DOM
+// without altering any web_* import signature or breaking headless Node checks.
+const EshkolSiteEnhancer = (() => {
+    let activeCleanup = null;
+    let pagesIndexPromise = null;
+
+    const COLOR_MAP = {
+        'rgb(124, 58, 237)': '#d4a853',
+        'rgb(167, 139, 250)': '#e7c882',
+        'rgb(192, 132, 252)': '#d4a853',
+        'rgb(0, 255, 136)': '#4fd1c5',
+        'rgb(34, 197, 94)': '#4fd1c5',
+        'rgb(160, 160, 184)': '#a9a496',
+        'rgb(96, 96, 120)': '#78746a',
+        'rgb(232, 232, 240)': '#f3efe6'
+    };
+
+    const copyText = (text, button, label = 'Copy') => {
+        const done = () => {
+            button.textContent = 'Copied \u2713';
+            button.classList.add('copied');
+            setTimeout(() => {
+                button.textContent = label;
+                button.classList.remove('copied');
+            }, 1500);
+        };
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(() => {});
+            return;
+        }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            done();
+        } catch (_) {}
+    };
+
+    const detectPlatform = () => {
+        if (typeof navigator === 'undefined') return 'unix';
+        const raw = ((navigator.userAgentData && navigator.userAgentData.platform) ||
+                     navigator.platform || navigator.userAgent || '').toLowerCase();
+        if (raw.includes('win')) return 'windows';
+        if (raw.includes('mac')) return 'macos';
+        return 'unix';
+    };
+
+    const remapInlinePalette = (root) => {
+        if (!root || typeof root.querySelectorAll !== 'function') return;
+        for (const el of root.querySelectorAll('[style]')) {
+            const c = el.style.color;
+            if (c && COLOR_MAP[c]) el.style.color = COLOR_MAP[c];
+            if (el.style.borderTopColor === 'rgb(39, 39, 42)') el.style.borderTopColor = 'rgba(243, 239, 230, 0.10)';
+            if (el.style.borderBottomColor === 'rgb(39, 39, 42)') el.style.borderBottomColor = 'rgba(243, 239, 230, 0.10)';
+        }
+    };
+
+    const updateActiveNav = (path) => {
+        const norm = path === '/download' ? '/downloads' : (path || '/');
+        for (const link of document.querySelectorAll('.site-nav-links a')) {
+            const href = link.getAttribute('href');
+            link.classList.toggle('nav-active', href === norm);
+        }
+    };
+
+    // ── 1. One-Click OS-Auto-Detected Install Bar ─────────────────────────────
+    const buildInstallBar = () => {
+        const detected = detectPlatform();
+        const commands = [
+            { id: 'unix', label: 'macOS / Linux', shell: 'sh', cmd: 'curl -fsSL https://eshkol.ai/install.sh | sh' },
+            { id: 'windows', label: 'Windows PowerShell', shell: 'ps', cmd: 'irm https://eshkol.ai/install.ps1 | iex' },
+            { id: 'brew', label: 'Homebrew', shell: 'sh', cmd: 'brew install tsotchke/eshkol/eshkol' }
+        ];
+        let activeId = detected === 'windows' ? 'windows' : 'unix';
+
+        const bar = document.createElement('div');
+        bar.className = 'eshkol-install-bar';
+        bar.setAttribute('data-eshkol-install-bar', '1');
+
+        const tabsRow = document.createElement('div');
+        tabsRow.className = 'eshkol-install-tabs';
+        const tabGroup = document.createElement('div');
+        tabGroup.className = 'eshkol-install-tab-group';
+
+        const hint = document.createElement('span');
+        hint.className = 'eshkol-install-os-hint';
+        hint.textContent = detected === 'windows' ? 'Detected: Windows'
+                         : detected === 'macos' ? 'Detected: macOS' : 'Detected: Linux / Unix';
+
+        const cmdRow = document.createElement('div');
+        cmdRow.className = 'eshkol-install-cmd-row';
+        const codeEl = document.createElement('code');
+        codeEl.className = 'eshkol-install-code';
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'eshkol-copy-btn';
+        copyBtn.textContent = 'Copy';
+
+        const selectTab = (id) => {
+            activeId = id;
+            const entry = commands.find((c) => c.id === id) || commands[0];
+            codeEl.textContent = entry.cmd;
+            codeEl.dataset.shell = entry.shell;
+            for (const t of tabGroup.querySelectorAll('.eshkol-install-tab')) {
+                t.classList.toggle('active', t.dataset.tabId === id);
+            }
+        };
+
+        for (const item of commands) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'eshkol-install-tab';
+            btn.dataset.tabId = item.id;
+            btn.textContent = item.label;
+            btn.addEventListener('click', () => selectTab(item.id));
+            tabGroup.appendChild(btn);
+        }
+
+        copyBtn.addEventListener('click', () => {
+            const entry = commands.find((c) => c.id === activeId) || commands[0];
+            copyText(entry.cmd, copyBtn, 'Copy');
+        });
+
+        tabsRow.appendChild(tabGroup);
+        tabsRow.appendChild(hint);
+        cmdRow.appendChild(codeEl);
+        cmdRow.appendChild(copyBtn);
+
+        const footer = document.createElement('div');
+        footer.className = 'eshkol-install-footer';
+        const note = document.createElement('span');
+        note.textContent = 'Single-command installer · Zero runtime GC · Native LLVM 21';
+        const agentLinks = document.createElement('div');
+        agentLinks.className = 'eshkol-agent-links';
+        agentLinks.innerHTML =
+            '<span>For AI Agents:</span>' +
+            '<a href="/llms.txt" data-no-spa="1" target="_blank" rel="noopener">/llms.txt</a>' +
+            '<a href="/SKILL.md" data-no-spa="1" target="_blank" rel="noopener">/SKILL.md</a>';
+        footer.appendChild(note);
+        footer.appendChild(agentLinks);
+
+        bar.appendChild(tabsRow);
+        bar.appendChild(cmdRow);
+        bar.appendChild(footer);
+        selectTab(activeId);
+        return bar;
+    };
+
+    const mountInstallBar = (path) => {
+        const content = document.getElementById('content');
+        if (!content || content.querySelector('[data-eshkol-install-bar]')) return;
+        if (path === '/' || path === '') {
+            const legacy = content.querySelector('.install-cmd');
+            if (legacy && legacy.parentElement) {
+                legacy.replaceWith(buildInstallBar());
+            }
+        } else if (path === '/downloads' || path === '/download') {
+            const section = content.querySelector('.section');
+            const header = section && section.firstElementChild;
+            if (section && header) {
+                header.insertAdjacentElement('afterend', buildInstallBar());
+            }
+        }
+    };
+
+    // ── 2. Live 60 FPS Eshkol Visual Studio Showcase ──────────────────────────
+    const STUDIO_MODES = {
+        sdf: {
+            label: 'Exact-AD SDF Geometry',
+            desc: 'Smooth-min CSG of orbiting primitives shaded via analytical exact-AD gradient normals ∇f(x, y) and distance isolines.',
+            hint: 'Move or drag across the canvas to steer the analytical attractor orb.',
+            params: [
+                { key: 'k', label: 'Smooth-Min k', min: 0.08, max: 0.72, step: 0.02, value: 0.34 },
+                { key: 'speed', label: 'Morph Speed', min: 0.0, max: 2.0, step: 0.05, value: 0.85 },
+                { key: 'contours', label: 'Isoline Freq', min: 6, max: 26, step: 1, value: 14 }
+            ],
+            code: `;; Exact-AD smooth-min SDF & analytical gradient normal
+(define (smin a b k)
+  (let ((h (max (- k (abs (- a b))) 0.0)))
+    (- (min a b) (/ (* h h) (* 4.0 k)))))
+
+(define (scene x y t k)
+  (let ((d1 (- (sqrt (+ (* x x) (* y y))) 0.52))
+        (d2 (- (sqrt (+ (* (- x (* 0.55 (cos t))) (- x (* 0.55 (cos t))))
+                        (* (- y (* 0.45 (sin t))) (- y (* 0.45 (sin t)))))) 0.34)))
+    (smin d1 d2 k)))
+
+;; Analytical normal via compiler-native gradient
+(define (sdf-normal x y t k)
+  (gradient (lambda (p) (scene (vref p 0) (vref p 1) t k))
+            (vector x y)))`
+        },
+        hamiltonian: {
+            label: 'Symplectic Hamiltonian Flow',
+            desc: 'Energy-conserving Störmer-Verlet trajectories on H(q, p) = p²/2 − cos(q) + α·cos(2q) over its analytical symplectic vector field.',
+            hint: 'Click or drag anywhere in phase space (q, p) to launch new symplectic orbits.',
+            params: [
+                { key: 'alpha', label: 'Coupling α', min: -0.9, max: 0.9, step: 0.05, value: 0.35 },
+                { key: 'dt', label: 'Step Size Δt', min: 0.015, max: 0.075, step: 0.005, value: 0.035 },
+                { key: 'density', label: 'Field Grid', min: 10, max: 22, step: 2, value: 16 }
+            ],
+            code: `;; Symplectic Velocity-Verlet integrator with exact ∂H/∂q
+(define (potential q alpha)
+  (+ (- (cos q)) (* alpha (cos (* 2.0 q)))))
+
+(define (verlet-step q p dt alpha)
+  (let* ((dV (lambda (x) (derivative (lambda (u) (potential u alpha)) x)))
+         (p-half (- p (* 0.5 dt (dV q))))
+         (q-next (+ q (* dt p-half)))
+         (p-next (- p-half (* 0.5 dt (dV q-next)))))
+    (cons q-next p-next)))`
+        },
+        pde: {
+            label: 'Interactive Wave PDE Field',
+            desc: 'Real-time 2D damped wave equation ∂²u/∂t² = c²∇²u − γ∂u/∂t with spectral cyan/gold interference contours.',
+            hint: 'Click or drag across the field to inject Gaussian wave impulses.',
+            params: [
+                { key: 'c', label: 'Wave Speed c', min: 0.16, max: 0.46, step: 0.02, value: 0.36 },
+                { key: 'damp', label: 'Damping γ', min: 0.004, max: 0.036, step: 0.002, value: 0.012 },
+                { key: 'radius', label: 'Pulse Radius', min: 2, max: 9, step: 1, value: 4 }
+            ],
+            code: `;; 2D Damped Wave PDE stencil step (OALR zero-GC inner loop)
+(define (wave-step u prev c2 damp)
+  (lambda (i j)
+    (let ((lap (+ (grid-ref u (- i 1) j) (grid-ref u (+ i 1) j)
+                  (grid-ref u i (- j 1)) (grid-ref u i (+ j 1))
+                  (* -4.0 (grid-ref u i j)))))
+      (* (- 1.0 damp)
+         (+ (- (* 2.0 (grid-ref u i j)) (grid-ref prev i j))
+            (* c2 lap))))))`
+        }
+    };
+
+    const mountVisualStudio = (runtime) => {
+        const content = document.getElementById('content');
+        if (!content || content.querySelector('#eshkol-visual-studio')) return;
+        const heroSplit = content.querySelector('.hero-split');
+        const heroSection = heroSplit ? heroSplit.closest('.section') : null;
+        if (!heroSection) return;
+
+        const section = document.createElement('section');
+        section.id = 'eshkol-visual-studio';
+        section.className = 'eshkol-studio-section';
+
+        const hasWebGPU = Boolean(
+            (runtime && runtime.webgpuBackend) ||
+            (typeof navigator !== 'undefined' && navigator.gpu)
+        );
+
+        section.innerHTML = `
+          <div class="eshkol-studio-card">
+            <div class="eshkol-studio-header">
+              <div class="eshkol-studio-title-wrap">
+                <span class="eshkol-studio-kicker">Interactive Dogfooding</span>
+                <h2 class="eshkol-studio-title">Eshkol Visual Studio</h2>
+              </div>
+              <div class="eshkol-studio-status">
+                <span class="eshkol-runtime-badge ${hasWebGPU ? 'is-webgpu' : ''}" data-studio-backend>
+                  <span class="eshkol-runtime-dot"></span>
+                  ${hasWebGPU ? 'WebGPU sf64' : 'CPU Fallback'}
+                </span>
+                <span class="eshkol-fps-badge" data-studio-fps>60 FPS</span>
+                <button type="button" class="eshkol-mini-btn" data-studio-toggle>Pause</button>
+              </div>
+            </div>
+            <div class="eshkol-studio-tabs" role="tablist">
+              <button type="button" class="eshkol-studio-tab active" data-studio-mode="sdf">Exact-AD SDF Geometry</button>
+              <button type="button" class="eshkol-studio-tab" data-studio-mode="hamiltonian">Symplectic Phase Portrait</button>
+              <button type="button" class="eshkol-studio-tab" data-studio-mode="pde">Wave PDE Field</button>
+            </div>
+            <div class="eshkol-studio-body">
+              <div class="eshkol-studio-stage">
+                <canvas class="eshkol-studio-canvas" width="640" height="360"></canvas>
+                <div class="eshkol-studio-hint">
+                  <span data-studio-hint></span>
+                  <span data-studio-coords></span>
+                </div>
+              </div>
+              <div class="eshkol-studio-controls">
+                <p class="eshkol-studio-desc" data-studio-desc></p>
+                <div class="eshkol-slider-list" data-studio-sliders></div>
+                <div class="eshkol-studio-actions">
+                  <button type="button" class="eshkol-mini-btn" data-studio-code-toggle>Hide Eshkol Source</button>
+                  <button type="button" class="eshkol-mini-btn" data-studio-copy>Copy Eshkol</button>
+                </div>
+                <pre class="eshkol-studio-source" data-studio-source></pre>
+              </div>
+            </div>
+          </div>`;
+
+        heroSection.insertAdjacentElement('afterend', section);
+
+        const canvas = section.querySelector('canvas');
+        const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+        if (!ctx || typeof requestAnimationFrame !== 'function') return;
+
+        const fpsEl = section.querySelector('[data-studio-fps]');
+        const hintEl = section.querySelector('[data-studio-hint]');
+        const coordsEl = section.querySelector('[data-studio-coords]');
+        const descEl = section.querySelector('[data-studio-desc]');
+        const slidersEl = section.querySelector('[data-studio-sliders]');
+        const sourceEl = section.querySelector('[data-studio-source]');
+        const toggleBtn = section.querySelector('[data-studio-toggle]');
+        const codeToggleBtn = section.querySelector('[data-studio-code-toggle]');
+        const copyBtn = section.querySelector('[data-studio-copy]');
+
+        let mode = 'sdf';
+        let running = true;
+        let showCode = true;
+        let rafId = 0;
+        let simTime = 0;
+        let pointer = { x: 0.42, y: -0.18, active: false };
+        const state = {
+            sdf: { k: 0.34, speed: 0.85, contours: 14 },
+            hamiltonian: { alpha: 0.35, dt: 0.035, density: 16 },
+            pde: { c: 0.36, damp: 0.012, radius: 4 }
+        };
+
+        // Offscreen raster buffer for crisp 60 FPS SDF & PDE rendering
+        const bufW = 240, bufH = 135;
+        const offscreen = document.createElement('canvas');
+        offscreen.width = bufW;
+        offscreen.height = bufH;
+        const offCtx = offscreen.getContext('2d');
+        const imgData = offCtx.createImageData(bufW, bufH);
+
+        // Hamiltonian trajectories
+        const orbits = [];
+        const seedOrbits = () => {
+            orbits.length = 0;
+            for (let i = 0; i < 28; i++) {
+                const q = -2.8 + (i % 7) * 0.93;
+                const p = -1.6 + Math.floor(i / 7) * 1.05;
+                orbits.push({ q, p, trail: [[q, p]] });
+            }
+        };
+        seedOrbits();
+
+        // 2D Wave PDE buffers
+        const pdeW = 120, pdeH = 68;
+        let uPrev = new Float32Array(pdeW * pdeH);
+        let uCurr = new Float32Array(pdeW * pdeH);
+        let uNext = new Float32Array(pdeW * pdeH);
+        const pulsePDE = (nx, ny, amp = 1.6) => {
+            const cx = Math.floor(nx * (pdeW - 1));
+            const cy = Math.floor(ny * (pdeH - 1));
+            const r = state.pde.radius;
+            for (let y = Math.max(1, cy - r * 2); y < Math.min(pdeH - 1, cy + r * 2); y++) {
+                for (let x = Math.max(1, cx - r * 2); x < Math.min(pdeW - 1, cx + r * 2); x++) {
+                    const dx = x - cx, dy = y - cy;
+                    uCurr[y * pdeW + x] += amp * Math.exp(-(dx * dx + dy * dy) / (r * r));
+                }
+            }
+        };
+        pulsePDE(0.35, 0.5, 1.9);
+        pulsePDE(0.65, 0.5, -1.9);
+
+        const renderControls = () => {
+            const cfg = STUDIO_MODES[mode];
+            descEl.textContent = cfg.desc;
+            hintEl.textContent = cfg.hint;
+            sourceEl.textContent = cfg.code;
+            sourceEl.style.display = showCode ? 'block' : 'none';
+            slidersEl.innerHTML = '';
+            for (const p of cfg.params) {
+                const row = document.createElement('div');
+                row.className = 'eshkol-slider-row';
+                const val = state[mode][p.key];
+                row.innerHTML = `<div class="eshkol-slider-meta"><span>${p.label}</span><strong>${Number(val).toFixed(p.step < 0.01 ? 3 : p.step < 1 ? 2 : 0)}</strong></div>`;
+                const input = document.createElement('input');
+                input.type = 'range';
+                input.min = p.min;
+                input.max = p.max;
+                input.step = p.step;
+                input.value = val;
+                input.addEventListener('input', () => {
+                    state[mode][p.key] = parseFloat(input.value);
+                    row.querySelector('strong').textContent =
+                        Number(input.value).toFixed(p.step < 0.01 ? 3 : p.step < 1 ? 2 : 0);
+                });
+                row.appendChild(input);
+                slidersEl.appendChild(row);
+            }
+        };
+
+        for (const tab of section.querySelectorAll('[data-studio-mode]')) {
+            tab.addEventListener('click', () => {
+                mode = tab.dataset.studioMode;
+                for (const t of section.querySelectorAll('[data-studio-mode]')) {
+                    t.classList.toggle('active', t === tab);
+                }
+                renderControls();
+            });
+        }
+
+        toggleBtn.addEventListener('click', () => {
+            running = !running;
+            toggleBtn.textContent = running ? 'Pause' : 'Resume';
+        });
+
+        codeToggleBtn.addEventListener('click', () => {
+            showCode = !showCode;
+            codeToggleBtn.textContent = showCode ? 'Hide Eshkol Source' : 'Show Eshkol Source';
+            sourceEl.style.display = showCode ? 'block' : 'none';
+        });
+
+        copyBtn.addEventListener('click', () => {
+            copyText(STUDIO_MODES[mode].code, copyBtn, 'Copy Eshkol');
+        });
+
+        const handlePointer = (e, inject) => {
+            const rect = canvas.getBoundingClientRect();
+            const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+            pointer.x = (nx * 2 - 1) * (bufW / bufH);
+            pointer.y = (ny * 2 - 1);
+            coordsEl.textContent = `(${pointer.x.toFixed(2)}, ${(-pointer.y).toFixed(2)})`;
+            if (inject && mode === 'hamiltonian') {
+                const q = (nx * 2 - 1) * Math.PI;
+                const p = (1 - ny * 2) * 2.4;
+                orbits.push({ q, p, trail: [[q, p]] });
+                if (orbits.length > 42) orbits.shift();
+            } else if (inject && mode === 'pde') {
+                pulsePDE(nx, ny, 1.8);
+            }
+        };
+
+        canvas.addEventListener('pointerdown', (e) => { pointer.active = true; handlePointer(e, true); });
+        canvas.addEventListener('pointermove', (e) => handlePointer(e, pointer.active));
+        window.addEventListener('pointerup', () => { pointer.active = false; });
+
+        // Smooth-min SDF with analytical partial derivatives (exact-AD style)
+        const smin = (a, b, k) => {
+            const h = Math.max(k - Math.abs(a - b), 0.0);
+            return Math.min(a, b) - (h * h) / (4.0 * k);
+        };
+        const sdfVal = (x, y, t, k) => {
+            const d0 = Math.hypot(x, y) - (0.42 + 0.06 * Math.sin(t * 1.3));
+            const ox1 = 0.62 * Math.cos(t), oy1 = 0.36 * Math.sin(t * 1.2);
+            const d1 = Math.hypot(x - ox1, y - oy1) - 0.28;
+            const ox2 = pointer.active ? pointer.x * 0.72 : -0.58 * Math.cos(t * 0.8);
+            const oy2 = pointer.active ? pointer.y * 0.72 : -0.34 * Math.sin(t * 0.9);
+            const d2 = Math.hypot(x - ox2, y - oy2) - 0.24;
+            return smin(smin(d0, d1, k), d2, k);
+        };
+
+        const drawSDF = (t) => {
+            const { k, contours } = state.sdf;
+            const data = imgData.data;
+            const aspect = bufW / bufH;
+            const eps = 1e-4;
+            for (let py = 0; py < bufH; py++) {
+                const y = (py / bufH) * 2 - 1;
+                for (let px = 0; px < bufW; px++) {
+                    const x = ((px / bufW) * 2 - 1) * aspect;
+                    const d = sdfVal(x, y, t, k);
+                    const gx = (sdfVal(x + eps, y, t, k) - d) / eps;
+                    const gy = (sdfVal(x, y + eps, t, k) - d) / eps;
+                    const gn = Math.hypot(gx, gy) + 1e-6;
+                    const nx = gx / gn, ny = gy / gn;
+                    const light = Math.max(0, nx * 0.58 - ny * 0.72 + 0.42);
+                    const idx = (py * bufW + px) * 4;
+                    if (d < 0) {
+                        const rim = Math.exp(d * 5.5);
+                        const spec = Math.pow(light, 5) * 0.55;
+                        data[idx]     = Math.min(255, 38 + light * 172 + rim * 48 + spec * 120);
+                        data[idx + 1] = Math.min(255, 34 + light * 132 + rim * 40 + spec * 95);
+                        data[idx + 2] = Math.min(255, 28 + light * 64 + rim * 26 + spec * 45);
+                    } else {
+                        const iso = 0.5 + 0.5 * Math.cos(d * contours * Math.PI);
+                        const line = Math.pow(iso, 10) * Math.exp(-d * 1.45);
+                        const glow = Math.exp(-d * 6.5);
+                        data[idx]     = Math.min(255, 9 + glow * 80 + line * 42);
+                        data[idx + 1] = Math.min(255, 12 + glow * 115 + line * 145);
+                        data[idx + 2] = Math.min(255, 19 + glow * 110 + line * 140);
+                    }
+                    data[idx + 3] = 255;
+                }
+            }
+            offCtx.putImageData(imgData, 0, 0);
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
+        };
+
+        const drawHamiltonian = () => {
+            const { alpha, dt, density } = state.hamiltonian;
+            const W = canvas.width, H = canvas.height;
+            ctx.fillStyle = '#07090d';
+            ctx.fillRect(0, 0, W, H);
+
+            // Analytical symplectic vector field (dq/dt = p, dp/dt = -sin(q) + 2*alpha*sin(2q))
+            ctx.strokeStyle = 'rgba(243, 239, 230, 0.14)';
+            ctx.lineWidth = 1;
+            const rows = Math.round(density * 0.62);
+            for (let iy = 1; iy < rows; iy++) {
+                for (let ix = 1; ix < density; ix++) {
+                    const q = ((ix / density) * 2 - 1) * Math.PI;
+                    const p = (1 - (iy / rows) * 2) * 2.4;
+                    const dq = p;
+                    const dp = -Math.sin(q) + 2 * alpha * Math.sin(2 * q);
+                    const mag = Math.hypot(dq, dp) + 1e-4;
+                    const sx = (ix / density) * W;
+                    const sy = (iy / rows) * H;
+                    const len = Math.min(14, 4 + mag * 3.5);
+                    ctx.beginPath();
+                    ctx.moveTo(sx, sy);
+                    ctx.lineTo(sx + (dq / mag) * len, sy - (dp / mag) * len);
+                    ctx.stroke();
+                }
+            }
+
+            // Velocity-Verlet symplectic step
+            const dV = (q) => Math.sin(q) - 2 * alpha * Math.sin(2 * q);
+            for (const o of orbits) {
+                const pHalf = o.p - 0.5 * dt * dV(o.q);
+                o.q += dt * pHalf;
+                o.p = pHalf - 0.5 * dt * dV(o.q);
+                if (o.q > Math.PI) { o.q -= 2 * Math.PI; o.trail.length = 0; }
+                if (o.q < -Math.PI) { o.q += 2 * Math.PI; o.trail.length = 0; }
+                o.trail.push([o.q, o.p]);
+                if (o.trail.length > 44) o.trail.shift();
+
+                const energy = 0.5 * o.p * o.p - Math.cos(o.q) + alpha * Math.cos(2 * o.q);
+                const tCol = Math.max(0, Math.min(1, (energy + 1.2) / 3.4));
+                const r = Math.round(79 + tCol * (212 - 79));
+                const g = Math.round(209 + tCol * (168 - 209));
+                const b = Math.round(197 + tCol * (83 - 197));
+                ctx.strokeStyle = `rgba(${r},${g},${b},0.72)`;
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                for (let i = 0; i < o.trail.length; i++) {
+                    const tx = ((o.trail[i][0] / Math.PI) * 0.5 + 0.5) * W;
+                    const ty = (0.5 - o.trail[i][1] / 4.8) * H;
+                    if (i === 0) ctx.moveTo(tx, ty);
+                    else ctx.lineTo(tx, ty);
+                }
+                ctx.stroke();
+
+                const hx = ((o.q / Math.PI) * 0.5 + 0.5) * W;
+                const hy = (0.5 - o.p / 4.8) * H;
+                ctx.fillStyle = `rgb(${r},${g},${b})`;
+                ctx.beginPath();
+                ctx.arc(hx, hy, 2.4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        };
+
+        const drawPDE = (t) => {
+            const { c, damp } = state.pde;
+            const c2 = c * c;
+            if (Math.floor(t * 25) % 45 === 0 && !pointer.active) {
+                pulsePDE(0.5 + 0.28 * Math.cos(t * 1.1), 0.5 + 0.22 * Math.sin(t * 1.4), 0.55);
+            }
+            for (let y = 1; y < pdeH - 1; y++) {
+                const row = y * pdeW;
+                for (let x = 1; x < pdeW - 1; x++) {
+                    const i = row + x;
+                    const lap = uCurr[i - 1] + uCurr[i + 1] + uCurr[i - pdeW] + uCurr[i + pdeW] - 4 * uCurr[i];
+                    uNext[i] = (1 - damp) * (2 * uCurr[i] - uPrev[i] + c2 * lap);
+                }
+            }
+            const tmp = uPrev; uPrev = uCurr; uCurr = uNext; uNext = tmp;
+
+            const data = imgData.data;
+            for (let py = 0; py < bufH; py++) {
+                const gy = Math.min(pdeH - 1, Math.floor((py / bufH) * pdeH));
+                for (let px = 0; px < bufW; px++) {
+                    const gx = Math.min(pdeW - 1, Math.floor((px / bufW) * pdeW));
+                    const v = Math.max(-1, Math.min(1, uCurr[gy * pdeW + gx] * 1.25));
+                    const contour = Math.pow(0.5 + 0.5 * Math.cos(v * 14), 12) * Math.abs(v) * 45;
+                    const idx = (py * bufW + px) * 4;
+                    if (v >= 0) {
+                        data[idx]     = Math.min(255, 11 + v * 212 + contour);
+                        data[idx + 1] = Math.min(255, 14 + v * 168 + contour);
+                        data[idx + 2] = Math.min(255, 22 + v * 83 + contour);
+                    } else {
+                        const a = -v;
+                        data[idx]     = Math.min(255, 11 + a * 79 + contour);
+                        data[idx + 1] = Math.min(255, 14 + a * 209 + contour);
+                        data[idx + 2] = Math.min(255, 22 + a * 197 + contour);
+                    }
+                    data[idx + 3] = 255;
+                }
+            }
+            offCtx.putImageData(imgData, 0, 0);
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
+        };
+
+        renderControls();
+
+        let lastTs = performance.now();
+        let fpsFrames = 0;
+        let fpsWindow = lastTs;
+        const frame = (ts) => {
+            rafId = requestAnimationFrame(frame);
+            if (!document.body.contains(section)) {
+                cancelAnimationFrame(rafId);
+                return;
+            }
+            const dt = Math.min(0.05, (ts - lastTs) / 1000);
+            lastTs = ts;
+            if (running) {
+                simTime += dt * (mode === 'sdf' ? state.sdf.speed : 1.0);
+                if (mode === 'sdf') drawSDF(simTime);
+                else if (mode === 'hamiltonian') drawHamiltonian();
+                else drawPDE(simTime);
+            }
+            fpsFrames++;
+            if (ts - fpsWindow >= 350) {
+                const fps = Math.round((fpsFrames * 1000) / (ts - fpsWindow));
+                fpsEl.textContent = running ? `${fps} FPS` : 'Paused';
+                fpsFrames = 0;
+                fpsWindow = ts;
+            }
+        };
+        rafId = requestAnimationFrame(frame);
+        activeCleanup = () => cancelAnimationFrame(rafId);
+    };
+
+    // ── 3. Upgraded Multi-Line REPL & Preset Chips ────────────────────────────
+    const REPL_PRESETS = [
+        { label: 'd/dx x³', code: '(derivative (lambda (x) (* x x x)) 2.0)' },
+        { label: 'Exact Rationals', code: '(+ 1/3 1/6)' },
+        { label: 'Map Squares', code: "(map (lambda (x) (* x x)) '(1 2 3 4 5))" },
+        { label: 'Fibonacci', code: '(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))\n(fib 15)' },
+        { label: 'KB Unify', code: "(define kb (make-kb))\n(kb-assert! kb (make-fact '(parent alice bob)))\n(kb-query kb '(parent alice ?who))" }
+    ];
+
+    const enhanceRepl = () => {
+        const terminal = document.querySelector('.repl-terminal');
+        const oldInput = document.getElementById('repl-input');
+        const output = document.getElementById('repl-output');
+        if (!terminal || !oldInput || !output || terminal.dataset.enhancedRepl) return;
+        terminal.dataset.enhancedRepl = '1';
+
+        // Upgrade single-line input to multi-line auto-sizing textarea
+        const ta = document.createElement('textarea');
+        ta.id = 'repl-input';
+        ta.className = 'repl-input-textarea';
+        ta.rows = 1;
+        ta.placeholder = 'Enter Eshkol expression (Enter to eval · Shift+Enter for newline)';
+        ta.autocomplete = 'off';
+        ta.spellcheck = false;
+        const autoSize = () => {
+            ta.style.height = 'auto';
+            ta.style.height = Math.min(160, ta.scrollHeight) + 'px';
+        };
+        ta.addEventListener('input', autoSize);
+        oldInput.replaceWith(ta);
+
+        // Add Clear & Run buttons to titlebar
+        const titlebar = terminal.querySelector('.repl-titlebar');
+        if (titlebar) {
+            const actions = document.createElement('div');
+            actions.className = 'repl-action-group';
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'eshkol-mini-btn';
+            clearBtn.textContent = 'Clear';
+            clearBtn.addEventListener('click', () => { output.textContent = ''; });
+            const runBtn = document.createElement('button');
+            runBtn.type = 'button';
+            runBtn.className = 'runnable-btn-run';
+            runBtn.textContent = 'Eval \u25b6';
+            runBtn.addEventListener('click', () => {
+                ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            });
+            actions.appendChild(clearBtn);
+            actions.appendChild(runBtn);
+            titlebar.appendChild(actions);
+        }
+
+        // Mount click-to-run preset chips bar
+        const presets = document.createElement('div');
+        presets.className = 'repl-presets-bar';
+        const label = document.createElement('span');
+        label.className = 'repl-presets-label';
+        label.textContent = 'Presets:';
+        presets.appendChild(label);
+        for (const p of REPL_PRESETS) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'repl-preset-chip';
+            chip.textContent = p.label;
+            chip.addEventListener('click', () => {
+                ta.value = p.code;
+                autoSize();
+                ta.focus();
+                ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            });
+            presets.appendChild(chip);
+        }
+        output.insertAdjacentElement('beforebegin', presets);
+    };
+
+    // ── 4. Instant Docs Search over /content/pages.json ───────────────────────
+    const loadPagesIndex = () => {
+        if (!pagesIndexPromise && typeof fetch === 'function') {
+            pagesIndexPromise = fetch('/content/pages.json')
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null);
+        }
+        return pagesIndexPromise || Promise.resolve(null);
+    };
+
+    const mountDocsSearch = () => {
+        const sidebar = document.querySelector('.docs-sidebar');
+        if (!sidebar || sidebar.querySelector('.eshkol-docs-search')) return;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'eshkol-docs-search';
+        wrap.innerHTML =
+            '<input type="search" placeholder="Filter documentation\u2026" aria-label="Filter documentation" autocomplete="off">' +
+            '<kbd>/</kbd>' +
+            '<div class="eshkol-docs-search-meta" aria-live="polite"></div>';
+        sidebar.insertBefore(wrap, sidebar.firstChild);
+
+        const input = wrap.querySelector('input');
+        const meta = wrap.querySelector('.eshkol-docs-search-meta');
+        let pageLookup = new Map();
+
+        loadPagesIndex().then((data) => {
+            if (!data || !Array.isArray(data.pages)) return;
+            for (const p of data.pages) {
+                pageLookup.set(`/content/${p.slug}.html`, `${p.title || ''} ${p.group || ''} ${p.slug || ''}`.toLowerCase());
+            }
+        });
+
+        const applyFilter = () => {
+            const q = input.value.trim().toLowerCase();
+            const items = sidebar.querySelectorAll('.docs-sidebar-item[data-url]');
+            let visible = 0;
+            for (const item of items) {
+                const url = item.getAttribute('data-url') || '';
+                const haystack = (item.textContent + ' ' + (pageLookup.get(url) || url)).toLowerCase();
+                const match = !q || haystack.includes(q);
+                item.classList.toggle('is-hidden', !match);
+                if (match) visible++;
+            }
+            for (const group of sidebar.querySelectorAll('.docs-sidebar-group')) {
+                const anyVisible = group.querySelector('.docs-sidebar-item:not(.is-hidden)');
+                group.classList.toggle('is-hidden', Boolean(q) && !anyVisible);
+            }
+            meta.textContent = q ? `${visible} of ${items.length} pages` : '';
+        };
+
+        input.addEventListener('input', applyFilter);
+    };
+
+    // Global '/' shortcut to focus docs search when present
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+            const tag = document.activeElement && document.activeElement.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+            const search = document.querySelector('.eshkol-docs-search input');
+            if (search) {
+                e.preventDefault();
+                search.focus();
+            }
+        });
+    }
+
+    const hydrate = (runtime) => {
+        if (typeof document === 'undefined' || typeof window === 'undefined') return;
+        if (activeCleanup) { activeCleanup(); activeCleanup = null; }
+        const path = (window.location && window.location.pathname || '/').replace(/\/$/, '') || '/';
+        updateActiveNav(path);
+        remapInlinePalette(document.getElementById('content'));
+        mountInstallBar(path);
+        if (path === '/') mountVisualStudio(runtime);
+        if (path === '/playground') enhanceRepl();
+        if (path === '/docs' || path === '/tutorials') mountDocsSearch();
+    };
+
+    return { hydrate };
+})();

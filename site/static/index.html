@@ -17,7 +17,7 @@
   <meta name="twitter:title" content="Eshkol — Build systems that think.">
   <meta name="twitter:description" content="The derivative is a compiler primitive, not a tracing library. 8 differential operators lower to LLVM IR; linear networking and TLS, browser WebGPU, and the full Mathematics Programme. The declared surface lists 1,651 constructs and the parity ledger lists 997 dispositions. Release gates measure runtime behavior on the exact candidate. v1.4.0-connection.">
   <meta name="twitter:image" content="https://eshkol.ai/img/og-image.png">
-  <meta name="theme-color" content="#7c3aed">
+  <meta name="theme-color" content="#0b0d12">
   <link rel="canonical" href="https://eshkol.ai/">
   <link rel="icon" href="img/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
@@ -30,7 +30,8 @@
   <link rel="manifest" href="img/site.webmanifest">
   <link rel="stylesheet" href="style.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -100,6 +101,9 @@
           if (instance.exports.scheme_main) {
             await instance.exports.scheme_main(0);
           }
+          if (typeof EshkolSiteEnhancer !== 'undefined') {
+            EshkolSiteEnhancer.hydrate(runtime);
+          }
           scrollToFragment();
           if (window.location.pathname === '/downloads' ||
               window.location.pathname === '/download') {
@@ -110,6 +114,9 @@
         // Initial render
         if (instance.exports.main) {
           await instance.exports.main(0, 0);
+        }
+        if (typeof EshkolSiteEnhancer !== 'undefined') {
+          EshkolSiteEnhancer.hydrate(runtime);
         }
         scrollToFragment();
 
@@ -195,8 +202,10 @@
           var target = e.target;
           while (target && target.tagName !== 'A') target = target.parentElement;
           if (!target) return;
+          if (target.hasAttribute('data-no-spa')) return;
           var href = target.getAttribute('href');
           if (!href) return;
+          if (/\.(txt|md|sh|ps1)$/i.test(href)) return;
           if (href.startsWith('/') && !href.startsWith('//')) {
             e.preventDefault();
             // Close mobile menu on nav
@@ -304,7 +313,8 @@
           const input = document.getElementById('repl-input');
           const output = document.getElementById('repl-output');
           if (!input || !output || document.activeElement !== input) return;
-          if (e.key === 'Enter') {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
             const source = input.value.trim();
             if (!source) return;
             replHistory.unshift(source);
@@ -330,14 +340,15 @@
               output.textContent += 'VM loading...\n';
             }
             input.value = '';
+            if (input.tagName === 'TEXTAREA') input.style.height = 'auto';
             output.scrollTop = output.scrollHeight;
-          } else if (e.key === 'ArrowUp') {
+          } else if (e.key === 'ArrowUp' && !input.value.includes('\n')) {
             e.preventDefault();
             if (historyIdx < replHistory.length - 1) {
               historyIdx++;
               input.value = replHistory[historyIdx];
             }
-          } else if (e.key === 'ArrowDown') {
+          } else if (e.key === 'ArrowDown' && !input.value.includes('\n')) {
             e.preventDefault();
             if (historyIdx > 0) {
               historyIdx--;
@@ -367,26 +378,26 @@
               if (!Array.isArray(releases)) throw new Error('Unexpected GitHub API response');
               const rel = releases.find((candidate) => candidate.tag_name === expectedTag);
               if (!rel) {
-                container.innerHTML = '<p style="color:#a1a1aa">The verified package set will become downloadable when <code>' + expectedTag + '</code> is published. <a href="https://github.com/tsotchke/eshkol/releases">View release history on GitHub</a>.</p>';
+                container.innerHTML = '<p style="color:#a9a496">The verified package set will become downloadable when <code>' + expectedTag + '</code> is published. <a href="https://github.com/tsotchke/eshkol/releases">View release history on GitHub</a>.</p>';
                 return;
               }
               const assets = Array.isArray(rel.assets) ? rel.assets : [];
               if (status) {
                 status.textContent = expectedTag + ' published ' + new Date(rel.published_at).toLocaleDateString() + ' with ' + assets.length + ' files.';
-                status.style.color = '#22c55e';
+                status.style.color = '#4fd1c5';
               }
               const badge = rel.prerelease
-                ? '<span style="background:#7c3aed;color:#fff;padding:2px 8px;border-radius:100px;font-size:0.7rem;font-weight:600;margin-left:8px">PRE-RELEASE</span>'
-                : '<span style="background:#16a34a;color:#fff;padding:2px 8px;border-radius:100px;font-size:0.7rem;font-weight:600;margin-left:8px">STABLE</span>';
-              let html = '<div style="background:#111113;border:1px solid #27272a;border-radius:12px;padding:20px;margin-bottom:16px">';
+                ? '<span class="badge badge-pre" style="margin-left:8px">PRE-RELEASE</span>'
+                : '<span class="badge badge-stable" style="margin-left:8px">STABLE</span>';
+              let html = '<div class="card" style="padding:20px;margin-bottom:16px">';
               html += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">';
-              html += '<a href="' + escapeHtml(rel.html_url) + '" style="color:#fafafa;font-size:1.1rem;font-weight:700">' + escapeHtml(rel.tag_name) + '</a>' + badge;
-              html += '<span style="color:#71717a;font-size:0.85rem;margin-left:auto">' + new Date(rel.published_at).toLocaleDateString() + '</span>';
+              html += '<a href="' + escapeHtml(rel.html_url) + '" style="color:#f3efe6;font-size:1.1rem;font-weight:700">' + escapeHtml(rel.tag_name) + '</a>' + badge;
+              html += '<span style="color:#78746a;font-size:0.85rem;margin-left:auto">' + new Date(rel.published_at).toLocaleDateString() + '</span>';
               html += '</div>';
               if (assets.length) {
                 html += '<div style="display:flex;flex-wrap:wrap;gap:8px">';
                 assets.forEach(a => {
-                  html += '<a href="' + escapeHtml(a.browser_download_url) + '" rel="noopener noreferrer" style="display:inline-block;padding:6px 14px;background:#18181b;border:1px solid #27272a;border-radius:6px;color:#a78bfa;font-size:0.8rem;font-family:JetBrains Mono,monospace;text-decoration:none">' + escapeHtml(a.name) + '</a>';
+                  html += '<a href="' + escapeHtml(a.browser_download_url) + '" rel="noopener noreferrer" style="display:inline-block;padding:6px 14px;background:#090c12;border:1px solid rgba(243,239,230,0.14);border-radius:6px;color:#e7c882;font-size:0.8rem;font-family:JetBrains Mono,monospace;text-decoration:none">' + escapeHtml(a.name) + '</a>';
                 });
                 html += '</div>';
               }
@@ -395,7 +406,7 @@
             })
             .catch(err => {
               console.warn('Release status unavailable:', err.message);
-              container.innerHTML = '<p style="color:#71717a">Could not load publication status. <a href="https://github.com/tsotchke/eshkol/releases">View releases on GitHub</a>.</p>';
+              container.innerHTML = '<p style="color:#78746a">Could not load publication status. <a href="https://github.com/tsotchke/eshkol/releases">View releases on GitHub</a>.</p>';
             });
         };
         // Load releases on initial page load (if on /downloads)
