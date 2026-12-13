@@ -6,6 +6,31 @@
 The Linux release configuration registers 1,761 CTest cases. Full-suite,
 VM parity and cross-platform results are pending for this candidate.
 
+### Install the prebuilt SDK
+
+After publication, these commands install the `v1.4.0-connection` SDK in the
+`.eshkol` folder in your home directory. Both installers default to `lite`
+and verify the archive's SHA-256 digest and the compiler version.
+
+**macOS and Linux**
+
+```sh
+curl -fsSL https://eshkol.ai/install.sh | sh
+```
+
+For a custom install, pipe to `sh -s -- --variant xla --prefix "$HOME/tools/eshkol"`.
+Linux also supports `--variant cuda`.
+
+**Windows PowerShell**
+
+```powershell
+irm https://eshkol.ai/install.ps1 | iex
+```
+
+With a saved [install.ps1](https://eshkol.ai/install.ps1), use
+`-Variant xla -Prefix "$HOME\Tools\Eshkol"`. Windows x64 also supports
+`-Variant cuda`.
+
 ### Highlights
 
 - **Systems profile & networking.** O(1) event-loop scaling, non-blocking

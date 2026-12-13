@@ -119,6 +119,35 @@ for the full walkthrough, or [CHANGELOG.md](CHANGELOG.md) for the phase-by-phase
 
 ### Installation
 
+Once `v1.4.0-connection` is published, use the command for your platform to
+install the `lite` SDK in `.eshkol` under your home directory. The installer
+selects the archive for your processor, checks its SHA-256 digest against
+`SHA256SUMS.txt`, and verifies the installed compiler version.
+
+**macOS and Linux**
+
+```sh
+curl -fsSL https://eshkol.ai/install.sh | sh
+```
+
+Run the printed `export` command to add Eshkol to your current shell's `PATH`.
+To choose a different build and directory, replace the final `sh` with
+`sh -s -- --variant xla --prefix "$HOME/tools/eshkol"`.
+Linux also supports `--variant cuda`.
+
+**Windows PowerShell**
+
+```powershell
+irm https://eshkol.ai/install.ps1 | iex
+```
+
+The installer adds Eshkol to your user `PATH`. For a custom installation,
+save [install.ps1](https://eshkol.ai/install.ps1) and run
+`.\install.ps1 -Variant xla -Prefix "$HOME\Tools\Eshkol"`.
+Windows x64 also supports `-Variant cuda`.
+
+**Build from source**
+
 ```bash
 # Prerequisites: CMake 3.14+, LLVM, C17/C++20 compiler
 git clone https://github.com/tsotchke/eshkol.git
@@ -581,6 +610,9 @@ Identity types, univalence and higher inductive types are checked and computed b
 ---
 
 ## Installation and Quick Start
+
+For a prebuilt SDK, use the [one-line installers](#installation). The
+prerequisites below apply to source builds.
 
 ### Prerequisites
 
