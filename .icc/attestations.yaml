@@ -1397,3 +1397,46 @@ attestations:
     "\n")'
   stable_key: c0c780a5616b96881403a68e071d8b50577a17635ef5a00f2a975612c48438d9
   hmac: 3040ea2cf5a339f285f9ace9bf91193deec91300abf85908609cda3e6a86f1d3
+- finding_key: 7cea379b77b9e7d2f8606b3d8a6d13635da233e9869c5c8f0fdda1ba75bed268
+  path: scripts/run_vm_diff_sweep.py
+  line: 907
+  pattern: contract-gap:artifact_without_test_or_trace:Artifact:summary
+  severity: low
+  reason: Offline differential sweep harness output summary.json written to operator-supplied
+    --out-dir; covered by vm_differential_fuzz_quick CTest.
+  attested_by: tsotchke
+  attested_at: '2026-12-13T03:51:40Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection Step 24 pre-check on 6a0bd1541
+  line_text: '    with open(os.path.join(workdir, "summary.json"), "w") as fh:'
+  stable_key: 569f6c7177bf5832f169b4b0d3308691b4802b98a6d1ea7d9e3a39ad8ae43c38
+  hmac: d9023f397ed1fa89773b177db11baa467a81ac5a90d920b9630c208ed990721c
+- finding_key: 1a0a9439696104c930ed3487e74da3681688d0905c092201e00c9a0b47a2b83b
+  path: scripts/run_vm_limits_sweep.py
+  line: 378
+  pattern: contract-gap:artifact_without_test_or_trace:Artifact:limits_progress
+  severity: low
+  reason: Offline limits sweep progress log written to operator-supplied --out-dir
+    during bounded limit sweeps; not a release-gate runtime artifact.
+  attested_by: tsotchke
+  attested_at: '2026-12-13T03:52:15Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection Step 24 pre-check on 6a0bd1541
+  line_text: '        with open(os.path.join(wd, "limits-progress.jsonl"), "w") as
+    prog:'
+  stable_key: afda8666e9e11a2e742b924fe603342c2976d5595e904f561195f38adcbf4448
+  hmac: 8d38809bb9c5f0c3ac2dfbde9eeefcc955e14cf2c4cb9772781bc3f8ea5eadf9
+- finding_key: 33a73d1b7cda47c6ea4e41e86bde3b6efab235f67a496a8de6773835c8d6e5a5
+  path: scripts/run_vm_limits_sweep.py
+  line: 388
+  pattern: contract-gap:artifact_without_test_or_trace:Artifact:limits
+  severity: low
+  reason: Offline limits sweep results log written to operator-supplied --out-dir
+    during bounded limit sweeps; not a release-gate runtime artifact.
+  attested_by: tsotchke
+  attested_at: '2026-12-13T03:52:58Z'
+  valid_until: null
+  evidence_link: v1.4.0-connection Step 24 pre-check on 6a0bd1541
+  line_text: '    with open(os.path.join(wd, "limits.jsonl"), "w") as fh:'
+  stable_key: 3c032923af89702cd1912cacda712b62c5321ce6f120cb6ea2e93fa0b29d0712
+  hmac: 12a040936d6f490aca07dbf710ea0002ed5bffe80d69293a31bf5ba7bac563d8
