@@ -10,8 +10,12 @@ struct Uniforms {
     p0: f32, // rho
     p1: f32, // sigma
     p2: f32, // beta
-    px: f32, // yaw / pointer x
-    py: f32, // pointer active flag (> 0.5)
+    px: f32, // pointer x
+    py: f32, // pointer y
+    cam_x: f32, // camera yaw (rad)
+    cam_y: f32, // camera pitch (rad)
+    cam_zoom: f32, // camera zoom
+    cam_flags: f32, // > 0.5 when manual orbit active
 };
 
 const TRAIL_PTS: u32 = 384u;
@@ -102,17 +106,23 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let h = u32(u.height);
     if (gid.x >= w || gid.y >= h) { return; }
     let aspect = u.width / u.height;
+    let zoom = max(0.2, u.cam_zoom);
     let p = vec2<f32>(
-        ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect * 28.0,
-        (0.54 - (f32(gid.y) + 0.5) / u.height) * 52.0
+        ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect * 28.0 / zoom,
+        (0.54 - (f32(gid.y) + 0.5) / u.height) * 52.0 / zoom
     );
-    let yaw = select(0.55 + u.time * 0.28, u.px * 1.4, u.py > 0.5);
+    let yaw = select(0.55 + u.time * 0.28, u.cam_x, u.cam_flags > 0.5);
+    let pitch = select(0.18, u.cam_y, u.cam_flags > 0.5);
     let cy = cos(yaw);
     let sy = sin(yaw);
+    let cp = cos(pitch);
+    let sp = sin(pitch);
     var r = 0.027;
     var g = 0.035;
     var b = 0.051;
-    var prev_proj = vec2<f32>(trail[0].x * cy - trail[0].y * sy, trail[0].z - 25.0);
+    let rx0 = trail[0].x * cy - trail[0].y * sy;
+    let ry0 = trail[0].x * sy + trail[0].y * cy;
+    var prev_proj = vec2<f32>(rx0, (trail[0].z - 25.0) * cp - ry0 * sp);
     let hd = length(p - prev_proj);
     let hglow = exp(-hd * 1.15);
     r += hglow * 0.95;
@@ -120,7 +130,9 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     b += hglow * 0.88;
     for (var i = 1u; i < TRAIL_PTS; i = i + 1u) {
         let cur = trail[i];
-        let proj = vec2<f32>(cur.x * cy - cur.y * sy, cur.z - 25.0);
+        let rx = cur.x * cy - cur.y * sy;
+        let ry = cur.x * sy + cur.y * cy;
+        let proj = vec2<f32>(rx, (cur.z - 25.0) * cp - ry * sp);
         let d = dist_to_segment(p, prev_proj, proj);
         if (d < 1.8) {
             let age = 1.0 - f32(i) / f32(TRAIL_PTS);

@@ -3571,9 +3571,24 @@ class EshkolRuntime {
                         }
                     });
 
+                    const tryBtn = document.createElement('button');
+                    tryBtn.type = 'button';
+                    tryBtn.className = 'runnable-btn-ghost';
+                    tryBtn.textContent = 'Try in Playground \u2197';
+                    tryBtn.addEventListener('click', () => {
+                        const text = btn.dataset.runCode || rawCode;
+                        try { sessionStorage.setItem('eshkol_playground_snippet', text); } catch (_) {}
+                        if (typeof window !== 'undefined' && typeof window._eshkolNavigate === 'function') {
+                            window._eshkolNavigate('/playground');
+                        } else if (typeof window !== 'undefined' && window.location) {
+                            window.location.href = '/playground';
+                        }
+                    });
+
                     right.appendChild(editBtn);
                     right.appendChild(resetBtn);
                     right.appendChild(copyBtn);
+                    right.appendChild(tryBtn);
                     right.appendChild(btn);
                     toolbar.appendChild(left);
                     toolbar.appendChild(right);
@@ -3598,11 +3613,13 @@ class EshkolRuntime {
                 web_bind_event: (elHandle, eventPtr, handlerId) => {
                     const el = rt.getHandle(elHandle);
                     if (!el || typeof el.addEventListener !== 'function') return 0;
-                    el.addEventListener(rt.readString(eventPtr), (e) => {
+                    const evName = rt.readString(eventPtr);
+                    const opts = evName === 'wheel' ? { passive: false } : undefined;
+                    el.addEventListener(evName, (e) => {
                         const eh = rt.createHandle(e);
                         try { rt.dispatchToWasm(1, handlerId, eh, 0); }
                         finally { rt.releaseHandle(eh); }
-                    });
+                    }, opts);
                     return 1;
                 },
 
@@ -3633,11 +3650,13 @@ class EshkolRuntime {
 
                 web_navigate: (hrefPtr) => {
                     const href = rt.readString(hrefPtr);
-                    if (typeof window !== 'undefined' && typeof window._eshkolNavigate === 'function') {
-                        window._eshkolNavigate(href);
-                    } else if (typeof window !== 'undefined' && window.location) {
-                        window.location.href = href;
-                    }
+                    setTimeout(() => {
+                        if (typeof window !== 'undefined' && typeof window._eshkolNavigate === 'function') {
+                            window._eshkolNavigate(href);
+                        } else if (typeof window !== 'undefined' && window.location) {
+                            window.location.href = href;
+                        }
+                    }, 0);
                     return 0;
                 },
 
@@ -3780,6 +3799,42 @@ class EshkolRuntime {
                     return 0;
                 },
 
+                web_set_value_from_handle: (elHandle, strHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    const s = rt.getHandle(strHandle);
+                    if (el) el.value = typeof s === 'string' ? s : '';
+                    return 0;
+                },
+
+                web_get_value_handle: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    return el && typeof el.value === 'string' ? rt.createHandle(el.value) : 0;
+                },
+
+                web_get_raw_code_handle: (preHandle) => {
+                    const pre = rt.getHandle(preHandle);
+                    if (!pre) return 0;
+                    const raw = (pre.dataset && pre.dataset.rawCode != null) ? pre.dataset.rawCode : (pre.textContent || '');
+                    return rt.createHandle(raw);
+                },
+
+                web_session_pop_into_el: (keyPtr, elHandle) => {
+                    const key = rt.readString(keyPtr);
+                    const el = rt.getHandle(elHandle);
+                    if (!el) return 0;
+                    let code = '';
+                    try {
+                        code = sessionStorage.getItem(key) || '';
+                        if (code) sessionStorage.removeItem(key);
+                    } catch (_) {}
+                    if (!code && typeof window !== 'undefined' && window.location && window.location.hash && window.location.hash.startsWith('#code=')) {
+                        try { code = decodeURIComponent(window.location.hash.slice(6)); } catch (_) {}
+                    }
+                    if (!code) return 0;
+                    el.value = code;
+                    return 1;
+                },
+
                 web_copy_text: (strPtr) => {
                     const text = rt.readString(strPtr);
                     if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
@@ -3854,6 +3909,21 @@ class EshkolRuntime {
                 web_event_has_mod: (evHandle) => {
                     const e = rt.getHandle(evHandle);
                     return (e && (e.metaKey || e.ctrlKey || e.altKey)) ? 1 : 0;
+                },
+
+                web_event_button: (evHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    return e ? (e.button | 0) : 0;
+                },
+
+                web_event_shift: (evHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    return (e && e.shiftKey) ? 1 : 0;
+                },
+
+                web_event_wheel_y: (evHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    return e ? (Number(e.deltaY) || 0) : 0;
                 },
 
                 web_active_is_input: () => {
@@ -3990,7 +4060,7 @@ class EshkolRuntime {
                             const format = navigator.gpu.getPreferredCanvasFormat();
                             context.configure({ device, format, alphaMode: 'opaque' });
 
-                            const uniformBuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+                            const uniformBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
                             const pixelBuf = device.createBuffer({ size: canvas.width * canvas.height * 4, usage: GPUBufferUsage.STORAGE });
 
                             const NUM_BODIES = 24, TRAIL_LEN = 32, LORENZ_TRAIL = 384;
@@ -4048,7 +4118,7 @@ class EshkolRuntime {
                                 }
                                 pipelines.push({ mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG });
                             }
-                            rt._studioGpu = { device, context, canvas, uniformBuf, orbitalBodiesBuf, orbitalTrailsBuf, pipelines };
+                            rt._studioGpu = { device, context, canvas, uniformBuf, pixelBuf, orbitalBodiesBuf, orbitalTrailsBuf, lorenzTrailBuf, pipelines };
                             rt.dispatchToWasm(3, handlerId, 1, 0);
                         } catch (_err) {
                             rt._studioGpu = null;
@@ -4058,11 +4128,11 @@ class EshkolRuntime {
                     return 0;
                 },
 
-                web_gpu_studio_render: (modeIdx, w, h, t, p0, p1, p2, ux, uy) => {
+                web_gpu_studio_render: (modeIdx, w, h, t, p0, p1, p2, ux, uy, camX, camY, camZoom, camFlags) => {
                     const g = rt._studioGpu;
                     const p = g && g.pipelines[modeIdx];
                     if (!p) return 0;
-                    g.device.queue.writeBuffer(g.uniformBuf, 0, new Float32Array([w, h, t, p0, p1, p2, ux, uy]));
+                    g.device.queue.writeBuffer(g.uniformBuf, 0, new Float32Array([w, h, t, p0, p1, p2, ux, uy, camX, camY, camZoom, camFlags]));
                     const enc = g.device.createCommandEncoder();
                     if (p.stepCompute) {
                         const sp = enc.beginComputePass();
@@ -4086,6 +4156,146 @@ class EshkolRuntime {
                     const tr = new Float32Array(64);
                     for (let k = 0; k < 32; k++) { tr[k * 2] = wx; tr[k * 2 + 1] = wy; }
                     g.device.queue.writeBuffer(g.orbitalTrailsBuf, idx * 256, tr);
+                    return 1;
+                },
+
+                web_gpu_studio_reset: (modeIdx) => {
+                    const g = rt._studioGpu;
+                    if (modeIdx === 1) {
+                        rt._vmOrbital = null;
+                        if (g && g.orbitalBodiesBuf && g.orbitalTrailsBuf) {
+                            const bodies = new Float32Array(24 * 4), trails = new Float32Array(24 * 32 * 2);
+                            for (let i = 0; i < 24; i++) {
+                                const a = (i / 24) * Math.PI * 2, r = 0.72 + 0.48 * ((i * 7) % 11) / 10;
+                                const x = r * Math.cos(a), y = r * Math.sin(a), spd = 0.92 / Math.sqrt(Math.max(0.35, r));
+                                bodies[i * 4] = x; bodies[i * 4 + 1] = y; bodies[i * 4 + 2] = -spd * Math.sin(a); bodies[i * 4 + 3] = spd * Math.cos(a);
+                                for (let k = 0; k < 32; k++) { trails[(i * 32 + k) * 2] = x; trails[(i * 32 + k) * 2 + 1] = y; }
+                            }
+                            g.device.queue.writeBuffer(g.orbitalBodiesBuf, 0, bodies);
+                            g.device.queue.writeBuffer(g.orbitalTrailsBuf, 0, trails);
+                        }
+                    } else if (modeIdx === 3) {
+                        rt._vmLorenz = [[0.1, 0.0, 0.0]];
+                        if (g && g.lorenzTrailBuf) {
+                            const lor = new Float32Array(384 * 4);
+                            for (let i = 0; i < 384; i++) { lor[i * 4] = 0.1; lor[i * 4 + 3] = 0.1; }
+                            g.device.queue.writeBuffer(g.lorenzTrailBuf, 0, lor);
+                        }
+                    }
+                    return 1;
+                },
+
+                // In-browser Eshkol -> WGSL live compiler (eshkol-wgsl.wasm) + WebGPU/VM hot-swap
+                web_studio_compile_live: (modeIdx, editorHandle, statusHandle, wgslPreHandle, manifestHandle, handlerId) => {
+                    const editor = rt.getHandle(editorHandle);
+                    const statusEl = rt.getHandle(statusHandle);
+                    const wgslPre = rt.getHandle(wgslPreHandle);
+                    const manifest = rt.getHandle(manifestHandle);
+                    const v = manifest && manifest.visuals && manifest.visuals[modeIdx];
+                    if (!editor || !v) return 0;
+                    const eskSrc = editor.value || '';
+                    if (v._orig_esk == null) { v._orig_esk = v.esk_source; v._orig_wgsl = v.wgsl_source; }
+
+                    const setStatus = (msg, cls) => {
+                        if (!statusEl) return;
+                        statusEl.classList.remove('is-ok', 'is-err');
+                        if (cls) statusEl.classList.add(cls);
+                        statusEl.textContent = msg;
+                    };
+                    setStatus('Compiling Eshkol \u2192 WGSL\u2026', '');
+
+                    (async () => {
+                        try {
+                            let newWgsl = null;
+                            if (typeof EshkolWgslCompiler === 'function') {
+                                if (!rt._wgslModPromise) rt._wgslModPromise = EshkolWgslCompiler();
+                                const mod = await rt._wgslModPromise;
+                                const allocStr = (s) => {
+                                    const n = mod.lengthBytesUTF8(s) + 1;
+                                    const p = mod._malloc(n);
+                                    mod.stringToUTF8(s, p, n);
+                                    return p;
+                                };
+                                const idPtr = allocStr(v.id);
+                                const srcPtr = allocStr(eskSrc);
+                                const outPtr = mod._eshkol_visual_compile_esk_to_wgsl_alloc(idPtr, srcPtr);
+                                mod._free(idPtr);
+                                mod._free(srcPtr);
+                                if (!outPtr) {
+                                    throw new Error('Eshkol WGSL emitter rejected source (syntax error or non-GPU op)');
+                                }
+                                newWgsl = mod.UTF8ToString(outPtr);
+                                mod._free(outPtr);
+                            }
+
+                            const g = rt._studioGpu;
+                            if (g && newWgsl) {
+                                const shaderMod = g.device.createShaderModule({ label: v.id + ':live', code: newWgsl });
+                                if (typeof shaderMod.getCompilationInfo === 'function') {
+                                    const info = await shaderMod.getCompilationInfo();
+                                    const errs = info.messages.filter((m) => m.type === 'error');
+                                    if (errs.length > 0) throw new Error('WGSL error: ' + errs[0].message);
+                                }
+                                const format = navigator.gpu.getPreferredCanvasFormat();
+                                const mainCompute = g.device.createComputePipeline({ layout: 'auto', compute: { module: shaderMod, entryPoint: 'cs_main' } });
+                                const renderPipe = g.device.createRenderPipeline({
+                                    layout: 'auto',
+                                    vertex: { module: shaderMod, entryPoint: 'vs_main' },
+                                    fragment: { module: shaderMod, entryPoint: 'fs_main', targets: [{ format }] },
+                                    primitive: { topology: 'triangle-list' }
+                                });
+                                const oldP = g.pipelines[modeIdx];
+                                const renderBG = g.device.createBindGroup({
+                                    layout: renderPipe.getBindGroupLayout(0),
+                                    entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 4, resource: { buffer: g.pixelBuf } }]
+                                });
+                                let stepCompute = null, stepBG = null, mainBG = null;
+                                if (v.key === 'orbital') {
+                                    stepCompute = g.device.createComputePipeline({ layout: 'auto', compute: { module: shaderMod, entryPoint: 'cs_step' } });
+                                    stepBG = g.device.createBindGroup({ layout: stepCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 2, resource: { buffer: g.orbitalBodiesBuf } }, { binding: 3, resource: { buffer: g.orbitalTrailsBuf } }] });
+                                    mainBG = g.device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 1, resource: { buffer: g.pixelBuf } }, { binding: 2, resource: { buffer: g.orbitalBodiesBuf } }, { binding: 3, resource: { buffer: g.orbitalTrailsBuf } }] });
+                                } else if (v.key === 'lorenz') {
+                                    stepCompute = g.device.createComputePipeline({ layout: 'auto', compute: { module: shaderMod, entryPoint: 'cs_step' } });
+                                    stepBG = g.device.createBindGroup({ layout: stepCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 2, resource: { buffer: g.lorenzTrailBuf } }] });
+                                    mainBG = g.device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 1, resource: { buffer: g.pixelBuf } }, { binding: 2, resource: { buffer: g.lorenzTrailBuf } }] });
+                                } else {
+                                    mainBG = g.device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 1, resource: { buffer: g.pixelBuf } }] });
+                                }
+                                g.pipelines[modeIdx] = { mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG };
+                            }
+
+                            if (!g && typeof window !== 'undefined' && window._eshkolVmEval) {
+                                const res = await window._eshkolVmEval(eskSrc, false);
+                                if (res && res.err) throw new Error(res.err);
+                            }
+
+                            v.esk_source = eskSrc;
+                            if (newWgsl) {
+                                v.wgsl_source = newWgsl;
+                                if (wgslPre) wgslPre.textContent = newWgsl;
+                            }
+                            setStatus(g ? 'Compiled Eshkol \u2192 WGSL & hot-swapped GPU pipeline \u2713' : 'Evaluated live in Eshkol WASM VM \u2713', 'is-ok');
+                            rt.dispatchToWasm(3, handlerId, 1, 0);
+                        } catch (err) {
+                            setStatus('Compile error: ' + (err && err.message ? err.message : String(err)), 'is-err');
+                            rt.dispatchToWasm(3, handlerId, 0, 0);
+                        }
+                    })();
+                    return 0;
+                },
+
+                web_studio_reset_code: (modeIdx, editorHandle, statusHandle, wgslPreHandle, manifestHandle) => {
+                    const editor = rt.getHandle(editorHandle);
+                    const statusEl = rt.getHandle(statusHandle);
+                    const wgslPre = rt.getHandle(wgslPreHandle);
+                    const manifest = rt.getHandle(manifestHandle);
+                    const v = manifest && manifest.visuals && manifest.visuals[modeIdx];
+                    if (!v || v._orig_esk == null) return 0;
+                    v.esk_source = v._orig_esk;
+                    v.wgsl_source = v._orig_wgsl;
+                    if (editor) editor.value = v._orig_esk;
+                    if (wgslPre) wgslPre.textContent = v._orig_wgsl;
+                    if (statusEl) { statusEl.classList.remove('is-err'); statusEl.classList.add('is-ok'); statusEl.textContent = 'Restored default .esk source'; }
                     return 1;
                 },
 
@@ -4143,7 +4353,7 @@ class EshkolRuntime {
                     return rt.writeStringChars(bufPtr, `${last[0].toFixed(5)} ${last[1].toFixed(5)} ${last[2].toFixed(5)}`, bufLen);
                 },
 
-                web_canvas_blit_vm: (modeIdx, canvasHandle, outHandle, a0, a1, a2) => {
+                web_canvas_blit_vm: (modeIdx, canvasHandle, outHandle, a0, a1, a2, a3, a4) => {
                     const canvas = rt.getHandle(canvasHandle);
                     const out = rt.getHandle(outHandle);
                     if (!canvas || typeof out !== 'string') return 0;
@@ -4220,15 +4430,22 @@ class EshkolRuntime {
                         }
                         const W = canvas.width, H = canvas.height;
                         ctx.fillStyle = '#07090d'; ctx.fillRect(0, 0, W, H);
-                        const yaw = a1 > 0.5 ? a0 * 1.4 : 0.55 + a2 * 0.28;
+                        const yaw = a1 > 0.5 ? a0 : 0.55 + a2 * 0.28;
+                        const pitch = a1 > 0.5 ? (a3 || 0.18) : 0.18;
+                        const zoom = Math.max(0.2, a4 || 1.0);
                         const cy = Math.cos(yaw), sy = Math.sin(yaw);
+                        const cp = Math.cos(pitch), sp = Math.sin(pitch);
                         for (let i = 1; i < rt._vmLorenz.length; i++) {
                             const pa = rt._vmLorenz[i - 1], pb = rt._vmLorenz[i], f = i / rt._vmLorenz.length;
+                            const ax = pa[0] * cy - pa[1] * sy, ay = pa[0] * sy + pa[1] * cy;
+                            const bx = pb[0] * cy - pb[1] * sy, by = pb[0] * sy + pb[1] * cy;
+                            const apy = (pa[2] - 25) * cp - ay * sp;
+                            const bpy = (pb[2] - 25) * cp - by * sp;
                             ctx.strokeStyle = `rgba(${Math.round(79 + f * 152)},${Math.round(209 - f * 9)},${Math.round(197 - f * 67)},${0.16 + f * 0.84})`;
                             ctx.lineWidth = 1.2 + f;
                             ctx.beginPath();
-                            ctx.moveTo(W * 0.5 + (pa[0] * cy - pa[1] * sy) * 5.4, H * 0.54 - (pa[2] - 25) * 5.4);
-                            ctx.lineTo(W * 0.5 + (pb[0] * cy - pb[1] * sy) * 5.4, H * 0.54 - (pb[2] - 25) * 5.4);
+                            ctx.moveTo(W * 0.5 + ax * 5.4 * zoom, H * 0.54 - apy * 5.4 * zoom);
+                            ctx.lineTo(W * 0.5 + bx * 5.4 * zoom, H * 0.54 - bpy * 5.4 * zoom);
                             ctx.stroke();
                         }
                     }

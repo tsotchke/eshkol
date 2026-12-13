@@ -115,7 +115,7 @@ VISUAL_SPECS = [
         "key": "sdf",
         "label": "Exact-AD Gradient Landscape",
         "desc": "C\u221e smooth-min CSG field shaded via analytical exact-AD normals \u2207f(x, y) emitted directly from Eshkol to WGSL.",
-        "hint": "Click or drag to pin the analytical attractor orb (double-click to reset).",
+        "hint": "Click/drag to pin orb · Scroll to zoom · Right-drag or Shift+drag to pan.",
         "esk_file": "ad_gradient_landscape.esk",
         "wgsl_file": "ad_gradient_landscape.wgsl",
         "params": [
@@ -129,7 +129,7 @@ VISUAL_SPECS = [
         "key": "orbital",
         "label": "Symplectic Orbital Flow",
         "desc": "Energy-conserving Velocity-Verlet orbits in a binary gravitational potential using exact-AD conservative forces \u2212\u2207V(x, y).",
-        "hint": "Click or drag anywhere to launch new symplectic orbits around the binary primaries.",
+        "hint": "Click/drag to launch orbits · Scroll to zoom · Right-drag or Shift+drag to pan.",
         "esk_file": "orbital_nbody.esk",
         "wgsl_file": "orbital_nbody.wgsl",
         "params": [
@@ -143,7 +143,7 @@ VISUAL_SPECS = [
         "key": "wave",
         "label": "Wave Interference Field",
         "desc": "Coherent 3-source damped 2D wave interference u(x, y, t) with exact-AD spatial gradient crest lighting.",
-        "hint": "Click or drag to pin the third coherent wave emitter (double-click to reset).",
+        "hint": "Click/drag to pin wave source · Scroll to zoom · Right-drag or Shift+drag to pan.",
         "esk_file": "wave_interference.esk",
         "wgsl_file": "wave_interference.wgsl",
         "params": [
@@ -157,7 +157,7 @@ VISUAL_SPECS = [
         "key": "lorenz",
         "label": "Lorenz Strange Attractor",
         "desc": "Chaotic 3D Lorenz flow integrated via RK4 on the GPU from Eshkol-emitted WGSL with symbolic Jacobian sensitivity \u2202(dy/dt)/\u2202\u03c1.",
-        "hint": "Click or drag horizontally to pin the 3D phase portrait yaw (double-click to reset).",
+        "hint": "Drag to orbit 3D camera (yaw & pitch) · Scroll to zoom · Reset to resume auto-orbit.",
         "esk_file": "lorenz_attractor.esk",
         "wgsl_file": "lorenz_attractor.wgsl",
         "params": [

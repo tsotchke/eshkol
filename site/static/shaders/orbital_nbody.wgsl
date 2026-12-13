@@ -12,6 +12,10 @@ struct Uniforms {
     p2: f32, // binary separation sep
     px: f32, // pointer x
     py: f32, // pointer y
+    cam_x: f32, // camera pan x
+    cam_y: f32, // camera pan y
+    cam_zoom: f32, // camera zoom
+    cam_flags: f32, // reserved
 };
 
 const NUM_BODIES: u32 = 24u;
@@ -104,8 +108,9 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let h = u32(u.height);
     if (gid.x >= w || gid.y >= h) { return; }
     let aspect = u.width / u.height;
-    let wx = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect * 1.45;
-    let wy = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0) * 1.45;
+    let zoom = max(0.2, u.cam_zoom);
+    let wx = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect * 1.45 / zoom + u.cam_x;
+    let wy = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0) * 1.45 / zoom + u.cam_y;
     let mu = u.p0;
     let sep = u.p2;
     let pot = eshkol_orbital_potential(wx, wy, mu, sep);

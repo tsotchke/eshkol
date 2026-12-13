@@ -61,6 +61,7 @@
   </noscript>
   <script src="eshkol-runtime.js"></script>
   <script src="eshkol-webgpu.js"></script>
+  <script src="eshkol-wgsl.js"></script>
   <script src="eshkol-vm.js"></script>
   <script>
     // ─── GitHub Pages SPA redirect ─────────────────────────────────────
@@ -377,7 +378,7 @@
                   } else if (r.out) {
                     output.textContent += r.out;
                   } else {
-                    output.textContent += 'error: could not parse expression\n';
+                    output.textContent += ';; ok\n';
                   }
                 } catch(err) {
                   output.textContent += 'error: ' + err.message + '\n';

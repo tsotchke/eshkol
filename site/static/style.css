@@ -1600,3 +1600,44 @@ html, body { overflow-x: hidden; max-width: 100vw; }
   .install-cmd { font-size: 0.78rem !important; padding: 12px 14px !important; }
   .btn { padding: 10px 16px !important; font-size: 0.85rem !important; }
 }
+
+/* Live Editable Eshkol -> WGSL Visual Studio Editor */
+.eshkol-studio-editor {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 168, 83, 0.28);
+  background: rgba(7, 9, 13, 0.92);
+  color: #f3efe6;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.74rem;
+  line-height: 1.55;
+  min-height: 220px;
+  max-height: 280px;
+  resize: vertical;
+  outline: none;
+  tab-size: 2;
+}
+
+.eshkol-studio-editor:focus {
+  border-color: rgba(212, 168, 83, 0.65);
+  box-shadow: 0 0 0 2px rgba(212, 168, 83, 0.15);
+}
+
+.eshkol-studio-compile-status {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  min-height: 1em;
+  color: #a9a496;
+}
+
+.eshkol-studio-compile-status.is-ok {
+  color: #4fd1c5;
+}
+
+.eshkol-studio-compile-status.is-err {
+  color: #f87171;
+}

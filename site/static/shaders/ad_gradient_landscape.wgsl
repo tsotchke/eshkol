@@ -12,6 +12,10 @@ struct Uniforms {
     p2: f32, // isoline freq
     px: f32, // pointer x
     py: f32, // pointer y
+    cam_x: f32, // camera pan x
+    cam_y: f32, // camera pan y
+    cam_zoom: f32, // camera zoom
+    cam_flags: f32, // reserved
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -56,8 +60,9 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= w || gid.y >= h) { return; }
 
     let aspect = u.width / u.height;
-    let x = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect;
-    let y = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0);
+    let zoom = max(0.2, u.cam_zoom);
+    let x = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect / zoom + u.cam_x;
+    let y = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0) / zoom + u.cam_y;
     let d = eshkol_ad_field(x, y, u.time, u.p0, u.px, u.py);
     let gx = eshkol_ad_df_dx(x, y, u.time, u.p0, u.px, u.py);
     let gy = eshkol_ad_df_dy(x, y, u.time, u.p0, u.px, u.py);

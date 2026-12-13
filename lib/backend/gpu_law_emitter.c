@@ -5811,6 +5811,10 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
             "    p2: f32, // isoline freq\n"
             "    px: f32, // pointer x\n"
             "    py: f32, // pointer y\n"
+            "    cam_x: f32, // camera pan x\n"
+            "    cam_y: f32, // camera pan y\n"
+            "    cam_zoom: f32, // camera zoom\n"
+            "    cam_flags: f32, // reserved\n"
             "};\n\n"
             "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
             "@group(0) @binding(1) var<storage, read_write> pixels: array<u32>;\n\n"
@@ -5832,8 +5836,9 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
                 "    let h = u32(u.height);\n"
                 "    if (gid.x >= w || gid.y >= h) { return; }\n\n"
                 "    let aspect = u.width / u.height;\n"
-                "    let x = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect;\n"
-                "    let y = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0);\n"
+                "    let zoom = max(0.2, u.cam_zoom);\n"
+                "    let x = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect / zoom + u.cam_x;\n"
+                "    let y = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0) / zoom + u.cam_y;\n"
                 "    let d = eshkol_ad_field(x, y, u.time, u.p0, u.px, u.py);\n"
                 "    let gx = eshkol_ad_df_dx(x, y, u.time, u.p0, u.px, u.py);\n"
                 "    let gy = eshkol_ad_df_dy(x, y, u.time, u.p0, u.px, u.py);\n"
@@ -5863,6 +5868,10 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
             "    p2: f32, // speed\n"
             "    px: f32, // source 3 x\n"
             "    py: f32, // source 3 y\n"
+            "    cam_x: f32, // camera pan x\n"
+            "    cam_y: f32, // camera pan y\n"
+            "    cam_zoom: f32, // camera zoom\n"
+            "    cam_flags: f32, // reserved\n"
             "};\n\n"
             "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
             "@group(0) @binding(1) var<storage, read_write> pixels: array<u32>;\n\n"
@@ -5884,8 +5893,9 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
                 "    let h = u32(u.height);\n"
                 "    if (gid.x >= w || gid.y >= h) { return; }\n\n"
                 "    let aspect = u.width / u.height;\n"
-                "    let x = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect;\n"
-                "    let y = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0);\n"
+                "    let zoom = max(0.2, u.cam_zoom);\n"
+                "    let x = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect / zoom + u.cam_x;\n"
+                "    let y = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0) / zoom + u.cam_y;\n"
                 "    let v_raw = eshkol_wave_field(x, y, u.time, u.p0, u.p1, u.px, u.py);\n"
                 "    let gx = eshkol_wave_du_dx(x, y, u.time, u.p0, u.p1, u.px, u.py);\n"
                 "    let gy = eshkol_wave_du_dy(x, y, u.time, u.p0, u.p1, u.px, u.py);\n"
@@ -5916,6 +5926,10 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
             "    p2: f32, // binary separation sep\n"
             "    px: f32, // pointer x\n"
             "    py: f32, // pointer y\n"
+            "    cam_x: f32, // camera pan x\n"
+            "    cam_y: f32, // camera pan y\n"
+            "    cam_zoom: f32, // camera zoom\n"
+            "    cam_flags: f32, // reserved\n"
             "};\n\n"
             "const NUM_BODIES: u32 = 24u;\n"
             "const TRAIL_LEN: u32 = 32u;\n\n"
@@ -5975,8 +5989,9 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
                 "    let h = u32(u.height);\n"
                 "    if (gid.x >= w || gid.y >= h) { return; }\n"
                 "    let aspect = u.width / u.height;\n"
-                "    let wx = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect * 1.45;\n"
-                "    let wy = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0) * 1.45;\n"
+                "    let zoom = max(0.2, u.cam_zoom);\n"
+                "    let wx = ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect * 1.45 / zoom + u.cam_x;\n"
+                "    let wy = ((f32(gid.y) + 0.5) / u.height * 2.0 - 1.0) * 1.45 / zoom + u.cam_y;\n"
                 "    let mu = u.p0;\n"
                 "    let sep = u.p2;\n"
                 "    let pot = eshkol_orbital_potential(wx, wy, mu, sep);\n"
@@ -6029,8 +6044,12 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
             "    p0: f32, // rho\n"
             "    p1: f32, // sigma\n"
             "    p2: f32, // beta\n"
-            "    px: f32, // yaw / pointer x\n"
-            "    py: f32, // pointer active flag (> 0.5)\n"
+            "    px: f32, // pointer x\n"
+            "    py: f32, // pointer y\n"
+            "    cam_x: f32, // camera yaw (rad)\n"
+            "    cam_y: f32, // camera pitch (rad)\n"
+            "    cam_zoom: f32, // camera zoom\n"
+            "    cam_flags: f32, // > 0.5 when manual orbit active\n"
             "};\n\n"
             "const TRAIL_PTS: u32 = 384u;\n\n"
             "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
@@ -6092,17 +6111,23 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
                 "    let h = u32(u.height);\n"
                 "    if (gid.x >= w || gid.y >= h) { return; }\n"
                 "    let aspect = u.width / u.height;\n"
+                "    let zoom = max(0.2, u.cam_zoom);\n"
                 "    let p = vec2<f32>(\n"
-                "        ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect * 28.0,\n"
-                "        (0.54 - (f32(gid.y) + 0.5) / u.height) * 52.0\n"
+                "        ((f32(gid.x) + 0.5) / u.width * 2.0 - 1.0) * aspect * 28.0 / zoom,\n"
+                "        (0.54 - (f32(gid.y) + 0.5) / u.height) * 52.0 / zoom\n"
                 "    );\n"
-                "    let yaw = select(0.55 + u.time * 0.28, u.px * 1.4, u.py > 0.5);\n"
+                "    let yaw = select(0.55 + u.time * 0.28, u.cam_x, u.cam_flags > 0.5);\n"
+                "    let pitch = select(0.18, u.cam_y, u.cam_flags > 0.5);\n"
                 "    let cy = cos(yaw);\n"
                 "    let sy = sin(yaw);\n"
+                "    let cp = cos(pitch);\n"
+                "    let sp = sin(pitch);\n"
                 "    var r = 0.027;\n"
                 "    var g = 0.035;\n"
                 "    var b = 0.051;\n"
-                "    var prev_proj = vec2<f32>(trail[0].x * cy - trail[0].y * sy, trail[0].z - 25.0);\n"
+                "    let rx0 = trail[0].x * cy - trail[0].y * sy;\n"
+                "    let ry0 = trail[0].x * sy + trail[0].y * cy;\n"
+                "    var prev_proj = vec2<f32>(rx0, (trail[0].z - 25.0) * cp - ry0 * sp);\n"
                 "    let hd = length(p - prev_proj);\n"
                 "    let hglow = exp(-hd * 1.15);\n"
                 "    r += hglow * 0.95;\n"
@@ -6110,7 +6135,9 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
                 "    b += hglow * 0.88;\n"
                 "    for (var i = 1u; i < TRAIL_PTS; i = i + 1u) {\n"
                 "        let cur = trail[i];\n"
-                "        let proj = vec2<f32>(cur.x * cy - cur.y * sy, cur.z - 25.0);\n"
+                "        let rx = cur.x * cy - cur.y * sy;\n"
+                "        let ry = cur.x * sy + cur.y * cy;\n"
+                "        let proj = vec2<f32>(rx, (cur.z - 25.0) * cp - ry * sp);\n"
                 "        let d = dist_to_segment(p, prev_proj, proj);\n"
                 "        if (d < 1.8) {\n"
                 "            let age = 1.0 - f32(i) / f32(TRAIL_PTS);\n"
@@ -6133,4 +6160,21 @@ EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
     eshkol_sym_arena_free(&arena);
     if (out->oom) return EWGSL_ERR_ALLOC;
     return st;
+}
+
+char* eshkol_visual_compile_esk_to_wgsl_alloc(
+    const char* visual_id,
+    const char* esk_source
+) {
+    if (!visual_id || !esk_source) return NULL;
+    EshkolWgslBuf out;
+    eshkol_wgsl_buf_init(&out);
+    EshkolWgslStatus st = eshkol_emit_visual_wgsl_from_esk(
+        visual_id, esk_source, "<live-editor>", "live-edit", &out
+    );
+    if (st != EWGSL_OK || out.oom || !out.data) {
+        eshkol_wgsl_buf_free(&out);
+        return NULL;
+    }
+    return out.data;
 }

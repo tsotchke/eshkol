@@ -126,6 +126,13 @@ ESHKOL_WGSL_API EshkolWgslStatus eshkol_emit_visual_wgsl_from_esk(
     EshkolWgslBuf* out
 );
 
+/* Emscripten/WASM convenience entrypoint for in-browser live Eshkol -> WGSL
+ * visual compilation (caller frees returned string with free()). */
+ESHKOL_WGSL_API char* eshkol_visual_compile_esk_to_wgsl_alloc(
+    const char* visual_id,
+    const char* esk_source
+);
+
 /* Emscripten/WASM convenience C-string entrypoints (caller frees with free()). */
 ESHKOL_WGSL_API char* eshkol_mpm_compile_esk_to_wgsl_alloc(const char* esk_source, int use_sf64);
 ESHKOL_WGSL_API char* eshkol_mpm_compile_esk_to_sse1_wgsl_alloc(const char* esk_source, int use_sf64);
