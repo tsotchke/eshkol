@@ -22,6 +22,7 @@
 (define flip-high (term 'flip-high))
 (define low-half (term 'low-half))
 (define diverge (term 'diverge))
+(define zero-byte (term 'zero))
 
 (define (octets from)
   (if (= from 256) '() (cons from (octets (+ from 1)))))
@@ -41,6 +42,12 @@
 (define mapped-flip (blc-app Map flip-high))
 (define double-flip (blc-app (blc-app Compose flip-high) flip-high))
 (define mapped-double (blc-app Map double-flip))
+;; Compose takes the outer function first. Swapping the arguments
+;; changes the result on every input, unlike the double flip.
+(define mapped-zero-then-flip
+  (blc-app Map (blc-app (blc-app Compose flip-high) zero-byte)))
+(define mapped-flip-then-zero
+  (blc-app Map (blc-app (blc-app Compose zero-byte) flip-high)))
 (define prefix-low (blc-app Through low-half))
 (define mapped-diverge (blc-app Map diverge))
 ;; Q after P for two mapped stages, as verification/blc-link defines linking.
@@ -50,6 +57,8 @@
 (check 'map-identity (emits? mapped-id all-octets all-octets))
 (check 'map-flip (emits? mapped-flip all-octets (flipped all-octets)))
 (check 'map-composite (emits? mapped-double all-octets all-octets))
+(check 'zero-then-flip (emits? mapped-zero-then-flip '(65) '(128)))
+(check 'flip-then-zero (emits? mapped-flip-then-zero '(65) '(0)))
 (check 'map-linked (emits? linked-flips all-octets all-octets))
 (check 'map-empty (emits? mapped-flip '() '()))
 ;; The prefix stops after the first octet below 128, inclusively.

@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 FILES = HERE / "realizers"
 ROWS = HERE.parents[1] / "tests" / "fixtures" / "blc" / "realizer-rows.txt"
 # Fixed inputs. The constructors are the packed Lean definitions. The callbacks
-# were compiled separately by an external compiler that sees no stream code.
+# other than zero were compiled separately. Zero encodes the constant byte 0.
 DELIVERED = {
     "map": ("Map", "9f0fe205cc84f66314468871613e05b4407a77cfb656047ea334ff1e3490522b"),
     "through": ("Through", "90f45e96195a53099599e1486317f6903acab0010b8f5e31a525e6f245332121"),
@@ -27,6 +27,7 @@ DELIVERED = {
                  "d35ae90059bb78cbd3c17caf71f627736f5b44b03b72e30b660c7ba62963fa71"),
     "diverge": ("Providers.diverge",
                 "fcf81d3132e128ac91fcc90529863db0e31d4523c4cd1e4026a15cc13ad66b59"),
+    "zero": ("Providers.zero", "c523534d8fa34a3ed6a26487f864ca9eba37199950df6a071271fcb55afb8e29"),
 }
 # Operator file, operand file, and the digest of the application Lean must produce.
 APPLICATIONS = {
@@ -44,6 +45,16 @@ APPLICATIONS = {
                       "3f8a9ac73d6e17434a2ccc7fe8984a48fd52ff8a3f44d2225d5235ad67d7e5f2"),
     "mapped-diverge": ("map", "diverge",
                        "1a51b82fff06753ebc090eb8e5e323eefa4f90e99f7821c7082c9b0f1b0b1352"),
+    "compose-zero": ("compose", "zero",
+                     "356a40a903590fe865085d19ce2ab967f27c4208c28d638ec44a340d16496d3a"),
+    "zero-then-flip": ("compose-flip", "zero",
+                       "70478e4792d1a5b50c253629cac3a15c5fc3064c4f044ef93e93fd88d1e99096"),
+    "flip-then-zero": ("compose-zero", "flip-high",
+                       "39fbc15af96001755ece7d1212f72ddf136a926565aaf61005bb215dbb929d10"),
+    "mapped-zero-then-flip": ("map", "zero-then-flip",
+                              "f18df87ad59cdd4e4a8b83eb326afca38c9ed307a95a450415be4c4a4dad0be7"),
+    "mapped-flip-then-zero": ("map", "flip-then-zero",
+                              "293e0c2a6984749d82b21cb104f048246722baa1c9cd388db09df1bb1c35c4e9"),
 }
 CORRECT = (
     ("mapped_id", "mapCut id", "map_realizes id _ (by rfl) (fun _ => Providers.idOK)"),
@@ -54,6 +65,12 @@ CORRECT = (
     ("mapped_double", "mapCut (Providers.flip ∘ Providers.flip)",
      "map_realizes _ _ (by rfl) (fun _ => composeCallback _ _ "
      "(fun _ => Providers.flipOK) (fun _ => Providers.flipOK))"),
+    ("mapped_zero_then_flip", "mapCut (Providers.flip ∘ (fun _ => 0))",
+     "map_realizes _ _ (by rfl) (fun _ => composeCallback _ _ "
+     "(fun _ => Providers.zeroOK) (fun _ => Providers.flipOK))"),
+    ("mapped_flip_then_zero", "mapCut ((fun _ => 0) ∘ Providers.flip)",
+     "map_realizes _ _ (by rfl) (fun _ => composeCallback _ _ "
+     "(fun _ => Providers.flipOK) (fun _ => Providers.zeroOK))"),
 )
 CORE = ["Quot.sound", "propext"]
 CLASSICAL = ["Classical.choice", "Quot.sound", "propext"]
@@ -76,6 +93,7 @@ AXIOMS = {
     "StreamRealizers.Providers.idOK": ["propext"],
     "StreamRealizers.Providers.flipOK": CORE,
     "StreamRealizers.Providers.lowOK": CORE,
+    "StreamRealizers.Providers.zeroOK": ["propext"],
     "StreamRealizers.Providers.diverge_rejected": ["propext"],
     "RealizerFiles.mapDecode": CLASSICAL,
     "RealizerFiles.throughDecode": CLASSICAL,
@@ -84,6 +102,7 @@ AXIOMS = {
     "RealizerFiles.flip_highDecode": CLASSICAL,
     "RealizerFiles.low_halfDecode": CLASSICAL,
     "RealizerFiles.divergeDecode": CLASSICAL,
+    "RealizerFiles.zeroDecode": CLASSICAL,
     "RealizerFiles.mapped_idApplied": CLASSICAL,
     "RealizerFiles.mapped_flipApplied": CLASSICAL,
     "RealizerFiles.prefix_lowApplied": CLASSICAL,
@@ -91,10 +110,17 @@ AXIOMS = {
     "RealizerFiles.double_flipApplied": CLASSICAL,
     "RealizerFiles.mapped_doubleApplied": CLASSICAL,
     "RealizerFiles.mapped_divergeApplied": CLASSICAL,
+    "RealizerFiles.compose_zeroApplied": CLASSICAL,
+    "RealizerFiles.zero_then_flipApplied": CLASSICAL,
+    "RealizerFiles.flip_then_zeroApplied": CLASSICAL,
+    "RealizerFiles.mapped_zero_then_flipApplied": CLASSICAL,
+    "RealizerFiles.mapped_flip_then_zeroApplied": CLASSICAL,
     "RealizerFiles.mapped_idCorrect": CLASSICAL,
     "RealizerFiles.mapped_flipCorrect": CLASSICAL,
     "RealizerFiles.prefix_lowCorrect": CLASSICAL,
     "RealizerFiles.mapped_doubleCorrect": CLASSICAL,
+    "RealizerFiles.mapped_zero_then_flipCorrect": CLASSICAL,
+    "RealizerFiles.mapped_flip_then_zeroCorrect": CLASSICAL,
     "RealizerFiles.rejected": CLASSICAL,
 }
 
@@ -197,7 +223,7 @@ def check(lean, work, build, run, must_reject, fail):
         "Map", "Through", "Compose", "applyFiles", "applyFiles_correct", "mapOperator",
         "throughOperator", "map_realizes", "through_realizes", "apply_map_file",
         "composeOperator", "composeCallback", "map_composition", "Providers.idOK",
-        "Providers.flipOK", "Providers.lowOK", "Providers.diverge_rejected")]
+        "Providers.flipOK", "Providers.lowOK", "Providers.zeroOK", "Providers.diverge_rejected")]
              + [f"RealizerFiles.{key(n)}Decode" for n in DELIVERED]
              + [f"RealizerFiles.{key(n)}Applied" for n in APPLICATIONS]
              + [f"RealizerFiles.{n}Correct" for n, _, _ in CORRECT]

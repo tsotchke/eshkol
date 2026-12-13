@@ -138,6 +138,12 @@ theorem flipOK : mapper flip (.code flipHigh env) := by
     | false => rw [h] at head; exact branchFalse head yesI
   exact appE (appE (pairI _ _) flipped) (appE (cdrI _ _) (varI rfl (fields hx)))
 
+def zero : Term := .lam (Code.byte 0)
+theorem zeroOK : mapper (fun _ => 0) (.code zero env) := by
+  intro x; apply fnI; intro _ _
+  change byteR (0 : UInt8) (.code (Code.byte 0) _)
+  repeat first | apply appE (appE (pairI _ _) _) | exact yesI | exact noI
+
 private def deltaBody : Term := .app (.var 0) (.var 0)
 private def delta := Term.lam deltaBody
 def diverge : Term := .lam (.app delta delta)
