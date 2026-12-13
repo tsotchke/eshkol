@@ -1,0 +1,49 @@
+;; Eshkol Visual Studio — Lorenz Strange Attractor
+;; Compiled to WebGPU WGSL via Eshkol's C99 symbolic AD & WGSL emitter
+;; (eshkol_sym_parse_esk_define -> eshkol_sym_diff -> eshkol_wgsl_emit_expr)
+;; and executed natively on eshkol-vm.wasm when WebGPU is unavailable.
+
+;; Lorenz 1963 chaotic vector field (dx/dt, dy/dt, dz/dt).
+;; Compiled verbatim into a WebGPU RK4 compute kernel alongside its
+;; symbolic Jacobian sensitivity d(dy/dt)/drho.
+(define (lorenz-dx x y z rho sigma beta)
+  (* sigma (- y x)))
+
+(define (lorenz-dy x y z rho sigma beta)
+  (- (* x (- rho z)) y))
+
+(define (lorenz-dz x y z rho sigma beta)
+  (- (* x y) (* beta z)))
+
+;; Real Eshkol WASM VM 4th-order Runge-Kutta integrator for Lorenz trajectories.
+(define (vm-eval-lorenz-steps x0 y0 z0 steps dt rho sigma beta)
+  (let loop ((i 0) (x x0) (y y0) (z z0))
+    (if (< i steps)
+        (let* ((k1x (lorenz-dx x y z rho sigma beta))
+               (k1y (lorenz-dy x y z rho sigma beta))
+               (k1z (lorenz-dz x y z rho sigma beta))
+               (x2 (+ x (* 0.5 dt k1x)))
+               (y2 (+ y (* 0.5 dt k1y)))
+               (z2 (+ z (* 0.5 dt k1z)))
+               (k2x (lorenz-dx x2 y2 z2 rho sigma beta))
+               (k2y (lorenz-dy x2 y2 z2 rho sigma beta))
+               (k2z (lorenz-dz x2 y2 z2 rho sigma beta))
+               (x3 (+ x (* 0.5 dt k2x)))
+               (y3 (+ y (* 0.5 dt k2y)))
+               (z3 (+ z (* 0.5 dt k2z)))
+               (k3x (lorenz-dx x3 y3 z3 rho sigma beta))
+               (k3y (lorenz-dy x3 y3 z3 rho sigma beta))
+               (k3z (lorenz-dz x3 y3 z3 rho sigma beta))
+               (x4 (+ x (* dt k3x)))
+               (y4 (+ y (* dt k3y)))
+               (z4 (+ z (* dt k3z)))
+               (k4x (lorenz-dx x4 y4 z4 rho sigma beta))
+               (k4y (lorenz-dy x4 y4 z4 rho sigma beta))
+               (k4z (lorenz-dz x4 y4 z4 rho sigma beta))
+               (nx (+ x (* (/ dt 6.0) (+ k1x (* 2.0 k2x) (* 2.0 k3x) k4x))))
+               (ny (+ y (* (/ dt 6.0) (+ k1y (* 2.0 k2y) (* 2.0 k3y) k4y))))
+               (nz (+ z (* (/ dt 6.0) (+ k1z (* 2.0 k2z) (* 2.0 k3z) k4z)))))
+          (display nx) (display " ")
+          (display ny) (display " ")
+          (display nz) (display "\n")
+          (loop (+ i 1) nx ny nz)))))

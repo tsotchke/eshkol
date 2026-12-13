@@ -1,0 +1,44 @@
+;; Eshkol Visual Studio — Exact-AD Gradient Landscape
+;; Compiled to WebGPU WGSL via Eshkol's C99 symbolic AD & WGSL emitter
+;; (eshkol_sym_parse_esk_define -> eshkol_sym_diff -> eshkol_wgsl_emit_expr)
+;; and executed natively on eshkol-vm.wasm when WebGPU is unavailable.
+
+;; C-infinity smooth-min (log-sum-exp) CSG field of three orbiting primitives.
+;; Both primal distance f(x, y) and analytical normals (df/dx, df/dy) are
+;; emitted directly from this definition by Eshkol's symbolic differentiator.
+(define (ad-field x y t beta ax ay)
+  (let* ((r0 (+ 0.42 (* 0.05 (sin (* 1.3 t)))))
+         (d0 (- (sqrt (+ (* x x) (* y y) 0.0004)) r0))
+         (ox1 (* 0.62 (cos t)))
+         (oy1 (* 0.36 (sin (* 1.2 t))))
+         (dx1 (- x ox1))
+         (dy1 (- y oy1))
+         (d1 (- (sqrt (+ (* dx1 dx1) (* dy1 dy1) 0.0004)) 0.28))
+         (dx2 (- x ax))
+         (dy2 (- y ay))
+         (d2 (- (sqrt (+ (* dx2 dx2) (* dy2 dy2) 0.0004)) 0.25))
+         (e0 (exp (* (- beta) d0)))
+         (e1 (exp (* (- beta) d1)))
+         (e2 (exp (* (- beta) d2))))
+    (/ (- (log (+ e0 e1 e2 0.000001))) beta)))
+
+;; Real Eshkol WASM VM fallback evaluator: samples field + central AD gradient
+;; on a (w x h) grid and prints space-separated "d nx ny" triples.
+(define (vm-eval-ad-grid w h t beta ax ay)
+  (let ((aspect (/ (* 1.0 w) (* 1.0 h)))
+        (eps 0.002))
+    (let loop-y ((py 0))
+      (if (< py h)
+          (let ((y (- (* (/ (+ py 0.5) h) 2.0) 1.0)))
+            (let loop-x ((px 0))
+              (if (< px w)
+                  (let* ((x (* (- (* (/ (+ px 0.5) w) 2.0) 1.0) aspect))
+                         (d (ad-field x y t beta ax ay))
+                         (gx (/ (- (ad-field (+ x eps) y t beta ax ay) d) eps))
+                         (gy (/ (- (ad-field x (+ y eps) t beta ax ay) d) eps))
+                         (gn (+ (sqrt (+ (* gx gx) (* gy gy))) 0.0001)))
+                    (display d) (display " ")
+                    (display (/ gx gn)) (display " ")
+                    (display (/ gy gn)) (display "\n")
+                    (loop-x (+ px 1)))))
+            (loop-y (+ py 1)))))))

@@ -503,8 +503,20 @@ code {
   border-radius: 50%;
   background: var(--accent);
 }
+.eshkol-runtime-badge.is-webgpu {
+  border-color: rgba(79, 209, 197, 0.45);
+  color: var(--cyan);
+}
 .eshkol-runtime-badge.is-webgpu .eshkol-runtime-dot {
   background: var(--cyan);
+  box-shadow: 0 0 8px rgba(79, 209, 197, 0.65);
+}
+.eshkol-runtime-badge.is-wasm {
+  border-color: rgba(231, 200, 130, 0.42);
+  color: var(--accent);
+}
+.eshkol-runtime-badge.is-wasm .eshkol-runtime-dot {
+  background: var(--accent);
 }
 .eshkol-fps-badge {
   font-family: var(--font-mono);
@@ -633,10 +645,51 @@ code {
   accent-color: var(--accent);
   cursor: pointer;
 }
+.eshkol-studio-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.eshkol-studio-code-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: rgba(9, 12, 18, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.eshkol-code-tab {
+  appearance: none;
+  background: transparent;
+  color: var(--text-2);
+  border: none;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.eshkol-code-tab:hover {
+  color: var(--text-0);
+}
+.eshkol-code-tab.active {
+  background: rgba(231, 200, 130, 0.16);
+  color: var(--accent);
+  font-weight: 600;
+}
+.eshkol-studio-provenance {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-3);
+}
 .eshkol-studio-source {
   margin: 0 !important;
   padding: 12px 14px !important;
-  font-size: 0.76rem !important;
+  font-size: 0.75rem !important;
   line-height: 1.55 !important;
   color: var(--text-1) !important;
   background: var(--bg-code) !important;
@@ -644,6 +697,7 @@ code {
   border-radius: var(--radius-sm);
   max-height: 185px;
   overflow: auto;
+  white-space: pre;
 }
 .eshkol-studio-actions {
   display: flex;

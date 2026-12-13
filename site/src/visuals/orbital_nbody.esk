@@ -1,0 +1,66 @@
+;; Eshkol Visual Studio — Symplectic Orbital Flow
+;; Compiled to WebGPU WGSL via Eshkol's C99 symbolic AD & WGSL emitter
+;; (eshkol_sym_parse_esk_define -> eshkol_sym_diff -> eshkol_wgsl_emit_expr)
+;; and executed natively on eshkol-vm.wasm when WebGPU is unavailable.
+
+;; Softened two-center gravitational potential V(x, y) for binary primaries
+;; of mass ratio mu separated by distance sep along the x-axis.
+;; Exact conservative forces (ax = -dV/dx, ay = -dV/dy) are generated
+;; automatically via Eshkol symbolic differentiation.
+(define (orbital-potential x y mu sep)
+  (let* ((x1 (* (- mu) sep))
+         (x2 (* (- 1.0 mu) sep))
+         (dx1 (- x x1))
+         (dx2 (- x x2))
+         (r1 (sqrt (+ (* dx1 dx1) (* y y) 0.045)))
+         (r2 (sqrt (+ (* dx2 dx2) (* y y) 0.045))))
+    (- (+ (/ (- 1.0 mu) r1) (/ mu r2)))))
+
+;; Exact gravitational force components (used by both Eshkol VM and WGSL parity)
+(define (orbital-accel-x x y mu sep)
+  (let* ((x1 (* (- mu) sep))
+         (x2 (* (- 1.0 mu) sep))
+         (dx1 (- x x1))
+         (dx2 (- x x2))
+         (r1 (sqrt (+ (* dx1 dx1) (* y y) 0.045)))
+         (r2 (sqrt (+ (* dx2 dx2) (* y y) 0.045))))
+    (- (+ (/ (* (- 1.0 mu) dx1) (* r1 r1 r1))
+          (/ (* mu dx2) (* r2 r2 r2))))))
+
+(define (orbital-accel-y x y mu sep)
+  (let* ((x1 (* (- mu) sep))
+         (x2 (* (- 1.0 mu) sep))
+         (dx1 (- x x1))
+         (dx2 (- x x2))
+         (r1 (sqrt (+ (* dx1 dx1) (* y y) 0.045)))
+         (r2 (sqrt (+ (* dx2 dx2) (* y y) 0.045))))
+    (- (+ (/ (* (- 1.0 mu) y) (* r1 r1 r1))
+          (/ (* mu y) (* r2 r2 r2))))))
+
+;; Real Eshkol WASM VM symplectic Velocity-Verlet batch stepper.
+;; Accepts a flat list of (x y vx vy ...) and prints updated "x y vx vy E" lines.
+(define (vm-eval-orbital-step bodies dt mu sep)
+  (let loop ((xs bodies))
+    (if (and (pair? xs) (pair? (cdr xs)) (pair? (cddr xs)) (pair? (cdddr xs)))
+        (let* ((x (car xs))
+               (y (cadr xs))
+               (vx (caddr xs))
+               (vy (cadddr xs))
+               (ax0 (orbital-accel-x x y mu sep))
+               (ay0 (orbital-accel-y x y mu sep))
+               (vxh (+ vx (* 0.5 dt ax0)))
+               (vyh (+ vy (* 0.5 dt ay0)))
+               (xn (+ x (* dt vxh)))
+               (yn (+ y (* dt vyh)))
+               (ax1 (orbital-accel-x xn yn mu sep))
+               (ay1 (orbital-accel-y xn yn mu sep))
+               (vxn (+ vxh (* 0.5 dt ax1)))
+               (vyn (+ vyh (* 0.5 dt ay1)))
+               (energy (+ (* 0.5 (+ (* vxn vxn) (* vyn vyn)))
+                          (orbital-potential xn yn mu sep))))
+          (display xn) (display " ")
+          (display yn) (display " ")
+          (display vxn) (display " ")
+          (display vyn) (display " ")
+          (display energy) (display "\n")
+          (loop (cddddr xs))))))

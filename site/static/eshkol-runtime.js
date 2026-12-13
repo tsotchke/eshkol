@@ -3720,91 +3720,21 @@ const EshkolSiteEnhancer = (() => {
         }
     };
 
-    // ── 2. Live 60 FPS Eshkol Visual Studio Showcase ──────────────────────────
-    const STUDIO_MODES = {
-        sdf: {
-            label: 'Exact-AD SDF Geometry',
-            desc: 'Smooth-min CSG of orbiting primitives shaded via analytical exact-AD gradient normals ∇f(x, y) and distance isolines.',
-            hint: 'Move or drag across the canvas to steer the analytical attractor orb.',
-            params: [
-                { key: 'k', label: 'Smooth-Min k', min: 0.08, max: 0.72, step: 0.02, value: 0.34 },
-                { key: 'speed', label: 'Morph Speed', min: 0.0, max: 2.0, step: 0.05, value: 0.85 },
-                { key: 'contours', label: 'Isoline Freq', min: 6, max: 26, step: 1, value: 14 }
-            ],
-            code: `;; Exact-AD smooth-min SDF & analytical gradient normal
-(define (smin a b k)
-  (let ((h (max (- k (abs (- a b))) 0.0)))
-    (- (min a b) (/ (* h h) (* 4.0 k)))))
-
-(define (scene x y t k)
-  (let ((d1 (- (sqrt (+ (* x x) (* y y))) 0.52))
-        (d2 (- (sqrt (+ (* (- x (* 0.55 (cos t))) (- x (* 0.55 (cos t))))
-                        (* (- y (* 0.45 (sin t))) (- y (* 0.45 (sin t)))))) 0.34)))
-    (smin d1 d2 k)))
-
-;; Analytical normal via compiler-native gradient
-(define (sdf-normal x y t k)
-  (gradient (lambda (p) (scene (vref p 0) (vref p 1) t k))
-            (vector x y)))`
-        },
-        hamiltonian: {
-            label: 'Symplectic Hamiltonian Flow',
-            desc: 'Energy-conserving Störmer-Verlet trajectories on H(q, p) = p²/2 − cos(q) + α·cos(2q) over its analytical symplectic vector field.',
-            hint: 'Click or drag anywhere in phase space (q, p) to launch new symplectic orbits.',
-            params: [
-                { key: 'alpha', label: 'Coupling α', min: -0.9, max: 0.9, step: 0.05, value: 0.35 },
-                { key: 'dt', label: 'Step Size Δt', min: 0.015, max: 0.075, step: 0.005, value: 0.035 },
-                { key: 'density', label: 'Field Grid', min: 10, max: 22, step: 2, value: 16 }
-            ],
-            code: `;; Symplectic Velocity-Verlet integrator with exact ∂H/∂q
-(define (potential q alpha)
-  (+ (- (cos q)) (* alpha (cos (* 2.0 q)))))
-
-(define (verlet-step q p dt alpha)
-  (let* ((dV (lambda (x) (derivative (lambda (u) (potential u alpha)) x)))
-         (p-half (- p (* 0.5 dt (dV q))))
-         (q-next (+ q (* dt p-half)))
-         (p-next (- p-half (* 0.5 dt (dV q-next)))))
-    (cons q-next p-next)))`
-        },
-        pde: {
-            label: 'Interactive Wave PDE Field',
-            desc: 'Real-time 2D damped wave equation ∂²u/∂t² = c²∇²u − γ∂u/∂t with spectral cyan/gold interference contours.',
-            hint: 'Click or drag across the field to inject Gaussian wave impulses.',
-            params: [
-                { key: 'c', label: 'Wave Speed c', min: 0.16, max: 0.46, step: 0.02, value: 0.36 },
-                { key: 'damp', label: 'Damping γ', min: 0.004, max: 0.036, step: 0.002, value: 0.012 },
-                { key: 'radius', label: 'Pulse Radius', min: 2, max: 9, step: 1, value: 4 }
-            ],
-            code: `;; 2D Damped Wave PDE stencil step (OALR zero-GC inner loop)
-(define (wave-step u prev c2 damp)
-  (lambda (i j)
-    (let ((lap (+ (grid-ref u (- i 1) j) (grid-ref u (+ i 1) j)
-                  (grid-ref u i (- j 1)) (grid-ref u i (+ j 1))
-                  (* -4.0 (grid-ref u i j)))))
-      (* (- 1.0 damp)
-         (+ (- (* 2.0 (grid-ref u i j)) (grid-ref prev i j))
-            (* c2 lap))))))`
-        },
-        lorenz: {
-            label: 'Lorenz Strange Attractor',
-            desc: '3D chaotic Lorenz flow dx/dt = σ(y−x), dy/dt = x(ρ−z)−y, dz/dt = xy−βz integrated with 4th-order Runge-Kutta and exact-AD Jacobian sensitivity.',
-            hint: 'Drag horizontally to rotate the 3D phase portrait.',
-            params: [
-                { key: 'rho', label: 'Rayleigh ρ', min: 14.0, max: 36.0, step: 0.5, value: 28.0 },
-                { key: 'sigma', label: 'Prandtl σ', min: 5.0, max: 16.0, step: 0.5, value: 10.0 },
-                { key: 'beta', label: 'Aspect β', min: 1.0, max: 4.0, step: 0.1, value: 2.67 }
-            ],
-            code: `;; Lorenz system RK4 step in Eshkol
-(define (lorenz-rhs s rho sigma beta)
-  (let ((x (vector-ref s 0)) (y (vector-ref s 1)) (z (vector-ref s 2)))
-    (vector (* sigma (- y x))
-            (- (* x (- rho z)) y)
-            (- (* x y) (* beta z)))))
-
-;; Sensitivity wrt Rayleigh number ρ via exact forward-mode AD:
-(derivative (lambda (r) (vector-ref (lorenz-rhs #(1.0 1.0 1.0) r 10.0 8/3) 1)) 28.0)`
+    // ── 2. Live 60 FPS Eshkol Visual Studio (100% Real Eshkol -> WGSL / WASM VM) ─
+    let visualsManifestPromise = null;
+    const loadVisualsManifest = () => {
+        if (!visualsManifestPromise) {
+            visualsManifestPromise = fetch('shaders/visuals_manifest.json')
+                .then((r) => {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.json();
+                })
+                .catch((err) => {
+                    visualsManifestPromise = null;
+                    throw err;
+                });
         }
+        return visualsManifestPromise;
     };
 
     const mountVisualStudio = (runtime) => {
@@ -3818,46 +3748,47 @@ const EshkolSiteEnhancer = (() => {
         section.id = 'eshkol-visual-studio';
         section.className = 'eshkol-studio-section';
 
-        const hasWebGPU = Boolean(
-            (runtime && runtime.webgpuBackend) ||
-            (typeof navigator !== 'undefined' && navigator.gpu)
-        );
-
         section.innerHTML = `
           <div class="eshkol-studio-card">
             <div class="eshkol-studio-header">
               <div class="eshkol-studio-title-wrap">
-                <span class="eshkol-studio-kicker">Interactive Dogfooding</span>
+                <span class="eshkol-studio-kicker">Eshkol &#x2192; WGSL &#x00b7; Live GPU</span>
                 <h2 class="eshkol-studio-title">Eshkol Visual Studio</h2>
               </div>
               <div class="eshkol-studio-status">
-                <span class="eshkol-runtime-badge ${hasWebGPU ? 'is-webgpu' : ''}" data-studio-backend>
+                <span class="eshkol-runtime-badge" data-studio-backend>
                   <span class="eshkol-runtime-dot"></span>
-                  ${hasWebGPU ? 'WebGPU sf64' : 'CPU Fallback'}
+                  Initializing&#x2026;
                 </span>
-                <span class="eshkol-fps-badge" data-studio-fps>60 FPS</span>
+                <span class="eshkol-fps-badge" data-studio-fps>-- FPS</span>
                 <button type="button" class="eshkol-mini-btn" data-studio-toggle>Pause</button>
               </div>
             </div>
             <div class="eshkol-studio-tabs" role="tablist">
-              <button type="button" class="eshkol-studio-tab active" data-studio-mode="sdf">Exact-AD SDF Geometry</button>
-              <button type="button" class="eshkol-studio-tab" data-studio-mode="hamiltonian">Symplectic Phase Portrait</button>
-              <button type="button" class="eshkol-studio-tab" data-studio-mode="pde">Wave PDE Field</button>
+              <button type="button" class="eshkol-studio-tab active" data-studio-mode="sdf">Exact-AD Gradient</button>
+              <button type="button" class="eshkol-studio-tab" data-studio-mode="orbital">Symplectic Orbits</button>
+              <button type="button" class="eshkol-studio-tab" data-studio-mode="wave">Wave Interference</button>
               <button type="button" class="eshkol-studio-tab" data-studio-mode="lorenz">Lorenz Attractor</button>
             </div>
             <div class="eshkol-studio-body">
               <div class="eshkol-studio-stage">
-                <canvas class="eshkol-studio-canvas" width="640" height="360"></canvas>
+                <canvas class="eshkol-studio-canvas" width="480" height="270"></canvas>
                 <div class="eshkol-studio-hint">
-                  <span data-studio-hint></span>
+                  <span data-studio-hint>Loading Eshkol visual kernels&#x2026;</span>
                   <span data-studio-coords></span>
                 </div>
               </div>
               <div class="eshkol-studio-controls">
                 <p class="eshkol-studio-desc" data-studio-desc></p>
                 <div class="eshkol-slider-list" data-studio-sliders></div>
+                <div class="eshkol-studio-code-bar">
+                  <div class="eshkol-studio-code-tabs" role="tablist">
+                    <button type="button" class="eshkol-code-tab active" data-studio-code-tab="esk">Eshkol Source (.esk)</button>
+                    <button type="button" class="eshkol-code-tab" data-studio-code-tab="wgsl">Emitted WGSL</button>
+                  </div>
+                  <span class="eshkol-studio-provenance" data-studio-provenance></span>
+                </div>
                 <div class="eshkol-studio-actions">
-                  <button type="button" class="eshkol-mini-btn" data-studio-code-toggle>Hide Eshkol Source</button>
                   <button type="button" class="eshkol-mini-btn" data-studio-copy>Copy Eshkol</button>
                   <button type="button" class="eshkol-mini-btn eshkol-mini-btn-accent" data-studio-try>Try in Playground &#x2197;</button>
                 </div>
@@ -3869,86 +3800,107 @@ const EshkolSiteEnhancer = (() => {
         heroSection.insertAdjacentElement('afterend', section);
 
         const canvas = section.querySelector('canvas');
-        const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-        if (!ctx || typeof requestAnimationFrame !== 'function') return;
+        if (!canvas || typeof requestAnimationFrame !== 'function') return;
 
+        const backendEl = section.querySelector('[data-studio-backend]');
         const fpsEl = section.querySelector('[data-studio-fps]');
         const hintEl = section.querySelector('[data-studio-hint]');
         const coordsEl = section.querySelector('[data-studio-coords]');
         const descEl = section.querySelector('[data-studio-desc]');
         const slidersEl = section.querySelector('[data-studio-sliders]');
         const sourceEl = section.querySelector('[data-studio-source]');
+        const provEl = section.querySelector('[data-studio-provenance]');
         const toggleBtn = section.querySelector('[data-studio-toggle]');
-        const codeToggleBtn = section.querySelector('[data-studio-code-toggle]');
         const copyBtn = section.querySelector('[data-studio-copy]');
         const tryBtn = section.querySelector('[data-studio-try]');
 
-        let mode = 'sdf';
-        let running = true;
-        let showCode = true;
+        const setBackendBadge = (label, cls) => {
+            if (!backendEl) return;
+            backendEl.classList.remove('is-webgpu', 'is-wasm');
+            if (cls) backendEl.classList.add(cls);
+            backendEl.innerHTML = `<span class="eshkol-runtime-dot"></span>${label}`;
+        };
+
+        let disposed = false;
         let rafId = 0;
+        let mode = 'sdf';
+        let codeTab = 'esk';
+        let running = true;
         let simTime = 0;
         let pointer = { x: 0.42, y: -0.18, active: false };
-        const state = {
-            sdf: { k: 0.34, speed: 0.85, contours: 14 },
-            hamiltonian: { alpha: 0.35, dt: 0.035, density: 16 },
-            pde: { c: 0.36, damp: 0.012, radius: 4 },
-            lorenz: { rho: 28.0, sigma: 10.0, beta: 2.67 }
-        };
-        let lorenzPts = [[0.1, 0.0, 0.0]];
-        let lorenzYaw = 0.55;
+        const visualsByKey = Object.create(null);
+        const state = Object.create(null);
 
-        // Offscreen raster buffer for crisp 60 FPS SDF & PDE rendering
-        const bufW = 240, bufH = 135;
-        const offscreen = document.createElement('canvas');
-        offscreen.width = bufW;
-        offscreen.height = bufH;
-        const offCtx = offscreen.getContext('2d');
-        const imgData = offCtx.createImageData(bufW, bufH);
+        // Stateful simulation buffers shared with GPU or WASM VM
+        const NUM_BODIES = 24;
+        const TRAIL_LEN = 32;
+        const LORENZ_TRAIL = 384;
+        let nextLaunchIdx = 0;
 
-        // Hamiltonian trajectories
-        const orbits = [];
-        const seedOrbits = () => {
-            orbits.length = 0;
-            for (let i = 0; i < 28; i++) {
-                const q = -2.8 + (i % 7) * 0.93;
-                const p = -1.6 + Math.floor(i / 7) * 1.05;
-                orbits.push({ q, p, trail: [[q, p]] });
-            }
-        };
-        seedOrbits();
-
-        // 2D Wave PDE buffers
-        const pdeW = 120, pdeH = 68;
-        let uPrev = new Float32Array(pdeW * pdeH);
-        let uCurr = new Float32Array(pdeW * pdeH);
-        let uNext = new Float32Array(pdeW * pdeH);
-        const pulsePDE = (nx, ny, amp = 1.6) => {
-            const cx = Math.floor(nx * (pdeW - 1));
-            const cy = Math.floor(ny * (pdeH - 1));
-            const r = state.pde.radius;
-            for (let y = Math.max(1, cy - r * 2); y < Math.min(pdeH - 1, cy + r * 2); y++) {
-                for (let x = Math.max(1, cx - r * 2); x < Math.min(pdeW - 1, cx + r * 2); x++) {
-                    const dx = x - cx, dy = y - cy;
-                    uCurr[y * pdeW + x] += amp * Math.exp(-(dx * dx + dy * dy) / (r * r));
+        const makeInitialOrbitalData = () => {
+            const bodies = new Float32Array(NUM_BODIES * 4);
+            const trails = new Float32Array(NUM_BODIES * TRAIL_LEN * 2);
+            for (let i = 0; i < NUM_BODIES; i++) {
+                const a = (i / NUM_BODIES) * Math.PI * 2;
+                const r = 0.72 + 0.48 * ((i * 7) % 11) / 10;
+                const x = r * Math.cos(a);
+                const y = r * Math.sin(a);
+                const spd = 0.92 / Math.sqrt(Math.max(0.35, r));
+                const vx = -spd * Math.sin(a);
+                const vy = spd * Math.cos(a);
+                bodies[i * 4 + 0] = x;
+                bodies[i * 4 + 1] = y;
+                bodies[i * 4 + 2] = vx;
+                bodies[i * 4 + 3] = vy;
+                for (let k = 0; k < TRAIL_LEN; k++) {
+                    trails[(i * TRAIL_LEN + k) * 2 + 0] = x;
+                    trails[(i * TRAIL_LEN + k) * 2 + 1] = y;
                 }
             }
+            return { bodies, trails };
         };
-        pulsePDE(0.35, 0.5, 1.9);
-        pulsePDE(0.65, 0.5, -1.9);
+
+        const makeInitialLorenzData = () => {
+            const data = new Float32Array(LORENZ_TRAIL * 4);
+            for (let i = 0; i < LORENZ_TRAIL; i++) {
+                data[i * 4 + 0] = 0.1;
+                data[i * 4 + 1] = 0.0;
+                data[i * 4 + 2] = 0.0;
+                data[i * 4 + 3] = 0.1;
+            }
+            return data;
+        };
+
+        // WebGPU runtime handles (populated only when navigator.gpu succeeds)
+        let gpu = null;
+
+        const renderCodePane = () => {
+            const v = visualsByKey[mode];
+            if (!v) return;
+            sourceEl.textContent = codeTab === 'wgsl' ? v.wgsl_source : v.esk_source;
+            if (provEl) {
+                provEl.textContent = codeTab === 'wgsl'
+                    ? `wgsl ${v.wgsl_sha256.slice(0, 10)}`
+                    : `esk ${v.esk_sha256.slice(0, 10)}`;
+            }
+            if (copyBtn) {
+                copyBtn.textContent = codeTab === 'wgsl' ? 'Copy WGSL' : 'Copy Eshkol';
+            }
+        };
 
         const renderControls = () => {
-            const cfg = STUDIO_MODES[mode];
-            descEl.textContent = cfg.desc;
-            hintEl.textContent = cfg.hint;
-            sourceEl.textContent = cfg.code;
-            sourceEl.style.display = showCode ? 'block' : 'none';
+            const v = visualsByKey[mode];
+            if (!v) return;
+            descEl.textContent = v.desc;
+            hintEl.textContent = v.hint;
+            renderCodePane();
             slidersEl.innerHTML = '';
-            for (const p of cfg.params) {
+            for (const p of v.params) {
                 const row = document.createElement('div');
                 row.className = 'eshkol-slider-row';
                 const val = state[mode][p.key];
-                row.innerHTML = `<div class="eshkol-slider-meta"><span>${p.label}</span><strong>${Number(val).toFixed(p.step < 0.01 ? 3 : p.step < 1 ? 2 : 0)}</strong></div>`;
+                const decimals = p.step < 0.01 ? 3 : p.step < 1 ? 2 : 0;
+                row.innerHTML = `<div class="eshkol-slider-meta"><span>${p.label}</span><strong>${Number(val).toFixed(decimals)}</strong></div>`;
                 const input = document.createElement('input');
                 input.type = 'range';
                 input.min = p.min;
@@ -3957,8 +3909,7 @@ const EshkolSiteEnhancer = (() => {
                 input.value = val;
                 input.addEventListener('input', () => {
                     state[mode][p.key] = parseFloat(input.value);
-                    row.querySelector('strong').textContent =
-                        Number(input.value).toFixed(p.step < 0.01 ? 3 : p.step < 1 ? 2 : 0);
+                    row.querySelector('strong').textContent = Number(input.value).toFixed(decimals);
                 });
                 row.appendChild(input);
                 slidersEl.appendChild(row);
@@ -3975,285 +3926,543 @@ const EshkolSiteEnhancer = (() => {
             });
         }
 
+        for (const ctab of section.querySelectorAll('[data-studio-code-tab]')) {
+            ctab.addEventListener('click', () => {
+                codeTab = ctab.dataset.studioCodeTab;
+                for (const t of section.querySelectorAll('[data-studio-code-tab]')) {
+                    t.classList.toggle('active', t === ctab);
+                }
+                renderCodePane();
+            });
+        }
+
         toggleBtn.addEventListener('click', () => {
             running = !running;
             toggleBtn.textContent = running ? 'Pause' : 'Resume';
         });
 
-        codeToggleBtn.addEventListener('click', () => {
-            showCode = !showCode;
-            codeToggleBtn.textContent = showCode ? 'Hide Eshkol Source' : 'Show Eshkol Source';
-            sourceEl.style.display = showCode ? 'block' : 'none';
+        copyBtn.addEventListener('click', () => {
+            const v = visualsByKey[mode];
+            if (!v) return;
+            const text = codeTab === 'wgsl' ? v.wgsl_source : v.esk_source;
+            copyText(text, copyBtn, codeTab === 'wgsl' ? 'Copy WGSL' : 'Copy Eshkol');
         });
 
-        copyBtn.addEventListener('click', () => {
-            copyText(STUDIO_MODES[mode].code, copyBtn, 'Copy Eshkol');
-        });
         if (tryBtn) {
             tryBtn.addEventListener('click', () => {
-                openInPlayground(STUDIO_MODES[mode].code);
+                const v = visualsByKey[mode];
+                if (v) openInPlayground(v.esk_source);
             });
         }
+
+        // VM fallback orbital & Lorenz states (updated ONLY by eshkol-vm.wasm)
+        const vmOrbitalBodies = [];
+        const initVmOrbital = () => {
+            vmOrbitalBodies.length = 0;
+            for (let i = 0; i < 12; i++) {
+                const a = (i / 12) * Math.PI * 2;
+                const r = 0.72 + 0.42 * (i % 4) / 3;
+                const x = r * Math.cos(a), y = r * Math.sin(a);
+                const spd = 0.92 / Math.sqrt(r);
+                vmOrbitalBodies.push({
+                    x, y, vx: -spd * Math.sin(a), vy: spd * Math.cos(a),
+                    energy: -0.7, trail: [[x, y]]
+                });
+            }
+        };
+        initVmOrbital();
+        const vmLorenzPts = [[0.1, 0.0, 0.0]];
+
+        const launchOrbitalBody = (nx, ny) => {
+            const aspect = canvas.width / canvas.height;
+            const wx = (nx * 2 - 1) * aspect * 1.45;
+            const wy = (ny * 2 - 1) * 1.45;
+            const r = Math.hypot(wx, wy) + 0.05;
+            const spd = 0.92 / Math.sqrt(Math.max(0.35, r));
+            const vx = -spd * (wy / r);
+            const vy = spd * (wx / r);
+            if (gpu && gpu.orbitalBodiesBuf && gpu.orbitalTrailsBuf) {
+                const idx = nextLaunchIdx % NUM_BODIES;
+                nextLaunchIdx++;
+                gpu.device.queue.writeBuffer(
+                    gpu.orbitalBodiesBuf, idx * 16, new Float32Array([wx, wy, vx, vy])
+                );
+                const tr = new Float32Array(TRAIL_LEN * 2);
+                for (let k = 0; k < TRAIL_LEN; k++) {
+                    tr[k * 2] = wx;
+                    tr[k * 2 + 1] = wy;
+                }
+                gpu.device.queue.writeBuffer(
+                    gpu.orbitalTrailsBuf, idx * TRAIL_LEN * 8, tr
+                );
+            } else {
+                const idx = nextLaunchIdx % vmOrbitalBodies.length;
+                nextLaunchIdx++;
+                vmOrbitalBodies[idx] = { x: wx, y: wy, vx, vy, energy: -0.6, trail: [[wx, wy]] };
+            }
+        };
 
         const handlePointer = (e, inject) => {
             const rect = canvas.getBoundingClientRect();
             const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
             const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-            pointer.x = (nx * 2 - 1) * (bufW / bufH);
+            const aspect = canvas.width / canvas.height;
+            pointer.x = (nx * 2 - 1) * aspect;
             pointer.y = (ny * 2 - 1);
             coordsEl.textContent = `(${pointer.x.toFixed(2)}, ${(-pointer.y).toFixed(2)})`;
-            if (inject && mode === 'hamiltonian') {
-                const q = (nx * 2 - 1) * Math.PI;
-                const p = (1 - ny * 2) * 2.4;
-                orbits.push({ q, p, trail: [[q, p]] });
-                if (orbits.length > 42) orbits.shift();
-            } else if (inject && mode === 'pde') {
-                pulsePDE(nx, ny, 1.8);
+            if (inject && mode === 'orbital') {
+                launchOrbitalBody(nx, ny);
             }
         };
 
         canvas.addEventListener('pointerdown', (e) => { pointer.active = true; handlePointer(e, true); });
         canvas.addEventListener('pointermove', (e) => handlePointer(e, pointer.active));
-        window.addEventListener('pointerup', () => { pointer.active = false; });
+        const onPointerUp = () => { pointer.active = false; };
+        window.addEventListener('pointerup', onPointerUp);
 
-        // Smooth-min SDF with analytical partial derivatives (exact-AD style)
-        const smin = (a, b, k) => {
-            const h = Math.max(k - Math.abs(a - b), 0.0);
-            return Math.min(a, b) - (h * h) / (4.0 * k);
-        };
-        const sdfVal = (x, y, t, k) => {
-            const d0 = Math.hypot(x, y) - (0.42 + 0.06 * Math.sin(t * 1.3));
-            const ox1 = 0.62 * Math.cos(t), oy1 = 0.36 * Math.sin(t * 1.2);
-            const d1 = Math.hypot(x - ox1, y - oy1) - 0.28;
-            const ox2 = pointer.active ? pointer.x * 0.72 : -0.58 * Math.cos(t * 0.8);
-            const oy2 = pointer.active ? pointer.y * 0.72 : -0.34 * Math.sin(t * 0.9);
-            const d2 = Math.hypot(x - ox2, y - oy2) - 0.24;
-            return smin(smin(d0, d1, k), d2, k);
+        const getUniformValues = () => {
+            const w = canvas.width;
+            const h = canvas.height;
+            const s = state[mode] || {};
+            if (mode === 'sdf') {
+                const ax = pointer.active ? pointer.x * 0.72 : -0.58 * Math.cos(simTime * 0.8);
+                const ay = pointer.active ? pointer.y * 0.72 : -0.34 * Math.sin(simTime * 0.9);
+                return new Float32Array([w, h, simTime, s.beta, s.speed, s.contours, ax, ay]);
+            }
+            if (mode === 'orbital') {
+                return new Float32Array([w, h, simTime, s.mu, s.dt, s.sep, pointer.x, pointer.y]);
+            }
+            if (mode === 'wave') {
+                const sx = pointer.active ? pointer.x * 0.8 : 0.0;
+                const sy = pointer.active ? pointer.y * 0.8 : 0.28 * Math.sin(simTime * 0.7);
+                return new Float32Array([w, h, simTime, s.freq, s.damp, s.speed, sx, sy]);
+            }
+            return new Float32Array([
+                w, h, simTime, s.rho, s.sigma, s.beta, pointer.x, pointer.active ? 1.0 : 0.0
+            ]);
         };
 
-        const drawSDF = (t) => {
-            const { k, contours } = state.sdf;
-            const data = imgData.data;
-            const aspect = bufW / bufH;
-            const eps = 1e-4;
-            for (let py = 0; py < bufH; py++) {
-                const y = (py / bufH) * 2 - 1;
-                for (let px = 0; px < bufW; px++) {
-                    const x = ((px / bufW) * 2 - 1) * aspect;
-                    const d = sdfVal(x, y, t, k);
-                    const gx = (sdfVal(x + eps, y, t, k) - d) / eps;
-                    const gy = (sdfVal(x, y + eps, t, k) - d) / eps;
-                    const gn = Math.hypot(gx, gy) + 1e-6;
-                    const nx = gx / gn, ny = gy / gn;
-                    const light = Math.max(0, nx * 0.58 - ny * 0.72 + 0.42);
-                    const idx = (py * bufW + px) * 4;
-                    if (d < 0) {
-                        const rim = Math.exp(d * 5.5);
-                        const spec = Math.pow(light, 5) * 0.55;
-                        data[idx]     = Math.min(255, 38 + light * 172 + rim * 48 + spec * 120);
-                        data[idx + 1] = Math.min(255, 34 + light * 132 + rim * 40 + spec * 95);
-                        data[idx + 2] = Math.min(255, 28 + light * 64 + rim * 26 + spec * 45);
-                    } else {
-                        const iso = 0.5 + 0.5 * Math.cos(d * contours * Math.PI);
-                        const line = Math.pow(iso, 10) * Math.exp(-d * 1.45);
-                        const glow = Math.exp(-d * 6.5);
-                        data[idx]     = Math.min(255, 9 + glow * 80 + line * 42);
-                        data[idx + 1] = Math.min(255, 12 + glow * 115 + line * 145);
-                        data[idx + 2] = Math.min(255, 19 + glow * 110 + line * 140);
+        // ── Path A: 100% Real WebGPU (Eshkol-emitted WGSL compute + render) ──
+        const tryInitWebGPU = async () => {
+            if (typeof navigator === 'undefined' || !navigator.gpu) return null;
+            let device = runtime && runtime.webgpuBackend && runtime.webgpuBackend.device;
+            if (!device) {
+                const adapter = await navigator.gpu.requestAdapter();
+                if (!adapter) return null;
+                device = await adapter.requestDevice();
+            }
+            if (!device || disposed) return null;
+            const context = canvas.getContext('webgpu');
+            if (!context) return null;
+            const format = navigator.gpu.getPreferredCanvasFormat();
+            context.configure({ device, format, alphaMode: 'opaque' });
+
+            const uniformBuf = device.createBuffer({
+                size: 32,
+                usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+            });
+            const pixelBuf = device.createBuffer({
+                size: canvas.width * canvas.height * 4,
+                usage: GPUBufferUsage.STORAGE
+            });
+
+            const orbInit = makeInitialOrbitalData();
+            const orbitalBodiesBuf = device.createBuffer({
+                size: orbInit.bodies.byteLength,
+                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+            });
+            device.queue.writeBuffer(orbitalBodiesBuf, 0, orbInit.bodies);
+            const orbitalTrailsBuf = device.createBuffer({
+                size: orbInit.trails.byteLength,
+                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+            });
+            device.queue.writeBuffer(orbitalTrailsBuf, 0, orbInit.trails);
+
+            const lorInit = makeInitialLorenzData();
+            const lorenzTrailBuf = device.createBuffer({
+                size: lorInit.byteLength,
+                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+            });
+            device.queue.writeBuffer(lorenzTrailBuf, 0, lorInit);
+
+            const pipelines = Object.create(null);
+            for (const key of Object.keys(visualsByKey)) {
+                const v = visualsByKey[key];
+                const mod = device.createShaderModule({ label: v.id, code: v.wgsl_source });
+                if (typeof mod.getCompilationInfo === 'function') {
+                    const info = await mod.getCompilationInfo();
+                    const errs = info.messages.filter((m) => m.type === 'error');
+                    if (errs.length > 0) {
+                        throw new Error(`WGSL compile error in ${v.id}: ${errs[0].message}`);
                     }
-                    data[idx + 3] = 255;
                 }
+                const mainCompute = device.createComputePipeline({
+                    layout: 'auto',
+                    compute: { module: mod, entryPoint: 'cs_main' }
+                });
+                const renderPipe = device.createRenderPipeline({
+                    layout: 'auto',
+                    vertex: { module: mod, entryPoint: 'vs_main' },
+                    fragment: { module: mod, entryPoint: 'fs_main', targets: [{ format }] },
+                    primitive: { topology: 'triangle-list' }
+                });
+                const renderBG = device.createBindGroup({
+                    layout: renderPipe.getBindGroupLayout(0),
+                    entries: [
+                        { binding: 0, resource: { buffer: uniformBuf } },
+                        { binding: 4, resource: { buffer: pixelBuf } }
+                    ]
+                });
+
+                let stepCompute = null;
+                let stepBG = null;
+                let mainBG = null;
+                if (key === 'orbital') {
+                    stepCompute = device.createComputePipeline({
+                        layout: 'auto',
+                        compute: { module: mod, entryPoint: 'cs_step' }
+                    });
+                    stepBG = device.createBindGroup({
+                        layout: stepCompute.getBindGroupLayout(0),
+                        entries: [
+                            { binding: 0, resource: { buffer: uniformBuf } },
+                            { binding: 2, resource: { buffer: orbitalBodiesBuf } },
+                            { binding: 3, resource: { buffer: orbitalTrailsBuf } }
+                        ]
+                    });
+                    mainBG = device.createBindGroup({
+                        layout: mainCompute.getBindGroupLayout(0),
+                        entries: [
+                            { binding: 0, resource: { buffer: uniformBuf } },
+                            { binding: 1, resource: { buffer: pixelBuf } },
+                            { binding: 2, resource: { buffer: orbitalBodiesBuf } },
+                            { binding: 3, resource: { buffer: orbitalTrailsBuf } }
+                        ]
+                    });
+                } else if (key === 'lorenz') {
+                    stepCompute = device.createComputePipeline({
+                        layout: 'auto',
+                        compute: { module: mod, entryPoint: 'cs_step' }
+                    });
+                    stepBG = device.createBindGroup({
+                        layout: stepCompute.getBindGroupLayout(0),
+                        entries: [
+                            { binding: 0, resource: { buffer: uniformBuf } },
+                            { binding: 2, resource: { buffer: lorenzTrailBuf } }
+                        ]
+                    });
+                    mainBG = device.createBindGroup({
+                        layout: mainCompute.getBindGroupLayout(0),
+                        entries: [
+                            { binding: 0, resource: { buffer: uniformBuf } },
+                            { binding: 1, resource: { buffer: pixelBuf } },
+                            { binding: 2, resource: { buffer: lorenzTrailBuf } }
+                        ]
+                    });
+                } else {
+                    mainBG = device.createBindGroup({
+                        layout: mainCompute.getBindGroupLayout(0),
+                        entries: [
+                            { binding: 0, resource: { buffer: uniformBuf } },
+                            { binding: 1, resource: { buffer: pixelBuf } }
+                        ]
+                    });
+                }
+                pipelines[key] = { mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG };
             }
-            offCtx.putImageData(imgData, 0, 0);
-            ctx.imageSmoothingEnabled = true;
-            ctx.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
+
+            return {
+                device, context, uniformBuf, pixelBuf,
+                orbitalBodiesBuf, orbitalTrailsBuf, lorenzTrailBuf, pipelines
+            };
         };
 
-        const drawHamiltonian = () => {
-            const { alpha, dt, density } = state.hamiltonian;
-            const W = canvas.width, H = canvas.height;
-            ctx.fillStyle = '#07090d';
-            ctx.fillRect(0, 0, W, H);
-
-            // Analytical symplectic vector field (dq/dt = p, dp/dt = -sin(q) + 2*alpha*sin(2q))
-            ctx.strokeStyle = 'rgba(243, 239, 230, 0.14)';
-            ctx.lineWidth = 1;
-            const rows = Math.round(density * 0.62);
-            for (let iy = 1; iy < rows; iy++) {
-                for (let ix = 1; ix < density; ix++) {
-                    const q = ((ix / density) * 2 - 1) * Math.PI;
-                    const p = (1 - (iy / rows) * 2) * 2.4;
-                    const dq = p;
-                    const dp = -Math.sin(q) + 2 * alpha * Math.sin(2 * q);
-                    const mag = Math.hypot(dq, dp) + 1e-4;
-                    const sx = (ix / density) * W;
-                    const sy = (iy / rows) * H;
-                    const len = Math.min(14, 4 + mag * 3.5);
-                    ctx.beginPath();
-                    ctx.moveTo(sx, sy);
-                    ctx.lineTo(sx + (dq / mag) * len, sy - (dp / mag) * len);
-                    ctx.stroke();
-                }
+        const renderWebGPUFrame = () => {
+            const p = gpu.pipelines[mode];
+            if (!p) return;
+            gpu.device.queue.writeBuffer(gpu.uniformBuf, 0, getUniformValues());
+            const encoder = gpu.device.createCommandEncoder();
+            if (p.stepCompute) {
+                const sp = encoder.beginComputePass();
+                sp.setPipeline(p.stepCompute);
+                sp.setBindGroup(0, p.stepBG);
+                sp.dispatchWorkgroups(1);
+                sp.end();
             }
+            const cp = encoder.beginComputePass();
+            cp.setPipeline(p.mainCompute);
+            cp.setBindGroup(0, p.mainBG);
+            cp.dispatchWorkgroups(Math.ceil(canvas.width / 8), Math.ceil(canvas.height / 8));
+            cp.end();
 
-            // Velocity-Verlet symplectic step
-            const dV = (q) => Math.sin(q) - 2 * alpha * Math.sin(2 * q);
-            for (const o of orbits) {
-                const pHalf = o.p - 0.5 * dt * dV(o.q);
-                o.q += dt * pHalf;
-                o.p = pHalf - 0.5 * dt * dV(o.q);
-                if (o.q > Math.PI) { o.q -= 2 * Math.PI; o.trail.length = 0; }
-                if (o.q < -Math.PI) { o.q += 2 * Math.PI; o.trail.length = 0; }
-                o.trail.push([o.q, o.p]);
-                if (o.trail.length > 44) o.trail.shift();
-
-                const energy = 0.5 * o.p * o.p - Math.cos(o.q) + alpha * Math.cos(2 * o.q);
-                const tCol = Math.max(0, Math.min(1, (energy + 1.2) / 3.4));
-                const r = Math.round(79 + tCol * (212 - 79));
-                const g = Math.round(209 + tCol * (168 - 209));
-                const b = Math.round(197 + tCol * (83 - 197));
-                ctx.strokeStyle = `rgba(${r},${g},${b},0.72)`;
-                ctx.lineWidth = 1.6;
-                ctx.beginPath();
-                for (let i = 0; i < o.trail.length; i++) {
-                    const tx = ((o.trail[i][0] / Math.PI) * 0.5 + 0.5) * W;
-                    const ty = (0.5 - o.trail[i][1] / 4.8) * H;
-                    if (i === 0) ctx.moveTo(tx, ty);
-                    else ctx.lineTo(tx, ty);
-                }
-                ctx.stroke();
-
-                const hx = ((o.q / Math.PI) * 0.5 + 0.5) * W;
-                const hy = (0.5 - o.p / 4.8) * H;
-                ctx.fillStyle = `rgb(${r},${g},${b})`;
-                ctx.beginPath();
-                ctx.arc(hx, hy, 2.4, 0, Math.PI * 2);
-                ctx.fill();
-            }
+            const view = gpu.context.getCurrentTexture().createView();
+            const rp = encoder.beginRenderPass({
+                colorAttachments: [{
+                    view,
+                    loadOp: 'clear',
+                    storeOp: 'store',
+                    clearValue: { r: 0.03, g: 0.04, b: 0.06, a: 1.0 }
+                }]
+            });
+            rp.setPipeline(p.renderPipe);
+            rp.setBindGroup(0, p.renderBG);
+            rp.draw(3);
+            rp.end();
+            gpu.device.queue.submit([encoder.finish()]);
         };
 
-        const drawPDE = (t) => {
-            const { c, damp } = state.pde;
-            const c2 = c * c;
-            if (Math.floor(t * 25) % 45 === 0 && !pointer.active) {
-                pulsePDE(0.5 + 0.28 * Math.cos(t * 1.1), 0.5 + 0.22 * Math.sin(t * 1.4), 0.55);
-            }
-            for (let y = 1; y < pdeH - 1; y++) {
-                const row = y * pdeW;
-                for (let x = 1; x < pdeW - 1; x++) {
-                    const i = row + x;
-                    const lap = uCurr[i - 1] + uCurr[i + 1] + uCurr[i - pdeW] + uCurr[i + pdeW] - 4 * uCurr[i];
-                    uNext[i] = (1 - damp) * (2 * uCurr[i] - uPrev[i] + c2 * lap);
-                }
-            }
-            const tmp = uPrev; uPrev = uCurr; uCurr = uNext; uNext = tmp;
+        // ── Path B: Real Eshkol WASM VM Fallback (eshkol-vm.wasm) ───────────
+        let ctx2d = null;
+        const vmGridW = 32, vmGridH = 18;
+        let offscreen = null;
+        let offCtx = null;
+        let imgData = null;
+        const loadedInVm = new Set();
+        let vmBusy = false;
 
-            const data = imgData.data;
-            for (let py = 0; py < bufH; py++) {
-                const gy = Math.min(pdeH - 1, Math.floor((py / bufH) * pdeH));
-                for (let px = 0; px < bufW; px++) {
-                    const gx = Math.min(pdeW - 1, Math.floor((px / bufW) * pdeW));
-                    const v = Math.max(-1, Math.min(1, uCurr[gy * pdeW + gx] * 1.25));
-                    const contour = Math.pow(0.5 + 0.5 * Math.cos(v * 14), 12) * Math.abs(v) * 45;
-                    const idx = (py * bufW + px) * 4;
-                    if (v >= 0) {
-                        data[idx]     = Math.min(255, 11 + v * 212 + contour);
-                        data[idx + 1] = Math.min(255, 14 + v * 168 + contour);
-                        data[idx + 2] = Math.min(255, 22 + v * 83 + contour);
-                    } else {
-                        const a = -v;
-                        data[idx]     = Math.min(255, 11 + a * 79 + contour);
-                        data[idx + 1] = Math.min(255, 14 + a * 209 + contour);
-                        data[idx + 2] = Math.min(255, 22 + a * 197 + contour);
+        const ensureVmModeLoaded = async (k) => {
+            if (loadedInVm.has(k)) return true;
+            const v = visualsByKey[k];
+            if (!v || !window._eshkolVM || !window._eshkolVmEval) return false;
+            const res = await window._eshkolVmEval(v.esk_source, false);
+            if (!res.err) {
+                loadedInVm.add(k);
+                return true;
+            }
+            return false;
+        };
+
+        const evalVmWithReload = async (k, expr) => {
+            if (!(await ensureVmModeLoaded(k))) return null;
+            let res = await window._eshkolVmEval(expr, false);
+            if (res.err && /unbound|undefined/i.test(res.err)) {
+                loadedInVm.delete(k);
+                if (!(await ensureVmModeLoaded(k))) return null;
+                res = await window._eshkolVmEval(expr, false);
+            }
+            return res.err ? null : res.out;
+        };
+
+        const stepVmFallback = async () => {
+            if (vmBusy || disposed || !ctx2d || !window._eshkolVM || !window._eshkolVmEval) return;
+            vmBusy = true;
+            const activeMode = mode;
+            const s = state[activeMode] || {};
+            try {
+                if (activeMode === 'sdf') {
+                    const ax = pointer.active ? pointer.x * 0.72 : -0.58 * Math.cos(simTime * 0.8);
+                    const ay = pointer.active ? pointer.y * 0.72 : -0.34 * Math.sin(simTime * 0.9);
+                    const expr = `(vm-eval-ad-grid ${vmGridW} ${vmGridH} ${simTime.toFixed(4)} ${s.beta.toFixed(3)} ${ax.toFixed(4)} ${ay.toFixed(4)})`;
+                    const out = await evalVmWithReload('sdf', expr);
+                    if (!out || disposed || mode !== 'sdf') return;
+                    const lines = out.trim().split('\n');
+                    const data = imgData.data;
+                    const contours = s.contours;
+                    for (let i = 0; i < Math.min(lines.length, vmGridW * vmGridH); i++) {
+                        const parts = lines[i].trim().split(/\s+/);
+                        const d = parseFloat(parts[0]) || 0;
+                        const nx = parseFloat(parts[1]) || 0;
+                        const ny = parseFloat(parts[2]) || 0;
+                        const light = Math.max(0, nx * 0.58 - ny * 0.72 + 0.44);
+                        const idx = i * 4;
+                        if (d < 0) {
+                            const rim = Math.exp(d * 5.2);
+                            const spec = Math.pow(light, 5) * 0.52;
+                            data[idx]     = Math.min(255, 38 + light * 172 + rim * 48 + spec * 120);
+                            data[idx + 1] = Math.min(255, 34 + light * 132 + rim * 40 + spec * 95);
+                            data[idx + 2] = Math.min(255, 28 + light * 64 + rim * 26 + spec * 45);
+                        } else {
+                            const iso = 0.5 + 0.5 * Math.cos(d * contours * Math.PI);
+                            const line = Math.pow(iso, 10) * Math.exp(-d * 1.45);
+                            const glow = Math.exp(-d * 6.5);
+                            data[idx]     = Math.min(255, 9 + glow * 80 + line * 42);
+                            data[idx + 1] = Math.min(255, 12 + glow * 115 + line * 145);
+                            data[idx + 2] = Math.min(255, 19 + glow * 110 + line * 140);
+                        }
+                        data[idx + 3] = 255;
                     }
-                    data[idx + 3] = 255;
+                    offCtx.putImageData(imgData, 0, 0);
+                    ctx2d.imageSmoothingEnabled = true;
+                    ctx2d.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
+                } else if (activeMode === 'wave') {
+                    const sx = pointer.active ? pointer.x * 0.8 : 0.0;
+                    const sy = pointer.active ? pointer.y * 0.8 : 0.28 * Math.sin(simTime * 0.7);
+                    const expr = `(vm-eval-wave-grid ${vmGridW} ${vmGridH} ${simTime.toFixed(4)} ${s.freq.toFixed(3)} ${s.damp.toFixed(3)} ${sx.toFixed(4)} ${sy.toFixed(4)})`;
+                    const out = await evalVmWithReload('wave', expr);
+                    if (!out || disposed || mode !== 'wave') return;
+                    const lines = out.trim().split('\n');
+                    const data = imgData.data;
+                    for (let i = 0; i < Math.min(lines.length, vmGridW * vmGridH); i++) {
+                        const v = Math.max(-1, Math.min(1, (parseFloat(lines[i]) || 0) * 1.15));
+                        const contour = Math.pow(0.5 + 0.5 * Math.cos(v * 14), 12) * Math.abs(v) * 45;
+                        const idx = i * 4;
+                        if (v >= 0) {
+                            data[idx]     = Math.min(255, 11 + v * 212 + contour);
+                            data[idx + 1] = Math.min(255, 14 + v * 168 + contour);
+                            data[idx + 2] = Math.min(255, 22 + v * 83 + contour);
+                        } else {
+                            const a = -v;
+                            data[idx]     = Math.min(255, 11 + a * 79 + contour);
+                            data[idx + 1] = Math.min(255, 14 + a * 209 + contour);
+                            data[idx + 2] = Math.min(255, 22 + a * 197 + contour);
+                        }
+                        data[idx + 3] = 255;
+                    }
+                    offCtx.putImageData(imgData, 0, 0);
+                    ctx2d.imageSmoothingEnabled = true;
+                    ctx2d.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
+                } else if (activeMode === 'orbital') {
+                    const flat = vmOrbitalBodies
+                        .map((b) => `${b.x.toFixed(5)} ${b.y.toFixed(5)} ${b.vx.toFixed(5)} ${b.vy.toFixed(5)}`)
+                        .join(' ');
+                    const expr = `(vm-eval-orbital-step (list ${flat}) ${s.dt.toFixed(4)} ${s.mu.toFixed(4)} ${s.sep.toFixed(4)})`;
+                    const out = await evalVmWithReload('orbital', expr);
+                    if (!out || disposed || mode !== 'orbital') return;
+                    const lines = out.trim().split('\n');
+                    const W = canvas.width, H = canvas.height;
+                    const aspect = W / H;
+                    const toScreen = (wx, wy) => [
+                        (wx / (aspect * 1.45) * 0.5 + 0.5) * W,
+                        (wy / 1.45 * 0.5 + 0.5) * H
+                    ];
+                    ctx2d.fillStyle = '#07090d';
+                    ctx2d.fillRect(0, 0, W, H);
+                    const [s1x, s1y] = toScreen(-s.mu * s.sep, 0);
+                    const [s2x, s2y] = toScreen((1 - s.mu) * s.sep, 0);
+                    ctx2d.fillStyle = '#e7c882';
+                    ctx2d.beginPath(); ctx2d.arc(s1x, s1y, 5, 0, Math.PI * 2); ctx2d.fill();
+                    ctx2d.fillStyle = '#4fd1c5';
+                    ctx2d.beginPath(); ctx2d.arc(s2x, s2y, 4.5, 0, Math.PI * 2); ctx2d.fill();
+
+                    for (let i = 0; i < Math.min(lines.length, vmOrbitalBodies.length); i++) {
+                        const parts = lines[i].trim().split(/\s+/).map(Number);
+                        if (parts.length < 5 || !parts.every(Number.isFinite)) continue;
+                        const b = vmOrbitalBodies[i];
+                        [b.x, b.y, b.vx, b.vy, b.energy] = parts;
+                        b.trail.push([b.x, b.y]);
+                        if (b.trail.length > 36) b.trail.shift();
+                        const tc = Math.max(0, Math.min(1, (b.energy + 1.4) / 1.8));
+                        const r = Math.round(79 + tc * (231 - 79));
+                        const g = Math.round(209 + tc * (200 - 209));
+                        const bl = Math.round(197 + tc * (130 - 197));
+                        ctx2d.strokeStyle = `rgba(${r},${g},${bl},0.72)`;
+                        ctx2d.lineWidth = 1.6;
+                        ctx2d.beginPath();
+                        for (let k = 0; k < b.trail.length; k++) {
+                            const [tx, ty] = toScreen(b.trail[k][0], b.trail[k][1]);
+                            if (k === 0) ctx2d.moveTo(tx, ty);
+                            else ctx2d.lineTo(tx, ty);
+                        }
+                        ctx2d.stroke();
+                        const [hx, hy] = toScreen(b.x, b.y);
+                        ctx2d.fillStyle = `rgb(${r},${g},${bl})`;
+                        ctx2d.beginPath(); ctx2d.arc(hx, hy, 2.4, 0, Math.PI * 2); ctx2d.fill();
+                    }
+                } else if (activeMode === 'lorenz') {
+                    const last = vmLorenzPts[vmLorenzPts.length - 1];
+                    const expr = `(vm-eval-lorenz-steps ${last[0].toFixed(5)} ${last[1].toFixed(5)} ${last[2].toFixed(5)} 10 0.008 ${s.rho.toFixed(3)} ${s.sigma.toFixed(3)} ${s.beta.toFixed(3)})`;
+                    const out = await evalVmWithReload('lorenz', expr);
+                    if (!out || disposed || mode !== 'lorenz') return;
+                    for (const line of out.trim().split('\n')) {
+                        const parts = line.trim().split(/\s+/).map(Number);
+                        if (parts.length >= 3 && parts.every(Number.isFinite) && Math.abs(parts[0]) < 500) {
+                            vmLorenzPts.push([parts[0], parts[1], parts[2]]);
+                            if (vmLorenzPts.length > 420) vmLorenzPts.shift();
+                        }
+                    }
+                    const W = canvas.width, H = canvas.height;
+                    ctx2d.fillStyle = '#07090d';
+                    ctx2d.fillRect(0, 0, W, H);
+                    const yaw = pointer.active ? pointer.x * 1.4 : 0.55 + simTime * 0.28;
+                    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+                    const scale = 5.4;
+                    for (let i = 1; i < vmLorenzPts.length; i++) {
+                        const a = vmLorenzPts[i - 1], b = vmLorenzPts[i];
+                        const ax = a[0] * cy - a[1] * sy, az = a[2] - 25;
+                        const bx = b[0] * cy - b[1] * sy, bz = b[2] - 25;
+                        const frac = i / vmLorenzPts.length;
+                        const r = Math.round(79 + frac * (231 - 79));
+                        const g = Math.round(209 + frac * (200 - 209));
+                        const bl = Math.round(197 + frac * (130 - 197));
+                        ctx2d.strokeStyle = `rgba(${r},${g},${bl},${0.16 + frac * 0.84})`;
+                        ctx2d.lineWidth = 1.2 + frac * 1.0;
+                        ctx2d.beginPath();
+                        ctx2d.moveTo(W * 0.5 + ax * scale, H * 0.54 - az * scale);
+                        ctx2d.lineTo(W * 0.5 + bx * scale, H * 0.54 - bz * scale);
+                        ctx2d.stroke();
+                    }
                 }
+            } finally {
+                vmBusy = false;
             }
-            offCtx.putImageData(imgData, 0, 0);
-            ctx.imageSmoothingEnabled = true;
-            ctx.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
         };
 
-        const drawLorenz = (t) => {
-            const { rho, sigma, beta } = state.lorenz;
-            const W = canvas.width, H = canvas.height;
-            ctx.fillStyle = '#07090d';
-            ctx.fillRect(0, 0, W, H);
-            const dt = 0.008;
-            const rhs = (x, y, z) => [sigma * (y - x), x * (rho - z) - y, x * y - beta * z];
-            for (let step = 0; step < 6; step++) {
-                const last = lorenzPts[lorenzPts.length - 1];
-                const [x, y, z] = last;
-                const k1 = rhs(x, y, z);
-                const k2 = rhs(x + 0.5 * dt * k1[0], y + 0.5 * dt * k1[1], z + 0.5 * dt * k1[2]);
-                const k3 = rhs(x + 0.5 * dt * k2[0], y + 0.5 * dt * k2[1], z + 0.5 * dt * k2[2]);
-                const k4 = rhs(x + dt * k3[0], y + dt * k3[1], z + dt * k3[2]);
-                const nx = x + (dt / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
-                const ny = y + (dt / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
-                const nz = z + (dt / 6) * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
-                if (!Number.isFinite(nx) || Math.abs(nx) > 1e3) {
-                    lorenzPts = [[0.1, 0.0, 0.0]];
-                    break;
+        // Bootstrap manifest -> WebGPU (or real Eshkol WASM VM fallback) -> RAF loop
+        loadVisualsManifest().then(async (manifest) => {
+            if (disposed || !document.body.contains(section)) return;
+            for (const v of manifest.visuals || []) {
+                visualsByKey[v.key] = v;
+                state[v.key] = Object.create(null);
+                for (const p of v.params) state[v.key][p.key] = p.value;
+            }
+            renderControls();
+
+            try {
+                gpu = await tryInitWebGPU();
+            } catch (_err) {
+                gpu = null;
+            }
+            if (disposed || !document.body.contains(section)) return;
+
+            if (gpu) {
+                setBackendBadge('WebGPU \u00b7 Eshkol \u2192 WGSL', 'is-webgpu');
+            } else {
+                setBackendBadge('Eshkol WASM VM', 'is-wasm');
+                ctx2d = canvas.getContext('2d');
+                offscreen = document.createElement('canvas');
+                offscreen.width = vmGridW;
+                offscreen.height = vmGridH;
+                offCtx = offscreen.getContext('2d');
+                imgData = offCtx.createImageData(vmGridW, vmGridH);
+            }
+
+            let lastTs = performance.now();
+            let fpsFrames = 0;
+            let fpsWindow = lastTs;
+            const frame = (ts) => {
+                if (disposed || !document.body.contains(section)) return;
+                rafId = requestAnimationFrame(frame);
+                const dt = Math.min(0.05, (ts - lastTs) / 1000);
+                lastTs = ts;
+                if (running) {
+                    const spd = (mode === 'sdf' || mode === 'wave') && state[mode]
+                        ? (state[mode].speed ?? 1.0)
+                        : 1.0;
+                    simTime += dt * spd;
+                    if (gpu) {
+                        renderWebGPUFrame();
+                    } else {
+                        stepVmFallback();
+                    }
                 }
-                lorenzPts.push([nx, ny, nz]);
-                if (lorenzPts.length > 900) lorenzPts.shift();
-            }
-            const yaw = pointer.active ? pointer.x * 1.4 : lorenzYaw + t * 0.28;
-            const cy = Math.cos(yaw), sy = Math.sin(yaw);
-            const scale = 7.4;
-            for (let i = 1; i < lorenzPts.length; i++) {
-                const a = lorenzPts[i - 1], b = lorenzPts[i];
-                const ax = a[0] * cy - a[1] * sy, az = a[2] - 25;
-                const bx = b[0] * cy - b[1] * sy, bz = b[2] - 25;
-                const frac = i / lorenzPts.length;
-                const r = Math.round(79 + frac * (231 - 79));
-                const g = Math.round(209 + frac * (200 - 209));
-                const bl = Math.round(197 + frac * (130 - 197));
-                ctx.strokeStyle = `rgba(${r},${g},${bl},${0.15 + frac * 0.85})`;
-                ctx.lineWidth = 1.2 + frac * 1.1;
-                ctx.beginPath();
-                ctx.moveTo(W * 0.5 + ax * scale, H * 0.54 - az * scale);
-                ctx.lineTo(W * 0.5 + bx * scale, H * 0.54 - bz * scale);
-                ctx.stroke();
-            }
-            const head = lorenzPts[lorenzPts.length - 1];
-            const hx = head[0] * cy - head[1] * sy, hz = head[2] - 25;
-            ctx.fillStyle = '#f3efe6';
-            ctx.beginPath();
-            ctx.arc(W * 0.5 + hx * scale, H * 0.54 - hz * scale, 3.2, 0, Math.PI * 2);
-            ctx.fill();
-        };
-
-        renderControls();
-
-        let lastTs = performance.now();
-        let fpsFrames = 0;
-        let fpsWindow = lastTs;
-        const frame = (ts) => {
+                fpsFrames++;
+                if (ts - fpsWindow >= 350) {
+                    const fps = Math.round((fpsFrames * 1000) / (ts - fpsWindow));
+                    fpsEl.textContent = running ? `${fps} FPS` : 'Paused';
+                    fpsFrames = 0;
+                    fpsWindow = ts;
+                }
+            };
             rafId = requestAnimationFrame(frame);
-            if (!document.body.contains(section)) {
-                cancelAnimationFrame(rafId);
-                return;
-            }
-            const dt = Math.min(0.05, (ts - lastTs) / 1000);
-            lastTs = ts;
-            if (running) {
-                simTime += dt * (mode === 'sdf' ? state.sdf.speed : 1.0);
-                if (mode === 'sdf') drawSDF(simTime);
-                else if (mode === 'hamiltonian') drawHamiltonian();
-                else if (mode === 'lorenz') drawLorenz(simTime);
-                else drawPDE(simTime);
-            }
-            fpsFrames++;
-            if (ts - fpsWindow >= 350) {
-                const fps = Math.round((fpsFrames * 1000) / (ts - fpsWindow));
-                fpsEl.textContent = running ? `${fps} FPS` : 'Paused';
-                fpsFrames = 0;
-                fpsWindow = ts;
-            }
+        }).catch(() => {
+            if (!disposed) setBackendBadge('Visuals Unavailable', '');
+        });
+
+        activeCleanup = () => {
+            disposed = true;
+            if (rafId) cancelAnimationFrame(rafId);
+            window.removeEventListener('pointerup', onPointerUp);
         };
-        rafId = requestAnimationFrame(frame);
-        activeCleanup = () => cancelAnimationFrame(rafId);
     };
 
     // ── 3. Upgraded Multi-Line REPL & Preset Chips ────────────────────────────
