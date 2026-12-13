@@ -27083,19 +27083,16 @@ Value* EshkolLLVMCodeGen::codegenDo(const eshkol_operations_t* op) {
 
                 Value* alloca = nullptr;
                 Value* iteration_value = nullptr;
-                if (captured) {
+                if (needs_shared_cell) {
+                    // R7RS 4.2.4: every `do` iteration binds fresh locations.
+                    // Any loop variable captured by a closure or observed after
+                    // mutation across an escaping continuation gets a fresh
+                    // arena cell per iteration (allocated in loop_header).
                     BasicBlock& entry_bb = current_func->getEntryBlock();
                     IRBuilder<> entry_builder(&entry_bb, entry_bb.getFirstInsertionPt());
                     iteration_value = entry_builder.CreateAlloca(
                         tagged_value_type, nullptr, var_name + "_do_next");
                     alloca = iteration_value;
-                } else if (needs_shared_cell) {
-                    Value* arena_ptr = getArenaPtr();
-                    alloca = builder->CreateCall(getArenaAllocateFunc(),
-                                                 {arena_ptr, sizeConst(16)},
-                                                 var_name + "_do_cell");
-                    eshkol_debug("do: loop variable '%s' is captured by a closure, "
-                                 "using shared arena storage", var_name.c_str());
                 } else {
                     alloca = builder->CreateAlloca(tagged_value_type, nullptr, var_name + "_do");
                 }

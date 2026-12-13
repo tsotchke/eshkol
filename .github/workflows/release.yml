@@ -568,13 +568,10 @@ jobs:
     name: release-${{ matrix.name }}
     needs: prefetch-windows-llvm-archives
     runs-on: ${{ matrix.runner }}
-    # See ci.yml's windows-matrix for the baseline this is set against: a
-    # full build+test with the LLVM SDK cache already warm has been
-    # observed to take ~50 minutes; windows-x64-cuda adds the CUDA toolkit
-    # install and GPU build/test on top. 90 minutes leaves that comfortable
-    # headroom while making the platform's unbounded 360-minute default
-    # unreachable.
-    timeout-minutes: 90
+    # See ci.yml's windows-matrix for the baseline this is set against:
+    # windows-11-arm runners need extra headroom for full build + Run Tests
+    # under concurrent release matrix load, so allow 180 minutes.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 2
