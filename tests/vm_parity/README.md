@@ -161,7 +161,7 @@ converged, and each repro moved out of `found/`:
 | `lambda_more_than_16_parameters.esk` | a lambda expression with more than 16 parameters read its parameters incorrectly in native code | `resolved/` |
 | `letrec_mutual_tail_calls.esk` | mutual tail calls between `letrec`-bound procedures grew the native stack | `resolved/` |
 | `nested_derivative_through_exact.esk` | an inner `derivative` passed through `exact`/`round` inside an outer `derivative` gave an unrelated value natively | `resolved/` |
-| `continuation_reentry_after_later_define.esk` | a continuation re-entered after a later top-level definition raised an error on the VM | `resolved/`; `engine_agreement/continuation_reentry_after_defines.esk` |
+| `continuation_reentry_after_later_define.esk` | the VM resumes a captured continuation after later top-level definitions | `resolved/`; `engine_agreement/continuation_reentry_after_defines.esk` |
 
 Divergences where **native is the side that departs from the specified result**
 (filed rather than mirrored in the VM; native codegen is not VM-owned):

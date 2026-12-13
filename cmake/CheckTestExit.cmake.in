@@ -11,17 +11,27 @@ if(NOT COMMAND _add_test)
         # Forward each argument separately, including empty strings, shell
         # fragments with semicolons, and Windows backslashes. Only numeric
         # variable references enter the generated code, never test contents.
+        set(call [=[_add_test("${name}" ${prefix}]=])
+        math(EXPR last "${ARGC} - 1")
+        foreach(i RANGE 1 ${last})
+            string(APPEND call " \"\${ARGV${i}}\"")
+        endforeach()
+        string(APPEND call ")")
         if(COMMAND cmake_language)
-            set(call [=[_add_test("${name}" ${prefix}]=])
-            math(EXPR last "${ARGC} - 1")
-            foreach(i RANGE 1 ${last})
-                string(APPEND call " \"\${ARGV${i}}\"")
-            endforeach()
-            cmake_language(EVAL CODE "${call})")
+            cmake_language(EVAL CODE "${call}")
         else()
-            # CMake 3.14–3.17 has PARSE_ARGV but no cmake_language.
-            cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "")
-            _add_test("${name}" ${prefix} ${arg_UNPARSED_ARGUMENTS})
+            # CMake 3.14–3.17 evaluates the same quoted references via
+            # include(). Publish one complete file per argument count so
+            # concurrent CTest processes can share the build directory.
+            string(SHA256 signature "${call}")
+            set(dir [==[@CMAKE_CURRENT_BINARY_DIR@/CMakeFiles]==])
+            set(dispatch "${dir}/EshkolTestExit-${signature}.cmake")
+            if(NOT EXISTS "${dispatch}")
+                string(RANDOM nonce)
+                file(WRITE "${dispatch}.${nonce}" "${call}\n")
+                file(RENAME "${dispatch}.${nonce}" "${dispatch}")
+            endif()
+            include("${dispatch}")
         endif()
     endfunction()
 endif()

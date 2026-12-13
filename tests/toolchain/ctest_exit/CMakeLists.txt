@@ -4,21 +4,29 @@ enable_testing()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(PROJECT_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 include("${PROJECT_SOURCE_DIR}/cmake/CheckTestExit.cmake")
-foreach(case IN ITEMS ok false_positive no_marker skipped inverted plain)
+set(probe [=[
+import sys
+case, status, *args = sys.argv[1:]
+if args != ['a;b', '', r'C:\Program Files\Eshkol\bin', '']:
+    sys.exit(f"unexpected arguments {args!r}")
+if case != "no_marker":
+    stream = sys.stderr if case == "false_positive_stderr" else sys.stdout
+    print(f"PASS {case}!", file=stream)
+sys.exit(int(status))
+]=])
+foreach(case IN ITEMS ok false_positive false_positive_stderr no_marker skipped inverted plain)
     set(status 0)
-    set(output PASS)
     if(case MATCHES "^(false_positive|inverted)$")
         set(status 1)
+    elseif(case STREQUAL false_positive_stderr)
+        set(status 17)
     elseif(case STREQUAL skipped)
         set(status 77)
-    elseif(case STREQUAL no_marker)
-        set(output wrong)
     endif()
-    add_test(NAME "${case}" COMMAND "${Python3_EXECUTABLE}" -c
-        "import sys; assert sys.argv[1:] == ['a;b', '']; print('${output}'); sys.exit(${status})"
-        "a;b" "")
+    add_test(NAME "${case}" COMMAND "${Python3_EXECUTABLE}" -c "${probe}"
+        "${case}" "${status}" "a;b" "" [=[C:\Program Files\Eshkol\bin]=] "")
     if(NOT case STREQUAL plain)
-        set_tests_properties("${case}" PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+        set_tests_properties("${case}" PROPERTIES PASS_REGULAR_EXPRESSION "PASS ${case}!")
     endif()
 endforeach()
 set_tests_properties(skipped PROPERTIES SKIP_RETURN_CODE 77)
