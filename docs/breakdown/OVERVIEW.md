@@ -90,7 +90,7 @@ Hindley-Milner-style inference with universe hierarchy extensions. The algorithm
 
 Unlike traditional type checkers, Eshkol's is **non-blocking**: type errors don't prevent compilation. This enables rapid prototyping but requires runtime type guards for safety (via tagged values).
 
-**Phase 4: LLVM IR Generation** (48,067 lines in [llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp) plus 38 further `*_codegen.cpp` modules under `lib/`; `inc/` holds 62,286 lines of headers alongside the backend and core libraries)
+**Phase 4: LLVM IR Generation** (49,006 lines in [llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp) plus 38 further `*_codegen.cpp` modules under `lib/`; `inc/` holds 62,683 lines of indexed headers alongside the backend and core libraries)
 
 Translates ASTs to LLVM IR. The modular architecture distributes code generation across specialized modules:
 
@@ -564,7 +564,7 @@ Both pursue memory safety without garbage collection:
 
 ## Production Readiness
 
-Eshkol v1.4.0-connection represents a **mature, production-ready implementation** for scientific computing, machine learning, networked systems, and cognitive architecture deployment. The implementation-scale figures below were measured on the v1.2.1-scale tree and have since grown (`lib/backend/` alone is 263,292 lines and `inc/` is 62,286 lines at v1.4.0-connection); the current surface counts 1,702 total language constructs and 1,144 builtins.
+Eshkol v1.4.0-connection represents a **mature, production-ready implementation** for scientific computing, machine learning, networked systems, and cognitive architecture deployment. The implementation-scale figures below were measured on the v1.2.1-scale tree and have since grown (`lib/backend/` alone is 267,542 lines indexed and `inc/` is 62,683 lines indexed at v1.4.0-connection); the current surface counts 1,702 total language constructs and 1,144 builtins.
 
 ### Implementation Scale
 
@@ -592,7 +592,7 @@ Eshkol v1.4.0-connection represents a **mature, production-ready implementation*
 
 ### Tooling
 
-- **REPL JIT** ([repl_jit.cpp](../../lib/repl/repl_jit.cpp), 5,405 lines): LLVM OrcJIT with stdlib preloading, 237 precompiled functions, 305 globals
+- **REPL JIT** ([repl_jit.cpp](../../lib/repl/repl_jit.cpp), 5,406 lines): LLVM OrcJIT with stdlib preloading, 237 precompiled functions, 305 globals
 - **LSP server** ([eshkol_lsp.cpp](../../tools/lsp/eshkol_lsp.cpp), 1,112 lines): Completions, hover, go-to-definition, diagnostics, formatting
 - **VSCode extension** ([tools/vscode-eshkol/](../../tools/vscode-eshkol/)): Syntax highlighting, LSP integration, build tasks
 - **Package manager** ([eshkol_pkg.cpp](../../tools/pkg/eshkol_pkg.cpp), 941 lines): eshkol-pkg init/build/run/add/clean, TOML manifests, git-based registry

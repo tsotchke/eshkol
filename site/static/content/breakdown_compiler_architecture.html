@@ -71,7 +71,7 @@
 <hr />
 <h2 id="frontend-parsing-and-macro-expansion">Frontend: Parsing and Macro Expansion</h2>
 <h3 id="macro-system">Macro System</h3>
-<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/macro_expander.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/macro_expander.cpp</code></a> (1,337 lines)</p>
+<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/macro_expander.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/macro_expander.cpp</code></a> (1,397 lines)</p>
 <p>Hygienic macro expansion runs before parsing. The system supports:</p>
 <ul>
 <li>Pattern matching with ellipsis (<code>...</code>) for repetition</li>
@@ -90,7 +90,7 @@
 ;; =&gt; (if (&gt; x 0) (begin (display &quot;positive&quot;) (newline)) #f)</code></pre>
 <p>Several R7RS derived forms (<code>case-lambda</code>, <code>parameterize</code>, <code>cond-expand</code>, <code>define-record-type</code>) are desugared during macro expansion or the subsequent parse phase.</p>
 <h3 id="s-expression-parser">S-Expression Parser</h3>
-<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/parser.cpp</code></a> (12,436 lines)</p>
+<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/parser.cpp</code></a> (12,995 lines)</p>
 <p>The parser builds an AST from S-expressions through an explicit continuation stack: a child parse suspends into a heap-allocated coroutine frame and is resumed through a linked list, so native stack consumption is independent of grammar nesting. It handles:</p>
 <pre class="c"><code>// inc/eshkol/eshkol.h
 typedef struct eshkol_ast {
@@ -131,7 +131,7 @@ typedef struct eshkol_ast {
 <p>See <a href="/docs#page=eshkol_v1_architecture&amp;source-locations-and-node-identity" data-url="/content/eshkol_v1_architecture.html">ESHKOL_V1_ARCHITECTURE.md</a> for the full account, including the iterative ownership and escape analyses that run in the driver before codegen.</p>
 <hr />
 <h2 id="type-checking-hott-system">Type Checking (HoTT System)</h2>
-<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_checker.cpp</code></a> (7,780 lines)</p>
+<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_checker.cpp</code></a> (7,784 lines)</p>
 <p>Eshkol uses a Homotopy Type Theory-inspired type system with a universe hierarchy:</p>
 <pre><code>U_2 (universe of universes)
  +-- U_1 (universe of types)
@@ -569,7 +569,7 @@ HEAP_SUBTYPE_I128           = 25,  // Native fixed-width 128-bit integer    [LEA
 </tr>
 </tbody>
 </table>
-<p>The original monolithic tensor code generator was decomposed in v1.2 into <code>tensor_codegen.cpp</code> (2,107 lines) plus thirteen per-domain modules (<code>tensor_activation_codegen.cpp</code>, <code>tensor_arith_codegen.cpp</code>, <code>tensor_conv_codegen.cpp</code>, <code>tensor_creation_codegen.cpp</code>, <code>tensor_dataloader_codegen.cpp</code>, <code>tensor_extras_codegen.cpp</code>, <code>tensor_linalg_codegen.cpp</code>, <code>tensor_loss_codegen.cpp</code>, <code>tensor_reduce_codegen.cpp</code>, <code>tensor_shape_codegen.cpp</code>, <code>tensor_training_codegen.cpp</code>, <code>tensor_transformer_codegen.cpp</code>, and <code>tensorcore_codegen.cpp</code> at 231 lines; 23,487 lines across the thirteen siblings), re-exported through the dispatcher above.</p>
+<p>The original monolithic tensor code generator was decomposed in v1.2 into <code>tensor_codegen.cpp</code> (2,111 lines) plus thirteen per-domain modules (<code>tensor_activation_codegen.cpp</code>, <code>tensor_arith_codegen.cpp</code>, <code>tensor_conv_codegen.cpp</code>, <code>tensor_creation_codegen.cpp</code>, <code>tensor_dataloader_codegen.cpp</code>, <code>tensor_extras_codegen.cpp</code>, <code>tensor_linalg_codegen.cpp</code>, <code>tensor_loss_codegen.cpp</code>, <code>tensor_reduce_codegen.cpp</code>, <code>tensor_shape_codegen.cpp</code>, <code>tensor_training_codegen.cpp</code>, <code>tensor_transformer_codegen.cpp</code>, and <code>tensorcore_codegen.cpp</code> at 231 lines; 23,487 lines across the thirteen siblings), re-exported through the dispatcher above.</p>
 <p><strong>Additional backend components (not in the module table above):</strong></p>
 <table>
 <colgroup>
@@ -726,7 +726,7 @@ HEAP_SUBTYPE_I128           = 25,  // Native fixed-width 128-bit integer    [LEA
 </tr>
 </tbody>
 </table>
-<p><strong>SF64 (Software Float64):</strong> Metal GPUs lack native float64. SF64 emulates double precision using double-double arithmetic (two 32-bit mantissas for ~100-bit effective precision). Implemented in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/gpu/metal_softfloat.h" target="_blank" rel="noopener noreferrer"><code>metal_softfloat.h</code></a> (4,499 lines).</p>
+<p><strong>SF64 (Software Float64):</strong> Metal GPUs lack native float64. SF64 emulates double precision using double-double arithmetic (two 32-bit mantissas for ~100-bit effective precision). Implemented in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/gpu/metal_softfloat.h" target="_blank" rel="noopener noreferrer"><code>metal_softfloat.h</code></a> (4,493 lines).</p>
 <p><strong>Cost model calibration:</strong> Measured values are <code>blas_peak_gflops=1100</code> (Apple AMX) and <code>gpu_peak_gflops=200</code> (SF64). Configurable via environment variables <code>ESHKOL_BLAS_PEAK_GFLOPS</code> and <code>ESHKOL_GPU_PEAK_GFLOPS</code>.</p>
 <p>The Metal shader source is embedded at build time via a CMake custom command that converts <code>metal_softfloat.h</code> into a C string literal (<code>metal_sf64_embedded.inc</code>), ensuring the GPU kernel and host code stay in sync.</p>
 <h3 id="parallel-primitives">Parallel Primitives</h3>
@@ -738,7 +738,7 @@ HEAP_SUBTYPE_I128           = 25,  // Native fixed-width 128-bit integer    [LEA
 (parallel-for-each f vec)   ; Parallel side-effecting iteration</code></pre>
 <p>Worker functions use <code>LinkOnceODRLinkage</code> to prevent duplicate symbol errors when multiple compilation units contain parallel constructs. The same linkage is used for all stdlib symbols to allow user-defined functions to override stdlib definitions.</p>
 <h3 id="consciousness-engine-codegen">Consciousness Engine Codegen</h3>
-<p><strong>Runtime:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/logic.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/logic.cpp</code></a> (1,505 lines), <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/inference.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/inference.cpp</code></a> (1,321 lines), <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/workspace.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/workspace.cpp</code></a> (393 lines)</p>
+<p><strong>Runtime:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/logic.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/logic.cpp</code></a> (1,973 lines), <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/inference.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/inference.cpp</code></a> (1,528 lines), <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/workspace.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/workspace.cpp</code></a> (382 lines)</p>
 <p><strong>Codegen:</strong> Dispatched directly from <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>llvm_codegen.cpp</code></a> (not a separate module)</p>
 <p>22 builtins across three theoretical frameworks:</p>
 <p><strong>Logic Programming (Robinson’s unification):</strong> <code>unify</code>, <code>walk</code>, <code>make-substitution</code>, <code>make-fact</code>, <code>make-kb</code>, <code>kb-assert!</code>, <code>kb-query</code>, <code>logic-var?</code>, <code>substitution?</code>, <code>kb?</code>, <code>fact?</code></p>
@@ -762,7 +762,7 @@ HEAP_SUBTYPE_I128           = 25,  // Native fixed-width 128-bit integer    [LEA
 <p><strong>Exactness tracking:</strong> The <code>ESHKOL_VALUE_EXACT_FLAG</code> flag in the tagged value’s flags byte propagates through operations. R7RS semantics: exact + exact = exact, exact + inexact = inexact.</p>
 <p><strong>Runtime functions for exact arithmetic:</strong> - <code>eshkol_bignum_binary_tagged</code> – bignum +, -, *, div, mod, gcd - <code>eshkol_bignum_compare_tagged</code> – exact comparison - <code>eshkol_bignum_pow_tagged</code> – exact exponentiation via repeated squaring - <code>eshkol_rational_compare_tagged_ptr</code> – rational comparison - <code>eshkol_bignum_to_string</code> / <code>eshkol_string_to_number_tagged</code> – conversion</p>
 <h3 id="first-class-continuations">First-Class Continuations</h3>
-<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/control_flow_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>control_flow_codegen.cpp</code></a> (1,180 lines), with <code>call/cc</code> and <code>dynamic-wind</code> dispatch in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>llvm_codegen.cpp</code></a></p>
+<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/control_flow_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>control_flow_codegen.cpp</code></a> (1,162 lines), with <code>call/cc</code> and <code>dynamic-wind</code> dispatch in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>llvm_codegen.cpp</code></a></p>
 <ul>
 <li><code>call/cc</code> – multi-shot re-entrant continuations; escape-only captures keep the zero-overhead setjmp/longjmp path</li>
 <li><code>dynamic-wind</code> – before/after thunks with proper unwinding on non-local exit</li>
@@ -855,7 +855,7 @@ builder-&gt;CreateStore(new_counter, counter_ptr);
 <p><strong>Block Capture After IR-Generating Calls:</strong> Any function that may create basic blocks (e.g., <code>extractDoubleFromTagged</code>, <code>packDoubleToTaggedValue</code>, <code>isHeapSubtype</code>) can shift the builder’s insert point. Code that creates PHI nodes or conditional branches must capture the actual exit block with <code>builder-&gt;GetInsertBlock()</code> after such calls, not before.</p>
 <hr />
 <h2 id="jit-compilation-repl">JIT Compilation (REPL)</h2>
-<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/repl/repl_jit.cpp" target="_blank" rel="noopener noreferrer"><code>lib/repl/repl_jit.cpp</code></a> (5,213 lines)</p>
+<p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/repl/repl_jit.cpp" target="_blank" rel="noopener noreferrer"><code>lib/repl/repl_jit.cpp</code></a> (5,406 lines)</p>
 <p>The REPL uses <strong>LLVM’s LLJIT</strong> (via OrcJIT v2) for interactive execution.</p>
 <h3 id="jit-architecture">JIT Architecture</h3>
 <pre><code>User Input: &quot;(+ 1 2)&quot;
@@ -1049,10 +1049,10 @@ eshkol-run --dump-ast program.esk    # Print AST</code></pre>
 &gt; (derivative (lambda (x) (* x x)) 3.0)
 6.0</code></pre>
 <h3 id="eshkol-lsp-language-server">eshkol-lsp (Language Server)</h3>
-<p><strong>Source:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/tools/lsp/eshkol_lsp.cpp" target="_blank" rel="noopener noreferrer"><code>tools/lsp/eshkol_lsp.cpp</code></a> (954 lines)</p>
+<p><strong>Source:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/tools/lsp/eshkol_lsp.cpp" target="_blank" rel="noopener noreferrer"><code>tools/lsp/eshkol_lsp.cpp</code></a> (1,112 lines)</p>
 <p>LSP server providing completions, hover, go-to-definition, diagnostics, and formatting for IDE integration (VSCode extension available).</p>
 <h3 id="eshkol-pkg-package-manager">eshkol-pkg (Package Manager)</h3>
-<p><strong>Source:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/tools/pkg/eshkol_pkg.cpp" target="_blank" rel="noopener noreferrer"><code>tools/pkg/eshkol_pkg.cpp</code></a> (876 lines)</p>
+<p><strong>Source:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/tools/pkg/eshkol_pkg.cpp" target="_blank" rel="noopener noreferrer"><code>tools/pkg/eshkol_pkg.cpp</code></a> (941 lines)</p>
 <p>Package manager with TOML manifests and git-based registry: <code>eshkol-pkg init/build/run/add/clean</code>.</p>
 <hr />
 <h2 id="runtime-architecture">Runtime Architecture</h2>
@@ -1093,7 +1093,7 @@ eshkol-run --dump-ast program.esk    # Print AST</code></pre>
 <h3 id="computational-tape-reverse-mode-ad">Computational Tape (Reverse-Mode AD)</h3>
 <p>A dynamic array of AD nodes allocated during the forward pass, topologically sorted for the backward pass. The 32-level tape stack enables computing nested derivatives (Hessians, meta-learning gradients).</p>
 <h3 id="consciousness-engine-runtime">Consciousness Engine Runtime</h3>
-<p>Three C runtime libraries: - <strong>Logic</strong> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/logic.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/logic.cpp</code></a>, 1,505 lines): Robinson’s unification, substitution environments, knowledge base query - <strong>Inference</strong> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/inference.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/inference.cpp</code></a>, 1,321 lines): Factor graph construction, belief propagation, free energy computation - <strong>Workspace</strong> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/workspace.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/workspace.cpp</code></a>, 393 lines): Module registration, softmax competitive attention, step execution</p>
+<p>Three C runtime libraries: - <strong>Logic</strong> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/logic.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/logic.cpp</code></a>, 1,973 lines): Robinson’s unification, substitution environments, knowledge base query - <strong>Inference</strong> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/inference.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/inference.cpp</code></a>, 1,528 lines): Factor graph construction, belief propagation, free energy computation - <strong>Workspace</strong> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/workspace.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/workspace.cpp</code></a>, 382 lines): Module registration, softmax competitive attention, step execution</p>
 <p>LLVM codegen dispatches to these runtime functions via tagged value calling conventions, with heap subtypes 12-17 identifying consciousness engine objects.</p>
 <hr />
 <h2 id="see-also">See Also</h2>

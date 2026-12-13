@@ -89,14 +89,18 @@ def run(args, compile_only=False, can_refuse=True):
     if diagnostic and can_refuse:
         detail = re.search(r"^;; EXPECT-ERROR: (.+)$", text, re.M)
         message = detail.group(1).encode() if detail else b"consumed more than once"
-        assert result.returncode == 1 and message in result.stderr, (
-            args, result.returncode, result.stderr[-2000:])
+        if result.returncode != 1 or message not in result.stderr:
+            raise SystemExit(
+                f"{args!r}: expected exit 1 and diagnostic {message!r}, "
+                f"got exit {result.returncode}, stderr {result.stderr[-2000:]!r}")
         return
-    assert result.returncode == 0, (args, result.returncode, result.stderr[-2000:])
+    if result.returncode != 0:
+        raise SystemExit(f"{args!r}: exit {result.returncode}, stderr {result.stderr[-2000:]!r}")
     if not compile_only:
         output = b"".join(line for line in result.stdout.splitlines(keepends=True)
                           if not framing.match(line))
-        assert output == expected.encode(), (args, output, expected)
+        if output != expected.encode():
+            raise SystemExit(f"{args!r}: expected stdout {expected!r}, got {output!r}")
 
 
 with tempfile.TemporaryDirectory(prefix=source.stem + "-", dir=work_root) as work:
@@ -111,7 +115,9 @@ with tempfile.TemporaryDirectory(prefix=source.stem + "-", dir=work_root) as wor
         run([runner, "--profile", "hosted-vm", "--emit-eskb", bytecode, source, lib],
             compile_only=True)
     if diagnostic:
-        assert not artifact.exists() and not bytecode.exists()
+        for path in (artifact, bytecode):
+            if path.exists():
+                raise SystemExit(f"{source}: compilation was refused but produced {path}")
     else:
         if not vm_only:
             run([artifact], can_refuse=False)
