@@ -102,7 +102,7 @@
 
 ;; Run a list of tasks; returns #(solved total rows).
 (define (syn-run-benchmarks bs . options)
-  (let ((rows (map (lambda (b) (apply syn-run-benchmark b options)) bs)))
+  (let ((rows (map (lambda (b) (with-region (apply syn-run-benchmark b options))) bs)))
     (vector (length (filter (lambda (row) (vector-ref row 2)) rows)) (length rows) rows)))
 (define (syn-report-solved r) (vector-ref r 0))
 (define (syn-report-total r) (vector-ref r 1))

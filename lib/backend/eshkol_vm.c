@@ -2062,7 +2062,7 @@ static int compile_program_unit(const char* source, FuncChunk* main_chunk) {
     vm_hott_begin_unit();
     if (vm_reject_type_violations(source, g_source_file_path)) return 1;
 
-    chunk_init_arrays(main_chunk);
+    if (chunk_init_arrays(main_chunk) != 0) return 1;
     vm_seed_entry_module_path(g_source_file_path);
 
     /* WASM loads the complete bootstrap image. Desktop compiles the same
@@ -2159,7 +2159,7 @@ static int compile_program_unit(const char* source, FuncChunk* main_chunk) {
     if (!boxed_names) {
         for (int i = 0; i < n_top_exprs; i++) free_node(top_exprs[i]);
         free(top_exprs);
-        chunk_free_arrays(&main_chunk);
+        chunk_free_arrays(main_chunk);
         return 1;
     }
     int n_boxed = 0;
@@ -2524,7 +2524,9 @@ static int compile_and_run(const char* source) {
     peephole_optimize(&main_chunk);
 
     /* Execute using full VM */
-    return run_compiled_chunk(&main_chunk);
+    int status = run_compiled_chunk(&main_chunk);
+    chunk_free_arrays(&main_chunk);
+    return status;
 }
 
 /*******************************************************************************
@@ -2951,9 +2953,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         /* Error occurred — roll back */
         rs->chunk.code_len = code_start;
         rs->chunk.n_constants = const_start;
-        for (int i = locals_start; i < rs->chunk.n_locals; i++)
-            free(rs->chunk.locals[i].name);
-        rs->chunk.n_locals = locals_start;
+        chunk_discard_locals(&rs->chunk, locals_start);
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
@@ -3032,9 +3032,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
     if (vm_compile_failed()) {
         rs->chunk.code_len = code_start;
         rs->chunk.n_constants = const_start;
-        for (int i = locals_start; i < rs->chunk.n_locals; i++)
-            free(rs->chunk.locals[i].name);
-        rs->chunk.n_locals = locals_start;
+        chunk_discard_locals(&rs->chunk, locals_start);
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
         rs->vm->frame_count = saved_frame_count;
@@ -3079,9 +3077,7 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
         rs->chunk.code_len = code_start;
         rs->chunk.n_constants = const_start;
         /* Free any new local names */
-        for (int i = locals_start; i < rs->chunk.n_locals; i++)
-            free(rs->chunk.locals[i].name);
-        rs->chunk.n_locals = locals_start;
+        chunk_discard_locals(&rs->chunk, locals_start);
         /* Restore VM stack state */
         rs->vm->sp = saved_sp;
         rs->vm->fp = saved_fp;
@@ -3416,6 +3412,7 @@ static FuncChunk* eshkol_vm_make_eval_chunk(VM* vm, const EskbModule* mod) {
         local->compiler_temporary = (mod->env_flags[i] & ESKB_ENV_TEMPORARY) != 0;
         local->serial = ++g_vm_binding_serial;
         ++c->n_locals;
+        c->initialized_locals = c->n_locals;
     }
     c->stack_depth = c->n_locals;
     vm->eval_chunk = c;
@@ -3664,6 +3661,7 @@ int eshkol_vm_top_int64(EshkolVmHandle* h, int64_t* out) {
 
 #if !defined(ESHKOL_VM_LIBRARY_MODE) && !defined(GENERATE_PRELUDE_CACHE)
 #include <eshkol/core/config.h>
+#include <eshkol/frontend/ast_strings.h>
 
 /* The compiler's name pool holds what its registries refer to, not every
  * identifier the process has compiled: 5000 REPL inputs and 5000 evals, each
@@ -3740,6 +3738,9 @@ static int test_eval_unbound_then_define(void) {
 }
 
 int main(int argc, char** argv) {
+    /* Hosted type checks allocate frontend ASTs even on refused input.
+     * Register before any worker shutdown handlers so those run first. */
+    if (atexit(eshkol_ast_strings_teardown) != 0) return 1;
     /* Engine parity: this binary links the front end, so it installs the REAL
      * linear (no-cloning) judgment — the same TypeChecker the LLVM engine uses,
      * not a second implementation of the rule. Installed before anything is

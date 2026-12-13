@@ -798,24 +798,24 @@ EvacOutcome evac_transaction(EvacState& st, eshkol_tagged_value_t* roots,
 // when the promotion could not be completed; the caller must then raise rather
 // than store anything.
 static bool region_evacuate_values(eshkol_tagged_value_t* roots, uint64_t n,
-                                   arena_t* target, int boundary_idx) {
+                                   arena_t* target, int boundary_idx,
+                                   eshkol_region_t* owner) {
     if (!target || n == 0) return true;
     EvacState st;
     st.target = target;
     st.boundary_idx = boundary_idx;
 
-    // Use the innermost active region's PERSISTENT forwarding map so shared
+    // Use the youngest source region's persistent forwarding map so shared
     // structure is preserved across SEPARATE escapes within one region body
     // (two vector-set! calls storing lists that share a tail must keep sharing
-    // it after promotion). The map's keys reference memory in this region or an
-    // enclosing one -- the innermost region is the first of those to die, and
-    // region_destroy frees the map with it, so no entry can ever go stale. The
+    // it after promotion). An inner region performing a store of a parent
+    // object must not take the parent's forwarding metadata with it on exit.
+    // The source region retires the map when its addresses are reclaimed. The
     // map is only valid for one promotion target; when this escape targets a
     // different arena (rare: barrier into an intermediate region) it runs
     // against a fresh relation that REPLACES the old one on commit, so an
     // aborted retarget leaves the old relation intact.
     EvacFwdMap local_fwd;
-    eshkol_region_t* owner = region_current();
     EvacFwdMap* persistent = nullptr;
     bool retarget = false;
     if (owner) {
@@ -1551,7 +1551,7 @@ bool region_escape_values_in_place(eshkol_tagged_value_t* vals, uint64_t n) {
     // anything already in an ancestor region or the global arena is stable.
     arena_t* target = region_escape_target(current);
     const int boundary = (int)__region_stack_depth - 2;
-    return region_evacuate_values(vals, n, target, boundary);
+    return region_evacuate_values(vals, n, target, boundary, current);
 }
 } // namespace eshkol::regions_internal
 
@@ -1645,7 +1645,7 @@ static bool region_promote_for_store(const void* dst, eshkol_tagged_value_t* val
     arena_t* target = (dst_idx >= 0) ? __region_stack[dst_idx]->arena
                                      : __region_stack[0]->escape_base;
     if (!target) target = get_global_arena();
-    return region_evacuate_values(vals, n, target, dst_idx);
+    return region_evacuate_values(vals, n, target, dst_idx, __region_stack[youngest]);
 }
 
 /**

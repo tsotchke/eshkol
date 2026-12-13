@@ -161,8 +161,11 @@
 
 ;; --- Grothendieck topologies and Lawvere-Tierney topologies -----------------------------------------------------------------
 (define (grothendieck-topologies C)
-  (filter grothendieck-topology?
-          (map (lambda (J) (make-site-from-sieves C J)) (cartesian (map (lambda (c) (subsets (sieves-on C c))) (objects C))))))
+  ;; Keep only the accepted families. The site and all enumeration scratch
+  ;; for a rejected candidate can be reclaimed as soon as its check ends.
+  (map (lambda (J) (make-site-from-sieves C J))
+       (filter (lambda (J) (with-region (grothendieck-topology? (make-site-from-sieves C J))))
+               (cartesian (map (lambda (c) (subsets (sieves-on C c))) (objects C))))))
 (define (lt-check C)
   (let* ((sites (grothendieck-topologies C)) (js (map (lambda (site) (topos-lawvere-tierney (make-topos site))) sites)))
     (list (length sites) (all? (lambda (j) (topos-lawvere-tierney? C j)) js) (= (length sites) (length (dedup js))))))

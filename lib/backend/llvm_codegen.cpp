@@ -6970,7 +6970,7 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
                               const char* caller_info,
                               bool parameter_dispatch,
                               const ClosureSpreadArgs* spread,
-                              const KnownCallableTarget* known) {
+                              const KnownCallableTarget* known, bool fixed_literal) {
         if (known) {
             return builder->CreateCall(known->signature, known->address, call_args);
         }
@@ -7455,9 +7455,13 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             builder->CreateUnreachable();
             builder->SetInsertPoint(arity_ok_bb);
         }
-        BasicBlock* variadic_bb = BasicBlock::Create(*context, "variadic_closure", current_func);
+        // A literal fixed lambda cannot enter a variadic arm. Keep the
+        // shared arity and capture checks, but omit that entire dispatcher.
+        BasicBlock* variadic_bb = fixed_literal ? nullptr :
+            BasicBlock::Create(*context, "variadic_closure", current_func);
         BasicBlock* non_variadic_bb = BasicBlock::Create(*context, "non_variadic_closure", current_func);
-        builder->CreateCondBr(is_variadic_cond, variadic_bb, non_variadic_bb);
+        if (fixed_literal) builder->CreateBr(non_variadic_bb);
+        else builder->CreateCondBr(is_variadic_cond, variadic_bb, non_variadic_bb);
         std::vector<std::pair<BasicBlock*, Value*>> variadic_results;
         // A static call wider than the inline window takes the module-level
         // dispatcher below instead of emitting one arm per fixed arity here.
@@ -7476,7 +7480,7 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         // array, which is as wide as the call.
         const int kInlineVariadicWindow = 64;
         const bool wide_variadic_call =
-            !spread && (int)call_args.size() > kInlineVariadicWindow &&
+            !fixed_literal && !spread && (int)call_args.size() > kInlineVariadicWindow &&
             (int)call_args.size() <= kMaxVariadicFixedArms;
 
         // ===== VARIADIC PATH: Package extra args into rest list =====
@@ -7509,7 +7513,7 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             variadic_results.push_back({builder->GetInsertBlock(), wide_result});
         }
 
-        if (!wide_variadic_call) {
+        if (!wide_variadic_call && !fixed_literal) {
             // Pre-allocate allocas at function entry to ensure dominance
             IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
             BasicBlock& entry_block = current_func->getEntryBlock();
@@ -10759,11 +10763,17 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenASTTask(const eshkol_ast_t* a
                 co_return value;
             }
                 
-            case ESHKOL_OP:
+            case ESHKOL_OP: {
                 if (ast->operation.op == ESHKOL_DEFINE_OP) {
                     co_return codegenDefine(ast);
                 }
-                co_return (co_await codegenOperationTask(&ast->operation));
+                Value* result = co_await codegenOperationTask(&ast->operation);
+                // A value loaded from a pair, vector or another procedure
+                // may be an alias that predates a cross-region store.
+                if (!freestanding_codegen_ && !wasm_codegen_ && ast->operation.op == ESHKOL_CALL_OP)
+                    result = resolveRegionAlias(*builder, *module, tagged_value_type, result);
+                co_return result;
+            }
                 
             case ESHKOL_CONS:
                 co_return codegenConsCell(ast);
@@ -14204,7 +14214,8 @@ Value* EshkolLLVMCodeGen::codegenCallInlineLambda(const eshkol_operations_t* op)
         // codegenLambda returns a closure (tagged_value) that contains both the function
         // pointer and captured values. codegenClosureCall extracts these and builds
         // the correct argument list including captures.
-        return codegenClosureCall(lambda, call_args, "inline-lambda");
+        return codegenClosureCall(lambda, call_args, "inline-lambda", true, nullptr, nullptr,
+                                  !op->call_op.func->operation.lambda_op.is_variadic);
     }
 
 Value* EshkolLLVMCodeGen::codegenCallResultAsFunc(const eshkol_operations_t* op) {
@@ -28391,6 +28402,10 @@ Value* EshkolLLVMCodeGen::codegenEqv(const eshkol_operations_t* op) {
     }
 
 Value* EshkolLLVMCodeGen::emitEqvTagged(Value* arg1, Value* arg2) {
+        if (!freestanding_codegen_ && !wasm_codegen_) {
+            arg1 = resolveRegionAlias(*builder, *module, tagged_value_type, arg1);
+            arg2 = resolveRegionAlias(*builder, *module, tagged_value_type, arg2);
+        }
         // Get types
         Value* type1 = getTaggedValueType(arg1);
         Value* type2 = getTaggedValueType(arg2);
@@ -28530,6 +28545,10 @@ Value* EshkolLLVMCodeGen::codegenEqual(const eshkol_operations_t* op) {
     }
 
 Value* EshkolLLVMCodeGen::emitEqualTagged(Value* arg1, Value* arg2) {
+        if (!freestanding_codegen_ && !wasm_codegen_) {
+            arg1 = resolveRegionAlias(*builder, *module, tagged_value_type, arg1);
+            arg2 = resolveRegionAlias(*builder, *module, tagged_value_type, arg2);
+        }
         // Use the runtime deep equality function for all comparisons
         // This handles all edge cases: nested lists, empty lists (NULL vs CONS_PTR with null), etc.
         Value* arg1_ptr = builder->CreateAlloca(tagged_value_type, nullptr, "equal_arg1");

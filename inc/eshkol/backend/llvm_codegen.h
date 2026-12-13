@@ -1301,7 +1301,7 @@ private:
                               const char* caller_info = "unknown",
                               bool parameter_dispatch = true,
                               const ClosureSpreadArgs* spread = nullptr,
-                              const KnownCallableTarget* known = nullptr);
+                              const KnownCallableTarget* known = nullptr, bool fixed_literal = false);
 
     Value* codegenClosureSpreadCall(Value* closure, Value* slots, Value* count, int width);
     // Raise for a spread call whose procedure has more fixed parameters than

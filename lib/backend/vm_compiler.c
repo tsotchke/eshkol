@@ -5111,6 +5111,8 @@ static void compile_form_let(FuncChunk* c, Node* node, int tail) {
             const char* vname = b->children[0]->symbol;
             int box = needs_local_boxing(body_nodes, n_bodies, vname);
             compile_expr(c, b->children[1], 0);
+            if (vm_is_definition_form(b->children[1]))
+                chunk_emit(c, OP_VOID, 0);
             if (box) {
                 /* Wrap value in a 1-element vector (box) */
                 chunk_emit(c, OP_VEC_CREATE, 1);
@@ -5160,6 +5162,8 @@ static void compile_form_let_star(FuncChunk* c, Node* node, int tail) {
             int box = needs_local_boxing(scope_nodes, n_scope, vname);
             free(scope_nodes);
             compile_expr(c, b->children[1], 0);
+            if (vm_is_definition_form(b->children[1]))
+                chunk_emit(c, OP_VOID, 0);
             if (box) chunk_emit(c, OP_VEC_CREATE, 1);
             add_local(c, vname);
             if (box) c->locals[c->n_locals - 1].boxed = 1;
@@ -5201,6 +5205,7 @@ static void compile_form_let_star(FuncChunk* c, Node* node, int tail) {
  * initializer-compilation window the same way c->scope_depth is threaded, so
  * an inner letrec's state is only ever visible while its own initializers
  * compile. */
+static const FuncChunk* g_letrec_open_chunk = NULL;
 static int g_letrec_open_base = 0;
 static int g_letrec_open_count = 0;
 static int g_letrec_current_slot = 0;
@@ -5314,9 +5319,11 @@ static void compile_form_letrec(FuncChunk* c, Node* node, int tail) {
      * binding below has been stored to its final slot (drain_letrec_patches()),
      * because a self-referencing binding's own patch is not safe to apply
      * until ITS OWN store below has run. */
+    const FuncChunk* saved_open_chunk = g_letrec_open_chunk;
     int saved_open_base = g_letrec_open_base, saved_open_count = g_letrec_open_count;
     int saved_current_slot = g_letrec_current_slot;
     int patch_queue_mark = g_letrec_patch_n;
+    g_letrec_open_chunk = c;
     g_letrec_open_base = saved_locals;
     g_letrec_open_count = n_bindings;
     for (int i = 0; i < bindings->n_children; i++) {
@@ -5334,16 +5341,21 @@ static void compile_form_letrec(FuncChunk* c, Node* node, int tail) {
                 chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));/* index  */
                 add_operand_local(c);
                 compile_expr(c, b->children[1], 0);                     /* value  */
+                if (vm_is_definition_form(b->children[1]))
+                    chunk_emit(c, OP_VOID, 0);
                 c->n_locals = operand_base;
                 chunk_emit(c, OP_VEC_SET, 0);
                 chunk_emit(c, OP_POP, 0);   /* VEC_SET pushes NIL; discard it */
             } else {
                 compile_expr(c, b->children[1], 0);
+                if (vm_is_definition_form(b->children[1]))
+                    chunk_emit(c, OP_VOID, 0);
                 if (slot >= 0) chunk_emit(c, OP_SET_LOCAL, slot);
             }
         }
     }
     drain_letrec_patches(c, patch_queue_mark);
+    g_letrec_open_chunk = saved_open_chunk;
     g_letrec_open_base = saved_open_base;
     g_letrec_open_count = saved_open_count;
     g_letrec_current_slot = saved_current_slot;
@@ -5395,9 +5407,11 @@ static void compile_form_letrec_star(FuncChunk* c, Node* node, int tail) {
      * forward reference from one initializer's lambda to a sibling declared
      * later captures that sibling's placeholder by value, and is corrected
      * only after every binding below has been stored. */
+    const FuncChunk* saved_open_chunk = g_letrec_open_chunk;
     int saved_open_base = g_letrec_open_base, saved_open_count = g_letrec_open_count;
     int saved_current_slot = g_letrec_current_slot;
     int patch_queue_mark = g_letrec_patch_n;
+    g_letrec_open_chunk = c;
     g_letrec_open_base = saved_locals;
     g_letrec_open_count = n_let_locals;
     for (int i = 0; i < bindings->n_children; i++) {
@@ -5415,16 +5429,21 @@ static void compile_form_letrec_star(FuncChunk* c, Node* node, int tail) {
                 chunk_emit(c, OP_CONST, chunk_add_const(c, INT_VAL(0)));
                 add_operand_local(c);
                 compile_expr(c, b->children[1], 0);
+                if (vm_is_definition_form(b->children[1]))
+                    chunk_emit(c, OP_VOID, 0);
                 c->n_locals = operand_base;
                 chunk_emit(c, OP_VEC_SET, 0);
                 chunk_emit(c, OP_POP, 0);
             } else {
                 compile_expr(c, b->children[1], 0);
+                if (vm_is_definition_form(b->children[1]))
+                    chunk_emit(c, OP_VOID, 0);
                 if (slot >= 0) chunk_emit(c, OP_SET_LOCAL, slot);
             }
         }
     }
     drain_letrec_patches(c, patch_queue_mark);
+    g_letrec_open_chunk = saved_open_chunk;
     g_letrec_open_base = saved_open_base;
     g_letrec_open_count = saved_open_count;
     g_letrec_current_slot = saved_current_slot;
@@ -6245,7 +6264,7 @@ static void compile_form_do(FuncChunk* c, Node* node, int tail) {
  *        once, after the fact (see NATIVE_CALL 131 in vm_native.c).
  */
 static void compile_patch_letrec_upvalues(FuncChunk* func) {
-    if (g_letrec_open_count <= 0) return;
+    if (g_letrec_open_count <= 0 || func->enclosing != g_letrec_open_chunk) return;
     for (int i = 0; i < func->n_upvalues; i++) {
         if (!func->upvalues[i].is_local) continue;
         int slot = func->upvalues[i].enclosing_slot;

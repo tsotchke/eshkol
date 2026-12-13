@@ -41,9 +41,10 @@
 
 ;;; repeat: Create a list with n copies of x
 (define (repeat n x)
-  (if (<= n 0)
-      '()
-      (cons x (repeat (- n 1) x))))
+  (let loop ((remaining n) (copies '()))
+    (if (<= remaining 0)
+        copies
+        (loop (- remaining 1) (cons x copies)))))
 
 ;;; make-list: Dual-mode list constructor
 ;;; Mode 1 (2 args, first is positive integer): Create n copies of fill

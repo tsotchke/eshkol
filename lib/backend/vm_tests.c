@@ -16,6 +16,7 @@ static void test_arithmetic(void) {
     vm_run(vm);
     int ok = (vm->n_outputs > 0 && vm->outputs[0].type == VAL_INT && vm->outputs[0].as.i == 8);
     printf("%s\n", ok ? "PASS" : "FAIL");
+    vm_free(vm);
 }
 
 /** @brief Bytecode-level self-test: hand-assembles `<`/`>`/`=` comparisons
@@ -47,6 +48,7 @@ static void test_comparison(void) {
         && vm->outputs[1].as.b == 0
         && vm->outputs[2].as.b == 1;
     printf("%s\n", ok ? "PASS" : "FAIL");
+    vm_free(vm);
 }
 
 /** @brief Bytecode-level self-test: hand-assembles `(cons 1 2)` then
@@ -76,6 +78,7 @@ static void test_pairs(void) {
         && ((vm->outputs[0].as.i == 1 && vm->outputs[1].as.i == 2)
          || (vm->outputs[0].as.i == 2 && vm->outputs[1].as.i == 1));
     printf("%s\n", ok ? "PASS" : "FAIL");
+    vm_free(vm);
 }
 
 /** @brief Bytecode-level self-test: hand-assembles `(cons 1 (cons 2 (cons
@@ -169,6 +172,7 @@ static void test_list(void) {
     /* Should print (1 2 3) */
     int ok = (vm->n_outputs == 1 && vm->outputs[0].type == VAL_PAIR);
     printf("%s\n", ok ? "PASS" : "FAIL");
+    vm_free(vm);
 }
 
 /** @brief Bytecode-level self-test: hand-assembles a recursive
@@ -254,6 +258,7 @@ static void test_factorial(void) {
     int ok = (vm->n_outputs > 0 && vm->outputs[0].type == VAL_INT && vm->outputs[0].as.i == 3628800);
     printf("factorial(10)=%lld %s\n", vm->n_outputs > 0 ? (long long)vm->outputs[0].as.i : -1,
            ok ? "PASS" : "FAIL");
+    vm_free(vm);
 }
 
 /** @brief Bytecode-level self-test: hand-assembles a tail-recursive

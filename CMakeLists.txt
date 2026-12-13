@@ -5314,7 +5314,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     # A hole with no well-typed completion stops compilation (JIT and AOT).
     add_test(NAME synthesis_hole_refusal_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/types/synthesis_hole_unfillable.esk")
-    set_tests_properties(synthesis_hole_refusal_jit PROPERTIES
+    set_tests_properties(synthesis_hole_refusal_jit PROPERTIES ESHKOL_EXPECTED_EXIT 1
         TIMEOUT 600
         ENVIRONMENT "ESHKOL_JIT_CACHE=0"
         PASS_REGULAR_EXPRESSION "synthesis hole \\?\\? in 'f': no well-typed completion of type"
@@ -5324,7 +5324,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         COMMAND $<TARGET_FILE:eshkol-run> --profile hosted-vm --emit-eskb
                 "${CMAKE_CURRENT_BINARY_DIR}/synthesis_hole_unfillable.eskb"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/types/synthesis_hole_unfillable.esk")
-    set_tests_properties(synthesis_hole_vm_named PROPERTIES
+    set_tests_properties(synthesis_hole_vm_named PROPERTIES ESHKOL_EXPECTED_EXIT 1
         TIMEOUT 600
         PASS_REGULAR_EXPRESSION "synthesis hole \\?\\? is completed by the native compiler"
         FAIL_REGULAR_EXPRESSION "fatal signal")
@@ -7399,26 +7399,24 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
 
     # R7RS 5.3.1, the other direction: once a procedure name has been redefined
     # to a number, calling it must be REJECTED, not silently dispatched to the
-    # stale procedure. The program is expected to die, so the shell swallows the
-    # exit status and the assertion is on the diagnostic; UNREACHABLE is printed
-    # only if the call was accepted.
+    # stale procedure. Require both the diagnostic and exit status 1.
     add_test(
         NAME toplevel_redefinition_not_procedure_runtime_smoke
         COMMAND sh -c
-            "'$<TARGET_FILE:eshkol-run>' -r '${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/toplevel_redefinition_not_procedure_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' 2>&1; exit 0"
+            "'$<TARGET_FILE:eshkol-run>' -r '${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/toplevel_redefinition_not_procedure_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' 2>&1"
     )
     set_tests_properties(toplevel_redefinition_not_procedure_runtime_smoke
-        PROPERTIES
+        PROPERTIES ESHKOL_EXPECTED_EXIT 1
             TIMEOUT 300
             PASS_REGULAR_EXPRESSION "Error: variable .redefined-to-a-number. is not a procedure"
             FAIL_REGULAR_EXPRESSION "UNREACHABLE|LLVM module verification failed|fatal signal")
     add_test(
         NAME toplevel_redefinition_not_procedure_aot_smoke
         COMMAND sh -c
-            "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/toplevel_redefinition_not_procedure_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/toplevel_redefinition_not_procedure_test.esk' && '${CMAKE_CURRENT_BINARY_DIR}/toplevel_redefinition_not_procedure_aot' 2>&1; exit 0"
+            "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/toplevel_redefinition_not_procedure_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/toplevel_redefinition_not_procedure_test.esk' && '${CMAKE_CURRENT_BINARY_DIR}/toplevel_redefinition_not_procedure_aot' 2>&1"
     )
     set_tests_properties(toplevel_redefinition_not_procedure_aot_smoke
-        PROPERTIES
+        PROPERTIES ESHKOL_EXPECTED_EXIT 1
             TIMEOUT 300
             PASS_REGULAR_EXPRESSION "Error: variable .redefined-to-a-number. is not a procedure"
             FAIL_REGULAR_EXPRESSION "UNREACHABLE|LLVM module verification failed|fatal signal")
@@ -10355,7 +10353,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     endif()
     foreach(_agreement
             region_store_identity first_class_pair_mutators
-            internal_define_binding_initializer append_improper_tail
+            internal_define_binding_initializer letrec_nested_lambda_capture append_improper_tail
             closure_nesting_depth dynamic_extent_depth
             operand_evaluation_order procedure_print toplevel_define_reentry
             toplevel_continuation_reentry_cases closure_capture_out_of_scope
@@ -18857,7 +18855,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
     add_test(NAME net_vm_refusal COMMAND $<TARGET_FILE:eshkol-run> --profile hosted-vm
         --emit-eskb "${CMAKE_CURRENT_BINARY_DIR}/net_vm_refusal.eskb"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/network/net_vm_refusal.esk" "-L${CMAKE_CURRENT_BINARY_DIR}")
-    set_tests_properties(net_vm_refusal PROPERTIES TIMEOUT 120 LABELS "network;vm"
+    set_tests_properties(net_vm_refusal PROPERTIES ESHKOL_EXPECTED_EXIT 1 TIMEOUT 120 LABELS "network;vm"
         ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
         PASS_REGULAR_EXPRESSION "core.net and core.tls are not supported by the bytecode VM")
 endif()

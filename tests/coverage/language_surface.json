@@ -8119,11 +8119,11 @@
             {
               "name": "make-list",
               "line": 7,
-              "definition_line": 53,
+              "definition_line": 54,
               "definition_origin": {
                 "module": "core.list.generate",
                 "path": "lib/core/list/generate.esk",
-                "line": 53,
+                "line": 54,
                 "chain": [
                   "core.list.generate"
                 ]
@@ -8132,11 +8132,11 @@
             {
               "name": "range",
               "line": 7,
-              "definition_line": 64,
+              "definition_line": 65,
               "definition_origin": {
                 "module": "core.list.generate",
                 "path": "lib/core/list/generate.esk",
-                "line": 64,
+                "line": 65,
                 "chain": [
                   "core.list.generate"
                 ]
@@ -8158,11 +8158,11 @@
             {
               "name": "zip",
               "line": 7,
-              "definition_line": 71,
+              "definition_line": 72,
               "definition_origin": {
                 "module": "core.list.generate",
                 "path": "lib/core/list/generate.esk",
-                "line": 71,
+                "line": 72,
                 "chain": [
                   "core.list.generate"
                 ]
@@ -8184,11 +8184,11 @@
             },
             {
               "name": "make-list",
-              "line": 53
+              "line": 54
             },
             {
               "name": "range",
-              "line": 64
+              "line": 65
             },
             {
               "name": "repeat",
@@ -8196,7 +8196,7 @@
             },
             {
               "name": "zip",
-              "line": 71
+              "line": 72
             }
           ]
         },
@@ -52363,11 +52363,11 @@
           "path": "lib/core/list/generate.esk",
           "line": 7,
           "defined_at_top_level": true,
-          "definition_line": 53,
+          "definition_line": 54,
           "definition_origin": {
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
-            "line": 53,
+            "line": 54,
             "chain": [
               "core.list.generate"
             ]
@@ -52380,7 +52380,7 @@
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
             "name": "make-list",
-            "line": 53,
+            "line": 54,
             "chain": [
               "core.list.generate"
             ]
@@ -52392,11 +52392,11 @@
           "path": "lib/core/list/generate.esk",
           "line": 7,
           "defined_at_top_level": true,
-          "definition_line": 53,
+          "definition_line": 54,
           "definition_origin": {
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
-            "line": 53,
+            "line": 54,
             "chain": [
               "core.list.generate"
             ]
@@ -52409,7 +52409,7 @@
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
             "name": "make-list",
-            "line": 53,
+            "line": 54,
             "chain": [
               "core.list.generate"
             ]
@@ -58379,11 +58379,11 @@
           "path": "lib/core/list/generate.esk",
           "line": 7,
           "defined_at_top_level": true,
-          "definition_line": 64,
+          "definition_line": 65,
           "definition_origin": {
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
-            "line": 64,
+            "line": 65,
             "chain": [
               "core.list.generate"
             ]
@@ -58396,7 +58396,7 @@
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
             "name": "range",
-            "line": 64,
+            "line": 65,
             "chain": [
               "core.list.generate"
             ]
@@ -58408,11 +58408,11 @@
           "path": "lib/core/list/generate.esk",
           "line": 7,
           "defined_at_top_level": true,
-          "definition_line": 64,
+          "definition_line": 65,
           "definition_origin": {
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
-            "line": 64,
+            "line": 65,
             "chain": [
               "core.list.generate"
             ]
@@ -58425,7 +58425,7 @@
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
             "name": "range",
-            "line": 64,
+            "line": 65,
             "chain": [
               "core.list.generate"
             ]
@@ -72575,11 +72575,11 @@
           "path": "lib/core/list/generate.esk",
           "line": 7,
           "defined_at_top_level": true,
-          "definition_line": 71,
+          "definition_line": 72,
           "definition_origin": {
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
-            "line": 71,
+            "line": 72,
             "chain": [
               "core.list.generate"
             ]
@@ -72592,7 +72592,7 @@
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
             "name": "zip",
-            "line": 71,
+            "line": 72,
             "chain": [
               "core.list.generate"
             ]
@@ -72604,11 +72604,11 @@
           "path": "lib/core/list/generate.esk",
           "line": 7,
           "defined_at_top_level": true,
-          "definition_line": 71,
+          "definition_line": 72,
           "definition_origin": {
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
-            "line": 71,
+            "line": 72,
             "chain": [
               "core.list.generate"
             ]
@@ -72621,7 +72621,7 @@
             "module": "core.list.generate",
             "path": "lib/core/list/generate.esk",
             "name": "zip",
-            "line": 71,
+            "line": 72,
             "chain": [
               "core.list.generate"
             ]

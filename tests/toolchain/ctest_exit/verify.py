@@ -12,7 +12,7 @@ failures = pathlib.Path(build, "Testing/Temporary/LastTestsFailed.log")
 if run.returncode != 8 or not failures.is_file():
     raise SystemExit(run.stdout)
 failed = {line.split(":", 1)[1] for line in failures.read_text().splitlines()}
-if (failed != {"false_positive", "no_marker"} or
+if (failed != {"false_positive", "no_marker", "unexpected_success", "wrong_status"} or
         "ESHKOL_TEST_COMMAND_FAILED=1" not in run.stdout or
         "Skipped" not in run.stdout):
     raise SystemExit(run.stdout)
