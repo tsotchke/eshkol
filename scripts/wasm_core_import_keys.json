@@ -214,6 +214,7 @@
   "eshkol_region_write_barrier_range",
   "eshkol_remove",
   "eshkol_rename",
+  "eshkol_require_list_argument",
   "eshkol_reroot_dynamic_wind",
   "eshkol_restore_recursion_depth",
   "eshkol_runtime_current_output_fp",
