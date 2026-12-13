@@ -162,13 +162,12 @@ converged, and each repro moved out of `found/`:
 | `letrec_mutual_tail_calls.esk` | mutual tail calls between `letrec`-bound procedures grew the native stack | `resolved/` |
 | `nested_derivative_through_exact.esk` | an inner `derivative` passed through `exact`/`round` inside an outer `derivative` gave an unrelated value natively | `resolved/` |
 | `continuation_reentry_after_later_define.esk` | the VM resumes a captured continuation after later top-level definitions | `resolved/`; `engine_agreement/continuation_reentry_after_defines.esk` |
+| `do_loop_closure_binding.esk` | closures made in a `do` loop inside a procedure now keep their per-iteration binding on both native and VM | `resolved/` |
 
 Divergences where **native is the side that departs from the specified result**
 (filed rather than mirrored in the VM; native codegen is not VM-owned):
 
-| repro | divergence |
-|---|---|
-| `do_loop_closure_binding.esk` | closures made in a `do` loop inside a procedure all see the final loop value natively; R7RS rebinds per iteration (the VM does) |
+*(None currently open.)*
 
 These are deliberately **not** in `corpus/` (they would hold the gate red);
 each is referenced from its `PARITY.tsv` gap row. When a divergence is fixed

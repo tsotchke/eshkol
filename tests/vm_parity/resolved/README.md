@@ -51,3 +51,4 @@ The reclassified set is:
 - `fact_equal_structural_native.esk`
 - `for_each_non_list_argument.esk`
 - `continuation_reentry_after_later_define.esk`
+- `do_loop_closure_binding.esk`
