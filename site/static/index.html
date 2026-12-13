@@ -111,9 +111,6 @@
           if (instance.exports.scheme_main) {
             await instance.exports.scheme_main(0);
           }
-          if (typeof EshkolSiteEnhancer !== 'undefined') {
-            EshkolSiteEnhancer.hydrate(runtime);
-          }
           scrollToFragment();
           if (window.location.pathname === '/downloads' ||
               window.location.pathname === '/download') {
@@ -142,9 +139,6 @@
         // Initial render
         if (instance.exports.main) {
           await instance.exports.main(0, 0);
-        }
-        if (typeof EshkolSiteEnhancer !== 'undefined') {
-          EshkolSiteEnhancer.hydrate(runtime);
         }
         scrollToFragment();
 

@@ -15,6 +15,19 @@
 (define (lorenz-dz x y z rho sigma beta)
   (- (* x y) (* beta z)))
 
+;; Pure-Eshkol sensitivity -> teal-to-gold color ramp
+(define (lorenz-trail-r sens)
+  (let ((t (min 1.0 (max 0.0 (/ (+ sens 18.0) 36.0)))))
+    (+ 0.31 (* t 0.60))))
+
+(define (lorenz-trail-g sens)
+  (let ((t (min 1.0 (max 0.0 (/ (+ sens 18.0) 36.0)))))
+    (- 0.82 (* t 0.04))))
+
+(define (lorenz-trail-b sens)
+  (let ((t (min 1.0 (max 0.0 (/ (+ sens 18.0) 36.0)))))
+    (- 0.77 (* t 0.26))))
+
 ;; Real Eshkol WASM VM 4th-order Runge-Kutta integrator for Lorenz trajectories.
 (define (vm-eval-lorenz-steps x0 y0 z0 steps dt rho sigma beta)
   (let loop ((i 0) (x x0) (y y0) (z z0))

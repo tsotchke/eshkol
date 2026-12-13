@@ -53,6 +53,11 @@ typedef enum {
     ESYM_ABS,
     ESYM_MIN,
     ESYM_MAX,
+    ESYM_LT,
+    ESYM_LE,
+    ESYM_GT,
+    ESYM_GE,
+    ESYM_IF,
     /* Forbidden non-GPU ops: always rejected fail-closed by emitter */
     ESYM_CLOSURE,
     ESYM_HEAP_ALLOC,
@@ -63,6 +68,7 @@ typedef struct EshkolSymNode {
     EshkolSymOp op;
     double const_val;
     const char* name;
+    struct EshkolSymNode* cond;
     struct EshkolSymNode* left;
     struct EshkolSymNode* right;
 } EshkolSymNode;
@@ -104,6 +110,7 @@ ESHKOL_WGSL_API EshkolSymNode* eshkol_sym_var(EshkolSymArena* arena, const char*
 ESHKOL_WGSL_API EshkolSymNode* eshkol_sym_param(EshkolSymArena* arena, const char* name);
 ESHKOL_WGSL_API EshkolSymNode* eshkol_sym_unop(EshkolSymArena* arena, EshkolSymOp op, EshkolSymNode* arg);
 ESHKOL_WGSL_API EshkolSymNode* eshkol_sym_binop(EshkolSymArena* arena, EshkolSymOp op, EshkolSymNode* l, EshkolSymNode* r);
+ESHKOL_WGSL_API EshkolSymNode* eshkol_sym_if(EshkolSymArena* arena, EshkolSymNode* cond, EshkolSymNode* then_br, EshkolSymNode* else_br);
 
 /* Symbolic AD + algebraic simplification (1-to-1 with vm_symbolic_ad.c) */
 ESHKOL_WGSL_API EshkolSymNode* eshkol_sym_diff(

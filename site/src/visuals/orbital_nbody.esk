@@ -16,6 +16,50 @@
          (r2 (sqrt (+ (* dx2 dx2) (* y y) 0.045))))
     (- (+ (/ (- 1.0 mu) r1) (/ mu r2)))))
 
+;; Pure-Eshkol equipotential background + binary primary star glow
+(define (orbital-bg-r pot wx wy mu sep)
+  (let* ((iso (* (expt (+ 0.5 (* 0.5 (cos (* pot 10.0)))) 14.0) 0.11))
+         (dx1 (+ wx (* mu sep)))
+         (dx2 (- wx (* (- 1.0 mu) sep)))
+         (d1 (sqrt (+ (* dx1 dx1) (* wy wy) 0.000001)))
+         (d2 (sqrt (+ (* dx2 dx2) (* wy wy) 0.000001)))
+         (glow1 (* (exp (* (- d1) 11.0)) (+ (- 1.0 mu) 0.35)))
+         (glow2 (* (exp (* (- d2) 11.0)) (+ mu 0.35))))
+    (+ 0.028 (* iso 0.45) (* glow1 0.92) (* glow2 0.35))))
+
+(define (orbital-bg-g pot wx wy mu sep)
+  (let* ((iso (* (expt (+ 0.5 (* 0.5 (cos (* pot 10.0)))) 14.0) 0.11))
+         (dx1 (+ wx (* mu sep)))
+         (dx2 (- wx (* (- 1.0 mu) sep)))
+         (d1 (sqrt (+ (* dx1 dx1) (* wy wy) 0.000001)))
+         (d2 (sqrt (+ (* dx2 dx2) (* wy wy) 0.000001)))
+         (glow1 (* (exp (* (- d1) 11.0)) (+ (- 1.0 mu) 0.35)))
+         (glow2 (* (exp (* (- d2) 11.0)) (+ mu 0.35))))
+    (+ 0.036 (* iso 0.62) (* glow1 0.72) (* glow2 0.86))))
+
+(define (orbital-bg-b pot wx wy mu sep)
+  (let* ((iso (* (expt (+ 0.5 (* 0.5 (cos (* pot 10.0)))) 14.0) 0.11))
+         (dx1 (+ wx (* mu sep)))
+         (dx2 (- wx (* (- 1.0 mu) sep)))
+         (d1 (sqrt (+ (* dx1 dx1) (* wy wy) 0.000001)))
+         (d2 (sqrt (+ (* dx2 dx2) (* wy wy) 0.000001)))
+         (glow1 (* (exp (* (- d1) 11.0)) (+ (- 1.0 mu) 0.35)))
+         (glow2 (* (exp (* (- d2) 11.0)) (+ mu 0.35))))
+    (+ 0.055 (* iso 0.75) (* glow1 0.34) (* glow2 0.82))))
+
+;; Pure-Eshkol orbital energy -> teal-to-gold color ramp
+(define (orbital-body-r energy)
+  (let ((tc (min 1.0 (max 0.0 (/ (+ energy 1.4) 1.8)))))
+    (+ 0.31 (* tc 0.60))))
+
+(define (orbital-body-g energy)
+  (let ((tc (min 1.0 (max 0.0 (/ (+ energy 1.4) 1.8)))))
+    (- 0.82 (* tc 0.04))))
+
+(define (orbital-body-b energy)
+  (let ((tc (min 1.0 (max 0.0 (/ (+ energy 1.4) 1.8)))))
+    (- 0.77 (* tc 0.29))))
+
 ;; Exact gravitational force components (used by both Eshkol VM and WGSL parity)
 (define (orbital-accel-x x y mu sep)
   (let* ((x1 (* (- mu) sep))

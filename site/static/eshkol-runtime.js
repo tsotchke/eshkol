@@ -1537,6 +1537,23 @@ class EshkolRuntime {
         return entry(...args);
     }
 
+    // Re-entrant mailbox dispatch into Eshkol's compiled scheme_main(0).
+    dispatchToWasm(kind, id, handle, time) {
+        if (!this.instance?.exports?.scheme_main) return;
+        const prev = this._ev;
+        this._ev = { kind, id, handle: handle || 0, time: time || 0 };
+        try {
+            const r = this.instance.exports.scheme_main(0);
+            if (r && typeof r.then === 'function') {
+                r.catch((e) => console.error('WASM dispatch error:', e));
+            }
+        } catch (e) {
+            console.error('WASM dispatch error:', e);
+        } finally {
+            this._ev = prev || { kind: 0, id: 0, handle: 0, time: 0 };
+        }
+    }
+
     // === Handle System ===
 
     createHandle(obj) {
@@ -1584,6 +1601,24 @@ class EshkolRuntime {
         view.set(bytes.subarray(0, len), ptr);
         view[ptr + len] = 0;
         return len;
+    }
+
+    writeStringChars(ptr, str, maxLen) {
+        const mem = this.memory || this._importedMemory;
+        if (!ptr || !mem || maxLen <= 1) return 0;
+        const enc = new TextEncoder();
+        const view = new Uint8Array(mem.buffer);
+        let writtenBytes = 0;
+        let writtenChars = 0;
+        for (const ch of String(str)) {
+            const b = enc.encode(ch);
+            if (writtenBytes + b.length >= maxLen) break;
+            view.set(b, ptr + writtenBytes);
+            writtenBytes += b.length;
+            writtenChars++;
+        }
+        view[ptr + writtenBytes] = 0;
+        return writtenChars;
     }
 
     // Write a tagged #f into a struct-return out-parameter slot.
@@ -1855,14 +1890,10 @@ class EshkolRuntime {
             }
             markActive();
             if (isNav) {
-                if (typeof EshkolSiteEnhancer !== 'undefined' && EshkolSiteEnhancer.onNavLoaded) {
-                    EshkolSiteEnhancer.onNavLoaded(target);
-                }
+                this.dispatchToWasm(3, 10, this.createHandle(target), 0);
                 return;
             }
-            if (typeof EshkolSiteEnhancer !== 'undefined' && EshkolSiteEnhancer.onDocLoaded) {
-                EshkolSiteEnhancer.onDocLoaded(target, url);
-            }
+            this.dispatchToWasm(3, 11, this.createHandle(target), 0);
             // The anchor only exists after this async load, so scroll now.
             const anchor = request.anchor ? document.getElementById(request.anchor) : null;
             if (anchor) anchor.scrollIntoView();
@@ -2507,7 +2538,17 @@ class EshkolRuntime {
                 hash_table_keys: () => 0,
                 eshkol_utf8_strlen: (ptr) => BigInt(Array.from(rt.readString(ptr)).length),
                 eshkol_utf8_ref: () => 0,
-                eshkol_utf8_substring: () => 0,
+                eshkol_utf8_substring: (ptr, start, end, _arena) => {
+                    const chars = Array.from(rt.readString(ptr));
+                    const s = Math.max(0, Math.min(chars.length, Number(start)));
+                    const e = Math.max(s, Math.min(chars.length, Number(end)));
+                    const bytes = new TextEncoder().encode(chars.slice(s, e).join(''));
+                    const dataPtr = rt._allocString(bytes.length);
+                    const mem = new Uint8Array((rt.memory || rt._importedMemory).buffer);
+                    mem.set(bytes, dataPtr);
+                    mem[dataPtr + bytes.length] = 0;
+                    return dataPtr;
+                },
                 eshkol_string_from_codepoints: () => 0,
                 eshkol_string_to_number_tagged: () => 0n,
 
@@ -2633,6 +2674,7 @@ class EshkolRuntime {
                 eshkol_taylor_extract_tangent:  () => 0.0,
                 eshkol_taylor_lift_ad_node:     () => {},
                 eshkol_taylor_project_forward_tangent: () => 0,
+                eshkol_taylor_order_tagged:     () => 0,
                 // ADR-0027 nested levels (runtime_taylor.c):
                 //   i64  eshkol_ad_nested_seed(arena*, tagged*, i32, i64, i32, i64, tagged*)
                 //   void eshkol_ad_nested_extract(arena*, tagged*, i64, i32, i32, tagged*)
@@ -2665,6 +2707,8 @@ class EshkolRuntime {
                 eshkol_bignum_to_string: exact.imports.eshkol_bignum_to_string,
                 eshkol_complex_pow: exact.imports.eshkol_complex_pow,
                 eshkol_complex_sqrt: exact.imports.eshkol_complex_sqrt,
+                eshkol_complex_cos: () => { throw new exact.NumericError('Complex cosine is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
+                eshkol_complex_sin: () => { throw new exact.NumericError('Complex sine is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
                 eshkol_display_value: exact.imports.eshkol_display_value,
                 eshkol_display_value_to_port: exact.imports.eshkol_display_value_to_port,
                 eshkol_double_to_exact_tagged: exact.imports.eshkol_double_to_exact_tagged,
@@ -3544,1403 +3588,654 @@ class EshkolRuntime {
                     parent.appendChild(wrapper);
                     return rt.createHandle(wrapper);
                 },
+
+                // ── Pure-Eshkol Event/Async Mailbox & Host Primitives ─────────
+                web_event_kind: () => (rt._ev ? rt._ev.kind : 0),
+                web_event_id: () => (rt._ev ? rt._ev.id : 0),
+                web_event_handle: () => (rt._ev ? rt._ev.handle : 0),
+                web_event_time: () => (rt._ev ? rt._ev.time : 0),
+
+                web_bind_event: (elHandle, eventPtr, handlerId) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el || typeof el.addEventListener !== 'function') return 0;
+                    el.addEventListener(rt.readString(eventPtr), (e) => {
+                        const eh = rt.createHandle(e);
+                        try { rt.dispatchToWasm(1, handlerId, eh, 0); }
+                        finally { rt.releaseHandle(eh); }
+                    });
+                    return 1;
+                },
+
+                web_request_raf: (handlerId) => {
+                    if (typeof requestAnimationFrame !== 'function') return 0;
+                    return requestAnimationFrame((ts) => rt.dispatchToWasm(2, handlerId, 0, ts));
+                },
+
+                web_cancel_raf: (rafId) => {
+                    if (typeof cancelAnimationFrame === 'function' && rafId) cancelAnimationFrame(rafId);
+                    return 0;
+                },
+
+                web_timeout_notify: (ms, handlerId, argHandle) => {
+                    return setTimeout(() => rt.dispatchToWasm(3, handlerId, argHandle, 0), ms);
+                },
+
+                web_fetch_notify: (urlPtr, handlerId) => {
+                    const url = rt.readString(urlPtr);
+                    fetch(url).then((r) => {
+                        if (!r.ok) throw new Error('HTTP ' + r.status);
+                        return r.text();
+                    }).then((txt) => {
+                        rt.dispatchToWasm(3, handlerId, rt.createHandle(txt), 0);
+                    }).catch(() => rt.dispatchToWasm(3, handlerId, 0, 0));
+                    return 0;
+                },
+
+                web_navigate: (hrefPtr) => {
+                    const href = rt.readString(hrefPtr);
+                    if (typeof window !== 'undefined' && typeof window._eshkolNavigate === 'function') {
+                        window._eshkolNavigate(href);
+                    } else if (typeof window !== 'undefined' && window.location) {
+                        window.location.href = href;
+                    }
+                    return 0;
+                },
+
+                web_doc_current_url: (bufPtr, bufLen) => rt.writeStringChars(bufPtr, rt._contentUrl || '', bufLen),
+
+                web_insert_before: (parentHandle, newHandle, refHandle) => {
+                    const p = rt.getHandle(parentHandle);
+                    const n = rt.getHandle(newHandle);
+                    const r = rt.getHandle(refHandle);
+                    if (p && n) p.insertBefore(n, r || null);
+                    return 0;
+                },
+
+                web_remove_element: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el && el.remove) el.remove();
+                    return 0;
+                },
+
+                web_toggle_class: (elHandle, clsPtr, force) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el || !el.classList) return 0;
+                    const cls = rt.readString(clsPtr);
+                    if (force < 0) return el.classList.toggle(cls) ? 1 : 0;
+                    el.classList.toggle(cls, force !== 0);
+                    return el.classList.contains(cls) ? 1 : 0;
+                },
+
+                web_has_class: (elHandle, clsPtr) => {
+                    const el = rt.getHandle(elHandle);
+                    return (el && el.classList && el.classList.contains(rt.readString(clsPtr))) ? 1 : 0;
+                },
+
+                web_closest: (elHandle, selPtr) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el || typeof el.closest !== 'function') return 0;
+                    const m = el.closest(rt.readString(selPtr));
+                    return m ? rt.createHandle(m) : 0;
+                },
+
+                web_parent_element: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    return (el && el.parentElement) ? rt.createHandle(el.parentElement) : 0;
+                },
+
+                web_query_in: (rootHandle, selPtr) => {
+                    const root = rt.getHandle(rootHandle);
+                    if (!root || typeof root.querySelector !== 'function') return 0;
+                    const el = root.querySelector(rt.readString(selPtr));
+                    return el ? rt.createHandle(el) : 0;
+                },
+
+                web_query_all_in: (rootHandle, selPtr) => {
+                    const root = rt.getHandle(rootHandle);
+                    if (!root || typeof root.querySelectorAll !== 'function') return rt.createHandle([]);
+                    return rt.createHandle(Array.from(root.querySelectorAll(rt.readString(selPtr))));
+                },
+
+                web_list_len: (listHandle) => {
+                    const arr = rt.getHandle(listHandle);
+                    return Array.isArray(arr) ? arr.length : 0;
+                },
+
+                web_list_get: (listHandle, idx) => {
+                    const arr = rt.getHandle(listHandle);
+                    if (!Array.isArray(arr) || idx < 0 || idx >= arr.length) return 0;
+                    return rt.createHandle(arr[idx]);
+                },
+
+                web_get_text: (elHandle, bufPtr, bufLen) => {
+                    const el = rt.getHandle(elHandle);
+                    const txt = typeof el === 'string' ? el : (el && el.textContent ? el.textContent.trim() : '');
+                    return rt.writeStringChars(bufPtr, txt, bufLen);
+                },
+
+                web_get_attr: (elHandle, attrPtr, bufPtr, bufLen) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el) return rt.writeStringChars(bufPtr, '', bufLen);
+                    const attr = rt.readString(attrPtr);
+                    let val = '';
+                    if (attr === 'tagName') val = el.tagName || '';
+                    else if (attr === 'data-raw-code' && el.dataset && el.dataset.rawCode != null) val = el.dataset.rawCode;
+                    else if (attr === 'data-lang' && el.dataset && el.dataset.lang != null) val = el.dataset.lang;
+                    else if (typeof el.getAttribute === 'function') val = el.getAttribute(attr) || '';
+                    return rt.writeStringChars(bufPtr, val, bufLen);
+                },
+
+                web_get_prop_f64: (elHandle, propPtr) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el) return 0;
+                    const v = parseFloat(el[rt.readString(propPtr)]);
+                    return Number.isFinite(v) ? v : 0;
+                },
+
+                web_set_prop_bool: (elHandle, propPtr, val) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el) el[rt.readString(propPtr)] = val !== 0;
+                    return 0;
+                },
+
+                web_focus: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el && el.focus) el.focus();
+                    return 0;
+                },
+
+                web_scroll_into_view: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    return 0;
+                },
+
+                web_contains: (parentHandle, childHandle) => {
+                    const p = rt.getHandle(parentHandle);
+                    const c = rt.getHandle(childHandle);
+                    return (p && c && typeof p.contains === 'function' && p.contains(c)) ? 1 : 0;
+                },
+
+                web_dispatch_enter: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el && el.dispatchEvent) {
+                        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                    }
+                    return 0;
+                },
+
+                web_auto_size_textarea: (elHandle) => {
+                    const ta = rt.getHandle(elHandle);
+                    if (ta && ta.style) {
+                        ta.style.height = 'auto';
+                        ta.style.height = Math.min(160, ta.scrollHeight) + 'px';
+                    }
+                    return 0;
+                },
+
+                web_set_text_from_handle: (elHandle, strHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    const s = rt.getHandle(strHandle);
+                    if (el) el.textContent = typeof s === 'string' ? s : '';
+                    return 0;
+                },
+
+                web_copy_text: (strPtr) => {
+                    const text = rt.readString(strPtr);
+                    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).catch(() => {});
+                    }
+                    return 0;
+                },
+
+                web_copy_handle: (strHandle) => {
+                    const text = rt.getHandle(strHandle);
+                    if (typeof text === 'string' && typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).catch(() => {});
+                    }
+                    return 0;
+                },
+
+                web_get_platform_id: () => {
+                    if (typeof navigator === 'undefined') return 0;
+                    const raw = ((navigator.userAgentData && navigator.userAgentData.platform) ||
+                                 navigator.platform || navigator.userAgent || '').toLowerCase();
+                    if (raw.includes('win')) return 2;
+                    if (raw.includes('mac')) return 1;
+                    return 0;
+                },
+
+                web_session_set: (keyPtr, valPtr) => {
+                    try { sessionStorage.setItem(rt.readString(keyPtr), rt.readString(valPtr)); } catch (_) {}
+                    return 0;
+                },
+
+                web_session_set_handle: (keyPtr, strHandle) => {
+                    const s = rt.getHandle(strHandle);
+                    try { if (typeof s === 'string') sessionStorage.setItem(rt.readString(keyPtr), s); } catch (_) {}
+                    return 0;
+                },
+
+                web_session_get: (keyPtr, bufPtr, bufLen) => {
+                    let v = '';
+                    try { v = sessionStorage.getItem(rt.readString(keyPtr)) || ''; } catch (_) {}
+                    return rt.writeString(bufPtr, v, bufLen);
+                },
+
+                web_session_remove: (keyPtr) => {
+                    try { sessionStorage.removeItem(rt.readString(keyPtr)); } catch (_) {}
+                    return 0;
+                },
+
+                web_get_url_code_hash: (bufPtr, bufLen) => {
+                    let code = '';
+                    if (typeof window !== 'undefined' && window.location && window.location.hash && window.location.hash.startsWith('#code=')) {
+                        try { code = decodeURIComponent(window.location.hash.slice(6)); } catch (_) {}
+                    }
+                    return rt.writeString(bufPtr, code, bufLen);
+                },
+
+                web_event_rel_x: (evHandle, elHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    const el = rt.getHandle(elHandle);
+                    if (!e || !el || !el.getBoundingClientRect) return 0.5;
+                    const rect = el.getBoundingClientRect();
+                    return rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0.5;
+                },
+
+                web_event_rel_y: (evHandle, elHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    const el = rt.getHandle(elHandle);
+                    if (!e || !el || !el.getBoundingClientRect) return 0.5;
+                    const rect = el.getBoundingClientRect();
+                    return rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0.5;
+                },
+
+                web_event_has_mod: (evHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    return (e && (e.metaKey || e.ctrlKey || e.altKey)) ? 1 : 0;
+                },
+
+                web_active_is_input: () => {
+                    const tag = typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName;
+                    return (tag === 'INPUT' || tag === 'TEXTAREA') ? 1 : 0;
+                },
+
+                web_str_contains_ci: (elHandle, needlePtr) => {
+                    const el = rt.getHandle(elHandle);
+                    const needle = rt.readString(needlePtr).trim().toLowerCase();
+                    if (!needle) return 1;
+                    let hay = '';
+                    if (typeof el === 'string') hay = el;
+                    else if (el) {
+                        const grp = typeof el.closest === 'function' ? el.closest('.docs-sidebar-group') : null;
+                        const gt = grp && grp.querySelector('.docs-sidebar-group-title') ? grp.querySelector('.docs-sidebar-group-title').textContent : '';
+                        const u = typeof el.getAttribute === 'function' ? (el.getAttribute('data-url') || '') : '';
+                        hay = (el.textContent || '') + ' ' + gt + ' ' + u;
+                    }
+                    return hay.toLowerCase().includes(needle) ? 1 : 0;
+                },
+
+                web_fmt_f64: (val, decimals, bufPtr, bufLen) => {
+                    const d = Math.max(0, Math.min(10, decimals | 0));
+                    return rt.writeStringChars(bufPtr, Number(val).toFixed(d), bufLen);
+                },
+
+                web_slugify_heading: (elHandle, idx, bufPtr, bufLen) => {
+                    const el = rt.getHandle(elHandle);
+                    let id = ((el && el.textContent) || '').toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-') || ('sec-' + idx);
+                    while (document.getElementById(id)) id += '-' + idx;
+                    return rt.writeStringChars(bufPtr, id, bufLen);
+                },
+
+                web_observe_toc: (docHandle, navHandle) => {
+                    if (rt._tocObserver) { rt._tocObserver.disconnect(); rt._tocObserver = null; }
+                    const docArea = rt.getHandle(docHandle);
+                    const nav = rt.getHandle(navHandle);
+                    if (!docArea || !nav || typeof IntersectionObserver === 'undefined') return 0;
+                    const links = new Map();
+                    nav.querySelectorAll('.eshkol-toc-link').forEach((a) => {
+                        const href = a.getAttribute('href') || '';
+                        if (href.startsWith('#')) links.set(href.slice(1), a);
+                    });
+                    rt._tocObserver = new IntersectionObserver((entries) => {
+                        for (const entry of entries) {
+                            if (entry.isIntersecting) {
+                                const active = links.get(entry.target.id);
+                                if (active) {
+                                    nav.querySelectorAll('.eshkol-toc-link.active').forEach((el) => el.classList.remove('active'));
+                                    active.classList.add('active');
+                                }
+                                break;
+                            }
+                        }
+                    }, { rootMargin: '-80px 0px -70% 0px', threshold: 0 });
+                    docArea.querySelectorAll('h2[id], h3[id]').forEach((h) => {
+                        if (links.has(h.id)) rt._tocObserver.observe(h);
+                    });
+                    return 1;
+                },
+
+                web_disconnect_toc: () => {
+                    if (rt._tocObserver) { rt._tocObserver.disconnect(); rt._tocObserver = null; }
+                    return 0;
+                },
+
+                // Thin JSON accessors for manifest & pages index
+                web_json_parse_handle: (strHandle) => {
+                    const s = rt.getHandle(strHandle);
+                    if (typeof s !== 'string') return 0;
+                    try { return rt.createHandle(JSON.parse(s)); } catch (_) { return 0; }
+                },
+
+                web_json_get_path: (objHandle, pathPtr) => {
+                    let cur = rt.getHandle(objHandle);
+                    for (const part of rt.readString(pathPtr).split('.')) {
+                        if (cur == null) return 0;
+                        cur = cur[part];
+                    }
+                    return cur != null ? rt.createHandle(cur) : 0;
+                },
+
+                web_json_get_str: (objHandle, pathPtr, bufPtr, bufLen) => {
+                    let cur = rt.getHandle(objHandle);
+                    for (const part of rt.readString(pathPtr).split('.')) {
+                        if (cur == null) return rt.writeStringChars(bufPtr, '', bufLen);
+                        cur = cur[part];
+                    }
+                    return rt.writeStringChars(bufPtr, cur != null ? String(cur) : '', bufLen);
+                },
+
+                web_json_get_f64: (objHandle, pathPtr) => {
+                    let cur = rt.getHandle(objHandle);
+                    for (const part of rt.readString(pathPtr).split('.')) {
+                        if (cur == null) return 0;
+                        cur = cur[part];
+                    }
+                    const n = Number(cur);
+                    return Number.isFinite(n) ? n : 0;
+                },
+
+                web_json_len: (objHandle, pathPtr) => {
+                    let cur = rt.getHandle(objHandle);
+                    const p = rt.readString(pathPtr);
+                    if (p) {
+                        for (const part of p.split('.')) {
+                            if (cur == null) return 0;
+                            cur = cur[part];
+                        }
+                    }
+                    return Array.isArray(cur) ? cur.length : 0;
+                },
+
+                // Thin WebGPU host bridge for Eshkol-emitted WGSL shaders
+                web_gpu_studio_init: (canvasHandle, manifestHandle, handlerId) => {
+                    const canvas = rt.getHandle(canvasHandle);
+                    const manifest = rt.getHandle(manifestHandle);
+                    rt._studioGpu = null;
+                    if (!canvas || !manifest || typeof navigator === 'undefined' || !navigator.gpu) {
+                        setTimeout(() => rt.dispatchToWasm(3, handlerId, 0, 0), 0);
+                        return 0;
+                    }
+                    (async () => {
+                        try {
+                            let device = rt.webgpuBackend && rt.webgpuBackend.device;
+                            if (!device) {
+                                const adapter = await navigator.gpu.requestAdapter();
+                                if (!adapter) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
+                                device = await adapter.requestDevice();
+                            }
+                            const context = canvas.getContext('webgpu');
+                            if (!context) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
+                            const format = navigator.gpu.getPreferredCanvasFormat();
+                            context.configure({ device, format, alphaMode: 'opaque' });
+
+                            const uniformBuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+                            const pixelBuf = device.createBuffer({ size: canvas.width * canvas.height * 4, usage: GPUBufferUsage.STORAGE });
+
+                            const NUM_BODIES = 24, TRAIL_LEN = 32, LORENZ_TRAIL = 384;
+                            const bodies = new Float32Array(NUM_BODIES * 4);
+                            const trails = new Float32Array(NUM_BODIES * TRAIL_LEN * 2);
+                            for (let i = 0; i < NUM_BODIES; i++) {
+                                const a = (i / NUM_BODIES) * Math.PI * 2;
+                                const r = 0.72 + 0.48 * ((i * 7) % 11) / 10;
+                                const x = r * Math.cos(a), y = r * Math.sin(a);
+                                const spd = 0.92 / Math.sqrt(Math.max(0.35, r));
+                                bodies[i * 4] = x; bodies[i * 4 + 1] = y; bodies[i * 4 + 2] = -spd * Math.sin(a); bodies[i * 4 + 3] = spd * Math.cos(a);
+                                for (let k = 0; k < TRAIL_LEN; k++) { trails[(i * TRAIL_LEN + k) * 2] = x; trails[(i * TRAIL_LEN + k) * 2 + 1] = y; }
+                            }
+                            const orbitalBodiesBuf = device.createBuffer({ size: bodies.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+                            device.queue.writeBuffer(orbitalBodiesBuf, 0, bodies);
+                            const orbitalTrailsBuf = device.createBuffer({ size: trails.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+                            device.queue.writeBuffer(orbitalTrailsBuf, 0, trails);
+
+                            const lor = new Float32Array(LORENZ_TRAIL * 4);
+                            for (let i = 0; i < LORENZ_TRAIL; i++) { lor[i * 4] = 0.1; lor[i * 4 + 3] = 0.1; }
+                            const lorenzTrailBuf = device.createBuffer({ size: lor.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+                            device.queue.writeBuffer(lorenzTrailBuf, 0, lor);
+
+                            const pipelines = [];
+                            for (let i = 0; i < manifest.visuals.length; i++) {
+                                const v = manifest.visuals[i];
+                                const mod = device.createShaderModule({ label: v.id, code: v.wgsl_source });
+                                if (typeof mod.getCompilationInfo === 'function') {
+                                    const info = await mod.getCompilationInfo();
+                                    const errs = info.messages.filter((m) => m.type === 'error');
+                                    if (errs.length > 0) throw new Error(errs[0].message);
+                                }
+                                const mainCompute = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'cs_main' } });
+                                const renderPipe = device.createRenderPipeline({
+                                    layout: 'auto',
+                                    vertex: { module: mod, entryPoint: 'vs_main' },
+                                    fragment: { module: mod, entryPoint: 'fs_main', targets: [{ format }] },
+                                    primitive: { topology: 'triangle-list' }
+                                });
+                                const renderBG = device.createBindGroup({
+                                    layout: renderPipe.getBindGroupLayout(0),
+                                    entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 4, resource: { buffer: pixelBuf } }]
+                                });
+                                let stepCompute = null, stepBG = null, mainBG = null;
+                                if (v.key === 'orbital') {
+                                    stepCompute = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'cs_step' } });
+                                    stepBG = device.createBindGroup({ layout: stepCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 2, resource: { buffer: orbitalBodiesBuf } }, { binding: 3, resource: { buffer: orbitalTrailsBuf } }] });
+                                    mainBG = device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: pixelBuf } }, { binding: 2, resource: { buffer: orbitalBodiesBuf } }, { binding: 3, resource: { buffer: orbitalTrailsBuf } }] });
+                                } else if (v.key === 'lorenz') {
+                                    stepCompute = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'cs_step' } });
+                                    stepBG = device.createBindGroup({ layout: stepCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 2, resource: { buffer: lorenzTrailBuf } }] });
+                                    mainBG = device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: pixelBuf } }, { binding: 2, resource: { buffer: lorenzTrailBuf } }] });
+                                } else {
+                                    mainBG = device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: pixelBuf } }] });
+                                }
+                                pipelines.push({ mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG });
+                            }
+                            rt._studioGpu = { device, context, canvas, uniformBuf, orbitalBodiesBuf, orbitalTrailsBuf, pipelines };
+                            rt.dispatchToWasm(3, handlerId, 1, 0);
+                        } catch (_err) {
+                            rt._studioGpu = null;
+                            rt.dispatchToWasm(3, handlerId, 0, 0);
+                        }
+                    })();
+                    return 0;
+                },
+
+                web_gpu_studio_render: (modeIdx, w, h, t, p0, p1, p2, ux, uy) => {
+                    const g = rt._studioGpu;
+                    const p = g && g.pipelines[modeIdx];
+                    if (!p) return 0;
+                    g.device.queue.writeBuffer(g.uniformBuf, 0, new Float32Array([w, h, t, p0, p1, p2, ux, uy]));
+                    const enc = g.device.createCommandEncoder();
+                    if (p.stepCompute) {
+                        const sp = enc.beginComputePass();
+                        sp.setPipeline(p.stepCompute); sp.setBindGroup(0, p.stepBG); sp.dispatchWorkgroups(1); sp.end();
+                    }
+                    const cp = enc.beginComputePass();
+                    cp.setPipeline(p.mainCompute); cp.setBindGroup(0, p.mainBG);
+                    cp.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8)); cp.end();
+                    const rp = enc.beginRenderPass({
+                        colorAttachments: [{ view: g.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.03, g: 0.04, b: 0.06, a: 1 } }]
+                    });
+                    rp.setPipeline(p.renderPipe); rp.setBindGroup(0, p.renderBG); rp.draw(3); rp.end();
+                    g.device.queue.submit([enc.finish()]);
+                    return 1;
+                },
+
+                web_gpu_studio_launch_body: (idx, wx, wy, vx, vy) => {
+                    const g = rt._studioGpu;
+                    if (!g || !g.orbitalBodiesBuf) return 0;
+                    g.device.queue.writeBuffer(g.orbitalBodiesBuf, idx * 16, new Float32Array([wx, wy, vx, vy]));
+                    const tr = new Float32Array(64);
+                    for (let k = 0; k < 32; k++) { tr[k * 2] = wx; tr[k * 2 + 1] = wy; }
+                    g.device.queue.writeBuffer(g.orbitalTrailsBuf, idx * 256, tr);
+                    return 1;
+                },
+
+                // Thin WASM-VM fallback bridge
+                web_vm_is_ready: () => (typeof window !== 'undefined' && window._eshkolVM && window._eshkolVmEval) ? 1 : 0,
+
+                web_vm_eval_notify: (codePtr, handlerId) => {
+                    const code = rt.readString(codePtr);
+                    if (typeof window === 'undefined' || !window._eshkolVmEval) {
+                        rt.dispatchToWasm(3, handlerId, 0, 0);
+                        return 0;
+                    }
+                    window._eshkolVmEval(code, false)
+                        .then((r) => rt.dispatchToWasm(3, handlerId, r && !r.err ? rt.createHandle(r.out || '') : 0, 0))
+                        .catch(() => rt.dispatchToWasm(3, handlerId, 0, 0));
+                    return 0;
+                },
+
+                web_vm_eval_handle_notify: (codeHandle, handlerId) => {
+                    const code = rt.getHandle(codeHandle);
+                    if (typeof code !== 'string' || typeof window === 'undefined' || !window._eshkolVmEval) {
+                        rt.dispatchToWasm(3, handlerId, 0, 0);
+                        return 0;
+                    }
+                    window._eshkolVmEval(code, false)
+                        .then((r) => rt.dispatchToWasm(3, handlerId, r && !r.err ? rt.createHandle(r.out || '') : 0, 0))
+                        .catch(() => rt.dispatchToWasm(3, handlerId, 0, 0));
+                    return 0;
+                },
+
+                web_vm_orbital_list_str: (bufPtr, bufLen) => {
+                    if (!rt._vmOrbital) {
+                        rt._vmOrbital = [];
+                        for (let i = 0; i < 12; i++) {
+                            const a = (i / 12) * Math.PI * 2, r = 0.72 + 0.42 * (i % 4) / 3;
+                            const x = r * Math.cos(a), y = r * Math.sin(a), spd = 0.92 / Math.sqrt(r);
+                            rt._vmOrbital.push({ x, y, vx: -spd * Math.sin(a), vy: spd * Math.cos(a), energy: -0.7, trail: [[x, y]] });
+                        }
+                        rt._vmOrbIdx = 0;
+                    }
+                    const s = rt._vmOrbital.map((b) => `${b.x.toFixed(4)} ${b.y.toFixed(4)} ${b.vx.toFixed(4)} ${b.vy.toFixed(4)}`).join(' ');
+                    return rt.writeStringChars(bufPtr, s, bufLen);
+                },
+
+                web_vm_orbital_launch: (wx, wy, vx, vy) => {
+                    if (!rt._vmOrbital) return 0;
+                    const idx = (rt._vmOrbIdx++) % rt._vmOrbital.length;
+                    rt._vmOrbital[idx] = { x: wx, y: wy, vx, vy, energy: -0.6, trail: [[wx, wy]] };
+                    return 1;
+                },
+
+                web_vm_lorenz_last_str: (bufPtr, bufLen) => {
+                    if (!rt._vmLorenz) rt._vmLorenz = [[0.1, 0.0, 0.0]];
+                    const last = rt._vmLorenz[rt._vmLorenz.length - 1];
+                    return rt.writeStringChars(bufPtr, `${last[0].toFixed(5)} ${last[1].toFixed(5)} ${last[2].toFixed(5)}`, bufLen);
+                },
+
+                web_canvas_blit_vm: (modeIdx, canvasHandle, outHandle, a0, a1, a2) => {
+                    const canvas = rt.getHandle(canvasHandle);
+                    const out = rt.getHandle(outHandle);
+                    if (!canvas || typeof out !== 'string') return 0;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) return 0;
+                    if (modeIdx === 0 || modeIdx === 2) {
+                        if (!rt._vmOffscreen) {
+                            rt._vmOffscreen = document.createElement('canvas');
+                            rt._vmOffscreen.width = 32; rt._vmOffscreen.height = 18;
+                            rt._vmOffCtx = rt._vmOffscreen.getContext('2d');
+                            rt._vmImg = rt._vmOffCtx.createImageData(32, 18);
+                        }
+                        const lines = out.trim().split('\n'), data = rt._vmImg.data;
+                        for (let i = 0; i < Math.min(lines.length, 32 * 18); i++) {
+                            const idx = i * 4;
+                            if (modeIdx === 0) {
+                                const p = lines[i].trim().split(/\s+/);
+                                const d = parseFloat(p[0]) || 0, nx = parseFloat(p[1]) || 0, ny = parseFloat(p[2]) || 0;
+                                const light = Math.max(0, nx * 0.58 - ny * 0.72 + 0.44);
+                                if (d < 0) {
+                                    const rim = Math.exp(d * 5.2), spec = Math.pow(light, 5) * 0.52;
+                                    data[idx] = Math.min(255, 38 + light * 172 + rim * 48 + spec * 120);
+                                    data[idx + 1] = Math.min(255, 34 + light * 132 + rim * 40 + spec * 95);
+                                    data[idx + 2] = Math.min(255, 28 + light * 64 + rim * 26 + spec * 45);
+                                } else {
+                                    const line = Math.pow(0.5 + 0.5 * Math.cos(d * a0 * Math.PI), 10) * Math.exp(-d * 1.45);
+                                    const glow = Math.exp(-d * 6.5);
+                                    data[idx] = Math.min(255, 9 + glow * 80 + line * 42);
+                                    data[idx + 1] = Math.min(255, 12 + glow * 115 + line * 145);
+                                    data[idx + 2] = Math.min(255, 19 + glow * 110 + line * 140);
+                                }
+                            } else {
+                                const v = Math.max(-1, Math.min(1, (parseFloat(lines[i]) || 0) * 1.15));
+                                const c = Math.pow(0.5 + 0.5 * Math.cos(v * 14), 12) * Math.abs(v) * 45;
+                                const a = Math.abs(v);
+                                data[idx] = Math.min(255, 11 + a * (v >= 0 ? 212 : 79) + c);
+                                data[idx + 1] = Math.min(255, 14 + a * (v >= 0 ? 168 : 209) + c);
+                                data[idx + 2] = Math.min(255, 22 + a * (v >= 0 ? 83 : 197) + c);
+                            }
+                            data[idx + 3] = 255;
+                        }
+                        rt._vmOffCtx.putImageData(rt._vmImg, 0, 0);
+                        ctx.imageSmoothingEnabled = true;
+                        ctx.drawImage(rt._vmOffscreen, 0, 0, canvas.width, canvas.height);
+                    } else if (modeIdx === 1 && rt._vmOrbital) {
+                        const W = canvas.width, H = canvas.height, aspect = W / H;
+                        const toS = (wx, wy) => [(wx / (aspect * 1.45) * 0.5 + 0.5) * W, (wy / 1.45 * 0.5 + 0.5) * H];
+                        ctx.fillStyle = '#07090d'; ctx.fillRect(0, 0, W, H);
+                        const [s1x, s1y] = toS(-a0 * a1, 0), [s2x, s2y] = toS((1 - a0) * a1, 0);
+                        ctx.fillStyle = '#e7c882'; ctx.beginPath(); ctx.arc(s1x, s1y, 5, 0, Math.PI * 2); ctx.fill();
+                        ctx.fillStyle = '#4fd1c5'; ctx.beginPath(); ctx.arc(s2x, s2y, 4.5, 0, Math.PI * 2); ctx.fill();
+                        const lines = out.trim().split('\n');
+                        for (let i = 0; i < Math.min(lines.length, rt._vmOrbital.length); i++) {
+                            const p = lines[i].trim().split(/\s+/).map(Number);
+                            if (p.length < 5 || !p.every(Number.isFinite)) continue;
+                            const b = rt._vmOrbital[i];
+                            [b.x, b.y, b.vx, b.vy, b.energy] = p;
+                            b.trail.push([b.x, b.y]); if (b.trail.length > 36) b.trail.shift();
+                            const tc = Math.max(0, Math.min(1, (b.energy + 1.4) / 1.8));
+                            const r = Math.round(79 + tc * 152), g = Math.round(209 - tc * 9), bl = Math.round(197 - tc * 67);
+                            ctx.strokeStyle = `rgba(${r},${g},${bl},0.72)`; ctx.lineWidth = 1.6; ctx.beginPath();
+                            b.trail.forEach((pt, k) => { const [tx, ty] = toS(pt[0], pt[1]); k ? ctx.lineTo(tx, ty) : ctx.moveTo(tx, ty); });
+                            ctx.stroke();
+                            const [hx, hy] = toS(b.x, b.y);
+                            ctx.fillStyle = `rgb(${r},${g},${bl})`; ctx.beginPath(); ctx.arc(hx, hy, 2.4, 0, Math.PI * 2); ctx.fill();
+                        }
+                    } else if (modeIdx === 3 && rt._vmLorenz) {
+                        for (const line of out.trim().split('\n')) {
+                            const p = line.trim().split(/\s+/).map(Number);
+                            if (p.length >= 3 && p.every(Number.isFinite) && Math.abs(p[0]) < 500) {
+                                rt._vmLorenz.push([p[0], p[1], p[2]]);
+                                if (rt._vmLorenz.length > 420) rt._vmLorenz.shift();
+                            }
+                        }
+                        const W = canvas.width, H = canvas.height;
+                        ctx.fillStyle = '#07090d'; ctx.fillRect(0, 0, W, H);
+                        const yaw = a1 > 0.5 ? a0 * 1.4 : 0.55 + a2 * 0.28;
+                        const cy = Math.cos(yaw), sy = Math.sin(yaw);
+                        for (let i = 1; i < rt._vmLorenz.length; i++) {
+                            const pa = rt._vmLorenz[i - 1], pb = rt._vmLorenz[i], f = i / rt._vmLorenz.length;
+                            ctx.strokeStyle = `rgba(${Math.round(79 + f * 152)},${Math.round(209 - f * 9)},${Math.round(197 - f * 67)},${0.16 + f * 0.84})`;
+                            ctx.lineWidth = 1.2 + f;
+                            ctx.beginPath();
+                            ctx.moveTo(W * 0.5 + (pa[0] * cy - pa[1] * sy) * 5.4, H * 0.54 - (pa[2] - 25) * 5.4);
+                            ctx.lineTo(W * 0.5 + (pb[0] * cy - pb[1] * sy) * 5.4, H * 0.54 - (pb[2] - 25) * 5.4);
+                            ctx.stroke();
+                        }
+                    }
+                    return 1;
+                },
             }
         };
     }
 }
 
-// ─── Neo-Classical Progressive Enhancement Layer ──────────────────────────────
-// Modular browser-only enhancements layered cleanly on top of the WASM DOM
-// without altering any web_* import signature or breaking headless Node checks.
-const EshkolSiteEnhancer = (() => {
-    let activeCleanup = null;
-    let pagesIndexPromise = null;
-
-    const COLOR_MAP = {
-        'rgb(124, 58, 237)': '#d4a853',
-        'rgb(167, 139, 250)': '#e7c882',
-        'rgb(192, 132, 252)': '#d4a853',
-        'rgb(0, 255, 136)': '#4fd1c5',
-        'rgb(34, 197, 94)': '#4fd1c5',
-        'rgb(160, 160, 184)': '#a9a496',
-        'rgb(96, 96, 120)': '#78746a',
-        'rgb(232, 232, 240)': '#f3efe6'
-    };
-
-    const copyText = (text, button, label = 'Copy') => {
-        const done = () => {
-            button.textContent = 'Copied \u2713';
-            button.classList.add('copied');
-            setTimeout(() => {
-                button.textContent = label;
-                button.classList.remove('copied');
-            }, 1500);
-        };
-        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done).catch(() => {});
-            return;
-        }
-        try {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            ta.remove();
-            done();
-        } catch (_) {}
-    };
-
-    const detectPlatform = () => {
-        if (typeof navigator === 'undefined') return 'unix';
-        const raw = ((navigator.userAgentData && navigator.userAgentData.platform) ||
-                     navigator.platform || navigator.userAgent || '').toLowerCase();
-        if (raw.includes('win')) return 'windows';
-        if (raw.includes('mac')) return 'macos';
-        return 'unix';
-    };
-
-    const remapInlinePalette = (root) => {
-        if (!root || typeof root.querySelectorAll !== 'function') return;
-        for (const el of root.querySelectorAll('[style]')) {
-            const c = el.style.color;
-            if (c && COLOR_MAP[c]) el.style.color = COLOR_MAP[c];
-            if (el.style.borderTopColor === 'rgb(39, 39, 42)') el.style.borderTopColor = 'rgba(243, 239, 230, 0.10)';
-            if (el.style.borderBottomColor === 'rgb(39, 39, 42)') el.style.borderBottomColor = 'rgba(243, 239, 230, 0.10)';
-        }
-    };
-
-    const updateActiveNav = (path) => {
-        const norm = path === '/download' ? '/downloads' : (path || '/');
-        for (const link of document.querySelectorAll('.site-nav-links a')) {
-            const href = link.getAttribute('href');
-            link.classList.toggle('nav-active', href === norm);
-        }
-    };
-
-    // ── 1. One-Click OS-Auto-Detected Install Bar ─────────────────────────────
-    const buildInstallBar = () => {
-        const detected = detectPlatform();
-        const commands = [
-            { id: 'unix', label: 'macOS / Linux', shell: 'sh', cmd: 'curl -fsSL https://eshkol.ai/install.sh | sh' },
-            { id: 'windows', label: 'Windows PowerShell', shell: 'ps', cmd: 'irm https://eshkol.ai/install.ps1 | iex' },
-            { id: 'brew', label: 'Homebrew', shell: 'sh', cmd: 'brew install tsotchke/eshkol/eshkol' }
-        ];
-        let activeId = detected === 'windows' ? 'windows' : 'unix';
-
-        const bar = document.createElement('div');
-        bar.className = 'eshkol-install-bar';
-        bar.setAttribute('data-eshkol-install-bar', '1');
-
-        const tabsRow = document.createElement('div');
-        tabsRow.className = 'eshkol-install-tabs';
-        const tabGroup = document.createElement('div');
-        tabGroup.className = 'eshkol-install-tab-group';
-
-        const hint = document.createElement('span');
-        hint.className = 'eshkol-install-os-hint';
-        hint.textContent = detected === 'windows' ? 'Detected: Windows'
-                         : detected === 'macos' ? 'Detected: macOS' : 'Detected: Linux / Unix';
-
-        const cmdRow = document.createElement('div');
-        cmdRow.className = 'eshkol-install-cmd-row';
-        const codeEl = document.createElement('code');
-        codeEl.className = 'eshkol-install-code';
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'eshkol-copy-btn';
-        copyBtn.textContent = 'Copy';
-
-        const selectTab = (id) => {
-            activeId = id;
-            const entry = commands.find((c) => c.id === id) || commands[0];
-            codeEl.textContent = entry.cmd;
-            codeEl.dataset.shell = entry.shell;
-            for (const t of tabGroup.querySelectorAll('.eshkol-install-tab')) {
-                t.classList.toggle('active', t.dataset.tabId === id);
-            }
-        };
-
-        for (const item of commands) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'eshkol-install-tab';
-            btn.dataset.tabId = item.id;
-            btn.textContent = item.label;
-            btn.addEventListener('click', () => selectTab(item.id));
-            tabGroup.appendChild(btn);
-        }
-
-        copyBtn.addEventListener('click', () => {
-            const entry = commands.find((c) => c.id === activeId) || commands[0];
-            copyText(entry.cmd, copyBtn, 'Copy');
-        });
-
-        tabsRow.appendChild(tabGroup);
-        tabsRow.appendChild(hint);
-        cmdRow.appendChild(codeEl);
-        cmdRow.appendChild(copyBtn);
-
-        const footer = document.createElement('div');
-        footer.className = 'eshkol-install-footer';
-        const note = document.createElement('span');
-        note.textContent = 'Single-command installer · Zero runtime GC · Native LLVM 21';
-        const agentLinks = document.createElement('div');
-        agentLinks.className = 'eshkol-agent-links';
-        agentLinks.innerHTML =
-            '<span>For AI Agents:</span>' +
-            '<a href="/llms.txt" data-no-spa="1" target="_blank" rel="noopener">/llms.txt</a>' +
-            '<a href="/SKILL.md" data-no-spa="1" target="_blank" rel="noopener">/SKILL.md</a>';
-        footer.appendChild(note);
-        footer.appendChild(agentLinks);
-
-        bar.appendChild(tabsRow);
-        bar.appendChild(cmdRow);
-        bar.appendChild(footer);
-        selectTab(activeId);
-        return bar;
-    };
-
-    const mountInstallBar = (path) => {
-        const content = document.getElementById('content');
-        if (!content || content.querySelector('[data-eshkol-install-bar]')) return;
-        if (path === '/' || path === '') {
-            const legacy = content.querySelector('.install-cmd');
-            if (legacy && legacy.parentElement) {
-                legacy.replaceWith(buildInstallBar());
-            }
-        } else if (path === '/downloads' || path === '/download') {
-            const section = content.querySelector('.section');
-            const header = section && section.firstElementChild;
-            if (section && header) {
-                header.insertAdjacentElement('afterend', buildInstallBar());
-            }
-        }
-    };
-
-    // ── 2. Live 60 FPS Eshkol Visual Studio (100% Real Eshkol -> WGSL / WASM VM) ─
-    let visualsManifestPromise = null;
-    const loadVisualsManifest = () => {
-        if (!visualsManifestPromise) {
-            visualsManifestPromise = fetch('shaders/visuals_manifest.json')
-                .then((r) => {
-                    if (!r.ok) throw new Error('HTTP ' + r.status);
-                    return r.json();
-                })
-                .catch((err) => {
-                    visualsManifestPromise = null;
-                    throw err;
-                });
-        }
-        return visualsManifestPromise;
-    };
-
-    const mountVisualStudio = (runtime) => {
-        const content = document.getElementById('content');
-        if (!content || content.querySelector('#eshkol-visual-studio')) return;
-        const heroSplit = content.querySelector('.hero-split');
-        const heroSection = heroSplit ? heroSplit.closest('.section') : null;
-        if (!heroSection) return;
-
-        const section = document.createElement('section');
-        section.id = 'eshkol-visual-studio';
-        section.className = 'eshkol-studio-section';
-
-        section.innerHTML = `
-          <div class="eshkol-studio-card">
-            <div class="eshkol-studio-header">
-              <div class="eshkol-studio-title-wrap">
-                <span class="eshkol-studio-kicker">Eshkol &#x2192; WGSL &#x00b7; Live GPU</span>
-                <h2 class="eshkol-studio-title">Eshkol Visual Studio</h2>
-              </div>
-              <div class="eshkol-studio-status">
-                <span class="eshkol-runtime-badge" data-studio-backend>
-                  <span class="eshkol-runtime-dot"></span>
-                  Initializing&#x2026;
-                </span>
-                <span class="eshkol-fps-badge" data-studio-fps>-- FPS</span>
-                <button type="button" class="eshkol-mini-btn" data-studio-toggle>Pause</button>
-              </div>
-            </div>
-            <div class="eshkol-studio-tabs" role="tablist">
-              <button type="button" class="eshkol-studio-tab active" data-studio-mode="sdf">Exact-AD Gradient</button>
-              <button type="button" class="eshkol-studio-tab" data-studio-mode="orbital">Symplectic Orbits</button>
-              <button type="button" class="eshkol-studio-tab" data-studio-mode="wave">Wave Interference</button>
-              <button type="button" class="eshkol-studio-tab" data-studio-mode="lorenz">Lorenz Attractor</button>
-            </div>
-            <div class="eshkol-studio-body">
-              <div class="eshkol-studio-stage">
-                <canvas class="eshkol-studio-canvas" width="480" height="270"></canvas>
-                <div class="eshkol-studio-hint">
-                  <span data-studio-hint>Loading Eshkol visual kernels&#x2026;</span>
-                  <span data-studio-coords></span>
-                </div>
-              </div>
-              <div class="eshkol-studio-controls">
-                <p class="eshkol-studio-desc" data-studio-desc></p>
-                <div class="eshkol-slider-list" data-studio-sliders></div>
-                <div class="eshkol-studio-code-bar">
-                  <div class="eshkol-studio-code-tabs" role="tablist">
-                    <button type="button" class="eshkol-code-tab active" data-studio-code-tab="esk">Eshkol Source (.esk)</button>
-                    <button type="button" class="eshkol-code-tab" data-studio-code-tab="wgsl">Emitted WGSL</button>
-                  </div>
-                  <span class="eshkol-studio-provenance" data-studio-provenance></span>
-                </div>
-                <div class="eshkol-studio-actions">
-                  <button type="button" class="eshkol-mini-btn" data-studio-copy>Copy Eshkol</button>
-                  <button type="button" class="eshkol-mini-btn eshkol-mini-btn-accent" data-studio-try>Try in Playground &#x2197;</button>
-                </div>
-                <pre class="eshkol-studio-source" data-studio-source></pre>
-              </div>
-            </div>
-          </div>`;
-
-        heroSection.insertAdjacentElement('afterend', section);
-
-        const canvas = section.querySelector('canvas');
-        if (!canvas || typeof requestAnimationFrame !== 'function') return;
-
-        const backendEl = section.querySelector('[data-studio-backend]');
-        const fpsEl = section.querySelector('[data-studio-fps]');
-        const hintEl = section.querySelector('[data-studio-hint]');
-        const coordsEl = section.querySelector('[data-studio-coords]');
-        const descEl = section.querySelector('[data-studio-desc]');
-        const slidersEl = section.querySelector('[data-studio-sliders]');
-        const sourceEl = section.querySelector('[data-studio-source]');
-        const provEl = section.querySelector('[data-studio-provenance]');
-        const toggleBtn = section.querySelector('[data-studio-toggle]');
-        const copyBtn = section.querySelector('[data-studio-copy]');
-        const tryBtn = section.querySelector('[data-studio-try]');
-
-        const setBackendBadge = (label, cls) => {
-            if (!backendEl) return;
-            backendEl.classList.remove('is-webgpu', 'is-wasm');
-            if (cls) backendEl.classList.add(cls);
-            backendEl.innerHTML = `<span class="eshkol-runtime-dot"></span>${label}`;
-        };
-
-        let disposed = false;
-        let rafId = 0;
-        let mode = 'sdf';
-        let codeTab = 'esk';
-        let running = true;
-        let simTime = 0;
-        let pointer = { x: 0.42, y: -0.18, active: false };
-        const pinned = { sdf: null, wave: null, lorenz: null };
-        let lastOrbitalLaunchTs = 0;
-        const visualsByKey = Object.create(null);
-        const state = Object.create(null);
-
-        // Stateful simulation buffers shared with GPU or WASM VM
-        const NUM_BODIES = 24;
-        const TRAIL_LEN = 32;
-        const LORENZ_TRAIL = 384;
-        let nextLaunchIdx = 0;
-
-        const makeInitialOrbitalData = () => {
-            const bodies = new Float32Array(NUM_BODIES * 4);
-            const trails = new Float32Array(NUM_BODIES * TRAIL_LEN * 2);
-            for (let i = 0; i < NUM_BODIES; i++) {
-                const a = (i / NUM_BODIES) * Math.PI * 2;
-                const r = 0.72 + 0.48 * ((i * 7) % 11) / 10;
-                const x = r * Math.cos(a);
-                const y = r * Math.sin(a);
-                const spd = 0.92 / Math.sqrt(Math.max(0.35, r));
-                const vx = -spd * Math.sin(a);
-                const vy = spd * Math.cos(a);
-                bodies[i * 4 + 0] = x;
-                bodies[i * 4 + 1] = y;
-                bodies[i * 4 + 2] = vx;
-                bodies[i * 4 + 3] = vy;
-                for (let k = 0; k < TRAIL_LEN; k++) {
-                    trails[(i * TRAIL_LEN + k) * 2 + 0] = x;
-                    trails[(i * TRAIL_LEN + k) * 2 + 1] = y;
-                }
-            }
-            return { bodies, trails };
-        };
-
-        const makeInitialLorenzData = () => {
-            const data = new Float32Array(LORENZ_TRAIL * 4);
-            for (let i = 0; i < LORENZ_TRAIL; i++) {
-                data[i * 4 + 0] = 0.1;
-                data[i * 4 + 1] = 0.0;
-                data[i * 4 + 2] = 0.0;
-                data[i * 4 + 3] = 0.1;
-            }
-            return data;
-        };
-
-        // WebGPU runtime handles (populated only when navigator.gpu succeeds)
-        let gpu = null;
-
-        const renderCodePane = () => {
-            const v = visualsByKey[mode];
-            if (!v) return;
-            sourceEl.textContent = codeTab === 'wgsl' ? v.wgsl_source : v.esk_source;
-            if (provEl) {
-                provEl.textContent = codeTab === 'wgsl'
-                    ? `wgsl ${v.wgsl_sha256.slice(0, 10)}`
-                    : `esk ${v.esk_sha256.slice(0, 10)}`;
-            }
-            if (copyBtn) {
-                copyBtn.textContent = codeTab === 'wgsl' ? 'Copy WGSL' : 'Copy Eshkol';
-            }
-        };
-
-        const renderControls = () => {
-            const v = visualsByKey[mode];
-            if (!v) return;
-            descEl.textContent = v.desc;
-            hintEl.textContent = v.hint;
-            renderCodePane();
-            slidersEl.innerHTML = '';
-            for (const p of v.params) {
-                const row = document.createElement('div');
-                row.className = 'eshkol-slider-row';
-                const val = state[mode][p.key];
-                const decimals = p.step < 0.01 ? 3 : p.step < 1 ? 2 : 0;
-                row.innerHTML = `<div class="eshkol-slider-meta"><span>${p.label}</span><strong>${Number(val).toFixed(decimals)}</strong></div>`;
-                const input = document.createElement('input');
-                input.type = 'range';
-                input.min = p.min;
-                input.max = p.max;
-                input.step = p.step;
-                input.value = val;
-                input.addEventListener('input', () => {
-                    state[mode][p.key] = parseFloat(input.value);
-                    row.querySelector('strong').textContent = Number(input.value).toFixed(decimals);
-                });
-                row.appendChild(input);
-                slidersEl.appendChild(row);
-            }
-        };
-
-        for (const tab of section.querySelectorAll('[data-studio-mode]')) {
-            tab.addEventListener('click', () => {
-                mode = tab.dataset.studioMode;
-                for (const t of section.querySelectorAll('[data-studio-mode]')) {
-                    t.classList.toggle('active', t === tab);
-                }
-                renderControls();
-            });
-        }
-
-        for (const ctab of section.querySelectorAll('[data-studio-code-tab]')) {
-            ctab.addEventListener('click', () => {
-                codeTab = ctab.dataset.studioCodeTab;
-                for (const t of section.querySelectorAll('[data-studio-code-tab]')) {
-                    t.classList.toggle('active', t === ctab);
-                }
-                renderCodePane();
-            });
-        }
-
-        toggleBtn.addEventListener('click', () => {
-            running = !running;
-            toggleBtn.textContent = running ? 'Pause' : 'Resume';
-        });
-
-        copyBtn.addEventListener('click', () => {
-            const v = visualsByKey[mode];
-            if (!v) return;
-            const text = codeTab === 'wgsl' ? v.wgsl_source : v.esk_source;
-            copyText(text, copyBtn, codeTab === 'wgsl' ? 'Copy WGSL' : 'Copy Eshkol');
-        });
-
-        if (tryBtn) {
-            tryBtn.addEventListener('click', () => {
-                const v = visualsByKey[mode];
-                if (v) openInPlayground(v.esk_source);
-            });
-        }
-
-        // VM fallback orbital & Lorenz states (updated ONLY by eshkol-vm.wasm)
-        const vmOrbitalBodies = [];
-        const initVmOrbital = () => {
-            vmOrbitalBodies.length = 0;
-            for (let i = 0; i < 12; i++) {
-                const a = (i / 12) * Math.PI * 2;
-                const r = 0.72 + 0.42 * (i % 4) / 3;
-                const x = r * Math.cos(a), y = r * Math.sin(a);
-                const spd = 0.92 / Math.sqrt(r);
-                vmOrbitalBodies.push({
-                    x, y, vx: -spd * Math.sin(a), vy: spd * Math.cos(a),
-                    energy: -0.7, trail: [[x, y]]
-                });
-            }
-        };
-        initVmOrbital();
-        const vmLorenzPts = [[0.1, 0.0, 0.0]];
-
-        const launchOrbitalBody = (nx, ny) => {
-            const aspect = canvas.width / canvas.height;
-            const wx = (nx * 2 - 1) * aspect * 1.45;
-            const wy = (ny * 2 - 1) * 1.45;
-            const r = Math.hypot(wx, wy) + 0.05;
-            const spd = 0.92 / Math.sqrt(Math.max(0.35, r));
-            const vx = -spd * (wy / r);
-            const vy = spd * (wx / r);
-            if (gpu && gpu.orbitalBodiesBuf && gpu.orbitalTrailsBuf) {
-                const idx = nextLaunchIdx % NUM_BODIES;
-                nextLaunchIdx++;
-                gpu.device.queue.writeBuffer(
-                    gpu.orbitalBodiesBuf, idx * 16, new Float32Array([wx, wy, vx, vy])
-                );
-                const tr = new Float32Array(TRAIL_LEN * 2);
-                for (let k = 0; k < TRAIL_LEN; k++) {
-                    tr[k * 2] = wx;
-                    tr[k * 2 + 1] = wy;
-                }
-                gpu.device.queue.writeBuffer(
-                    gpu.orbitalTrailsBuf, idx * TRAIL_LEN * 8, tr
-                );
-            } else {
-                const idx = nextLaunchIdx % vmOrbitalBodies.length;
-                nextLaunchIdx++;
-                vmOrbitalBodies[idx] = { x: wx, y: wy, vx, vy, energy: -0.6, trail: [[wx, wy]] };
-            }
-        };
-
-        const handlePointer = (e, inject, isDown = false) => {
-            const rect = canvas.getBoundingClientRect();
-            const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-            const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-            const aspect = canvas.width / canvas.height;
-            pointer.x = (nx * 2 - 1) * aspect;
-            pointer.y = (ny * 2 - 1);
-            coordsEl.textContent = `(${pointer.x.toFixed(2)}, ${(-pointer.y).toFixed(2)})`;
-            if (inject) {
-                if (mode === 'sdf') {
-                    pinned.sdf = { x: pointer.x * 0.72, y: pointer.y * 0.72 };
-                } else if (mode === 'wave') {
-                    pinned.wave = { x: pointer.x * 0.8, y: pointer.y * 0.8 };
-                } else if (mode === 'lorenz') {
-                    pinned.lorenz = { x: pointer.x };
-                } else if (mode === 'orbital') {
-                    const now = performance.now();
-                    if (isDown || now - lastOrbitalLaunchTs >= 140) {
-                        lastOrbitalLaunchTs = now;
-                        launchOrbitalBody(nx, ny);
-                    }
-                }
-            }
-        };
-
-        canvas.addEventListener('pointerdown', (e) => { pointer.active = true; handlePointer(e, true, true); });
-        canvas.addEventListener('pointermove', (e) => handlePointer(e, pointer.active, false));
-        canvas.addEventListener('dblclick', () => {
-            if (mode in pinned) pinned[mode] = null;
-        });
-        const onPointerUp = () => { pointer.active = false; };
-        window.addEventListener('pointerup', onPointerUp);
-
-        const getUniformValues = () => {
-            const w = canvas.width;
-            const h = canvas.height;
-            const s = state[mode] || {};
-            if (mode === 'sdf') {
-                const ax = pinned.sdf ? pinned.sdf.x : -0.58 * Math.cos(simTime * 0.8);
-                const ay = pinned.sdf ? pinned.sdf.y : -0.34 * Math.sin(simTime * 0.9);
-                return new Float32Array([w, h, simTime, s.beta, s.speed, s.contours, ax, ay]);
-            }
-            if (mode === 'orbital') {
-                return new Float32Array([w, h, simTime, s.mu, s.dt, s.sep, pointer.x, pointer.y]);
-            }
-            if (mode === 'wave') {
-                const sx = pinned.wave ? pinned.wave.x : 0.0;
-                const sy = pinned.wave ? pinned.wave.y : 0.28 * Math.sin(simTime * 0.7);
-                return new Float32Array([w, h, simTime, s.freq, s.damp, s.speed, sx, sy]);
-            }
-            return new Float32Array([
-                w, h, simTime, s.rho, s.sigma, s.beta,
-                pinned.lorenz ? pinned.lorenz.x : pointer.x,
-                pinned.lorenz ? 1.0 : 0.0
-            ]);
-        };
-
-        // ── Path A: 100% Real WebGPU (Eshkol-emitted WGSL compute + render) ──
-        const tryInitWebGPU = async () => {
-            if (typeof navigator === 'undefined' || !navigator.gpu) return null;
-            let device = runtime && runtime.webgpuBackend && runtime.webgpuBackend.device;
-            if (!device) {
-                const adapter = await navigator.gpu.requestAdapter();
-                if (!adapter) return null;
-                device = await adapter.requestDevice();
-            }
-            if (!device || disposed) return null;
-            const context = canvas.getContext('webgpu');
-            if (!context) return null;
-            const format = navigator.gpu.getPreferredCanvasFormat();
-            context.configure({ device, format, alphaMode: 'opaque' });
-
-            const uniformBuf = device.createBuffer({
-                size: 32,
-                usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-            });
-            const pixelBuf = device.createBuffer({
-                size: canvas.width * canvas.height * 4,
-                usage: GPUBufferUsage.STORAGE
-            });
-
-            const orbInit = makeInitialOrbitalData();
-            const orbitalBodiesBuf = device.createBuffer({
-                size: orbInit.bodies.byteLength,
-                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-            });
-            device.queue.writeBuffer(orbitalBodiesBuf, 0, orbInit.bodies);
-            const orbitalTrailsBuf = device.createBuffer({
-                size: orbInit.trails.byteLength,
-                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-            });
-            device.queue.writeBuffer(orbitalTrailsBuf, 0, orbInit.trails);
-
-            const lorInit = makeInitialLorenzData();
-            const lorenzTrailBuf = device.createBuffer({
-                size: lorInit.byteLength,
-                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-            });
-            device.queue.writeBuffer(lorenzTrailBuf, 0, lorInit);
-
-            const pipelines = Object.create(null);
-            for (const key of Object.keys(visualsByKey)) {
-                const v = visualsByKey[key];
-                const mod = device.createShaderModule({ label: v.id, code: v.wgsl_source });
-                if (typeof mod.getCompilationInfo === 'function') {
-                    const info = await mod.getCompilationInfo();
-                    const errs = info.messages.filter((m) => m.type === 'error');
-                    if (errs.length > 0) {
-                        throw new Error(`WGSL compile error in ${v.id}: ${errs[0].message}`);
-                    }
-                }
-                const mainCompute = device.createComputePipeline({
-                    layout: 'auto',
-                    compute: { module: mod, entryPoint: 'cs_main' }
-                });
-                const renderPipe = device.createRenderPipeline({
-                    layout: 'auto',
-                    vertex: { module: mod, entryPoint: 'vs_main' },
-                    fragment: { module: mod, entryPoint: 'fs_main', targets: [{ format }] },
-                    primitive: { topology: 'triangle-list' }
-                });
-                const renderBG = device.createBindGroup({
-                    layout: renderPipe.getBindGroupLayout(0),
-                    entries: [
-                        { binding: 0, resource: { buffer: uniformBuf } },
-                        { binding: 4, resource: { buffer: pixelBuf } }
-                    ]
-                });
-
-                let stepCompute = null;
-                let stepBG = null;
-                let mainBG = null;
-                if (key === 'orbital') {
-                    stepCompute = device.createComputePipeline({
-                        layout: 'auto',
-                        compute: { module: mod, entryPoint: 'cs_step' }
-                    });
-                    stepBG = device.createBindGroup({
-                        layout: stepCompute.getBindGroupLayout(0),
-                        entries: [
-                            { binding: 0, resource: { buffer: uniformBuf } },
-                            { binding: 2, resource: { buffer: orbitalBodiesBuf } },
-                            { binding: 3, resource: { buffer: orbitalTrailsBuf } }
-                        ]
-                    });
-                    mainBG = device.createBindGroup({
-                        layout: mainCompute.getBindGroupLayout(0),
-                        entries: [
-                            { binding: 0, resource: { buffer: uniformBuf } },
-                            { binding: 1, resource: { buffer: pixelBuf } },
-                            { binding: 2, resource: { buffer: orbitalBodiesBuf } },
-                            { binding: 3, resource: { buffer: orbitalTrailsBuf } }
-                        ]
-                    });
-                } else if (key === 'lorenz') {
-                    stepCompute = device.createComputePipeline({
-                        layout: 'auto',
-                        compute: { module: mod, entryPoint: 'cs_step' }
-                    });
-                    stepBG = device.createBindGroup({
-                        layout: stepCompute.getBindGroupLayout(0),
-                        entries: [
-                            { binding: 0, resource: { buffer: uniformBuf } },
-                            { binding: 2, resource: { buffer: lorenzTrailBuf } }
-                        ]
-                    });
-                    mainBG = device.createBindGroup({
-                        layout: mainCompute.getBindGroupLayout(0),
-                        entries: [
-                            { binding: 0, resource: { buffer: uniformBuf } },
-                            { binding: 1, resource: { buffer: pixelBuf } },
-                            { binding: 2, resource: { buffer: lorenzTrailBuf } }
-                        ]
-                    });
-                } else {
-                    mainBG = device.createBindGroup({
-                        layout: mainCompute.getBindGroupLayout(0),
-                        entries: [
-                            { binding: 0, resource: { buffer: uniformBuf } },
-                            { binding: 1, resource: { buffer: pixelBuf } }
-                        ]
-                    });
-                }
-                pipelines[key] = { mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG };
-            }
-
-            return {
-                device, context, uniformBuf, pixelBuf,
-                orbitalBodiesBuf, orbitalTrailsBuf, lorenzTrailBuf, pipelines
-            };
-        };
-
-        const renderWebGPUFrame = () => {
-            const p = gpu.pipelines[mode];
-            if (!p) return;
-            gpu.device.queue.writeBuffer(gpu.uniformBuf, 0, getUniformValues());
-            const encoder = gpu.device.createCommandEncoder();
-            if (p.stepCompute) {
-                const sp = encoder.beginComputePass();
-                sp.setPipeline(p.stepCompute);
-                sp.setBindGroup(0, p.stepBG);
-                sp.dispatchWorkgroups(1);
-                sp.end();
-            }
-            const cp = encoder.beginComputePass();
-            cp.setPipeline(p.mainCompute);
-            cp.setBindGroup(0, p.mainBG);
-            cp.dispatchWorkgroups(Math.ceil(canvas.width / 8), Math.ceil(canvas.height / 8));
-            cp.end();
-
-            const view = gpu.context.getCurrentTexture().createView();
-            const rp = encoder.beginRenderPass({
-                colorAttachments: [{
-                    view,
-                    loadOp: 'clear',
-                    storeOp: 'store',
-                    clearValue: { r: 0.03, g: 0.04, b: 0.06, a: 1.0 }
-                }]
-            });
-            rp.setPipeline(p.renderPipe);
-            rp.setBindGroup(0, p.renderBG);
-            rp.draw(3);
-            rp.end();
-            gpu.device.queue.submit([encoder.finish()]);
-        };
-
-        // ── Path B: Real Eshkol WASM VM Fallback (eshkol-vm.wasm) ───────────
-        let ctx2d = null;
-        const vmGridW = 32, vmGridH = 18;
-        let offscreen = null;
-        let offCtx = null;
-        let imgData = null;
-        const loadedInVm = new Set();
-        let vmBusy = false;
-
-        const ensureVmModeLoaded = async (k) => {
-            if (loadedInVm.has(k)) return true;
-            const v = visualsByKey[k];
-            if (!v || !window._eshkolVM || !window._eshkolVmEval) return false;
-            const res = await window._eshkolVmEval(v.esk_source, false);
-            if (!res.err) {
-                loadedInVm.add(k);
-                return true;
-            }
-            return false;
-        };
-
-        const evalVmWithReload = async (k, expr) => {
-            if (!(await ensureVmModeLoaded(k))) return null;
-            let res = await window._eshkolVmEval(expr, false);
-            if (res.err && /unbound|undefined/i.test(res.err)) {
-                loadedInVm.delete(k);
-                if (!(await ensureVmModeLoaded(k))) return null;
-                res = await window._eshkolVmEval(expr, false);
-            }
-            return res.err ? null : res.out;
-        };
-
-        const stepVmFallback = async () => {
-            if (vmBusy || disposed || !ctx2d || !window._eshkolVM || !window._eshkolVmEval) return;
-            vmBusy = true;
-            const activeMode = mode;
-            const s = state[activeMode] || {};
-            try {
-                if (activeMode === 'sdf') {
-                    const ax = pinned.sdf ? pinned.sdf.x : -0.58 * Math.cos(simTime * 0.8);
-                    const ay = pinned.sdf ? pinned.sdf.y : -0.34 * Math.sin(simTime * 0.9);
-                    const expr = `(vm-eval-ad-grid ${vmGridW} ${vmGridH} ${simTime.toFixed(4)} ${s.beta.toFixed(3)} ${ax.toFixed(4)} ${ay.toFixed(4)})`;
-                    const out = await evalVmWithReload('sdf', expr);
-                    if (!out || disposed || mode !== 'sdf') return;
-                    const lines = out.trim().split('\n');
-                    const data = imgData.data;
-                    const contours = s.contours;
-                    for (let i = 0; i < Math.min(lines.length, vmGridW * vmGridH); i++) {
-                        const parts = lines[i].trim().split(/\s+/);
-                        const d = parseFloat(parts[0]) || 0;
-                        const nx = parseFloat(parts[1]) || 0;
-                        const ny = parseFloat(parts[2]) || 0;
-                        const light = Math.max(0, nx * 0.58 - ny * 0.72 + 0.44);
-                        const idx = i * 4;
-                        if (d < 0) {
-                            const rim = Math.exp(d * 5.2);
-                            const spec = Math.pow(light, 5) * 0.52;
-                            data[idx]     = Math.min(255, 38 + light * 172 + rim * 48 + spec * 120);
-                            data[idx + 1] = Math.min(255, 34 + light * 132 + rim * 40 + spec * 95);
-                            data[idx + 2] = Math.min(255, 28 + light * 64 + rim * 26 + spec * 45);
-                        } else {
-                            const iso = 0.5 + 0.5 * Math.cos(d * contours * Math.PI);
-                            const line = Math.pow(iso, 10) * Math.exp(-d * 1.45);
-                            const glow = Math.exp(-d * 6.5);
-                            data[idx]     = Math.min(255, 9 + glow * 80 + line * 42);
-                            data[idx + 1] = Math.min(255, 12 + glow * 115 + line * 145);
-                            data[idx + 2] = Math.min(255, 19 + glow * 110 + line * 140);
-                        }
-                        data[idx + 3] = 255;
-                    }
-                    offCtx.putImageData(imgData, 0, 0);
-                    ctx2d.imageSmoothingEnabled = true;
-                    ctx2d.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
-                } else if (activeMode === 'wave') {
-                    const sx = pinned.wave ? pinned.wave.x : 0.0;
-                    const sy = pinned.wave ? pinned.wave.y : 0.28 * Math.sin(simTime * 0.7);
-                    const expr = `(vm-eval-wave-grid ${vmGridW} ${vmGridH} ${simTime.toFixed(4)} ${s.freq.toFixed(3)} ${s.damp.toFixed(3)} ${sx.toFixed(4)} ${sy.toFixed(4)})`;
-                    const out = await evalVmWithReload('wave', expr);
-                    if (!out || disposed || mode !== 'wave') return;
-                    const lines = out.trim().split('\n');
-                    const data = imgData.data;
-                    for (let i = 0; i < Math.min(lines.length, vmGridW * vmGridH); i++) {
-                        const v = Math.max(-1, Math.min(1, (parseFloat(lines[i]) || 0) * 1.15));
-                        const contour = Math.pow(0.5 + 0.5 * Math.cos(v * 14), 12) * Math.abs(v) * 45;
-                        const idx = i * 4;
-                        if (v >= 0) {
-                            data[idx]     = Math.min(255, 11 + v * 212 + contour);
-                            data[idx + 1] = Math.min(255, 14 + v * 168 + contour);
-                            data[idx + 2] = Math.min(255, 22 + v * 83 + contour);
-                        } else {
-                            const a = -v;
-                            data[idx]     = Math.min(255, 11 + a * 79 + contour);
-                            data[idx + 1] = Math.min(255, 14 + a * 209 + contour);
-                            data[idx + 2] = Math.min(255, 22 + a * 197 + contour);
-                        }
-                        data[idx + 3] = 255;
-                    }
-                    offCtx.putImageData(imgData, 0, 0);
-                    ctx2d.imageSmoothingEnabled = true;
-                    ctx2d.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
-                } else if (activeMode === 'orbital') {
-                    const flat = vmOrbitalBodies
-                        .map((b) => `${b.x.toFixed(5)} ${b.y.toFixed(5)} ${b.vx.toFixed(5)} ${b.vy.toFixed(5)}`)
-                        .join(' ');
-                    const expr = `(vm-eval-orbital-step (list ${flat}) ${s.dt.toFixed(4)} ${s.mu.toFixed(4)} ${s.sep.toFixed(4)})`;
-                    const out = await evalVmWithReload('orbital', expr);
-                    if (!out || disposed || mode !== 'orbital') return;
-                    const lines = out.trim().split('\n');
-                    const W = canvas.width, H = canvas.height;
-                    const aspect = W / H;
-                    const toScreen = (wx, wy) => [
-                        (wx / (aspect * 1.45) * 0.5 + 0.5) * W,
-                        (wy / 1.45 * 0.5 + 0.5) * H
-                    ];
-                    ctx2d.fillStyle = '#07090d';
-                    ctx2d.fillRect(0, 0, W, H);
-                    const [s1x, s1y] = toScreen(-s.mu * s.sep, 0);
-                    const [s2x, s2y] = toScreen((1 - s.mu) * s.sep, 0);
-                    ctx2d.fillStyle = '#e7c882';
-                    ctx2d.beginPath(); ctx2d.arc(s1x, s1y, 5, 0, Math.PI * 2); ctx2d.fill();
-                    ctx2d.fillStyle = '#4fd1c5';
-                    ctx2d.beginPath(); ctx2d.arc(s2x, s2y, 4.5, 0, Math.PI * 2); ctx2d.fill();
-
-                    for (let i = 0; i < Math.min(lines.length, vmOrbitalBodies.length); i++) {
-                        const parts = lines[i].trim().split(/\s+/).map(Number);
-                        if (parts.length < 5 || !parts.every(Number.isFinite)) continue;
-                        const b = vmOrbitalBodies[i];
-                        [b.x, b.y, b.vx, b.vy, b.energy] = parts;
-                        b.trail.push([b.x, b.y]);
-                        if (b.trail.length > 36) b.trail.shift();
-                        const tc = Math.max(0, Math.min(1, (b.energy + 1.4) / 1.8));
-                        const r = Math.round(79 + tc * (231 - 79));
-                        const g = Math.round(209 + tc * (200 - 209));
-                        const bl = Math.round(197 + tc * (130 - 197));
-                        ctx2d.strokeStyle = `rgba(${r},${g},${bl},0.72)`;
-                        ctx2d.lineWidth = 1.6;
-                        ctx2d.beginPath();
-                        for (let k = 0; k < b.trail.length; k++) {
-                            const [tx, ty] = toScreen(b.trail[k][0], b.trail[k][1]);
-                            if (k === 0) ctx2d.moveTo(tx, ty);
-                            else ctx2d.lineTo(tx, ty);
-                        }
-                        ctx2d.stroke();
-                        const [hx, hy] = toScreen(b.x, b.y);
-                        ctx2d.fillStyle = `rgb(${r},${g},${bl})`;
-                        ctx2d.beginPath(); ctx2d.arc(hx, hy, 2.4, 0, Math.PI * 2); ctx2d.fill();
-                    }
-                } else if (activeMode === 'lorenz') {
-                    const last = vmLorenzPts[vmLorenzPts.length - 1];
-                    const expr = `(vm-eval-lorenz-steps ${last[0].toFixed(5)} ${last[1].toFixed(5)} ${last[2].toFixed(5)} 10 0.008 ${s.rho.toFixed(3)} ${s.sigma.toFixed(3)} ${s.beta.toFixed(3)})`;
-                    const out = await evalVmWithReload('lorenz', expr);
-                    if (!out || disposed || mode !== 'lorenz') return;
-                    for (const line of out.trim().split('\n')) {
-                        const parts = line.trim().split(/\s+/).map(Number);
-                        if (parts.length >= 3 && parts.every(Number.isFinite) && Math.abs(parts[0]) < 500) {
-                            vmLorenzPts.push([parts[0], parts[1], parts[2]]);
-                            if (vmLorenzPts.length > 420) vmLorenzPts.shift();
-                        }
-                    }
-                    const W = canvas.width, H = canvas.height;
-                    ctx2d.fillStyle = '#07090d';
-                    ctx2d.fillRect(0, 0, W, H);
-                    const yaw = pinned.lorenz ? pinned.lorenz.x * 1.4 : 0.55 + simTime * 0.28;
-                    const cy = Math.cos(yaw), sy = Math.sin(yaw);
-                    const scale = 5.4;
-                    for (let i = 1; i < vmLorenzPts.length; i++) {
-                        const a = vmLorenzPts[i - 1], b = vmLorenzPts[i];
-                        const ax = a[0] * cy - a[1] * sy, az = a[2] - 25;
-                        const bx = b[0] * cy - b[1] * sy, bz = b[2] - 25;
-                        const frac = i / vmLorenzPts.length;
-                        const r = Math.round(79 + frac * (231 - 79));
-                        const g = Math.round(209 + frac * (200 - 209));
-                        const bl = Math.round(197 + frac * (130 - 197));
-                        ctx2d.strokeStyle = `rgba(${r},${g},${bl},${0.16 + frac * 0.84})`;
-                        ctx2d.lineWidth = 1.2 + frac * 1.0;
-                        ctx2d.beginPath();
-                        ctx2d.moveTo(W * 0.5 + ax * scale, H * 0.54 - az * scale);
-                        ctx2d.lineTo(W * 0.5 + bx * scale, H * 0.54 - bz * scale);
-                        ctx2d.stroke();
-                    }
-                }
-            } finally {
-                vmBusy = false;
-            }
-        };
-
-        // Bootstrap manifest -> WebGPU (or real Eshkol WASM VM fallback) -> RAF loop
-        loadVisualsManifest().then(async (manifest) => {
-            if (disposed || !document.body.contains(section)) return;
-            for (const v of manifest.visuals || []) {
-                visualsByKey[v.key] = v;
-                state[v.key] = Object.create(null);
-                for (const p of v.params) state[v.key][p.key] = p.value;
-            }
-            renderControls();
-
-            try {
-                gpu = await tryInitWebGPU();
-            } catch (_err) {
-                gpu = null;
-            }
-            if (disposed || !document.body.contains(section)) return;
-
-            if (gpu) {
-                setBackendBadge('WebGPU \u00b7 Eshkol \u2192 WGSL', 'is-webgpu');
-            } else {
-                setBackendBadge('Eshkol WASM VM', 'is-wasm');
-                ctx2d = canvas.getContext('2d');
-                offscreen = document.createElement('canvas');
-                offscreen.width = vmGridW;
-                offscreen.height = vmGridH;
-                offCtx = offscreen.getContext('2d');
-                imgData = offCtx.createImageData(vmGridW, vmGridH);
-            }
-
-            let lastTs = performance.now();
-            let fpsFrames = 0;
-            let fpsWindow = lastTs;
-            const frame = (ts) => {
-                if (disposed || !document.body.contains(section)) return;
-                rafId = requestAnimationFrame(frame);
-                const dt = Math.min(0.05, (ts - lastTs) / 1000);
-                lastTs = ts;
-                if (running) {
-                    const spd = (mode === 'sdf' || mode === 'wave') && state[mode]
-                        ? (state[mode].speed ?? 1.0)
-                        : 1.0;
-                    simTime += dt * spd;
-                    if (gpu) {
-                        renderWebGPUFrame();
-                    } else {
-                        stepVmFallback();
-                    }
-                }
-                fpsFrames++;
-                if (ts - fpsWindow >= 350) {
-                    const fps = Math.round((fpsFrames * 1000) / (ts - fpsWindow));
-                    fpsEl.textContent = running ? `${fps} FPS` : 'Paused';
-                    fpsFrames = 0;
-                    fpsWindow = ts;
-                }
-            };
-            rafId = requestAnimationFrame(frame);
-        }).catch(() => {
-            if (!disposed) setBackendBadge('Visuals Unavailable', '');
-        });
-
-        activeCleanup = () => {
-            disposed = true;
-            if (rafId) cancelAnimationFrame(rafId);
-            window.removeEventListener('pointerup', onPointerUp);
-        };
-    };
-
-    // ── 3. Upgraded Multi-Line REPL & Preset Chips ────────────────────────────
-    const REPL_PRESETS = [
-        { label: 'd/dx x³', code: '(derivative (lambda (x) (* x x x)) 2.0)' },
-        { label: 'Exact Rationals', code: '(+ 1/3 1/6)' },
-        { label: 'Map Squares', code: "(map (lambda (x) (* x x)) '(1 2 3 4 5))" },
-        { label: 'Fibonacci', code: '(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))\n(fib 15)' },
-        { label: 'KB Unify', code: "(define kb (make-kb))\n(kb-assert! kb (make-fact '(parent alice bob)))\n(kb-query kb '(parent alice ?who))" }
-    ];
-
-    const enhanceRepl = () => {
-        const terminal = document.querySelector('.repl-terminal');
-        const oldInput = document.getElementById('repl-input');
-        const output = document.getElementById('repl-output');
-        if (!terminal || !oldInput || !output || terminal.dataset.enhancedRepl) return;
-        terminal.dataset.enhancedRepl = '1';
-
-        // Upgrade single-line input to multi-line auto-sizing textarea
-        const ta = document.createElement('textarea');
-        ta.id = 'repl-input';
-        ta.className = 'repl-input-textarea';
-        ta.rows = 1;
-        ta.placeholder = 'Enter Eshkol expression (Enter to eval · Shift+Enter for newline)';
-        ta.autocomplete = 'off';
-        ta.spellcheck = false;
-        const autoSize = () => {
-            ta.style.height = 'auto';
-            ta.style.height = Math.min(160, ta.scrollHeight) + 'px';
-        };
-        ta.addEventListener('input', autoSize);
-        oldInput.replaceWith(ta);
-
-        // Add Clear & Run buttons to titlebar
-        const titlebar = terminal.querySelector('.repl-titlebar');
-        if (titlebar) {
-            const actions = document.createElement('div');
-            actions.className = 'repl-action-group';
-            const clearBtn = document.createElement('button');
-            clearBtn.type = 'button';
-            clearBtn.className = 'eshkol-mini-btn';
-            clearBtn.textContent = 'Clear';
-            clearBtn.addEventListener('click', () => { output.textContent = ''; });
-            const runBtn = document.createElement('button');
-            runBtn.type = 'button';
-            runBtn.className = 'runnable-btn-run';
-            runBtn.textContent = 'Eval \u25b6';
-            runBtn.addEventListener('click', () => {
-                ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-            });
-            actions.appendChild(clearBtn);
-            actions.appendChild(runBtn);
-            titlebar.appendChild(actions);
-        }
-
-        // Mount click-to-run preset chips bar
-        const presets = document.createElement('div');
-        presets.className = 'repl-presets-bar';
-        const label = document.createElement('span');
-        label.className = 'repl-presets-label';
-        label.textContent = 'Presets:';
-        presets.appendChild(label);
-        for (const p of REPL_PRESETS) {
-            const chip = document.createElement('button');
-            chip.type = 'button';
-            chip.className = 'repl-preset-chip';
-            chip.textContent = p.label;
-            chip.addEventListener('click', () => {
-                ta.value = p.code;
-                autoSize();
-                ta.focus();
-                ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-            });
-            presets.appendChild(chip);
-        }
-        output.insertAdjacentElement('beforebegin', presets);
-
-        // Load snippet passed via "Try in Playground" (sessionStorage or #code=...)
-        let pendingCode = null;
-        try {
-            pendingCode = sessionStorage.getItem('eshkol_playground_snippet');
-            if (pendingCode) sessionStorage.removeItem('eshkol_playground_snippet');
-        } catch (_) {}
-        if (!pendingCode && window.location && window.location.hash && window.location.hash.startsWith('#code=')) {
-            try { pendingCode = decodeURIComponent(window.location.hash.slice(6)); } catch (_) {}
-        }
-        if (pendingCode) {
-            ta.value = pendingCode;
-            autoSize();
-            ta.focus();
-            let tries = 0;
-            const tryAutoEval = () => {
-                if (!document.body.contains(ta)) return;
-                if (window._eshkolVM) {
-                    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-                } else if (tries++ < 40) {
-                    setTimeout(tryAutoEval, 200);
-                }
-            };
-            setTimeout(tryAutoEval, 120);
-        }
-    };
-
-    const openInPlayground = (code) => {
-        try { sessionStorage.setItem('eshkol_playground_snippet', code); } catch (_) {}
-        if (typeof window._eshkolNavigate === 'function') {
-            window._eshkolNavigate('/playground');
-        } else {
-            window.location.href = '/playground#code=' + encodeURIComponent(code);
-        }
-    };
-
-    // ── 4. Instant Docs Search, Mobile Drawer & Reading UX ────────────────────
-    let tocObserver = null;
-    const loadPagesIndex = () => {
-        if (!pagesIndexPromise && typeof fetch === 'function') {
-            pagesIndexPromise = fetch('/content/pages.json')
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null);
-        }
-        return pagesIndexPromise || Promise.resolve(null);
-    };
-
-    const mountMobileNavDrawer = (sidebar) => {
-        const layout = sidebar && sidebar.closest('.docs-layout');
-        if (!layout || layout.querySelector('.eshkol-mobile-nav-toggle')) return;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'eshkol-mobile-nav-toggle';
-        btn.setAttribute('aria-expanded', 'false');
-        btn.innerHTML = '<span>Browse Navigation</span><span class="eshkol-mobile-nav-chevron">\u25be</span>';
-        btn.addEventListener('click', () => {
-            const open = sidebar.classList.toggle('is-mobile-open');
-            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        });
-        layout.insertBefore(btn, sidebar);
-    };
-
-    const mountDocsSearch = () => {
-        const sidebar = document.querySelector('.docs-sidebar');
-        if (!sidebar) return;
-        mountMobileNavDrawer(sidebar);
-        let wrap = sidebar.querySelector('.eshkol-docs-search');
-        if (!wrap) {
-            wrap = document.createElement('div');
-            wrap.className = 'eshkol-docs-search';
-            wrap.innerHTML =
-                '<input type="search" placeholder="Filter documentation\u2026" aria-label="Filter documentation" autocomplete="off">' +
-                '<kbd>/</kbd>' +
-                '<div class="eshkol-docs-search-meta" aria-live="polite"></div>';
-            sidebar.insertBefore(wrap, sidebar.firstChild);
-
-            const input = wrap.querySelector('input');
-            const meta = wrap.querySelector('.eshkol-docs-search-meta');
-            let pageLookup = new Map();
-
-            loadPagesIndex().then((data) => {
-                if (!data || !Array.isArray(data.pages)) return;
-                for (const p of data.pages) {
-                    pageLookup.set(
-                        `/content/${p.slug}.html`,
-                        `${p.title || ''} ${p.section || ''} ${p.slug || ''} ${p.source || ''}`.toLowerCase()
-                    );
-                }
-            });
-
-            const applyFilter = () => {
-                const q = input.value.trim().toLowerCase();
-                const items = sidebar.querySelectorAll('.docs-sidebar-item[data-url]');
-                let visible = 0;
-                for (const item of items) {
-                    const url = item.getAttribute('data-url') || '';
-                    const groupEl = item.closest('.docs-sidebar-group');
-                    const groupTitle = groupEl ? (groupEl.querySelector('.docs-sidebar-group-title')?.textContent || '') : '';
-                    const haystack = (item.textContent + ' ' + groupTitle + ' ' + (pageLookup.get(url) || url)).toLowerCase();
-                    const match = !q || haystack.includes(q);
-                    item.classList.toggle('is-hidden', !match);
-                    if (match) visible++;
-                }
-                for (const group of sidebar.querySelectorAll('.docs-sidebar-group')) {
-                    const anyVisible = Boolean(group.querySelector('.docs-sidebar-item:not(.is-hidden)'));
-                    group.classList.toggle('is-hidden', Boolean(q) && !anyVisible);
-                    if (group.tagName === 'DETAILS' && q && anyVisible) {
-                        group.open = true;
-                    }
-                }
-                meta.textContent = q ? `${visible} of ${items.length} pages` : '';
-            };
-
-            input.addEventListener('input', applyFilter);
-            wrap._applyFilter = applyFilter;
-        } else if (typeof wrap._applyFilter === 'function') {
-            wrap._applyFilter();
-        }
-    };
-
-    const enhanceCodeBlocks = (root) => {
-        if (!root) return;
-        for (const pre of root.querySelectorAll('pre')) {
-            if (pre.closest('.eshkol-code-wrap') || pre.closest('.runnable-code')) continue;
-            const code = pre.querySelector('code');
-            const raw = pre.dataset.rawCode != null ? pre.dataset.rawCode : (code ? code.textContent : pre.textContent) || '';
-            const lang = (pre.dataset.lang || '').toLowerCase();
-            const isScheme = lang === 'eshkol' || lang === 'scheme' || lang === 'lisp' || lang === 'scm';
-
-            const wrap = document.createElement('div');
-            wrap.className = 'eshkol-code-wrap';
-            const bar = document.createElement('div');
-            bar.className = 'eshkol-code-bar';
-
-            const langEl = document.createElement('span');
-            langEl.className = 'eshkol-code-lang';
-            langEl.textContent = lang || 'code';
-
-            const actions = document.createElement('div');
-            actions.className = 'eshkol-code-actions';
-
-            if (isScheme && raw.trim().length > 0 && raw.trim().length < 4000) {
-                const tryBtn = document.createElement('button');
-                tryBtn.type = 'button';
-                tryBtn.className = 'eshkol-code-btn eshkol-code-try';
-                tryBtn.textContent = 'Try in Playground \u2197';
-                tryBtn.addEventListener('click', () => openInPlayground(raw.trim()));
-                actions.appendChild(tryBtn);
-            }
-
-            const copyBtn = document.createElement('button');
-            copyBtn.type = 'button';
-            copyBtn.className = 'eshkol-code-btn eshkol-code-copy';
-            copyBtn.textContent = 'Copy';
-            copyBtn.addEventListener('click', () => copyText(raw, copyBtn, 'Copy'));
-            actions.appendChild(copyBtn);
-
-            bar.appendChild(langEl);
-            bar.appendChild(actions);
-
-            pre.parentNode.insertBefore(wrap, pre);
-            wrap.appendChild(bar);
-            wrap.appendChild(pre);
-        }
-    };
-
-    const mountRightToc = (docArea) => {
-        if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
-        const layout = docArea && docArea.closest('.docs-layout');
-        if (!layout) return;
-        const prev = layout.querySelector('.eshkol-toc');
-        if (prev) prev.remove();
-
-        const headings = Array.from(docArea.querySelectorAll('h2, h3'))
-            .filter((h) => !h.closest('details') && h.textContent.trim().length > 0);
-        if (headings.length < 2) {
-            layout.classList.remove('has-toc');
-            return;
-        }
-        layout.classList.add('has-toc');
-
-        const used = new Set();
-        headings.forEach((h, idx) => {
-            if (!h.id) {
-                let id = h.textContent.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-') || `sec-${idx}`;
-                while (used.has(id) || document.getElementById(id)) id += '-' + idx;
-                h.id = id;
-            }
-            used.add(h.id);
-        });
-
-        const toc = document.createElement('aside');
-        toc.className = 'eshkol-toc';
-        toc.setAttribute('aria-label', 'On this page');
-        const title = document.createElement('div');
-        title.className = 'eshkol-toc-title';
-        title.textContent = 'On this page';
-        toc.appendChild(title);
-
-        const nav = document.createElement('nav');
-        nav.className = 'eshkol-toc-list';
-        const linkById = new Map();
-        const capped = headings.slice(0, 60);
-        for (const h of capped) {
-            const a = document.createElement('a');
-            a.className = 'eshkol-toc-link' + (h.tagName === 'H3' ? ' is-sub' : '');
-            a.href = '#' + h.id;
-            a.textContent = h.textContent.trim();
-            a.addEventListener('click', (e) => {
-                e.preventDefault();
-                h.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            });
-            nav.appendChild(a);
-            linkById.set(h.id, a);
-        }
-        toc.appendChild(nav);
-        layout.appendChild(toc);
-
-        if (typeof IntersectionObserver !== 'undefined') {
-            tocObserver = new IntersectionObserver((entries) => {
-                for (const entry of entries) {
-                    if (entry.isIntersecting) {
-                        const active = linkById.get(entry.target.id);
-                        if (active) {
-                            nav.querySelectorAll('.eshkol-toc-link.active').forEach((el) => el.classList.remove('active'));
-                            active.classList.add('active');
-                        }
-                        break;
-                    }
-                }
-            }, { rootMargin: '-80px 0px -70% 0px', threshold: 0 });
-            for (const h of capped) tocObserver.observe(h);
-        }
-    };
-
-    const mountExamplesFilter = (docArea, url) => {
-        const isExamplePage = /\/content\/(examples|mathematics_examples|mathematics_navier_stokes|ai_mathematics_examples)\.html$/.test(url || '');
-        if (!isExamplePage || !docArea || docArea.querySelector('.eshkol-examples-filter')) return;
-        const firstTable = docArea.querySelector('table');
-        if (!firstTable) return;
-
-        const rows = Array.from(firstTable.querySelectorAll('tbody tr'));
-        if (rows.length < 3) return;
-
-        const domains = new Set();
-        for (const row of rows) {
-            const cells = row.querySelectorAll('td');
-            if (cells.length >= 2) {
-                const dom = cells[1].textContent.trim();
-                if (dom && dom.length < 40) domains.add(dom);
-            }
-        }
-
-        const bar = document.createElement('div');
-        bar.className = 'eshkol-examples-filter';
-        const input = document.createElement('input');
-        input.type = 'search';
-        input.className = 'eshkol-examples-search';
-        input.placeholder = `Filter ${rows.length} examples by keyword, theorem, or module\u2026`;
-        input.setAttribute('aria-label', 'Filter examples');
-        bar.appendChild(input);
-
-        let selectedDomain = 'All';
-        const pillsWrap = document.createElement('div');
-        pillsWrap.className = 'eshkol-filter-pills';
-        const allDomains = ['All', ...Array.from(domains).sort()];
-        const apply = () => {
-            const q = input.value.trim().toLowerCase();
-            let shown = 0;
-            for (const row of rows) {
-                const cells = row.querySelectorAll('td');
-                const dom = cells.length >= 2 ? cells[1].textContent.trim() : '';
-                const text = row.textContent.toLowerCase();
-                const ok = (selectedDomain === 'All' || dom === selectedDomain) && (!q || text.includes(q));
-                row.style.display = ok ? '' : 'none';
-                if (ok) shown++;
-            }
-            countEl.textContent = `${shown} of ${rows.length} shown`;
-        };
-        if (domains.size >= 2) {
-            for (const dom of allDomains) {
-                const pill = document.createElement('button');
-                pill.type = 'button';
-                pill.className = 'eshkol-filter-pill' + (dom === 'All' ? ' active' : '');
-                pill.textContent = dom;
-                pill.addEventListener('click', () => {
-                    selectedDomain = dom;
-                    pillsWrap.querySelectorAll('.eshkol-filter-pill').forEach((p) => p.classList.toggle('active', p === pill));
-                    apply();
-                });
-                pillsWrap.appendChild(pill);
-            }
-            bar.appendChild(pillsWrap);
-        }
-        const countEl = document.createElement('div');
-        countEl.className = 'eshkol-examples-count';
-        countEl.textContent = `${rows.length} of ${rows.length} shown`;
-        bar.appendChild(countEl);
-        input.addEventListener('input', apply);
-
-        firstTable.parentNode.insertBefore(bar, firstTable);
-    };
-
-    const mountPrevNextPager = (docArea, url) => {
-        if (!docArea || !url) return;
-        const old = docArea.querySelector('.eshkol-doc-pager');
-        if (old) old.remove();
-        loadPagesIndex().then((data) => {
-            if (!data || !Array.isArray(data.pages) || !document.body.contains(docArea)) return;
-            const current = data.pages.find((p) => p.url === url);
-            if (!current) return;
-            const siblings = data.pages.filter((p) => p.view === current.view);
-            const idx = siblings.findIndex((p) => p.slug === current.slug);
-            if (idx < 0) return;
-            const prev = idx > 0 ? siblings[idx - 1] : null;
-            const next = idx < siblings.length - 1 ? siblings[idx + 1] : null;
-            if (!prev && !next) return;
-            const route = (data.views && data.views[current.view] && data.views[current.view].route) || '/docs';
-
-            const pager = document.createElement('nav');
-            pager.className = 'eshkol-doc-pager';
-            pager.setAttribute('aria-label', 'Page navigation');
-            if (prev) {
-                const a = document.createElement('a');
-                a.className = 'eshkol-pager-link is-prev';
-                a.href = `${route}#page=${prev.slug}`;
-                a.setAttribute('data-url', prev.url);
-                a.innerHTML = `<span class="eshkol-pager-dir">\u2190 Previous</span><span class="eshkol-pager-title">${EshkolRuntime.escapeHtml(prev.title)}</span><span class="eshkol-pager-sec">${EshkolRuntime.escapeHtml(prev.section)}</span>`;
-                pager.appendChild(a);
-            } else {
-                pager.appendChild(document.createElement('div'));
-            }
-            if (next) {
-                const a = document.createElement('a');
-                a.className = 'eshkol-pager-link is-next';
-                a.href = `${route}#page=${next.slug}`;
-                a.setAttribute('data-url', next.url);
-                a.innerHTML = `<span class="eshkol-pager-dir">Next \u2192</span><span class="eshkol-pager-title">${EshkolRuntime.escapeHtml(next.title)}</span><span class="eshkol-pager-sec">${EshkolRuntime.escapeHtml(next.section)}</span>`;
-                pager.appendChild(a);
-            }
-            docArea.appendChild(pager);
-        });
-    };
-
-    const onNavLoaded = (sidebar) => {
-        if (!sidebar) return;
-        mountDocsSearch();
-    };
-
-    const onDocLoaded = (docArea, url) => {
-        if (!docArea) return;
-        enhanceCodeBlocks(docArea);
-        mountExamplesFilter(docArea, url);
-        mountRightToc(docArea);
-        mountPrevNextPager(docArea, url);
-    };
-
-    // Global '/' shortcut to focus docs search when present
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-        document.addEventListener('keydown', (e) => {
-            if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-            const tag = document.activeElement && document.activeElement.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-            const search = document.querySelector('.eshkol-docs-search input');
-            if (search) {
-                e.preventDefault();
-                search.focus();
-            }
-        });
-    }
-
-    const hydrate = (runtime) => {
-        if (typeof document === 'undefined' || typeof window === 'undefined') return;
-        if (activeCleanup) { activeCleanup(); activeCleanup = null; }
-        if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
-        const path = (window.location && window.location.pathname || '/').replace(/\/$/, '') || '/';
-        updateActiveNav(path);
-        remapInlinePalette(document.getElementById('content'));
-        mountInstallBar(path);
-        if (path === '/') mountVisualStudio(runtime);
-        if (path === '/playground') enhanceRepl();
-        if (path === '/docs' || path === '/tutorials') mountDocsSearch();
-    };
-
-    return { hydrate, onNavLoaded, onDocLoaded };
-})();
