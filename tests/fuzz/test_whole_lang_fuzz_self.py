@@ -36,6 +36,7 @@ import subprocess
 import sys
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -553,8 +554,16 @@ class TestComparison(unittest.TestCase):
                       {failure["kind"] for failure in failures})
 
     def test_default_chrome_request_does_not_trigger_explicit_minimum(self):
+        h = _SelectionHarness()
+        with patch.object(os.path, "exists", return_value=True):
+            discovered = run.Harness._select_oracles(
+                h, SimpleNamespace(oracles=None, chrome=True))
+        self.assertEqual(discovered,
+                         ["jit-cached", "jit-uncached", "aot-o0", "aot-o2",
+                          "vm-src", "vm-eskb", "wasm-node", "wasm-chrome"])
         failures = run.comparison_gate_failures(
-            ("wasm-chrome",), run.ALL_ORACLES, ("jit-cached", "wasm-chrome"), 1)
+            h.requested_oracles, discovered, ("jit-cached", "wasm-chrome"), 1,
+            require_two_requested=h.explicit_oracle_selection)
         self.assertEqual(failures, [])
 
     def test_comparison_gate_rejects_zero_comparisons(self):
