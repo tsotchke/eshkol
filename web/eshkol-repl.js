@@ -2408,6 +2408,16 @@ class EshkolRepl {
                     console.error('Eshkol: improper list');
                     throw new Error('improper list');
                 },
+                // Iteration procedures (map, for-each, fold, filter) validate
+                // that their list argument is () or a cons/heap pointer.
+                eshkol_require_list_argument: (valPtr, whoPtr) => {
+                    if (!valPtr || !this.memory) return;
+                    const view = new DataView(this.memory.buffer);
+                    const baseType = view.getUint8(valPtr) & 0x7f;
+                    if (baseType === 0 || baseType === 8 || baseType === 32) return;
+                    console.error('Eshkol: iteration argument is not a list');
+                    throw new Error('iteration: argument is not a list');
+                },
                 // Native constructor null checks use a non-returning failure
                 // path. Browser exceptions already degrade to a host throw.
                 eshkol_raise_allocation_failure: () => {
