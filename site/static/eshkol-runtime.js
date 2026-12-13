@@ -3828,6 +3828,8 @@ const EshkolSiteEnhancer = (() => {
         let running = true;
         let simTime = 0;
         let pointer = { x: 0.42, y: -0.18, active: false };
+        const pinned = { sdf: null, wave: null, lorenz: null };
+        let lastOrbitalLaunchTs = 0;
         const visualsByKey = Object.create(null);
         const state = Object.create(null);
 
@@ -4002,7 +4004,7 @@ const EshkolSiteEnhancer = (() => {
             }
         };
 
-        const handlePointer = (e, inject) => {
+        const handlePointer = (e, inject, isDown = false) => {
             const rect = canvas.getBoundingClientRect();
             const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
             const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
@@ -4010,13 +4012,28 @@ const EshkolSiteEnhancer = (() => {
             pointer.x = (nx * 2 - 1) * aspect;
             pointer.y = (ny * 2 - 1);
             coordsEl.textContent = `(${pointer.x.toFixed(2)}, ${(-pointer.y).toFixed(2)})`;
-            if (inject && mode === 'orbital') {
-                launchOrbitalBody(nx, ny);
+            if (inject) {
+                if (mode === 'sdf') {
+                    pinned.sdf = { x: pointer.x * 0.72, y: pointer.y * 0.72 };
+                } else if (mode === 'wave') {
+                    pinned.wave = { x: pointer.x * 0.8, y: pointer.y * 0.8 };
+                } else if (mode === 'lorenz') {
+                    pinned.lorenz = { x: pointer.x };
+                } else if (mode === 'orbital') {
+                    const now = performance.now();
+                    if (isDown || now - lastOrbitalLaunchTs >= 140) {
+                        lastOrbitalLaunchTs = now;
+                        launchOrbitalBody(nx, ny);
+                    }
+                }
             }
         };
 
-        canvas.addEventListener('pointerdown', (e) => { pointer.active = true; handlePointer(e, true); });
-        canvas.addEventListener('pointermove', (e) => handlePointer(e, pointer.active));
+        canvas.addEventListener('pointerdown', (e) => { pointer.active = true; handlePointer(e, true, true); });
+        canvas.addEventListener('pointermove', (e) => handlePointer(e, pointer.active, false));
+        canvas.addEventListener('dblclick', () => {
+            if (mode in pinned) pinned[mode] = null;
+        });
         const onPointerUp = () => { pointer.active = false; };
         window.addEventListener('pointerup', onPointerUp);
 
@@ -4025,20 +4042,22 @@ const EshkolSiteEnhancer = (() => {
             const h = canvas.height;
             const s = state[mode] || {};
             if (mode === 'sdf') {
-                const ax = pointer.active ? pointer.x * 0.72 : -0.58 * Math.cos(simTime * 0.8);
-                const ay = pointer.active ? pointer.y * 0.72 : -0.34 * Math.sin(simTime * 0.9);
+                const ax = pinned.sdf ? pinned.sdf.x : -0.58 * Math.cos(simTime * 0.8);
+                const ay = pinned.sdf ? pinned.sdf.y : -0.34 * Math.sin(simTime * 0.9);
                 return new Float32Array([w, h, simTime, s.beta, s.speed, s.contours, ax, ay]);
             }
             if (mode === 'orbital') {
                 return new Float32Array([w, h, simTime, s.mu, s.dt, s.sep, pointer.x, pointer.y]);
             }
             if (mode === 'wave') {
-                const sx = pointer.active ? pointer.x * 0.8 : 0.0;
-                const sy = pointer.active ? pointer.y * 0.8 : 0.28 * Math.sin(simTime * 0.7);
+                const sx = pinned.wave ? pinned.wave.x : 0.0;
+                const sy = pinned.wave ? pinned.wave.y : 0.28 * Math.sin(simTime * 0.7);
                 return new Float32Array([w, h, simTime, s.freq, s.damp, s.speed, sx, sy]);
             }
             return new Float32Array([
-                w, h, simTime, s.rho, s.sigma, s.beta, pointer.x, pointer.active ? 1.0 : 0.0
+                w, h, simTime, s.rho, s.sigma, s.beta,
+                pinned.lorenz ? pinned.lorenz.x : pointer.x,
+                pinned.lorenz ? 1.0 : 0.0
             ]);
         };
 
@@ -4250,8 +4269,8 @@ const EshkolSiteEnhancer = (() => {
             const s = state[activeMode] || {};
             try {
                 if (activeMode === 'sdf') {
-                    const ax = pointer.active ? pointer.x * 0.72 : -0.58 * Math.cos(simTime * 0.8);
-                    const ay = pointer.active ? pointer.y * 0.72 : -0.34 * Math.sin(simTime * 0.9);
+                    const ax = pinned.sdf ? pinned.sdf.x : -0.58 * Math.cos(simTime * 0.8);
+                    const ay = pinned.sdf ? pinned.sdf.y : -0.34 * Math.sin(simTime * 0.9);
                     const expr = `(vm-eval-ad-grid ${vmGridW} ${vmGridH} ${simTime.toFixed(4)} ${s.beta.toFixed(3)} ${ax.toFixed(4)} ${ay.toFixed(4)})`;
                     const out = await evalVmWithReload('sdf', expr);
                     if (!out || disposed || mode !== 'sdf') return;
@@ -4285,8 +4304,8 @@ const EshkolSiteEnhancer = (() => {
                     ctx2d.imageSmoothingEnabled = true;
                     ctx2d.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
                 } else if (activeMode === 'wave') {
-                    const sx = pointer.active ? pointer.x * 0.8 : 0.0;
-                    const sy = pointer.active ? pointer.y * 0.8 : 0.28 * Math.sin(simTime * 0.7);
+                    const sx = pinned.wave ? pinned.wave.x : 0.0;
+                    const sy = pinned.wave ? pinned.wave.y : 0.28 * Math.sin(simTime * 0.7);
                     const expr = `(vm-eval-wave-grid ${vmGridW} ${vmGridH} ${simTime.toFixed(4)} ${s.freq.toFixed(3)} ${s.damp.toFixed(3)} ${sx.toFixed(4)} ${sy.toFixed(4)})`;
                     const out = await evalVmWithReload('wave', expr);
                     if (!out || disposed || mode !== 'wave') return;
@@ -4373,7 +4392,7 @@ const EshkolSiteEnhancer = (() => {
                     const W = canvas.width, H = canvas.height;
                     ctx2d.fillStyle = '#07090d';
                     ctx2d.fillRect(0, 0, W, H);
-                    const yaw = pointer.active ? pointer.x * 1.4 : 0.55 + simTime * 0.28;
+                    const yaw = pinned.lorenz ? pinned.lorenz.x * 1.4 : 0.55 + simTime * 0.28;
                     const cy = Math.cos(yaw), sy = Math.sin(yaw);
                     const scale = 5.4;
                     for (let i = 1; i < vmLorenzPts.length; i++) {
