@@ -19939,6 +19939,42 @@ if(ESHKOL_BUILD_TESTS)
     endif()
 endif()
 
+# ── ADR-0070 Eshkol OS K5 Layer-0 Scene Graph ABI + Tier-3 Zero-PJRT C99/C11 CPU Rasterizer ──
+add_library(eshkol_scene_v1 STATIC
+    lib/graphics/scene_v1_cpu.c
+)
+target_include_directories(eshkol_scene_v1 PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/inc
+)
+set_target_properties(eshkol_scene_v1 PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF
+)
+if(NOT MSVC)
+    target_compile_options(eshkol_scene_v1 PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+    target_link_libraries(eshkol_scene_v1 PUBLIC m)
+endif()
+
+if(BUILD_TESTING)
+    find_package(Threads REQUIRED)
+    add_executable(scene_v1_unit tests/graphics/test_scene_v1.c)
+    target_link_libraries(scene_v1_unit PRIVATE eshkol_scene_v1 Threads::Threads)
+    set_target_properties(scene_v1_unit PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF
+    )
+    if(NOT MSVC)
+        target_compile_options(scene_v1_unit PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+    endif()
+    add_test(NAME scene_v1_unit COMMAND scene_v1_unit)
+    set_tests_properties(scene_v1_unit PROPERTIES
+        TIMEOUT 60
+        LABELS "graphics;os;abi;unit"
+    )
+endif()
+
 if(ESHKOL_BUILD_TESTS)
     add_test(NAME ctest_exit_contract
         COMMAND "${Python3_EXECUTABLE}"
