@@ -386,21 +386,28 @@ else
     # its own figure at teardown (ESHKOL_AST_STRINGS_STATS), and a missing
     # report fails the measurement rather than silently counting zero.
     measure_repl_leak() {
-        local lines="$1" i out leaked owned
+        local lines="$1" i out leaked owned rc=0
         out="$( { for ((i = 1; i <= lines; i++)); do
                       echo "(define (fn$i x) (+ x $i))"
                   done; } \
                 | ESHKOL_AST_STRINGS_STATS=1 \
                   ASAN_OPTIONS="detect_leaks=1:halt_on_error=1:allocator_may_return_null=1:report_objects=0" \
                   LSAN_OPTIONS="print_suppressions=0:report_objects=0" \
-                  "$BUILD_DIR/eshkol-repl" 2>&1 )"
+                  "$BUILD_DIR/eshkol-repl" 2>&1 )" || rc=$?
         leaked="$(echo "$out" | grep -o 'SUMMARY: AddressSanitizer: [0-9]* byte' \
                     | grep -o '[0-9]*' | head -1)"
         owned="$(echo "$out" | grep -o 'eshkol-ast-strings: .*requested=[0-9]*' \
                     | grep -o 'requested=[0-9]*' | grep -o '[0-9]*' | tail -1)"
-        if [ -z "$leaked" ] || [ -z "$owned" ]; then
+        if [ -z "$owned" ]; then
             echo ""
             return
+        fi
+        if [ -z "$leaked" ]; then
+            if [ "$rc" -ne 0 ]; then
+                echo ""
+                return
+            fi
+            leaked=0
         fi
         echo $(( leaked + owned ))
     }
