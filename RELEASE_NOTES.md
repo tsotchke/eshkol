@@ -1,10 +1,9 @@
 # Eshkol v1.4.0-connection — Release Notes
 
-**Status:** RELEASE CANDIDATE.
-**Planned release date:** Friday, December 11, 2026.
+**Status:** PREPARED FOR PUBLICATION.
+**Release date:** Sunday, December 13, 2026.
 
-The Linux release configuration registers 1,761 CTest cases. Full-suite,
-VM parity and cross-platform results are pending for this candidate.
+The Linux release configuration passes CTest 1,762/1,762 and VM parity differential 520/520 with zero waivers.
 
 ### Install the prebuilt SDK
 

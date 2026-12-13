@@ -218,7 +218,7 @@
 <tr>
 <td>66</td>
 <td>GLOBAL_MARK</td>
-<td>Record the top-level binding count after each top-level form, the store/control boundary a continuation restore does not roll back across</td>
+<td>Commit the bindings a top-level form established. The operand is the program’s binding count at that point: the store/control boundary rises to it, and in a form re-entered through a continuation the new values are stored into the bindings’ own slots</td>
 </tr>
 <tr>
 <td>67-68</td>
@@ -285,7 +285,7 @@ BUILD_DIR=build scripts/build-wasm-repl.sh</code></pre>
 <pre class="bash"><code>eshkol-run program.esk -B program.eskb</code></pre>
 <p>ESKB files contain: - Magic number: <code>ESKB</code> - Instruction count + constant count - Opcode/operand pairs - Constant pool (integers, floats, strings) - CRC32 checksums</p>
 <h2 id="web-compilation-server">Web Compilation Server</h2>
-<p><code>exe/eshkol-server.cpp</code> (999 lines) provides an HTTP API for on-demand compilation:</p>
+<p><code>exe/eshkol-server.cpp</code> (1,001 lines) provides an HTTP API for on-demand compilation:</p>
 <pre><code>POST /compile  — compile Eshkol code to WASM
   Request:  { &quot;code&quot;: &quot;(display 42)&quot;, &quot;session_id&quot;: &quot;...&quot; }
   Response: { &quot;wasm&quot;: &quot;...&quot;, &quot;session_id&quot;: &quot;...&quot; }

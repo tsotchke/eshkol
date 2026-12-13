@@ -748,7 +748,7 @@
 
       (render-feature-card grid2
         "Verified VM subset"
-        "1,007 parity rows: 1,007 vm-supported, 0 native-only-justified, 0 gap. VM parity differential runs 512/512 passing with zero waivers.")
+        "1,007 parity rows: 1,007 vm-supported, 0 native-only-justified, 0 gap. VM parity differential runs 520/520 passing with zero waivers.")
 
       (render-feature-card grid2
         "Heterogeneous dispatch"
@@ -1509,12 +1509,12 @@
     (let ((stats (create-grid-4 page)))
       (let ((s1 (create-card stats)))
         (web-add-class s1 "text-center")
-        (let ((v (create-text "div" "457KB" s1))) (web-add-class v "stat-value") (style! v "fontSize" "1.8rem"))
+        (let ((v (create-text "div" "461KB" s1))) (web-add-class v "stat-value") (style! v "fontSize" "1.8rem"))
         (let ((l (create-text "div" "Site WASM" s1))) (web-add-class l "stat-label")))
 
       (let ((s2 (create-card stats)))
         (web-add-class s2 "text-center")
-        (let ((v (create-text "div" "1927KB" s2))) (web-add-class v "stat-value") (style! v "fontSize" "1.8rem"))
+        (let ((v (create-text "div" "1934KB" s2))) (web-add-class v "stat-value") (style! v "fontSize" "1.8rem"))
         (let ((l (create-text "div" "VM WASM" s2))) (web-add-class l "stat-label")))
 
       (let ((s3 (create-card stats)))

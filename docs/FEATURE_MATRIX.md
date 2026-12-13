@@ -1,6 +1,6 @@
 # Eshkol Feature Matrix
 
-**Current release:** `v1.4.0-connection` (2026-12-11) — RELEASE CANDIDATE. See
+**Current release:** `v1.4.0-connection` (2026-12-13) — RELEASE CANDIDATE. See
 [RELEASE_NOTES.md](../RELEASE_NOTES.md) and [ROADMAP.md](../ROADMAP.md).
 
 **Status Key** (table cells): `Yes` = Production | `WIP` = In Progress | `Planned` = Planned | `No` = Not Planned | `Partial` = Partially supported
@@ -1095,7 +1095,7 @@ not-yet-production, and is listed above accordingly.)
 | Eshkol↔qLLM tensors | Yes | Type conversion (double↔float32) with AD integration |
 | Web Platform | Complete | WebAssembly compilation, 97 DOM bindings, browser REPL, eshkol.ai |
 | VM Dual Number AD | Complete | Forward-mode AD via dual numbers in bytecode VM |
-| VM Production | Complete (zero-waiver parity) | Zero stubs, zero stdout contamination, gated by the VM source suite, the C-API suite, and the release differential (`scripts/run_vm_parity.sh`): <!-- release-record:vm-parity -->the VM parity differential<!-- /release-record -->. `tests/vm_parity/PARITY.tsv` carries 1,007 manifest rows on the v1.4.0-connection cut — **1,007 `vm-supported`, 0 `native-only-justified`, 0 `gap`**; `tests/vm_parity/SURFACE_BASELINE.tsv` and `tests/vm_parity/GAP_DISPOSITIONS.tsv` have zero remaining entries (see [VM_PARITY.md](VM_PARITY.md)) |
+| VM Production | Complete (zero-waiver parity) | Zero stubs, zero stdout contamination, gated by the VM source suite, the C-API suite, and the release differential (`scripts/run_vm_parity.sh`): <!-- release-record:vm-parity -->VM parity differential **520/520**<!-- /release-record -->. `tests/vm_parity/PARITY.tsv` carries 1,007 manifest rows on the v1.4.0-connection cut — **1,007 `vm-supported`, 0 `native-only-justified`, 0 `gap`**; `tests/vm_parity/SURFACE_BASELINE.tsv` and `tests/vm_parity/GAP_DISPOSITIONS.tsv` have zero remaining entries (see [VM_PARITY.md](VM_PARITY.md)) |
 | KB Pattern Matching | Complete | Knowledge base queries with ?-wildcard pattern matching |
 
 ## Tensor Linear Algebra (v1.1)
