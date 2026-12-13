@@ -942,12 +942,12 @@ entries:
   disposition: EXEMPT-HISTORICAL
   reason: Historical v1.1-accelerate CHANGELOG bullet describing weight_matrices.c (~6,800 lines) at v1.1 release
     time; current tree has grown to 7,649 lines at v1.4.0-connection.
-- claim_id: a3df8166d6eafdba
+- claim_id: b22d949c6f6f3294
   path: docs/ESHKOL_LANGUAGE_GUIDE.md
   line: 1523
   claim_type: numeric
   subject: exe/
-  value: 517000
+  value: 523000
   disposition: DETECTOR-MISATTRIBUTION
   reason: 'Family-sum misattribution: sentence states ''the full C/C++/header implementation across lib/, inc/,
     and exe/ totals ~517,000 lines''; detector binds 517,000 to exe/ alone (9,627 lines), the last-named directory.'
