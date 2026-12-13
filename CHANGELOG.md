@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Exercise exact spinor geometry and geometric phase with an 878-byte BLC example (#1017).
+
 ## [1.4.0-connection] - 2026-12-04
 
 SHIPPED. Release date: Friday, December 4, 2026.
