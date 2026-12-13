@@ -627,6 +627,17 @@ double eshkol_ad_seed_to_double(const eshkol_tagged_value_t* v, int32_t* ok) {
     if (bt == ESHKOL_VALUE_DUAL_NUMBER && v->data.ptr_val != 0)
         return ((const double*)(uintptr_t)v->data.ptr_val)[0];
 
+    /* A reverse-tape AD node reaching an entry point is also a nested
+     * differentiation's point; its primal is node->value. */
+    if (bt == ESHKOL_VALUE_CALLABLE && v->data.ptr_val != 0) {
+        void* node = (void*)(uintptr_t)v->data.ptr_val;
+        const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(node);
+        if (hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE)
+            return ((const ad_node_t*)node)->value;
+        if (ok) *ok = 0;
+        return 0.0;
+    }
+
     /* Heap numerics: exact rational / bignum, or a Taylor tower's c[0]. */
     if (bt == ESHKOL_VALUE_HEAP_PTR && v->data.ptr_val != 0) {
         const eshkol_object_header_t* hdr =
@@ -680,6 +691,12 @@ int32_t eshkol_ad_point_is_scalar(const eshkol_tagged_value_t* v) {
         if (hdr && (hdr->subtype == HEAP_SUBTYPE_RATIONAL ||
                     hdr->subtype == HEAP_SUBTYPE_BIGNUM  ||
                     hdr->subtype == HEAP_SUBTYPE_TAYLOR))
+            return 1;
+    }
+    if (bt == ESHKOL_VALUE_CALLABLE && v->data.ptr_val != 0) {
+        const eshkol_object_header_t* hdr =
+            ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
+        if (hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE)
             return 1;
     }
     return 0;
