@@ -1253,8 +1253,7 @@
           (style! acts "flexWrap" "wrap")
           (create-book-action-btn "Read Online at little.eshkol.ai ↗" "https://little.eshkol.ai" #t acts)
           (create-book-action-btn "Download PDF (2.9 MB) ↗" "https://little.eshkol.ai/The-Little-Eshkoler.pdf" #f acts)
-          (create-book-action-btn "EPUB ↗" "https://little.eshkol.ai/The-Little-Eshkoler.epub" #f acts)
-          (create-book-action-btn "Source on GitHub ↗" "https://github.com/tsotchke/the-little-eshkoler" #f acts))))
+          (create-book-action-btn "EPUB ↗" "https://little.eshkol.ai/The-Little-Eshkoler.epub" #f acts))))
 
     ;; Featured Book 2: SICP in Eshkol
     (let ((card (create-card page)))
@@ -1281,8 +1280,7 @@
         (style! acts "display" "flex")
         (style! acts "gap" "10px")
         (style! acts "flexWrap" "wrap")
-        (create-book-action-btn "Open Interactive Labs at sicp.eshkol.ai ↗" "https://sicp.eshkol.ai" #t acts)
-        (create-book-action-btn "Source on GitHub ↗" "https://github.com/tsotchke/sicp-in-eshkol" #f acts)))
+        (create-book-action-btn "Open Interactive Labs at sicp.eshkol.ai ↗" "https://sicp.eshkol.ai" #t acts)))
 
     ;; Forthcoming Series
     (let ((card (create-card page)))
