@@ -420,7 +420,7 @@ async function run(file, className) {
     assert.equal(dv().getUint32(formatBuffer-4,true),49);
     // Closure ABI controls: zero captures, metadata/name/variadic boundaries,
     // and a capture allocation that crosses the linear-memory growth boundary.
-    const typeInfo = 0x9abcdef00201n;
+    const typeInfo = 0x9abcdef0000201n;
     const zeroClosure = closure(env, 0x1234n, 0n, 0x5678n, typeInfo, 0x12345678n);
     assertClosure(zeroClosure, 0n, 1, 0x12345678n, false);
     const packedClosure = (0x3n << 32n) | 2n;

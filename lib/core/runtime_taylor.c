@@ -275,6 +275,11 @@ static inline int tagged_is_rational(const eshkol_tagged_value_t* v) {
     const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
     return hdr != NULL && hdr->subtype == HEAP_SUBTYPE_RATIONAL;
 }
+static inline int num_is_ad_node(const eshkol_tagged_value_t* v) {
+    if ((uint8_t)(v->type & 0x0F) != ESHKOL_VALUE_CALLABLE || !v->data.ptr_val) return 0;
+    const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
+    return hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE;
+}
 /**
  * @brief True iff exact tagged value `v` (int64, bignum, or rational) is negative.
  *
@@ -629,14 +634,8 @@ double eshkol_ad_seed_to_double(const eshkol_tagged_value_t* v, int32_t* ok) {
 
     /* A reverse-tape AD node reaching an entry point is also a nested
      * differentiation's point; its primal is node->value. */
-    if (bt == ESHKOL_VALUE_CALLABLE && v->data.ptr_val != 0) {
-        void* node = (void*)(uintptr_t)v->data.ptr_val;
-        const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(node);
-        if (hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE)
-            return ((const ad_node_t*)node)->value;
-        if (ok) *ok = 0;
-        return 0.0;
-    }
+    if (num_is_ad_node(v))
+        return ((const ad_node_t*)(uintptr_t)v->data.ptr_val)->value;
 
     /* Heap numerics: exact rational / bignum, or a Taylor tower's c[0]. */
     if (bt == ESHKOL_VALUE_HEAP_PTR && v->data.ptr_val != 0) {
@@ -693,12 +692,8 @@ int32_t eshkol_ad_point_is_scalar(const eshkol_tagged_value_t* v) {
                     hdr->subtype == HEAP_SUBTYPE_TAYLOR))
             return 1;
     }
-    if (bt == ESHKOL_VALUE_CALLABLE && v->data.ptr_val != 0) {
-        const eshkol_object_header_t* hdr =
-            ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
-        if (hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE)
-            return 1;
-    }
+    if (num_is_ad_node(v))
+        return 1;
     return 0;
 }
 
@@ -1830,11 +1825,6 @@ static inline int num_is_exact_zero(const eshkol_tagged_value_t* v) {
 }
 static inline int num_is_jet(const eshkol_tagged_value_t* v) {
     return (uint8_t)(v->type & 0x0F) == ESHKOL_VALUE_DUAL_NUMBER && v->data.ptr_val != 0;
-}
-static inline int num_is_ad_node(const eshkol_tagged_value_t* v) {
-    if ((uint8_t)(v->type & 0x0F) != ESHKOL_VALUE_CALLABLE || !v->data.ptr_val) return 0;
-    const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
-    return hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE;
 }
 
 /* The primal of any number: c[0] taken recursively through towers and jets

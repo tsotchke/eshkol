@@ -209,6 +209,15 @@ jobs:
             /usr/local/cuda-12.4/bin/nvcc --version
           fi
 
+      - name: Cache Homebrew LLVM (macOS Intel)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/Cellar/llvm@${{ env.LLVM_MAJOR }}
+            /usr/local/opt/llvm@${{ env.LLVM_MAJOR }}
+          key: macos-x64-llvm-${{ env.LLVM_MAJOR }}-${{ runner.os }}-v1
+
       - name: Install Dependencies (macOS)
         if: runner.os == 'macOS'
         shell: bash
@@ -216,20 +225,33 @@ jobs:
           set -euxo pipefail
           # Install only what is missing and never upgrade what the runner image
           # already provides: on Intel images Homebrew has no bottles, so an
-          # upgrade rebuilds the whole dependency tree from source. The image also
-          # ships a python.org framework whose /usr/local/bin links collide with
-          # Homebrew's python (an llvm dependency); after a link conflict the
-          # formula is built and only needs its links overwritten.
+          # upgrade rebuilds the whole dependency tree from source. Pinning
+          # preinstalled cmake prevents llvm@21's dependency walk from rebuilding
+          # cmake from source. The image also ships a python.org framework whose
+          # /usr/local/bin links collide with Homebrew's python (an llvm
+          # dependency); after a link conflict the formula is built and only
+          # needs its links overwritten.
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
                  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
           pkgs=(llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite)
-          if ! brew install llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite; then
-            # Only repair the Python collision. Relinking every keg exposes
-            # unrelated LLVM headers in /usr/local/include on Intel runners.
-            for f in $(brew list --formula -1); do
-              case "$f" in python@*) brew link --overwrite "$f" ;; esac
-            done
-            brew install "${pkgs[@]}"
+          missing_pkgs=()
+          for f in "${pkgs[@]}"; do
+            if ! brew list --versions "$f" >/dev/null 2>&1; then
+              missing_pkgs+=("$f")
+            fi
+          done
+          if (( ${#missing_pkgs[@]} > 0 )); then
+            if brew list --versions cmake >/dev/null 2>&1; then
+              brew pin cmake || true
+            fi
+            if ! brew install "${missing_pkgs[@]}"; then
+              # Only repair the Python collision. Relinking every keg exposes
+              # unrelated LLVM headers in /usr/local/include on Intel runners.
+              for f in $(brew list --formula -1); do
+                case "$f" in python@*) brew link --overwrite "$f" ;; esac
+              done
+              brew install "${missing_pkgs[@]}"
+            fi
           fi
           for f in "${pkgs[@]}"; do brew list --versions "$f" >/dev/null; done
 
@@ -319,6 +341,13 @@ jobs:
           export ESHKOL_REPL_MACHINE_READY_TIMEOUT="${ESHKOL_REPL_MACHINE_READY_TIMEOUT:-600}"
           export ESHKOL_REPL_MACHINE_DONE_TIMEOUT="${ESHKOL_REPL_MACHINE_DONE_TIMEOUT:-180}"
           export ESHKOL_EDGE_FAILURE_LINES="${ESHKOL_EDGE_FAILURE_LINES:-80}"
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 2)"
+          else
+            ncpu="$(nproc 2>/dev/null || echo 2)"
+          fi
+          if (( ncpu > 4 )); then ncpu=4; fi
+          export ESHKOL_ALL_TESTS_JOBS="${ESHKOL_ALL_TESTS_JOBS:-$ncpu}"
           ${{ matrix.test_command }}
           test -x "$BUILD_DIR/eshkol-agent-http-test"
           "$BUILD_DIR/eshkol-agent-http-test"

@@ -3050,7 +3050,7 @@ int32_t qllm_process_stderr_fd(eshkol_subprocess_t* proc) {
  * boundary; callers wanting a graceful shutdown should signal/wait
  * explicitly beforehand. No-op if @p proc is NULL.
  */
-void qllm_process_destroy(eshkol_subprocess_t* proc) {
+static void qllm_process_destroy_impl(eshkol_subprocess_t* proc, int defer_free) {
     if (!proc) {
         fprintf(stderr, "process-destroy: invalid NULL process handle\n");
         return;
@@ -3131,7 +3131,13 @@ void qllm_process_destroy(eshkol_subprocess_t* proc) {
     eshkol_spawn_slot_release(proc);
     proc->pid = 0;
     proc->closed = 1;
-    eshkol_closed_proc_register(proc);
+    if (defer_free) {
+        eshkol_closed_proc_register(proc);
+    }
+}
+
+void qllm_process_destroy(eshkol_subprocess_t* proc) {
+    qllm_process_destroy_impl(proc, 1);
 }
 
 /* Scoped streaming shares the launcher above, but never starts its capture
@@ -3303,7 +3309,8 @@ static int stream_owner_close(eshkol_handle_kind_t kind, uintptr_t native,
         (r->proc && !r->proc->exited)) return -1;
     if (r->proc) {
         r->exit_code = r->proc->exit_code;
-        qllm_process_destroy(r->proc);
+        qllm_process_destroy_impl(r->proc, 0);
+        r->proc->magic = 0;
         free(r->proc); /* Safe mode exposes only the registry identity. */
         r->proc = NULL;
     }
