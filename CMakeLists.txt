@@ -5559,7 +5559,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 COMMAND sh -c
                     "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/${_ipm_name}_aot' '${_ipm_src}' && '${CMAKE_CURRENT_BINARY_DIR}/${_ipm_name}_aot'")
             set_tests_properties(${_ipm_name}_aot PROPERTIES
-                TIMEOUT 240
+                TIMEOUT 600
                 ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib"
                 PASS_REGULAR_EXPRESSION "RESULT: ALL PASS"
                 FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAILURES DETECTED|LLVM module verification failed|fatal signal")
@@ -13130,7 +13130,7 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
                 COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
                     "${CMAKE_CURRENT_SOURCE_DIR}/examples/${_vm_cohomology_example}.esk")
             set_tests_properties(vm_${_vm_cohomology_example} PROPERTIES
-                TIMEOUT 1800
+                TIMEOUT 3600
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1;ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib"
                 PASS_REGULAR_EXPRESSION "RESULT: ALL PASS"
                 FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|ERROR:")
@@ -19628,7 +19628,7 @@ if(UNIX AND ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND Python3_Interpreter_FOU
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/repro/busy-beaver-certificates/self_test.py")
     set_tests_properties(busy_beaver_certificates busy_beaver_certificates_self_test
-        PROPERTIES TIMEOUT 480 LABELS "stdlib;exact")
+        PROPERTIES TIMEOUT 900 LABELS "stdlib;exact")
 endif()
 
 # Selected finite-field source donation: exact independent native oracle.

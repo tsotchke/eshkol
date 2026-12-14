@@ -378,7 +378,7 @@ int main(int argc, char** argv) {
          expect_not_contains(ci_workflow, "do brew link --overwrite",
                              "CI recovery must not relink unrelated LLVM versions") &&
          expect_contains(workflow,
-                         "brew install llvm@${LLVM_MAJOR} openssl@3",
+                         "pkgs=(llvm@${LLVM_MAJOR} openssl@3",
                          "macOS release installs the declared OpenSSL TLS provider") &&
          expect_contains(workflow,
                          "-DESHKOL_RELOCATABLE_MACOS_TLS=",

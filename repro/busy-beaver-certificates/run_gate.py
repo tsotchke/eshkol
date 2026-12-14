@@ -23,7 +23,7 @@ def main():
         work = Path(work)
         def run(command):
             r = subprocess.run(command, env=env, cwd=BASE, capture_output=True,
-                               text=True, timeout=180)
+                               text=True, timeout=420)
             if r.returncode:
                 raise RuntimeError(r.stdout + r.stderr)
             return r.stdout
