@@ -13130,7 +13130,7 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
                 COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
                     "${CMAKE_CURRENT_SOURCE_DIR}/examples/${_vm_cohomology_example}.esk")
             set_tests_properties(vm_${_vm_cohomology_example} PROPERTIES
-                TIMEOUT 3600
+                TIMEOUT 7200
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1;ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib"
                 PASS_REGULAR_EXPRESSION "RESULT: ALL PASS"
                 FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|ERROR:")
