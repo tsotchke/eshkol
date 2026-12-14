@@ -241,9 +241,9 @@ jobs:
             fi
           done
           if (( ${#missing_pkgs[@]} > 0 )); then
-            if brew list --versions cmake >/dev/null 2>&1; then
-              brew pin cmake || true
-            fi
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            export HOMEBREW_NO_INSTALL_UPGRADE=1
+            export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
             if ! brew install "${missing_pkgs[@]}"; then
               # Only repair the Python collision. Relinking every keg exposes
               # unrelated LLVM headers in /usr/local/include on Intel runners.
