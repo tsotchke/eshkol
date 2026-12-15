@@ -367,7 +367,7 @@ class ReleaseAutomationWorkflowTests(unittest.TestCase):
         commands = "\n".join(step.get("run", "") for step in self.job["steps"])
         builds = [line.strip() for line in commands.splitlines() if "cmake --build" in line]
         self.assertEqual(len(builds), 3)
-        self.assertTrue(all("--parallel 4" in line for line in builds), builds)
+        self.assertTrue(all('--parallel "${ESHKOL_BUILD_JOBS:-10}"' in line for line in builds), builds)
 
     def test_explicit_readiness_reread_uses_canonical_architecture_trace(self):
         wrapper = (ROOT / "scripts/run_v1_3_readiness.sh").read_text(encoding="utf-8")
