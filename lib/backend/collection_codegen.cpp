@@ -2130,7 +2130,7 @@ llvm::Value* CollectionCodegen::vectorSet(const eshkol_operations_t* op) {
         // points into it while this vector lives outside it, deep-promote the
         // value's subgraph so it survives region_pop. Fast path (no region) is a
         // single load+branch inside the runtime helper.
-        llvm::Value* barriered = ctx_.emitRegionWriteBarrier(vec_ptr, tagged_val);
+        llvm::Value* barriered = ctx_.emitRegionWriteBarrierSlot(vec_ptr, elem_ptr, tagged_val);
         ctx_.builder().CreateStore(barriered, elem_ptr);
         ctx_.builder().CreateBr(vset_merge);
     }

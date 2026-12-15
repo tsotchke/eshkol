@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <new>
 #include <unordered_map>
+#include <algorithm>
 #include <vector>
 #include <utility>
 #include <atomic>
@@ -1697,6 +1698,264 @@ extern "C" void eshkol_region_write_barrier_range(const void* dst,
 }
 
 // ───────────────────────────────────────────────────────────────────────────
+// DEFERRED STORE PROMOTION (store identity across a live region)
+//
+// eshkol_region_write_barrier_into promotes at the store: the slot receives a
+// copy while every reference the program already holds still names the
+// original, so until the region exits the two are distinct mutable objects
+// (eq? is #f, updates through one are not seen through the other, an update
+// after the store is lost at exit). The bytecode VM marks from roots without
+// moving anything and has no such interval.
+//
+// The slot form below moves the promotion to the point where the memory is
+// about to be released. A store whose exact slot is known, into a container
+// proven to live in an arena, records the slot in the remembered list of the
+// region that owns the stored value and stores the value itself. The record
+// is discharged by region_flush_remembered when that region's memory is about
+// to be released (region_pop, nursery recycle): every recorded slot that still
+// points into the region is promoted through the region's persistent
+// forwarding relation -- the one the with-region result uses -- in one
+// transaction, so the result and the stored values keep sharing. A record
+// whose container is older than the parent moves to the parent.
+//
+// Invariants (see SPEC, region-store-identity):
+//   I1 a slot outside region j holding a pointer into j is recorded in j's
+//      list or holds an eager copy;
+//   I2 memory holding the target of a record is not released while the record
+//      exists: region_pop and recycle flush first, arena_pop_scope degrades to
+//      a commit (eshkol_region_remembered_in_span);
+//   I3 after a successful flush no record of j points into j.
+// Degradation is toward retention: a flush that cannot promote pins the
+// region (its arena is adopted by the parent, as for a captured continuation)
+// and its records move to the parent.
+// ───────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+struct RememberedSlot {
+    eshkol_tagged_value_t* slot;   // exact 16-byte slot inside the container
+    int dst_idx;                   // region index owning the container, -1 = global
+};
+using RememberedList = std::vector<RememberedSlot>;
+
+thread_local uint64_t t_remembered_live = 0;
+thread_local uint64_t t_remembered_fallbacks = 0;
+
+RememberedList* remembered_list(eshkol_region_t* r, bool create) {
+    if (!r) return nullptr;
+    if (!r->remembered && create) r->remembered = new (std::nothrow) RememberedList();
+    return (RememberedList*)r->remembered;
+}
+
+bool remember_slot(eshkol_region_t* r, eshkol_tagged_value_t* slot, int dst_idx) {
+    RememberedList* list = remembered_list(r, true);
+    if (!list) return false;
+    // A loop storing into one slot repeatedly records it once.
+    if (!list->empty() && list->back().slot == slot) return true;
+    try {
+        list->push_back({slot, dst_idx});
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
+    ++t_remembered_live;
+    return true;
+}
+
+void drop_remembered(eshkol_region_t* r) {
+    RememberedList* list = remembered_list(r, false);
+    if (!list) return;
+    t_remembered_live -= list->size();
+    list->clear();
+}
+
+// The container must stay at its address until the record is discharged.
+// Region arenas and the true process arena satisfy that; a stack slot or a
+// read-only literal is not proven to, so such stores keep the eager copy.
+bool container_is_arena_resident(const void* dst, int dst_idx) {
+    if (dst_idx >= 0) return true;
+    if (!dst || __region_stack_depth == 0 || !__region_stack[0]) return false;
+    const arena_t* global = __region_stack[0]->escape_base;
+    return global && arena_contains_ptr(global, dst);
+}
+
+// Move the records of the innermost region `r` whose container is older than
+// its parent onto the parent's list, then empty r's list. If a record cannot
+// be moved, pin every region between the container and r, so the target is
+// retained for as long as the container can reach it.
+void forward_remembered(eshkol_region_t* r) {
+    RememberedList* list = remembered_list(r, false);
+    if (!list) return;
+    const int top = (int)__region_stack_depth - 1;          // r's index
+    eshkol_region_t* parent = top >= 1 ? __region_stack[top - 1] : nullptr;
+    for (const RememberedSlot& rec : *list) {
+        if (rec.dst_idx >= top - 1) continue;                // container in the parent
+        if (parent && remember_slot(parent, rec.slot, rec.dst_idx)) continue;
+        for (int k = rec.dst_idx + 1; k < top; ++k) {
+            if (__region_stack[k]) __region_stack[k]->pinned = 1;
+        }
+    }
+    drop_remembered(r);
+}
+
+} // namespace
+
+/**
+ * @brief Slot form of the region write barrier: defer promotion of a stored
+ *        region object until its region's memory is released.
+ *
+ * @param out   Receives the value the caller must store into @p slot.
+ * @param dst   Data pointer of the container (locates its owning region).
+ * @param slot  Exact address of the tagged slot inside @p dst that the caller
+ *              writes with *out immediately after this call.
+ * @param value The value being stored.
+ *
+ * When @p value points into an active region younger than @p dst and @p dst is
+ * arena-resident, *out = *value and @p slot is recorded for
+ * region_flush_remembered. Otherwise the behaviour is that of
+ * eshkol_region_write_barrier_into. A record that cannot be allocated falls
+ * back to the eager copy and is counted (eshkol_region_remembered_fallbacks).
+ */
+extern "C" void eshkol_region_write_barrier_slot_into(eshkol_tagged_value_t* out,
+                                                      const void* dst,
+                                                      eshkol_tagged_value_t* slot,
+                                                      const eshkol_tagged_value_t* value) {
+    if (!out) return;
+    if (!value) {
+        std::memset(out, 0, sizeof(*out));
+        return;
+    }
+    eshkol_tagged_value_t v = *value;
+    if (__region_stack_depth == 0 || !region_value_carries_pointer(v.type) ||
+        v.data.ptr_val == 0) {
+        *out = v;
+        return;
+    }
+    const int owner = region_index_owning((const void*)(uintptr_t)v.data.ptr_val);
+    if (owner < 0) {
+        *out = v;
+        return;
+    }
+    const int dst_idx = region_index_owning(dst);
+    if (owner <= dst_idx) {
+        *out = v;
+        return;
+    }
+    if (slot && container_is_arena_resident(dst, dst_idx)) {
+        if (remember_slot(__region_stack[owner], slot, dst_idx)) {
+            *out = v;
+            return;
+        }
+        ++t_remembered_fallbacks;
+    }
+    if (!region_promote_for_store(dst, &v, 1)) region_raise_promotion_failure();
+    *out = v;
+}
+
+extern "C" uint64_t eshkol_region_remembered_fallbacks(void) {
+    return t_remembered_fallbacks;
+}
+
+/**
+ * @brief Discharge the remembered slots of @p region before its memory is
+ *        released.
+ *
+ * Precondition: @p region is the innermost active region.
+ * Before: recorded slots may point into region's arena.
+ * After (returns 1): no recorded slot points into region's arena; their targets
+ *        were promoted into region_escape_target(region) in one transaction
+ *        with the region's persistent forwarding relation; records whose
+ *        container is older than the parent are on the parent's list; region's
+ *        list is empty.
+ * Returns 0, with region's list and every slot unchanged, when the promotion
+ * could not be completed. A pinned region is not promoted (its arena is
+ * adopted, so the originals survive); its records are forwarded and 1 is
+ * returned.
+ */
+extern "C" int region_flush_remembered(eshkol_region_t* region) {
+    RememberedList* list = remembered_list(region, false);
+    if (!list || list->empty()) return 1;
+    if (region_current() != region) {
+        // Programming fault in the caller: never promote from a region that is
+        // not innermost. Retain instead.
+        eshkol_error("region_flush_remembered: region is not the innermost active region");
+        region->pinned = 1;
+        return 0;
+    }
+    if (!region->pinned) {
+        // Distinct slots that still point into this region. Sorting by address
+        // keeps the flush O(n log n) in the number of records.
+        std::vector<eshkol_tagged_value_t*> slots;
+        std::vector<eshkol_tagged_value_t> values;
+        try {
+            // The region is innermost, so "owned by it" is "inside its arena".
+            // One sorted table of its block ranges replaces a block walk per
+            // record.
+            std::vector<std::pair<const uint8_t*, const uint8_t*>> blocks;
+            for (const arena_block_t* b = region->arena ? region->arena->current_block : nullptr;
+                 b; b = b->next) {
+                blocks.emplace_back(b->memory, b->memory + b->used);
+            }
+            std::sort(blocks.begin(), blocks.end());
+            auto in_region = [&blocks](const void* p) {
+                const auto* q = static_cast<const uint8_t*>(p);
+                auto it = std::upper_bound(blocks.begin(), blocks.end(),
+                                           std::make_pair(q, (const uint8_t*)UINTPTR_MAX));
+                if (it == blocks.begin()) return false;
+                --it;
+                return q >= it->first && q < it->second;
+            };
+            slots.reserve(list->size());
+            for (const RememberedSlot& rec : *list) {
+                const eshkol_tagged_value_t cur = *rec.slot;
+                if (!region_value_carries_pointer(cur.type) || cur.data.ptr_val == 0) continue;
+                if (!in_region((const void*)(uintptr_t)cur.data.ptr_val)) continue;
+                slots.push_back(rec.slot);
+            }
+            std::sort(slots.begin(), slots.end());
+            slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
+            values.reserve(slots.size());
+            for (eshkol_tagged_value_t* slot : slots) values.push_back(*slot);
+        } catch (const std::bad_alloc&) {
+            return 0;
+        }
+        if (!values.empty()) {
+            if (!region_escape_values_in_place(values.data(), values.size())) return 0;
+            for (size_t i = 0; i < slots.size(); ++i) *slots[i] = values[i];
+        }
+    }
+    forward_remembered(region);
+    return 1;
+}
+
+extern "C" void region_free_remembered(eshkol_region_t* region) {
+    if (!region || !region->remembered) return;
+    drop_remembered(region);
+    delete (RememberedList*)region->remembered;
+    region->remembered = nullptr;
+}
+
+/** @brief Non-zero when a remembered slot points into the span arena_pop_scope(@p arena) would rewind. */
+extern "C" int eshkol_region_remembered_in_span(const arena_t* arena,
+                                                const arena_scope_t* scope) {
+    if (t_remembered_live == 0 || !arena || !scope) return 0;
+    // A record in region r's list keeps a value in r's arena alive; a slot
+    // pointing into another region's arena is recorded there or was never
+    // deferred. So only the lists of regions allocating from @p arena matter.
+    for (uint64_t i = 0; i < __region_stack_depth; ++i) {
+        if (!__region_stack[i] || __region_stack[i]->arena != arena) continue;
+        RememberedList* list = remembered_list(__region_stack[i], false);
+        if (!list) continue;
+        for (const RememberedSlot& rec : *list) {
+            const eshkol_tagged_value_t cur = *rec.slot;
+            if (!region_value_carries_pointer(cur.type) || cur.data.ptr_val == 0) continue;
+            if (arena_scope_span_contains(arena, scope, (const void*)(uintptr_t)cur.data.ptr_val))
+                return 1;
+        }
+    }
+    return 0;
+}
+
+// ───────────────────────────────────────────────────────────────────────────
 // ESH-0214e: iter-scope PARTIAL RECLAMATION for mutating tick-loops.
 //
 // ESH-0214b's automatic per-iteration reclamation (arena_push_scope /
@@ -1785,6 +2044,11 @@ extern "C" void eshkol_iter_nursery_recycle(eshkol_region_t* region,
     //    has moved and the nursery is NOT reset: the raise below unwinds the
     //    nursery region like any other region a raise crosses (#713).
     if (vals && !region_escape_values_in_place(vals, n)) region_raise_promotion_failure();
+
+    // Deferred store promotion: stored nursery objects are promoted now, with
+    // the out-values' forwarding relation. If that cannot be completed, retain
+    // this iteration (the records stay; the next back edge retries).
+    if (!region_flush_remembered(region)) return;
 
     // 2. Under the poison allocator, stamp the bytes about to be recycled with
     //    0xCB so any interior pointer we FAILED to promote out (a missed escape

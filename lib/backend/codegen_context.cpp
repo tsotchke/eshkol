@@ -67,6 +67,42 @@ llvm::Value* CodegenContext::emitRegionWriteBarrier(llvm::Value* dst_ptr,
     return builder_.CreateLoad(tv_ty, out_slot, "wb_result");
 }
 
+llvm::Value* CodegenContext::emitRegionWriteBarrierSlot(llvm::Value* dst_ptr,
+                                                        llvm::Value* slot_ptr,
+                                                        llvm::Value* tagged_value) {
+    if (!tagged_value || tagged_value->getType() != taggedValueType()) {
+        return tagged_value;
+    }
+    llvm::Type* tv_ty = taggedValueType();
+    llvm::PointerType* ptr_ty = ptrType();
+
+    llvm::Function* fn = builder_.GetInsertBlock()->getParent();
+    llvm::IRBuilderBase::InsertPoint saved_ip = builder_.saveIP();
+    if (fn && !fn->empty()) {
+        llvm::BasicBlock& entry = fn->getEntryBlock();
+        builder_.SetInsertPoint(&entry, entry.begin());
+    }
+    llvm::AllocaInst* val_slot = builder_.CreateAlloca(tv_ty, nullptr, "wbs_val_slot");
+    llvm::AllocaInst* out_slot = builder_.CreateAlloca(tv_ty, nullptr, "wbs_out_slot");
+    builder_.restoreIP(saved_ip);
+
+    builder_.CreateStore(tagged_value, val_slot);
+
+    llvm::Function* wb = module_.getFunction("eshkol_region_write_barrier_slot_into");
+    if (!wb) {
+        llvm::FunctionType* wb_ty = llvm::FunctionType::get(
+            voidType(), {ptr_ty, ptr_ty, ptr_ty, ptr_ty}, false);
+        wb = llvm::Function::Create(wb_ty, llvm::GlobalValue::ExternalLinkage,
+                                    "eshkol_region_write_barrier_slot_into", &module_);
+    }
+    auto as_ptr = [&](llvm::Value* p) -> llvm::Value* {
+        if (!p) return llvm::ConstantPointerNull::get(ptr_ty);
+        return p->getType() == ptr_ty ? p : builder_.CreateBitCast(p, ptr_ty);
+    };
+    builder_.CreateCall(wb, {out_slot, as_ptr(dst_ptr), as_ptr(slot_ptr), val_slot});
+    return builder_.CreateLoad(tv_ty, out_slot, "wbs_result");
+}
+
 // === Container Slot Store Boundary (ADR-0020) ===
 
 llvm::Value* CodegenContext::spillTaggedToEntrySlot(llvm::Value* tagged_value,

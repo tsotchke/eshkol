@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3301/8281 public symbols documented (39.9%), 4980 undocumented.
+**Coverage:** 3302/8282 public symbols documented (39.9%), 4980 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -49,7 +49,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1368/3427 symbols documented.
+1369/3428 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -62,7 +62,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/call_apply_codegen.h`](backend/call_apply_codegen.md) | 65 | 22 |
 | [`backend/cblas_compat.h`](backend/cblas_compat.md) | 7 | 0 |
 | [`backend/closure_capture_scope.h`](backend/closure_capture_scope.md) | 8 | 8 |
-| [`backend/codegen_context.h`](backend/codegen_context.md) | 200 | 54 |
+| [`backend/codegen_context.h`](backend/codegen_context.md) | 201 | 55 |
 | [`backend/collection_codegen.h`](backend/collection_codegen.md) | 35 | 21 |
 | [`backend/complex_codegen.h`](backend/complex_codegen.md) | 37 | 26 |
 | [`backend/control_flow_codegen.h`](backend/control_flow_codegen.md) | 32 | 12 |

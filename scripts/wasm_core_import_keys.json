@@ -209,6 +209,7 @@
   "eshkol_region_unwind_to",
   "eshkol_region_write_barrier_into",
   "eshkol_region_write_barrier_range",
+  "eshkol_region_write_barrier_slot_into",
   "eshkol_remove",
   "eshkol_rename",
   "eshkol_reroot_dynamic_wind",
