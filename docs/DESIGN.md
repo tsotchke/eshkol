@@ -83,7 +83,7 @@ The LLVM backend delegates to roughly thirty specialized modules via `std::funct
 
 In v1.2 the tensor code generator was split into thirteen per-domain modules, 23,413 lines in total, re-exported through the original dispatcher: `tensor_activation_codegen.cpp`, `tensor_arith_codegen.cpp`, `tensor_conv_codegen.cpp`, `tensor_creation_codegen.cpp`, `tensor_dataloader_codegen.cpp`, `tensor_extras_codegen.cpp`, `tensor_linalg_codegen.cpp`, `tensor_loss_codegen.cpp`, `tensor_reduce_codegen.cpp`, `tensor_shape_codegen.cpp`, `tensor_training_codegen.cpp`, `tensor_transformer_codegen.cpp` and `tensorcore_codegen.cpp`, with `tensor_codegen.cpp` as that dispatcher.
 
-Additional backends (XLA/StableHLO, Metal, CUDA, the bytecode VM and weight-matrix transformer artefacts) live alongside these modules in `lib/backend/`; the directory totals 267,542 lines indexed.
+Additional backends (XLA/StableHLO, Metal, CUDA, the bytecode VM and weight-matrix transformer artefacts) live alongside these modules in `lib/backend/`; the directory totals 267,539 lines indexed.
 
 ---
 

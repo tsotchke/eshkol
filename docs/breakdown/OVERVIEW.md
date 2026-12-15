@@ -564,7 +564,7 @@ Both pursue memory safety without garbage collection:
 
 ## Production Readiness
 
-Eshkol v1.4.0-connection represents a **mature, production-ready implementation** for scientific computing, machine learning, networked systems, and cognitive architecture deployment. The implementation-scale figures below were measured on the v1.2.1-scale tree and have since grown (`lib/backend/` alone is 267,542 lines indexed and `inc/` is 62,683 lines indexed at v1.4.0-connection); the current surface counts 1,702 total language constructs and 1,144 builtins.
+Eshkol v1.4.0-connection represents a **mature, production-ready implementation** for scientific computing, machine learning, networked systems, and cognitive architecture deployment. The implementation-scale figures below were measured on the v1.2.1-scale tree and have since grown (`lib/backend/` alone is 267,539 lines indexed and `inc/` is 62,683 lines indexed at v1.4.0-connection); the current surface counts 1,702 total language constructs and 1,144 builtins.
 
 ### Implementation Scale
 

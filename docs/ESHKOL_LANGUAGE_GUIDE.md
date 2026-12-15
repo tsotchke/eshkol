@@ -1520,7 +1520,7 @@ Goodbye!
 
 ### Codebase Statistics
 
-*(Historical v1.1-era component breakdown below; at v1.4.0-connection, `lib/backend/llvm_codegen.cpp` alone is 49,006 lines and the full C/C++/header implementation across `lib/`, `inc/`, and `exe/` totals ~523,000 lines alongside 340 `.esk` library modules.)*
+*(Historical v1.1-era component breakdown below; at v1.4.0-connection, `lib/backend/llvm_codegen.cpp` alone is 49,003 lines and the full C/C++/header implementation across `lib/`, `inc/`, and `exe/` totals ~523,000 lines alongside 340 `.esk` library modules.)*
 
 | Component | Lines of Code | Purpose |
 |-----------|--------------|---------|
