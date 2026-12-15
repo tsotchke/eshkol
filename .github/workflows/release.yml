@@ -49,7 +49,52 @@ env:
   MEASUREMENT_PREPARATION: ${{ github.event_name == 'workflow_dispatch' && inputs.measurement_preparation || false }}
 
 jobs:
+  release-preflight:
+    name: release-preflight (fail-fast contracts & toolchain tests)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install PyYAML
+        shell: bash
+        run: python3 -m pip install --disable-pip-version-check pyyaml==6.0.3
+
+      - name: Validate release identity and static contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_target.py --tag "$RELEASE_TAG" --target "$RELEASE_TARGET"
+          role="candidate-proof"
+          if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then role="tag-publication"; fi
+          if [ "${MEMORY_DIAGNOSTICS:-}" != "true" ] && [ "${MEASUREMENT_PREPARATION:-}" != "true" ]; then
+            python3 scripts/release_preflight.py --tag "$RELEASE_TAG" --role "$role"
+          fi
+          python3 scripts/check_disclosure.py --base origin/master --head HEAD
+          python3 scripts/check_changelog_completeness.py
+          python3 scripts/check_ledger_integrity.py
+          python3 scripts/check_oracle_schema.py
+          python3 scripts/audit_oracle_false_green.py
+          python3 scripts/check_ps1_encoding.py
+          python3 scripts/check_public_api_docs.py
+          python3 scripts/gen_api_docs.py --check
+          python3 scripts/check_doc_front_matter.py
+          python3 scripts/check_required_context_consistency.py --offline
+
+      - name: Run all release, workflow, and CI toolchain tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in tests/toolchain/test_*release*.py tests/toolchain/test_*workflow*.py tests/toolchain/test_ci_reference_run.py; do
+            [ -f "$f" ] || continue
+            echo "=== $f ==="
+            python3 "$f"
+          done
+
   unix-release-matrix:
+    needs: [release-preflight]
     if: inputs.memory_diagnostics != true && inputs.measurement_preparation != true
     name: release-${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
@@ -550,6 +595,7 @@ jobs:
   # infrequent and high-stakes, so this stays self-contained here rather
   # than assuming ci.yml's cache population already ran for this ref.
   prefetch-windows-llvm-archives:
+    needs: [release-preflight]
     if: inputs.memory_diagnostics != true && inputs.measurement_preparation != true
     name: prefetch-windows-llvm-archives (${{ matrix.arch }})
     runs-on: ubuntu-22.04
@@ -1256,6 +1302,7 @@ jobs:
   # — it never fail-opens to a green publish. See CONTRIBUTING.md
   # "Release-blocking readiness".
   release-readiness-gate:
+    needs: [release-preflight]
     name: release-readiness-gate
     timeout-minutes: 1080
     # ICC only exists on the maintainer's self-hosted node (see ICC_BIN
@@ -1270,6 +1317,7 @@ jobs:
       ESHKOL_VM_PARITY_JOBS: '8'
       ESHKOL_BUILD_JOBS: '10'
       ESHKOL_PRODUCER_JOBS: '5'
+      ESHKOL_PARITY_JOBS: '6'
       # Name intentionally distinct from ICC_BIN: the resolved binary path is
       # published to $GITHUB_ENV as ICC_BIN by the resolve step below, and a
       # job-level env of the same name would shadow that write in later steps.
@@ -1362,6 +1410,14 @@ jobs:
             --workspace "$GITHUB_WORKSPACE" --sha "$GITHUB_SHA" \
             --target "$RELEASE_TARGET" \
             --github-env "$GITHUB_ENV"
+
+      - name: Early doc-claims residual fail-fast check (before builds)
+        if: env.ICC_AVAILABLE == 'true' && env.MEMORY_DIAGNOSTICS != 'true' && env.MEASUREMENT_PREPARATION != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ICC_BIN" reindex --repo "$ICC_REPO" --full
+          python3 scripts/check_doc_claims_residual.py --icc-bin "$ICC_BIN" --repo "$ICC_REPO"
 
       # Self-hosted `eshkol` node: CI does not install anything here — the
       # toolchain is provisioned once, by hand, per

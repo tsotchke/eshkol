@@ -3,7 +3,7 @@
 **Status:** PREPARED FOR PUBLICATION.
 **Release date:** Sunday, December 13, 2026.
 
-The Linux release configuration passes CTest 1,798/1,798 and VM parity differential 520/520 with zero waivers.
+The Linux release configuration passes CTest 1,794/1,794 and VM parity differential 520/520 with zero waivers.
 
 ### Install the prebuilt SDK
 

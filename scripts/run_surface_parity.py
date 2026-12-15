@@ -213,13 +213,28 @@ def stdlib_names():
             and not (n.startswith("*") and n.endswith("*"))}
 
 
+from concurrent.futures import ThreadPoolExecutor
+import itertools
+import threading
+
+
+def _parity_workers():
+    try:
+        return max(1, int(os.environ.get("ESHKOL_PARITY_JOBS", "1")))
+    except ValueError:
+        return 1
+
+
 def probe_vm(names, vm_surface, workdir=None):
     """Batch-probe VM name resolution; credit vm_surface membership."""
     resolved = {}
     env = dict(os.environ, ESHKOL_VM_NO_DISASM="1")
     batch = 60
-    for batch_number, i in enumerate(range(0, len(names), batch), 1):
-        chunk = names[i:i + batch]
+    batches = [(batch_number, names[i:i + batch])
+               for batch_number, i in enumerate(range(0, len(names), batch), 1)]
+
+    def run_batch(item):
+        batch_number, chunk = item
         src = "(require stdlib)\n" + "".join(
             "(define __p%d %s)\n" % (j, n) for j, n in enumerate(chunk))
         path = write_probe_source(workdir, "vm-batch", batch_number, src)
@@ -232,9 +247,19 @@ def probe_vm(names, vm_surface, workdir=None):
         finally:
             if workdir is None:
                 os.unlink(path)
-        for n in chunk:
-            warned = ("undefined variable '%s'" % n) in txt
-            resolved[n] = (not warned) or (n in vm_surface)
+        return [(n, (("undefined variable '%s'" % n) not in txt) or (n in vm_surface))
+                for n in chunk]
+
+    workers = _parity_workers()
+    if workers > 1 and len(batches) > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for pairs in pool.map(run_batch, batches):
+                for n, ok in pairs:
+                    resolved[n] = ok
+    else:
+        for item in batches:
+            for n, ok in run_batch(item):
+                resolved[n] = ok
     return resolved
 
 
@@ -320,27 +345,36 @@ def probe_native(names, workdir=None):
     resolved = {n: cached[n] for n in names if n in cached}
     todo = [n for n in names if n not in resolved]
 
-    probe_number = 0
+    probe_counter = itertools.count(1)
+    lock = threading.Lock()
 
     def walk(chunk):
-        nonlocal probe_number
         if not chunk:
             return
-        probe_number += 1
-        if _native_batch_ok(chunk, env, workdir, probe_number):
-            for n in chunk:
-                resolved[n] = True
+        with lock:
+            num = next(probe_counter)
+        if _native_batch_ok(chunk, env, workdir, num):
+            with lock:
+                for n in chunk:
+                    resolved[n] = True
             return
         if len(chunk) == 1:
-            resolved[chunk[0]] = False
+            with lock:
+                resolved[chunk[0]] = False
             return
         mid = len(chunk) // 2
         walk(chunk[:mid])
         walk(chunk[mid:])
 
     batch = 64
-    for i in range(0, len(todo), batch):
-        walk(todo[i:i + batch])
+    chunks = [todo[i:i + batch] for i in range(0, len(todo), batch)]
+    workers = _parity_workers()
+    if workers > 1 and len(chunks) > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(walk, chunks))
+    else:
+        for chunk in chunks:
+            walk(chunk)
     merged = dict(cached)
     merged.update(resolved)
     _save_native_cache(key, merged)

@@ -321,23 +321,16 @@ def main():
     both_ran_now = []
     native_only, both_ran = 0, 0
 
-    for program_number, prog in enumerate(programs, 1):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def evaluate_program(item):
+        program_number, prog = item
         rel = os.path.relpath(prog, REPO)
-        # Phase 1 — PRODUCTION conditions, no instrumentation: this decides
-        # agreement.
-        # Only STDOUT is program output. A diagnostic on stderr is not: these
-        # corpus programs deliberately raise and catch, and native prints an
-        # "ERROR:" line to stderr while continuing, where the VM does not.
-        # Merging the streams invented two divergences whose stdout was
-        # byte-identical -- which is why run_vm_parity.sh compares stdout and
-        # uses stderr only to decide whether the run was valid at all.
         nrc, nout, nerr = run_engine([ESHKOL_RUN, "-r"], prog, None, {},
                                      args.timeout)
         vrc, vout, verr = run_engine([VM_BIN], prog, None,
                                      {"ESHKOL_VM_NO_DISASM": "1"},
                                      args.timeout)
-        # Phase 2 — instrumented, for construct attribution only. Its output
-        # is deliberately discarded.
         if args.workdir:
             nd = os.path.join(args.workdir,
                               "program-%04d-native-trace" % program_number)
@@ -362,7 +355,20 @@ def main():
                            {"ESHKOL_VM_NO_DISASM": "1"}, args.timeout)
                 n_constructs = read_constructs(nd, hash_index)
                 v_constructs = read_constructs(vd, hash_index)
+        return (rel, nrc, nout, nerr, vrc, vout, verr, n_constructs, v_constructs)
 
+    indexed = list(enumerate(programs, 1))
+    try:
+        workers = max(1, int(os.environ.get("ESHKOL_PARITY_JOBS", "1")))
+    except ValueError:
+        workers = 1
+    if workers > 1 and len(indexed) > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(evaluate_program, indexed))
+    else:
+        results = [evaluate_program(item) for item in indexed]
+
+    for rel, nrc, nout, nerr, vrc, vout, verr, n_constructs, v_constructs in results:
         all_native_constructs |= n_constructs
 
         if nrc != 0:
