@@ -1268,6 +1268,8 @@ jobs:
       CTEST_PARALLEL_LEVEL: '10'
       ESHKOL_ALL_TESTS_JOBS: '8'
       ESHKOL_VM_PARITY_JOBS: '8'
+      ESHKOL_BUILD_JOBS: '10'
+      ESHKOL_PRODUCER_JOBS: '5'
       # Name intentionally distinct from ICC_BIN: the resolved binary path is
       # published to $GITHUB_ENV as ICC_BIN by the resolve step below, and a
       # job-level env of the same name would shadow that write in later steps.
@@ -1563,7 +1565,7 @@ jobs:
           # Full build: run_vm_parity.sh needs the VM standalone binary, and it
           # is the canonical test_result emitter the dispatch-table invariant
           # consumes — without it architecture-verify false-FAILs.
-          cmake --build build --parallel 4
+          cmake --build build --parallel "${ESHKOL_BUILD_JOBS:-10}"
           python3 scripts/release_preflight.py --tag "$RELEASE_TAG" --role "$role" --post-build-dir build
 
       - name: Configure and build fuzz tree (readiness evidence)
@@ -1581,7 +1583,7 @@ jobs:
             -DESHKOL_REQUIRE_IMAGE_IO=ON \
             -DESHKOL_BUILD_AGENT_FFI=OFF \
             -DESHKOL_ENABLE_FUZZ=ON
-          cmake --build build-fuzz --target eskm_model_fuzz_probe --parallel 4
+          cmake --build build-fuzz --target eskm_model_fuzz_probe --parallel "${ESHKOL_BUILD_JOBS:-10}"
 
       # B3 (2026-08-26 audit): scripts/run_language_coverage.sh hard-requires
       # a quantum-enabled runner (agent.quantum/agent.pqc are part of "100%
@@ -1610,7 +1612,7 @@ jobs:
             -DESHKOL_BUILD_TESTS=ON \
             -DESHKOL_REQUIRE_IMAGE_IO=ON \
             -DESHKOL_BUILD_AGENT_FFI=ON
-          cmake --build build-quantum --parallel 4
+          cmake --build build-quantum --parallel "${ESHKOL_BUILD_JOBS:-10}"
 
       - name: Run nonpublishing memory diagnostics
         if: env.MEMORY_DIAGNOSTICS == 'true'

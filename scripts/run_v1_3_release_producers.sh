@@ -73,7 +73,7 @@ mkdir -p "$(dirname "$sanitizer_root")" "$(dirname "$sanitizer_report")"
 run_test_action sanitizer_instrumented_build "ASan+UBSan compiler built in a separate tree using the provisioned LLVM toolchain" \
     env ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:allocator_may_return_null=1 \
     LSAN_OPTIONS="suppressions=$REPO_ROOT/.icc/lsan-suppressions.txt:print_suppressions=0" \
-    ESHKOL_BUILD_JOBS=4 BUILD_DIR=build-asan-ubsan \
+    ESHKOL_BUILD_JOBS="${ESHKOL_BUILD_JOBS:-4}" BUILD_DIR=build-asan-ubsan \
     CMAKE_BUILD_TYPE=RelWithDebInfo scripts/build-sanitizer.sh asan+ubsan
 run_test_action sanitizer_fuzz_quick "bounded ASan+UBSan corpus run with leak detection enabled" \
     env ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:allocator_may_return_null=1 \

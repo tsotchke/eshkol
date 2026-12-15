@@ -181,18 +181,66 @@ run_final_evidence_phase() {
     "$ICC_BIN" reindex --repo "$ICC_REPO" --full
     scripts/run_v1_3_release_producers.sh
     # CTest and smoke already contributed their events in the preceding phases.
+    # Each gate script owns its own isolated build/test-work/<gate> directory and
+    # its own $TRACE_DIR/<gate>.jsonl file, so they can safely run in a bounded
+    # parallel pool (heaviest first) when ESHKOL_PRODUCER_JOBS > 1.
+    producer_jobs="${ESHKOL_PRODUCER_JOBS:-1}"
+    producer_log_dir="${ESHKOL_DURABLE_WORK_ROOT:-$REPO_ROOT/.scratch/v1-3-readiness}/producer-logs"
+    mkdir -p "$producer_log_dir"
     failed_producers=()
+    active_pids=()
+    active_names=()
+    reap_producer() {
+        local idx pid name rc=0
+        while true; do
+            for idx in "${!active_pids[@]}"; do
+                pid="${active_pids[$idx]}"
+                if ! kill -0 "$pid" 2>/dev/null; then
+                    name="${active_names[$idx]}"
+                    wait "$pid" || rc=$?
+                    if [ "$rc" -ne 0 ]; then
+                        echo "ERROR: producer gate '$name' failed (exit $rc); tail of $producer_log_dir/$name.log:" >&2
+                        tail -n 60 "$producer_log_dir/$name.log" >&2 || true
+                        failed_producers+=("$name")
+                    else
+                        echo "PASS: producer gate '$name'"
+                    fi
+                    unset 'active_pids[idx]' 'active_names[idx]'
+                    active_pids=(${active_pids[@]+"${active_pids[@]}"})
+                    active_names=(${active_names[@]+"${active_names[@]}"})
+                    return 0
+                fi
+            done
+            sleep 1
+        done
+    }
+    launch_producer() {
+        local name="$1" script="$2"
+        if [ "$producer_jobs" -le 1 ]; then
+            if ! bash "$script"; then
+                failed_producers+=("$name")
+            fi
+            return 0
+        fi
+        while [ "${#active_pids[@]}" -ge "$producer_jobs" ]; do
+            reap_producer
+        done
+        local log="$producer_log_dir/$name.log"
+        echo "START: producer gate '$name' (log: $log)"
+        bash "$script" >"$log" 2>&1 &
+        active_pids+=("$!")
+        active_names+=("$name")
+    }
     for producer in ad_exact_taylor ad_exact_coefficients ad_numerics symbolic_fields \
         sympy_exact_ad_oracle ad_nested signed_curvature v14_connection sblc sheaf \
         topos ring transcript simplicial effective category monoidal groebner theory \
         capability_policy manifold_atlas; do
-        if ! bash "scripts/run_${producer}_gate.sh"; then
-            failed_producers+=("$producer")
-        fi
+        launch_producer "$producer" "scripts/run_${producer}_gate.sh"
     done
-    if ! bash scripts/run_nlab_conformance.sh; then
-        failed_producers+=("nlab_conformance")
-    fi
+    launch_producer "nlab_conformance" "scripts/run_nlab_conformance.sh"
+    while [ "${#active_pids[@]}" -gt 0 ]; do
+        reap_producer
+    done
     if [ "${#failed_producers[@]}" -gt 0 ]; then
         echo "ERROR: final-evidence producers failed: ${failed_producers[*]}" >&2
         return 1

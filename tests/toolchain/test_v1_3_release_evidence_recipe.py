@@ -183,7 +183,7 @@ class ReleaseEvidenceRecipeTests(unittest.TestCase):
         self.assertIn("LSAN_OPTIONS=\"suppressions=$REPO_ROOT/.icc/lsan-suppressions.txt:print_suppressions=0\"", producers)
         self.assertNotIn("detect_leaks=0", producers)
         self.assertIn("check_required_context_consistency.py --offline", producers)
-        self.assertIn("ESHKOL_BUILD_JOBS=4 BUILD_DIR=build-asan-ubsan", producers)
+        self.assertIn('ESHKOL_BUILD_JOBS="${ESHKOL_BUILD_JOBS:-4}" BUILD_DIR=build-asan-ubsan', producers)
         self.assertIn("run_sanitizer_fuzz.sh --skip-build", producers)
         sanitizer = (ROOT / "scripts/run_sanitizer_fuzz.sh").read_text()
         self.assertIn("sanitizer build failed; refusing to run a stale binary", sanitizer)
