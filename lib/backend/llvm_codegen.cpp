@@ -12892,7 +12892,11 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
                         op->define_op.parameters[i].variable.id) {
                         std::string pname = op->define_op.parameters[i].variable.id;
                         if (astSetsVar(op->define_op.value, pname)) {
-                            Value* box = astHasEscapingCallCC(op->define_op.value)
+                            // A reader in a named let can escape before a
+                            // later write in this function. Give both the
+                            // same durable cell from the start of the call.
+                            Value* box = (astHasEscapingCallCC(op->define_op.value) ||
+                                          astVarCapturedByNestedClosure(op->define_op.value, pname))
                                 ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                                     {getArenaPtr(), sizeConst(16)}, pname + "_cell"))
                                 : static_cast<Value*>(builder->CreateAlloca(
@@ -12917,7 +12921,8 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
             if (is_variadic && box_arg_it != function->arg_end() &&
                 astSetsVar(op->define_op.value, op->define_op.rest_param)) {
                 std::string pname = op->define_op.rest_param;
-                Value* box = astHasEscapingCallCC(op->define_op.value)
+                Value* box = (astHasEscapingCallCC(op->define_op.value) ||
+                              astVarCapturedByNestedClosure(op->define_op.value, pname))
                     ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                         {getArenaPtr(), sizeConst(16)}, pname + "_rest_cell"))
                     : static_cast<Value*>(builder->CreateAlloca(
@@ -34530,7 +34535,7 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         // GlobalVariable: closure contains pointer (packed as int64)
                         was_alloca_capture = true;
                         eshkol_debug("GlobalVariable capture detected for %s", var_name.c_str());
-                    } else if (mutable_loop_captures_.count(var_name) &&
+                    } else if (mutable_loop_captures_.count(outer_it->second) &&
                                isa<Argument>(outer_it->second) &&
                                outer_it->second->getType()->isPointerTy()) {
                         // CLOSURE-OVER-NAMED-LET-LOOPVAR FIX: outer scope is the
@@ -34704,7 +34709,8 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         op->lambda_op.parameters[i].variable.id) {
                         std::string pname = op->lambda_op.parameters[i].variable.id;
                         if (astSetsVar(op->lambda_op.body, pname)) {
-                            Value* box = astHasEscapingCallCC(op->lambda_op.body)
+                            Value* box = (astHasEscapingCallCC(op->lambda_op.body) ||
+                                          astVarCapturedByNestedClosure(op->lambda_op.body, pname))
                                 ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                                     {getArenaPtr(), sizeConst(16)}, pname + "_cell"))
                                 : static_cast<Value*>(builder->CreateAlloca(
@@ -34722,7 +34728,8 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
             if (is_variadic && box_arg_it != lambda_func->arg_end() &&
                 astSetsVar(op->lambda_op.body, op->lambda_op.rest_param)) {
                 std::string pname = op->lambda_op.rest_param;
-                Value* box = astHasEscapingCallCC(op->lambda_op.body)
+                Value* box = (astHasEscapingCallCC(op->lambda_op.body) ||
+                              astVarCapturedByNestedClosure(op->lambda_op.body, pname))
                     ? static_cast<Value*>(builder->CreateCall(getArenaAllocateFunc(),
                         {getArenaPtr(), sizeConst(16)}, pname + "_rest_cell"))
                     : static_cast<Value*>(builder->CreateAlloca(
@@ -35142,7 +35149,7 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                             }
                         } else if (var_value->getType()->isPointerTy()) {
                             // This is a pointer to a captured variable (from mutable capture fix)
-                            if (mutable_loop_captures_.count(var_name)) {
+                            if (mutable_loop_captures_.count(var_value)) {
                                 // CLOSURE-OVER-NAMED-LET-LOOPVAR FIX: this pointer Argument
                                 // (`<fv>_cap`) refers to arena storage codegenNamedLet moved
                                 // because the var is set!-mutated in the loop body. Pointer-pass
@@ -35562,7 +35569,7 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                 builder->CreateStore(
                     builder->CreateLoad(tagged_value_type, outer_val), arena_storage);
                 symbol_table[fv] = arena_storage;
-                mutable_loop_captures_.insert(fv);
+                mutable_loop_captures_[arena_storage] = true;
                 arena_moved_captures.push_back({fv, arena_storage});
                 capture_outer_ptrs.push_back(arena_storage);
                 eshkol_debug("Named let '%s': arena-moved set!-mutated capture '%s'",
@@ -35570,35 +35577,20 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                 continue;
             }
 
-            // ESH-0094: a capture whose outer storage is ALREADY a shared cell
-            // pointer (GlobalVariable, an enclosing loop's `_cap` Argument, a
-            // closure-env IntToPtr, or a generic tagged_value*) is pointer-passed
-            // as-is below. But if the loop body set!-mutates it — including from a
-            // closure created in the body — the loop-body closure would otherwise
-            // by-value-load the pointer-typed `_cap` Argument (codegenLambda's
-            // Argument branch) and snapshot the value, silently dropping the
-            // mutation. Record it in mutable_loop_captures_ so codegenLambda
-            // pointer-passes the `_cap` Argument instead, keeping the closure
-            // aliased to the real cell. (The AllocaInst+set! case above already
-            // arena-moves and records; these branches cover the non-alloca cells.)
-            const bool body_mutates_capture = astSetsVar(op->let_op.body, fv);
-
-            // Already a pointer we can pass directly.
-            if (isa<AllocaInst>(outer_val) || isa<GlobalVariable>(outer_val) ||
-                isa<IntToPtrInst>(outer_val)) {
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
-                capture_outer_ptrs.push_back(outer_val);
-                continue;
-            }
-            if (isa<Argument>(outer_val) && outer_val->getType()->isPointerTy()) {
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
-                capture_outer_ptrs.push_back(outer_val);
-                continue;
-            }
+            // ESH-0094: a write can occur outside the loop, after it has
+            // returned a reader. Preserve the same durable cells a direct
+            // lambda would capture. An enclosing loop's shared argument is
+            // already in the map. A stack slot or a TCO parameter reused
+            // by later iterations is not a private cell of this invocation.
             if (outer_val->getType()->isPointerTy()) {
-                // Generic pointer instruction (e.g., GEP, BitCast yielding a
-                // tagged_value*). Pass directly.
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
+                auto* allocation = dyn_cast<CallInst>(outer_val);
+                const auto& params = binding_->getTCOContext().param_allocas;
+                const bool private_cell = allocation &&
+                    allocation->getCalledFunction() == getArenaAllocateFunc() &&
+                    std::find(params.begin(), params.end(), outer_val) == params.end();
+                if (isa<GlobalVariable>(outer_val) || isa<IntToPtrInst>(outer_val) ||
+                    private_cell || astSetsVar(op->let_op.body, fv))
+                    mutable_loop_captures_[outer_val] = true;
                 capture_outer_ptrs.push_back(outer_val);
                 continue;
             }
@@ -35777,6 +35769,10 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
             std::advance(cap_it, param_names.size());
             for (size_t i = 0; i < free_vars.size(); i++, ++cap_it) {
                 symbol_table[free_vars[i]] = &*cap_it;
+                // Propagate the actual storage identity through nested
+                // functions, including read-only relays of a shared cell.
+                if (mutable_loop_captures_.count(capture_outer_ptrs[i]))
+                    mutable_loop_captures_[&*cap_it] = true;
             }
         }
 
