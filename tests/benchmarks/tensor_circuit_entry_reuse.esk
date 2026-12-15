@@ -1,0 +1,24 @@
+;;; Optional AOT heap check for a two-sided incremental update.
+;;; Compile first. Run the executable with ESHKOL_ENFORCE_LIMITS=true
+;;; and ESHKOL_MAX_HEAP=512M. No clock or machine-speed threshold.
+(require stdlib)
+(require core.dbsp.tensor_circuit)
+
+(define ls '(1 2048))
+(define rs '(2048 1))
+(define initial (make-tensor-circuit
+  (list (list 'a '(i k) (make-tensor ls 1.0))
+        (list 'b '(k j) (make-tensor rs 1.0)))
+  '(contract a b (k))))
+(define ids (iota 1024))
+(define da (tensor-delta ls (map (lambda (k) (list (list 0 k) 0.125)) ids)))
+(define db (tensor-delta rs (map (lambda (k) (list (list k 0) 0.125)) ids)))
+(define tick (tensor-circuit-step initial (list (list 'a da) (list 'b db)) 'incremental))
+
+;; 1024 products of each kind. Each changed term contributes 17/64.
+(if (and (= 2048 (tensor-circuit-ref initial '(0 0)))
+         (= 2320 (tensor-circuit-ref (vector-ref tick 0) '(0 0)))
+         (= 3072 (vector-ref (vector-ref tick 2) 1))
+         (= 1 (vector-ref (tensor-circuit-plan-work (vector-ref tick 0)) 0)))
+    (display "RESULT: PASS\n")
+    (begin (display "RESULT: FAIL\n") (exit 1)))
