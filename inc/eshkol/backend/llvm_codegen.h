@@ -32,6 +32,7 @@
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Value.h>
+#include <llvm/IR/ValueMap.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalVariable.h>
@@ -444,12 +445,11 @@ private:
     // This is set by BindingCodegen::letrec before generating lambda bindings and cleared after
     std::set<std::string> letrec_excluded_capture_names;
 
-    // CLOSURE-OVER-NAMED-LET-LOOPVAR FIX: Set of free vars that codegenNamedLet
-    // arena-moved because they are set!-mutated inside the loop body. When
-    // codegenLambda later captures one of these (it sees the arena pointer as a
-    // pointer-typed Argument `..._cap`), it must POINTER-PASS rather than
-    // by-value load so the mutation is shared.
-    std::set<std::string> mutable_loop_captures_;
+    // Shared named-let cells and the arguments that forward them. Closure
+    // creation and the reader must agree on pointer versus value capture.
+    // Distinct bindings can have the same spelling. ValueMap drops erased
+    // IR values when a module or function is discarded.
+    llvm::ValueMap<llvm::Value*, bool> mutable_loop_captures_;
 
     // VARIADIC FUNCTION TRACKING: Maps function name to (fixed_param_count, is_variadic)
     // For variadic functions, when calling, extra args beyond fixed_param_count are packaged into a list

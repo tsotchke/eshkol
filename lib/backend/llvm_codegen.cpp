@@ -34530,7 +34530,7 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         // GlobalVariable: closure contains pointer (packed as int64)
                         was_alloca_capture = true;
                         eshkol_debug("GlobalVariable capture detected for %s", var_name.c_str());
-                    } else if (mutable_loop_captures_.count(var_name) &&
+                    } else if (mutable_loop_captures_.count(outer_it->second) &&
                                isa<Argument>(outer_it->second) &&
                                outer_it->second->getType()->isPointerTy()) {
                         // CLOSURE-OVER-NAMED-LET-LOOPVAR FIX: outer scope is the
@@ -35142,7 +35142,7 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                             }
                         } else if (var_value->getType()->isPointerTy()) {
                             // This is a pointer to a captured variable (from mutable capture fix)
-                            if (mutable_loop_captures_.count(var_name)) {
+                            if (mutable_loop_captures_.count(var_value)) {
                                 // CLOSURE-OVER-NAMED-LET-LOOPVAR FIX: this pointer Argument
                                 // (`<fv>_cap`) refers to arena storage codegenNamedLet moved
                                 // because the var is set!-mutated in the loop body. Pointer-pass
@@ -35562,7 +35562,7 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                 builder->CreateStore(
                     builder->CreateLoad(tagged_value_type, outer_val), arena_storage);
                 symbol_table[fv] = arena_storage;
-                mutable_loop_captures_.insert(fv);
+                mutable_loop_captures_[arena_storage] = true;
                 arena_moved_captures.push_back({fv, arena_storage});
                 capture_outer_ptrs.push_back(arena_storage);
                 eshkol_debug("Named let '%s': arena-moved set!-mutated capture '%s'",
@@ -35586,19 +35586,19 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
             // Already a pointer we can pass directly.
             if (isa<AllocaInst>(outer_val) || isa<GlobalVariable>(outer_val) ||
                 isa<IntToPtrInst>(outer_val)) {
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
+                if (body_mutates_capture) mutable_loop_captures_[outer_val] = true;
                 capture_outer_ptrs.push_back(outer_val);
                 continue;
             }
             if (isa<Argument>(outer_val) && outer_val->getType()->isPointerTy()) {
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
+                if (body_mutates_capture) mutable_loop_captures_[outer_val] = true;
                 capture_outer_ptrs.push_back(outer_val);
                 continue;
             }
             if (outer_val->getType()->isPointerTy()) {
                 // Generic pointer instruction (e.g., GEP, BitCast yielding a
                 // tagged_value*). Pass directly.
-                if (body_mutates_capture) mutable_loop_captures_.insert(fv);
+                if (body_mutates_capture) mutable_loop_captures_[outer_val] = true;
                 capture_outer_ptrs.push_back(outer_val);
                 continue;
             }
@@ -35777,6 +35777,10 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
             std::advance(cap_it, param_names.size());
             for (size_t i = 0; i < free_vars.size(); i++, ++cap_it) {
                 symbol_table[free_vars[i]] = &*cap_it;
+                // Propagate the actual storage identity through nested
+                // functions, including read-only relays of a shared cell.
+                if (mutable_loop_captures_.count(capture_outer_ptrs[i]))
+                    mutable_loop_captures_[&*cap_it] = true;
             }
         }
 
