@@ -34,6 +34,9 @@ endif()
 # that closure inherits it. Ordinary builds retain the narrower PIC scope
 # applied to runtime and agent-FFI targets below.
 option(ESHKOL_PYTHON_BINDINGS "Build Python bindings via pybind11" OFF)
+option(ESHKOL_ENABLE_HEAVY_NIGHTLY_TESTS
+    "Include multi-hour algebraic-topology VM and wide-parameter stress tests (run in pillars-nightly)"
+    OFF)
 if(ESHKOL_PYTHON_BINDINGS AND UNIX AND NOT APPLE)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
@@ -13121,20 +13124,34 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
         set_tests_properties(vm_frame_ceiling_exit_status PROPERTIES TIMEOUT 120)
     endif()
     if(TARGET eshkol-vm-standalone-test)
-        foreach(_vm_cohomology_example IN ITEMS
-            mathematics_cohomology_rings_cup_products
-            mathematics_cohomology_rings_nonabelian
-            mathematics_group_cohomology_order_eight
-            mathematics_two_groups_postnikov)
+        set(_vm_cohomology_fast_examples
+            mathematics_cohomology_rings_nonabelian)
+        foreach(_vm_cohomology_example IN ITEMS ${_vm_cohomology_fast_examples})
             add_test(NAME vm_${_vm_cohomology_example}
                 COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
                     "${CMAKE_CURRENT_SOURCE_DIR}/examples/${_vm_cohomology_example}.esk")
             set_tests_properties(vm_${_vm_cohomology_example} PROPERTIES
-                TIMEOUT 7200
+                TIMEOUT 1800
                 ENVIRONMENT "ESHKOL_VM_NO_DISASM=1;ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib"
                 PASS_REGULAR_EXPRESSION "RESULT: ALL PASS"
                 FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|ERROR:")
         endforeach()
+        if(ESHKOL_ENABLE_HEAVY_NIGHTLY_TESTS)
+            foreach(_vm_cohomology_example IN ITEMS
+                mathematics_cohomology_rings_cup_products
+                mathematics_group_cohomology_order_eight
+                mathematics_two_groups_postnikov)
+                add_test(NAME vm_${_vm_cohomology_example}
+                    COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
+                        "${CMAKE_CURRENT_SOURCE_DIR}/examples/${_vm_cohomology_example}.esk")
+                set_tests_properties(vm_${_vm_cohomology_example} PROPERTIES
+                    TIMEOUT 7200
+                    LABELS "heavy_nightly;vm"
+                    ENVIRONMENT "ESHKOL_VM_NO_DISASM=1;ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib"
+                    PASS_REGULAR_EXPRESSION "RESULT: ALL PASS"
+                    FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|ERROR:")
+            endforeach()
+        endif()
     endif()
     endif()
     # LE-20 VM lane: the same shape the native regression covers
@@ -17440,16 +17457,18 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32 AND ESHKOL_PYTHON3_EXECUTABLE AND
     # declaration ceiling, where the refusal has to be cheap too. The time
     # budget alongside it is a runaway guard, not a performance assertion:
     # these run beside the rest of the suite on a shared machine.
-    add_test(NAME compile_budget_wide_parameters
-             COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
-                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py
-                     $<TARGET_FILE:eshkol-run>
-                     ${CMAKE_CURRENT_BINARY_DIR}/compile-budget
-                     --params 1024 4096 --max-seconds 900 --max-rss-mb 3072)
-    set_tests_properties(compile_budget_wide_parameters PROPERTIES
-        TIMEOUT 3600 LABELS "limits;codegen"
-        PASS_REGULAR_EXPRESSION "PASS: every parameter count compiled"
-        FAIL_REGULAR_EXPRESSION "FAIL:")
+    if(ESHKOL_ENABLE_HEAVY_NIGHTLY_TESTS)
+        add_test(NAME compile_budget_wide_parameters
+                 COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py
+                         $<TARGET_FILE:eshkol-run>
+                         ${CMAKE_CURRENT_BINARY_DIR}/compile-budget
+                         --params 1024 4096 --max-seconds 900 --max-rss-mb 3072)
+        set_tests_properties(compile_budget_wide_parameters PROPERTIES
+            TIMEOUT 3600 LABELS "limits;codegen;heavy_nightly"
+            PASS_REGULAR_EXPRESSION "PASS: every parameter count compiled"
+            FAIL_REGULAR_EXPRESSION "FAIL:")
+    endif()
     add_test(NAME compile_budget_over_limit_parameters
              COMMAND ${ESHKOL_PYTHON3_EXECUTABLE}
                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/check_compile_budget.py

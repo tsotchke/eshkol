@@ -396,3 +396,52 @@ jobs:
             readiness-report.md
             readiness-report.json
           if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------
+  # Heavy multi-hour VM algebraic-topology & wide-parameter stress proofs
+  # moved off the release-tag critical path (ESHKOL_ENABLE_HEAVY_NIGHTLY_TESTS).
+  # ---------------------------------------------------------------------
+  heavy-nightly-proofs:
+    name: heavy-nightly-proofs
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install toolchain (Linux)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-${LLVM_MAJOR} main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -o Acquire::Retries=5
+          sudo apt-get install -y cmake ninja-build \
+            llvm-${LLVM_MAJOR} llvm-${LLVM_MAJOR}-dev lld-${LLVM_MAJOR} \
+            libreadline-dev pkg-config libssl-dev libncurses-dev \
+            libpcre2-dev libsqlite3-dev git python3
+
+      - name: Configure & build (heavy nightly tests enabled)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DESHKOL_BUILD_TESTS=ON \
+            -DESHKOL_ENABLE_HEAVY_NIGHTLY_TESTS=ON \
+            -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM_MAJOR}" \
+            -DLLVM_CONFIG_EXECUTABLE="/usr/bin/llvm-config-${LLVM_MAJOR}"
+          cmake --build build --target eshkol-run eshkol-vm-standalone-test stdlib --parallel
+
+      - name: Disk budget guard (before)
+        shell: bash
+        run: df -Pk . | tee "$RUNNER_TEMP/disk-before.txt"
+
+      - name: Run heavy_nightly CTest proofs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ctest --test-dir build -L heavy_nightly --output-on-failure --parallel 4
+
+      - name: Disk budget guard (after)
+        if: always()
+        shell: bash
+        run: df -Pk . | tee "$RUNNER_TEMP/disk-after.txt"
