@@ -129,6 +129,20 @@ def registered_test_names(payload: str, profile_name: str = DEFAULT_PROFILE) -> 
     return set(selected)
 
 
+def _unwrap_exit_wrapper(command: object, repo_root: Path) -> object:
+    """Unwrap CTest's `python scripts/check_test_exit.py 0 <cmd...>` wrapper."""
+    if not isinstance(command, list) or len(command) < 4:
+        return command
+    wrapper = (repo_root / "scripts" / "check_test_exit.py").resolve()
+    try:
+        candidate = Path(str(command[1])).resolve()
+    except OSError:
+        return command
+    if candidate == wrapper and str(command[2]) == "0":
+        return command[3:]
+    return command
+
+
 def validate_test_commands(payload: str, repo_root: Path, build_dir: Path,
                            profile_name: str = DEFAULT_PROFILE) -> set[str]:
     profile = get_profile(profile_name)
@@ -138,13 +152,13 @@ def validate_test_commands(payload: str, repo_root: Path, build_dir: Path,
     binary = str((build_dir / "eshkol-run").resolve())
     fixture = str((repo_root / profile["fixture"]).resolve())
     runtime_name, aot_name = profile["runtime_test"], profile["aot_test"]
-    runtime = by_name[runtime_name].get("command")
+    runtime = _unwrap_exit_wrapper(by_name[runtime_name].get("command"), repo_root)
     if (not isinstance(runtime, list) or len(runtime) < 3 or runtime[0] != binary
             or runtime[1:3] != ["-r", fixture]):
         raise GateError("runtime CTest command does not run the source-bound fixture with this build binary")
     if profile["jit_lib"] and (len(runtime) != 4 or runtime[3] != "-L" + str(build_dir.resolve())):
         raise GateError(f"{profile_name.upper()} JIT command does not use the owned build's standard library path")
-    aot = by_name[aot_name].get("command")
+    aot = _unwrap_exit_wrapper(by_name[aot_name].get("command"), repo_root)
     if (not isinstance(aot, list) or len(aot) != 3
             or not isinstance(aot[0], str) or Path(aot[0]).name != "sh" or aot[1] != "-c"):
         raise GateError("AOT CTest command is not the expected shell compile-and-run command")
@@ -159,7 +173,7 @@ def validate_test_commands(payload: str, repo_root: Path, build_dir: Path,
     if tokens != expected_compile + ["&&", aot_output]:
         raise GateError("AOT CTest command does not compile and run the source-bound fixture")
     if profile["vm_test"]:
-        vm = by_name[profile["vm_test"]].get("command")
+        vm = _unwrap_exit_wrapper(by_name[profile["vm_test"]].get("command"), repo_root)
         vm_binary = str((build_dir / "eshkol-vm-standalone-test").resolve())
         if not isinstance(vm, list) or vm != [vm_binary, fixture]:
             raise GateError(f"{profile_name.upper()} VM CTest command does not directly execute the source-bound fixture")
