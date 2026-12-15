@@ -6,6 +6,8 @@
 ;;; before and after the region exits. Run with ESHKOL_ARENA_POISON=1 so a read
 ;;; through a slot left pointing into a released arena is visible.
 
+(require core.ad.tape)
+
 (define failures 0)
 (define (report name observed expected)
   (display name) (display " ") (display observed)
@@ -154,6 +156,27 @@
 (tick15 0)
 (churn)
 (report "nursery-1000" (vector-ref (vector-ref old15 0) 0) 1998)
+
+;; 16. with-tape installs the tape in a global binding. Storing the nodes
+;; and op into that tape must preserve the references used by the pullback.
+;; Check inside the region, while the caller still holds x and y.
+(define (square-result tape)
+  (let* ((x (tape-input tape 3.0))
+         (y (tape-square tape x))
+         (nodes (vector-ref tape 1))
+         (op (car (vector-ref tape 0)))
+         (dx (car (tape-gradient tape y (list x)))))
+    (list (node-value y) dx (node-grad x)
+          (eq? x (cadr nodes)) (eq? y (car nodes))
+          (eq? y (car op)) (eq? x (car (cadr op))))))
+
+(define (dynamic-square)
+  (with-tape "square" (lambda () (square-result (current-tape)))))
+
+(define expected-square (list 9.0 6.0 6.0 #t #t #t #t))
+(report "tape/local-in-region" (with-region (square-result (make-tape))) expected-square)
+(report "tape/dynamic" (dynamic-square) expected-square)
+(report "tape/dynamic-in-region" (with-region (dynamic-square)) expected-square)
 
 (newline)
 (if (= failures 0)
