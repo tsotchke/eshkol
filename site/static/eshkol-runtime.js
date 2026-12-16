@@ -4346,7 +4346,14 @@ class EshkolRuntime {
                 },
 
                 // Thin WASM-VM fallback bridge
-                web_vm_is_ready: () => (typeof window !== 'undefined' && window._eshkolVM && window._eshkolVmEval) ? 1 : 0,
+                web_vm_is_ready: () => {
+                    if (typeof window === 'undefined') return 0;
+                    if (window._eshkolVM && window._eshkolVmEval) return 1;
+                    if (typeof window._ensureEshkolVM === 'function') {
+                        window._ensureEshkolVM().catch(() => {});
+                    }
+                    return 0;
+                },
 
                 web_vm_eval_notify: (codePtr, handlerId) => {
                     const code = rt.readString(codePtr);
@@ -4354,7 +4361,9 @@ class EshkolRuntime {
                         rt.dispatchToWasm(3, handlerId, 0, 0);
                         return 0;
                     }
-                    window._eshkolVmEval(code, false)
+                    const ensure = typeof window._ensureEshkolVM === 'function' ? window._ensureEshkolVM() : Promise.resolve(window._eshkolVM);
+                    ensure
+                        .then(() => window._eshkolVmEval(code, false))
                         .then((r) => rt.dispatchToWasm(3, handlerId, r && !r.err ? rt.createHandle(r.out || '') : 0, 0))
                         .catch(() => rt.dispatchToWasm(3, handlerId, 0, 0));
                     return 0;
