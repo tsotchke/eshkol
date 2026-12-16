@@ -4097,10 +4097,7 @@ class EshkolRuntime {
                                 if (!adapter) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
                                 device = await adapter.requestDevice();
                             }
-                            const context = canvas.getContext('webgpu');
-                            if (!context) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
                             const format = navigator.gpu.getPreferredCanvasFormat();
-                            context.configure({ device, format, alphaMode: 'opaque' });
 
                             const uniformBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
                             const pixelBuf = device.createBuffer({ size: canvas.width * canvas.height * 4, usage: GPUBufferUsage.STORAGE });
@@ -4160,6 +4157,9 @@ class EshkolRuntime {
                                 }
                                 pipelines.push({ mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG });
                             }
+                            const context = canvas.getContext('webgpu');
+                            if (!context) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
+                            context.configure({ device, format, alphaMode: 'opaque' });
                             rt._studioGpu = { device, context, canvas, uniformBuf, pixelBuf, orbitalBodiesBuf, orbitalTrailsBuf, lorenzTrailBuf, pipelines };
                             rt.dispatchToWasm(3, handlerId, 1, 0);
                         } catch (_err) {
