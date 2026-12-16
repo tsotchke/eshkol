@@ -10,9 +10,7 @@
 #include <eshkol/tensorcore_adapter.h>
 
 #include <cctype>
-#include <cerrno>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
 #ifdef ESHKOL_TENSORCORE_ENABLED
@@ -38,46 +36,21 @@ constexpr uint64_t capability_diloco_state_abi_v2 = UINT64_C(1) << 12;
 #ifdef ESHKOL_TENSORCORE_ENABLED
 
 constexpr int32_t required_major = 0;
-constexpr int32_t min_minor = 1;
-constexpr int32_t max_minor = 2;
-constexpr int32_t min_patch_for_0_1 = 22;
-
-bool parse_u16_version_part(const char*& p, int32_t& out) {
-    if (!p || !std::isdigit(static_cast<unsigned char>(*p))) {
-        return false;
-    }
-    errno = 0;
-    char* end = nullptr;
-    const unsigned long val = std::strtoul(p, &end, 10);
-    if (errno != 0 || end == p || val > 65535ul) {
-        return false;
-    }
-    out = static_cast<int32_t>(val);
-    p = end;
-    return true;
-}
+constexpr int32_t required_minor = 1;
+constexpr int32_t required_patch = 22;
 
 int32_t runtime_abi_status() {
     const char* version = tc_version();
-    const char* p = version;
-    while (p && *p && !std::isdigit(static_cast<unsigned char>(*p))) {
-        ++p;
+    int major = -1;
+    int minor = -1;
+    int patch = -1;
+    const char* numeric = version;
+    while (numeric && *numeric &&
+           !std::isdigit(static_cast<unsigned char>(*numeric))) {
+        ++numeric;
     }
-    int32_t major = -1;
-    int32_t minor = -1;
-    int32_t patch = -1;
-    if (!parse_u16_version_part(p, major) || *p != '.') {
-        return ESHKOL_TC_ERR_ABI_MISMATCH;
-    }
-    ++p;
-    if (!parse_u16_version_part(p, minor) || *p != '.') {
-        return ESHKOL_TC_ERR_ABI_MISMATCH;
-    }
-    ++p;
-    if (!parse_u16_version_part(p, patch)) {
-        return ESHKOL_TC_ERR_ABI_MISMATCH;
-    }
-    if (*p != '\0' && *p != '-' && *p != '+') {
+    if (!numeric || !*numeric ||
+        std::sscanf(numeric, "%d.%d.%d", &major, &minor, &patch) != 3) {
         return ESHKOL_TC_ERR_ABI_MISMATCH;
     }
     return eshkol_tc_check_abi_version(major, minor, patch);
@@ -91,11 +64,7 @@ constexpr uint64_t known_backend_mask =
     TC_BACKEND_MASK_PORTABLE_CPU |
     TC_BACKEND_MASK_METAL_COMPUTE |
     TC_BACKEND_MASK_CUDA |
-    TC_BACKEND_MASK_HIP
-#ifdef TC_BACKEND_MASK_VULKAN
-    | TC_BACKEND_MASK_VULKAN
-#endif
-    ;
+    TC_BACKEND_MASK_HIP;
 
 int32_t validate_capability_masks(int32_t abi_version,
                                   uint64_t known_capabilities,
@@ -106,7 +75,7 @@ int32_t validate_capability_masks(int32_t abi_version,
         static_cast<int32_t>(TC_RUNTIME_CAPABILITIES_ABI_VERSION_1)) {
         return ESHKOL_TC_ERR_ABI_MISMATCH;
     }
-    if ((known_capabilities & TC_CAPABILITY_V1_KNOWN_MASK) != TC_CAPABILITY_V1_KNOWN_MASK ||
+    if (known_capabilities != TC_CAPABILITY_V1_KNOWN_MASK ||
         (available_capabilities & ~known_capabilities) != 0 ||
         (compiled_backends & ~known_backend_mask) != 0 ||
         (available_backends & ~compiled_backends) != 0) {
@@ -164,9 +133,6 @@ bool valid_dtype(int32_t dtype) {
         case TC_DTYPE_F32:
         case TC_DTYPE_I8:
         case TC_DTYPE_I32:
-        case TC_DTYPE_F64:
-        case TC_DTYPE_SF64:
-        case TC_DTYPE_DF64:
             return true;
         default:
             return false;
@@ -181,10 +147,7 @@ extern "C" int32_t eshkol_tc_check_abi_version(int32_t major,
                                                  int32_t minor,
                                                  int32_t patch) {
 #ifdef ESHKOL_TENSORCORE_ENABLED
-    if (major != required_major || minor < min_minor || minor > max_minor || patch < 0) {
-        return ESHKOL_TC_ERR_ABI_MISMATCH;
-    }
-    if (minor == min_minor && patch < min_patch_for_0_1) {
+    if (major != required_major || minor != required_minor || patch < required_patch) {
         return ESHKOL_TC_ERR_ABI_MISMATCH;
     }
     return ESHKOL_TC_OK;
@@ -290,7 +253,7 @@ ESHKOL_TC_CAPABILITY_MASK_FUNCTION(
 
 #undef ESHKOL_TC_CAPABILITY_MASK_FUNCTION
 
-static int32_t capability_available(void* ctx, uint64_t capability) {
+int32_t capability_available(void* ctx, uint64_t capability) {
 #ifdef ESHKOL_TENSORCORE_ENABLED
     return (eshkol_tc_available_capability_mask(ctx) & capability) == capability ? 1 : 0;
 #else
@@ -480,9 +443,6 @@ ESHKOL_TC_DTYPE_FUNCTION(eshkol_tc_dtype_bf16, TC_DTYPE_BF16)
 ESHKOL_TC_DTYPE_FUNCTION(eshkol_tc_dtype_f32, TC_DTYPE_F32)
 ESHKOL_TC_DTYPE_FUNCTION(eshkol_tc_dtype_i8, TC_DTYPE_I8)
 ESHKOL_TC_DTYPE_FUNCTION(eshkol_tc_dtype_i32, TC_DTYPE_I32)
-ESHKOL_TC_DTYPE_FUNCTION(eshkol_tc_dtype_f64, TC_DTYPE_F64)
-ESHKOL_TC_DTYPE_FUNCTION(eshkol_tc_dtype_sf64, TC_DTYPE_SF64)
-ESHKOL_TC_DTYPE_FUNCTION(eshkol_tc_dtype_df64, TC_DTYPE_DF64)
 
 #undef ESHKOL_TC_DTYPE_FUNCTION
 
@@ -509,24 +469,7 @@ extern "C" int32_t eshkol_tc_gemm(void* ctx,
     desc.a_dtype = static_cast<tc_dtype_t>(dtype);
     desc.b_dtype = static_cast<tc_dtype_t>(dtype);
     desc.c_dtype = desc.a_dtype == TC_DTYPE_I8 ? TC_DTYPE_I32 : desc.a_dtype;
-    switch (desc.a_dtype) {
-        case TC_DTYPE_I8:
-        case TC_DTYPE_I32:
-            desc.accum_dtype = TC_DTYPE_I32;
-            break;
-        case TC_DTYPE_F64:
-            desc.accum_dtype = TC_DTYPE_F64;
-            break;
-        case TC_DTYPE_SF64:
-            desc.accum_dtype = TC_DTYPE_SF64;
-            break;
-        case TC_DTYPE_DF64:
-            desc.accum_dtype = TC_DTYPE_DF64;
-            break;
-        default:
-            desc.accum_dtype = TC_DTYPE_F32;
-            break;
-    }
+    desc.accum_dtype = desc.a_dtype == TC_DTYPE_I8 ? TC_DTYPE_I32 : TC_DTYPE_F32;
     desc.transpose_a = transpose_a != 0;
     desc.transpose_b = transpose_b != 0;
     desc.alpha = static_cast<float>(alpha);

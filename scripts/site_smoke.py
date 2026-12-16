@@ -150,11 +150,6 @@ def main(argv: list[str] | None = None) -> int:
                 if slug not in published:
                     check(False, f"{slug} is not published by site/pages.json")
                     continue
-                page.evaluate(
-                    "u => { const el = document.querySelector(`.docs-sidebar-item[data-url=\"${u}\"]`);"
-                    " const d = el && el.closest('details'); if (d) d.open = true; }",
-                    f"/content/{slug}.html",
-                )
                 page.click(f'.docs-sidebar-item[data-url="/content/{slug}.html"]')
                 page.wait_for_function(
                     "u => document.querySelector('.docs-sidebar-item.active')?.getAttribute('data-url') === u",

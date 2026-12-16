@@ -119,7 +119,6 @@ Eshkol source (.esk)
 ```
 
 The runtime (`eshkol-runtime.js`) provides:
-
 - Memory management (bump allocator for arena)
 - DOM API bridging (element creation, events, styles)
 - String marshalling (UTF-8 ↔ WASM linear memory)

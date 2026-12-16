@@ -827,7 +827,6 @@ the source changes; the verification record for the tagged commit is the
 - **`square`, `inexact` and `magnitude` of a real carrier keep the
   derivative.** They answered 0 on a jet or a tower, and `square` of a
   rational or a complex number printed pointer bits (SW-214).
-
 ### Added
 
 - **WebGPU GPU dispatch in the browser.** The ordinary GPU dispatch that

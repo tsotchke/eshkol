@@ -337,9 +337,9 @@ returns `NULL` / `-1` / closes immediately. The Eshkol wrapper
 surfaces them as `#f` to the caller. Streaming SSE for chat
 APIs is therefore **not yet a first-class agent FFI**; callers
 that need it today use `subprocess` to drive `curl -N` and
-parse `data:` lines themselves. Bounded native HTTP SSE streaming is now
-supported via the v1.4.0-connection event-loop networking stack, while
-unbounded chat-API SSE wrappers remain a higher-level library concern.
+parse `data:` lines themselves. See `MEMORY.md` *native HTTP
+client (#234)* — SSE is a follow-up explicitly deferred from
+the v1.2 cut.
 
 #### Examples
 
@@ -546,7 +546,8 @@ The historical limitation was that `eshkol_sqlite_column_text` had no
 way to communicate the true payload size to the caller — the
 old wrapper passed a constant 8 KiB buffer and silently truncated
 larger values, after which JSON parsing of the partial result
-threw "invalid JSON" deep in the agent. The v1.2 release added a
+threw "invalid JSON" deep in the agent (`MEMORY.md §session
+persistence unblockers (#236/#246/#247)`). The v1.2 release added a
 companion function that returns the exact byte length without
 copying:
 
@@ -1214,7 +1215,9 @@ in `{8,9,a,b}`) bits in place to comply with RFC 4122
 
 `base64url-encode` and `base64url-decode` route through
 `base64-encode-string` / `base64-decode-string` from
-`core.data.base64`. Note that earlier versions called
+`core.data.base64`. The MEMORY.md note on the
+*base64url-encode API entry* (`crypto.esk`,
+`:131-138`) documents that the previous version called
 `base64-encode` directly with a string, which expected a list
 of bytes and aborted with `cdr: argument is not a pair` —
 the entrypoints `*-string` exist precisely for the
@@ -1367,8 +1370,9 @@ Items called out explicitly in the source as deferred:
 
 - **SSE / streaming HTTP** (`agent_http_client.c`).
   The `qllm_http_stream_*` functions are stubs; `http-stream-open`
-  returns `#f` today. Full streaming SSE requires the libcurl multi
-  interface or chunked-transfer line parsing.
+  returns `#f` today. Real SSE needs the libcurl multi
+  interface or chunked-transfer line parsing. `MEMORY.md
+  §native HTTP client (#234)` lists this as a follow-up.
 
 - **TLS insecure mode** (`agent_http_client.c`). No
   way through the API to disable peer/host verification.

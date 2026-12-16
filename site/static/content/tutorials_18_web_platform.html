@@ -28,7 +28,7 @@ $ eshkol-run program.esk -w -o program.wasm</code></pre>
 <hr />
 <h2 id="dom-api-80-functions">DOM API (80+ Functions)</h2>
 <p>When compiling a full web application, Eshkol provides DOM bindings via <code>extern</code> declarations:</p>
-
+<!-- doc-example: skip platform-specific: calls the browser DOM imports, which exist only in a WASM build running in a page -->
 <pre class="scheme"><code>;; Declare external DOM functions
 (extern i32 web-create-element ptr :real web_create_element)
 (extern i32 web-set-text-content i32 ptr :real web_set_text_content)
@@ -45,7 +45,7 @@ $ eshkol-run program.esk -w -o program.wasm</code></pre>
 <p>The eshkol.ai website uses this API to build the entire UI — navigation, code blocks, the REPL, documentation viewer, download tables — all in Eshkol.</p>
 <hr />
 <h2 id="event-handling">Event Handling</h2>
-
+<!-- doc-example: skip platform-specific: calls the browser DOM imports, which exist only in a WASM build running in a page -->
 <pre class="scheme"><code>(extern i32 web-add-event-listener i32 ptr ptr :real web_add_event_listener)
 
 ;; Add click handler
@@ -61,7 +61,7 @@ $ eshkol-run program.esk -w -o program.wasm</code></pre>
           (process-input)))))</code></pre>
 <hr />
 <h2 id="styling">Styling</h2>
-
+<!-- doc-example: skip platform-specific: calls the browser DOM imports, which exist only in a WASM build running in a page -->
 <pre class="scheme"><code>;; Set inline styles via a helper
 (define (style! el prop val)
   (web-set-style-property el prop val))
@@ -76,10 +76,4 @@ $ eshkol-run program.esk -w -o program.wasm</code></pre>
   → .wasm binary
   → loaded by eshkol-runtime.js
   → DOM bindings bridge JS ↔ WASM</code></pre>
-<p>The runtime (<code>eshkol-runtime.js</code>) provides:</p>
-<ul>
-<li>Memory management (bump allocator for arena)</li>
-<li>DOM API bridging (element creation, events, styles)</li>
-<li>String marshalling (UTF-8 ↔︎ WASM linear memory)</li>
-<li>The bytecode VM REPL (separate <code>eshkol-vm.js</code>)</li>
-</ul>
+<p>The runtime (<code>eshkol-runtime.js</code>) provides: - Memory management (bump allocator for arena) - DOM API bridging (element creation, events, styles) - String marshalling (UTF-8 ↔︎ WASM linear memory) - The bytecode VM REPL (separate <code>eshkol-vm.js</code>)</p>

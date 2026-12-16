@@ -257,7 +257,7 @@ eshkol-run hello.esk -o hello
 <hr />
 <h3 id="reverse-mode-ad-backpropagation">Reverse-Mode AD (Backpropagation)</h3>
 <p>Efficient for functions ℝⁿ → ℝ (many inputs, single output). Essential for machine learning.</p>
-
+<!-- doc-example: skip fragment: a sketch of a training step; weights, data and targets are assumed, not constructed here -->
 <pre class="scheme"><code>; Gradient of scalar function
 (define (f v) 
   (+ (* (vref v 0) (vref v 0))
@@ -567,7 +567,7 @@ f(optimum) = 8.4e-7</code></pre>
 <hr />
 <h2 id="quick-reference-card">Quick Reference Card</h2>
 <h3 id="essential-syntax">Essential Syntax</h3>
-
+<!-- doc-example: skip pseudo-code: a cheat-sheet of grammar shapes; value/new-value/etc. are metavariables -->
 <pre class="scheme"><code>; Comments
 ; Single-line comment
 
@@ -682,7 +682,7 @@ eshkol-run --no-stdlib program.esk -o program</code></pre>
 <hr />
 <h2 id="tips--tricks">Tips &amp; Tricks</h2>
 <h3 id="performance">Performance</h3>
-
+<!-- doc-example: skip fragment: (big-computation) names an assumed function, illustrating the let-caching idiom rather than a complete program -->
 <pre class="scheme"><code>; Use let for cached computations
 (let ((expensive-calc (big-computation)))
   (+ expensive-calc expensive-calc))  ; Computed once
@@ -697,7 +697,7 @@ eshkol-run --no-stdlib program.esk -o program</code></pre>
   (sum 1000000 0))  ; No stack overflow!</code></pre>
 <hr />
 <h3 id="debugging">Debugging</h3>
-
+<!-- doc-example: skip fragment: my-data, x and lst are assumed bindings illustrating the debugging idioms, not a complete program -->
 <pre class="scheme"><code>; Display shows structure
 (display my-data)
 
@@ -823,7 +823,7 @@ ar rcs libmylib.a mylib.o</code></pre>
 ESHKOL_GPU_VERBOSE=1 eshkol-run my_program.esk   # See dispatch decisions</code></pre>
 <hr />
 <h3 id="parallel-programming">Parallel Programming</h3>
-
+<!-- doc-example: skip fragment: expensive-computation-1/2 name assumed functions illustrating future/force usage -->
 <pre class="scheme"><code>;; Parallel map — distributes work across threads
 (parallel-map (lambda (x) (* x x)) &#39;(1 2 3 4 5))  ; =&gt; (1 4 9 16 25)
 
@@ -954,7 +954,7 @@ entry = &quot;src/main.esk&quot;
 <p>Compile Eshkol to WebAssembly for browser deployment:</p>
 <pre class="bash"><code># Compile to WASM
 eshkol-run --wasm app.esk -o app.wasm</code></pre>
-
+<!-- doc-example: skip platform-specific: compiles only under --wasm with a browser DOM; the native JIT/AOT engines have no window object -->
 <pre class="scheme"><code>;; app.esk — interactive web application
 (require web.web)
 

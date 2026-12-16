@@ -450,8 +450,8 @@ def manual(entry):
     if entry["path"] == "examples/wgsl_artifact/generate.esk":
         return "python3 examples/wgsl_artifact/build_artifact.py"
     source = shlex.quote(entry["path"])
-    binary = shlex.quote(Path(entry["path"]).stem)
-    return f"eshkol-run -r {source}\neshkol-run {source} -o {binary} && ./{binary}"
+    output = shlex.quote(".scratch/example-manual/" + Path(entry["path"]).stem)
+    return f"./build/eshkol-run -r {source}\n./build/eshkol-run -L./build {source} -o {output} && {output}"
 
 
 def fmt_seconds(value):
@@ -511,64 +511,24 @@ def reference_text(entry):
         line = "- " + ref["citation"]
         if ref.get("link"):
             line += f" <{ref['link']}>"
-        items.append(line)
+        note = {"checked": "", "source-comment": " (as cited in the program's source comments)",
+                "repository": " (repository document)", "citation unverified": " (citation unverified)"}[ref["verification"]]
+        items.append(line + note)
     return ["**References:**\n\n" + "\n".join(items)]
 
 
-def domain_label(entry):
-    p = entry["path"].lower()
-    if entry["kind"] == "mathematics":
-        if "ns_" in p or "navier" in p:
-            return "Navier–Stokes & PDEs"
-        if any(k in p for k in ("alphatensor", "funsearch", "jacobian")):
-            return "AI & Combinatorial Witnesses"
-        if any(k in p for k in ("sheaf", "topos", "category", "homolog", "simplicial", "cohomol", "ring", "galois", "groebner", "scheme", "derived", "monoidal")):
-            return "Algebra & Topology"
-        if any(k in p for k in ("curvature", "manifold", "riemann", "geodesic", "hodge", "lie", "symplectic", "hamilton", "lagrang", "integrable")):
-            return "Geometry & Physics"
-        if any(k in p for k in ("ipm", "optim", "autodiff", "ad_", "taylor", "gradient", "hessian")):
-            return "Optimization & AD"
-        return "Computational Mathematics"
-    if any(k in p for k in ("quantum", "bell", "vqe", "qaoa")):
-        return "Quantum Computing"
-    if any(k in p for k in ("ml", "nn", "neural", "transformer", "tensor", "autograd", "autodiff", "gradient")):
-        return "Machine Learning & AD"
-    if any(k in p for k in ("http", "ws", "net", "socket", "tls", "web", "wgsl", "gpu", "dbsp", "agent")):
-        return "Systems, Web & GPU"
-    return "Language & Core"
-
-
 def entry_text(entry, measurements=None):
-    rows = [
-        f'<a id="{anchor(entry)}"></a>',
-        f"## {entry['title']}",
-        f"**Source:** {source_link(entry)} · **Domain:** {domain_label(entry)}",
-    ]
+    fields = (('Purpose', 'purpose'), ('Implemented algorithm', 'algorithm'), ('Domain and parameters', 'domain'),
+              ('Arithmetic', 'arithmetic'), ('Checks in the source', 'validation'), ('Limits', 'limitations'), ('Prerequisites', 'prerequisites'))
+    rows = [f'<a id="{anchor(entry)}"></a>', f"## {entry['title']}", f"Source: {source_link(entry)}. SHA-256: `{entry['source_sha256']}`."]
     if entry["kind"] == "mathematics":
-        rows.append(f"{entry['literature_review']}")
-    else:
-        rows.append(f"{entry['purpose']}")
-    rows.append(f"**Method:** {entry['algorithm']}")
-    rows.append("```bash\n" + manual(entry) + "\n```")
-    details = []
-    if entry["kind"] == "mathematics":
-        details.append(f"**Purpose:** {entry['purpose']}")
-    details.append(f"**Domain & parameters:** {entry['domain']}")
-    details.append(f"**Arithmetic:** {entry['arithmetic']}")
-    details.append(f"**Checks in source:** {entry['validation']}")
-    details.append(f"**Scope & limits:** {entry['limitations']}")
-    if entry.get("prerequisites"):
-        details.append(f"**Prerequisites:** {entry['prerequisites']}")
-    details.extend(reference_text(entry))
-    details.extend(measured_text(entry, measurements))
+        rows += [f"**Published result:** {entry['literature_review']}"]
+    rows += reference_text(entry)
+    rows += [f"**{label}:** {entry[key]}" for label, key in fields]
+    rows += measured_text(entry, measurements)
     refs = ", ".join(f"[line {a['line']}](../{entry['path']}#L{a['line']})" for a in entry['source_anchors'])
-    details.append(f"**Source anchors:** {refs} · **SHA-256:** `{entry['source_sha256'][:12]}`")
-    details_md = "\n\n".join(details)
-    rows.append(
-        '<details class="eshkol-details">\n'
-        '<summary>Mathematical details, references &amp; verification</summary>\n\n'
-        + details_md + "\n\n</details>"
-    )
+    rows += [f"Implementation/check anchors: {refs}.",
+             "Manual commands from the repository root, after satisfying the prerequisites:", "```bash\n" + manual(entry) + "\n```"]
     return "\n\n".join(rows)
 
 
@@ -643,84 +603,67 @@ sources:
     gate_text = []
     for name, gate in sorted(gates.items()):
         gate_text.append(f"`{gate.get('command', name)}`: {gate.get('summary', '')}")
-    index = [
-        front_matter,
-        "# Example Catalogue",
-        "<!-- Generated by scripts/build_example_catalogue.py from reviewed docs/examples/catalogue.json and docs/examples/measurements.json. -->",
-        f"Explore **{len(entries)} runnable Eshkol programs** spanning automatic differentiation, exact mathematics, linear algebra, machine learning, networking, quantum circuits, and systems programming — including **{len(math)} computational mathematics programs**.",
-        "Jump to a companion guide: [Mathematics examples](MATHEMATICS_EXAMPLES.md) · [Navier–Stokes examples](NAVIER_STOKES_EXAMPLES.md) · [AI mathematics witnesses](AI_MATHEMATICS_EXAMPLES.md).",
-        "| Program | Domain | Summary |\n|---|---|---|",
-    ]
-    table_rows = []
-    for entry in entries:
-        target = 'MATHEMATICS_EXAMPLES.md' if entry['kind'] == 'mathematics' else 'EXAMPLES.md'
-        title = f"[{entry['title']}]({target}#{anchor(entry)})"
-        summary_short = entry['purpose'].split('.')[0].strip() + '.'
-        table_rows.append(f"| {title} ({source_link(entry)}) | {domain_label(entry)} | {summary_short} |")
-    index[-1] += '\n' + '\n'.join(table_rows)
-
-    audit_notes = [
+    index = [front_matter, "# Example catalogue", "<!-- Generated by scripts/build_example_catalogue.py from reviewed docs/examples/catalogue.json and docs/examples/measurements.json. -->",
+        f"This catalogue covers **{len(entries)} tracked programs**, including **{len(math)} mathematics programs**. Each entry gives the reviewed source behavior, the authored test registrations and the outcome measured when the program was run at the release SHA.",
         outcome_summary(entries, measurements, "programs", math_page="MATHEMATICS_EXAMPLES.md"),
-        f"The examples runner ([scripts/run_examples_tests.sh](../scripts/run_examples_tests.sh)) discovers **{len(flat)} flat programs** for native AOT execution (**{len(quantum)}** opt-in quantum programs, **{len(excluded)}** excluded paths, and **{len(entries)-len(flat)}** nested artifact generator).",
-    ]
+        "The [mathematics guide](MATHEMATICS_EXAMPLES.md) gives each mathematical program’s published result, references, algorithm, domain, arithmetic, checks, limits and measured values. The [Navier–Stokes guide](NAVIER_STOKES_EXAMPLES.md) and [AI mathematics guide](AI_MATHEMATICS_EXAMPLES.md) retain their explanatory narratives and references.",
+        f"The general [examples runner](../scripts/run_examples_tests.sh) discovers **{len(flat)} flat programs** and compiles/runs them with native AOT. **{len(quantum)}** require `ESHKOL_QUANTUM_ENABLED=ON`; **{len(excluded)}** current paths match the existing proprietary/unreleased exclusion patterns. The **{len(entries)-len(flat)} nested artifact generator** is outside that glob. A successful process is distinct from an asserted mathematical verdict: `PASS` below means the program printed its own `RESULT: ALL PASS` with `Failed: 0`; `RAN-OK` means a program without a self-verdict exited 0 with no runtime-error line.",
+        "The NS/IPM CMake lists declare native JIT/AOT tests under `ESHKOL_BUILD_TESTS AND TARGET eshkol-run`. The bytecode VM runs four of the cohomology programs under its own CTest entries; VM support for the other examples is not claimed here."]
     if gate_text:
-        audit_notes.append("Whole-suite runs:\n\n" + "\n".join("- " + g for g in gate_text))
-    index.append(
-        '<details class="eshkol-details">\n<summary>Verification snapshot &amp; test-runner scope</summary>\n\n'
-        + "\n\n".join(audit_notes) + "\n\n</details>"
-    )
-    index += ['# Language & Application Examples']
+        index.append("Whole-suite runs at the same SHA:\n\n" + "\n".join("- " + g for g in gate_text))
+    index += ["For manual AOT commands below, create `.scratch/example-manual` once from the repository root.",
+        f"To check documentation drift: `python3 scripts/build_example_catalogue.py --check`. After deliberate source/semantic review, update the catalogue, re-run the examples, ingest the receipts with `--ingest`, and run `--write`; the generator never updates fingerprints or executes examples, and a measurement whose source SHA-256 no longer matches fails the check.",
+        "| Program | Reviewed purpose | Authored dedicated criteria | General AOT scope | Measured JIT / AOT |\n|---|---|---|---|---|"]
+    table_rows=[]
+    for entry in entries:
+        target = 'MATHEMATICS_EXAMPLES.md' if entry['kind']=='mathematics' else 'EXAMPLES.md'
+        title = f"[{entry['title']}]({target}#{anchor(entry)})"
+        criteria = ', '.join(f"`{r['criterion']}` (JIT/AOT)" for r in entry['registrations']) or 'No NS/IPM criterion'
+        scope = 'Nested artifact pipeline' if entry not in flat else 'Conditional quantum lane' if entry in quantum else 'Declared exclusion' if entry in excluded else 'Flat discovery'
+        table_rows.append(f"| {source_link(entry)} | {title} | {criteria} | {scope} | {status_pair(entry, measurements)} |")
+    index[-1] += '\n' + '\n'.join(table_rows)
+    index += ['\n# Language and application examples', 'These descriptions report implemented checks or printed diagnostics; output prose is not treated as an assertion.']
     index += [entry_text(e, measurements) for e in others]
-
-    math_text = [
-        front_matter,
-        '# Mathematics Examples',
-        '<!-- Generated by scripts/build_example_catalogue.py from reviewed docs/examples/catalogue.json and docs/examples/measurements.json. -->',
-        f"**{len(math)} runnable programs** reproducing classical and contemporary mathematical results in exact rational arithmetic, compiler-native automatic differentiation, differential geometry, algebraic topology, and PDE analysis.",
-        "[All examples](EXAMPLES.md) · [Navier–Stokes guide](NAVIER_STOKES_EXAMPLES.md) · [AI mathematics witnesses](AI_MATHEMATICS_EXAMPLES.md)",
-        '| Program | Domain | Source |\n|---|---|---|' + ''.join(
-            f"\n| [{e['title']}](#{anchor(e)}) | {domain_label(e)} | {source_link(e)} |" for e in math
-        ),
-    ]
-    matrix_rows = ['| CMake family | Programs | Criteria | Native JIT/AOT entries |', '|---|---:|---:|---:|']
+    math_text = [front_matter, '# Mathematics examples', '<!-- Generated by scripts/build_example_catalogue.py from reviewed docs/examples/catalogue.json and docs/examples/measurements.json. -->',
+        f"**{len(math)} programs**, each reproducing a published or classical result by computation. Exact finite constructions, bilinear/polynomial identity certificates, finite formal expansions and numerical comparisons have different scopes, stated per entry under **Arithmetic** and **Limits**.",
+        outcome_summary(math, measurements, "programs"),
+        "Each entry gives: the published result being reproduced and its references; what the program computes and by which algorithm; the domain and parameters; the arithmetic and its scope; the checks the source asserts; the honest limits; and the measured outcome at the release SHA with the computed values that matter, quoted verbatim from the program's output. A reference marked *as cited in the program's source comments* is taken from the program header; *(citation unverified)* marks one whose bibliographic details could not be confirmed.",
+        "[All examples and run scope](EXAMPLES.md) · [Navier–Stokes narrative](NAVIER_STOKES_EXAMPLES.md) · [AI witness narrative](AI_MATHEMATICS_EXAMPLES.md)",
+        '| Authored CMake family | Programs | Criteria | Native JIT/AOT entries |\n|---|---:|---:|---:|']
+    matrix_rows=[]
     for family, group in matrix.items():
         matrix_rows.append(f"| `{family}` | {group['distinct_sources']} | {group['criteria']} | {group['ctest_entries']} |")
-    math_audit = [
-        outcome_summary(math, measurements, "programs"),
-        "\n".join(matrix_rows),
-    ]
-    math_text.append(
-        '<details class="eshkol-details">\n<summary>Verification snapshot &amp; CMake test families</summary>\n\n'
-        + "\n\n".join(math_audit) + "\n\n</details>"
-    )
+    math_text[-1] += '\n' + '\n'.join(matrix_rows)
+    no_criteria = [e for e in math if not e['registrations']]
+    if no_criteria:
+        names = ', '.join(f"`{Path(e['path']).stem}`" for e in no_criteria)
+        verb = "have" if len(no_criteria) != 1 else "has"
+        pronoun = "they are" if len(no_criteria) != 1 else "it is"
+        no_criteria_note = f" {len(no_criteria)} program{'s' if len(no_criteria) != 1 else ''} ({names}) {verb} no dedicated criterion; {pronoun} run by the general examples runner."
+    else:
+        no_criteria_note = " Every mathematics program carries a dedicated criterion."
+    math_text += ['\nRegistration is conditional on `ESHKOL_BUILD_TESTS AND TARGET eshkol-run`. Repeated criteria for one program are counted separately; the localization source has three NS criteria.' + no_criteria_note,
+        '| Program | Measured JIT / AOT | Dedicated criteria |\n|---|---|---|' + ''.join(f"\n| [{e['title']}](#{anchor(e)}) | {status_pair(e, measurements)} | {', '.join('`'+r['criterion']+'`' for r in e['registrations']) or 'general runner only'} |" for e in math)]
     math_text += [entry_text(e, measurements) for e in math]
-
-    ns_entries = [e for e in entries if any(r['family'] == 'ESHKOL_NS_EXAMPLES' for r in e['registrations'])]
+    ns_entries = [e for e in entries if any(r['family']=='ESHKOL_NS_EXAMPLES' for r in e['registrations'])]
     ns = (root / 'docs/NAVIER_STOKES_EXAMPLES.md').read_text()
     group = matrix['ESHKOL_NS_EXAMPLES']
-    summary = (
-        f"This collection contains **{group['distinct_sources']} runnable Navier–Stokes programs** "
-        f"covering **{group['criteria']} analytical checks** across native JIT and AOT execution."
-    )
-    table = ['| Program | Paper sections | Implemented calculation | Guide |', '|---|---|---|---|']
+    summary = f"The authored matrix contains **{group['distinct_sources']} programs, {group['criteria']} criteria and {group['ctest_entries']} CTest entries**, each with native JIT and AOT variants, under `ESHKOL_BUILD_TESTS AND TARGET eshkol-run`. Localization supplies three criteria. " + outcome_summary(ns_entries, measurements, "programs", math_page="MATHEMATICS_EXAMPLES.md")
+    table = ['| Program | Paper sections | Implemented calculation | CTest criteria | Measured JIT / AOT |','|---|---|---|---|---|']
     for entry in ns_entries:
-        table.append(f"| {source_link(entry)} | {entry['paper_sections']} | {entry['algorithm']} | [{entry['title']}](MATHEMATICS_EXAMPLES.md#{anchor(entry)}) |")
-    commands = (
-        'Run any program directly with `eshkol-run -r` (JIT) or compile to a native binary with `eshkol-run -o`:\n\n```bash\n'
-        + '\n\n'.join(manual(e) for e in ns_entries)
-        + '\n```'
-    )
-    ns = marker(marker(marker(ns, 'ns-summary', summary), 'ns-table', '\n'.join(table)), 'ns-commands', commands)
-
-    ai = (root / 'docs/AI_MATHEMATICS_EXAMPLES.md').read_text()
-    ai_entries = [e for e in entries if Path(e['path']).stem in AI_NAMES]
-    ai_block = (
-        f"This family includes **{len(ai_entries)} public witness programs** verified across native JIT, native AOT, and the hosted bytecode VM. "
-        "Each entry separates exact algebraic identity certificates from numerical AD checks.\n\n"
-        + '\n'.join(f"- [{e['title']}](MATHEMATICS_EXAMPLES.md#{anchor(e)}): {source_link(e)}" for e in ai_entries)
-        + '\n\n```bash\n' + '\n\n'.join(manual(e) for e in ai_entries) + '\n```'
-    )
-    ai = marker(ai, 'ai-inventory', ai_block)
+        criteria=', '.join('`'+r['criterion']+'`' for r in entry['registrations'])
+        table.append(f"| {source_link(entry)} | {entry['paper_sections']} | {entry['algorithm']} | {criteria} | [{status_pair(entry, measurements)}](MATHEMATICS_EXAMPLES.md#{anchor(entry)}) |")
+    tail = (f"The criterion table above lists the `_jit` and `_aot` variants; the measured outcome of each, at `{sha}`, is in the table's last column and in each program's entry in the [mathematics catalogue](MATHEMATICS_EXAMPLES.md)."
+            if measurements else "The criterion table above declares `_jit` and `_aot` variants; it is not a receipt that either ran.")
+    commands = 'Prerequisites and scope are stated in the [complete mathematics catalogue](MATHEMATICS_EXAMPLES.md). Run from the repository root after building the compiler and stdlib.\n\n```bash\nmkdir -p .scratch/example-manual\n' + '\n\n'.join(manual(e) for e in ns_entries) + "\n\nctest --test-dir build --output-on-failure -R '^ns_'\n```\n\n" + tail
+    ns = marker(marker(marker(ns,'ns-summary',summary),'ns-table','\n'.join(table)),'ns-commands',commands)
+    ai=(root/'docs/AI_MATHEMATICS_EXAMPLES.md').read_text()
+    ai_entries=[e for e in entries if Path(e['path']).stem in AI_NAMES]
+    ai_block=(f"The catalogue contains **{len(ai_entries)} public witness programs** in this family. " + outcome_summary(ai_entries, measurements, "programs", math_page="MATHEMATICS_EXAMPLES.md")
+              + " Each complete description separates exact identity checks from numerical AD comparisons.\n\n"
+              + '\n'.join(f"- [{e['title']}](MATHEMATICS_EXAMPLES.md#{anchor(e)}): {source_link(e)}; measured JIT / AOT: {status_pair(e, measurements)}." for e in ai_entries)
+              + '\n\n```bash\nmkdir -p .scratch/example-manual\n'+'\n\n'.join(manual(e) for e in ai_entries)+'\n```')
+    ai=marker(ai,'ai-inventory',ai_block)
     readme=(root/'examples/README.md').read_text()
     overview=[f"The reviewed catalogue covers **{len(entries)} programs**, including **{len(math)} mathematics programs**. Start with the [complete guide](../docs/EXAMPLES.md) or the [mathematics guide](../docs/MATHEMATICS_EXAMPLES.md) for published results, references, algorithms, domains, arithmetic, checks, limits, measured outcomes and per-program commands.",
         f"The general runner discovers **{len(flat)} flat sources** for native AOT, with **{len(quantum)} quantum-conditional programs** and the existing declared exclusions. The nested [WGSL generator](wgsl_artifact/README.md) follows its artifact pipeline. Dedicated registration contains NS **{matrix['ESHKOL_NS_EXAMPLES']['distinct_sources']}/{matrix['ESHKOL_NS_EXAMPLES']['criteria']}/{matrix['ESHKOL_NS_EXAMPLES']['ctest_entries']}**, IPM **{matrix['ESHKOL_IPM_EXAMPLES']['distinct_sources']}/{matrix['ESHKOL_IPM_EXAMPLES']['criteria']}/{matrix['ESHKOL_IPM_EXAMPLES']['ctest_entries']}**, AI-witness **{matrix['ESHKOL_AI_WITNESS_EXAMPLES']['distinct_sources']}/{matrix['ESHKOL_AI_WITNESS_EXAMPLES']['criteria']}/{matrix['ESHKOL_AI_WITNESS_EXAMPLES']['ctest_entries']}** and DBSP **{matrix['ESHKOL_DBSP_EXAMPLES']['distinct_sources']}/{matrix['ESHKOL_DBSP_EXAMPLES']['criteria']}/{matrix['ESHKOL_DBSP_EXAMPLES']['ctest_entries']}** programs/criteria/JIT-AOT entries, under the authored build condition.",

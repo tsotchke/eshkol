@@ -46,12 +46,7 @@ f(5)  # 15 (works here, but not always in complex programs)</code></pre>
 <hr />
 <h2 id="4-programs-as-neural-network-weights">4. Programs as neural network weights</h2>
 <p>No other language does this. Eshkol compiles programs to bytecode, encodes the canonical VM/AD ISA into a 6-layer transformer’s weight matrices, and executes programs as matrix multiplications. The current repository artifact verifies 126/126 inline programs and 123/123 traced programs across three execution paths, with every canonical opcode weight-covered except the deliberate <code>OP_NATIVE_CALL</code> boundary.</p>
-<p>This means:</p>
-<ul>
-<li>Programs are differentiable (gradient descent on program behaviour)</li>
-<li>The interpreter itself is a neural network</li>
-<li>You can learn to improve the interpreter via backpropagation</li>
-</ul>
+<p>This means: - Programs are differentiable (gradient descent on program behaviour) - The interpreter itself is a neural network - You can learn to improve the interpreter via backpropagation</p>
 <hr />
 <h2 id="5-built-in-ai-reasoning">5. Built-in AI reasoning</h2>
 <p><strong>Python (requires multiple libraries):</strong></p>

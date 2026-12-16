@@ -96,7 +96,6 @@ $ eshkol-run program.esk -o program -B program.eskb
 ```
 
 The `.eskb` file is a section-based binary container:
-
 - Header with magic bytes and version
 - Instruction stream (64 core opcodes)
 - Constant pool (numbers, strings, symbols)

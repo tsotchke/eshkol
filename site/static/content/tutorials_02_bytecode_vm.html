@@ -91,14 +91,7 @@ $ ./program</code></pre>
 <p>Emit portable ESKB bytecode alongside native compilation:</p>
 <pre class="bash"><code># Compile to both native AND bytecode
 $ eshkol-run program.esk -o program -B program.eskb</code></pre>
-<p>The <code>.eskb</code> file is a section-based binary container:</p>
-<ul>
-<li>Header with magic bytes and version</li>
-<li>Instruction stream (64 core opcodes)</li>
-<li>Constant pool (numbers, strings, symbols)</li>
-<li>Local variable table</li>
-<li>CRC32 integrity check</li>
-</ul>
+<p>The <code>.eskb</code> file is a section-based binary container: - Header with magic bytes and version - Instruction stream (64 core opcodes) - Constant pool (numbers, strings, symbols) - Local variable table - CRC32 integrity check</p>
 <hr />
 <h2 id="part-4-the-vm-architecture">Part 4: The VM Architecture</h2>
 <p>The bytecode VM is a hybrid register+stack machine:</p>

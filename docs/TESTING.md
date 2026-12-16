@@ -167,7 +167,6 @@ one. `ESHKOL_COMPILE_TIMEOUT` and `ESHKOL_RUN_TIMEOUT` (defaults 720 and 120
 seconds) give long suites their time. `tests/toolchain/test_stdlib_aot_runner.py`
 checks each rule with a fake compiler, including the refusal of a mismatched
 or unknown verdict and of a missing local standard library.
-
 ### Static quantum circuit export
 
 `cmake/QuantumCircuitTests.cmake` registers `quantum_circuit_export_aot` and
