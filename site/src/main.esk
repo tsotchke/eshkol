@@ -246,9 +246,13 @@
     badge))
 
 (define (create-learn-link-card parent title desc route)
-  (let ((card (create-div parent)))
+  (let ((card (web-create-element "a")))
+    (web-set-attribute card "href" route)
     (web-add-class card "card")
+    (style! card "display" "block")
+    (style! card "textDecoration" "none")
     (style! card "cursor" "pointer")
+    (web-append-child parent card)
     (let ((h (create-text "h4" title card)))
       (style! h "color" "#a78bfa")
       (style! h "fontSize" "1rem")
@@ -256,12 +260,11 @@
     (let ((p (create-text "p" desc card)))
       (style! p "color" "#71717a")
       (style! p "fontSize" "0.85rem"))
-    (let ((a (create-text "a" route card)))
-      (web-set-attribute a "href" route)
-      (style! a "fontSize" "0.75rem")
-      (style! a "color" "#606078")
-      (style! a "marginTop" "8px")
-      (style! a "display" "block"))
+    (let ((lbl (create-text "span" "Open tutorial →" card)))
+      (style! lbl "fontSize" "0.75rem")
+      (style! lbl "color" "#606078")
+      (style! lbl "marginTop" "8px")
+      (style! lbl "display" "block"))
     card))
 
 (define (create-code-block parent code-html)
@@ -1162,22 +1165,22 @@
       (begin
         (create-learn-link-card links "First 5 Minutes"
           "Install, hello world, 5 wow moments"
-          "/tutorials")
+          "/tutorials#page=tutorials_00_first_5_minutes")
         (create-learn-link-card links "Why Eshkol?"
           "Side-by-side comparison vs Python and JavaScript"
-          "/tutorials")
+          "/tutorials#page=tutorials_why_eshkol")
         (create-learn-link-card links "Cookbook"
           "30 copy-paste recipes for common tasks"
-          "/tutorials")
+          "/tutorials#page=tutorials_cookbook")
         (create-learn-link-card links "Train a Neural Network"
           "Complete XOR network trained with autodiff"
-          "/tutorials")
+          "/tutorials#page=tutorials_21_project_neural_network")
         (create-learn-link-card links "Self-Improving Programs"
           "Differentiable self-optimisation + active inference"
-          "/tutorials")
+          "/tutorials#page=tutorials_26_project_self_improving")
         (create-learn-link-card links "All 30 Tutorials"
           "Complete tutorial index with feature + project guides"
-          "/tutorials")))
+          "/tutorials#page=tutorials_index")))
 
     (render-footer page)))
 

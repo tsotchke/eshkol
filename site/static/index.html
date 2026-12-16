@@ -117,6 +117,9 @@
               window.location.pathname === '/download') {
             setTimeout(loadReleases, 100);
           }
+          if (window.location.pathname === '/playground' && typeof window._ensureEshkolVM === 'function') {
+            window._ensureEshkolVM().catch(() => {});
+          }
         };
 
         const syncDocFromHash = () => {
@@ -191,25 +194,28 @@
             const output = wrapper ? wrapper.querySelector('[data-run-output]') : null;
             if (!output) return;
             output.style.display = 'block';
-            output.textContent = 'Running\u2026';
-            if (window._eshkolVM) {
-              (async () => {
-                try {
-                  const r = await window._eshkolVmEval(code, true);
-                  if (r.err) {
-                    output.textContent = r.err.replace(/^WARNING: /gm, 'error: ');
-                  } else if (r.out) {
-                    output.textContent = r.out;
-                  } else {
-                    output.textContent = '(no output)';
-                  }
-                } catch(err) {
-                  output.textContent = 'error: ' + err.message;
+            output.textContent = window._eshkolVM ? 'Running\u2026' : 'Loading VM\u2026';
+            (async () => {
+              try {
+                if (!window._eshkolVM && typeof window._ensureEshkolVM === 'function') {
+                  await window._ensureEshkolVM();
                 }
-              })();
-            } else {
-              output.textContent = 'VM loading \u2014 try again in a moment.';
-            }
+                if (!window._eshkolVM) {
+                  output.textContent = 'VM unavailable.';
+                  return;
+                }
+                const r = await window._eshkolVmEval(code, true);
+                if (r.err) {
+                  output.textContent = r.err.replace(/^WARNING: /gm, 'error: ');
+                } else if (r.out) {
+                  output.textContent = r.out;
+                } else {
+                  output.textContent = '(no output)';
+                }
+              } catch(err) {
+                output.textContent = 'error: ' + err.message;
+              }
+            })();
             return;
           }
 
@@ -320,15 +326,15 @@
         };
         window._vmOutput = '';
         window._vmStderr = '';
-        if (typeof EshkolVM === 'function' && window.EshkolWebGPU) {
-          // Emscripten's print callbacks buffer until a newline. Scheme display
-          // deliberately does not add one: capture UTF-8 bytes instead so the
-          // final output is visible and cannot leak into the next evaluation.
+        let _vmBootPromise = null;
+        window._ensureEshkolVM = () => {
+          if (window._eshkolVM) return Promise.resolve(window._eshkolVM);
+          if (_vmBootPromise) return _vmBootPromise;
+          if (typeof EshkolVM !== 'function' || !window.EshkolWebGPU) {
+            return Promise.reject(new Error('EshkolVM unavailable'));
+          }
           const stdoutDecoder = new TextDecoder();
           const stderrDecoder = new TextDecoder();
-          // WebGPU for the VM's tensor ops (ADR-0029): attachVm shares the
-          // runtime's device when the browser has WebGPU and JSPI, and
-          // otherwise leaves the VM on its CPU path with the reason recorded.
           const webgpu = window.EshkolWebGPU;
           const vmArg = {
             eshkolFiles: projectFiles,
@@ -344,7 +350,7 @@
               console.warn('[VM]', text);
             }
           };
-          webgpu.openVm(vmArg, runtime.webgpuBackend || null).then(vm => {
+          _vmBootPromise = webgpu.openVm(vmArg, runtime.webgpuBackend || null).then(vm => {
             if (vmArg.eshkolWebGPUStatus && !vmArg.eshkolWebGPUStatus.ok) {
               console.info('Eshkol VM GPU: CPU path -', vmArg.eshkolWebGPUStatus.reason);
             }
@@ -352,7 +358,16 @@
             vm.ccall('repl_init', null, [], []);
             console.log('Eshkol VM REPL ready (bytecode interpreter)');
             window._eshkolVM = vm;
-          }).catch(e => console.warn('VM load deferred:', e.message));
+            return vm;
+          }).catch(e => {
+            _vmBootPromise = null;
+            console.warn('VM load deferred:', e.message);
+            throw e;
+          });
+          return _vmBootPromise;
+        };
+        if (window.location.pathname === '/playground') {
+          window._ensureEshkolVM().catch(() => {});
         }
 
         // ─── REPL keyboard handler ─────────────────────────────────────
@@ -369,25 +384,29 @@
             replHistory.unshift(source);
             historyIdx = -1;
             output.textContent += 'eshkol> ' + source + '\n';
-            if (window._eshkolVM) {
-              (async () => {
-                try {
-                  const r = await window._eshkolVmEval(source, false);
-                  if (r.err) {
-                    output.textContent += r.err.replace(/^WARNING: /gm, 'error: ');
-                  } else if (r.out) {
-                    output.textContent += r.out;
-                  } else {
-                    output.textContent += ';; ok\n';
-                  }
-                } catch(err) {
-                  output.textContent += 'error: ' + err.message + '\n';
+            (async () => {
+              try {
+                if (!window._eshkolVM && typeof window._ensureEshkolVM === 'function') {
+                  output.textContent += ';; loading VM...\n';
+                  await window._ensureEshkolVM();
                 }
-                output.scrollTop = output.scrollHeight;
-              })();
-            } else {
-              output.textContent += 'VM loading...\n';
-            }
+                if (!window._eshkolVM) {
+                  output.textContent += 'error: VM unavailable\n';
+                  return;
+                }
+                const r = await window._eshkolVmEval(source, false);
+                if (r.err) {
+                  output.textContent += r.err.replace(/^WARNING: /gm, 'error: ');
+                } else if (r.out) {
+                  output.textContent += r.out;
+                } else {
+                  output.textContent += ';; ok\n';
+                }
+              } catch(err) {
+                output.textContent += 'error: ' + err.message + '\n';
+              }
+              output.scrollTop = output.scrollHeight;
+            })();
             input.value = '';
             if (input.tagName === 'TEXTAREA') input.style.height = 'auto';
             output.scrollTop = output.scrollHeight;

@@ -117,9 +117,7 @@ code, pre { font-family: var(--font-mono); }
 /* ── Navigation Override (Neo-Classical Header) ── */
 .site-nav {
   height: var(--nav-height) !important;
-  background: rgba(11, 13, 18, 0.86) !important;
-  backdrop-filter: blur(16px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+  background: rgba(11, 13, 18, 0.96) !important;
   border-bottom: 1px solid var(--border) !important;
   padding: 0 36px !important;
 }

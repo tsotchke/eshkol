@@ -3631,10 +3631,46 @@ class EshkolRuntime {
 
                 web_request_raf: (handlerId) => {
                     if (typeof requestAnimationFrame !== 'function') return 0;
+                    if (handlerId === 500 && typeof document !== 'undefined') {
+                        const sec = document.getElementById('eshkol-visual-studio');
+                        if (sec && rt._studioVisEl !== sec) {
+                            if (rt._studioVisObs) { try { rt._studioVisObs.disconnect(); } catch (_) {} }
+                            rt._studioVisEl = sec;
+                            const rect = sec.getBoundingClientRect();
+                            rt._studioVisible = rect.bottom > 0 && rect.top < (window.innerHeight || 900);
+                            if (typeof IntersectionObserver === 'function') {
+                                rt._studioVisObs = new IntersectionObserver((entries) => {
+                                    const vis = entries.some((en) => en.isIntersecting);
+                                    rt._studioVisible = vis;
+                                    if (vis && !document.hidden && rt._studioPausedHandler != null) {
+                                        const hid = rt._studioPausedHandler;
+                                        rt._studioPausedHandler = null;
+                                        requestAnimationFrame((ts) => rt.dispatchToWasm(2, hid, 0, ts));
+                                    }
+                                }, { rootMargin: '120px 0px' });
+                                rt._studioVisObs.observe(sec);
+                            }
+                            if (!rt._studioVisBound) {
+                                rt._studioVisBound = true;
+                                document.addEventListener('visibilitychange', () => {
+                                    if (!document.hidden && rt._studioVisible && rt._studioPausedHandler != null) {
+                                        const hid = rt._studioPausedHandler;
+                                        rt._studioPausedHandler = null;
+                                        requestAnimationFrame((ts) => rt.dispatchToWasm(2, hid, 0, ts));
+                                    }
+                                });
+                            }
+                        }
+                        if (document.hidden || (sec && rt._studioVisible === false)) {
+                            rt._studioPausedHandler = handlerId;
+                            return 0;
+                        }
+                    }
                     return requestAnimationFrame((ts) => rt.dispatchToWasm(2, handlerId, 0, ts));
                 },
 
                 web_cancel_raf: (rafId) => {
+                    rt._studioPausedHandler = null;
                     if (typeof cancelAnimationFrame === 'function' && rafId) cancelAnimationFrame(rafId);
                     return 0;
                 },
@@ -4138,7 +4174,11 @@ class EshkolRuntime {
                     const g = rt._studioGpu;
                     const p = g && g.pipelines[modeIdx];
                     if (!p) return 0;
-                    g.device.queue.writeBuffer(g.uniformBuf, 0, new Float32Array([w, h, t, p0, p1, p2, ux, uy, camX, camY, camZoom, camFlags]));
+                    if (!rt._studioUniformData) rt._studioUniformData = new Float32Array(12);
+                    const u = rt._studioUniformData;
+                    u[0] = w; u[1] = h; u[2] = t; u[3] = p0; u[4] = p1; u[5] = p2;
+                    u[6] = ux; u[7] = uy; u[8] = camX; u[9] = camY; u[10] = camZoom; u[11] = camFlags;
+                    g.device.queue.writeBuffer(g.uniformBuf, 0, u);
                     const enc = g.device.createCommandEncoder();
                     if (p.stepCompute) {
                         const sp = enc.beginComputePass();
@@ -4326,7 +4366,9 @@ class EshkolRuntime {
                         rt.dispatchToWasm(3, handlerId, 0, 0);
                         return 0;
                     }
-                    window._eshkolVmEval(code, false)
+                    const ensure = typeof window._ensureEshkolVM === 'function' ? window._ensureEshkolVM() : Promise.resolve(window._eshkolVM);
+                    ensure
+                        .then(() => window._eshkolVmEval(code, false))
                         .then((r) => rt.dispatchToWasm(3, handlerId, r && !r.err ? rt.createHandle(r.out || '') : 0, 0))
                         .catch(() => rt.dispatchToWasm(3, handlerId, 0, 0));
                     return 0;
