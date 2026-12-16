@@ -184,6 +184,11 @@ run_final_evidence_phase() {
     # Each gate script owns its own isolated build/test-work/<gate> directory and
     # its own $TRACE_DIR/<gate>.jsonl file, so they can safely run in a bounded
     # parallel pool (heaviest first) when ESHKOL_PRODUCER_JOBS > 1.
+    # Baseline ctest_gate + cohort verification already ran and passed on this
+    # exact build and git HEAD; domain gates may verify their CTest subsets
+    # fail-closed against ctest_gate.jsonl so parallel producers never race on
+    # shared build/*_aot output paths.
+    export ESHKOL_REUSE_CTEST_RECEIPT=1
     producer_jobs="${ESHKOL_PRODUCER_JOBS:-1}"
     producer_log_dir="${ESHKOL_DURABLE_WORK_ROOT:-$REPO_ROOT/.scratch/v1-3-readiness}/producer-logs"
     mkdir -p "$producer_log_dir"

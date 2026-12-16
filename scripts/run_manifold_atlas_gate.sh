@@ -74,14 +74,19 @@ PY
 status=0
 summary=""
 
+. "$REPO_ROOT/scripts/lib/ctest_subset_gate.sh"
 ctest_log="$WORK/ctest.log"
-(cd "$BUILD_DIR_PATH" && ctest -R "$TESTS" --output-on-failure -j "${JOBS:-2}") > "$ctest_log" 2>&1
-ctest_status=$?
 # CTest also runs the fixture the suites require; count the four suites only.
 NAMES='(manifold_atlas_jit|manifold_atlas_aot|signed_curvature_jit|signed_curvature_aot)'
-ran=$(grep -cE "^ *[0-9]+/[0-9]+ Test +#[0-9]+: ${NAMES} " "$ctest_log" || true)
-passed=$(grep -cE "^ *[0-9]+/[0-9]+ Test +#[0-9]+: ${NAMES} .* Passed" "$ctest_log" || true)
-summary="ctest ${passed}/${EXPECTED} passed (ran ${ran}, exit ${ctest_status})"
+if [ "${ESHKOL_REUSE_CTEST_RECEIPT:-0}" = "1" ] && [ -f "$TRACE_DIR/ctest_gate.jsonl" ]; then
+    eshkol_run_ctest_subset "$BUILD_DIR_PATH" "$TRACE_DIR" "^${NAMES}$" "$EXPECTED" "$ctest_log" "$REPO_ROOT"
+else
+    (cd "$BUILD_DIR_PATH" && ctest -R "$TESTS" --output-on-failure -j "${JOBS:-${CTEST_PARALLEL_LEVEL:-4}}") > "$ctest_log" 2>&1
+    ctest_status=$?
+    ran=$(grep -cE "^ *[0-9]+/[0-9]+ Test +#[0-9]+: ${NAMES} " "$ctest_log" || true)
+    passed=$(grep -cE "^ *[0-9]+/[0-9]+ Test +#[0-9]+: ${NAMES} .* Passed" "$ctest_log" || true)
+    summary="ctest ${passed}/${EXPECTED} passed (ran ${ran}, exit ${ctest_status})"
+fi
 if [ "$ctest_status" -ne 0 ] || [ "$ran" -ne "$EXPECTED" ] || [ "$passed" -ne "$EXPECTED" ]; then
     status=1
 fi
