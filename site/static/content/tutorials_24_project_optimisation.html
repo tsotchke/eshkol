@@ -85,5 +85,11 @@
 ;; Heading towards a=1, b=1, c=1 (y = x^2 + x + 1)</code></pre>
 <hr />
 <h2 id="why-this-matters">Why This Matters</h2>
-<p>In most languages, gradient descent requires: - A framework (PyTorch, JAX, TensorFlow) - Defining a computation graph - Calling <code>.backward()</code> or <code>jax.grad()</code> - Managing parameter tensors</p>
+<p>In most languages, gradient descent requires:</p>
+<ul>
+<li>A framework (PyTorch, JAX, TensorFlow)</li>
+<li>Defining a computation graph</li>
+<li>Calling <code>.backward()</code> or <code>jax.grad()</code></li>
+<li>Managing parameter tensors</li>
+</ul>
 <p>In Eshkol: <code>(gradient f x y)</code> — that’s it. The compiler computes exact derivatives of arbitrary Scheme code. You write math, the compiler differentiates it.</p>

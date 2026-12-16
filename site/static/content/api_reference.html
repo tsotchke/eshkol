@@ -766,7 +766,48 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h4 id="einsum"><code>einsum</code></h4>
 <p><strong>Syntax:</strong> <code>(einsum spec t ...)</code> → Tensor</p>
 <p>Einstein summation notation — a compact specification language for tensor contractions, traces, transposes, and outer products. The <code>spec</code> string follows NumPy’s einsum convention.</p>
-<p><strong>Supported patterns:</strong> | Spec | Operation | Example | |——|———–|———| | <code>"ij,jk-&gt;ik"</code> | Matrix multiplication | <code>(einsum "ij,jk-&gt;ik" A B)</code> | | <code>"ij-&gt;ji"</code> | Transpose | <code>(einsum "ij-&gt;ji" A)</code> | | <code>"ii-&gt;"</code> | Trace | <code>(einsum "ii-&gt;" A)</code> → scalar | | <code>"ij,ij-&gt;"</code> | Frobenius inner product | <code>(einsum "ij,ij-&gt;" A B)</code> → scalar | | <code>"i,i-&gt;"</code> | Dot product | <code>(einsum "i,i-&gt;" u v)</code> → scalar |</p>
+<p><strong>Supported patterns:</strong></p>
+<table>
+<colgroup>
+<col style="width: 23%" />
+<col style="width: 42%" />
+<col style="width: 34%" />
+</colgroup>
+<thead>
+<tr>
+<th>Spec</th>
+<th>Operation</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"ij,jk-&gt;ik"</code></td>
+<td>Matrix multiplication</td>
+<td><code>(einsum "ij,jk-&gt;ik" A B)</code></td>
+</tr>
+<tr>
+<td><code>"ij-&gt;ji"</code></td>
+<td>Transpose</td>
+<td><code>(einsum "ij-&gt;ji" A)</code></td>
+</tr>
+<tr>
+<td><code>"ii-&gt;"</code></td>
+<td>Trace</td>
+<td><code>(einsum "ii-&gt;" A)</code> → scalar</td>
+</tr>
+<tr>
+<td><code>"ij,ij-&gt;"</code></td>
+<td>Frobenius inner product</td>
+<td><code>(einsum "ij,ij-&gt;" A B)</code> → scalar</td>
+</tr>
+<tr>
+<td><code>"i,i-&gt;"</code></td>
+<td>Dot product</td>
+<td><code>(einsum "i,i-&gt;" u v)</code> → scalar</td>
+</tr>
+</tbody>
+</table>
 <p><strong>Implementation:</strong> <code>tensorEinsum</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_linalg_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_linalg_codegen.cpp</a>.</p>
 <pre class="scheme"><code>(define A #(#(1.0 2.0) #(3.0 4.0)))
 (define B #(#(5.0 6.0) #(7.0 8.0)))

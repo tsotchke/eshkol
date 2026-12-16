@@ -3192,6 +3192,45 @@ if(GPU_SOURCES)
     add_library(eshkol-gpu-runtime-obj OBJECT ${GPU_SOURCES})
     set(ESHKOL_GPU_RUNTIME_OBJECTS $<TARGET_OBJECTS:eshkol-gpu-runtime-obj>)
 endif()
+# Zero-LLVM multi-target GPU law compiler objects and standalone static library.
+# Defined as a PIC OBJECT library before eshkol-runtime / eshkol-runtime-base /
+# eshkol-static so every archive carrying gpu_vulkan.c or compiler GPU law
+# emission is self-contained (for standalone AOT libeshkol-runtime.a links,
+# `--shared-lib`, and `eshkol-vm-embed` ELF links) with zero duplicate symbols,
+# while `eshkol-gpu-emit` and zero-LLVM unit tests link `eshkol-gpu-law-emitter`.
+add_library(eshkol-gpu-law-emitter-obj OBJECT
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/vm_wgsl_emitter.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/gpu_law_emitter.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/eshkol_multiphysics_emitter.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/eshkol_facilities_emitter.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/backend/spirv_word_emitter.c
+)
+target_include_directories(eshkol-gpu-law-emitter-obj PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/inc
+)
+set_target_properties(eshkol-gpu-law-emitter-obj PROPERTIES
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON
+)
+if(NOT MSVC)
+    target_compile_options(eshkol-gpu-law-emitter-obj PRIVATE
+        -Wall -Wextra -Werror -ffp-contract=off)
+endif()
+
+add_library(eshkol-gpu-law-emitter STATIC
+    $<TARGET_OBJECTS:eshkol-gpu-law-emitter-obj>
+)
+target_include_directories(eshkol-gpu-law-emitter PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/inc
+)
+set_target_properties(eshkol-gpu-law-emitter PROPERTIES
+    C_STANDARD 99
+    POSITION_INDEPENDENT_CODE ON
+)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(eshkol-gpu-law-emitter PUBLIC m)
+endif()
 set(ESHKOL_XLA_RUNTIME_OBJECTS)
 if(ESHKOL_XLA_RUNTIME_SRC)
     add_library(eshkol-xla-runtime-obj OBJECT ${ESHKOL_XLA_RUNTIME_SRC})
@@ -3303,6 +3342,7 @@ set(ESHKOL_RUNTIME_PIC_OBJ_TARGETS
     eshkol-runtime-hosted-obj
     eshkol-backend-runtime-obj
     eshkol-runtime-support-obj
+    eshkol-gpu-law-emitter-obj
 )
 foreach(_eshkol_pic_target IN ITEMS
     eshkol-vm-unity-obj
@@ -3323,6 +3363,7 @@ set(ESHKOL_RUNTIME_OBJECTS
   $<TARGET_OBJECTS:eshkol-runtime-hosted-obj>
   $<TARGET_OBJECTS:eshkol-backend-runtime-obj>
   $<TARGET_OBJECTS:eshkol-runtime-support-obj>
+  $<TARGET_OBJECTS:eshkol-gpu-law-emitter-obj>
   ${ESHKOL_GPU_RUNTIME_OBJECTS}
   ${ESHKOL_XLA_RUNTIME_OBJECTS}
   ${ESHKOL_VM_UNITY_OBJECTS}
@@ -3609,6 +3650,17 @@ if(TARGET eshkol-vm-static)
             TIMEOUT 600 LABELS "vm;embed;regression"
             PASS_REGULAR_EXPRESSION "PASS: continuations re-entered across evaluations")
     endif()
+endif()
+
+# Zero-LLVM standalone GPU law compiler CLI (links eshkol-gpu-law-emitter defined above)
+add_executable(eshkol-gpu-emit ${CMAKE_CURRENT_SOURCE_DIR}/exe/eshkol-gpu-emit.c)
+target_link_libraries(eshkol-gpu-emit PRIVATE eshkol-gpu-law-emitter)
+set_target_properties(eshkol-gpu-emit PROPERTIES C_STANDARD 99)
+if(NOT MSVC)
+    target_compile_options(eshkol-gpu-emit PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+endif()
+if(NOT WIN32)
+    target_link_libraries(eshkol-gpu-emit PRIVATE m)
 endif()
 
 # For each executable inside the executable files create the executable with LLVM backend.
@@ -11412,6 +11464,28 @@ if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/webgpu/webgp
     endif()
 endif()
 
+if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_wgsl_emitter.c")
+    add_executable(test_wgsl_emitter ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_wgsl_emitter.c)
+    target_link_libraries(test_wgsl_emitter PRIVATE eshkol-gpu-law-emitter)
+    set_target_properties(test_wgsl_emitter PROPERTIES C_STANDARD 99)
+    add_test(NAME wgsl_emitter_test COMMAND test_wgsl_emitter)
+
+    add_executable(test_gpu_law_emitter ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_gpu_law_emitter.c)
+    target_link_libraries(test_gpu_law_emitter PRIVATE eshkol-gpu-law-emitter)
+    set_target_properties(test_gpu_law_emitter PROPERTIES C_STANDARD 99)
+    add_test(NAME gpu_law_emitter_test COMMAND test_gpu_law_emitter)
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_spirv_word_emitter.c")
+        add_executable(test_spirv_word_emitter ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/test_spirv_word_emitter.c)
+        target_link_libraries(test_spirv_word_emitter PRIVATE eshkol-gpu-law-emitter)
+        set_target_properties(test_spirv_word_emitter PROPERTIES C_STANDARD 99)
+        if(NOT MSVC)
+            target_compile_options(test_spirv_word_emitter PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+        endif()
+        add_test(NAME spirv_word_emitter_test COMMAND test_spirv_word_emitter)
+    endif()
+endif()
+
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/numeric/tensor_division_parity_test.py")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_test(NAME tensor_division_parity_test
@@ -12455,7 +12529,7 @@ if(ESHKOL_BUILD_TESTS AND ESHKOL_VULKAN_COMPUTE_ENABLED)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(vulkan_compute_test PRIVATE -ffp-contract=off)
     endif()
-    target_link_libraries(vulkan_compute_test PRIVATE ${CMAKE_DL_LIBS} Threads::Threads m)
+    target_link_libraries(vulkan_compute_test PRIVATE eshkol-gpu-law-emitter ${CMAKE_DL_LIBS} Threads::Threads m)
     add_test(NAME gpu_vulkan_compute_crosscheck COMMAND vulkan_compute_test)
     set_tests_properties(gpu_vulkan_compute_crosscheck PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 600)

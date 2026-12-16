@@ -1354,6 +1354,7 @@ Einstein summation notation — a compact specification language for tensor cont
 traces, transposes, and outer products. The `spec` string follows NumPy's einsum convention.
 
 **Supported patterns:**
+
 | Spec | Operation | Example |
 |------|-----------|---------|
 | `"ij,jk->ik"` | Matrix multiplication | `(einsum "ij,jk->ik" A B)` |

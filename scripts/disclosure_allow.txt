@@ -46,3 +46,12 @@ variance compared to Xavier
 # The public GPU generation sm_72 targets, named in the release notes' CUDA architecture list (see Jetson Xavier above).
 code keeps Xavier and current RTX
 code preserves Xavier through current RTX
+
+# WebGPU Marching-Cubes sparse-brick WGSL storage buffer and emitter naming (public ABI compatibility with webgpu-marching-cubes).
+Marching-Cubes Atlas WGSL
+Sparse-Brick Atlas Emitter
+sparse-brick atlas
+var<storage, read_write> atlas: array<f32>;
+atlas_cell
+arrayLength(&atlas)
+atlas[atlas_cell

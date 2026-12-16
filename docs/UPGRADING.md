@@ -19,9 +19,9 @@ sources:
 # Upgrading to v1.4.0-connection
 
 What a program, a build or a contributor workflow meets as it moves across
-v1.3.4-evolve, v1.3.5-evolve, v1.3.6-evolve, and v1.4.0-connection. Sections
-1-9 record the v1.3.4-to-v1.3.5 changes; section 10 records v1.3.5-to-v1.3.6;
-section 11 records what v1.4.0-connection adds on top of v1.3.6-evolve. Each
+v1.3.4-evolve, v1.3.5-evolve, v1.3.6-evolve, and v1.4.0-connection. Section 1
+records what v1.4.0-connection adds on top of v1.3.6-evolve; sections 2-10
+record earlier v1.3.4-to-v1.3.5 changes; section 11 records v1.3.5-to-v1.3.6. Each
 section states what is true now and what, if anything, to do about it. The
 complete list of changes is in [CHANGELOG.md](../CHANGELOG.md); the release
 summary is [RELEASE_NOTES.md](../RELEASE_NOTES.md).
@@ -31,19 +31,70 @@ Every program on this page was run on the release compiler, on the JIT
 
 ## Contents
 
-1. [The type checker sees more of your program](#1-the-type-checker-sees-more-of-your-program)
-2. [Loop accumulators are typed by what they carry](#2-loop-accumulators-are-typed-by-what-they-carry)
-3. [A procedure variable means its current value](#3-a-procedure-variable-means-its-current-value)
-4. [Differentiation](#4-differentiation)
-5. [Language and error behavior](#5-language-and-error-behavior)
-6. [Library behaviour](#6-library-behaviour)
-7. [Building Eshkol](#7-building-eshkol)
-8. [Environment variables](#8-environment-variables)
-9. [Contributors](#9-contributors)
-10. [Upgrading from v1.3.5-evolve to v1.3.6-evolve](#10-upgrading-from-v135-evolve-to-v136-evolve)
-11. [Upgrading from v1.3.6-evolve to v1.4.0-connection](#11-upgrading-from-v136-evolve-to-v140-connection)
+1. [Upgrading from v1.3.6-evolve to v1.4.0-connection](#1-upgrading-from-v136-evolve-to-v140-connection)
+2. [The type checker sees more of your program](#2-the-type-checker-sees-more-of-your-program)
+3. [Loop accumulators are typed by what they carry](#3-loop-accumulators-are-typed-by-what-they-carry)
+4. [A procedure variable means its current value](#4-a-procedure-variable-means-its-current-value)
+5. [Differentiation](#5-differentiation)
+6. [Language and error behavior](#6-language-and-error-behavior)
+7. [Library behaviour](#7-library-behaviour)
+8. [Building Eshkol](#8-building-eshkol)
+9. [Environment variables](#9-environment-variables)
+10. [Contributors](#10-contributors)
+11. [Upgrading from v1.3.5-evolve to v1.3.6-evolve](#11-upgrading-from-v135-evolve-to-v136-evolve)
 
-## 1. The type checker sees more of your program
+## 1. Upgrading from v1.3.6-evolve to v1.4.0-connection
+
+What a program, a build or a contributor workflow written against
+v1.3.6-evolve meets on v1.4.0-connection. The complete list is the
+`[1.4.0-connection]` section of [CHANGELOG.md](../CHANGELOG.md).
+
+- **Linear network, TLS, and Unix-domain socket handles (`core.net`,
+  `core.io.event_loop`, `core.http`, `core.ws`).** TCP/UDP sockets, Unix domain
+  sockets, OpenSSL TLS sessions (Linux and macOS), and HTTP/WebSocket handlers
+  run on the shipped event loop under static linear resource ownership. Every
+  handle must be explicitly closed or transferred; leaving a linear handle
+  unconsumed or using it twice is rejected at compile time. Existing HTTP code
+  that did not use `core.net` linear handles continues to run unchanged.
+  Windows sockets and Windows Schannel TLS are planned for v1.4.1.
+- **Agent runtime streaming SSE, structured subprocesses, and WAL persistence.**
+  Streaming SSE client/server endpoints, structured subprocess ownership
+  cleanup, and durable write-ahead-logged (WAL) agent memory are available in
+  the standard agent runtime without changing the v1.3.6 synchronous FFI
+  signatures.
+- **Exact-rational tensors (`'exact` dtype, ADR-0058) on native JIT, AOT, and VM.**
+  Both native engines and the bytecode VM now support exact-rational tensor
+  elements and exact linear algebra over them.
+- **Recursive Taylor-level and ring differentiation carriers (ADR-0027).**
+  Nested higher-order differentiation carries enclosing derivative levels
+  through recursive Taylor towers and polynomial/matrix ring carriers without
+  aliasing perturbations. Programs written against v1.3.6 `derivative`,
+  `gradient`, `jacobian`, and `hessian` require no source changes.
+- **Browser WebGPU tensor dispatch (ADR-0029).** The WASM bytecode VM routes
+  eligible tensor operations through the shared WebGPU dispatch seam when the
+  browser provides WebGPU, falling back transparently to the CPU VM path
+  otherwise.
+- **Full Mathematics Programme and certified transcripts.** Grothendieck
+  three-era libraries (`core.sheaf`, `core.topos`, `core.cat.*`, schemes,
+  derived categories, six-functor formalism), Beyond Frontiers (Hodge theory,
+  Lie and algebraic groups, integrable systems, representation theory,
+  K-theory), Probability Sheaves (`arXiv:2611.30692`), signed-curvature
+  stereographic geometry (`core.geom`, ADR-0018), Stochastic Binary Lambda
+  Calculus (`core.sblc`, ADR-0017), and `core.transcript` are available via
+  `(require ...)` and remain opt-in, alongside 395 machine-checked Lean 4.12.0
+  theorems (ADR-0063) and 90 tracked example programs (50 mathematics); `core.transcript` is
+  disabled by default and never alters program output.
+- **Canonical language surface and VM parity manifest growth.** The canonical
+  language surface is now **1,702** constructs (**1,144** builtins, 100%
+  execution-backed coverage, 0 deficit), and `tests/vm_parity/PARITY.tsv`
+  tracks **1,007** rows (1,007 `vm-supported`, 0 `native-only-justified`, 0
+  `gap`). Contributors adding new builtins must run
+  `scripts/gen_language_surface.py` and `scripts/check_surface_counts.py`.
+- **Standalone Embedding SDK remains v1.4.1.** Projects embedding Eshkol from
+  C/C++ via CMake should continue following [BUILD_INTEGRATION.md](BUILD_INTEGRATION.md)
+  until the packaged `libeshkol` Embedding SDK ships in v1.4.1.
+
+## 2. The type checker sees more of your program
 
 The optional static checker examines every evaluated position of every control
 form: the tests and bodies of `cond`, `case`, `match`, `when`, `unless` and
@@ -96,7 +147,7 @@ Three related rules apply everywhere:
   `expected (-> Number Number), got (-> Int64 Number)`, and are checked
   contravariantly in their parameters.
 
-## 2. Loop accumulators are typed by what they carry
+## 3. Loop accumulators are typed by what they carry
 
 An unannotated named-`let` parameter has the join of its initial value and of
 every argument the loop passes back to it. Accumulators that start as a
@@ -124,7 +175,7 @@ An argument with nothing in common with the seed, such as a string passed to a
 parameter seeded with `0`, is still reported. Nothing to do, unless you had
 added an annotation or a `the` only to silence one of these warnings; it can go.
 
-## 3. A procedure variable means its current value
+## 4. A procedure variable means its current value
 
 A call through a variable reaches the procedure the variable holds at that
 moment, on every path: a direct call, `apply`, `map`, `vector-map`, `reduce`,
@@ -160,7 +211,7 @@ A user procedure may share its name with a C math library routine (`exp`,
 `log`, `tanh`, ...) and with the tensor activations that use one; both work in
 the same program, in either order.
 
-## 4. Differentiation
+## 5. Differentiation
 
 - **Exact at exact points.** Differentiating a polynomial or rational function
   at an exact point answers exactly, and the exact tower stays closed through
@@ -203,7 +254,7 @@ the same program, in either order.
 The complete AD support matrix, including nesting, is
 [reference/ad/support-matrix.md](reference/ad/support-matrix.md).
 
-## 5. Language and error behavior
+## 6. Language and error behavior
 
 - **Arity is checked as an error.** A call with too few or too many arguments
   raises a catchable arity condition on native and VM. This includes an
@@ -239,7 +290,7 @@ See the [language reference](reference/language/INDEX.md) and
 [ADR-0028](design/adr/0028-one-number-syntax-recognizer.md) for the exact
 rules.
 
-## 6. Library behaviour
+## 7. Library behaviour
 
 - `json-get-in` takes an optional default, returned when the path is absent:
   `(json-get-in obj path default)`. See
@@ -256,7 +307,7 @@ rules.
 - The size variables (`ESHKOL_STACK_SIZE` and its siblings) accept `K`/`M`/`G`
   and `KiB`/`MiB`/`GiB`, and report a value they cannot parse.
 
-## 7. Building Eshkol
+## 8. Building Eshkol
 
 - **Host compilers.** v1.3.5-evolve is built and verified with GCC 13 and with
   Clang/LLVM 21. GCC 15 is not a supported host compiler in this release: where
@@ -276,7 +327,7 @@ rules.
 Problems and their fixes are collected in
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
-## 8. Environment variables
+## 9. Environment variables
 
 Read by the compiler and runtime since v1.3.5. The full table, with defaults,
 is [the environment-variable reference](reference/runtime/environment-variables.md).
@@ -297,7 +348,7 @@ is [the environment-variable reference](reference/runtime/environment-variables.
 For evidence-producing scripts, a relative `TRACE_DIR` or `ICC_TRACE_DIR`
 means a path relative to the repository root.
 
-## 9. Contributors
+## 10. Contributors
 
 - **Tutorial and guide examples are executed** on the JIT and as AOT binaries
   by the documentation example gate. A page change that breaks an example fails
@@ -317,7 +368,7 @@ The contributor workflow is in [CONTRIBUTING.md](../CONTRIBUTING.md), the
 documentation system in [DOCUMENTATION.md](DOCUMENTATION.md), and the release
 process in [platform/RELEASE_PROCESS.md](platform/RELEASE_PROCESS.md).
 
-## 10. Upgrading from v1.3.5-evolve to v1.3.6-evolve
+## 11. Upgrading from v1.3.5-evolve to v1.3.6-evolve
 
 What a program, a build or a contributor workflow written against
 v1.3.5-evolve meets on v1.3.6-evolve. The complete list is the
@@ -391,57 +442,6 @@ v1.3.5-evolve meets on v1.3.6-evolve. The complete list is the
   of continuing with a partially built value. This should not be observable
   in a program that was not already exhausting memory, since it replaces an
   unchecked path with a checked failure on the same error condition. (#721)
-
-## 11. Upgrading from v1.3.6-evolve to v1.4.0-connection
-
-What a program, a build or a contributor workflow written against
-v1.3.6-evolve meets on v1.4.0-connection. The complete list is the
-`[1.4.0-connection]` section of [CHANGELOG.md](../CHANGELOG.md).
-
-- **Linear network, TLS, and Unix-domain socket handles (`core.net`,
-  `core.io.event_loop`, `core.http`, `core.ws`).** TCP/UDP sockets, Unix domain
-  sockets, OpenSSL TLS sessions (Linux and macOS), and HTTP/WebSocket handlers
-  run on the shipped event loop under static linear resource ownership. Every
-  handle must be explicitly closed or transferred; leaving a linear handle
-  unconsumed or using it twice is rejected at compile time. Existing HTTP code
-  that did not use `core.net` linear handles continues to run unchanged.
-  Windows sockets and Windows Schannel TLS are planned for v1.4.1.
-- **Agent runtime streaming SSE, structured subprocesses, and WAL persistence.**
-  Streaming SSE client/server endpoints, structured subprocess ownership
-  cleanup, and durable write-ahead-logged (WAL) agent memory are available in
-  the standard agent runtime without changing the v1.3.6 synchronous FFI
-  signatures.
-- **Exact-rational tensors (`'exact` dtype, ADR-0058) on native JIT, AOT, and VM.**
-  Both native engines and the bytecode VM now support exact-rational tensor
-  elements and exact linear algebra over them.
-- **Recursive Taylor-level and ring differentiation carriers (ADR-0027).**
-  Nested higher-order differentiation carries enclosing derivative levels
-  through recursive Taylor towers and polynomial/matrix ring carriers without
-  aliasing perturbations. Programs written against v1.3.6 `derivative`,
-  `gradient`, `jacobian`, and `hessian` require no source changes.
-- **Browser WebGPU tensor dispatch (ADR-0029).** The WASM bytecode VM routes
-  eligible tensor operations through the shared WebGPU dispatch seam when the
-  browser provides WebGPU, falling back transparently to the CPU VM path
-  otherwise.
-- **Full Mathematics Programme and certified transcripts.** Grothendieck
-  three-era libraries (`core.sheaf`, `core.topos`, `core.cat.*`, schemes,
-  derived categories, six-functor formalism), Beyond Frontiers (Hodge theory,
-  Lie and algebraic groups, integrable systems, representation theory,
-  K-theory), Probability Sheaves (`arXiv:2611.30692`), signed-curvature
-  stereographic geometry (`core.geom`, ADR-0018), Stochastic Binary Lambda
-  Calculus (`core.sblc`, ADR-0017), and `core.transcript` are available via
-  `(require ...)` and remain opt-in, alongside 395 machine-checked Lean 4.12.0
-  theorems (ADR-0063) and 90 tracked example programs (50 mathematics); `core.transcript` is
-  disabled by default and never alters program output.
-- **Canonical language surface and VM parity manifest growth.** The canonical
-  language surface is now **1,702** constructs (**1,144** builtins, 100%
-  execution-backed coverage, 0 deficit), and `tests/vm_parity/PARITY.tsv`
-  tracks **1,007** rows (1,007 `vm-supported`, 0 `native-only-justified`, 0
-  `gap`). Contributors adding new builtins must run
-  `scripts/gen_language_surface.py` and `scripts/check_surface_counts.py`.
-- **Standalone Embedding SDK remains v1.4.1.** Projects embedding Eshkol from
-  C/C++ via CMake should continue following [BUILD_INTEGRATION.md](BUILD_INTEGRATION.md)
-  until the packaged `libeshkol` Embedding SDK ships in v1.4.1.
 
 Troubleshooting steps are collected in
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md); the full change list is

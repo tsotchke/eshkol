@@ -1,21 +1,33 @@
 <h1 id="upgrading-to-v140-connection">Upgrading to v1.4.0-connection</h1>
-<p>What a program, a build or a contributor workflow meets as it moves across v1.3.4-evolve, v1.3.5-evolve, v1.3.6-evolve, and v1.4.0-connection. Sections 1-9 record the v1.3.4-to-v1.3.5 changes; section 10 records v1.3.5-to-v1.3.6; section 11 records what v1.4.0-connection adds on top of v1.3.6-evolve. Each section states what is true now and what, if anything, to do about it. The complete list of changes is in <a href="/docs#page=changelog" data-url="/content/changelog.html">CHANGELOG.md</a>; the release summary is <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a>.</p>
+<p>What a program, a build or a contributor workflow meets as it moves across v1.3.4-evolve, v1.3.5-evolve, v1.3.6-evolve, and v1.4.0-connection. Section 1 records what v1.4.0-connection adds on top of v1.3.6-evolve; sections 2-10 record earlier v1.3.4-to-v1.3.5 changes; section 11 records v1.3.5-to-v1.3.6. Each section states what is true now and what, if anything, to do about it. The complete list of changes is in <a href="/docs#page=changelog" data-url="/content/changelog.html">CHANGELOG.md</a>; the release summary is <a href="/docs#page=release_notes" data-url="/content/release_notes.html">RELEASE_NOTES.md</a>.</p>
 <p>Every program on this page was run on the release compiler, on the JIT (<code>eshkol-run -r</code>) and as an AOT binary, with identical output.</p>
 <h2 id="contents">Contents</h2>
 <ol type="1">
-<li><a href="/docs#page=upgrading&amp;1-the-type-checker-sees-more-of-your-program" data-url="/content/upgrading.html">The type checker sees more of your program</a></li>
-<li><a href="/docs#page=upgrading&amp;2-loop-accumulators-are-typed-by-what-they-carry" data-url="/content/upgrading.html">Loop accumulators are typed by what they carry</a></li>
-<li><a href="/docs#page=upgrading&amp;3-a-procedure-variable-means-its-current-value" data-url="/content/upgrading.html">A procedure variable means its current value</a></li>
-<li><a href="/docs#page=upgrading&amp;4-differentiation" data-url="/content/upgrading.html">Differentiation</a></li>
-<li><a href="/docs#page=upgrading&amp;5-language-and-error-behavior" data-url="/content/upgrading.html">Language and error behavior</a></li>
-<li><a href="/docs#page=upgrading&amp;6-library-behaviour" data-url="/content/upgrading.html">Library behaviour</a></li>
-<li><a href="/docs#page=upgrading&amp;7-building-eshkol" data-url="/content/upgrading.html">Building Eshkol</a></li>
-<li><a href="/docs#page=upgrading&amp;8-environment-variables" data-url="/content/upgrading.html">Environment variables</a></li>
-<li><a href="/docs#page=upgrading&amp;9-contributors" data-url="/content/upgrading.html">Contributors</a></li>
-<li><a href="/docs#page=upgrading&amp;10-upgrading-from-v135-evolve-to-v136-evolve" data-url="/content/upgrading.html">Upgrading from v1.3.5-evolve to v1.3.6-evolve</a></li>
-<li><a href="/docs#page=upgrading&amp;11-upgrading-from-v136-evolve-to-v140-connection" data-url="/content/upgrading.html">Upgrading from v1.3.6-evolve to v1.4.0-connection</a></li>
+<li><a href="/docs#page=upgrading&amp;1-upgrading-from-v136-evolve-to-v140-connection" data-url="/content/upgrading.html">Upgrading from v1.3.6-evolve to v1.4.0-connection</a></li>
+<li><a href="/docs#page=upgrading&amp;2-the-type-checker-sees-more-of-your-program" data-url="/content/upgrading.html">The type checker sees more of your program</a></li>
+<li><a href="/docs#page=upgrading&amp;3-loop-accumulators-are-typed-by-what-they-carry" data-url="/content/upgrading.html">Loop accumulators are typed by what they carry</a></li>
+<li><a href="/docs#page=upgrading&amp;4-a-procedure-variable-means-its-current-value" data-url="/content/upgrading.html">A procedure variable means its current value</a></li>
+<li><a href="/docs#page=upgrading&amp;5-differentiation" data-url="/content/upgrading.html">Differentiation</a></li>
+<li><a href="/docs#page=upgrading&amp;6-language-and-error-behavior" data-url="/content/upgrading.html">Language and error behavior</a></li>
+<li><a href="/docs#page=upgrading&amp;7-library-behaviour" data-url="/content/upgrading.html">Library behaviour</a></li>
+<li><a href="/docs#page=upgrading&amp;8-building-eshkol" data-url="/content/upgrading.html">Building Eshkol</a></li>
+<li><a href="/docs#page=upgrading&amp;9-environment-variables" data-url="/content/upgrading.html">Environment variables</a></li>
+<li><a href="/docs#page=upgrading&amp;10-contributors" data-url="/content/upgrading.html">Contributors</a></li>
+<li><a href="/docs#page=upgrading&amp;11-upgrading-from-v135-evolve-to-v136-evolve" data-url="/content/upgrading.html">Upgrading from v1.3.5-evolve to v1.3.6-evolve</a></li>
 </ol>
-<h2 id="1-the-type-checker-sees-more-of-your-program">1. The type checker sees more of your program</h2>
+<h2 id="1-upgrading-from-v136-evolve-to-v140-connection">1. Upgrading from v1.3.6-evolve to v1.4.0-connection</h2>
+<p>What a program, a build or a contributor workflow written against v1.3.6-evolve meets on v1.4.0-connection. The complete list is the <code>[1.4.0-connection]</code> section of <a href="/docs#page=changelog" data-url="/content/changelog.html">CHANGELOG.md</a>.</p>
+<ul>
+<li><strong>Linear network, TLS, and Unix-domain socket handles (<code>core.net</code>, <code>core.io.event_loop</code>, <code>core.http</code>, <code>core.ws</code>).</strong> TCP/UDP sockets, Unix domain sockets, OpenSSL TLS sessions (Linux and macOS), and HTTP/WebSocket handlers run on the shipped event loop under static linear resource ownership. Every handle must be explicitly closed or transferred; leaving a linear handle unconsumed or using it twice is rejected at compile time. Existing HTTP code that did not use <code>core.net</code> linear handles continues to run unchanged. Windows sockets and Windows Schannel TLS are planned for v1.4.1.</li>
+<li><strong>Agent runtime streaming SSE, structured subprocesses, and WAL persistence.</strong> Streaming SSE client/server endpoints, structured subprocess ownership cleanup, and durable write-ahead-logged (WAL) agent memory are available in the standard agent runtime without changing the v1.3.6 synchronous FFI signatures.</li>
+<li><strong>Exact-rational tensors (<code>'exact</code> dtype, ADR-0058) on native JIT, AOT, and VM.</strong> Both native engines and the bytecode VM now support exact-rational tensor elements and exact linear algebra over them.</li>
+<li><strong>Recursive Taylor-level and ring differentiation carriers (ADR-0027).</strong> Nested higher-order differentiation carries enclosing derivative levels through recursive Taylor towers and polynomial/matrix ring carriers without aliasing perturbations. Programs written against v1.3.6 <code>derivative</code>, <code>gradient</code>, <code>jacobian</code>, and <code>hessian</code> require no source changes.</li>
+<li><strong>Browser WebGPU tensor dispatch (ADR-0029).</strong> The WASM bytecode VM routes eligible tensor operations through the shared WebGPU dispatch seam when the browser provides WebGPU, falling back transparently to the CPU VM path otherwise.</li>
+<li><strong>Full Mathematics Programme and certified transcripts.</strong> Grothendieck three-era libraries (<code>core.sheaf</code>, <code>core.topos</code>, <code>core.cat.*</code>, schemes, derived categories, six-functor formalism), Beyond Frontiers (Hodge theory, Lie and algebraic groups, integrable systems, representation theory, K-theory), Probability Sheaves (<code>arXiv:2611.30692</code>), signed-curvature stereographic geometry (<code>core.geom</code>, ADR-0018), Stochastic Binary Lambda Calculus (<code>core.sblc</code>, ADR-0017), and <code>core.transcript</code> are available via <code>(require ...)</code> and remain opt-in, alongside 395 machine-checked Lean 4.12.0 theorems (ADR-0063) and 90 tracked example programs (50 mathematics); <code>core.transcript</code> is disabled by default and never alters program output.</li>
+<li><strong>Canonical language surface and VM parity manifest growth.</strong> The canonical language surface is now <strong>1,702</strong> constructs (<strong>1,144</strong> builtins, 100% execution-backed coverage, 0 deficit), and <code>tests/vm_parity/PARITY.tsv</code> tracks <strong>1,007</strong> rows (1,007 <code>vm-supported</code>, 0 <code>native-only-justified</code>, 0 <code>gap</code>). Contributors adding new builtins must run <code>scripts/gen_language_surface.py</code> and <code>scripts/check_surface_counts.py</code>.</li>
+<li><strong>Standalone Embedding SDK remains v1.4.1.</strong> Projects embedding Eshkol from C/C++ via CMake should continue following <a href="https://github.com/tsotchke/eshkol/blob/master/docs/BUILD_INTEGRATION.md" target="_blank" rel="noopener noreferrer">BUILD_INTEGRATION.md</a> until the packaged <code>libeshkol</code> Embedding SDK ships in v1.4.1.</li>
+</ul>
+<h2 id="2-the-type-checker-sees-more-of-your-program">2. The type checker sees more of your program</h2>
 <p>The optional static checker examines every evaluated position of every control form: the tests and bodies of <code>cond</code>, <code>case</code>, <code>match</code>, <code>when</code>, <code>unless</code> and <code>do</code>, <code>guard</code> bodies and handlers, <code>and</code>/<code>or</code> operands, <code>set!</code> values, quasiquote escapes, the thunks of <code>dynamic-wind</code> and <code>parameterize</code>, the parts of <code>call/cc</code>, <code>values</code>, <code>call-with-values</code> and <code>let-values</code>, <code>with-region</code> bodies, computed callees, the point of a calculus operator, and every expression of a body rather than only the last. A call in any of those places is checked against the callee’s annotations exactly as the same call at top level.</p>
 <p>A program that compiled silently on v1.3.4 may therefore print type warnings on v1.3.5. Each one is a call whose argument contradicts an annotation:</p>
 <pre class="scheme"><code>(define (area (w : number) (h : number)) (* w h))
@@ -37,7 +49,7 @@
 <li>A <strong>return annotation</strong> accepts a body the checker types as <code>Value</code> (unknown), as an argument position does.</li>
 <li><strong>Function types</strong> print as arrows in diagnostics, for example <code>expected (-&gt; Number Number), got (-&gt; Int64 Number)</code>, and are checked contravariantly in their parameters.</li>
 </ul>
-<h2 id="2-loop-accumulators-are-typed-by-what-they-carry">2. Loop accumulators are typed by what they carry</h2>
+<h2 id="3-loop-accumulators-are-typed-by-what-they-carry">3. Loop accumulators are typed by what they carry</h2>
 <p>An unannotated named-<code>let</code> parameter has the join of its initial value and of every argument the loop passes back to it. Accumulators that start as a literal and grow, such as a pair of flonums fed the results of arithmetic, are accepted without warnings, including the ones in the standard library’s interval and Taylor-model modules:</p>
 <pre class="scheme"><code>(define (mean-pair xs)
   (let loop ((rest xs) (acc (cons 0.0 0)))
@@ -50,7 +62,7 @@
 (newline)</code></pre>
 <pre class="text"><code>3</code></pre>
 <p>An argument with nothing in common with the seed, such as a string passed to a parameter seeded with <code>0</code>, is still reported. Nothing to do, unless you had added an annotation or a <code>the</code> only to silence one of these warnings; it can go.</p>
-<h2 id="3-a-procedure-variable-means-its-current-value">3. A procedure variable means its current value</h2>
+<h2 id="4-a-procedure-variable-means-its-current-value">4. A procedure variable means its current value</h2>
 <p>A call through a variable reaches the procedure the variable holds at that moment, on every path: a direct call, <code>apply</code>, <code>map</code>, <code>vector-map</code>, <code>reduce</code>, <code>remove</code> and the differentiation operators. A variable reassigned with <code>set!</code>, a top-level name defined twice, and a parameter or <code>let</code> binding that reuses a procedure’s name all behave that way.</p>
 <pre class="scheme"><code>(define twice (lambda (x) (* 2 x)))
 (define before (twice 5))
@@ -66,7 +78,7 @@
 12</code></pre>
 <p><strong>What to do.</strong> A program that relied on <code>map</code>, <code>apply</code> or <code>derivative</code> using a procedure’s first binding after a reassignment gets the current one; bind the first procedure to its own name if that is what you meant. Bindings that are never reassigned keep direct calls, so this costs nothing where nothing changes. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/binding-mutation-and-scope.md#procedure-bindings-that-change" target="_blank" rel="noopener noreferrer">the binding reference</a>.</p>
 <p>A user procedure may share its name with a C math library routine (<code>exp</code>, <code>log</code>, <code>tanh</code>, …) and with the tensor activations that use one; both work in the same program, in either order.</p>
-<h2 id="4-differentiation">4. Differentiation</h2>
+<h2 id="5-differentiation">5. Differentiation</h2>
 <ul>
 <li><p><strong>Exact at exact points.</strong> Differentiating a polynomial or rational function at an exact point answers exactly, and the exact tower stays closed through <code>sqrt</code> of a perfect square and <code>expt</code> with an exact exponent:</p>
 <pre class="scheme"><code>(define (f x) (* x x x))
@@ -92,7 +104,7 @@
 <li><p><strong>Captures are resolved where the closure was made.</strong> A let-bound closure that captures a variable can be differentiated from inside a nested lambda, and a binding at the call site that shares a captured variable’s name does not disturb it. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/ad/operators.md#where-a-capture-is-resolved" target="_blank" rel="noopener noreferrer">the AD capture rules</a>.</p></li>
 </ul>
 <p>The complete AD support matrix, including nesting, is <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/ad/support-matrix.md" target="_blank" rel="noopener noreferrer">reference/ad/support-matrix.md</a>.</p>
-<h2 id="5-language-and-error-behavior">5. Language and error behavior</h2>
+<h2 id="6-language-and-error-behavior">6. Language and error behavior</h2>
 <ul>
 <li><strong>Arity is checked as an error.</strong> A call with too few or too many arguments raises a catchable arity condition on native and VM. This includes an <code>apply</code> call that spreads too many values into a fixed-arity procedure. Check calls that previously depended on an ignored argument or an implicit value; catch the condition with <code>guard</code> when the call is intentionally dynamic.</li>
 <li><strong>Macros use hygienic lexical bindings.</strong> <code>syntax-rules</code> renames introduced binders consistently. A local binding shadows a builtin with the same spelling, including names that have specialized lowering. Remove any workaround that depends on accidental capture; use an explicit parameter when a macro needs a caller binding.</li>
@@ -102,7 +114,7 @@
 <li><strong>Caught conditions do not write to stderr.</strong> A <code>guard</code> handler owns its condition. If a program parsed the runtime’s former stderr line after a caught error, log the condition explicitly in the handler. An uncaught condition still reports an error.</li>
 </ul>
 <p>See the <a href="/docs#page=reference_language" data-url="/content/reference_language.html">language reference</a> and <a href="/docs#page=adr_0026_macro_hygiene" data-url="/content/adr_0026_macro_hygiene.html">ADR-0026</a>, <a href="/docs#page=adr_0028_number_syntax" data-url="/content/adr_0028_number_syntax.html">ADR-0028</a> for the exact rules.</p>
-<h2 id="6-library-behaviour">6. Library behaviour</h2>
+<h2 id="7-library-behaviour">7. Library behaviour</h2>
 <ul>
 <li><code>json-get-in</code> takes an optional default, returned when the path is absent: <code>(json-get-in obj path default)</code>. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/stdlib/json.md" target="_blank" rel="noopener noreferrer">the JSON reference</a>.</li>
 <li><code>tensor-apply</code> resolves its callable lexically: a local binding whose name is also a builtin’s is the one called. Pass the procedure you mean.</li>
@@ -112,7 +124,7 @@
 <li><code>make-vector</code> has one capacity limit and one diagnostic on every engine.</li>
 <li>The size variables (<code>ESHKOL_STACK_SIZE</code> and its siblings) accept <code>K</code>/<code>M</code>/<code>G</code> and <code>KiB</code>/<code>MiB</code>/<code>GiB</code>, and report a value they cannot parse.</li>
 </ul>
-<h2 id="7-building-eshkol">7. Building Eshkol</h2>
+<h2 id="8-building-eshkol">8. Building Eshkol</h2>
 <ul>
 <li><strong>Host compilers.</strong> v1.3.5-evolve is built and verified with GCC 13 and with Clang/LLVM 21. GCC 15 is not a supported host compiler in this release: where it is the system default, select a supported one (<code>CC=gcc-13 CXX=g++-13</code>, or Clang 21). See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/platform/BUILD_NOTES.md#supported-host-compilers" target="_blank" rel="noopener noreferrer">Supported host compilers</a>.</li>
 <li><strong><code>roundeven</code>.</strong> Scheme <code>round</code> is ties-to-even. Where the platform C library lacks the C23 <code>roundeven</code>, the runtime supplies it; the configure step prints which one is used.</li>
@@ -120,7 +132,7 @@
 <li><strong>Deeply nested programs</strong> compile ahead of time within the default 8 MiB stack.</li>
 </ul>
 <p>Problems and their fixes are collected in <a href="/docs#page=troubleshooting" data-url="/content/troubleshooting.html">TROUBLESHOOTING.md</a>.</p>
-<h2 id="8-environment-variables">8. Environment variables</h2>
+<h2 id="9-environment-variables">9. Environment variables</h2>
 <p>Read by the compiler and runtime since v1.3.5. The full table, with defaults, is <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/runtime/environment-variables.md" target="_blank" rel="noopener noreferrer">the environment-variable reference</a>.</p>
 <table>
 <colgroup>
@@ -177,7 +189,7 @@
 </tbody>
 </table>
 <p>For evidence-producing scripts, a relative <code>TRACE_DIR</code> or <code>ICC_TRACE_DIR</code> means a path relative to the repository root.</p>
-<h2 id="9-contributors">9. Contributors</h2>
+<h2 id="10-contributors">10. Contributors</h2>
 <ul>
 <li><strong>Tutorial and guide examples are executed</strong> on the JIT and as AOT binaries by the documentation example gate. A page change that breaks an example fails CI; an example that cannot run carries an explicit marker. See <a href="/docs#page=documentation&amp;5-examples-are-executed" data-url="/content/documentation.html">DOCUMENTATION.md</a>.</li>
 <li><strong>Every merged pull request needs a home</strong>: a <code>CHANGELOG.md</code> reference, or a reasoned entry in <code>tests/coverage/changelog_no_user_facing_change.json</code>.</li>
@@ -186,7 +198,7 @@
 <li><strong>Architecture Decision Records</strong> have unique numbers; three were renumbered to 0016, 0017 and 0018. See <a href="/docs#page=design_adr_index" data-url="/content/design_adr_index.html">the ADR index</a>.</li>
 </ul>
 <p>The contributor workflow is in <a href="/docs#page=contributing" data-url="/content/contributing.html">CONTRIBUTING.md</a>, the documentation system in <a href="/docs#page=documentation" data-url="/content/documentation.html">DOCUMENTATION.md</a>, and the release process in <a href="/docs#page=platform_release_process" data-url="/content/platform_release_process.html">platform/RELEASE_PROCESS.md</a>.</p>
-<h2 id="10-upgrading-from-v135-evolve-to-v136-evolve">10. Upgrading from v1.3.5-evolve to v1.3.6-evolve</h2>
+<h2 id="11-upgrading-from-v135-evolve-to-v136-evolve">11. Upgrading from v1.3.5-evolve to v1.3.6-evolve</h2>
 <p>What a program, a build or a contributor workflow written against v1.3.5-evolve meets on v1.3.6-evolve. The complete list is the <code>[1.3.6-evolve]</code> section of <a href="/docs#page=changelog" data-url="/content/changelog.html">CHANGELOG.md</a>.</p>
 <ul>
 <li><strong>SHA-256 and HMAC-SHA256 hash every byte of a multibyte input.</strong> <code>(sha256 data)</code> and <code>(hmac-sha256 key data)</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/agent/crypto.esk" target="_blank" rel="noopener noreferrer"><code>lib/agent/crypto.esk</code></a> now pass <code>string-byte-length</code>, not character count, to the native hash. On v1.3.5 the digest of a string containing non-ASCII characters covered a UTF-8 prefix of character-count bytes; on v1.3.6 it covers the whole string, so those digests change. Keys and data with only ASCII bytes are unaffected, since byte length and character count agree. (#748)</li>
@@ -199,17 +211,5 @@
 <li><strong>Mixed exact/inexact rigorous interval arithmetic preserves containment.</strong> An interval with one exact and one inexact endpoint converts the exact endpoint outward until an exact comparison certifies containment, rather than risking a narrowed bound from a direct inexact conversion; an indeterminate non-finite endpoint fails closed. Nothing to do unless a program inspected interval internals directly rather than through the published interval operations. (#727)</li>
 <li><strong>A narrow set of AOT loops have bounded flat per-iteration RSS.</strong> A named-let loop that exits normally, a loop that discards a numeric tensor each iteration, and a loop computing <code>tensor-dot</code> on a literal tensor no longer grow resident memory per iteration under AOT. This is not a general flat-RSS guarantee for every loop shape or platform; the original million-iteration growth report is kept as a regression fixture (<code>tests/memory/define_loop_discarded_tensor_flat_rss_aot_test.esk</code> and neighboring <code>tests/memory/*flat_rss*</code> tests). (#729, #735)</li>
 <li><strong>Constructor and handler allocation failures are checked rather than assumed.</strong> Generated <code>cons</code>/vector/closure construction and selected collection, parallel and FFT paths now check their allocation result; a failed capture environment or handler frame fails the operation instead of continuing with a partially built value. This should not be observable in a program that was not already exhausting memory, since it replaces an unchecked path with a checked failure on the same error condition. (#721)</li>
-</ul>
-<h2 id="11-upgrading-from-v136-evolve-to-v140-connection">11. Upgrading from v1.3.6-evolve to v1.4.0-connection</h2>
-<p>What a program, a build or a contributor workflow written against v1.3.6-evolve meets on v1.4.0-connection. The complete list is the <code>[1.4.0-connection]</code> section of <a href="/docs#page=changelog" data-url="/content/changelog.html">CHANGELOG.md</a>.</p>
-<ul>
-<li><strong>Linear network, TLS, and Unix-domain socket handles (<code>core.net</code>, <code>core.io.event_loop</code>, <code>core.http</code>, <code>core.ws</code>).</strong> TCP/UDP sockets, Unix domain sockets, OpenSSL TLS sessions (Linux and macOS), and HTTP/WebSocket handlers run on the shipped event loop under static linear resource ownership. Every handle must be explicitly closed or transferred; leaving a linear handle unconsumed or using it twice is rejected at compile time. Existing HTTP code that did not use <code>core.net</code> linear handles continues to run unchanged. Windows sockets and Windows Schannel TLS are planned for v1.4.1.</li>
-<li><strong>Agent runtime streaming SSE, structured subprocesses, and WAL persistence.</strong> Streaming SSE client/server endpoints, structured subprocess ownership cleanup, and durable write-ahead-logged (WAL) agent memory are available in the standard agent runtime without changing the v1.3.6 synchronous FFI signatures.</li>
-<li><strong>Exact-rational tensors (<code>'exact</code> dtype, ADR-0058) on native JIT, AOT, and VM.</strong> Both native engines and the bytecode VM now support exact-rational tensor elements and exact linear algebra over them.</li>
-<li><strong>Recursive Taylor-level and ring differentiation carriers (ADR-0027).</strong> Nested higher-order differentiation carries enclosing derivative levels through recursive Taylor towers and polynomial/matrix ring carriers without aliasing perturbations. Programs written against v1.3.6 <code>derivative</code>, <code>gradient</code>, <code>jacobian</code>, and <code>hessian</code> require no source changes.</li>
-<li><strong>Browser WebGPU tensor dispatch (ADR-0029).</strong> The WASM bytecode VM routes eligible tensor operations through the shared WebGPU dispatch seam when the browser provides WebGPU, falling back transparently to the CPU VM path otherwise.</li>
-<li><strong>Full Mathematics Programme and certified transcripts.</strong> Grothendieck three-era libraries (<code>core.sheaf</code>, <code>core.topos</code>, <code>core.cat.*</code>, schemes, derived categories, six-functor formalism), Beyond Frontiers (Hodge theory, Lie and algebraic groups, integrable systems, representation theory, K-theory), Probability Sheaves (<code>arXiv:2611.30692</code>), signed-curvature stereographic geometry (<code>core.geom</code>, ADR-0018), Stochastic Binary Lambda Calculus (<code>core.sblc</code>, ADR-0017), and <code>core.transcript</code> are available via <code>(require ...)</code> and remain opt-in, alongside 395 machine-checked Lean 4.12.0 theorems (ADR-0063) and 90 tracked example programs (50 mathematics); <code>core.transcript</code> is disabled by default and never alters program output.</li>
-<li><strong>Canonical language surface and VM parity manifest growth.</strong> The canonical language surface is now <strong>1,702</strong> constructs (<strong>1,144</strong> builtins, 100% execution-backed coverage, 0 deficit), and <code>tests/vm_parity/PARITY.tsv</code> tracks <strong>1,007</strong> rows (1,007 <code>vm-supported</code>, 0 <code>native-only-justified</code>, 0 <code>gap</code>). Contributors adding new builtins must run <code>scripts/gen_language_surface.py</code> and <code>scripts/check_surface_counts.py</code>.</li>
-<li><strong>Standalone Embedding SDK remains v1.4.1.</strong> Projects embedding Eshkol from C/C++ via CMake should continue following <a href="https://github.com/tsotchke/eshkol/blob/master/docs/BUILD_INTEGRATION.md" target="_blank" rel="noopener noreferrer">BUILD_INTEGRATION.md</a> until the packaged <code>libeshkol</code> Embedding SDK ships in v1.4.1.</li>
 </ul>
 <p>Troubleshooting steps are collected in <a href="/docs#page=troubleshooting" data-url="/content/troubleshooting.html">TROUBLESHOOTING.md</a>; the full change list is <a href="/docs#page=changelog" data-url="/content/changelog.html">CHANGELOG.md</a>.</p>

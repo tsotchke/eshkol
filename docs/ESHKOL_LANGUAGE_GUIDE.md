@@ -784,6 +784,7 @@ Eshkol features automatic hardware dispatch (since v1.1) for tensor operations. 
 ```
 
 The cost model uses measured peak throughput:
+
 - **SIMD**: Small matrices, low overhead
 - **Apple Accelerate (AMX)**: ~1.1 TFLOPS measured, best for most matrix sizes
 - **Metal (macOS)**: ~200 GFLOPS in simulated float64, used when GPU genuinely outperforms
@@ -1218,6 +1219,7 @@ Eshkol uses **arena-based memory management** for deterministic, low-latency per
 ```
 
 **Benefits:**
+
 - **No GC pauses** - Critical for real-time applications
 - **Cache-friendly** - Sequential allocation
 - **Deterministic cleanup** - Memory freed when scope exits, on both engines;
@@ -1253,6 +1255,7 @@ This enables **polymorphic operations** with runtime type dispatch:
 ### Stack Configuration
 
 Deep recursion is supported via configurable stack sizes:
+
 - Default: 512MB stack via linker flags
 - Maximum recursion depth: 100,000 frames
 - Override via `ESHKOL_STACK_SIZE` environment variable

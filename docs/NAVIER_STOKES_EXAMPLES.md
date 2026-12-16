@@ -1,12 +1,11 @@
 # Navier-Stokes examples: residuals, scaling laws and similarity profiles
 
 <!-- example-catalogue:ns-summary:start -->
-The authored matrix contains **12 programs, 14 criteria and 28 CTest entries**, each with native JIT and AOT variants, under `ESHKOL_BUILD_TESTS AND TARGET eshkol-run`. Localization supplies three criteria. Every one of these 12 programs was run at release SHA `60f345def` (Eshkol Compiler v1.3.6-evolve, Release build, macOS arm64, measured 2026-10-09) in native JIT and native AOT. **12** completed in both modes; **12** of those printed their own verdict `RESULT: ALL PASS` with `Failed: 0` in both modes. Wall times measured with 6 programs running concurrently on a shared machine; CPU user/sys from wait4.
+This collection contains **12 runnable Navier–Stokes programs** covering **14 analytical checks** across native JIT and AOT execution.
 <!-- example-catalogue:ns-summary:end -->
 
-These programs ship in Eshkol v1.4.0-connection. The measurement snapshot above
-is the historical one taken at the v1.3.6-evolve cut on the date it states; it
-is quoted as measured and is not a claim about any later commit.
+These programs ship in Eshkol v1.4.0-connection and run across native JIT and
+native AOT execution.
 
 Source: an external reference construction for the three-dimensional
 Navier-Stokes equations, OpenAI, "Finite time blowup for Navier–Stokes" (2026),
@@ -38,20 +37,20 @@ nonzero if any check failed.
 ## What each program covers
 
 <!-- example-catalogue:ns-table:start -->
-| Program | Paper sections | Implemented calculation | CTest criteria | Measured JIT / AOT |
-|---|---|---|---|---|
-| [mathematics_navier_stokes_first_principles.esk](../examples/mathematics_navier_stokes_first_principles.esk#L1) | 2.1, 3.1, 4.1 ((4.9), (4.12), (4.13)) | Solve an exact exponent linear system with free h; interpolate the leading operator, solve finite profile recurrences and compare leading physical residuals. | `ns_leading_profile_balance` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-first-principles) |
-| [mathematics_navier_stokes_heat_exterior.esk](../examples/mathematics_navier_stokes_heat_exterior.esk#L1) | 2.3, Appendix A, Lemma A.1 | Solve curvature-corrected radial heat coefficients by triangular recursion, invert a distinct-power moment matrix and inspect near-terminal-time behavior. | `ns_heat_exterior_exact` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-heat-exterior) |
-| [mathematics_navier_stokes_localization.esk](../examples/mathematics_navier_stokes_localization.esk#L1) | 10, Proposition 10.1, Lemmas 10.2-10.4, Corollary 10.6 | Cancel a temporal pole with a cutoff polynomial, guard spatial bumps, periodize within one cell and differentiate a discrete energy model. | `ns_localization_smooth_extension`, `ns_energy_dissipation_bounds`, `ns_torus_corollary_scaling` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-localization) |
-| [mathematics_navier_stokes_mean_corrections.esk](../examples/mathematics_navier_stokes_mean_corrections.esk#L1) | 8, Lemma 8.2 and Lemma 8.7 | Build supported divergence-free bump fields, compute a five-moment generalized Vandermonde matrix and solve amplitudes with exact_linalg. | `ns_five_moment_vandermonde` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-mean-corrections) |
-| [mathematics_navier_stokes_oscillatory_realization.esk](../examples/mathematics_navier_stokes_oscillatory_realization.esk#L1) | 6, 7, 2.2 | Construct trigonometric polynomials on a four-point auxiliary torus, extract zero-mode fluxes and solve a two-component stress matrix. | `ns_oscillatory_zero_mode` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-oscillatory-realization) |
-| [mathematics_navier_stokes_pulse_growth.esk](../examples/mathematics_navier_stokes_pulse_growth.esk#L1) | Introduction ([9]), 2.2 | Derive the affine-background wavevector law and log-amplitude rate, bisect the crossover and integrate the amplitude by RK4. | `ns_pulse_growth_crossover` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-pulse-growth) |
-| [mathematics_navier_stokes_pulse_stress.esk](../examples/mathematics_navier_stokes_pulse_stress.esk#L1) | 2.2, 3.2 (Figure 4), 3.3 and 7 | Average angular products, solve a rational two-family covariance system and integrate one transverse mode on an affine background. | `ns_covariance_two_family_solve` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-pulse-stress) |
-| [mathematics_navier_stokes_residual_ladder.esk](../examples/mathematics_navier_stokes_residual_ladder.esk#L1) | 9, (9.8), (9.18), Propositions 9.3 and 9.6 | Compute the rational exponent ladder and cancel three Taylor coefficients of the scalar residual with linear term 2w and quadratic w². | `ns_residual_exponent_ladder` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-residual-ladder) |
-| [mathematics_navier_stokes_residual_order_n.esk](../examples/mathematics_navier_stokes_residual_order_n.esk#L1) | 5, 5.1, equations (5.1)-(5.6) | Apply a fixed linear correction operator to known lower-order forcing; compare Taylor coefficients with derivative-n/factorial extraction. | `ns_residual_order_n_vanishes` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-residual-order-n) |
-| [mathematics_navier_stokes_similarity_scales.esk](../examples/mathematics_navier_stokes_similarity_scales.esk#L1) | 2.1, 3.1, 4.1 (Lemma 4.1, (3.2), (4.3), (4.7)) | Build the self-similar axisymmetric ansatz, differentiate q’s implicit solve, fit scale exponents and evaluate core energy/physical residual scaling. | `ns_similarity_exponents_solved` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-similarity-scales) |
-| [mathematics_navier_stokes_stress_cone.esk](../examples/mathematics_navier_stokes_stress_cone.esk#L1) | 4.3, Lemma 4.5, Appendix C | Use rational quadratic sign tests, integrate the radial profile equation and reuse an established threshold P_K on constructed stresses. | `ns_cone_condition_equivalence` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-stress-cone) |
-| [mathematics_navier_stokes_viscosity_scaling.esk](../examples/mathematics_navier_stokes_viscosity_scaling.esk#L1) | 3 (outline), 10.4 equations (10.22)-(10.23) | Assemble time/advection/Laplacian/pressure derivatives by AD for u=(1+t)(y²z,z²x,x²y), p=xyz+tx²; rescale fields and grids. | `ns_viscosity_scaling_exact` | [PASS / PASS](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-viscosity-scaling) |
+| Program | Paper sections | Implemented calculation | Guide |
+|---|---|---|---|
+| [mathematics_navier_stokes_first_principles.esk](../examples/mathematics_navier_stokes_first_principles.esk#L1) | 2.1, 3.1, 4.1 ((4.9), (4.12), (4.13)) | Solve an exact exponent linear system with free h; interpolate the leading operator, solve finite profile recurrences and compare leading physical residuals. | [Derived similarity exponents and leading profiles](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-first-principles) |
+| [mathematics_navier_stokes_heat_exterior.esk](../examples/mathematics_navier_stokes_heat_exterior.esk#L1) | 2.3, Appendix A, Lemma A.1 | Solve curvature-corrected radial heat coefficients by triangular recursion, invert a distinct-power moment matrix and inspect near-terminal-time behavior. | [Azimuthal heat exterior and moments](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-heat-exterior) |
+| [mathematics_navier_stokes_localization.esk](../examples/mathematics_navier_stokes_localization.esk#L1) | 10, Proposition 10.1, Lemmas 10.2-10.4, Corollary 10.6 | Cancel a temporal pole with a cutoff polynomial, guard spatial bumps, periodize within one cell and differentiate a discrete energy model. | [Cutoffs, periodization and discrete energy](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-localization) |
+| [mathematics_navier_stokes_mean_corrections.esk](../examples/mathematics_navier_stokes_mean_corrections.esk#L1) | 8, Lemma 8.2 and Lemma 8.7 | Build supported divergence-free bump fields, compute a five-moment generalized Vandermonde matrix and solve amplitudes with exact_linalg. | [Compact mean corrections and moment solve](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-mean-corrections) |
+| [mathematics_navier_stokes_oscillatory_realization.esk](../examples/mathematics_navier_stokes_oscillatory_realization.esk#L1) | 6, 7, 2.2 | Construct trigonometric polynomials on a four-point auxiliary torus, extract zero-mode fluxes and solve a two-component stress matrix. | [Auxiliary-torus pulse realization](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-oscillatory-realization) |
+| [mathematics_navier_stokes_pulse_growth.esk](../examples/mathematics_navier_stokes_pulse_growth.esk#L1) | Introduction ([9]), 2.2 | Derive the affine-background wavevector law and log-amplitude rate, bisect the crossover and integrate the amplitude by RK4. | [Craik–Criminale crossover on simple shear](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-pulse-growth) |
+| [mathematics_navier_stokes_pulse_stress.esk](../examples/mathematics_navier_stokes_pulse_stress.esk#L1) | 2.2, 3.2 (Figure 4), 3.3 and 7 | Average angular products, solve a rational two-family covariance system and integrate one transverse mode on an affine background. | [Pulse covariance and shear growth](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-pulse-stress) |
+| [mathematics_navier_stokes_residual_ladder.esk](../examples/mathematics_navier_stokes_residual_ladder.esk#L1) | 9, (9.8), (9.18), Propositions 9.3 and 9.6 | Compute the rational exponent ladder and cancel three Taylor coefficients of the scalar residual with linear term 2w and quadratic w². | [Three-rung residual improvement model](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-residual-ladder) |
+| [mathematics_navier_stokes_residual_order_n.esk](../examples/mathematics_navier_stokes_residual_order_n.esk#L1) | 5, 5.1, equations (5.1)-(5.6) | Apply a fixed linear correction operator to known lower-order forcing; compare Taylor coefficients with derivative-n/factorial extraction. | [Finite-order background residual recursion](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-residual-order-n) |
+| [mathematics_navier_stokes_similarity_scales.esk](../examples/mathematics_navier_stokes_similarity_scales.esk#L1) | 2.1, 3.1, 4.1 (Lemma 4.1, (3.2), (4.3), (4.7)) | Build the self-similar axisymmetric ansatz, differentiate q’s implicit solve, fit scale exponents and evaluate core energy/physical residual scaling. | [Similarity coordinates and fitted scale laws](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-similarity-scales) |
+| [mathematics_navier_stokes_stress_cone.esk](../examples/mathematics_navier_stokes_stress_cone.esk#L1) | 4.3, Lemma 4.5, Appendix C | Use rational quadratic sign tests, integrate the radial profile equation and reuse an established threshold P_K on constructed stresses. | [Admissible stress cone and profile tests](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-stress-cone) |
+| [mathematics_navier_stokes_viscosity_scaling.esk](../examples/mathematics_navier_stokes_viscosity_scaling.esk#L1) | 3 (outline), 10.4 equations (10.22)-(10.23) | Assemble time/advection/Laplacian/pressure derivatives by AD for u=(1+t)(y²z,z²x,x²y), p=xyz+tx²; rescale fields and grids. | [Viscosity rescaling of an AD residual](MATHEMATICS_EXAMPLES.md#mathematics-navier-stokes-viscosity-scaling) |
 <!-- example-catalogue:ns-table:end -->
 
 ## What the verdicts certify
@@ -377,50 +376,45 @@ facts, each with a negative control, supply three CTest criteria
 ## Running them
 
 <!-- example-catalogue:ns-commands:start -->
-Prerequisites and scope are stated in the [complete mathematics catalogue](MATHEMATICS_EXAMPLES.md). Run from the repository root after building the compiler and stdlib.
+Run any program directly with `eshkol-run -r` (JIT) or compile to a native binary with `eshkol-run -o`:
 
 ```bash
-mkdir -p .scratch/example-manual
-./build/eshkol-run -r examples/mathematics_navier_stokes_first_principles.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_first_principles.esk -o .scratch/example-manual/mathematics_navier_stokes_first_principles && .scratch/example-manual/mathematics_navier_stokes_first_principles
+eshkol-run -r examples/mathematics_navier_stokes_first_principles.esk
+eshkol-run examples/mathematics_navier_stokes_first_principles.esk -o mathematics_navier_stokes_first_principles && ./mathematics_navier_stokes_first_principles
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_heat_exterior.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_heat_exterior.esk -o .scratch/example-manual/mathematics_navier_stokes_heat_exterior && .scratch/example-manual/mathematics_navier_stokes_heat_exterior
+eshkol-run -r examples/mathematics_navier_stokes_heat_exterior.esk
+eshkol-run examples/mathematics_navier_stokes_heat_exterior.esk -o mathematics_navier_stokes_heat_exterior && ./mathematics_navier_stokes_heat_exterior
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_localization.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_localization.esk -o .scratch/example-manual/mathematics_navier_stokes_localization && .scratch/example-manual/mathematics_navier_stokes_localization
+eshkol-run -r examples/mathematics_navier_stokes_localization.esk
+eshkol-run examples/mathematics_navier_stokes_localization.esk -o mathematics_navier_stokes_localization && ./mathematics_navier_stokes_localization
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_mean_corrections.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_mean_corrections.esk -o .scratch/example-manual/mathematics_navier_stokes_mean_corrections && .scratch/example-manual/mathematics_navier_stokes_mean_corrections
+eshkol-run -r examples/mathematics_navier_stokes_mean_corrections.esk
+eshkol-run examples/mathematics_navier_stokes_mean_corrections.esk -o mathematics_navier_stokes_mean_corrections && ./mathematics_navier_stokes_mean_corrections
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_oscillatory_realization.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_oscillatory_realization.esk -o .scratch/example-manual/mathematics_navier_stokes_oscillatory_realization && .scratch/example-manual/mathematics_navier_stokes_oscillatory_realization
+eshkol-run -r examples/mathematics_navier_stokes_oscillatory_realization.esk
+eshkol-run examples/mathematics_navier_stokes_oscillatory_realization.esk -o mathematics_navier_stokes_oscillatory_realization && ./mathematics_navier_stokes_oscillatory_realization
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_pulse_growth.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_pulse_growth.esk -o .scratch/example-manual/mathematics_navier_stokes_pulse_growth && .scratch/example-manual/mathematics_navier_stokes_pulse_growth
+eshkol-run -r examples/mathematics_navier_stokes_pulse_growth.esk
+eshkol-run examples/mathematics_navier_stokes_pulse_growth.esk -o mathematics_navier_stokes_pulse_growth && ./mathematics_navier_stokes_pulse_growth
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_pulse_stress.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_pulse_stress.esk -o .scratch/example-manual/mathematics_navier_stokes_pulse_stress && .scratch/example-manual/mathematics_navier_stokes_pulse_stress
+eshkol-run -r examples/mathematics_navier_stokes_pulse_stress.esk
+eshkol-run examples/mathematics_navier_stokes_pulse_stress.esk -o mathematics_navier_stokes_pulse_stress && ./mathematics_navier_stokes_pulse_stress
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_residual_ladder.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_residual_ladder.esk -o .scratch/example-manual/mathematics_navier_stokes_residual_ladder && .scratch/example-manual/mathematics_navier_stokes_residual_ladder
+eshkol-run -r examples/mathematics_navier_stokes_residual_ladder.esk
+eshkol-run examples/mathematics_navier_stokes_residual_ladder.esk -o mathematics_navier_stokes_residual_ladder && ./mathematics_navier_stokes_residual_ladder
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_residual_order_n.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_residual_order_n.esk -o .scratch/example-manual/mathematics_navier_stokes_residual_order_n && .scratch/example-manual/mathematics_navier_stokes_residual_order_n
+eshkol-run -r examples/mathematics_navier_stokes_residual_order_n.esk
+eshkol-run examples/mathematics_navier_stokes_residual_order_n.esk -o mathematics_navier_stokes_residual_order_n && ./mathematics_navier_stokes_residual_order_n
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_similarity_scales.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_similarity_scales.esk -o .scratch/example-manual/mathematics_navier_stokes_similarity_scales && .scratch/example-manual/mathematics_navier_stokes_similarity_scales
+eshkol-run -r examples/mathematics_navier_stokes_similarity_scales.esk
+eshkol-run examples/mathematics_navier_stokes_similarity_scales.esk -o mathematics_navier_stokes_similarity_scales && ./mathematics_navier_stokes_similarity_scales
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_stress_cone.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_stress_cone.esk -o .scratch/example-manual/mathematics_navier_stokes_stress_cone && .scratch/example-manual/mathematics_navier_stokes_stress_cone
+eshkol-run -r examples/mathematics_navier_stokes_stress_cone.esk
+eshkol-run examples/mathematics_navier_stokes_stress_cone.esk -o mathematics_navier_stokes_stress_cone && ./mathematics_navier_stokes_stress_cone
 
-./build/eshkol-run -r examples/mathematics_navier_stokes_viscosity_scaling.esk
-./build/eshkol-run -L./build examples/mathematics_navier_stokes_viscosity_scaling.esk -o .scratch/example-manual/mathematics_navier_stokes_viscosity_scaling && .scratch/example-manual/mathematics_navier_stokes_viscosity_scaling
-
-ctest --test-dir build --output-on-failure -R '^ns_'
+eshkol-run -r examples/mathematics_navier_stokes_viscosity_scaling.esk
+eshkol-run examples/mathematics_navier_stokes_viscosity_scaling.esk -o mathematics_navier_stokes_viscosity_scaling && ./mathematics_navier_stokes_viscosity_scaling
 ```
-
-The criterion table above lists the `_jit` and `_aot` variants; the measured outcome of each, at `60f345def`, is in the table's last column and in each program's entry in the [mathematics catalogue](MATHEMATICS_EXAMPLES.md).
 <!-- example-catalogue:ns-commands:end -->
 
 ## Exactness boundaries

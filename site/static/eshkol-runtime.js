@@ -1537,6 +1537,23 @@ class EshkolRuntime {
         return entry(...args);
     }
 
+    // Re-entrant mailbox dispatch into Eshkol's compiled scheme_main(0).
+    dispatchToWasm(kind, id, handle, time) {
+        if (!this.instance?.exports?.scheme_main) return;
+        const prev = this._ev;
+        this._ev = { kind, id, handle: handle || 0, time: time || 0 };
+        try {
+            const r = this.instance.exports.scheme_main(0);
+            if (r && typeof r.then === 'function') {
+                r.catch((e) => console.error('WASM dispatch error:', e));
+            }
+        } catch (e) {
+            console.error('WASM dispatch error:', e);
+        } finally {
+            this._ev = prev || { kind: 0, id: 0, handle: 0, time: 0 };
+        }
+    }
+
     // === Handle System ===
 
     createHandle(obj) {
@@ -1584,6 +1601,24 @@ class EshkolRuntime {
         view.set(bytes.subarray(0, len), ptr);
         view[ptr + len] = 0;
         return len;
+    }
+
+    writeStringChars(ptr, str, maxLen) {
+        const mem = this.memory || this._importedMemory;
+        if (!ptr || !mem || maxLen <= 1) return 0;
+        const enc = new TextEncoder();
+        const view = new Uint8Array(mem.buffer);
+        let writtenBytes = 0;
+        let writtenChars = 0;
+        for (const ch of String(str)) {
+            const b = enc.encode(ch);
+            if (writtenBytes + b.length >= maxLen) break;
+            view.set(b, ptr + writtenBytes);
+            writtenBytes += b.length;
+            writtenChars++;
+        }
+        view[ptr + writtenBytes] = 0;
+        return writtenChars;
     }
 
     // Write a tagged #f into a struct-return out-parameter slot.
@@ -1746,11 +1781,46 @@ class EshkolRuntime {
         return { url: '/content/' + match[1] + '.html', anchor: decodeURIComponent(match[2] || '') };
     }
 
+    static escapeHtml(str) {
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    static highlightBash(src) {
+        return src.split('\n').map((line) => {
+            if (/^\s*#/.test(line)) return `<span class="hl-com">${EshkolRuntime.escapeHtml(line)}</span>`;
+            const esc = EshkolRuntime.escapeHtml(line);
+            return esc
+                .replace(/(&quot;[^&]*?&quot;|'[^']*?')/g, '<span class="hl-str">$1</span>')
+                .replace(/\b(eshkol-run|eshkol-repl|eshkol-vm-standalone|curl|brew|cmake|ctest|git|mkdir|cd|python3|sh|bash|export|irm|iex)\b/g, '<span class="hl-cmd">$1</span>')
+                .replace(/(^|\s)(--?[a-zA-Z0-9_-]+)/g, '$1<span class="hl-flag">$2</span>');
+        }).join('\n');
+    }
+
+    static highlightC(src) {
+        const esc = EshkolRuntime.escapeHtml(src);
+        return esc
+            .replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g, '<span class="hl-com">$1</span>')
+            .replace(/("(?:[^"\\]|\\.)*")/g, '<span class="hl-str">$1</span>')
+            .replace(/\b(int|void|char|double|float|const|static|struct|enum|return|if|else|for|while|switch|case|break|size_t|uint64_t|int64_t|bool|true|false|nullptr|NULL|auto|namespace|class|template)\b/g, '<span class="hl-kw">$1</span>')
+            .replace(/\b(0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b/g, '<span class="hl-num">$1</span>');
+    }
+
+    static highlightData(src) {
+        const esc = EshkolRuntime.escapeHtml(src);
+        return esc
+            .replace(/(#[^\n]*)/g, '<span class="hl-com">$1</span>')
+            .replace(/("(?:[^"\\]|\\.)*")(\s*:)/g, '<span class="hl-key">$1</span>$2')
+            .replace(/^(\s*[a-zA-Z0-9_.-]+)(\s*:)/gm, '<span class="hl-key">$1</span>$2')
+            .replace(/:\s*("(?:[^"\\]|\\.)*")/g, ': <span class="hl-str">$1</span>')
+            .replace(/\b(true|false|null)\b/g, '<span class="hl-kw">$1</span>')
+            .replace(/(:\s*)(-?\d+(?:\.\d+)?)/g, '$1<span class="hl-num">$2</span>');
+    }
+
     // Load `url` into `target`. `.html` URLs are generated fragments and are
-    // inserted as they are (Scheme code blocks are highlighted here, because
-    // the fragments are rendered without a highlighter); anything else is
-    // fetched as Markdown and rendered client-side. When `url` is a view's
-    // default page and the address names another page, that page is loaded.
+    // inserted as they are (code blocks are highlighted here, because the
+    // fragments are rendered without a highlighter); anything else is fetched
+    // as Markdown and rendered client-side. When `url` is a view's default page
+    // and the address names another page, that page is loaded.
     loadContent(url, target, options) {
         const isDefault = !(options && options.explicit);
         const isNav = /\/nav-[a-z0-9_]+\.html$/.test(url);
@@ -1759,35 +1829,77 @@ class EshkolRuntime {
         if (!isNav) this._contentUrl = url;
         const markActive = () => {
             document.querySelectorAll('.docs-sidebar-item[data-url]').forEach((el) => {
-                el.classList.toggle('active', el.getAttribute('data-url') === this._contentUrl);
+                const isAct = el.getAttribute('data-url') === this._contentUrl;
+                el.classList.toggle('active', isAct);
+                if (isAct) {
+                    const details = el.closest('details');
+                    if (details) details.open = true;
+                }
             });
         };
-        target.innerHTML = '<p style="color:#606078;font-style:italic">Loading...</p>';
+        let mountTarget = target;
+        if (isNav) {
+            mountTarget = target.querySelector('.docs-sidebar-nav');
+            if (!mountTarget) {
+                mountTarget = document.createElement('div');
+                mountTarget.className = 'docs-sidebar-nav';
+                target.appendChild(mountTarget);
+            }
+            mountTarget.innerHTML = '<p style="color:#78746a;font-style:italic;padding:8px 12px">Loading navigation\u2026</p>';
+        } else {
+            target.innerHTML = '<p style="color:#78746a;font-style:italic">Loading\u2026</p>';
+        }
         return fetch(url).then((r) => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             return r.text();
         }).then((text) => {
             if (!isNav && this._contentUrl !== url) return;  // superseded by a later click
             if (/\.html$/.test(url)) {
-                target.innerHTML = text;
-                const SCHEME_LANGS = ['scheme', 'eshkol', 'lisp', 'scm'];
-                target.querySelectorAll('pre > code').forEach((code) => {
-                    const classes = (code.parentElement.className + ' ' + code.className).split(/\s+/);
-                    if (classes.some((name) => SCHEME_LANGS.includes(name))) {
-                        code.innerHTML = EshkolRuntime.highlightScheme(code.textContent);
-                    }
-                });
+                mountTarget.innerHTML = text;
+                if (!isNav) {
+                    const SCHEME_LANGS = ['scheme', 'eshkol', 'lisp', 'scm'];
+                    const BASH_LANGS = ['bash', 'sh', 'shell', 'zsh'];
+                    const C_LANGS = ['c', 'cpp', 'c++', 'cc', 'h'];
+                    const DATA_LANGS = ['json', 'yaml', 'yml'];
+                    mountTarget.querySelectorAll('pre > code').forEach((code) => {
+                        const pre = code.parentElement;
+                        const raw = code.textContent || '';
+                        pre.dataset.rawCode = raw;
+                        const classes = (pre.className + ' ' + code.className).toLowerCase().split(/\s+/);
+                        const matchLang = (list) => classes.find((n) => list.includes(n) || list.includes(n.replace(/^language-/, '')));
+                        if (matchLang(SCHEME_LANGS)) {
+                            pre.dataset.lang = 'eshkol';
+                            code.innerHTML = EshkolRuntime.highlightScheme(raw);
+                        } else if (matchLang(BASH_LANGS)) {
+                            pre.dataset.lang = 'bash';
+                            code.innerHTML = EshkolRuntime.highlightBash(raw);
+                        } else if (matchLang(C_LANGS)) {
+                            pre.dataset.lang = 'c';
+                            code.innerHTML = EshkolRuntime.highlightC(raw);
+                        } else if (matchLang(DATA_LANGS)) {
+                            pre.dataset.lang = matchLang(DATA_LANGS).replace(/^language-/, '');
+                            code.innerHTML = EshkolRuntime.highlightData(raw);
+                        } else {
+                            const explicit = classes.find((n) => n && n !== 'sourcecode' && n !== 'hljs');
+                            if (explicit) pre.dataset.lang = explicit.replace(/^language-/, '');
+                        }
+                    });
+                }
             } else {
-                target.innerHTML = this.renderMarkdown(text);
+                mountTarget.innerHTML = this.renderMarkdown(text);
             }
             markActive();
-            if (isNav) return;
+            if (isNav) {
+                this.dispatchToWasm(3, 10, this.createHandle(target), 0);
+                return;
+            }
+            this.dispatchToWasm(3, 11, this.createHandle(target), 0);
             // The anchor only exists after this async load, so scroll now.
             const anchor = request.anchor ? document.getElementById(request.anchor) : null;
             if (anchor) anchor.scrollIntoView();
             else if (!isDefault) window.scrollTo(0, 0);
         }).catch((e) => {
-            target.innerHTML = '<p style="color:#ff4444">Failed to load: ' + e.message + '</p>';
+            mountTarget.innerHTML = '<p style="color:#ff4444">Failed to load: ' + e.message + '</p>';
         });
     }
 
@@ -2091,14 +2203,10 @@ class EshkolRuntime {
                         dv.setBigUint64(closure + 16, BigInt(sexprPtr), true);
                         dv.setUint32(closure + 24, Number(namePtr) >>> 0, true);
                         dv.setUint8(closure + 32, Number(BigInt(returnTypeInfo) & 0xffn));
-                        // The argument count occupies bits 8-23 of the metadata
-                        // word and two bytes of the object (33 and 35), and the
-                        // HoTT type id starts at bit 24: see
-                        // ESHKOL_CLOSURE_RETURN_TYPE_INFO.
                         dv.setUint8(closure + 33, Number((BigInt(returnTypeInfo) >> 8n) & 0xffn));
                         dv.setUint8(closure + 34, ((BigInt(packedInfo) >> 63n) ? 1 : 0) | (BigInt(namePtr) !== 0n ? 2 : 0));
-                        dv.setUint8(closure + 35, Number((BigInt(returnTypeInfo) >> 16n) & 0xffn));
-                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 24n) & 0xffffffffn), true);
+                        dv.setUint8(closure + 35, 0);
+                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 16n) & 0xffffffffn), true);
                         return closure;
                     });
                 },
@@ -2120,28 +2228,16 @@ class EshkolRuntime {
                 // target and the arguments into this record for its driver loop
                 // to read back. One bump allocation, memoised so every call in a
                 // module returns the same address; sized for the C struct's
-                // widest form (two u32 and two pointers, the target and the handoff,
-                // 16 bytes on wasm32, then ESHKOL_TAIL_TRANSFER_MAX_ARGS 16-byte slots).
+                // widest form (two u32 and a pointer padded to the tagged-value
+                // alignment, then ESHKOL_TAIL_TRANSFER_MAX_ARGS 16-byte slots).
                 // Linear memory starts zeroed and `_bump` never reuses, so
                 // `pending` reads 0 before the first transfer. One record is
                 // correct here where native needs a thread_local, because the
                 // browser lite runtime is single-threaded.
-                // Dropping a queued transfer: the lite runtime keeps one record,
-                // zeroed by the engine before it reads it again.
-                eshkol_tail_transfer_reset: () => {
-                    // Zero the record's header: pending, argc and both code
-                    // addresses. A chain a guard discarded must leave nothing
-                    // for a driver entered afterwards.
-                    const slot = rt._tailTransferSlot || 0;
-                    if (!slot) return;
-                    const dv = new DataView((rt.memory || rt._importedMemory).buffer);
-                    dv.setUint32(slot, 0, true);
-                    dv.setUint32(slot + 4, 0, true);
-                    dv.setUint32(slot + 8, 0, true);
-                    dv.setUint32(slot + 12, 0, true);
-                },
-                eshkol_tail_transfer_slot: () =>
-                    (rt._tailTransferSlot || (rt._tailTransferSlot = rt._bump(16 + 32 * 16))),
+                eshkol_tail_transfer_slot: (() => {
+                    let slot = 0;
+                    return () => (slot || (slot = rt._bump(16 + 32 * 16)));
+                })(),
                 // R7RS parameter-object runtime (make-parameter / parameterize):
                 // opaque no-ops in the browser lite runtime (no arena), matching
                 // the other hosted-runtime imports. Full fidelity on native + VM.
@@ -2442,7 +2538,17 @@ class EshkolRuntime {
                 hash_table_keys: () => 0,
                 eshkol_utf8_strlen: (ptr) => BigInt(Array.from(rt.readString(ptr)).length),
                 eshkol_utf8_ref: () => 0,
-                eshkol_utf8_substring: () => 0,
+                eshkol_utf8_substring: (ptr, start, end, _arena) => {
+                    const chars = Array.from(rt.readString(ptr));
+                    const s = Math.max(0, Math.min(chars.length, Number(start)));
+                    const e = Math.max(s, Math.min(chars.length, Number(end)));
+                    const bytes = new TextEncoder().encode(chars.slice(s, e).join(''));
+                    const dataPtr = rt._allocString(bytes.length);
+                    const mem = new Uint8Array((rt.memory || rt._importedMemory).buffer);
+                    mem.set(bytes, dataPtr);
+                    mem[dataPtr + bytes.length] = 0;
+                    return dataPtr;
+                },
                 eshkol_string_from_codepoints: () => 0,
                 eshkol_string_to_number_tagged: () => 0n,
 
@@ -2480,24 +2586,6 @@ class EshkolRuntime {
                 eshkol_raise_not_pair: () => {
                     console.error('Eshkol: car/cdr of non-pair');
                     throw new Error('not a pair');
-                },
-                // apply, list->vector and other list walks reaching a tail
-                // that is neither a pair nor ().
-                eshkol_raise_improper_list: () => {
-                    console.error('Eshkol: improper list');
-                    throw new Error('improper list');
-                },
-                // Iteration procedures (map, for-each, fold, filter) validate
-                // that their list argument is () or a cons/heap pointer.
-                eshkol_require_list_argument: (valPtr, whoPtr) => {
-                    if (!valPtr) return;
-                    const mem = rt.memory || rt._importedMemory;
-                    if (!mem) return;
-                    const view = new DataView(mem.buffer);
-                    const baseType = view.getUint8(valPtr) & 0x7f;
-                    if (baseType === 0 || baseType === 8 || baseType === 32) return;
-                    console.error('Eshkol: iteration argument is not a list');
-                    throw new Error('iteration: argument is not a list');
                 },
                 // Native constructor null checks use a non-returning failure
                 // path. Browser exceptions already degrade to a host throw.
@@ -2586,6 +2674,7 @@ class EshkolRuntime {
                 eshkol_taylor_extract_tangent:  () => 0.0,
                 eshkol_taylor_lift_ad_node:     () => {},
                 eshkol_taylor_project_forward_tangent: () => 0,
+                eshkol_taylor_order_tagged:     () => 0,
                 // ADR-0027 nested levels (runtime_taylor.c):
                 //   i64  eshkol_ad_nested_seed(arena*, tagged*, i32, i64, i32, i64, tagged*)
                 //   void eshkol_ad_nested_extract(arena*, tagged*, i64, i32, i32, tagged*)
@@ -2618,6 +2707,8 @@ class EshkolRuntime {
                 eshkol_bignum_to_string: exact.imports.eshkol_bignum_to_string,
                 eshkol_complex_pow: exact.imports.eshkol_complex_pow,
                 eshkol_complex_sqrt: exact.imports.eshkol_complex_sqrt,
+                eshkol_complex_cos: () => { throw new exact.NumericError('Complex cosine is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
+                eshkol_complex_sin: () => { throw new exact.NumericError('Complex sine is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
                 eshkol_display_value: exact.imports.eshkol_display_value,
                 eshkol_display_value_to_port: exact.imports.eshkol_display_value_to_port,
                 eshkol_double_to_exact_tagged: exact.imports.eshkol_double_to_exact_tagged,
@@ -2890,7 +2981,6 @@ class EshkolRuntime {
                 // restore); leave is a no-op for a declined enter.
                 eshkol_region_enter: (_region) => 0,
                 eshkol_region_leave: (_saved) => {},
-                eshkol_region_resolve_payload: (bits, _tag) => bits,
                 region_escape_tagged_value_into: (out, val) => {
                     const buf = rt._importedMemory?.buffer || rt.instance?.exports?.memory?.buffer;
                     if (!buf || !out || !val) return;
@@ -2905,8 +2995,6 @@ class EshkolRuntime {
                     const o = Number(out), v = Number(value);
                     new Uint8Array(buf).copyWithin(o, v, v + 16);
                 },
-                // Assignment-cell form (set! of a captured or assigned local):
-                // same ABI, same shallow copy.
                 eshkol_region_cell_write_barrier_into: (out, _dst, value) => {
                     const buf = rt._importedMemory?.buffer || rt.instance?.exports?.memory?.buffer;
                     if (!buf || !out || !value) return;
@@ -3364,7 +3452,7 @@ class EshkolRuntime {
                     return 0;
                 },
 
-                // Runnable code block — code block + Run ▶ button + output area
+                // Runnable code block — live-editable code block + Run ▶ button + output area
                 web_create_runnable_code: (rawCodePtr, htmlPtr, parentHandle) => {
                     const rawCode = rt.readString(rawCodePtr);
                     const html = rt.readString(htmlPtr);
@@ -3373,37 +3461,1004 @@ class EshkolRuntime {
 
                     const wrapper = document.createElement('div');
                     wrapper.className = 'runnable-code';
-                    wrapper.style.cssText = 'background:#0d0d15;border:1px solid #2a2a3a;border-radius:12px;overflow:hidden;margin-bottom:0';
+                    wrapper.dataset.originalCode = rawCode;
 
-                    // Code display
+                    // Syntax-highlighted view
                     const codeDiv = document.createElement('div');
-                    codeDiv.style.cssText = 'padding:16px 20px;overflow-x:auto;overflow-y:visible';
+                    codeDiv.className = 'runnable-code-view';
+                    codeDiv.style.cssText = 'padding:16px 20px;overflow-x:auto;overflow-y:visible;cursor:text';
+                    codeDiv.title = 'Click Edit to modify and run live';
                     codeDiv.innerHTML = html;
                     wrapper.appendChild(codeDiv);
 
+                    // Live-editable textarea (shown in edit mode)
+                    const editor = document.createElement('textarea');
+                    editor.className = 'runnable-code-editor';
+                    editor.value = rawCode;
+                    editor.spellcheck = false;
+                    editor.setAttribute('aria-label', 'Editable Eshkol code');
+                    wrapper.appendChild(editor);
+
                     // Toolbar
                     const toolbar = document.createElement('div');
-                    toolbar.style.cssText = 'display:flex;align-items:center;justify-content:flex-end;padding:6px 16px;border-top:1px solid #1a1a28;background:#0a0a0f';
+                    toolbar.className = 'runnable-toolbar';
+
+                    const left = document.createElement('div');
+                    left.className = 'runnable-toolbar-left';
+                    const langPill = document.createElement('span');
+                    langPill.className = 'runnable-lang-pill';
+                    langPill.textContent = 'Eshkol';
+                    left.appendChild(langPill);
+
+                    const right = document.createElement('div');
+                    right.className = 'runnable-toolbar-right';
+
+                    const editBtn = document.createElement('button');
+                    editBtn.type = 'button';
+                    editBtn.className = 'runnable-btn-ghost';
+                    editBtn.textContent = 'Edit';
+
+                    const resetBtn = document.createElement('button');
+                    resetBtn.type = 'button';
+                    resetBtn.className = 'runnable-btn-ghost';
+                    resetBtn.textContent = 'Reset';
+                    resetBtn.style.display = 'none';
+
+                    const copyBtn = document.createElement('button');
+                    copyBtn.type = 'button';
+                    copyBtn.className = 'runnable-btn-ghost';
+                    copyBtn.textContent = 'Copy';
 
                     const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'runnable-btn-run';
                     btn.textContent = 'Run \u25b6';
                     btn.dataset.runCode = rawCode;
-                    btn.style.cssText = 'background:#7c3aed;color:#fff;border:none;padding:4px 14px;border-radius:5px;font-size:0.78rem;font-weight:600;cursor:pointer;font-family:JetBrains Mono,monospace;letter-spacing:0.5px';
-                    btn.addEventListener('mouseenter', () => { btn.style.background = '#6d28d9'; });
-                    btn.addEventListener('mouseleave', () => { btn.style.background = '#7c3aed'; });
-                    toolbar.appendChild(btn);
+
+                    const syncHeight = () => {
+                        const lines = Math.max(3, editor.value.split('\n').length + 1);
+                        editor.rows = Math.min(18, lines);
+                    };
+
+                    const setEditing = (on) => {
+                        wrapper.classList.toggle('is-editing', on);
+                        editBtn.textContent = on ? 'Done' : 'Edit';
+                        if (on) {
+                            syncHeight();
+                            editor.focus();
+                        }
+                    };
+
+                    editBtn.addEventListener('click', () => setEditing(!wrapper.classList.contains('is-editing')));
+                    codeDiv.addEventListener('dblclick', () => setEditing(true));
+
+                    editor.addEventListener('input', () => {
+                        btn.dataset.runCode = editor.value;
+                        const modified = editor.value !== rawCode;
+                        resetBtn.style.display = modified ? '' : 'none';
+                        if (!modified) codeDiv.innerHTML = html;
+                        else {
+                            const pre = document.createElement('pre');
+                            pre.style.cssText = 'margin:0;font-family:JetBrains Mono,monospace;font-size:0.855rem;line-height:1.6;color:#f3efe6';
+                            pre.textContent = editor.value;
+                            codeDiv.replaceChildren(pre);
+                        }
+                        syncHeight();
+                    });
+
+                    editor.addEventListener('keydown', (e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            btn.click();
+                        } else if (e.key === 'Tab') {
+                            e.preventDefault();
+                            const s = editor.selectionStart, end = editor.selectionEnd;
+                            editor.value = editor.value.slice(0, s) + '  ' + editor.value.slice(end);
+                            editor.selectionStart = editor.selectionEnd = s + 2;
+                            editor.dispatchEvent(new Event('input'));
+                        }
+                    });
+
+                    resetBtn.addEventListener('click', () => {
+                        editor.value = rawCode;
+                        btn.dataset.runCode = rawCode;
+                        codeDiv.innerHTML = html;
+                        resetBtn.style.display = 'none';
+                        setEditing(false);
+                    });
+
+                    copyBtn.addEventListener('click', () => {
+                        const text = btn.dataset.runCode || rawCode;
+                        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(text).then(() => {
+                                copyBtn.textContent = 'Copied';
+                                setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+                            }).catch(() => {});
+                        }
+                    });
+
+                    const tryBtn = document.createElement('button');
+                    tryBtn.type = 'button';
+                    tryBtn.className = 'runnable-btn-ghost';
+                    tryBtn.textContent = 'Try in Playground \u2197';
+                    tryBtn.addEventListener('click', () => {
+                        const text = btn.dataset.runCode || rawCode;
+                        try { sessionStorage.setItem('eshkol_playground_snippet', text); } catch (_) {}
+                        if (typeof window !== 'undefined' && typeof window._eshkolNavigate === 'function') {
+                            window._eshkolNavigate('/playground');
+                        } else if (typeof window !== 'undefined' && window.location) {
+                            window.location.href = '/playground';
+                        }
+                    });
+
+                    right.appendChild(editBtn);
+                    right.appendChild(resetBtn);
+                    right.appendChild(copyBtn);
+                    right.appendChild(tryBtn);
+                    right.appendChild(btn);
+                    toolbar.appendChild(left);
+                    toolbar.appendChild(right);
                     wrapper.appendChild(toolbar);
 
                     // Output area (hidden until first run)
                     const output = document.createElement('pre');
+                    output.className = 'runnable-output';
                     output.setAttribute('data-run-output', '1');
-                    output.style.cssText = 'display:none;margin:0;padding:10px 28px;color:#00ff88;font-family:JetBrains Mono,monospace;font-size:0.82rem;line-height:1.5;background:#050510;border-top:1px solid #1a1a28;white-space:pre-wrap';
                     wrapper.appendChild(output);
 
                     parent.appendChild(wrapper);
                     return rt.createHandle(wrapper);
                 },
+
+                // ── Pure-Eshkol Event/Async Mailbox & Host Primitives ─────────
+                web_event_kind: () => (rt._ev ? rt._ev.kind : 0),
+                web_event_id: () => (rt._ev ? rt._ev.id : 0),
+                web_event_handle: () => (rt._ev ? rt._ev.handle : 0),
+                web_event_time: () => (rt._ev ? rt._ev.time : 0),
+
+                web_bind_event: (elHandle, eventPtr, handlerId) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el || typeof el.addEventListener !== 'function') return 0;
+                    const evName = rt.readString(eventPtr);
+                    const opts = evName === 'wheel' ? { passive: false } : undefined;
+                    el.addEventListener(evName, (e) => {
+                        const eh = rt.createHandle(e);
+                        try { rt.dispatchToWasm(1, handlerId, eh, 0); }
+                        finally { rt.releaseHandle(eh); }
+                    }, opts);
+                    return 1;
+                },
+
+                web_request_raf: (handlerId) => {
+                    if (typeof requestAnimationFrame !== 'function') return 0;
+                    return requestAnimationFrame((ts) => rt.dispatchToWasm(2, handlerId, 0, ts));
+                },
+
+                web_cancel_raf: (rafId) => {
+                    if (typeof cancelAnimationFrame === 'function' && rafId) cancelAnimationFrame(rafId);
+                    return 0;
+                },
+
+                web_timeout_notify: (ms, handlerId, argHandle) => {
+                    return setTimeout(() => rt.dispatchToWasm(3, handlerId, argHandle, 0), ms);
+                },
+
+                web_fetch_notify: (urlPtr, handlerId) => {
+                    const url = rt.readString(urlPtr);
+                    fetch(url).then((r) => {
+                        if (!r.ok) throw new Error('HTTP ' + r.status);
+                        return r.text();
+                    }).then((txt) => {
+                        rt.dispatchToWasm(3, handlerId, rt.createHandle(txt), 0);
+                    }).catch(() => rt.dispatchToWasm(3, handlerId, 0, 0));
+                    return 0;
+                },
+
+                web_navigate: (hrefPtr) => {
+                    const href = rt.readString(hrefPtr);
+                    setTimeout(() => {
+                        if (typeof window !== 'undefined' && typeof window._eshkolNavigate === 'function') {
+                            window._eshkolNavigate(href);
+                        } else if (typeof window !== 'undefined' && window.location) {
+                            window.location.href = href;
+                        }
+                    }, 0);
+                    return 0;
+                },
+
+                web_doc_current_url: (bufPtr, bufLen) => rt.writeStringChars(bufPtr, rt._contentUrl || '', bufLen),
+
+                web_insert_before: (parentHandle, newHandle, refHandle) => {
+                    const p = rt.getHandle(parentHandle);
+                    const n = rt.getHandle(newHandle);
+                    const r = rt.getHandle(refHandle);
+                    if (p && n) p.insertBefore(n, r || null);
+                    return 0;
+                },
+
+                web_remove_element: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el && el.remove) el.remove();
+                    return 0;
+                },
+
+                web_toggle_class: (elHandle, clsPtr, force) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el || !el.classList) return 0;
+                    const cls = rt.readString(clsPtr);
+                    if (force < 0) return el.classList.toggle(cls) ? 1 : 0;
+                    el.classList.toggle(cls, force !== 0);
+                    return el.classList.contains(cls) ? 1 : 0;
+                },
+
+                web_has_class: (elHandle, clsPtr) => {
+                    const el = rt.getHandle(elHandle);
+                    return (el && el.classList && el.classList.contains(rt.readString(clsPtr))) ? 1 : 0;
+                },
+
+                web_closest: (elHandle, selPtr) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el || typeof el.closest !== 'function') return 0;
+                    const m = el.closest(rt.readString(selPtr));
+                    return m ? rt.createHandle(m) : 0;
+                },
+
+                web_parent_element: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    return (el && el.parentElement) ? rt.createHandle(el.parentElement) : 0;
+                },
+
+                web_query_in: (rootHandle, selPtr) => {
+                    const root = rt.getHandle(rootHandle);
+                    if (!root || typeof root.querySelector !== 'function') return 0;
+                    const el = root.querySelector(rt.readString(selPtr));
+                    return el ? rt.createHandle(el) : 0;
+                },
+
+                web_query_all_in: (rootHandle, selPtr) => {
+                    const root = rt.getHandle(rootHandle);
+                    if (!root || typeof root.querySelectorAll !== 'function') return rt.createHandle([]);
+                    return rt.createHandle(Array.from(root.querySelectorAll(rt.readString(selPtr))));
+                },
+
+                web_list_len: (listHandle) => {
+                    const arr = rt.getHandle(listHandle);
+                    return Array.isArray(arr) ? arr.length : 0;
+                },
+
+                web_list_get: (listHandle, idx) => {
+                    const arr = rt.getHandle(listHandle);
+                    if (!Array.isArray(arr) || idx < 0 || idx >= arr.length) return 0;
+                    return rt.createHandle(arr[idx]);
+                },
+
+                web_get_text: (elHandle, bufPtr, bufLen) => {
+                    const el = rt.getHandle(elHandle);
+                    const txt = typeof el === 'string' ? el : (el && el.textContent ? el.textContent.trim() : '');
+                    return rt.writeStringChars(bufPtr, txt, bufLen);
+                },
+
+                web_get_attr: (elHandle, attrPtr, bufPtr, bufLen) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el) return rt.writeStringChars(bufPtr, '', bufLen);
+                    const attr = rt.readString(attrPtr);
+                    let val = '';
+                    if (attr === 'tagName') val = el.tagName || '';
+                    else if (attr === 'data-raw-code' && el.dataset && el.dataset.rawCode != null) val = el.dataset.rawCode;
+                    else if (attr === 'data-lang' && el.dataset && el.dataset.lang != null) val = el.dataset.lang;
+                    else if (typeof el.getAttribute === 'function') val = el.getAttribute(attr) || '';
+                    return rt.writeStringChars(bufPtr, val, bufLen);
+                },
+
+                web_get_prop_f64: (elHandle, propPtr) => {
+                    const el = rt.getHandle(elHandle);
+                    if (!el) return 0;
+                    const v = parseFloat(el[rt.readString(propPtr)]);
+                    return Number.isFinite(v) ? v : 0;
+                },
+
+                web_set_prop_bool: (elHandle, propPtr, val) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el) el[rt.readString(propPtr)] = val !== 0;
+                    return 0;
+                },
+
+                web_focus: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el && el.focus) el.focus();
+                    return 0;
+                },
+
+                web_scroll_into_view: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    return 0;
+                },
+
+                web_contains: (parentHandle, childHandle) => {
+                    const p = rt.getHandle(parentHandle);
+                    const c = rt.getHandle(childHandle);
+                    return (p && c && typeof p.contains === 'function' && p.contains(c)) ? 1 : 0;
+                },
+
+                web_dispatch_enter: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    if (el && el.dispatchEvent) {
+                        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                    }
+                    return 0;
+                },
+
+                web_auto_size_textarea: (elHandle) => {
+                    const ta = rt.getHandle(elHandle);
+                    if (ta && ta.style) {
+                        ta.style.height = 'auto';
+                        ta.style.height = Math.min(160, ta.scrollHeight) + 'px';
+                    }
+                    return 0;
+                },
+
+                web_set_text_from_handle: (elHandle, strHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    const s = rt.getHandle(strHandle);
+                    if (el) el.textContent = typeof s === 'string' ? s : '';
+                    return 0;
+                },
+
+                web_set_value_from_handle: (elHandle, strHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    const s = rt.getHandle(strHandle);
+                    if (el) el.value = typeof s === 'string' ? s : '';
+                    return 0;
+                },
+
+                web_get_value_handle: (elHandle) => {
+                    const el = rt.getHandle(elHandle);
+                    return el && typeof el.value === 'string' ? rt.createHandle(el.value) : 0;
+                },
+
+                web_get_raw_code_handle: (preHandle) => {
+                    const pre = rt.getHandle(preHandle);
+                    if (!pre) return 0;
+                    const raw = (pre.dataset && pre.dataset.rawCode != null) ? pre.dataset.rawCode : (pre.textContent || '');
+                    return rt.createHandle(raw);
+                },
+
+                web_session_pop_into_el: (keyPtr, elHandle) => {
+                    const key = rt.readString(keyPtr);
+                    const el = rt.getHandle(elHandle);
+                    if (!el) return 0;
+                    let code = '';
+                    try {
+                        code = sessionStorage.getItem(key) || '';
+                        if (code) sessionStorage.removeItem(key);
+                    } catch (_) {}
+                    if (!code && typeof window !== 'undefined' && window.location && window.location.hash && window.location.hash.startsWith('#code=')) {
+                        try { code = decodeURIComponent(window.location.hash.slice(6)); } catch (_) {}
+                    }
+                    if (!code) return 0;
+                    el.value = code;
+                    return 1;
+                },
+
+                web_copy_text: (strPtr) => {
+                    const text = rt.readString(strPtr);
+                    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).catch(() => {});
+                    }
+                    return 0;
+                },
+
+                web_copy_handle: (strHandle) => {
+                    const text = rt.getHandle(strHandle);
+                    if (typeof text === 'string' && typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).catch(() => {});
+                    }
+                    return 0;
+                },
+
+                web_get_platform_id: () => {
+                    if (typeof navigator === 'undefined') return 0;
+                    const raw = ((navigator.userAgentData && navigator.userAgentData.platform) ||
+                                 navigator.platform || navigator.userAgent || '').toLowerCase();
+                    if (raw.includes('win')) return 2;
+                    if (raw.includes('mac')) return 1;
+                    return 0;
+                },
+
+                web_session_set: (keyPtr, valPtr) => {
+                    try { sessionStorage.setItem(rt.readString(keyPtr), rt.readString(valPtr)); } catch (_) {}
+                    return 0;
+                },
+
+                web_session_set_handle: (keyPtr, strHandle) => {
+                    const s = rt.getHandle(strHandle);
+                    try { if (typeof s === 'string') sessionStorage.setItem(rt.readString(keyPtr), s); } catch (_) {}
+                    return 0;
+                },
+
+                web_session_get: (keyPtr, bufPtr, bufLen) => {
+                    let v = '';
+                    try { v = sessionStorage.getItem(rt.readString(keyPtr)) || ''; } catch (_) {}
+                    return rt.writeString(bufPtr, v, bufLen);
+                },
+
+                web_session_remove: (keyPtr) => {
+                    try { sessionStorage.removeItem(rt.readString(keyPtr)); } catch (_) {}
+                    return 0;
+                },
+
+                web_get_url_code_hash: (bufPtr, bufLen) => {
+                    let code = '';
+                    if (typeof window !== 'undefined' && window.location && window.location.hash && window.location.hash.startsWith('#code=')) {
+                        try { code = decodeURIComponent(window.location.hash.slice(6)); } catch (_) {}
+                    }
+                    return rt.writeString(bufPtr, code, bufLen);
+                },
+
+                web_event_rel_x: (evHandle, elHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    const el = rt.getHandle(elHandle);
+                    if (!e || !el || !el.getBoundingClientRect) return 0.5;
+                    const rect = el.getBoundingClientRect();
+                    return rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0.5;
+                },
+
+                web_event_rel_y: (evHandle, elHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    const el = rt.getHandle(elHandle);
+                    if (!e || !el || !el.getBoundingClientRect) return 0.5;
+                    const rect = el.getBoundingClientRect();
+                    return rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0.5;
+                },
+
+                web_event_has_mod: (evHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    return (e && (e.metaKey || e.ctrlKey || e.altKey)) ? 1 : 0;
+                },
+
+                web_event_button: (evHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    return e ? (e.button | 0) : 0;
+                },
+
+                web_event_shift: (evHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    return (e && e.shiftKey) ? 1 : 0;
+                },
+
+                web_event_wheel_y: (evHandle) => {
+                    const e = rt.getHandle(evHandle);
+                    return e ? (Number(e.deltaY) || 0) : 0;
+                },
+
+                web_active_is_input: () => {
+                    const tag = typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName;
+                    return (tag === 'INPUT' || tag === 'TEXTAREA') ? 1 : 0;
+                },
+
+                web_str_contains_ci: (elHandle, needlePtr) => {
+                    const el = rt.getHandle(elHandle);
+                    const needle = rt.readString(needlePtr).trim().toLowerCase();
+                    if (!needle) return 1;
+                    let hay = '';
+                    if (typeof el === 'string') hay = el;
+                    else if (el) {
+                        const grp = typeof el.closest === 'function' ? el.closest('.docs-sidebar-group') : null;
+                        const gt = grp && grp.querySelector('.docs-sidebar-group-title') ? grp.querySelector('.docs-sidebar-group-title').textContent : '';
+                        const u = typeof el.getAttribute === 'function' ? (el.getAttribute('data-url') || '') : '';
+                        hay = (el.textContent || '') + ' ' + gt + ' ' + u;
+                    }
+                    return hay.toLowerCase().includes(needle) ? 1 : 0;
+                },
+
+                web_fmt_f64: (val, decimals, bufPtr, bufLen) => {
+                    const d = Math.max(0, Math.min(10, decimals | 0));
+                    return rt.writeStringChars(bufPtr, Number(val).toFixed(d), bufLen);
+                },
+
+                web_slugify_heading: (elHandle, idx, bufPtr, bufLen) => {
+                    const el = rt.getHandle(elHandle);
+                    let id = ((el && el.textContent) || '').toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-') || ('sec-' + idx);
+                    while (document.getElementById(id)) id += '-' + idx;
+                    return rt.writeStringChars(bufPtr, id, bufLen);
+                },
+
+                web_observe_toc: (docHandle, navHandle) => {
+                    if (rt._tocObserver) { rt._tocObserver.disconnect(); rt._tocObserver = null; }
+                    const docArea = rt.getHandle(docHandle);
+                    const nav = rt.getHandle(navHandle);
+                    if (!docArea || !nav || typeof IntersectionObserver === 'undefined') return 0;
+                    const links = new Map();
+                    nav.querySelectorAll('.eshkol-toc-link').forEach((a) => {
+                        const href = a.getAttribute('href') || '';
+                        if (href.startsWith('#')) links.set(href.slice(1), a);
+                    });
+                    rt._tocObserver = new IntersectionObserver((entries) => {
+                        for (const entry of entries) {
+                            if (entry.isIntersecting) {
+                                const active = links.get(entry.target.id);
+                                if (active) {
+                                    nav.querySelectorAll('.eshkol-toc-link.active').forEach((el) => el.classList.remove('active'));
+                                    active.classList.add('active');
+                                }
+                                break;
+                            }
+                        }
+                    }, { rootMargin: '-80px 0px -70% 0px', threshold: 0 });
+                    docArea.querySelectorAll('h2[id], h3[id]').forEach((h) => {
+                        if (links.has(h.id)) rt._tocObserver.observe(h);
+                    });
+                    return 1;
+                },
+
+                web_disconnect_toc: () => {
+                    if (rt._tocObserver) { rt._tocObserver.disconnect(); rt._tocObserver = null; }
+                    return 0;
+                },
+
+                // Thin JSON accessors for manifest & pages index
+                web_json_parse_handle: (strHandle) => {
+                    const s = rt.getHandle(strHandle);
+                    if (typeof s !== 'string') return 0;
+                    try { return rt.createHandle(JSON.parse(s)); } catch (_) { return 0; }
+                },
+
+                web_json_get_path: (objHandle, pathPtr) => {
+                    let cur = rt.getHandle(objHandle);
+                    for (const part of rt.readString(pathPtr).split('.')) {
+                        if (cur == null) return 0;
+                        cur = cur[part];
+                    }
+                    return cur != null ? rt.createHandle(cur) : 0;
+                },
+
+                web_json_get_str: (objHandle, pathPtr, bufPtr, bufLen) => {
+                    let cur = rt.getHandle(objHandle);
+                    for (const part of rt.readString(pathPtr).split('.')) {
+                        if (cur == null) return rt.writeStringChars(bufPtr, '', bufLen);
+                        cur = cur[part];
+                    }
+                    return rt.writeStringChars(bufPtr, cur != null ? String(cur) : '', bufLen);
+                },
+
+                web_json_get_f64: (objHandle, pathPtr) => {
+                    let cur = rt.getHandle(objHandle);
+                    for (const part of rt.readString(pathPtr).split('.')) {
+                        if (cur == null) return 0;
+                        cur = cur[part];
+                    }
+                    const n = Number(cur);
+                    return Number.isFinite(n) ? n : 0;
+                },
+
+                web_json_len: (objHandle, pathPtr) => {
+                    let cur = rt.getHandle(objHandle);
+                    const p = rt.readString(pathPtr);
+                    if (p) {
+                        for (const part of p.split('.')) {
+                            if (cur == null) return 0;
+                            cur = cur[part];
+                        }
+                    }
+                    return Array.isArray(cur) ? cur.length : 0;
+                },
+
+                // Thin WebGPU host bridge for Eshkol-emitted WGSL shaders
+                web_gpu_studio_init: (canvasHandle, manifestHandle, handlerId) => {
+                    const canvas = rt.getHandle(canvasHandle);
+                    const manifest = rt.getHandle(manifestHandle);
+                    rt._studioGpu = null;
+                    if (!canvas || !manifest || typeof navigator === 'undefined' || !navigator.gpu) {
+                        setTimeout(() => rt.dispatchToWasm(3, handlerId, 0, 0), 0);
+                        return 0;
+                    }
+                    (async () => {
+                        try {
+                            let device = rt.webgpuBackend && rt.webgpuBackend.device;
+                            if (!device) {
+                                const adapter = await navigator.gpu.requestAdapter();
+                                if (!adapter) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
+                                device = await adapter.requestDevice();
+                            }
+                            const context = canvas.getContext('webgpu');
+                            if (!context) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
+                            const format = navigator.gpu.getPreferredCanvasFormat();
+                            context.configure({ device, format, alphaMode: 'opaque' });
+
+                            const uniformBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+                            const pixelBuf = device.createBuffer({ size: canvas.width * canvas.height * 4, usage: GPUBufferUsage.STORAGE });
+
+                            const NUM_BODIES = 24, TRAIL_LEN = 32, LORENZ_TRAIL = 384;
+                            const bodies = new Float32Array(NUM_BODIES * 4);
+                            const trails = new Float32Array(NUM_BODIES * TRAIL_LEN * 2);
+                            for (let i = 0; i < NUM_BODIES; i++) {
+                                const a = (i / NUM_BODIES) * Math.PI * 2;
+                                const r = 0.72 + 0.48 * ((i * 7) % 11) / 10;
+                                const x = r * Math.cos(a), y = r * Math.sin(a);
+                                const spd = 0.92 / Math.sqrt(Math.max(0.35, r));
+                                bodies[i * 4] = x; bodies[i * 4 + 1] = y; bodies[i * 4 + 2] = -spd * Math.sin(a); bodies[i * 4 + 3] = spd * Math.cos(a);
+                                for (let k = 0; k < TRAIL_LEN; k++) { trails[(i * TRAIL_LEN + k) * 2] = x; trails[(i * TRAIL_LEN + k) * 2 + 1] = y; }
+                            }
+                            const orbitalBodiesBuf = device.createBuffer({ size: bodies.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+                            device.queue.writeBuffer(orbitalBodiesBuf, 0, bodies);
+                            const orbitalTrailsBuf = device.createBuffer({ size: trails.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+                            device.queue.writeBuffer(orbitalTrailsBuf, 0, trails);
+
+                            const lor = new Float32Array(LORENZ_TRAIL * 4);
+                            for (let i = 0; i < LORENZ_TRAIL; i++) { lor[i * 4] = 0.1; lor[i * 4 + 3] = 0.1; }
+                            const lorenzTrailBuf = device.createBuffer({ size: lor.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+                            device.queue.writeBuffer(lorenzTrailBuf, 0, lor);
+
+                            const pipelines = [];
+                            for (let i = 0; i < manifest.visuals.length; i++) {
+                                const v = manifest.visuals[i];
+                                const mod = device.createShaderModule({ label: v.id, code: v.wgsl_source });
+                                if (typeof mod.getCompilationInfo === 'function') {
+                                    const info = await mod.getCompilationInfo();
+                                    const errs = info.messages.filter((m) => m.type === 'error');
+                                    if (errs.length > 0) throw new Error(errs[0].message);
+                                }
+                                const mainCompute = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'cs_main' } });
+                                const renderPipe = device.createRenderPipeline({
+                                    layout: 'auto',
+                                    vertex: { module: mod, entryPoint: 'vs_main' },
+                                    fragment: { module: mod, entryPoint: 'fs_main', targets: [{ format }] },
+                                    primitive: { topology: 'triangle-list' }
+                                });
+                                const renderBG = device.createBindGroup({
+                                    layout: renderPipe.getBindGroupLayout(0),
+                                    entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 4, resource: { buffer: pixelBuf } }]
+                                });
+                                let stepCompute = null, stepBG = null, mainBG = null;
+                                if (v.key === 'orbital') {
+                                    stepCompute = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'cs_step' } });
+                                    stepBG = device.createBindGroup({ layout: stepCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 2, resource: { buffer: orbitalBodiesBuf } }, { binding: 3, resource: { buffer: orbitalTrailsBuf } }] });
+                                    mainBG = device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: pixelBuf } }, { binding: 2, resource: { buffer: orbitalBodiesBuf } }, { binding: 3, resource: { buffer: orbitalTrailsBuf } }] });
+                                } else if (v.key === 'lorenz') {
+                                    stepCompute = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'cs_step' } });
+                                    stepBG = device.createBindGroup({ layout: stepCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 2, resource: { buffer: lorenzTrailBuf } }] });
+                                    mainBG = device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: pixelBuf } }, { binding: 2, resource: { buffer: lorenzTrailBuf } }] });
+                                } else {
+                                    mainBG = device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: pixelBuf } }] });
+                                }
+                                pipelines.push({ mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG });
+                            }
+                            rt._studioGpu = { device, context, canvas, uniformBuf, pixelBuf, orbitalBodiesBuf, orbitalTrailsBuf, lorenzTrailBuf, pipelines };
+                            rt.dispatchToWasm(3, handlerId, 1, 0);
+                        } catch (_err) {
+                            rt._studioGpu = null;
+                            rt.dispatchToWasm(3, handlerId, 0, 0);
+                        }
+                    })();
+                    return 0;
+                },
+
+                web_gpu_studio_render: (modeIdx, w, h, t, p0, p1, p2, ux, uy, camX, camY, camZoom, camFlags) => {
+                    const g = rt._studioGpu;
+                    const p = g && g.pipelines[modeIdx];
+                    if (!p) return 0;
+                    g.device.queue.writeBuffer(g.uniformBuf, 0, new Float32Array([w, h, t, p0, p1, p2, ux, uy, camX, camY, camZoom, camFlags]));
+                    const enc = g.device.createCommandEncoder();
+                    if (p.stepCompute) {
+                        const sp = enc.beginComputePass();
+                        sp.setPipeline(p.stepCompute); sp.setBindGroup(0, p.stepBG); sp.dispatchWorkgroups(1); sp.end();
+                    }
+                    const cp = enc.beginComputePass();
+                    cp.setPipeline(p.mainCompute); cp.setBindGroup(0, p.mainBG);
+                    cp.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8)); cp.end();
+                    const rp = enc.beginRenderPass({
+                        colorAttachments: [{ view: g.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.03, g: 0.04, b: 0.06, a: 1 } }]
+                    });
+                    rp.setPipeline(p.renderPipe); rp.setBindGroup(0, p.renderBG); rp.draw(3); rp.end();
+                    g.device.queue.submit([enc.finish()]);
+                    return 1;
+                },
+
+                web_gpu_studio_launch_body: (idx, wx, wy, vx, vy) => {
+                    const g = rt._studioGpu;
+                    if (!g || !g.orbitalBodiesBuf) return 0;
+                    g.device.queue.writeBuffer(g.orbitalBodiesBuf, idx * 16, new Float32Array([wx, wy, vx, vy]));
+                    const tr = new Float32Array(64);
+                    for (let k = 0; k < 32; k++) { tr[k * 2] = wx; tr[k * 2 + 1] = wy; }
+                    g.device.queue.writeBuffer(g.orbitalTrailsBuf, idx * 256, tr);
+                    return 1;
+                },
+
+                web_gpu_studio_reset: (modeIdx) => {
+                    const g = rt._studioGpu;
+                    if (modeIdx === 1) {
+                        rt._vmOrbital = null;
+                        if (g && g.orbitalBodiesBuf && g.orbitalTrailsBuf) {
+                            const bodies = new Float32Array(24 * 4), trails = new Float32Array(24 * 32 * 2);
+                            for (let i = 0; i < 24; i++) {
+                                const a = (i / 24) * Math.PI * 2, r = 0.72 + 0.48 * ((i * 7) % 11) / 10;
+                                const x = r * Math.cos(a), y = r * Math.sin(a), spd = 0.92 / Math.sqrt(Math.max(0.35, r));
+                                bodies[i * 4] = x; bodies[i * 4 + 1] = y; bodies[i * 4 + 2] = -spd * Math.sin(a); bodies[i * 4 + 3] = spd * Math.cos(a);
+                                for (let k = 0; k < 32; k++) { trails[(i * 32 + k) * 2] = x; trails[(i * 32 + k) * 2 + 1] = y; }
+                            }
+                            g.device.queue.writeBuffer(g.orbitalBodiesBuf, 0, bodies);
+                            g.device.queue.writeBuffer(g.orbitalTrailsBuf, 0, trails);
+                        }
+                    } else if (modeIdx === 3) {
+                        rt._vmLorenz = [[0.1, 0.0, 0.0]];
+                        if (g && g.lorenzTrailBuf) {
+                            const lor = new Float32Array(384 * 4);
+                            for (let i = 0; i < 384; i++) { lor[i * 4] = 0.1; lor[i * 4 + 3] = 0.1; }
+                            g.device.queue.writeBuffer(g.lorenzTrailBuf, 0, lor);
+                        }
+                    }
+                    return 1;
+                },
+
+                // In-browser Eshkol -> WGSL live compiler (eshkol-wgsl.wasm) + WebGPU/VM hot-swap
+                web_studio_compile_live: (modeIdx, editorHandle, statusHandle, wgslPreHandle, manifestHandle, handlerId) => {
+                    const editor = rt.getHandle(editorHandle);
+                    const statusEl = rt.getHandle(statusHandle);
+                    const wgslPre = rt.getHandle(wgslPreHandle);
+                    const manifest = rt.getHandle(manifestHandle);
+                    const v = manifest && manifest.visuals && manifest.visuals[modeIdx];
+                    if (!editor || !v) return 0;
+                    const eskSrc = editor.value || '';
+                    if (v._orig_esk == null) { v._orig_esk = v.esk_source; v._orig_wgsl = v.wgsl_source; }
+
+                    const setStatus = (msg, cls) => {
+                        if (!statusEl) return;
+                        statusEl.classList.remove('is-ok', 'is-err');
+                        if (cls) statusEl.classList.add(cls);
+                        statusEl.textContent = msg;
+                    };
+                    setStatus('Compiling Eshkol \u2192 WGSL\u2026', '');
+
+                    (async () => {
+                        try {
+                            let newWgsl = null;
+                            if (typeof EshkolWgslCompiler === 'function') {
+                                if (!rt._wgslModPromise) rt._wgslModPromise = EshkolWgslCompiler();
+                                const mod = await rt._wgslModPromise;
+                                const allocStr = (s) => {
+                                    const n = mod.lengthBytesUTF8(s) + 1;
+                                    const p = mod._malloc(n);
+                                    mod.stringToUTF8(s, p, n);
+                                    return p;
+                                };
+                                const idPtr = allocStr(v.id);
+                                const srcPtr = allocStr(eskSrc);
+                                const outPtr = mod._eshkol_visual_compile_esk_to_wgsl_alloc(idPtr, srcPtr);
+                                mod._free(idPtr);
+                                mod._free(srcPtr);
+                                if (!outPtr) {
+                                    throw new Error('Eshkol WGSL emitter rejected source (syntax error or non-GPU op)');
+                                }
+                                newWgsl = mod.UTF8ToString(outPtr);
+                                mod._free(outPtr);
+                            }
+
+                            const g = rt._studioGpu;
+                            if (g && newWgsl) {
+                                const shaderMod = g.device.createShaderModule({ label: v.id + ':live', code: newWgsl });
+                                if (typeof shaderMod.getCompilationInfo === 'function') {
+                                    const info = await shaderMod.getCompilationInfo();
+                                    const errs = info.messages.filter((m) => m.type === 'error');
+                                    if (errs.length > 0) throw new Error('WGSL error: ' + errs[0].message);
+                                }
+                                const format = navigator.gpu.getPreferredCanvasFormat();
+                                const mainCompute = g.device.createComputePipeline({ layout: 'auto', compute: { module: shaderMod, entryPoint: 'cs_main' } });
+                                const renderPipe = g.device.createRenderPipeline({
+                                    layout: 'auto',
+                                    vertex: { module: shaderMod, entryPoint: 'vs_main' },
+                                    fragment: { module: shaderMod, entryPoint: 'fs_main', targets: [{ format }] },
+                                    primitive: { topology: 'triangle-list' }
+                                });
+                                const oldP = g.pipelines[modeIdx];
+                                const renderBG = g.device.createBindGroup({
+                                    layout: renderPipe.getBindGroupLayout(0),
+                                    entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 4, resource: { buffer: g.pixelBuf } }]
+                                });
+                                let stepCompute = null, stepBG = null, mainBG = null;
+                                if (v.key === 'orbital') {
+                                    stepCompute = g.device.createComputePipeline({ layout: 'auto', compute: { module: shaderMod, entryPoint: 'cs_step' } });
+                                    stepBG = g.device.createBindGroup({ layout: stepCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 2, resource: { buffer: g.orbitalBodiesBuf } }, { binding: 3, resource: { buffer: g.orbitalTrailsBuf } }] });
+                                    mainBG = g.device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 1, resource: { buffer: g.pixelBuf } }, { binding: 2, resource: { buffer: g.orbitalBodiesBuf } }, { binding: 3, resource: { buffer: g.orbitalTrailsBuf } }] });
+                                } else if (v.key === 'lorenz') {
+                                    stepCompute = g.device.createComputePipeline({ layout: 'auto', compute: { module: shaderMod, entryPoint: 'cs_step' } });
+                                    stepBG = g.device.createBindGroup({ layout: stepCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 2, resource: { buffer: g.lorenzTrailBuf } }] });
+                                    mainBG = g.device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 1, resource: { buffer: g.pixelBuf } }, { binding: 2, resource: { buffer: g.lorenzTrailBuf } }] });
+                                } else {
+                                    mainBG = g.device.createBindGroup({ layout: mainCompute.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: g.uniformBuf } }, { binding: 1, resource: { buffer: g.pixelBuf } }] });
+                                }
+                                g.pipelines[modeIdx] = { mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG };
+                            }
+
+                            if (!g && typeof window !== 'undefined' && window._eshkolVmEval) {
+                                const res = await window._eshkolVmEval(eskSrc, false);
+                                if (res && res.err) throw new Error(res.err);
+                            }
+
+                            v.esk_source = eskSrc;
+                            if (newWgsl) {
+                                v.wgsl_source = newWgsl;
+                                if (wgslPre) wgslPre.textContent = newWgsl;
+                            }
+                            setStatus(g ? 'Compiled Eshkol \u2192 WGSL & hot-swapped GPU pipeline \u2713' : 'Evaluated live in Eshkol WASM VM \u2713', 'is-ok');
+                            rt.dispatchToWasm(3, handlerId, 1, 0);
+                        } catch (err) {
+                            setStatus('Compile error: ' + (err && err.message ? err.message : String(err)), 'is-err');
+                            rt.dispatchToWasm(3, handlerId, 0, 0);
+                        }
+                    })();
+                    return 0;
+                },
+
+                web_studio_reset_code: (modeIdx, editorHandle, statusHandle, wgslPreHandle, manifestHandle) => {
+                    const editor = rt.getHandle(editorHandle);
+                    const statusEl = rt.getHandle(statusHandle);
+                    const wgslPre = rt.getHandle(wgslPreHandle);
+                    const manifest = rt.getHandle(manifestHandle);
+                    const v = manifest && manifest.visuals && manifest.visuals[modeIdx];
+                    if (!v || v._orig_esk == null) return 0;
+                    v.esk_source = v._orig_esk;
+                    v.wgsl_source = v._orig_wgsl;
+                    if (editor) editor.value = v._orig_esk;
+                    if (wgslPre) wgslPre.textContent = v._orig_wgsl;
+                    if (statusEl) { statusEl.classList.remove('is-err'); statusEl.classList.add('is-ok'); statusEl.textContent = 'Restored default .esk source'; }
+                    return 1;
+                },
+
+                // Thin WASM-VM fallback bridge
+                web_vm_is_ready: () => (typeof window !== 'undefined' && window._eshkolVM && window._eshkolVmEval) ? 1 : 0,
+
+                web_vm_eval_notify: (codePtr, handlerId) => {
+                    const code = rt.readString(codePtr);
+                    if (typeof window === 'undefined' || !window._eshkolVmEval) {
+                        rt.dispatchToWasm(3, handlerId, 0, 0);
+                        return 0;
+                    }
+                    window._eshkolVmEval(code, false)
+                        .then((r) => rt.dispatchToWasm(3, handlerId, r && !r.err ? rt.createHandle(r.out || '') : 0, 0))
+                        .catch(() => rt.dispatchToWasm(3, handlerId, 0, 0));
+                    return 0;
+                },
+
+                web_vm_eval_handle_notify: (codeHandle, handlerId) => {
+                    const code = rt.getHandle(codeHandle);
+                    if (typeof code !== 'string' || typeof window === 'undefined' || !window._eshkolVmEval) {
+                        rt.dispatchToWasm(3, handlerId, 0, 0);
+                        return 0;
+                    }
+                    window._eshkolVmEval(code, false)
+                        .then((r) => rt.dispatchToWasm(3, handlerId, r && !r.err ? rt.createHandle(r.out || '') : 0, 0))
+                        .catch(() => rt.dispatchToWasm(3, handlerId, 0, 0));
+                    return 0;
+                },
+
+                web_vm_orbital_list_str: (bufPtr, bufLen) => {
+                    if (!rt._vmOrbital) {
+                        rt._vmOrbital = [];
+                        for (let i = 0; i < 12; i++) {
+                            const a = (i / 12) * Math.PI * 2, r = 0.72 + 0.42 * (i % 4) / 3;
+                            const x = r * Math.cos(a), y = r * Math.sin(a), spd = 0.92 / Math.sqrt(r);
+                            rt._vmOrbital.push({ x, y, vx: -spd * Math.sin(a), vy: spd * Math.cos(a), energy: -0.7, trail: [[x, y]] });
+                        }
+                        rt._vmOrbIdx = 0;
+                    }
+                    const s = rt._vmOrbital.map((b) => `${b.x.toFixed(4)} ${b.y.toFixed(4)} ${b.vx.toFixed(4)} ${b.vy.toFixed(4)}`).join(' ');
+                    return rt.writeStringChars(bufPtr, s, bufLen);
+                },
+
+                web_vm_orbital_launch: (wx, wy, vx, vy) => {
+                    if (!rt._vmOrbital) return 0;
+                    const idx = (rt._vmOrbIdx++) % rt._vmOrbital.length;
+                    rt._vmOrbital[idx] = { x: wx, y: wy, vx, vy, energy: -0.6, trail: [[wx, wy]] };
+                    return 1;
+                },
+
+                web_vm_lorenz_last_str: (bufPtr, bufLen) => {
+                    if (!rt._vmLorenz) rt._vmLorenz = [[0.1, 0.0, 0.0]];
+                    const last = rt._vmLorenz[rt._vmLorenz.length - 1];
+                    return rt.writeStringChars(bufPtr, `${last[0].toFixed(5)} ${last[1].toFixed(5)} ${last[2].toFixed(5)}`, bufLen);
+                },
+
+                web_canvas_blit_vm: (modeIdx, canvasHandle, outHandle, a0, a1, a2, a3, a4) => {
+                    const canvas = rt.getHandle(canvasHandle);
+                    const out = rt.getHandle(outHandle);
+                    if (!canvas || typeof out !== 'string') return 0;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) return 0;
+                    if (modeIdx === 0 || modeIdx === 2) {
+                        if (!rt._vmOffscreen) {
+                            rt._vmOffscreen = document.createElement('canvas');
+                            rt._vmOffscreen.width = 32; rt._vmOffscreen.height = 18;
+                            rt._vmOffCtx = rt._vmOffscreen.getContext('2d');
+                            rt._vmImg = rt._vmOffCtx.createImageData(32, 18);
+                        }
+                        const lines = out.trim().split('\n'), data = rt._vmImg.data;
+                        for (let i = 0; i < Math.min(lines.length, 32 * 18); i++) {
+                            const idx = i * 4;
+                            if (modeIdx === 0) {
+                                const p = lines[i].trim().split(/\s+/);
+                                const d = parseFloat(p[0]) || 0, nx = parseFloat(p[1]) || 0, ny = parseFloat(p[2]) || 0;
+                                const light = Math.max(0, nx * 0.58 - ny * 0.72 + 0.44);
+                                if (d < 0) {
+                                    const rim = Math.exp(d * 5.2), spec = Math.pow(light, 5) * 0.52;
+                                    data[idx] = Math.min(255, 38 + light * 172 + rim * 48 + spec * 120);
+                                    data[idx + 1] = Math.min(255, 34 + light * 132 + rim * 40 + spec * 95);
+                                    data[idx + 2] = Math.min(255, 28 + light * 64 + rim * 26 + spec * 45);
+                                } else {
+                                    const line = Math.pow(0.5 + 0.5 * Math.cos(d * a0 * Math.PI), 10) * Math.exp(-d * 1.45);
+                                    const glow = Math.exp(-d * 6.5);
+                                    data[idx] = Math.min(255, 9 + glow * 80 + line * 42);
+                                    data[idx + 1] = Math.min(255, 12 + glow * 115 + line * 145);
+                                    data[idx + 2] = Math.min(255, 19 + glow * 110 + line * 140);
+                                }
+                            } else {
+                                const v = Math.max(-1, Math.min(1, (parseFloat(lines[i]) || 0) * 1.15));
+                                const c = Math.pow(0.5 + 0.5 * Math.cos(v * 14), 12) * Math.abs(v) * 45;
+                                const a = Math.abs(v);
+                                data[idx] = Math.min(255, 11 + a * (v >= 0 ? 212 : 79) + c);
+                                data[idx + 1] = Math.min(255, 14 + a * (v >= 0 ? 168 : 209) + c);
+                                data[idx + 2] = Math.min(255, 22 + a * (v >= 0 ? 83 : 197) + c);
+                            }
+                            data[idx + 3] = 255;
+                        }
+                        rt._vmOffCtx.putImageData(rt._vmImg, 0, 0);
+                        ctx.imageSmoothingEnabled = true;
+                        ctx.drawImage(rt._vmOffscreen, 0, 0, canvas.width, canvas.height);
+                    } else if (modeIdx === 1 && rt._vmOrbital) {
+                        const W = canvas.width, H = canvas.height, aspect = W / H;
+                        const toS = (wx, wy) => [(wx / (aspect * 1.45) * 0.5 + 0.5) * W, (wy / 1.45 * 0.5 + 0.5) * H];
+                        ctx.fillStyle = '#07090d'; ctx.fillRect(0, 0, W, H);
+                        const [s1x, s1y] = toS(-a0 * a1, 0), [s2x, s2y] = toS((1 - a0) * a1, 0);
+                        ctx.fillStyle = '#e7c882'; ctx.beginPath(); ctx.arc(s1x, s1y, 5, 0, Math.PI * 2); ctx.fill();
+                        ctx.fillStyle = '#4fd1c5'; ctx.beginPath(); ctx.arc(s2x, s2y, 4.5, 0, Math.PI * 2); ctx.fill();
+                        const lines = out.trim().split('\n');
+                        for (let i = 0; i < Math.min(lines.length, rt._vmOrbital.length); i++) {
+                            const p = lines[i].trim().split(/\s+/).map(Number);
+                            if (p.length < 5 || !p.every(Number.isFinite)) continue;
+                            const b = rt._vmOrbital[i];
+                            [b.x, b.y, b.vx, b.vy, b.energy] = p;
+                            b.trail.push([b.x, b.y]); if (b.trail.length > 36) b.trail.shift();
+                            const tc = Math.max(0, Math.min(1, (b.energy + 1.4) / 1.8));
+                            const r = Math.round(79 + tc * 152), g = Math.round(209 - tc * 9), bl = Math.round(197 - tc * 67);
+                            ctx.strokeStyle = `rgba(${r},${g},${bl},0.72)`; ctx.lineWidth = 1.6; ctx.beginPath();
+                            b.trail.forEach((pt, k) => { const [tx, ty] = toS(pt[0], pt[1]); k ? ctx.lineTo(tx, ty) : ctx.moveTo(tx, ty); });
+                            ctx.stroke();
+                            const [hx, hy] = toS(b.x, b.y);
+                            ctx.fillStyle = `rgb(${r},${g},${bl})`; ctx.beginPath(); ctx.arc(hx, hy, 2.4, 0, Math.PI * 2); ctx.fill();
+                        }
+                    } else if (modeIdx === 3 && rt._vmLorenz) {
+                        for (const line of out.trim().split('\n')) {
+                            const p = line.trim().split(/\s+/).map(Number);
+                            if (p.length >= 3 && p.every(Number.isFinite) && Math.abs(p[0]) < 500) {
+                                rt._vmLorenz.push([p[0], p[1], p[2]]);
+                                if (rt._vmLorenz.length > 420) rt._vmLorenz.shift();
+                            }
+                        }
+                        const W = canvas.width, H = canvas.height;
+                        ctx.fillStyle = '#07090d'; ctx.fillRect(0, 0, W, H);
+                        const yaw = a1 > 0.5 ? a0 : 0.55 + a2 * 0.28;
+                        const pitch = a1 > 0.5 ? (a3 || 0.18) : 0.18;
+                        const zoom = Math.max(0.2, a4 || 1.0);
+                        const cy = Math.cos(yaw), sy = Math.sin(yaw);
+                        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+                        for (let i = 1; i < rt._vmLorenz.length; i++) {
+                            const pa = rt._vmLorenz[i - 1], pb = rt._vmLorenz[i], f = i / rt._vmLorenz.length;
+                            const ax = pa[0] * cy - pa[1] * sy, ay = pa[0] * sy + pa[1] * cy;
+                            const bx = pb[0] * cy - pb[1] * sy, by = pb[0] * sy + pb[1] * cy;
+                            const apy = (pa[2] - 25) * cp - ay * sp;
+                            const bpy = (pb[2] - 25) * cp - by * sp;
+                            ctx.strokeStyle = `rgba(${Math.round(79 + f * 152)},${Math.round(209 - f * 9)},${Math.round(197 - f * 67)},${0.16 + f * 0.84})`;
+                            ctx.lineWidth = 1.2 + f;
+                            ctx.beginPath();
+                            ctx.moveTo(W * 0.5 + ax * 5.4 * zoom, H * 0.54 - apy * 5.4 * zoom);
+                            ctx.lineTo(W * 0.5 + bx * 5.4 * zoom, H * 0.54 - bpy * 5.4 * zoom);
+                            ctx.stroke();
+                        }
+                    }
+                    return 1;
+                },
             }
         };
     }
 }
+

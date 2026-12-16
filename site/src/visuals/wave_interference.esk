@@ -1,0 +1,59 @@
+;; Eshkol Visual Studio — Wave Interference Field
+;; Compiled to WebGPU WGSL via Eshkol's C99 symbolic AD & WGSL emitter
+;; (eshkol_sym_parse_esk_define -> eshkol_sym_diff -> eshkol_wgsl_emit_expr)
+;; and executed natively on eshkol-vm.wasm when WebGPU is unavailable.
+
+;; Coherent 3-source damped 2D wave interference field u(x, y, t).
+;; Spatial gradient (du/dx, du/dy) is emitted automatically via symbolic AD
+;; to illuminate wave crests and interference nodal lines on the GPU.
+(define (wave-field x y t freq damp sx sy)
+  (let* ((x1 (* -0.62 (cos (* 0.45 t))))
+         (y1 (* 0.34 (sin (* 0.55 t))))
+         (x2 (* 0.62 (cos (* 0.45 t))))
+         (y2 (* -0.34 (sin (* 0.55 t))))
+         (r1 (sqrt (+ (* (- x x1) (- x x1)) (* (- y y1) (- y y1)) 0.0025)))
+         (r2 (sqrt (+ (* (- x x2) (- x x2)) (* (- y y2) (- y y2)) 0.0025)))
+         (r3 (sqrt (+ (* (- x sx) (- x sx)) (* (- y sy) (- y sy)) 0.0025)))
+         (w1 (* (exp (* (- damp) r1)) (cos (- (* freq r1) (* 3.2 t)))))
+         (w2 (* (exp (* (- damp) r2)) (cos (- (* freq r2) (* 3.2 t)))))
+         (w3 (* 0.85 (exp (* (- damp) r3)) (cos (- (* freq r3) (* 3.6 t))))))
+    (* 0.42 (+ w1 w2 w3))))
+
+;; Pure-Eshkol wave crest & interference color mapping
+(define (wave-shade-r v_raw gx gy)
+  (let* ((slope (min 0.45 (max 0.0 (* (sqrt (+ (* gx gx) (* gy gy))) 0.035))))
+         (v (min 1.0 (max -1.0 (* v_raw 1.15))))
+         (contour (* (expt (+ 0.5 (* 0.5 (cos (* v 14.0)))) 12.0) (abs v) 0.24)))
+    (if (>= v 0.0)
+        (+ 0.043 (* v 0.83) contour (* slope 0.30))
+        (+ 0.043 (* (- v) 0.31) contour (* slope 0.12)))))
+
+(define (wave-shade-g v_raw gx gy)
+  (let* ((slope (min 0.45 (max 0.0 (* (sqrt (+ (* gx gx) (* gy gy))) 0.035))))
+         (v (min 1.0 (max -1.0 (* v_raw 1.15))))
+         (contour (* (expt (+ 0.5 (* 0.5 (cos (* v 14.0)))) 12.0) (abs v) 0.24)))
+    (if (>= v 0.0)
+        (+ 0.055 (* v 0.66) contour (* slope 0.22))
+        (+ 0.055 (* (- v) 0.82) contour (* slope 0.26)))))
+
+(define (wave-shade-b v_raw gx gy)
+  (let* ((slope (min 0.45 (max 0.0 (* (sqrt (+ (* gx gx) (* gy gy))) 0.035))))
+         (v (min 1.0 (max -1.0 (* v_raw 1.15))))
+         (contour (* (expt (+ 0.5 (* 0.5 (cos (* v 14.0)))) 12.0) (abs v) 0.24)))
+    (if (>= v 0.0)
+        (+ 0.086 (* v 0.32) contour (* slope 0.14))
+        (+ 0.086 (* (- v) 0.77) contour (* slope 0.28)))))
+
+;; Real Eshkol WASM VM fallback evaluator: samples wave amplitude on a (w x h) grid.
+(define (vm-eval-wave-grid w h t freq damp sx sy)
+  (let ((aspect (/ (* 1.0 w) (* 1.0 h))))
+    (let loop-y ((py 0))
+      (if (< py h)
+          (let ((y (- (* (/ (+ py 0.5) h) 2.0) 1.0)))
+            (let loop-x ((px 0))
+              (if (< px w)
+                  (let* ((x (* (- (* (/ (+ px 0.5) w) 2.0) 1.0) aspect))
+                         (u (wave-field x y t freq damp sx sy)))
+                    (display u) (display "\n")
+                    (loop-x (+ px 1)))))
+            (loop-y (+ py 1)))))))

@@ -110,6 +110,7 @@ Newton steps: x_new = x - H^(-1) * grad.
 ## Why This Matters
 
 In most languages, gradient descent requires:
+
 - A framework (PyTorch, JAX, TensorFlow)
 - Defining a computation graph
 - Calling `.backward()` or `jax.grad()`

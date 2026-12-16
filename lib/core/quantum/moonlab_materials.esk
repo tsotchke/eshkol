@@ -1,0 +1,67 @@
+;;; core.quantum.moonlab-materials -- Eshkol v1.4.0 bindings for MoonLab v1.4.0
+;;; strongly-correlated materials, flat-band topology, and continuum ULG closures.
+;;;
+;;; Exposes branchless GPU-emitter-admissible Bethe-lattice Hubbard DMFT,
+;;; Peotta-Torma flat-band superfluid weight, Brinkman-Rice modulus scaling,
+;;; correlated EOS closures, canonical Neo-Hookean & Tait EOS laws, and
+;;; quadratic B-spline partition-of-unity helpers for ULG 2.0 quantum-to-continuum co-design.
+
+(provide neohookean-iso-pressure
+         tait-eos-pressure
+         bspline-w0
+         bspline-w1
+         bspline-w2
+         moonlab-dmft-mott-gap-ev
+         moonlab-peotta-torma-tc-kelvin
+         moonlab-brinkman-rice-modulus-scale
+         moonlab-correlated-eos-law)
+
+;; Canonical Neo-Hookean isotropic Kirchhoff pressure term P_iso(J, k_vol)
+(define (neohookean-iso-pressure J k_vol)
+  (* k_vol (* (- J 1.0) J)))
+
+;; Canonical weakly-compressible Tait EOS for liquid phase cavitation closure
+(define (tait-eos-pressure j_val stiffnessPa gamma)
+  (* stiffnessPa (- (expt (/ 1.0 j_val) gamma) 1.0)))
+
+;; Quadratic B-spline partition-of-unity weights (sum = 1, 1st moment = f)
+(define (bspline-w0 f)
+  (let* ((a (- 1.5 f)))
+    (* 0.5 (* a a))))
+
+(define (bspline-w1 f)
+  (let* ((b (- f 1.0)))
+    (- 0.75 (* b b))))
+
+(define (bspline-w2 f)
+  (let* ((c (- f 0.5)))
+    (* 0.5 (* c c))))
+
+;; Bethe-lattice Hubbard DMFT Mott gap (eV)
+(define (moonlab-dmft-mott-gap-ev hubbard-u-ev half-bandwidth-d-ev z-weight)
+  (let ((z-clamped (min 1.0 (max 0.0 z-weight))))
+    (max 0.0 (- hubbard-u-ev (* 2.0 half-bandwidth-d-ev (sqrt z-clamped))))))
+
+;; Peotta-Torma flat-band critical temperature (K), branchless scalar Mott mask (0.0=metal, 1.0=Mott)
+(define (moonlab-peotta-torma-tc-kelvin ds-geom-ev is-mott z-weight)
+  (let* ((ev-to-k 11604.51812155008)
+         (pi-over-8 0.39269908169872414)
+         (mott-mask (min 1.0 (max 0.0 is-mott)))
+         (mott-supp (min 1.0 (max 0.0 (/ z-weight 0.15))))
+         (supp (+ (- 1.0 mott-mask) (* mott-mask mott-supp))))
+    (min 450.0 (max 0.0 (* pi-over-8 ds-geom-ev supp ev-to-k)))))
+
+;; Brinkman-Rice correlation-renormalized elastic modulus (Pa)
+(define (moonlab-brinkman-rice-modulus-scale bare-modulus-pa coeff hubbard-u-ev half-bandwidth-d-ev z-weight)
+  (let* ((z-c (min 1.0 (max 0.0 z-weight)))
+         (u-ratio (/ hubbard-u-ev (+ hubbard-u-ev (* 2.0 half-bandwidth-d-ev) 1.0e-12))))
+    (* bare-modulus-pa (+ 1.0 (* coeff (- 1.0 z-c) u-ratio)))))
+
+;; Correlated quantum-to-continuum isotropic EOS closure
+(define (moonlab-correlated-eos-law J k-vol hubbard-u-ev half-bandwidth-d-ev z-weight)
+  (let* ((z-c (min 1.0 (max 0.0 z-weight)))
+         (u-ratio (/ hubbard-u-ev (+ hubbard-u-ev (* 2.0 half-bandwidth-d-ev) 1.0e-12)))
+         (c-corr (* 0.05 (- 1.0 z-c) u-ratio))
+         (c-lin (+ 1.0 c-corr)))
+    (* k-vol (+ (* c-lin (* (- J 1.0) J))
+                (* c-corr (- (* J J) 1.0))))))

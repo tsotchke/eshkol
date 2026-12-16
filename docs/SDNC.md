@@ -163,14 +163,14 @@ Concretely (constants from `lib/backend/weight_matrices.c §53-86`):
   Zone C). `OP_AD_BACKWARD` flips `S_AD_IS_BACKWARD=1`; the dispatch
   loop then runs `backward_with_weights` instead of
   `forward_with_weights`. Layer 1 (cursor load), Layer 4 (parent
-  load), Layer 2 (polarisation products), and Layer 5 (gradient rule
-  + write-back, run twice) compute the reverse pass.
+  load), Layer 2 (polarisation products), and Layer 5 (gradient rule +
+  write-back, run twice) compute the reverse pass.
 
 The paper's framing is a **constructive — not statistical — proof**
 that a transformer can *be* an interpreter when its weights come from
 the ISA spec rather than from gradient descent. The artifact in this
 repository is the empirical confirmation: the production C VM, the C
-simulator of the layer functions, and the actual `W \cdot x + b`
+simulator of the layer functions, and the actual `W · x + b`
 matrix forward pass agree on every byte.
 
 ## 3. The constructive-proof framing
@@ -226,7 +226,7 @@ The verification harness ships with three independent runners
    isolate a logic bug in the layer functions from an encoding bug in
    the matrix form.
 3. **Matrix-based forward pass** — `forward_with_weights` (line 5514).
-   The actual `W \cdot x + b` matrix multiplication through the
+   The actual `W · x + b` matrix multiplication through the
    `InterpreterWeights` struct. Six layers, plus the second Layer-5
    pass for backward.
 
