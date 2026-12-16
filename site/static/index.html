@@ -17,7 +17,7 @@
   <meta name="twitter:title" content="Eshkol — The derivative is a compiler primitive">
   <meta name="twitter:description" content="Compiled R7RS Scheme with compiler-native automatic differentiation, exact arithmetic, deterministic arena memory, and native LLVM 21 / GPU / WebAssembly execution. v1.4.0-connection.">
   <meta name="twitter:image" content="https://eshkol.ai/img/og-image.png">
-  <meta name="theme-color" content="#0b0d12">
+  <meta name="theme-color" content="#110a0e">
   <link rel="canonical" href="https://eshkol.ai/">
   <link rel="icon" href="img/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
@@ -56,7 +56,7 @@
       <h1 style="font-family:'Instrument Serif',Georgia,serif;font-size:2.4rem;font-weight:400;margin-bottom:12px">Eshkol — The derivative is a compiler primitive</h1>
       <p style="color:#a9a496">Eshkol is a compiled R7RS Scheme language with compiler-native automatic differentiation, exact rational and bignum arithmetic, deterministic arena memory, and native LLVM 21, GPU, and WebAssembly execution.</p>
       <p style="margin-top:20px">Install on macOS or Linux: <code>curl -fsSL https://eshkol.ai/install.sh | sh</code></p>
-      <p style="margin-top:16px">Enable JavaScript to use the interactive WebAssembly site and browser REPL, or browse the source and documentation on <a href="https://github.com/tsotchke/eshkol" style="color:#e7c882">GitHub</a>.</p>
+      <p style="margin-top:16px">Enable JavaScript to use the interactive WebAssembly site and browser REPL, or browse the source and documentation on <a href="https://github.com/tsotchke/eshkol" style="color:#f0d796">GitHub</a>.</p>
     </main>
   </noscript>
   <script src="eshkol-runtime.js"></script>
@@ -452,7 +452,7 @@
               const assets = Array.isArray(rel.assets) ? rel.assets : [];
               if (status) {
                 status.textContent = expectedTag + ' published ' + new Date(rel.published_at).toLocaleDateString() + ' with ' + assets.length + ' files.';
-                status.style.color = '#4fd1c5';
+                status.style.color = '#8cc9a3';
               }
               const badge = rel.prerelease
                 ? '<span class="badge badge-pre" style="margin-left:8px">PRE-RELEASE</span>'
@@ -465,7 +465,7 @@
               if (assets.length) {
                 html += '<div style="display:flex;flex-wrap:wrap;gap:8px">';
                 assets.forEach(a => {
-                  html += '<a href="' + escapeHtml(a.browser_download_url) + '" rel="noopener noreferrer" style="display:inline-block;padding:6px 14px;background:#090c12;border:1px solid rgba(243,239,230,0.14);border-radius:6px;color:#e7c882;font-size:0.8rem;font-family:JetBrains Mono,monospace;text-decoration:none">' + escapeHtml(a.name) + '</a>';
+                  html += '<a href="' + escapeHtml(a.browser_download_url) + '" rel="noopener noreferrer" style="display:inline-block;padding:6px 14px;background:#0e080c;border:1px solid rgba(243,239,230,0.14);border-radius:6px;color:#f0d796;font-size:0.8rem;font-family:JetBrains Mono,monospace;text-decoration:none">' + escapeHtml(a.name) + '</a>';
                 });
                 html += '</div>';
               }

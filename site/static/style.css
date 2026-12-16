@@ -1,26 +1,32 @@
 /* Eshkol Website — Neo-Classical Mathematical & Bare-Metal Design System */
 :root {
-  --bg-0: #07090d;
-  --bg-1: #0b0d12;
-  --bg-2: #11151f;
-  --bg-3: #171d2b;
-  --bg-code: #090c12;
-  --text-0: #f3efe6;
-  --text-1: #dfd9cc;
-  --text-2: #a9a496;
-  --text-3: #78746a;
+  --bg-0: #0b0609;
+  --bg-1: #110a0e;
+  --bg-2: #1a1016;
+  --bg-3: #24161e;
+  --bg-code: #0e080c;
+  --text-0: #faf6ea;
+  --text-1: #e8dfd0;
+  --text-2: #b5a79c;
+  --text-3: #867770;
+  --wine: #5b1636;
+  --wine-mid: #7c1d46;
+  --wine-hover: #962455;
+  --wine-soft: #e889b0;
+  --wine-glow: rgba(124, 29, 70, 0.24);
   --accent: #d4a853;
   --accent-hover: #e3be72;
-  --accent-light: #e7c882;
-  --accent-glow: rgba(212, 168, 83, 0.12);
-  --cyan: #4fd1c5;
-  --cyan-dim: rgba(79, 209, 197, 0.12);
-  --green: #6ee7b7;
-  --green-dim: #2b8a6d;
-  --rose: #f87171;
-  --border: rgba(243, 239, 230, 0.10);
-  --border-hover: rgba(212, 168, 83, 0.42);
-  --border-strong: rgba(243, 239, 230, 0.18);
+  --accent-light: #f0d796;
+  --accent-glow: rgba(212, 168, 83, 0.14);
+  --ember: #cb491f;
+  --cyan: #e889b0;
+  --cyan-dim: rgba(124, 29, 70, 0.22);
+  --green: #8cc9a3;
+  --green-dim: #2d7a4f;
+  --rose: #f27a66;
+  --border: rgba(240, 215, 150, 0.13);
+  --border-hover: rgba(212, 168, 83, 0.48);
+  --border-strong: rgba(240, 215, 150, 0.22);
   --font-serif: 'Instrument Serif', 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
@@ -42,12 +48,11 @@ body {
   font-family: var(--font-sans) !important;
   background-color: var(--bg-1) !important;
   background-image:
-    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(212, 168, 83, 0.075), transparent 65%),
-    radial-gradient(ellipse 60% 40% at 85% 10%, rgba(79, 209, 197, 0.045), transparent 60%),
-    linear-gradient(to right, rgba(243, 239, 230, 0.022) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(243, 239, 230, 0.022) 1px, transparent 1px) !important;
+    radial-gradient(ellipse 85% 50% at 20% -5%, rgba(124, 29, 70, 0.28), transparent 65%),
+    radial-gradient(ellipse 70% 45% at 82% 8%, rgba(212, 168, 83, 0.10), transparent 62%),
+    linear-gradient(to right, rgba(240, 215, 150, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(240, 215, 150, 0.024) 1px, transparent 1px) !important;
   background-size: 100% 100%, 100% 100%, 56px 56px, 56px 56px !important;
-  background-attachment: fixed !important;
   color: var(--text-1) !important;
   line-height: 1.7 !important;
   min-height: 100vh;
@@ -117,7 +122,7 @@ code, pre { font-family: var(--font-mono); }
 /* ── Navigation Override (Neo-Classical Header) ── */
 .site-nav {
   height: var(--nav-height) !important;
-  background: rgba(11, 13, 18, 0.96) !important;
+  background: rgba(17, 10, 14, 0.96) !important;
   border-bottom: 1px solid var(--border) !important;
   padding: 0 36px !important;
 }
@@ -248,13 +253,14 @@ code, pre { font-family: var(--font-mono); }
   letter-spacing: 0.01em;
 }
 .btn-primary {
-  background: var(--accent) !important;
-  color: #0b0d12 !important;
-  border-color: var(--accent) !important;
+  background: linear-gradient(135deg, var(--wine-mid), var(--wine)) !important;
+  color: var(--text-0) !important;
+  border: 1px solid rgba(212, 168, 83, 0.55) !important;
 }
 .btn-primary:hover {
-  background: var(--accent-hover) !important;
-  color: #0b0d12 !important;
+  background: linear-gradient(135deg, var(--wine-hover), var(--wine-mid)) !important;
+  color: var(--accent-light) !important;
+  border-color: var(--accent) !important;
   transform: translateY(-1px);
 }
 .btn-secondary {
@@ -397,13 +403,13 @@ code {
 }
 .eshkol-copy-btn:hover {
   background: var(--accent);
-  color: #0b0d12;
+  color: #110a0e;
   border-color: var(--accent);
 }
 .eshkol-copy-btn.copied {
-  background: rgba(79, 209, 197, 0.16);
+  background: rgba(184, 51, 106, 0.16);
   color: var(--cyan);
-  border-color: rgba(79, 209, 197, 0.45);
+  border-color: rgba(184, 51, 106, 0.45);
 }
 .eshkol-install-footer {
   display: flex;
@@ -412,7 +418,7 @@ code {
   gap: 12px;
   padding: 8px 16px;
   border-top: 1px solid var(--border);
-  background: rgba(11, 13, 18, 0.6);
+  background: rgba(17, 10, 14, 0.6);
   font-size: 0.76rem;
   color: var(--text-3);
   flex-wrap: wrap;
@@ -426,7 +432,7 @@ code {
 }
 .eshkol-agent-links a {
   color: var(--cyan);
-  border-bottom: 1px dotted rgba(79, 209, 197, 0.45);
+  border-bottom: 1px dotted rgba(184, 51, 106, 0.45);
 }
 .eshkol-agent-links a:hover {
   color: var(--text-0);
@@ -440,7 +446,7 @@ code {
   padding: 12px 28px 64px;
 }
 .eshkol-studio-card {
-  background: linear-gradient(180deg, rgba(17, 21, 31, 0.96) 0%, rgba(11, 13, 18, 0.98) 100%);
+  background: linear-gradient(180deg, rgba(26, 16, 22, 0.96) 0%, rgba(17, 10, 14, 0.98) 100%);
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   overflow: hidden;
@@ -502,12 +508,12 @@ code {
   background: var(--accent);
 }
 .eshkol-runtime-badge.is-webgpu {
-  border-color: rgba(79, 209, 197, 0.45);
+  border-color: rgba(184, 51, 106, 0.45);
   color: var(--cyan);
 }
 .eshkol-runtime-badge.is-webgpu .eshkol-runtime-dot {
   background: var(--cyan);
-  box-shadow: 0 0 8px rgba(79, 209, 197, 0.65);
+  box-shadow: 0 0 8px rgba(184, 51, 106, 0.65);
 }
 .eshkol-runtime-badge.is-wasm {
   border-color: rgba(231, 200, 130, 0.42);
@@ -533,7 +539,7 @@ code {
   gap: 6px;
   padding: 12px 22px;
   border-bottom: 1px solid var(--border);
-  background: rgba(11, 13, 18, 0.65);
+  background: rgba(17, 10, 14, 0.65);
   flex-wrap: wrap;
 }
 .eshkol-studio-tab {
@@ -554,7 +560,7 @@ code {
   border-color: var(--border-strong);
 }
 .eshkol-studio-tab.active {
-  color: #0b0d12;
+  color: #110a0e;
   background: var(--accent);
   border-color: var(--accent);
   font-weight: 600;
@@ -750,7 +756,7 @@ code {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-.badge-stable { background: rgba(79, 209, 197, 0.16); color: var(--cyan); border: 1px solid rgba(79, 209, 197, 0.35); }
+.badge-stable { background: rgba(184, 51, 106, 0.16); color: var(--cyan); border: 1px solid rgba(184, 51, 106, 0.35); }
 .badge-pre { background: rgba(212, 168, 83, 0.16); color: var(--accent-light); border: 1px solid rgba(212, 168, 83, 0.35); }
 
 /* ── Hero ── */
@@ -798,7 +804,7 @@ code {
   width: 100%;
   min-height: 112px;
   padding: 16px 20px;
-  background: #070a10;
+  background: #0b0609;
   color: var(--text-0);
   border: none;
   outline: none;
@@ -817,7 +823,7 @@ code {
   gap: 8px;
   padding: 7px 14px;
   border-top: 1px solid var(--border);
-  background: rgba(17, 21, 31, 0.88);
+  background: rgba(26, 16, 22, 0.88);
 }
 .runnable-toolbar-left {
   display: flex;
@@ -855,7 +861,7 @@ code {
 .runnable-btn-run {
   appearance: none;
   background: var(--accent) !important;
-  color: #0b0d12 !important;
+  color: #110a0e !important;
   border: none !important;
   padding: 4px 13px !important;
   border-radius: 5px !important;
@@ -877,7 +883,7 @@ code {
   font-family: var(--font-mono) !important;
   font-size: 0.82rem !important;
   line-height: 1.55 !important;
-  background: #06080d !important;
+  background: #0b0609 !important;
   border-top: 1px solid var(--border) !important;
   white-space: pre-wrap;
 }
@@ -1025,7 +1031,7 @@ code {
   justify-content: space-between;
   gap: 8px;
   padding: 7px 14px;
-  background: rgba(17, 21, 31, 0.92);
+  background: rgba(26, 16, 22, 0.92);
   border-bottom: 1px solid var(--border);
 }
 .eshkol-code-lang {
@@ -1067,7 +1073,7 @@ code {
   background: rgba(212, 168, 83, 0.08);
 }
 .eshkol-code-try:hover {
-  color: #0b0d12;
+  color: #110a0e;
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -1077,15 +1083,15 @@ code {
   background: rgba(212, 168, 83, 0.10) !important;
 }
 .eshkol-mini-btn-accent:hover {
-  color: #0b0d12 !important;
+  color: #110a0e !important;
   background: var(--accent) !important;
 }
 .hl-kw  { color: #e7c882; font-weight: 500; }
-.hl-str { color: #7dd3fc; }
+.hl-str { color: #e889b0; }
 .hl-num { color: #f9a8d4; }
 .hl-com { color: #6e7382; font-style: italic; }
-.hl-cmd { color: #4fd1c5; font-weight: 600; }
-.hl-flag { color: #c4b5fd; }
+.hl-cmd { color: #e889b0; font-weight: 600; }
+.hl-flag { color: #f0d796; }
 .hl-key { color: #e7c882; }
 
 /* ── Collapsible Details Drawer in Docs ── */
@@ -1093,7 +1099,7 @@ code {
   margin: 1.1em 0 1.6em;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(17, 21, 31, 0.45);
+  background: rgba(26, 16, 22, 0.45);
   padding: 0 16px;
 }
 .eshkol-details > summary {
@@ -1133,7 +1139,7 @@ code {
   padding: 14px 16px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
-  background: rgba(17, 21, 31, 0.72);
+  background: rgba(26, 16, 22, 0.72);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1198,7 +1204,7 @@ code {
   padding: 14px 18px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(17, 21, 31, 0.55);
+  background: rgba(26, 16, 22, 0.55);
   text-decoration: none !important;
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
@@ -1231,7 +1237,7 @@ code {
   display: none;
   width: 100%;
   appearance: none;
-  background: rgba(17, 21, 31, 0.85);
+  background: rgba(26, 16, 22, 0.85);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   padding: 11px 16px;
@@ -1333,7 +1339,7 @@ code {
     overflow-y: auto;
     border: 1px solid var(--border-strong);
     border-radius: 10px;
-    background: rgba(11, 13, 18, 0.96);
+    background: rgba(17, 10, 14, 0.96);
     padding: 14px;
     margin-bottom: 16px;
   }
@@ -1361,7 +1367,7 @@ code {
   letter-spacing: 0.06em;
   font-weight: 600;
 }
-.comparison-table td { color: var(--text-2); background: rgba(17, 21, 31, 0.55); }
+.comparison-table td { color: var(--text-2); background: rgba(26, 16, 22, 0.55); }
 .comparison-table td strong { color: var(--accent-light); font-weight: 600; }
 
 /* ── Document Content ── */
@@ -1456,7 +1462,7 @@ code {
   gap: 6px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
-  background: rgba(17, 21, 31, 0.75);
+  background: rgba(26, 16, 22, 0.75);
   flex-wrap: wrap;
 }
 .repl-presets-label {
@@ -1556,7 +1562,7 @@ html, body { overflow-x: hidden; max-width: 100vw; }
     right: 0 !important;
     flex-direction: column !important;
     align-items: stretch !important;
-    background: rgba(11, 13, 18, 0.98) !important;
+    background: rgba(17, 10, 14, 0.98) !important;
     backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--border);
     padding: 16px 24px !important;
@@ -1633,7 +1639,7 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 }
 
 .eshkol-studio-compile-status.is-ok {
-  color: #4fd1c5;
+  color: #e889b0;
 }
 
 .eshkol-studio-compile-status.is-err {
