@@ -4080,13 +4080,181 @@ class EshkolRuntime {
                     return Array.isArray(cur) ? cur.length : 0;
                 },
 
-                // Thin WebGPU host bridge for Eshkol-emitted WGSL shaders
+                // Thin WebGPU host bridge for Eshkol-emitted WGSL shaders (with 60fps WebGL2 GPU fallback for Safari/Firefox)
                 web_gpu_studio_init: (canvasHandle, manifestHandle, handlerId) => {
                     const canvas = rt.getHandle(canvasHandle);
                     const manifest = rt.getHandle(manifestHandle);
                     rt._studioGpu = null;
+                    rt._studioGl = null;
+
+                    const initWebGLFallback = () => {
+                        if (!canvas) return false;
+                        const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
+                                || canvas.getContext('webgl', { alpha: false, antialias: true });
+                        if (!gl) return false;
+                        const compile = (type, src) => {
+                            const sh = gl.createShader(type);
+                            gl.shaderSource(sh, src);
+                            gl.compileShader(sh);
+                            if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+                                const msg = gl.getShaderInfoLog(sh);
+                                gl.deleteShader(sh);
+                                throw new Error(msg || 'GLSL compile error');
+                            }
+                            return sh;
+                        };
+                        const link = (vsSrc, fsSrc) => {
+                            const p = gl.createProgram();
+                            const vs = compile(gl.VERTEX_SHADER, vsSrc);
+                            const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+                            gl.attachShader(p, vs); gl.attachShader(p, fs);
+                            gl.linkProgram(p);
+                            gl.deleteShader(vs); gl.deleteShader(fs);
+                            if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+                                throw new Error(gl.getProgramInfoLog(p) || 'GLSL link error');
+                            }
+                            return p;
+                        };
+                        const quadVS = `
+                            attribute vec2 a_pos;
+                            varying vec2 v_uv;
+                            void main() {
+                                v_uv = a_pos * 0.5 + 0.5;
+                                gl_Position = vec4(a_pos, 0.0, 1.0);
+                            }`;
+                        const adFS = `
+                            precision highp float;
+                            varying vec2 v_uv;
+                            uniform vec4 u0; // w, h, t, beta
+                            uniform vec4 u1; // p1, freq, ax, ay
+                            uniform vec4 u2; // camX, camY, zoom, flags
+                            void main() {
+                                float aspect = u0.x / max(1.0, u0.y);
+                                float zoom = max(0.2, u2.z);
+                                float x = (v_uv.x * 2.0 - 1.0) * aspect / zoom + u2.x;
+                                float y = ((1.0 - v_uv.y) * 2.0 - 1.0) / zoom + u2.y;
+                                float t = u0.z, beta = max(0.5, u0.w), freq = u1.y, ax = u1.z, ay = u1.w;
+                                float r0 = sqrt(x * x + y * y + 0.0004);
+                                float d0 = r0 - (0.42 + 0.05 * sin(1.3 * t));
+                                float x1 = x - 0.62 * cos(t), y1 = y - 0.36 * sin(1.2 * t);
+                                float r1 = sqrt(x1 * x1 + y1 * y1 + 0.0004);
+                                float d1 = r1 - 0.28;
+                                float x2 = x - ax, y2 = y - ay;
+                                float r2 = sqrt(x2 * x2 + y2 * y2 + 0.0004);
+                                float d2 = r2 - 0.25;
+                                float m = min(d0, min(d1, d2));
+                                float e0 = exp(-beta * (d0 - m)), e1 = exp(-beta * (d1 - m)), e2 = exp(-beta * (d2 - m));
+                                float sumE = e0 + e1 + e2 + 1e-6;
+                                float d = m - log(sumE) / beta;
+                                float gx = (e0 * (x / r0) + e1 * (x1 / r1) + e2 * (x2 / r2)) / sumE;
+                                float gy = (e0 * (y / r0) + e1 * (y1 / r1) + e2 * (y2 / r2)) / sumE;
+                                float gn = sqrt(gx * gx + gy * gy) + 1e-5;
+                                float nx = gx / gn, ny = gy / gn;
+                                float light = max(0.0, nx * 0.58 - ny * 0.72 + 0.44);
+                                vec3 col;
+                                if (d < 0.0) {
+                                    float rim = exp(d * 5.2);
+                                    float spec = pow(light, 5.0) * 0.52;
+                                    col = vec3(
+                                        (48.0 + light * 168.0 + rim * 48.0 + spec * 120.0) / 255.0,
+                                        (34.0 + light * 128.0 + rim * 38.0 + spec * 92.0) / 255.0,
+                                        (24.0 + light * 58.0 + rim * 22.0 + spec * 40.0) / 255.0
+                                    );
+                                } else {
+                                    float line = pow(0.5 + 0.5 * cos(d * freq * 3.14159265), 10.0) * exp(-d * 1.45);
+                                    float glow = exp(-d * 6.5);
+                                    col = vec3(
+                                        (16.0 + glow * 135.0 + line * 165.0) / 255.0,
+                                        (10.0 + glow * 44.0 + line * 62.0) / 255.0,
+                                        (14.0 + glow * 82.0 + line * 102.0) / 255.0
+                                    );
+                                }
+                                gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+                            }`;
+                        const waveFS = `
+                            precision highp float;
+                            varying vec2 v_uv;
+                            uniform vec4 u0; // w, h, t, freq
+                            uniform vec4 u1; // damp, speed, sx, sy
+                            uniform vec4 u2; // camX, camY, zoom, flags
+                            void main() {
+                                float aspect = u0.x / max(1.0, u0.y);
+                                float zoom = max(0.2, u2.z);
+                                float x = (v_uv.x * 2.0 - 1.0) * aspect / zoom + u2.x;
+                                float y = ((1.0 - v_uv.y) * 2.0 - 1.0) / zoom + u2.y;
+                                float t = u0.z, freq = u0.w, damp = u1.x, sx = u1.z, sy = u1.w;
+                                float x0 = x + 0.62 * cos(0.45 * t), y0 = y - 0.34 * sin(0.55 * t);
+                                float r0 = sqrt(x0 * x0 + y0 * y0 + 0.0025);
+                                float x1 = x - 0.62 * cos(0.45 * t), y1 = y + 0.34 * sin(0.55 * t);
+                                float r1 = sqrt(x1 * x1 + y1 * y1 + 0.0025);
+                                float x2 = x - sx, y2 = y - sy;
+                                float r2 = sqrt(x2 * x2 + y2 * y2 + 0.0025);
+                                float v_raw = exp(-damp * r0) * cos(freq * r0 - 3.2 * t)
+                                            + exp(-damp * r1) * cos(freq * r1 - 3.2 * t)
+                                            + 0.85 * exp(-damp * r2) * cos(freq * r2 - 3.6 * t);
+                                float v = clamp(v_raw * 1.15, -1.0, 1.0);
+                                float a = abs(v);
+                                float c = pow(0.5 + 0.5 * cos(v * 14.0), 12.0) * a * 0.24;
+                                vec3 col = v >= 0.0
+                                    ? vec3(0.063 + a * 0.83 + c, 0.039 + a * 0.66 + c, 0.055 + a * 0.32 + c)
+                                    : vec3(0.063 + a * 0.72 + c, 0.039 + a * 0.21 + c, 0.055 + a * 0.44 + c);
+                                gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+                            }`;
+                        const lineVS = `
+                            attribute vec2 a_pos;
+                            attribute vec4 a_col;
+                            varying vec4 v_col;
+                            uniform float u_ptSize;
+                            void main() {
+                                v_col = a_col;
+                                gl_Position = vec4(a_pos, 0.0, 1.0);
+                                gl_PointSize = u_ptSize;
+                            }`;
+                        const lineFS = `
+                            precision mediump float;
+                            varying vec4 v_col;
+                            void main() {
+                                gl_FragColor = v_col;
+                            }`;
+                        const quadProg0 = link(quadVS, adFS);
+                        const quadProg2 = link(quadVS, waveFS);
+                        const lineProg = link(lineVS, lineFS);
+                        const quadBuf = gl.createBuffer();
+                        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+                        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+                        const dynPosBuf = gl.createBuffer();
+                        const dynColBuf = gl.createBuffer();
+
+                        // Initialize 24 orbital bodies and 384-point Lorenz trail for 60fps WebGL2 simulation
+                        const resetOrbital = () => {
+                            const bodies = [];
+                            for (let i = 0; i < 24; i++) {
+                                const ang = (i / 24) * Math.PI * 2;
+                                const r = 0.72 + 0.48 * ((i * 7) % 11) / 10;
+                                const x = r * Math.cos(ang), y = r * Math.sin(ang);
+                                const spd = 0.92 / Math.sqrt(Math.max(0.35, r));
+                                const trail = [];
+                                for (let k = 0; k < 32; k++) trail.push([x, y]);
+                                bodies.push({ x, y, vx: -spd * Math.sin(ang), vy: spd * Math.cos(ang), trail });
+                            }
+                            return bodies;
+                        };
+                        const resetLorenz = () => {
+                            const pts = [];
+                            for (let i = 0; i < 384; i++) pts.push([0.1, 0.0, 0.0]);
+                            return pts;
+                        };
+                        rt._studioGl = {
+                            gl, canvas, quadProg0, quadProg2, lineProg, quadBuf, dynPosBuf, dynColBuf,
+                            bodies: resetOrbital(), lorenz: resetLorenz(),
+                            resetOrbital, resetLorenz, orbIdx: 0
+                        };
+                        return true;
+                    };
+
                     if (!canvas || !manifest || typeof navigator === 'undefined' || !navigator.gpu) {
-                        setTimeout(() => rt.dispatchToWasm(3, handlerId, 0, 0), 0);
+                        const ok = initWebGLFallback();
+                        setTimeout(() => rt.dispatchToWasm(3, handlerId, ok ? 1 : 0, 0), 0);
                         return 0;
                     }
                     (async () => {
@@ -4094,7 +4262,7 @@ class EshkolRuntime {
                             let device = rt.webgpuBackend && rt.webgpuBackend.device;
                             if (!device) {
                                 const adapter = await navigator.gpu.requestAdapter();
-                                if (!adapter) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
+                                if (!adapter) throw new Error('No WebGPU adapter');
                                 device = await adapter.requestDevice();
                             }
                             const format = navigator.gpu.getPreferredCanvasFormat();
@@ -4158,13 +4326,14 @@ class EshkolRuntime {
                                 pipelines.push({ mainCompute, mainBG, stepCompute, stepBG, renderPipe, renderBG });
                             }
                             const context = canvas.getContext('webgpu');
-                            if (!context) { rt.dispatchToWasm(3, handlerId, 0, 0); return; }
+                            if (!context) throw new Error('No webgpu canvas context');
                             context.configure({ device, format, alphaMode: 'opaque' });
                             rt._studioGpu = { device, context, canvas, uniformBuf, pixelBuf, orbitalBodiesBuf, orbitalTrailsBuf, lorenzTrailBuf, pipelines };
                             rt.dispatchToWasm(3, handlerId, 1, 0);
                         } catch (_err) {
                             rt._studioGpu = null;
-                            rt.dispatchToWasm(3, handlerId, 0, 0);
+                            const ok = initWebGLFallback();
+                            rt.dispatchToWasm(3, handlerId, ok ? 1 : 0, 0);
                         }
                     })();
                     return 0;
@@ -4173,42 +4342,168 @@ class EshkolRuntime {
                 web_gpu_studio_render: (modeIdx, w, h, t, p0, p1, p2, ux, uy, camX, camY, camZoom, camFlags) => {
                     const g = rt._studioGpu;
                     const p = g && g.pipelines[modeIdx];
-                    if (!p) return 0;
-                    if (!rt._studioUniformData) rt._studioUniformData = new Float32Array(12);
-                    const u = rt._studioUniformData;
-                    u[0] = w; u[1] = h; u[2] = t; u[3] = p0; u[4] = p1; u[5] = p2;
-                    u[6] = ux; u[7] = uy; u[8] = camX; u[9] = camY; u[10] = camZoom; u[11] = camFlags;
-                    g.device.queue.writeBuffer(g.uniformBuf, 0, u);
-                    const enc = g.device.createCommandEncoder();
-                    if (p.stepCompute) {
-                        const sp = enc.beginComputePass();
-                        sp.setPipeline(p.stepCompute); sp.setBindGroup(0, p.stepBG); sp.dispatchWorkgroups(1); sp.end();
+                    if (p) {
+                        if (!rt._studioUniformData) rt._studioUniformData = new Float32Array(12);
+                        const u = rt._studioUniformData;
+                        u[0] = w; u[1] = h; u[2] = t; u[3] = p0; u[4] = p1; u[5] = p2;
+                        u[6] = ux; u[7] = uy; u[8] = camX; u[9] = camY; u[10] = camZoom; u[11] = camFlags;
+                        g.device.queue.writeBuffer(g.uniformBuf, 0, u);
+                        const enc = g.device.createCommandEncoder();
+                        if (p.stepCompute) {
+                            const sp = enc.beginComputePass();
+                            sp.setPipeline(p.stepCompute); sp.setBindGroup(0, p.stepBG); sp.dispatchWorkgroups(1); sp.end();
+                        }
+                        const cp = enc.beginComputePass();
+                        cp.setPipeline(p.mainCompute); cp.setBindGroup(0, p.mainBG);
+                        cp.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8)); cp.end();
+                        const rp = enc.beginRenderPass({
+                            colorAttachments: [{ view: g.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.043, g: 0.024, b: 0.035, a: 1 } }]
+                        });
+                        rp.setPipeline(p.renderPipe); rp.setBindGroup(0, p.renderBG); rp.draw(3); rp.end();
+                        g.device.queue.submit([enc.finish()]);
+                        return 1;
                     }
-                    const cp = enc.beginComputePass();
-                    cp.setPipeline(p.mainCompute); cp.setBindGroup(0, p.mainBG);
-                    cp.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8)); cp.end();
-                    const rp = enc.beginRenderPass({
-                        colorAttachments: [{ view: g.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.03, g: 0.04, b: 0.06, a: 1 } }]
-                    });
-                    rp.setPipeline(p.renderPipe); rp.setBindGroup(0, p.renderBG); rp.draw(3); rp.end();
-                    g.device.queue.submit([enc.finish()]);
-                    return 1;
+                    const sgl = rt._studioGl;
+                    if (!sgl) return 0;
+                    const gl = sgl.gl;
+                    gl.viewport(0, 0, sgl.canvas.width, sgl.canvas.height);
+                    if (modeIdx === 0 || modeIdx === 2) {
+                        const prog = modeIdx === 0 ? sgl.quadProg0 : sgl.quadProg2;
+                        gl.useProgram(prog);
+                        gl.bindBuffer(gl.ARRAY_BUFFER, sgl.quadBuf);
+                        const loc = gl.getAttribLocation(prog, 'a_pos');
+                        gl.enableVertexAttribArray(loc);
+                        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+                        gl.uniform4f(gl.getUniformLocation(prog, 'u0'), w, h, t, p0);
+                        gl.uniform4f(gl.getUniformLocation(prog, 'u1'), p1, p2, ux, uy);
+                        gl.uniform4f(gl.getUniformLocation(prog, 'u2'), camX, camY, camZoom, camFlags);
+                        gl.drawArrays(gl.TRIANGLES, 0, 6);
+                        return 1;
+                    }
+                    gl.clearColor(0.043, 0.024, 0.035, 1.0);
+                    gl.clear(gl.COLOR_BUFFER_BIT);
+                    gl.enable(gl.BLEND);
+                    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+                    const prog = sgl.lineProg;
+                    gl.useProgram(prog);
+                    const posLoc = gl.getAttribLocation(prog, 'a_pos');
+                    const colLoc = gl.getAttribLocation(prog, 'a_col');
+                    const aspect = w / Math.max(1, h);
+                    const zoom = Math.max(0.2, camZoom);
+                    if (modeIdx === 1) {
+                        const mu = p0, dt = Math.min(0.03, Math.max(0.002, p1)), sep = p2;
+                        const s1x = -mu * sep, s2x = (1 - mu) * sep, eps = 0.04;
+                        const accel = (bx, by) => {
+                            const dx1 = bx - s1x, r1 = Math.pow(dx1 * dx1 + by * by + eps, 1.5);
+                            const dx2 = bx - s2x, r2 = Math.pow(dx2 * dx2 + by * by + eps, 1.5);
+                            return [-(1 - mu) * dx1 / r1 - mu * dx2 / r2, -(1 - mu) * by / r1 - mu * by / r2];
+                        };
+                        const posArr = [], colArr = [];
+                        const ptPos = [(s1x - camX) * zoom / (aspect * 1.45), -(0 - camY) * zoom / 1.45,
+                                       (s2x - camX) * zoom / (aspect * 1.45), -(0 - camY) * zoom / 1.45];
+                        const ptCol = [0.94, 0.84, 0.59, 1.0, 0.91, 0.54, 0.69, 1.0];
+                        for (const b of sgl.bodies) {
+                            const [ax0, ay0] = accel(b.x, b.y);
+                            const vxh = b.vx + 0.5 * dt * ax0, vyh = b.vy + 0.5 * dt * ay0;
+                            b.x += dt * vxh; b.y += dt * vyh;
+                            const [ax1, ay1] = accel(b.x, b.y);
+                            b.vx = vxh + 0.5 * dt * ax1; b.vy = vyh + 0.5 * dt * ay1;
+                            b.trail.push([b.x, b.y]);
+                            if (b.trail.length > 32) b.trail.shift();
+                            for (let k = 1; k < b.trail.length; k++) {
+                                const a = k / b.trail.length;
+                                const pA = b.trail[k - 1], pB = b.trail[k];
+                                posArr.push((pA[0] - camX) * zoom / (aspect * 1.45), -(pA[1] - camY) * zoom / 1.45,
+                                            (pB[0] - camX) * zoom / (aspect * 1.45), -(pB[1] - camY) * zoom / 1.45);
+                                colArr.push(0.91, 0.54, 0.69, a * 0.55, 0.94, 0.84, 0.59, a * 0.85);
+                            }
+                            ptPos.push((b.x - camX) * zoom / (aspect * 1.45), -(b.y - camY) * zoom / 1.45);
+                            ptCol.push(0.98, 0.96, 0.92, 0.95);
+                        }
+                        gl.bindBuffer(gl.ARRAY_BUFFER, sgl.dynPosBuf);
+                        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(posArr), gl.DYNAMIC_DRAW);
+                        gl.enableVertexAttribArray(posLoc); gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+                        gl.bindBuffer(gl.ARRAY_BUFFER, sgl.dynColBuf);
+                        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(colArr), gl.DYNAMIC_DRAW);
+                        gl.enableVertexAttribArray(colLoc); gl.vertexAttribPointer(colLoc, 4, gl.FLOAT, false, 0, 0);
+                        gl.drawArrays(gl.LINES, 0, posArr.length / 2);
+                        gl.uniform1f(gl.getUniformLocation(prog, 'u_ptSize'), 6.0);
+                        gl.bindBuffer(gl.ARRAY_BUFFER, sgl.dynPosBuf);
+                        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(ptPos), gl.DYNAMIC_DRAW);
+                        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+                        gl.bindBuffer(gl.ARRAY_BUFFER, sgl.dynColBuf);
+                        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(ptCol), gl.DYNAMIC_DRAW);
+                        gl.vertexAttribPointer(colLoc, 4, gl.FLOAT, false, 0, 0);
+                        gl.drawArrays(gl.POINTS, 0, ptPos.length / 2);
+                        return 1;
+                    } else {
+                        const rho = p0, sigma = p1, beta = p2;
+                        const pts = sgl.lorenz;
+                        for (let s = 0; s < 3; s++) {
+                            const last = pts[pts.length - 1];
+                            let x = last[0], y = last[1], z = last[2];
+                            const hStep = 0.008;
+                            const dx1 = sigma * (y - x), dy1 = x * (rho - z) - y, dz1 = x * y - beta * z;
+                            const x2 = x + 0.5 * hStep * dx1, y2 = y + 0.5 * hStep * dy1, z2 = z + 0.5 * hStep * dz1;
+                            const dx2 = sigma * (y2 - x2), dy2 = x2 * (rho - z2) - y2, dz2 = x2 * y2 - beta * z2;
+                            pts.push([x + hStep * dx2, y + hStep * dy2, z + hStep * dz2]);
+                            if (pts.length > 384) pts.shift();
+                        }
+                        const yaw = camFlags > 0.5 ? camX : (camX + t * 0.25);
+                        const pitch = camY;
+                        const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+                        const posArr = new Float32Array(pts.length * 2);
+                        const colArr = new Float32Array(pts.length * 4);
+                        for (let i = 0; i < pts.length; i++) {
+                            const [px, py, pz0] = pts[i];
+                            const pz = pz0 - 25.0;
+                            const rx = px * cy - pz * sy, rz = px * sy + pz * cy;
+                            const ry = py * cp - rz * sp;
+                            posArr[i * 2] = (rx * zoom) / (aspect * 28.0);
+                            posArr[i * 2 + 1] = (ry * zoom) / 28.0;
+                            const a = i / pts.length;
+                            colArr[i * 4] = 0.72 + 0.24 * a;
+                            colArr[i * 4 + 1] = 0.25 + 0.58 * a;
+                            colArr[i * 4 + 2] = 0.45 + 0.14 * a;
+                            colArr[i * 4 + 3] = 0.15 + 0.85 * a;
+                        }
+                        gl.bindBuffer(gl.ARRAY_BUFFER, sgl.dynPosBuf);
+                        gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW);
+                        gl.enableVertexAttribArray(posLoc); gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+                        gl.bindBuffer(gl.ARRAY_BUFFER, sgl.dynColBuf);
+                        gl.bufferData(gl.ARRAY_BUFFER, colArr, gl.DYNAMIC_DRAW);
+                        gl.enableVertexAttribArray(colLoc); gl.vertexAttribPointer(colLoc, 4, gl.FLOAT, false, 0, 0);
+                        gl.drawArrays(gl.LINE_STRIP, 0, pts.length);
+                        return 1;
+                    }
                 },
 
                 web_gpu_studio_launch_body: (idx, wx, wy, vx, vy) => {
                     const g = rt._studioGpu;
-                    if (!g || !g.orbitalBodiesBuf) return 0;
-                    g.device.queue.writeBuffer(g.orbitalBodiesBuf, idx * 16, new Float32Array([wx, wy, vx, vy]));
-                    const tr = new Float32Array(64);
-                    for (let k = 0; k < 32; k++) { tr[k * 2] = wx; tr[k * 2 + 1] = wy; }
-                    g.device.queue.writeBuffer(g.orbitalTrailsBuf, idx * 256, tr);
-                    return 1;
+                    if (g && g.orbitalBodiesBuf) {
+                        g.device.queue.writeBuffer(g.orbitalBodiesBuf, idx * 16, new Float32Array([wx, wy, vx, vy]));
+                        const tr = new Float32Array(64);
+                        for (let k = 0; k < 32; k++) { tr[k * 2] = wx; tr[k * 2 + 1] = wy; }
+                        g.device.queue.writeBuffer(g.orbitalTrailsBuf, idx * 256, tr);
+                        return 1;
+                    }
+                    const sgl = rt._studioGl;
+                    if (sgl && sgl.bodies) {
+                        const i = idx % sgl.bodies.length;
+                        const trail = [];
+                        for (let k = 0; k < 32; k++) trail.push([wx, wy]);
+                        sgl.bodies[i] = { x: wx, y: wy, vx, vy, trail };
+                        return 1;
+                    }
+                    return 0;
                 },
 
                 web_gpu_studio_reset: (modeIdx) => {
                     const g = rt._studioGpu;
+                    const sgl = rt._studioGl;
                     if (modeIdx === 1) {
                         rt._vmOrbital = null;
+                        if (sgl) sgl.bodies = sgl.resetOrbital();
                         if (g && g.orbitalBodiesBuf && g.orbitalTrailsBuf) {
                             const bodies = new Float32Array(24 * 4), trails = new Float32Array(24 * 32 * 2);
                             for (let i = 0; i < 24; i++) {
@@ -4222,6 +4517,7 @@ class EshkolRuntime {
                         }
                     } else if (modeIdx === 3) {
                         rt._vmLorenz = [[0.1, 0.0, 0.0]];
+                        if (sgl) sgl.lorenz = sgl.resetLorenz();
                         if (g && g.lorenzTrailBuf) {
                             const lor = new Float32Array(384 * 4);
                             for (let i = 0; i < 384; i++) { lor[i * 4] = 0.1; lor[i * 4 + 3] = 0.1; }
