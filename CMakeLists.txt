@@ -2394,6 +2394,9 @@ foreach(_eshkol_codegen_src
     lib/backend/llvm_codegen_closures.cpp
     lib/backend/llvm_codegen_symbolic_quoted.cpp
     lib/backend/llvm_codegen_builtins_workspace.cpp
+    lib/backend/autodiff_gradient_jacobian.cpp
+    lib/backend/autodiff_taylor_veccalc.cpp
+    lib/backend/autodiff_backprop.cpp
 )
     if(NOT "${_eshkol_codegen_src}" IN_LIST LIB_SRC)
         list(APPEND LIB_SRC "${_eshkol_codegen_src}")
