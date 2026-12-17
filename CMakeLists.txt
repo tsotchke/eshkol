@@ -2406,6 +2406,8 @@ foreach(_eshkol_codegen_src
     lib/hir/hir_lower_llvm.cpp
     lib/hir/hir_lower_vm.cpp
     lib/hir/hir_opt.cpp
+    lib/types/type_checker_control.cpp
+    lib/types/type_checker_linear.cpp
 )
     if(NOT "${_eshkol_codegen_src}" IN_LIST LIB_SRC)
         list(APPEND LIB_SRC "${_eshkol_codegen_src}")
