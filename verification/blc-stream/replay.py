@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 import resolution
+import selective
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE.parent / "blc-memo"
@@ -259,6 +260,7 @@ def main():
                     "example : qEntry modules = qEntry renamed := by decide\n")
 
         lowering.check(lean, work, build, run, must_reject, fail)
+        selective.check(lean, work, build, run, must_reject, fail)
 
         # The native Eshkol gate trusts the committed rows. They must be exactly
         # what the specification produces.
