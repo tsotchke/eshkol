@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vector-copy!`, `hash-table-set!`, global `set!` and `parameterize` still copy
   at the store. A promotion that cannot complete at release now pins the
   region instead of raising at the store.
+- Inspect work spent on accepted, refused and stopped claims with `certcheck --report-work`. (#1015)
 
 ## [1.4.0-connection] - 2026-12-04
 
