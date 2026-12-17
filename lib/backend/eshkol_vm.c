@@ -327,6 +327,7 @@ static int vm_eval_ad_lower(FuncChunk* c, Node* node);
 static int vm_eval_allow_head(FuncChunk* c, Node* head);
 static int vm_eval_unbound(const char* name);
 #include "vm_compiler.c"
+#include "vm_compiler_forms.c"
 #include "vm_eval_env_ext.c"
 #include "vm_match.c"
 

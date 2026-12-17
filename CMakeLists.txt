@@ -2471,6 +2471,7 @@ set(ESHKOL_VM_TOOLCHAIN_COMPONENT_SRC
   lib/backend/vm_parser.c
   lib/backend/vm_macro.c
   lib/backend/vm_compiler.c
+  lib/backend/vm_compiler_forms.c
   lib/backend/vm_match.c
   lib/backend/vm_peephole.c
 )
