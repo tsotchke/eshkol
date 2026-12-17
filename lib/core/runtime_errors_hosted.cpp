@@ -319,7 +319,7 @@ const char* eshkol_format_value_type_tag(eshkol_tagged_value_t v) {
         case ESHKOL_VALUE_CALLABLE: {
             void* p = (void*)v.data.ptr_val;
             if (!p) return "procedure";
-            uint8_t sub = *((uint8_t*)p - 8);
+            uint8_t sub = ESHKOL_GET_SUBTYPE(p);
             // Named enum members, not the raw 2/3 this used to compare against:
             // a magic number is a second, invisible copy of the enum that no
             // compiler checks, and CALLABLE_SUBTYPE_CONTINUATION being 3 was
@@ -342,7 +342,7 @@ const char* eshkol_format_value_type_tag(eshkol_tagged_value_t v) {
         case ESHKOL_VALUE_HEAP_PTR: {
             void* p = (void*)v.data.ptr_val;
             if (!p) return "null";
-            uint8_t sub = *((uint8_t*)p - 8);
+            uint8_t sub = ESHKOL_GET_SUBTYPE(p);
             // Exhaustive over heap_subtype_t, no default: this function is the
             // single source of the type name a runtime error reports, and a
             // subtype that falls through a default is reported to the user as

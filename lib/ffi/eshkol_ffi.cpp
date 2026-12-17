@@ -472,7 +472,7 @@ extern "C" eshkol_ffi_value_t eshkol_ffi_string(eshkol_ffi_context_t* ctx,
     if (!arena) return eshkol_ffi_null();
 
     size_t len = strlen(str);
-    char* copy = (char*)arena_allocate(arena, len + 1);
+    char* copy = arena_allocate_string_with_header(arena, len);
     if (!copy) return eshkol_ffi_null();
     memcpy(copy, str, len + 1);
 
@@ -550,8 +550,7 @@ extern "C" int eshkol_ffi_to_bool(eshkol_ffi_value_t value) {
 static inline uint8_t ffi_header_subtype(eshkol_ffi_value_t value) {
     if (value.type != ESHKOL_FFI_TYPE_HEAP_PTR) return 0xFF;
     if (value.data.ptr_val == 0) return 0xFF;
-    uint8_t* hdr = (uint8_t*)(uintptr_t)value.data.ptr_val - 8;
-    return hdr[0];  // subtype is the first byte of eshkol_object_header_t
+    return ESHKOL_GET_SUBTYPE((const void*)(uintptr_t)value.data.ptr_val);
 }
 
 extern "C" const char* eshkol_ffi_to_string(eshkol_ffi_value_t value) {

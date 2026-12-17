@@ -5827,9 +5827,7 @@ static eshkol_sysbuiltin_value_t check_type(eshkol_sysbuiltin_value_t v, uint8_t
 static eshkol_sysbuiltin_value_t check_heap_subtype(eshkol_sysbuiltin_value_t v, uint8_t expected) {
     eshkol_sysbuiltin_value_t r = {SYS_TYPE_BOOL, 0, 0, 0, 0};
     if (v.type != SYS_TYPE_HEAP_PTR || v.data == 0) { r.data = 0; return r; }
-    /* Check object header subtype at ptr - 8 */
-    uint8_t* ptr = (uint8_t*)(uintptr_t)v.data;
-    uint8_t subtype = *(ptr - 8); /* header byte 0 = subtype */
+    uint8_t subtype = ESHKOL_GET_SUBTYPE((const void*)(uintptr_t)v.data);
     r.data = (subtype == expected) ? 1 : 0;
     return r;
 }
