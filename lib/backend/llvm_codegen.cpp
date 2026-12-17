@@ -36468,45 +36468,22 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                 continue;
             }
 
-            // ESH-0094: a capture whose outer storage is ALREADY a shared cell
-            // pointer (GlobalVariable, an enclosing loop's `_cap` Argument, a
-            // closure-env IntToPtr, or a generic tagged_value*) is pointer-passed
-            // as-is below. But if the loop body set!-mutates it — including from a
-            // closure created in the body — the loop-body closure would otherwise
-            // by-value-load the pointer-typed `_cap` Argument (codegenLambda's
-            // Argument branch) and snapshot the value, silently dropping the
-            // mutation. Record it in shared_named_let_cells_ so codegenLambda
-            // pointer-passes the `_cap` Argument instead, keeping the closure
-            // aliased to the real cell. (The AllocaInst+set! case above already
-            // arena-moves and records; these branches cover the non-alloca cells.)
-            const bool body_mutates_capture = astSetsVar(op->let_op.body, fv);
-
-            // Durable shared cells: the cell a closure unpacked from its
-            // environment, arena storage (a captured set!-mutated variable
-            // lives there from its binding on), or an enclosing loop's
-            // capture parameter that is itself shared. A closure in the body
-            // shares them as they are.
-            const bool durable_cell =
-                isa<IntToPtrInst>(outer_val) ||
-                (isa<CallInst>(outer_val) && outer_val->getType()->isPointerTy()) ||
-                shared_named_let_cells_.count(outer_val) != 0;
-
-            // Already a pointer we can pass directly.
-            if (isa<AllocaInst>(outer_val) || isa<GlobalVariable>(outer_val) ||
-                isa<IntToPtrInst>(outer_val)) {
-                fv_shared = body_mutates_capture || durable_cell;
-                capture_outer_ptrs.push_back(outer_val);
-                continue;
-            }
-            if (isa<Argument>(outer_val) && outer_val->getType()->isPointerTy()) {
-                fv_shared = body_mutates_capture || durable_cell;
-                capture_outer_ptrs.push_back(outer_val);
-                continue;
-            }
+            // ESH-0094: a write can occur outside the loop, after it has
+            // returned a reader. Preserve the same durable cells a direct
+            // lambda would capture (globals, closure-env IntToPtr, private
+            // arena cells not reused as TCO parameters, or an enclosing loop's
+            // shared capture parameter).
             if (outer_val->getType()->isPointerTy()) {
-                // Generic pointer instruction (e.g., GEP, BitCast yielding a
-                // tagged_value*). Pass directly.
-                fv_shared = body_mutates_capture || durable_cell;
+                auto* allocation = dyn_cast<CallInst>(outer_val);
+                const auto& params = binding_->getTCOContext().param_allocas;
+                const bool private_cell = allocation &&
+                    allocation->getCalledFunction() == getArenaAllocateFunc() &&
+                    std::find(params.begin(), params.end(), outer_val) == params.end();
+                fv_shared = isa<GlobalVariable>(outer_val) ||
+                            isa<IntToPtrInst>(outer_val) ||
+                            private_cell ||
+                            shared_named_let_cells_.count(outer_val) != 0 ||
+                            astSetsVar(op->let_op.body, fv);
                 capture_outer_ptrs.push_back(outer_val);
                 continue;
             }

@@ -190,6 +190,82 @@
 (check "rule-let-star-inits-are-sequential"   (rule-let-star-inits-are-sequential) 33)
 (check "rule-letrec-group-is-visible"         (rule-letrec-group-is-visible)     15)
 
+;; A write in an unrelated function must not change how a reader captures
+;; its own parameter of the same name. The writer is never called.
+(define (unrelated-writer arg)
+  (let step ((i 0)) (set! arg (+ arg 1)))
+  arg)
+
+(define (make-loop-reader arg)
+  (let ((x arg))
+    (let outer ((i 2))
+      (if (> i 0) (outer (- i 1))
+          (let inner ((j 2))
+            (if (> j 0) (inner (- j 1))
+                (lambda () (list arg x))))))))
+
+(define first-reader (make-loop-reader 45))
+(define second-reader (make-loop-reader 721))
+(check "distinct first binding" (first-reader) '(45 45))
+(check "distinct second binding" (second-reader) '(721 721))
+
+;; The opposite case. A read-only child of the mutating loop must still
+;; see a write to the same cell after the child returns.
+(define (read-shared-cell seed)
+  (let ((x seed))
+    (let outer ((i 0))
+      (let ((read-x (let inner ((j 0)) (lambda () x))))
+        (set! x (+ x 2))
+        (list x (read-x))))))
+(check "forward shared cell" (read-shared-cell 1) '(3 3))
+
+;; Neither loop writes. The reader must still observe later writes to its
+;; globals, with or without a same-named parameter in a different function.
+(define capture-cell 5)
+(define other-cell 5)
+(define (unrelated-global-writer capture-cell)
+  (let change ((i 0)) (set! capture-cell 9))
+  capture-cell)
+(define (make-global-reader)
+  (let outer ((i 0))
+    (let inner ((j 0)) (lambda () (list capture-cell other-cell)))))
+(define read-globals (make-global-reader))
+(set! capture-cell 13)
+(set! other-cell 17)
+(check "late global writes" (read-globals) '(13 17))
+
+;; The enclosing function can also assign a parameter or a local after
+;; the named let has returned a reader. Each call needs its own cells.
+(define (make-late-reader arg)
+  (let* ((x arg)
+         (read-pair (let loop ((i 0)) (lambda () (list arg x)))))
+    (set! arg (+ arg 8))
+    (set! x (+ x 12))
+    read-pair))
+(define late-a (make-late-reader 5))
+(define late-b (make-late-reader 20))
+(check "late writes in first call" (late-a) '(13 17))
+(check "late writes in second call" (late-b) '(28 32))
+
+;; Include assignment conversion for lambdas and rest parameters.
+(define make-rest-reader
+  (lambda (n . xs)
+    (let ((read-both (let step ((i 0)) (lambda () (list n xs)))))
+      (set! n (+ n 2))
+      (set! xs (cons 77 xs))
+      read-both)))
+(define read-rest (make-rest-reader 4 5 6))
+(check "late writes in lambda" (read-rest) '(6 (77 5 6)))
+
+;; The storage used for a loop parameter is recycled on the back edge.
+;; Readers created after the write must keep their own iteration's value.
+(define (read-iterations n)
+  (let spin ((i 0) (prev (lambda () 0)))
+    (set! i (+ i 1))
+    (let ((r (let walk ((j 0)) (lambda () i))))
+      (if (= i n) (list (prev) (r) i) (spin i r)))))
+(check "separate iterations" (read-iterations 4) '(3 4 4))
+
 (if (= failures 0)
     (begin (display "PASS: named-let parameter survives a nested named let that rebinds it") (newline))
     (begin (display "FAIL: ") (display failures) (display " scope checks failed") (newline)

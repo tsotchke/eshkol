@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- JIT and AOT closures returned from nested named lets now retain their
+  own parameters when an unrelated loop mutates a variable with the same
+  name. Readers also observe later writes to the same global, local or
+  parameter, even when the named let itself only reads that binding.
+
 ## [1.4.0-connection] - 2026-12-13
 
 RELEASE CANDIDATE. Planned release date: Sunday, December 13, 2026.
