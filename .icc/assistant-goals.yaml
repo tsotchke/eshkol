@@ -1,84 +1,62 @@
 # Eshkol-side assistant goals. Used by `icc next-action --target eshkol-…`
 # to suggest what to work on next when no specific bug is queued.
 #
-# Order roughly tracks the agent's blocker urgency + the v1.2 milestone.
-# Items get demoted to `done` (delete) once their oracle passes.
+# Refreshed post-v1.4.0-connection (2026-12-16): retired shipped v1.2/v1.3
+# release and HTTP/SSE items; added v1.4.1 / v1.5 priorities covering
+# computational algebraic geometry, validated analysis, Lean/mathlib
+# certificate exchange, Julia/JAX competitive benchmarks, and interop.
 
 goals:
-  - id: agent-blockers-cleared
+  - id: v1.4.1-release-gate-dedup
     priority: high
-    goal: All three eshkol-agent blockers (HTTP/SSE, subprocess pipe contract, durable session persistence) clear on the eshkol side
-    reason: agent productivity is gated on these; everything else they need (live API calls, MCP, durable sessions) waits until the runtime contracts are real
-    tags: [agent, ffi, blockers]
+    goal: Land fail-closed ctest_gate receipt reuse so parallel domain producers (ESHKOL_PRODUCER_JOBS=5) run without build/*_aot races
+    reason: v1.4.0-connection shipped with ESHKOL_PRODUCER_JOBS=1 to avoid concurrent ctest clobbering; parallel receipt reuse restores fast release verification without weakening fail-closed checks
+    tags: [v1.4.1, ci, release-tooling]
 
-  - id: http-sse-streaming
+  - id: v1.4.1-groebner-finitely-presented-schemes
     priority: high
-    goal: Implement SSE streaming in agent_http_client.c (qllm_http_stream_open/next/done/close) so Anthropic streaming, server-sent events, and live token surfaces work
-    depends_on: [agent-blockers-cleared]
-    reason: sync HTTP shipped 2026-05-06; streaming is still stubbed. Without it the agent must batch-poll, which breaks the conversational UX
-    tags: [http, streaming, agent]
+    goal: Harden core.groebner (Buchberger criteria, reduced bases, multimodular Q, F4-style reduction, Hilbert polynomials, syzygies) and wire finitely presented infinite affine/projective schemes and coherent sheaves on top of core.ring
+    reason: Extends Eshkol's exact decidable mathematics programme beyond finite-set enumeration to infinite algebraic varieties without sacrificing exact rational arithmetic or machine-checkability (ADR-0040)
+    tags: [v1.4.1, math, algebraic-geometry, groebner]
 
-  - id: or-null-workaround-cleanup-agent
-    priority: low
-    goal: Replace the remaining `(if X X '())` spellings in the eshkol-agent sources with `(or X '())`
-    reason: "`(or X '())` answers the R7RS value on JIT, AOT and VM (and_or_operand_kinds_{jit,aot,vm}). This tree's lib/ and stdlib carry no Eshkol-level instance; the 20 textual matches in lib/core/compiler/mix/source.esk are quoted Mix-language program data whose `if` is that language's own and stay as they are. The instances left are in the agent repository: lib/services/mcp-client.esk (2), lib/services/messages.esk (2), lib/services/mcp-transport.esk (1); they change there once it builds against a compiler carrying these tests."
-    tags: [agent, cleanup]
-
-  - id: parallel-test-fork-exhaustion
-    priority: medium
-    goal: "Diagnose and fix subprocess fork-exhaustion under heavy ctest load (`/bin/sh: fork: Resource temporarily unavailable`)"
-    depends_on: [agent-blockers-cleared]
-    reason: "basic single-thread spawn is fine; failure mode is concurrent ctest -j with shell pipelines. Likely zombie reaping or fd close ordering. Stress harness needed first"
-    tags: [subprocess, runtime, test-harness]
-
-  - id: stdlib-test-coverage-per-module
-    priority: medium
-    goal: Every module under lib/core has at least one regression test and a "known builtins" entry
-    reason: silent stdlib regressions are caught by ICC oracle's stdlib-ready criterion, but only if a test exists for each. Currently coverage is patchy
-    tags: [stdlib, tests]
-
-  - id: v1.2-release-cut
-    priority: medium
-    goal: All v1.2 oracle criteria green; cut the v1.2-scale release
-    depends_on: [agent-blockers-cleared, http-sse-streaming]
-    reason: model serialization, image I/O, per-thread arenas, error messages — all the v1.2 roadmap items shipped, just need the gating audit and the release artifacts
-    tags: [release, milestone]
-
-  - id: v1.3-native-image-io
+  - id: v1.4.1-competitive-benchmarks-julia-jax
     priority: high
-    goal: Replace deps/stb image I/O with native platform APIs (CoreGraphics on macOS, libpng/libjpeg/libwebp on Linux, GDI+ on Windows) and remove deps/stb from the tree
-    reason: "Last remaining v1.3-evolve oracle FAIL (native_image_io_no_stb). Eshkol's policy is to not vendor third-party media decoders; v1.3 commits to native-only.  Touches lib/core/image_io.c plus CMake find_package() additions per platform."
-    tags: [v1.3, media, vendoring]
+    goal: Extend benchmarks/competitive_suite.py with reproducible head-to-head Julia (ForwardDiff/Enzyme) and JAX harnesses across both Eshkol-strong axes (nested AD, flat RSS, Ozaki-II GEMM, exact rationals) and standard dense workloads
+    reason: External credibility requires reproducible third-party-comparable benchmarks reporting both wins and losses transparently with hardware receipts
+    tags: [v1.4.1, benchmarks, ad, performance]
+
+  - id: v1.4.1-validated-ode-pde-enclosures
+    priority: medium
+    goal: Build validated ODE/PDE integrators and global optimization enclosures on top of Eshkol's rigorous? outward-rounded intervals and Makino-Berz Taylor models (ADR-0050)
+    reason: Brings continuous infinite-dimensional analysis into Eshkol's machine-checkable envelope with proven remainder bounds
+    tags: [v1.4.1, math, rigorous-numerics, taylor-models]
+
+  - id: v1.4.1-python-cabi-kernel-interop
+    priority: medium
+    goal: Ship a drop-in Python / NumPy / C-ABI shared-library interop bridge so external users can compile and call Eshkol AD/math kernels incrementally without rewriting their codebase
+    reason: Lowers ecosystem adoption friction by letting scientific Python and C++ teams adopt Eshkol per-kernel
+    tags: [v1.4.1, interop, ecosystem, ffi]
 
   - id: v1.3-input2-conv-batchnorm-layernorm-attention
     priority: medium
     goal: Wire `input2` into the AD tape nodes created by the conv2d / batchnorm / layernorm / attention forward sites so gradient flows to both operands
     reason: "tensor-matmul already does this (verified by ICC matmul_kernel_grad_nonzero probe). The other four kernels emit tape nodes but leave `input2` null; the backward kernels in lib/backend/tensor_backward.cpp already gate on `if (node->input2)`."
-    tags: [v1.3, autodiff, codegen]
+    tags: [v1.4.1, autodiff, codegen]
+
+  - id: stdlib-test-coverage-per-module
+    priority: medium
+    goal: Every module under lib/core has at least one regression test and a "known builtins" entry
+    reason: silent stdlib regressions are caught by ICC oracle's stdlib-ready criterion, but only if a test exists for each
+    tags: [stdlib, tests]
 
   - id: v1.3-pgo-workload-and-merge
     priority: low
     goal: Pick a canonical PGO training workload + script the llvm-profdata merge step so `cmake -DESHKOL_PGO=use` is one-shot reproducible
-    reason: "Build scaffold landed (cmake -DESHKOL_PGO=generate/use). What's missing is the documented sequence of `eshkol-run` invocations that produces a representative profile (probably v1_2 edge-case suite + the smoke harness + a couple of canonical examples)."
-    tags: [v1.3, pgo, release-tooling]
+    reason: Build scaffold landed (cmake -DESHKOL_PGO=generate/use); canonical reproducible workload and merge script remain
+    tags: [v1.4.1, pgo, release-tooling]
 
-  - id: v1.3-release-cut
-    priority: low
-    goal: All v1.3-evolve oracle criteria green; cut the v1.3-evolve release
-    depends_on: [v1.3-native-image-io]
-    reason: "Foundation landed: ICC oracle + production-audit profile + smoke probes + regression tests + PGO scaffold + ROADMAP audit (commit 7feeba03). 9/10 PASS, 1 WARN. The remaining WARN is the deps/stb removal."
-    tags: [v1.3, release, milestone]
-
-  - id: agent-side-migration
+  - id: v2.0-lean4-mathlib-certificate-exchange
     priority: medium
-    goal: Update eshkol-agent to use the new HTTP/subprocess contracts instead of the legacy "explicit unavailable" wrappers
-    depends_on: [agent-blockers-cleared]
-    reason: runtime now has real implementations; agent code hasn't switched yet. Bridge work in eshkol-agent, not eshkol itself
-    tags: [agent, migration, cross-repo]
-
-  - id: hardening-epics
-    priority: low
-    goal: Work through the hardening epics (memory-safety / input-validation / concurrency / resource-management / security-surface / determinism)
-    depends_on: [v1.2-release-cut]
-    reason: pre-1.0 stability surface; not blocking shipping but blocking "production ready" claim
-    tags: [hardening, audit]
+    goal: Extend verification/lean-kernel proof replay from self-contained Eshkol theorems to bidirectional Lean 4 / mathlib certificate export and import (ADR-0047, ADR-0061)
+    reason: Enables interop with infinite-object theorems in mathlib while keeping Eshkol's executable exact core fast and self-verifying
+    tags: [v2.0, verification, lean4, mathlib]
