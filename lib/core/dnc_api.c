@@ -67,7 +67,7 @@ typedef struct dnc_tensor_layout {
 static DncHandle* dnc_extract_handle(const eshkol_tagged_value_t* tv) {
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return NULL;
     void* ptr = (void*)(uintptr_t)tv->data.ptr_val;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
     if (hdr->subtype != HEAP_SUBTYPE_DNC) return NULL;
     return (DncHandle*)ptr;
 }
@@ -98,7 +98,7 @@ static double* dnc_read_vector(const eshkol_tagged_value_t* tv, int64_t* out_len
     *out_len = 0;
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return NULL;
     void* ptr = (void*)(uintptr_t)tv->data.ptr_val;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
 
     if (hdr->subtype == HEAP_SUBTYPE_TENSOR) {
         dnc_tensor_layout_t* t = (dnc_tensor_layout_t*)ptr;

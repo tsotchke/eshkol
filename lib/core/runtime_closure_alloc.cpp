@@ -180,23 +180,20 @@ eshkol_closure_t* arena_allocate_closure_with_header(arena_t* arena, uint64_t fu
         eshkol_error("Closure payload exceeds uint32_t header limit");
         return nullptr;
     }
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
-    total = (total + 7) & ~((size_t)7);
+    size_t total = ESHKOL_OBJECT_HEADER_SIZE + data_size;
+    total = (total + ESHKOL_OBJECT_PAYLOAD_ALIGN - 1) & ~((size_t)ESHKOL_OBJECT_PAYLOAD_ALIGN - 1);
 
-    auto* mem = (uint8_t*)arena_allocate_aligned(arena, total, 8);
+    auto* mem = (uint8_t*)arena_allocate_aligned(arena, total, ESHKOL_OBJECT_PAYLOAD_ALIGN);
     if (!mem) {
         eshkol_error("Failed to allocate closure with header");
         return nullptr;
     }
 
-    auto* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = (actual_num_captures == 0) ?
+    uint8_t closure_subtype = (actual_num_captures == 0) ?
         CALLABLE_SUBTYPE_LAMBDA_SEXPR : CALLABLE_SUBTYPE_CLOSURE;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    eshkol_stamp_object_header(mem, closure_subtype, 0, (uint32_t)data_size);
 
-    auto* closure = (eshkol_closure_t*)(mem + sizeof(eshkol_object_header_t));
+    auto* closure = (eshkol_closure_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
     closure->func_ptr = func_ptr;
     closure->sexpr_ptr = sexpr_ptr;
     closure->name = name;

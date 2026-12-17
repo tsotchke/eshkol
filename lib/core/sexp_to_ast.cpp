@@ -63,7 +63,7 @@ inline bool is_pair(eshkol_tagged_value_t value) {
 inline bool is_symbol(eshkol_tagged_value_t value) {
     if (value.type == ESHKOL_VALUE_SYMBOL) return true;
     if (value.type == ESHKOL_VALUE_HEAP_PTR && value.data.ptr_val != 0) {
-        eshkol_object_header_t* hdr =
+        eshkol_object_header_active_t* hdr =
             ESHKOL_GET_HEADER((void*)(uintptr_t)value.data.ptr_val);
         return hdr->subtype == HEAP_SUBTYPE_SYMBOL;
     }

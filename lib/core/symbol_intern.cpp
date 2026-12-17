@@ -65,18 +65,14 @@ std::unordered_map<std::string, InternedEntry> g_interned_symbols;
  */
 char* alloc_symbol_block(const char* src, size_t len) {
     if (len > ESHKOL_OBJECT_MAX_PAYLOAD_BYTES - 1 ||
-        len > SIZE_MAX - sizeof(eshkol_object_header_t) - 1) {
+        len > SIZE_MAX - ESHKOL_OBJECT_HEADER_SIZE - 1) {
         return nullptr;
     }
-    size_t header_sz = sizeof(eshkol_object_header_t);
+    size_t header_sz = ESHKOL_OBJECT_HEADER_SIZE;
     size_t total = header_sz + len + 1;
     uint8_t* block = static_cast<uint8_t*>(std::malloc(total));
     if (!block) return nullptr;
-    eshkol_object_header_t* hdr = reinterpret_cast<eshkol_object_header_t*>(block);
-    hdr->subtype = HEAP_SUBTYPE_SYMBOL;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = static_cast<uint32_t>(len + 1);
+    eshkol_stamp_object_header(block, HEAP_SUBTYPE_SYMBOL, 0, static_cast<uint32_t>(len + 1));
     char* data = reinterpret_cast<char*>(block + header_sz);
     std::memcpy(data, src, len);
     data[len] = '\0';
@@ -88,7 +84,7 @@ char* alloc_symbol_block(const char* src, size_t len) {
 void free_symbol_block(char* symbol_ptr) {
     if (!symbol_ptr) return;
     std::free(reinterpret_cast<uint8_t*>(symbol_ptr) -
-              sizeof(eshkol_object_header_t));
+              ESHKOL_OBJECT_HEADER_SIZE);
 }
 
 /** Free every interned symbol's backing block and clear the table.

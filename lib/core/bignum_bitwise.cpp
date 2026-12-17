@@ -308,7 +308,7 @@ void eshkol_bignum_bitwise_tagged(arena_t* arena,
     auto to_bignum = [&](const eshkol_tagged_value_t* val) -> const eshkol_bignum_t* {
         if (!val) return nullptr;
         if (val->type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
+            eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
             if (hdr->subtype == HEAP_SUBTYPE_BIGNUM) {
                 return (const eshkol_bignum_t*)val->data.ptr_val;
             }

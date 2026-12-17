@@ -533,9 +533,10 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
     if (st.failed) return old_data;
     if (void* fwd = st.lookup(old_data)) return fwd;
 
-    auto* h = (eshkol_object_header_t*)((uint8_t*)old_data - sizeof(eshkol_object_header_t));
-    const size_t total = sizeof(eshkol_object_header_t) + h->size;
-    if (h->size == 0) { if (st.abort_on_refusal) st.refuse(); return old_data; }
+    auto* h = ESHKOL_GET_HEADER_ACTIVE(old_data);
+    const uint32_t obj_size = ESHKOL_GET_OBJ_SIZE(old_data);
+    const size_t total = ESHKOL_OBJECT_HEADER_SIZE + obj_size;
+    if (obj_size == 0) { if (st.abort_on_refusal) st.refuse(); return old_data; }
     // Plausibility guard: every live producer of tagged heap values allocates
     // through the *_with_header paths, but a handful of legacy helpers
     // (arena_allocate_tagged_cons_cell, arena_create_*_cons) emit HEADERLESS
@@ -543,11 +544,11 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
     // are arbitrary. A garbage size would make the memcpy below read/allocate
     // wildly; cap it at the region's own footprint upper bound. Skipping the
     // copy degrades to the pre-ESH-0214c shallow behavior for that node only.
-    if (h->size > (uint32_t)0x10000000u) {  // 256MB: far above any real object
+    if (obj_size > (uint32_t)0x10000000u) {  // 256MB: far above any real object
         st.refuse();
         eshkol_warn("region evacuate: implausible object size %u at %p; "
                     "leaving in place (headerless allocation?)",
-                    (unsigned)h->size, old_data);
+                    (unsigned)obj_size, old_data);
         return old_data;
     }
 
@@ -558,7 +559,7 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
         return old_data;
     }
     std::memcpy(raw, h, total);
-    void* new_data = (uint8_t*)raw + sizeof(eshkol_object_header_t);
+    void* new_data = (uint8_t*)raw + ESHKOL_OBJECT_HEADER_SIZE;
     st.record(old_data, new_data);
     st.copies++;
 
@@ -575,8 +576,7 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
     // EVAC_LEAF (see EVAC_TAYLOR above), so this branch is structurally
     // unreachable for it now.
     if (k == EVAC_LEAF) {
-        const auto* dh = (const eshkol_object_header_t*)
-            ((const uint8_t*)new_data - sizeof(eshkol_object_header_t));
+        const auto* dh = ESHKOL_GET_HEADER_ACTIVE(new_data);
         // No default: the watchlist is a decision about every subtype, so a
         // NEW subtype must be placed on it or off it explicitly. A default
         // would put every future subtype silently in the "not watched" half —

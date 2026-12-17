@@ -586,7 +586,7 @@ static eshkol_tensor_t* tagged_tensor_or_null(const eshkol_tagged_value_t* v) {
     if (!v || (uint8_t)(v->type & 0x0F) != ESHKOL_VALUE_HEAP_PTR || !v->data.ptr_val)
         return nullptr;
     void* ptr = (void*)(uintptr_t)v->data.ptr_val;
-    const eshkol_object_header_t* header = ESHKOL_GET_HEADER(ptr);
+    const eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(ptr);
     if (!header || header->subtype != HEAP_SUBTYPE_TENSOR) return nullptr;
     return static_cast<eshkol_tensor_t*>(ptr);
 }

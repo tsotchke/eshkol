@@ -352,7 +352,7 @@ void eshkol_kb_load_tagged(arena_t* arena,
         return;
     }
     void* path_ptr = (void*)(uintptr_t)path_tv->data.ptr_val;
-    eshkol_object_header_t* path_hdr = ESHKOL_GET_HEADER(path_ptr);
+    eshkol_object_header_active_t* path_hdr = ESHKOL_GET_HEADER(path_ptr);
     if (path_hdr->subtype != HEAP_SUBTYPE_STRING) {
         eshkol_error("kb-load: first argument is not a string path (subtype=%u)",
             (unsigned)path_hdr->subtype);
