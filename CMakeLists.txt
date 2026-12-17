@@ -2655,6 +2655,7 @@ set(ESHKOL_RUNTIME_CORE_SRC
   lib/core/escape_ledger.c
   lib/core/residence.c
   lib/core/ring_carrier.c
+  lib/core/ring_carrier_tagged.cpp
   lib/core/reader_limits.c
   lib/core/ad_tape_builtins.c
   lib/core/bignum.cpp
@@ -20551,6 +20552,21 @@ if(BUILD_TESTING)
     set_tests_properties(ring_carrier_test PROPERTIES
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: ring_carrier_test"
+    )
+    add_executable(ring_carrier_tagged_test
+        tests/core/ring_carrier_tagged_test.cpp
+        lib/core/ring_carrier_tagged.cpp
+        lib/core/ring_carrier.c
+        lib/core/layout_registry.c
+    )
+    target_include_directories(ring_carrier_tagged_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${CMAKE_CURRENT_BINARY_DIR}/inc
+    )
+    add_test(NAME ring_carrier_tagged_test COMMAND ring_carrier_tagged_test)
+    set_tests_properties(ring_carrier_tagged_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: ring_carrier_tagged_test"
     )
     add_test(NAME zx_compact_extract_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/zx_compact_extract_test.esk"
