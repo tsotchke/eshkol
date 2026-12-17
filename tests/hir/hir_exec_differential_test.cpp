@@ -269,8 +269,19 @@ int main() {
     run_case("or_shortcircuit", "(if (or (> 1 2) (= 5 5)) 42 0)", 42);
     run_case("set_mutable", "(let ((x 10)) (begin (set! x (+ x 32)) x))", 42);
     run_case("owned_move_region", "(with-region (let ((x (owned 40))) (+ (move x) 2)))", 42);
-    /* User function call + HIR inlining (LLVM executes both direct call and inlined; VM executes inlined opt) */
+    /* User function call + HIR inlining + self/mutual recursion (LLVM unopt == LLVM opt) */
     run_case("define_fn_inline", "(define (add1 n) (+ n 1)) (add1 41)", 42, /*test_vm=*/false);
+    run_case("recursive_fact10",
+             "(define (fact n) (if (<= n 1) 1 (* n (fact (- n 1))))) (fact 10)",
+             3628800, /*test_vm=*/false);
+    run_case("recursive_fib10",
+             "(define (fib n) (if (<= n 1) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 10)",
+             55, /*test_vm=*/false);
+    run_case("mutual_recursion",
+             "(define (is-even n) (if (= n 0) 1 (is-odd (- n 1)))) "
+             "(define (is-odd n) (if (= n 0) 0 (is-even (- n 1)))) "
+             "(+ (* (is-even 10) 40) (* (is-odd 9) 2))",
+             42, /*test_vm=*/false);
 
     if (g_fail == 0) {
         std::printf("PASS: hir_exec_differential_test (%d/%d checks passed — 4-way LLVM/VM unopt/opt parity)\n",

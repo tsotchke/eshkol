@@ -32,6 +32,19 @@ public:
     }
 
     bool emit_module(std::string* error_out) {
+        /* Pre-declare all top-level function definitions so mutual recursion works. */
+        for (HirNodeId root : mod_.roots()) {
+            const HirNode* rn = mod_.node(root);
+            if (!rn || rn->kind != HirKind::Define || rn->text.empty() || rn->children.empty()) continue;
+            const HirNode* ln = mod_.node(rn->children[0]);
+            if (!ln || ln->kind != HirKind::Lambda) continue;
+            std::vector<llvm::Type*> param_tys(ln->bindings.size(), i64_ty_);
+            llvm::FunctionType* fty = llvm::FunctionType::get(i64_ty_, param_tys, false);
+            llvm::Function* lfn = llvm::Function::Create(
+                fty, llvm::Function::InternalLinkage, rn->text, lmod_);
+            user_funcs_[rn->text] = lfn;
+        }
+
         llvm::FunctionType* main_ty = llvm::FunctionType::get(i64_ty_, false);
         llvm::Function* main_fn = llvm::Function::Create(
             main_ty, llvm::Function::ExternalLinkage, "eshkol_hir_main", lmod_);
@@ -128,12 +141,21 @@ private:
                 const std::string fname = n->text.empty()
                                               ? ("hir_lambda_" + std::to_string(lambda_counter_++))
                                               : n->text;
-                std::vector<llvm::Type*> param_tys(n->bindings.size(), i64_ty_);
-                llvm::FunctionType* fty = llvm::FunctionType::get(i64_ty_, param_tys, false);
-                llvm::Function* lfn = llvm::Function::Create(
-                    fty, llvm::Function::InternalLinkage, fname, lmod_);
+                llvm::Function* lfn = nullptr;
                 if (!n->text.empty()) {
-                    user_funcs_[n->text] = lfn;
+                    auto existing = user_funcs_.find(n->text);
+                    if (existing != user_funcs_.end() && existing->second && existing->second->empty()) {
+                        lfn = existing->second;
+                    }
+                }
+                if (!lfn) {
+                    std::vector<llvm::Type*> param_tys(n->bindings.size(), i64_ty_);
+                    llvm::FunctionType* fty = llvm::FunctionType::get(i64_ty_, param_tys, false);
+                    lfn = llvm::Function::Create(
+                        fty, llvm::Function::InternalLinkage, fname, lmod_);
+                    if (!n->text.empty()) {
+                        user_funcs_[n->text] = lfn;
+                    }
                 }
                 llvm::BasicBlock* saved_bb = builder_.GetInsertBlock();
                 auto saved_pt = builder_.GetInsertPoint();
