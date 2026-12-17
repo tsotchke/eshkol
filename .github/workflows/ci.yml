@@ -1422,6 +1422,329 @@ jobs:
   # when it is skipped GitHub reports one correctly-named check run --
   # see scripts/check_required_context_consistency.py on why that
   # distinction is load-bearing.
+  # ─────────────────────────────────────────────────────────────────────
+  # LLVM 23 compile checks (advisory).
+  #
+  # PR #994 widened two `#if LLVM_VERSION_MAJOR >= 23` guards (repl_jit.cpp
+  # and tests/toolchain/jit_windows_x64_unwind_test.cpp) to the LLVM 23
+  # ObjectLinkingLayerCreator ABI. Both sites are otherwise untested on the
+  # LLVM 21 hosted matrix, so this is the only CI coverage for the 23
+  # branch. These jobs build, then immediately exercise the JIT path via a
+  # smoke target — they do not run the full test suite.
+  #
+  # Advisory on purpose: continue-on-error means these can never block a
+  # merge, and they are NOT required contexts (adding them to branch
+  # protection would also require a docs-only-context stub, which is the
+  # concern the bench-smoke comment calls out). Each uses a job-local LLVM
+  # 23 instead of the global LLVM_MAJOR env, so the LLVM 21 matrix is
+  # untouched. Placed before quantum-macos in the file, after pillars-
+  # readiness.
+  # ─────────────────────────────────────────────────────────────────────
+  llvm23-compile-check:
+    name: llvm23-compile-check (linux x64)
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only == 'false'
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    timeout-minutes: 60
+    env:
+      LLVM23_MAJOR: '23'
+      LLVM23_DIR: /usr/bin/llvm-config-23
+      LLVM23_BUILD_DIR: build-llvm23
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install toolchain (Linux LLVM 23)
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euxo pipefail
+          scripts/ci_retry.sh --attempts 3 --base-delay 10 -- \
+            wget --timeout=20 --tries=1 -qO "$RUNNER_TEMP/llvm-snapshot.gpg.key" \
+            https://apt.llvm.org/llvm-snapshot.gpg.key
+          sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc < "$RUNNER_TEMP/llvm-snapshot.gpg.key" >/dev/null
+          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-${LLVM23_MAJOR} main" | sudo tee /etc/apt/sources.list.d/llvm23.list
+          scripts/ci_retry.sh --attempts 4 --base-delay 15 -- \
+            sudo apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
+          scripts/ci_retry.sh --attempts 3 --base-delay 15 -- \
+            sudo apt-get install -y -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+            cmake ninja-build \
+            llvm-${LLVM23_MAJOR} llvm-${LLVM23_MAJOR}-dev lld-${LLVM23_MAJOR} clang-${LLVM23_MAJOR} \
+            libclang-rt-${LLVM23_MAJOR}-dev libreadline-dev pkg-config libssl-dev libncurses-dev \
+            libpcre2-dev libsqlite3-dev git python3 python3-clang-${LLVM23_MAJOR}
+          sudo ln -sf "/usr/bin/ld.lld-${LLVM23_MAJOR}" /usr/bin/ld.lld
+          ld.lld --version
+
+      - name: Configure LLVM 23 build
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S . -B "${LLVM23_BUILD_DIR}" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="clang-${LLVM23_MAJOR}" \
+            -DCMAKE_CXX_COMPILER="clang++-${LLVM23_MAJOR}" \
+            -DESHKOL_REQUIRED_LLVM_MAJOR="${LLVM23_MAJOR}" \
+            -DLLVM_CONFIG_EXECUTABLE="${LLVM23_DIR}" \
+            -DESHKOL_XLA_ENABLED=OFF \
+            -DESHKOL_GPU_ENABLED=OFF \
+            -DESHKOL_BUILD_TESTS=ON
+
+      - name: Build compiler, REPL and JIT test target
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake --build "${LLVM23_BUILD_DIR}" --parallel \
+            --target eshkol-run eshkol-repl test_repl_jit_executetagged
+
+      - name: Run JIT smoke test (LLVM 23 branch of repl_jit.cpp)
+        timeout-minutes: 5
+        shell: bash
+        env:
+          ESHKOL_LIB_DIR: ${{ github.workspace }}/${{ env.LLVM23_BUILD_DIR }}
+        run: |
+          set -euxo pipefail
+          ctest --test-dir "${LLVM23_BUILD_DIR}" --output-on-failure \
+            --no-tests=error --timeout 120 \
+            -R '^test_repl_jit_executetagged$'
+          python3 scripts/repl_smoke.py --repl "${LLVM23_BUILD_DIR}/eshkol-repl" --cwd .
+
+      - name: Upload LLVM 23 evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: llvm23-linux-compile-check-${{ github.sha }}
+          path: |
+            ${{ env.LLVM23_BUILD_DIR }}/Testing/Temporary/
+          if-no-files-found: warn
+
+  windows-x64-llvm23-compile-check:
+    name: windows-x64-llvm23-compile-check (advisory)
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only == 'false'
+    runs-on: windows-2022
+    continue-on-error: true
+    timeout-minutes: 90
+    env:
+      LLVM23_VERSION: '23.1.7'
+      LLVM23_BUILD_DIR: build-llvm23
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Cache and install LLVM 23 SDK
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $llvmVersion = '${{ env.LLVM23_VERSION }}'
+          $llvmRoot = "C:\src\clang+llvm-$llvmVersion-x86_64-pc-windows-msvc"
+          $llvmCmakeDir = "$llvmRoot\lib\cmake\llvm"
+          $archiveLeaf = "clang+llvm-$llvmVersion-x86_64-pc-windows-msvc.tar.xz"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$llvmVersion/$archiveLeaf"
+
+          New-Item -ItemType Directory -Force -Path 'C:\src' | Out-Null
+          if (Test-Path $llvmRoot) { Remove-Item -LiteralPath $llvmRoot -Recurse -Force }
+
+          try {
+            Add-MpPreference -ExclusionPath 'C:\src', $env:RUNNER_TEMP -ErrorAction Stop
+          } catch {
+            Write-Host "Add-MpPreference failed (non-fatal, proceeding): $_"
+          }
+
+          $archive = "$env:RUNNER_TEMP\llvm23-x86_64.tar.xz"
+          Write-Host "Downloading $url"
+          curl.exe --fail --location --connect-timeout 30 --speed-limit 102400 --speed-time 60 --retry 5 --retry-delay 5 --retry-all-errors --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw "curl download failed (exit $LASTEXITCODE)" }
+
+          Write-Host "Extracting..."
+          $use7z = [bool](Get-Command 7z -ErrorAction SilentlyContinue)
+          if ($use7z) {
+            $innerTar = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetFileNameWithoutExtension($archive))
+            & 7z x $archive "-o$env:RUNNER_TEMP" -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "7z extraction of .tar.xz failed (exit $LASTEXITCODE)" }
+            & 7z x $innerTar "-oC:\src" -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "7z extraction of .tar failed (exit $LASTEXITCODE)" }
+            Remove-Item -LiteralPath $innerTar -Force -ErrorAction SilentlyContinue
+          } else {
+            Write-Host "7z not found on PATH, falling back to tar"
+            tar -xf $archive -C C:\src
+            if ($LASTEXITCODE -ne 0) { throw "tar extraction failed (exit $LASTEXITCODE)" }
+          }
+
+          if (-not (Test-Path "$llvmCmakeDir\LLVMConfig.cmake")) {
+            throw "LLVMConfig.cmake not found at $llvmCmakeDir - extraction may have failed"
+          }
+          Write-Host "LLVM $llvmVersion ready at $llvmRoot"
+
+          "LLVM_DIR=$llvmCmakeDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LLVM_HOME=$llvmRoot"       | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$llvmRoot\bin"           | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Configure LLVM 23 build
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $hostCxx = "$env:LLVM_HOME\bin\clang++.exe"
+          if (-not (Test-Path $hostCxx)) {
+            throw "clang++.exe not found in LLVM SDK at $hostCxx"
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe not found; cannot locate a Visual Studio generator"
+          }
+          $cmakeArgs = @(
+            '-S', '.',
+            '-B', '${{ env.LLVM23_BUILD_DIR }}',
+            '-DESHKOL_BUILD_TESTS=ON',
+            '-DESHKOL_REQUIRED_LLVM_MAJOR=23',
+            '-DESHKOL_TEST_WINDOWS_JIT_REGRESSIONS=ON',
+            "-DESHKOL_HOST_CXX_COMPILER=$hostCxx",
+            "-DESHKOL_XLA_ENABLED=OFF",
+            "-DESHKOL_GPU_ENABLED=OFF",
+            "-DESHKOL_STDLIB_TARGET_CPU=generic",
+            "-DESHKOL_STDLIB_TARGET_FEATURES=",
+            "-DLLVM_DIR=$env:LLVM_DIR"
+          )
+          $generator = $null
+          foreach ($candidate in @(
+              @{ name = 'Visual Studio 18 2026'; version = '[18.0,19.0)' },
+              @{ name = 'Visual Studio 17 2022'; version = '[17.0,18.0)' }
+            )) {
+            $install = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -version $candidate.version -property installationPath
+            if ($LASTEXITCODE -eq 0 -and $install) {
+              $generator = $candidate.name
+              Write-Host "Using CMake generator '$generator' from $install"
+              break
+            }
+          }
+          if (-not $generator) {
+            throw "No supported Visual Studio CMake generator found"
+          }
+          $cmakeArgs += @('-G', $generator, '-A', 'x64', '-T', 'ClangCL')
+          & cmake @cmakeArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build compiler and LLVM 23-guarded test targets
+        timeout-minutes: 40
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $targets = @(
+            'eshkol-run', 'eshkol-repl',
+            'jit_windows_x64_unwind_test',
+            'windows_x64_continuation_restore_test',
+            'jit_parallel_init_test'
+          )
+          cmake --build "${{ env.LLVM23_BUILD_DIR }}" --config Release --target @targets --parallel
+
+      - name: Run JIT regression probes (LLVM 23 branch of jit_windows_x64_unwind_test.cpp)
+        if: always()
+        timeout-minutes: 15
+        shell: python
+        env:
+          BUILD_DIR: ${{ env.LLVM23_BUILD_DIR }}
+        run: |
+          import json
+          import os
+          import pathlib
+          import subprocess
+          import sys
+          import tempfile
+          import codecs
+          from io import StringIO
+
+          build = pathlib.Path(os.environ["BUILD_DIR"])
+          regex = "^(jit_windows_x64_unwind_test|windows_x64_continuation_restore_test|jit_parallel_init_test)$"
+
+          class Tee:
+              def __init__(self, path):
+                  self.file = path.open("w", encoding="utf-8", errors="replace")
+              def write(self, text):
+                  sys.stdout.write(text)
+                  self.file.write(text)
+                  self.file.flush()
+              def flush(self):
+                  sys.stdout.flush()
+                  self.file.flush()
+
+          out = Tee(pathlib.Path(os.environ["RUNNER_TEMP"]) / "windows-x64-llvm23.log")
+          try:
+              def run(argv):
+                  print("$ " + " ".join(argv), file=out)
+                  proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                          stderr=subprocess.STDOUT, bufsize=0)
+                  decoder = codecs.getincrementaldecoder("utf-8")("replace")
+                  while True:
+                      chunk = proc.stdout.read(65536)
+                      if not chunk:
+                          break
+                      out.write(decoder.decode(chunk))
+                  tail = decoder.decode(b"", final=True)
+                  if tail:
+                      out.write(tail)
+                  rc = proc.wait()
+                  if rc:
+                      out.write("command failed with exit %d: %s\n" % (rc, argv[0]))
+                      raise SystemExit(rc)
+
+              def capture_inventory(argv):
+                  print("$ " + " ".join(argv), file=out)
+                  with tempfile.TemporaryFile() as errfile:
+                      proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                              stderr=errfile, bufsize=0)
+                      decoder = codecs.getincrementaldecoder("utf-8")("replace")
+                      text = StringIO()
+                      while True:
+                          chunk = proc.stdout.read(65536)
+                          if not chunk:
+                              break
+                          decoded = decoder.decode(chunk)
+                          text.write(decoded)
+                          out.write(decoded)
+                      tail = decoder.decode(b"", final=True)
+                      if tail:
+                          text.write(tail)
+                          out.write(tail)
+                      rc = proc.wait()
+                      errfile.seek(0)
+                      err_decoder = codecs.getincrementaldecoder("utf-8")("replace")
+                      while True:
+                          chunk = errfile.read(65536)
+                          if not chunk:
+                              break
+                          out.write(err_decoder.decode(chunk))
+                      tail = err_decoder.decode(b"", final=True)
+                      if tail:
+                          out.write(tail)
+                  if rc:
+                      out.write("ctest inventory failed with exit %d\n" % rc)
+                      raise SystemExit(rc)
+                  return text.getvalue()
+
+              inventory_text = capture_inventory(["ctest", "--test-dir", str(build), "-C", "Release",
+                                                "--show-only=json-v1", "-R", regex])
+              rows = json.loads(inventory_text).get("tests", [])
+              actual = [row.get("name") for row in rows]
+              if len(actual) != 3 or len(set(actual)) != 3:
+                  out.write("CTest inventory must contain exactly three unique tests: %r\n" % actual)
+                  raise SystemExit(1)
+
+              run(["ctest", "--test-dir", str(build), "-C", "Release",
+                   "--no-tests=error", "--output-on-failure", "--timeout", "900", "-R", regex])
+          finally:
+              out.file.close()
+
+      - name: Upload LLVM 23 evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-llvm23-compile-check-${{ github.sha }}
+          path: |
+            ${{ env.LLVM23_BUILD_DIR }}/Testing/Temporary/
+          if-no-files-found: warn
+
   quantum-macos:
     name: quantum-macos (advisory)
     needs: changes
