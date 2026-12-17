@@ -329,6 +329,22 @@ public:
                                         const char* runtime_fn =
                                             "eshkol_region_write_barrier_into");
 
+    /**
+     * Slot form of emitRegionWriteBarrier for a store whose exact destination
+     * slot is known (vector-set! on a Scheme vector, set-car!, set-cdr!).
+     * Calls eshkol_region_write_barrier_slot_into, which defers promotion of a
+     * region object to the release of its region, so the stored object keeps
+     * its identity while the region is live.
+     *
+     * @param dst_ptr      Data pointer of the container.
+     * @param slot_ptr     Address of the tagged slot the result is stored into.
+     * @param tagged_value The value being stored (must be taggedValueType()).
+     * @return             The value to store into @p slot_ptr.
+     */
+    llvm::Value* emitRegionWriteBarrierSlot(llvm::Value* dst_ptr,
+                                            llvm::Value* slot_ptr,
+                                            llvm::Value* tagged_value);
+
     // === Runtime Guard Failure (catchable raise) ===
 
     /**

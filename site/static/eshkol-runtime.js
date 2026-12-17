@@ -3012,6 +3012,14 @@ class EshkolRuntime {
                     const o = Number(out), v = Number(value);
                     new Uint8Array(buf).copyWithin(o, v, v + 16);
                 },
+                // Slot form (vector-set!, set-car!, set-cdr!): identical here; with no
+                // regions there is nothing to defer.
+                eshkol_region_write_barrier_slot_into: (out, _dst, _slot, value) => {
+                    const buf = rt._importedMemory?.buffer || rt.instance?.exports?.memory?.buffer;
+                    if (!buf || !out || !value) return;
+                    const o = Number(out), v = Number(value);
+                    new Uint8Array(buf).copyWithin(o, v, v + 16);
+                },
                 // Range form (vector-copy!): slots already populated by the
                 // preceding memmove; nothing to promote -> genuine no-op.
                 eshkol_region_write_barrier_range: () => {},

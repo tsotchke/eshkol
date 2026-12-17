@@ -9282,6 +9282,45 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         TIMEOUT 120 LABELS "toolchain;build"
         PASS_REGULAR_EXPRESSION "RESULT: PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
 
+    # A region object stored into a longer-lived container (vector-set!,
+    # set-car!, set-cdr!) keeps its identity while the region is live: the
+    # write barrier records the slot and promotes at the region's release
+    # (region_flush_remembered), so updates through the held reference are seen
+    # through the container before and after exit. Same program on JIT, AOT and
+    # the bytecode VM, whose non-moving evacuator is the reference.
+    add_test(
+        NAME region_store_identity_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_store_identity_test.esk" -L"${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(region_store_identity_jit
+        PROPERTIES
+            TIMEOUT 300
+            ENVIRONMENT "ESHKOL_ARENA_POISON=1"
+            PASS_REGULAR_EXPRESSION "region store identity: ALL PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL|LLVM module verification failed|fatal signal")
+    add_test(
+        NAME region_store_identity_aot
+        COMMAND sh -c
+            "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/region_store_identity_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_store_identity_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' && ESHKOL_ARENA_POISON=1 '${CMAKE_CURRENT_BINARY_DIR}/region_store_identity_aot'")
+    set_tests_properties(region_store_identity_aot
+        PROPERTIES
+            TIMEOUT 600
+            PASS_REGULAR_EXPRESSION "region store identity: ALL PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL|LLVM module verification failed|fatal signal")
+    # Not `if(TARGET eshkol-vm-standalone-test)`: that target is defined further
+    # down this file, so the probe would read false here and drop the VM route.
+    # NOT WIN32 is the condition that governs the target's own definition.
+    if(NOT WIN32)
+        add_test(
+            NAME region_store_identity_vm
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' --profile hosted-vm --emit-eskb '${CMAKE_CURRENT_BINARY_DIR}/region_store_identity.eskb' '${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/region_store_identity_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' && '$<TARGET_FILE:eshkol-vm-standalone-test>' '${CMAKE_CURRENT_BINARY_DIR}/region_store_identity.eskb'")
+        set_tests_properties(region_store_identity_vm
+            PROPERTIES
+                TIMEOUT 600
+                PASS_REGULAR_EXPRESSION "region store identity: ALL PASS"
+                FAIL_REGULAR_EXPRESSION "FAIL|fatal signal")
+    endif()
+
     if(UNIX AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
         add_test(NAME llvm_codegen_definition COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/codegen_definition_test.py" "${CMAKE_CURRENT_BINARY_DIR}")

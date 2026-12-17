@@ -2840,6 +2840,13 @@ class EshkolRepl {
                     const o = Number(out), v = Number(value);
                     new Uint8Array(this.memory.buffer).copyWithin(o, v, v + 16);
                 },
+                // Slot form (vector-set!, set-car!, set-cdr!): identical here; with no
+                // regions there is nothing to defer.
+                eshkol_region_write_barrier_slot_into: (out, _dst, _slot, value) => {
+                    if (!this.memory || !out || !value) return;
+                    const o = Number(out), v = Number(value);
+                    new Uint8Array(this.memory.buffer).copyWithin(o, v, v + 16);
+                },
                 // Range form (vector-copy!): the copied slots are already
                 // populated by the preceding memmove, and there is no region to
                 // promote out of, so this is a genuine no-op.

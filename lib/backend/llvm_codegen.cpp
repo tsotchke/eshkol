@@ -44149,7 +44149,11 @@ Value* EshkolLLVMCodeGen::codegenSetPairField(const eshkol_operations_t* op, boo
             // region-allocated value into a pair that lives outside the region;
             // deep-promote it so it survives region_pop. Fast path (no active
             // region) is a single load+branch in the runtime helper.
-            Value* barriered = ctx_ ? ctx_->emitRegionWriteBarrier(cons_ptr, new_value)
+            // The slot is the car (offset 0) or cdr (offset 16) of the tagged
+            // cons cell that arena_tagged_cons_set_tagged_value writes.
+            Value* pair_slot = builder->CreateGEP(builder->getInt8Ty(), cons_ptr,
+                ConstantInt::get(Type::getInt64Ty(*context), is_cdr_bit ? 16 : 0), "pair_slot");
+            Value* barriered = ctx_ ? ctx_->emitRegionWriteBarrierSlot(cons_ptr, pair_slot, new_value)
                                     : new_value;
             IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
             Function* func = builder->GetInsertBlock()->getParent();

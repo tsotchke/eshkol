@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the identity of an object stored from an active region into a
+  longer-lived container on the native engines. `vector-set!`, `set-car!` and
+  `set-cdr!` (also first-class and through `apply`, and the setters built on
+  them) no longer copy the object at the store; the region promotes it when it
+  is released, so `eq?` holds and later updates stay visible. `vector-fill!`,
+  `vector-copy!`, `hash-table-set!`, global `set!` and `parameterize` still copy
+  at the store. A promotion that cannot complete at release now pins the
+  region instead of raising at the store.
+
+## [1.4.0-connection] - 2026-12-04
+
 - JIT and AOT closures returned from nested named lets now retain their
   own parameters when an unrelated loop mutates a variable with the same
   name. Readers also observe later writes to the same global, local or

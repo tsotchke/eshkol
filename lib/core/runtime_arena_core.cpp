@@ -1020,6 +1020,14 @@ void arena_pop_scope(arena_t* arena) {
         return;  // Graceful: skip the pop rather than kill the process
     }
 
+    // Deferred store promotion: a slot outside this span still points into it
+    // (its region has not yet discharged the record). Rewinding would leave the
+    // slot dangling; retain the span instead.
+    if (eshkol_region_remembered_in_span(arena, arena->current_scope)) {
+        arena_commit_scope(arena);
+        return;
+    }
+
     arena_scope_t* scope = arena->current_scope;
 
     /* A worker allocation landed in this scope's span. Retain the whole span
