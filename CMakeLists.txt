@@ -9982,6 +9982,16 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 PROPERTIES
                     TIMEOUT 300)
         endif()
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_precompile_core_cache.py")
+            add_test(
+                NAME precompile_core_cache_test
+                COMMAND ${CMAKE_COMMAND} -E env "ESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+                        python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_precompile_core_cache.py"
+            )
+            set_tests_properties(precompile_core_cache_test
+                PROPERTIES
+                    TIMEOUT 300)
+        endif()
     endif()
     if(NOT WIN32 AND
        EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/runtime_archive_resolution_test.sh")
