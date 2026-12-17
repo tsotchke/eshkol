@@ -5671,6 +5671,73 @@ static VmTensor* vm_tensor_operand(VM* vm, Value v, const char* op_name) {
     return t;
 }
 
+/* ADR-0057 (v1.4.1): carrier-aware nested higher-order tensor AD helpers.
+ * Return 1 when any element of @p t carries a Taylor tower or nested level. */
+static int vm_tensor_has_series(const VmTensor* t) {
+    if (!t || !t->dual_data) return 0;
+    for (int64_t i = 0; i < t->total; i++) {
+        if (vm_dual_is_series(&t->dual_data[i])) return 1;
+    }
+    return 0;
+}
+
+static VmDual vm_tensor_dual_elem(const VmTensor* t, int64_t idx) {
+    if (t->dual_data) return t->dual_data[idx];
+    VmDual d;
+    memset(&d, 0, sizeof(d));
+    d.primal = t->data[idx];
+    return d;
+}
+
+static int vm_tensor_init_dual_carrier(VM* vm, VmTensor* out) {
+    if (!out) return 0;
+    out->dual_data = (VmDual*)vm_alloc(&vm->heap.regions, (size_t)out->total * sizeof(VmDual));
+    if (!out->dual_data) return 0;
+    memset(out->dual_data, 0, (size_t)out->total * sizeof(VmDual));
+    out->dtype = VM_TENSOR_DTYPE_DUAL;
+    return 1;
+}
+
+static inline void vm_tensor_store_dual(VmTensor* out, int64_t idx, const VmDual* d) {
+    out->dual_data[idx] = *d;
+    out->data[idx] = d->primal;
+}
+
+/* Broadcast flat index @p out_idx in @p out_shape into flat index in @p t. */
+static int64_t vm_tensor_broadcast_index(const VmTensor* t, const int64_t* out_shape,
+                                         int64_t out_ndim, int64_t out_idx) {
+    if (t->n_dims == 0 || t->total == 1) return 0;
+    int64_t rem = out_idx;
+    int64_t t_idx = 0;
+    int64_t t_stride = 1;
+    for (int64_t d = out_ndim - 1; d >= 0; d--) {
+        int64_t coord = rem % out_shape[d];
+        rem /= out_shape[d];
+        int64_t td = d - (out_ndim - t->n_dims);
+        if (td >= 0) {
+            int64_t t_dim = t->shape[td];
+            int64_t tc = (t_dim == 1) ? 0 : coord;
+            t_idx += tc * t_stride;
+            t_stride *= t_dim;
+        }
+    }
+    return t_idx;
+}
+
+static VmDual* vm_dual_apply_unary_fid(VmRegionStack* rs, const VmDual* x, int fid) {
+    switch (fid) {
+        case 450: return vm_dual_neg(rs, x);
+        case 451: return vm_dual_abs(rs, x);
+        case 452: return vm_dual_sqrt(rs, x);
+        case 453: return vm_dual_exp(rs, x);
+        case 454: return vm_dual_log(rs, x);
+        case 455: return vm_dual_sin(rs, x);
+        case 461: return vm_dual_cos(rs, x);
+        case 462: return vm_dual_tanh(rs, x);
+        default: return NULL;
+    }
+}
+
 /* The tangent of @p t as a plain contiguous tensor of its shape: zeros when
  * it carries none. NULL (with a raised error) for a higher-order element. */
 static VmTensor* vm_tensor_tangent_of(VM* vm, const VmTensor* t, const char* who) {
@@ -5788,6 +5855,22 @@ static VmTensor* vm_tensor_unary_with_tangent(VM* vm, const VmTensor* t,
     }
     if (!out || !vm_tensor_has_tangent(t)) return out;
     VmRegionStack* rs = &vm->heap.regions;
+    if (vm_tensor_has_series(t)) {
+        if (!vm_tensor_init_dual_carrier(vm, out)) {
+            vm_raise_error_msg(vm, who);
+            return NULL;
+        }
+        for (int64_t i = 0; i < t->total; ++i) {
+            VmDual x = vm_tensor_dual_elem(t, i);
+            VmDual* r = vm_dual_apply_unary_fid(rs, &x, fid);
+            if (!r) {
+                vm_raise_error_msg(vm, who);
+                return NULL;
+            }
+            vm_tensor_store_dual(out, i, r);
+        }
+        return out;
+    }
     VmTensor* tangent = vm_tensor_new(rs, t->shape, t->n_dims);
     if (!tangent) return NULL;
     for (int64_t i = 0; i < t->total; ++i) {
@@ -10091,17 +10174,43 @@ static void vm_push_matmul(VM* vm, VmTensor* a, VmTensor* b) {
     if (!out) { vm_raise_error_msg(vm, "tensor operation: invalid shape or allocation limit"); return; }
     out->dtype = vm_tensor_promote_dtype(a, b);
     if (mm_tangent) {
-        /* d(AB) = dA B + A dB */
         VmRegionStack* rs = &vm->heap.regions;
-        VmTensor* ta = vm_tensor_tangent_of(vm, a, "matmul");
-        VmTensor* tb = ta ? vm_tensor_tangent_of(vm, b, "matmul") : NULL;
-        if (!ta || !tb) return;
-        VmTensor* l = vm_tensor_matmul(rs, ta, b);
-        VmTensor* r = vm_tensor_matmul(rs, a, tb);
-        VmTensor* tout = (l && r) ? vm_tensor_add(rs, l, r) : NULL;
-        if (!tout || !vm_tensor_attach_tangent(vm, out, tout)) {
-            vm_raise_error_msg(vm, "matmul: could not propagate the derivative");
-            return;
+        if (vm_tensor_has_series(a) || vm_tensor_has_series(b)) {
+            /* ADR-0057: full nested/higher-order matmul over VmDual carriers. */
+            if (a->n_dims == 2 && b->n_dims == 2 && vm_tensor_init_dual_carrier(vm, out)) {
+                int64_t M = a->shape[0], K = a->shape[1], N = b->shape[1];
+                for (int64_t i = 0; i < M; i++) {
+                    for (int64_t j = 0; j < N; j++) {
+                        VmDual* acc = vm_dual_make(rs, 0.0, 0.0);
+                        for (int64_t k = 0; k < K && acc; k++) {
+                            VmDual da = vm_tensor_dual_elem(a, i * K + k);
+                            VmDual db = vm_tensor_dual_elem(b, k * N + j);
+                            VmDual* prod = vm_dual_mul(rs, &da, &db);
+                            acc = prod ? vm_dual_add(rs, acc, prod) : NULL;
+                        }
+                        if (!acc) {
+                            vm_raise_error_msg(vm, "matmul: could not propagate nested derivative");
+                            return;
+                        }
+                        vm_tensor_store_dual(out, i * N + j, acc);
+                    }
+                }
+            } else {
+                vm_raise_error_msg(vm, "matmul: nested higher-order derivative requires 2D tensors on the VM");
+                return;
+            }
+        } else {
+            /* d(AB) = dA B + A dB */
+            VmTensor* ta = vm_tensor_tangent_of(vm, a, "matmul");
+            VmTensor* tb = ta ? vm_tensor_tangent_of(vm, b, "matmul") : NULL;
+            if (!ta || !tb) return;
+            VmTensor* l = vm_tensor_matmul(rs, ta, b);
+            VmTensor* r = vm_tensor_matmul(rs, a, tb);
+            VmTensor* tout = (l && r) ? vm_tensor_add(rs, l, r) : NULL;
+            if (!tout || !vm_tensor_attach_tangent(vm, out, tout)) {
+                vm_raise_error_msg(vm, "matmul: could not propagate the derivative");
+                return;
+            }
         }
     }
     if (!vm_record_matmul(vm, a, b, out)) {
@@ -14003,7 +14112,37 @@ static void vm_dispatch_native(VM* vm, int fid) {
         }
         if (!out) { vm_raise_error_msg(vm, "tensor operation: invalid shape or allocation limit"); break; }
         out->dtype = vm_tensor_promote_dtype(a, b);
-        if (bin_tangent && fid <= 444) {
+        if (bin_tangent && (vm_tensor_has_series(a) || vm_tensor_has_series(b))) {
+            /* ADR-0057: full nested/higher-order elementwise binary ops over VmDual carriers. */
+            VmRegionStack* rs = &vm->heap.regions;
+            if (!vm_tensor_init_dual_carrier(vm, out)) {
+                vm_raise_error_msg(vm, "tensor-binary-op: could not allocate nested derivative carrier");
+                break;
+            }
+            int ok_series = 1;
+            for (int64_t idx = 0; idx < out->total; idx++) {
+                int64_t ia = vm_tensor_broadcast_index(a, out->shape, out->n_dims, idx);
+                int64_t ib = vm_tensor_broadcast_index(b, out->shape, out->n_dims, idx);
+                VmDual da = vm_tensor_dual_elem(a, ia);
+                VmDual db = vm_tensor_dual_elem(b, ib);
+                VmDual* res = NULL;
+                switch (fid) {
+                    case 441: res = vm_dual_add(rs, &da, &db); break;
+                    case 442: res = vm_dual_sub(rs, &da, &db); break;
+                    case 443: res = vm_dual_mul(rs, &da, &db); break;
+                    case 444: res = vm_dual_div(rs, &da, &db); break;
+                    case 445: res = vm_dual_pow_active(rs, &da, &db); break;
+                    case 446: res = (da.primal >= db.primal) ? &da : &db; break;
+                    case 447: res = (da.primal <= db.primal) ? &da : &db; break;
+                }
+                if (!res) { ok_series = 0; break; }
+                vm_tensor_store_dual(out, idx, res);
+            }
+            if (!ok_series) {
+                vm_raise_error_msg(vm, "tensor-binary-op: could not propagate nested derivative");
+                break;
+            }
+        } else if (bin_tangent && fid <= 444) {
             /* d(a+b) = da+db, d(a-b) = da-db, d(ab) = da b + a db,
              * d(a/b) = (da b - a db) / b^2, on the same broadcasting kernels. */
             VmRegionStack* rs = &vm->heap.regions;
@@ -14110,7 +14249,19 @@ static void vm_dispatch_native(VM* vm, int fid) {
             }
             if (vm->sp < STACK_SIZE) vm->ad_node_map[vm->sp] = result;
         }
-        if (vm_tensor_has_tangent(a) || vm_tensor_has_tangent(b)) {
+        if (vm_tensor_has_series(a) || vm_tensor_has_series(b)) {
+            /* ADR-0057: full nested/higher-order tensor-dot over VmDual carriers. */
+            VmRegionStack* rs = &vm->heap.regions;
+            VmDual* acc = vm_dual_make(rs, 0.0, 0.0);
+            for (int64_t i = 0; i < a->total && acc; i++) {
+                VmDual da = vm_tensor_dual_elem(a, i);
+                VmDual db = vm_tensor_dual_elem(b, i);
+                VmDual* prod = vm_dual_mul(rs, &da, &db);
+                acc = prod ? vm_dual_add(rs, acc, prod) : NULL;
+            }
+            if (!acc) { vm_raise_error_msg(vm, "tensor-dot: nested derivative allocation failed"); break; }
+            vm_push(vm, vm_make_taylor_val(vm, acc));
+        } else if (vm_tensor_has_tangent(a) || vm_tensor_has_tangent(b)) {
             /* d(a . b) = da . b + a . db */
             VmTensor* ta = vm_tensor_tangent_of(vm, a, "tensor-dot");
             VmTensor* tb = ta ? vm_tensor_tangent_of(vm, b, "tensor-dot") : NULL;
@@ -14145,6 +14296,39 @@ static void vm_dispatch_native(VM* vm, int fid) {
         Value scalar = vm_pop(vm), t_val = vm_pop(vm);
         VmTensor* t = vm_tensor_operand_carrier(vm, t_val, "tensor-scale");
         if (!t) break;   /* raised: push nothing */
+        int scalar_is_series = (scalar.type == VAL_DUAL && scalar.as.ptr &&
+                                vm_dual_is_series((const VmDual*)vm->heap.objects[scalar.as.ptr]));
+        if (scalar_is_series || vm_tensor_has_series(t)) {
+            VmRegionStack* rs = &vm->heap.regions;
+            VmDual sd;
+            memset(&sd, 0, sizeof(sd));
+            if (scalar.type == VAL_DUAL) {
+                sd = *(const VmDual*)vm->heap.objects[scalar.as.ptr];
+            } else {
+                double sv0 = 0.0, dsv0 = 0.0;
+                if (!vm_real_with_tangent(vm, scalar, &sv0, &dsv0, "tensor-scale")) break;
+                sd.primal = sv0;
+                sd.tangent = dsv0;
+            }
+            VmTensor* out = vm_tensor_new(rs, t->shape, t->n_dims);
+            if (!out || !vm_tensor_init_dual_carrier(vm, out)) {
+                vm_raise_error_msg(vm, "tensor-scale: could not allocate nested derivative carrier");
+                break;
+            }
+            for (int64_t i = 0; i < t->total; i++) {
+                VmDual td = vm_tensor_dual_elem(t, i);
+                VmDual* prod = vm_dual_mul(rs, &td, &sd);
+                if (!prod) {
+                    vm_raise_error_msg(vm, "tensor-scale: could not propagate nested derivative");
+                    out = NULL;
+                    break;
+                }
+                vm_tensor_store_dual(out, i, prod);
+            }
+            if (!out) break;
+            VM_PUSH_TENSOR(vm, out);
+            break;
+        }
         double sv, dsv;
         if (!vm_real_with_tangent(vm, scalar, &sv, &dsv, "tensor-scale")) break;
         VmTensor* out = vm_tensor_scale(&vm->heap.regions, t, sv);
