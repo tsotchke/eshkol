@@ -567,7 +567,7 @@ bool extract_model_entries(const eshkol_tagged_value_t* list_value, std::vector<
         const char* name = tagged_c_string(&name_value);
         if (!name || !tagged_is_tensor(&tensor_value)) return false;
         if (mode == 2) {
-            const auto bytes = ESHKOL_GET_HEADER(name)->size;
+            const auto bytes = ESHKOL_GET_OBJ_SIZE(name);
             if (!bytes || bytes > ESKM_V2_BACKEND_NAME + 1 ||
                 std::memchr(name, 0, bytes) != name + bytes - 1) return false;
         }
