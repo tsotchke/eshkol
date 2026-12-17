@@ -20568,6 +20568,22 @@ if(BUILD_TESTING)
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: ring_carrier_tagged_test"
     )
+    add_executable(hir_pipeline_test
+        tests/hir/hir_pipeline_test.cpp
+        lib/hir/flow_env.cpp
+        lib/hir/hir_elaborator.cpp
+        lib/hir/hir_verifier.cpp
+        lib/hir/hir_eraser.cpp
+    )
+    target_include_directories(hir_pipeline_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${CMAKE_CURRENT_BINARY_DIR}/inc
+    )
+    add_test(NAME hir_pipeline_test COMMAND hir_pipeline_test)
+    set_tests_properties(hir_pipeline_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: hir_pipeline_test"
+    )
     add_test(NAME zx_compact_extract_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/zx_compact_extract_test.esk"
                 -L"${CMAKE_CURRENT_BINARY_DIR}")
