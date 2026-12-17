@@ -5912,10 +5912,49 @@ static VmTensor* vm_tensor_softmax_with_tangent(VM* vm, const VmTensor* t,
         }
     }
     if (!out || !vm_tensor_has_tangent(t)) return out;
-    VmTensor* tangent = vm_tensor_new(&vm->heap.regions, t->shape, t->n_dims);
-    if (!tangent) return NULL;
     int64_t width = t->n_dims ? t->shape[t->n_dims - 1] : t->total;
     if (width <= 0) width = 1;
+    if (vm_tensor_has_series(t)) {
+        /* ADR-0057: full nested/higher-order softmax over VmDual carriers. */
+        VmRegionStack* rs = &vm->heap.regions;
+        if (!vm_tensor_init_dual_carrier(vm, out)) {
+            vm_raise_error_msg(vm, "softmax: could not allocate nested derivative carrier");
+            return NULL;
+        }
+        for (int64_t base = 0; base < t->total; base += width) {
+            int64_t row_len = (base + width <= t->total) ? width : (t->total - base);
+            double row_max = t->data[base];
+            for (int64_t j = 1; j < row_len; ++j)
+                if (t->data[base + j] > row_max) row_max = t->data[base + j];
+            VmDual shift;
+            memset(&shift, 0, sizeof(shift));
+            shift.primal = row_max;
+            VmDual* sum = vm_dual_make(rs, 0.0, 0.0);
+            for (int64_t j = 0; j < row_len && sum; ++j) {
+                VmDual x = vm_tensor_dual_elem(t, base + j);
+                VmDual* shifted = vm_dual_sub(rs, &x, &shift);
+                VmDual* ex = shifted ? vm_dual_exp(rs, shifted) : NULL;
+                if (!ex) { sum = NULL; break; }
+                vm_tensor_store_dual(out, base + j, ex);
+                sum = vm_dual_add(rs, sum, ex);
+            }
+            if (!sum) {
+                vm_raise_error_msg(vm, "softmax: could not propagate nested derivative");
+                return NULL;
+            }
+            for (int64_t j = 0; j < row_len; ++j) {
+                VmDual* p = vm_dual_div(rs, &out->dual_data[base + j], sum);
+                if (!p) {
+                    vm_raise_error_msg(vm, "softmax: could not propagate nested derivative");
+                    return NULL;
+                }
+                vm_tensor_store_dual(out, base + j, p);
+            }
+        }
+        return out;
+    }
+    VmTensor* tangent = vm_tensor_new(&vm->heap.regions, t->shape, t->n_dims);
+    if (!tangent) return NULL;
     for (int64_t base = 0; base < t->total; base += width) {
         double dot = 0.0;
         for (int64_t j = 0; j < width && base + j < t->total; ++j) {
