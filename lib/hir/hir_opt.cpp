@@ -67,10 +67,73 @@ void collect_used_places(const HirModule& mod, HirNodeId id, std::unordered_set<
     }
 }
 
+struct OptEnv {
+    std::unordered_map<PlaceId, HirNodeId> const_places;
+    std::unordered_map<std::string, HirNodeId> inlineable_fns;
+};
+
+void collect_mutated_places(const HirModule& mod, std::unordered_set<PlaceId>& mutated) {
+    for (const HirNode& n : mod.all_nodes()) {
+        if (n.kind == HirKind::Set && n.place != kInvalidPlace) {
+            mutated.insert(n.place);
+        }
+    }
+}
+
+bool expr_calls_name(const HirModule& mod, HirNodeId id, const std::string& name) {
+    const HirNode* n = mod.node(id);
+    if (!n) return false;
+    if (n->kind == HirKind::Call && n->text == name) return true;
+    for (HirNodeId ch : n->children) {
+        if (expr_calls_name(mod, ch, name)) return true;
+    }
+    return false;
+}
+
+HirNodeId substitute_places(const HirModule& src,
+                            HirModule& dst,
+                            HirNodeId id,
+                            const std::unordered_map<PlaceId, HirNodeId>& subst) {
+    const HirNode* n = src.node(id);
+    if (!n) return kInvalidHirNode;
+    if (n->kind == HirKind::Var) {
+        auto it = subst.find(n->place);
+        if (it != subst.end()) return it->second;
+    }
+    HirNodeId nid = dst.alloc_node(n->kind, n->source_node);
+    HirNode* dn = dst.node(nid);
+    dn->type = n->type;
+    dn->effects = n->effects;
+    dn->region = n->region;
+    dn->loan = n->loan;
+    dn->place = n->place;
+    dn->mode = n->mode;
+    dn->is_mut_borrow = n->is_mut_borrow;
+    dn->erased = n->erased;
+    dn->int_val = n->int_val;
+    dn->float_val = n->float_val;
+    dn->bool_val = n->bool_val;
+    dn->text = n->text;
+    dn->evidence = n->evidence;
+    for (HirNodeId ch : n->children) {
+        dn->children.push_back(substitute_places(src, dst, ch, subst));
+    }
+    for (const HirBinding& b : n->bindings) {
+        HirBinding nb = b;
+        if (b.init != kInvalidHirNode) {
+            nb.init = substitute_places(src, dst, b.init, subst);
+        }
+        dn->bindings.push_back(std::move(nb));
+    }
+    return nid;
+}
+
 HirNodeId clone_and_opt(const HirModule& src,
                         HirModule& dst,
                         HirNodeId id,
                         HirOptStats& stats,
+                        const std::unordered_set<PlaceId>& mutated,
+                        OptEnv& oenv,
                         std::unordered_map<HirNodeId, HirNodeId>& memo,
                         bool& changed) {
     auto mit = memo.find(id);
@@ -79,21 +142,54 @@ HirNodeId clone_and_opt(const HirModule& src,
     const HirNode* n = src.node(id);
     if (!n) return kInvalidHirNode;
 
-    /* Recursively optimize children first (bottom-up). */
-    std::vector<HirNodeId> opt_children;
-    opt_children.reserve(n->children.size());
-    for (HirNodeId ch : n->children) {
-        opt_children.push_back(clone_and_opt(src, dst, ch, stats, memo, changed));
+    /* Pass 5: Copy propagation of immutable scalar literals */
+    if (n->kind == HirKind::Var && !mutated.count(n->place)) {
+        auto cit = oenv.const_places.find(n->place);
+        if (cit != oenv.const_places.end()) {
+            stats.copies_propagated++;
+            changed = true;
+            memo[id] = cit->second;
+            return cit->second;
+        }
     }
 
+    /* Optimize bindings first so Let/Lambda bodies see propagated constants */
     std::vector<HirBinding> opt_bindings;
     opt_bindings.reserve(n->bindings.size());
+    std::vector<PlaceId> added_const_places;
     for (const HirBinding& b : n->bindings) {
         HirBinding nb = b;
         if (b.init != kInvalidHirNode) {
-            nb.init = clone_and_opt(src, dst, b.init, stats, memo, changed);
+            nb.init = clone_and_opt(src, dst, b.init, stats, mutated, oenv, memo, changed);
+            if (b.mode == UsageMode::Unrestricted &&
+                !mutated.count(b.place) &&
+                is_scalar_literal(dst.node(nb.init))) {
+                oenv.const_places[b.place] = nb.init;
+                added_const_places.push_back(b.place);
+            }
         }
         opt_bindings.push_back(std::move(nb));
+    }
+
+    /* Recursively optimize children (bottom-up). */
+    std::vector<HirNodeId> opt_children;
+    opt_children.reserve(n->children.size());
+    for (HirNodeId ch : n->children) {
+        opt_children.push_back(clone_and_opt(src, dst, ch, stats, mutated, oenv, memo, changed));
+    }
+
+    for (PlaceId pid : added_const_places) {
+        oenv.const_places.erase(pid);
+    }
+
+    /* Register non-recursive small pure function definitions for inlining */
+    if (n->kind == HirKind::Define && !n->text.empty() && opt_children.size() == 1) {
+        const HirNode* fn_node = dst.node(opt_children[0]);
+        if (fn_node && fn_node->kind == HirKind::Lambda &&
+            fn_node->children.size() == 1 &&
+            !expr_calls_name(dst, fn_node->children[0], n->text)) {
+            oenv.inlineable_fns[n->text] = opt_children[0];
+        }
     }
 
     auto make_like = [&](HirKind k) -> HirNodeId {
@@ -114,6 +210,36 @@ HirNodeId clone_and_opt(const HirModule& src,
         dn->evidence = n->evidence;
         return nid;
     };
+
+    /* Pass 6: Small pure user-function inlining */
+    if (n->kind == HirKind::Call && !n->text.empty()) {
+        auto fit = oenv.inlineable_fns.find(n->text);
+        if (fit != oenv.inlineable_fns.end()) {
+            const HirNode* lfn = dst.node(fit->second);
+            if (lfn && lfn->kind == HirKind::Lambda &&
+                lfn->bindings.size() == opt_children.size() &&
+                lfn->children.size() == 1) {
+                bool all_scalar_args = true;
+                for (HirNodeId arg : opt_children) {
+                    if (!is_scalar_literal(dst.node(arg))) {
+                        all_scalar_args = false;
+                        break;
+                    }
+                }
+                if (all_scalar_args) {
+                    std::unordered_map<PlaceId, HirNodeId> subst;
+                    for (size_t i = 0; i < lfn->bindings.size(); ++i) {
+                        subst[lfn->bindings[i].place] = opt_children[i];
+                    }
+                    HirNodeId inlined = substitute_places(dst, dst, lfn->children[0], subst);
+                    stats.functions_inlined++;
+                    changed = true;
+                    memo[id] = inlined;
+                    return inlined;
+                }
+            }
+        }
+    }
 
     /* Pass 1: Constant folding & algebraic identities on pure Calls */
     if (n->kind == HirKind::Call) {
@@ -305,10 +431,13 @@ HirModule HirOptimizer::optimize(const HirModule& mod,
 
     for (size_t iter = 0; iter < max_iters; ++iter) {
         HirModule next;
+        std::unordered_set<PlaceId> mutated;
+        collect_mutated_places(cur, mutated);
+        OptEnv oenv;
         std::unordered_map<HirNodeId, HirNodeId> memo;
         bool changed = false;
         for (HirNodeId r : cur.roots()) {
-            HirNodeId nr = clone_and_opt(cur, next, r, total, memo, changed);
+            HirNodeId nr = clone_and_opt(cur, next, r, total, mutated, oenv, memo, changed);
             if (nr != kInvalidHirNode) next.roots().push_back(nr);
         }
         cur = std::move(next);

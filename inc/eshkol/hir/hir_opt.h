@@ -27,6 +27,8 @@ struct HirOptStats {
     size_t regions_elided{0};
     size_t dead_stmts_eliminated{0};
     size_t algebraic_simplifications{0};
+    size_t copies_propagated{0};
+    size_t functions_inlined{0};
     size_t nodes_before{0};
     size_t nodes_after{0};
 };

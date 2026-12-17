@@ -1479,30 +1479,36 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         }
 
         // String functions (dispatched to StringIOCodegen)
-        if (func_name == "string-length") co_return strio_->stringLength(op);
-        if (func_name == "string-byte-length") co_return strio_->stringByteLength(op);
-        if (func_name == "string-ref") co_return strio_->stringRef(op);
-        if (func_name == "string-append") co_return strio_->stringAppend(op);
-        if (func_name == "substring") co_return strio_->substring(op);
-        if (func_name == "string=?") co_return strio_->stringCompare(op, "eq");
-        if (func_name == "string<?") co_return strio_->stringCompare(op, "lt");
-        if (func_name == "string>?") co_return strio_->stringCompare(op, "gt");
-        if (func_name == "string<=?") co_return strio_->stringCompare(op, "le");
-        if (func_name == "string>=?") co_return strio_->stringCompare(op, "ge");
-        if (func_name == "string-ci=?") co_return strio_->stringCiCompare(op, "eq");
-        if (func_name == "string-ci<?") co_return strio_->stringCiCompare(op, "lt");
-        if (func_name == "string-ci>?") co_return strio_->stringCiCompare(op, "gt");
-        if (func_name == "string-ci<=?") co_return strio_->stringCiCompare(op, "le");
-        if (func_name == "string-ci>=?") co_return strio_->stringCiCompare(op, "ge");
-        if (func_name == "number->string") co_return strio_->numberToString(op);
-        if (func_name == "string->number") co_return strio_->stringToNumber(op);
-        if (func_name == "symbol->string") co_return codegenSymbolToString(op);
-        if (func_name == "string->symbol") co_return codegenStringToSymbol(op);
-        if (func_name == "gensym") co_return codegenGensym(op);
-        if (func_name == "ptr->string") co_return codegenPtrToString(op);
-        if (func_name == "ptr->string-n") co_return codegenPtrToStringN(op);
-        if (func_name == "make-string") co_return strio_->makeString(op);
-        // R7RS: (string char ...) — construct string from character arguments
+        // O(1) hash-table dispatch (23 builtins, zero precedence change)
+        using DispatchFn1 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn1> kBuiltinTable1Dispatch = {
+            {"string-length", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringLength(op); }},
+            {"string-byte-length", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringByteLength(op); }},
+            {"string-ref", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringRef(op); }},
+            {"string-append", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringAppend(op); }},
+            {"substring", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->substring(op); }},
+            {"string=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCompare(op, "eq"); }},
+            {"string<?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCompare(op, "lt"); }},
+            {"string>?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCompare(op, "gt"); }},
+            {"string<=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCompare(op, "le"); }},
+            {"string>=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCompare(op, "ge"); }},
+            {"string-ci=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCiCompare(op, "eq"); }},
+            {"string-ci<?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCiCompare(op, "lt"); }},
+            {"string-ci>?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCiCompare(op, "gt"); }},
+            {"string-ci<=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCiCompare(op, "le"); }},
+            {"string-ci>=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringCiCompare(op, "ge"); }},
+            {"number->string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->numberToString(op); }},
+            {"string->number", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringToNumber(op); }},
+            {"symbol->string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSymbolToString(op); }},
+            {"string->symbol", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenStringToSymbol(op); }},
+            {"gensym", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenGensym(op); }},
+            {"ptr->string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenPtrToString(op); }},
+            {"ptr->string-n", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenPtrToStringN(op); }},
+            {"make-string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->makeString(op); }},
+        };
+        if (auto it = kBuiltinTable1Dispatch.find(func_name); it != kBuiltinTable1Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "string" && op->call_op.num_vars > 0) {
             // (string ch ch ...) — Quirk 15. Each char is a Unicode codepoint
             // (i64). Pre-fix: codegen truncated to int8 with CreateTrunc,
@@ -1704,21 +1710,26 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         }
 
         // Character functions
-        if (func_name == "char?") co_return codegenTypePredicate(op, ESHKOL_VALUE_CHAR);
-        if (func_name == "char->integer") co_return strio_->charToInteger(op);
-        if (func_name == "integer->char") co_return strio_->integerToChar(op);
-        if (func_name == "char=?") co_return strio_->charCompare(op, "eq");
-        if (func_name == "char<?") co_return strio_->charCompare(op, "lt");
-        if (func_name == "char>?") co_return strio_->charCompare(op, "gt");
-        if (func_name == "char<=?") co_return strio_->charCompare(op, "le");
-        if (func_name == "char>=?") co_return strio_->charCompare(op, "ge");
-        // R7RS 6.6 — case-insensitive character comparison
-        if (func_name == "char-ci=?")  co_return strio_->charCiCompare(op, "eq");
-        if (func_name == "char-ci<?")  co_return strio_->charCiCompare(op, "lt");
-        if (func_name == "char-ci>?")  co_return strio_->charCiCompare(op, "gt");
-        if (func_name == "char-ci<=?") co_return strio_->charCiCompare(op, "le");
-        if (func_name == "char-ci>=?") co_return strio_->charCiCompare(op, "ge");
-        // Character case conversion (R7RS)
+        // O(1) hash-table dispatch (13 builtins, zero precedence change)
+        using DispatchFn2 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn2> kBuiltinTable2Dispatch = {
+            {"char?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenTypePredicate(op, ESHKOL_VALUE_CHAR); }},
+            {"char->integer", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charToInteger(op); }},
+            {"integer->char", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->integerToChar(op); }},
+            {"char=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCompare(op, "eq"); }},
+            {"char<?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCompare(op, "lt"); }},
+            {"char>?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCompare(op, "gt"); }},
+            {"char<=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCompare(op, "le"); }},
+            {"char>=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCompare(op, "ge"); }},
+            {"char-ci=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCiCompare(op, "eq"); }},
+            {"char-ci<?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCiCompare(op, "lt"); }},
+            {"char-ci>?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCiCompare(op, "gt"); }},
+            {"char-ci<=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCiCompare(op, "le"); }},
+            {"char-ci>=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charCiCompare(op, "ge"); }},
+        };
+        if (auto it = kBuiltinTable2Dispatch.find(func_name); it != kBuiltinTable2Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "char-upcase" || func_name == "char-downcase") {
             TypedValue tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
             if (!tv.llvm_value) co_return nullptr;
@@ -1847,20 +1858,24 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         }
 
         // Numeric predicates
-        if (func_name == "positive?") co_return codegenNumericPredicate(op, "positive?");
-        if (func_name == "negative?") co_return codegenNumericPredicate(op, "negative?");
-        if (func_name == "zero?") co_return codegenNumericPredicate(op, "zero?");
-        if (func_name == "even?") co_return codegenNumericPredicate(op, "even?");
-        if (func_name == "odd?") co_return codegenNumericPredicate(op, "odd?");
-        if (func_name == "nan?") co_return codegenNumericPredicate(op, "nan?");
-        if (func_name == "infinite?") co_return codegenNumericPredicate(op, "infinite?");
-        if (func_name == "finite?") co_return codegenNumericPredicate(op, "finite?");
-
-        // Equivalence predicates
-        if (func_name == "eq?") co_return codegenEq(op);
-        if (func_name == "eqv?") co_return codegenEqv(op);
-        if (func_name == "equal?") co_return codegenEqual(op);
-        // R7RS: boolean=? — compare two booleans
+        // O(1) hash-table dispatch (11 builtins, zero precedence change)
+        using DispatchFn3 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn3> kBuiltinTable3Dispatch = {
+            {"positive?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNumericPredicate(op, "positive?"); }},
+            {"negative?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNumericPredicate(op, "negative?"); }},
+            {"zero?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNumericPredicate(op, "zero?"); }},
+            {"even?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNumericPredicate(op, "even?"); }},
+            {"odd?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNumericPredicate(op, "odd?"); }},
+            {"nan?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNumericPredicate(op, "nan?"); }},
+            {"infinite?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNumericPredicate(op, "infinite?"); }},
+            {"finite?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNumericPredicate(op, "finite?"); }},
+            {"eq?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenEq(op); }},
+            {"eqv?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenEqv(op); }},
+            {"equal?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenEqual(op); }},
+        };
+        if (auto it = kBuiltinTable3Dispatch.find(func_name); it != kBuiltinTable3Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "boolean=?") {
             TypedValue tv1 = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
             TypedValue tv2 = (co_await codegenTypedASTTask(&op->call_op.variables[1]));
@@ -2446,145 +2461,144 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // =========================================================================
         // FILE SYSTEM OPERATIONS (delegated to SystemCodegen)
         // =========================================================================
-        if (func_name == "file-exists?") co_return system_->fileExists(op);
-        if (func_name == "file-readable?") co_return system_->fileReadable(op);
-        if (func_name == "file-writable?") co_return system_->fileWritable(op);
-        if (func_name == "file-delete") co_return system_->fileDelete(op);
-        if (func_name == "delete-file") co_return system_->fileDelete(op);  // R7RS alias
-        if (func_name == "file-rename") co_return system_->fileRename(op);
-        if (func_name == "file-size") co_return system_->fileSize(op);
-        if (func_name == "directory-exists?") co_return system_->directoryExists(op);
-        if (func_name == "make-directory") co_return system_->makeDirectory(op);
-        if (func_name == "delete-directory") co_return system_->deleteDirectory(op);
-        if (func_name == "directory-list") co_return system_->directoryList(op);
-        if (func_name == "current-directory") co_return system_->currentDirectory(op);
-        if (func_name == "set-current-directory!") co_return system_->setCurrentDirectory(op);
-        if (func_name == "read-file") co_return system_->readFile(op);
-        if (func_name == "write-file") co_return system_->writeFile(op);
-        if (func_name == "append-file") co_return system_->appendFile(op);
-
-        // =========================================================================
-        // v1.2 SYSTEM/PATH/PROCESS BUILTINS (delegated to SystemCodegen → C runtime)
-        // =========================================================================
-        if (func_name == "os-type") co_return system_->osType(op);
-        if (func_name == "os-arch") co_return system_->osArch(op);
-        if (func_name == "hostname") co_return system_->hostnameBuiltin(op);
-        if (func_name == "username") co_return system_->usernameBuiltin(op);
-        if (func_name == "cpu-count") co_return system_->cpuCount(op);
-        if (func_name == "getpid") co_return system_->getpidBuiltin(op);
-        if (func_name == "home-directory") co_return system_->homeDirectory(op);
-        // Time API (#168)
-        if (func_name == "current-timestamp") co_return system_->currentTimestamp(op);
-        if (func_name == "format-iso8601") co_return system_->formatIso8601(op);
-        if (func_name == "parse-iso8601") co_return system_->parseIso8601(op);
-        if (func_name == "format-relative") co_return system_->formatRelative(op);
-        if (func_name == "local-timezone-offset") co_return system_->localTimezoneOffset(op);
-        if (func_name == "sleep-ms") co_return system_->sleepMs(op);
-        if (func_name == "executable-exists?") co_return system_->executableExists(op);
-        if (func_name == "executable-path") co_return system_->executablePath(op);
-        if (func_name == "monotonic-time-ms") co_return system_->monotonicTimeMs(op);
-        if (func_name == "__arena-used") co_return system_->arenaUsed(op);
-        if (func_name == "ad-reset-counters!") co_return system_->adResetCounters(op);
-        if (func_name == "ad-primal-calls") co_return system_->adPrimalCalls(op);
-        if (func_name == "ad-reverse-passes") co_return system_->adReversePasses(op);
-        if (func_name == "ad-tape-allocations") co_return system_->adTapeAllocations(op);
-        if (func_name == "ad-scalar-ad-nodes") co_return system_->adScalarAdNodes(op);
-        if (func_name == "ad-tensor-ad-nodes") co_return system_->adTensorAdNodes(op);
-        if (func_name == "ad-finite-difference-evals") co_return system_->adFiniteDifferenceEvals(op);
-        if (func_name == "ad-note-finite-difference!") co_return system_->adNoteFiniteDifference(op);
-        if (func_name == "ad-counters") co_return system_->adCounters(op);
-        if (func_name == "temp-directory") co_return system_->tempDirectory(op);
-        if (func_name == "prevent-sleep") co_return system_->preventSleep(op);
-        if (func_name == "allow-sleep") co_return system_->allowSleep(op);
-        if (func_name == "path-join") co_return system_->pathJoin(op);
-        if (func_name == "path-dirname") co_return system_->pathDirname(op);
-        if (func_name == "path-basename") co_return system_->pathBasename(op);
-        if (func_name == "path-extname") co_return system_->pathExtname(op);
-        if (func_name == "path-is-absolute?") co_return system_->pathIsAbsolute(op);
-        if (func_name == "path-normalize") co_return system_->pathNormalize(op);
-        if (func_name == "realpath") co_return system_->realpathBuiltin(op);
-        if (func_name == "file-stat") co_return system_->fileStat(op);
-        if (func_name == "file-copy") co_return system_->fileCopy(op);
-        if (func_name == "mkdir-recursive") co_return system_->mkdirRecursive(op);
-        if (func_name == "mkdtemp") co_return system_->mkdtempBuiltin(op);
-        if (func_name == "make-temp-file") co_return system_->makeTempFile(op);
-        if (func_name == "make-temp-dir") co_return system_->makeTempDir(op);
-        if (func_name == "directory-delete-recursive") co_return system_->directoryDeleteRecursive(op);
-        if (func_name == "shell-quote") co_return system_->shellQuote(op);
-        if (func_name == "fork") co_return system_->forkBuiltin(op);
-        if (func_name == "execv") co_return system_->execvBuiltin(op);
-        if (func_name == "process-spawn") co_return system_->processSpawn(op);
-        if (func_name == "process-wait") co_return system_->processWait(op);
-        if (func_name == "poll-fd") co_return system_->pollFd(op);
-        // v1.2 batch 2
-        if (func_name == "file-chmod") co_return system_->fileChmod(op);
-        if (func_name == "symlink-create") co_return system_->symlinkCreate(op);
-        if (func_name == "symlink-read") co_return system_->symlinkRead(op);
-        if (func_name == "directory-walk") co_return system_->directoryWalk(op);
-        if (func_name == "mkstemp") co_return system_->mkstempBuiltin(op);
-        if (func_name == "process-kill") co_return system_->processKill(op);
-        if (func_name == "file-mtime") co_return system_->fileMtime(op);
-        if (func_name == "file-atime") co_return system_->fileAtime(op);
-        if (func_name == "file-lock") co_return system_->fileLock(op);
-        if (func_name == "file-unlock") co_return system_->fileUnlock(op);
-        if (func_name == "path-relative") co_return system_->pathRelative(op);
-        if (func_name == "path-resolve") co_return system_->pathResolve(op);
-        if (func_name == "glob-expand") co_return system_->globExpand(op);
-        if (func_name == "glob-match") co_return system_->globMatch(op);
-        // v1.2 batch 3
-        if (func_name == "process-setpgid") co_return system_->processSetpgid(op);
-        if (func_name == "process-kill-tree") co_return system_->processKillTree(op);
-        if (func_name == "process-spawn-pty") co_return system_->processSpawnPty(op);
-        if (func_name == "process-read-nonblocking") co_return system_->processReadNonblocking(op);
-        // v1.2 batch 4
-        if (func_name == "process-pid") co_return system_->processPid(op);
-        if (func_name == "file-mmap") co_return system_->fileMmap(op);
-        if (func_name == "file-munmap") co_return system_->fileMunmap(op);
-        if (func_name == "unix-socket-connect") co_return system_->unixSocketConnect(op);
-        if (func_name == "socket-send") co_return system_->socketSend(op);
-        if (func_name == "socket-recv") co_return system_->socketRecv(op);
-        if (func_name == "socket-close") co_return system_->socketClose(op);
-        if (func_name == "term-set-scroll-region") co_return system_->termSetScrollRegion(op);
-        if (func_name == "term-reset-scroll-region") co_return system_->termResetScrollRegion(op);
-        if (func_name == "term-enable-mouse") co_return system_->termEnableMouse(op);
-        if (func_name == "term-disable-mouse") co_return system_->termDisableMouse(op);
-        if (func_name == "term-read-mouse-event") co_return system_->termReadMouseEvent(op);
-        if (func_name == "term-enable-alternate-screen") co_return system_->termEnableAlternateScreen(op);
-        if (func_name == "term-disable-alternate-screen") co_return system_->termDisableAlternateScreen(op);
-        if (func_name == "term-clipboard-write") co_return system_->termClipboardWrite(op);
-        if (func_name == "term-clipboard-read") co_return system_->termClipboardRead(op);
-        if (func_name == "term-hyperlink") co_return system_->termHyperlink(op);
-        if (func_name == "term-detect-capabilities") co_return system_->termDetectCapabilities(op);
-        if (func_name == "term-bell") co_return system_->termBell(op);
-        if (func_name == "fs-watch-native") co_return system_->fsWatchNative(op);
-        if (func_name == "fs-watch-recursive") co_return system_->fsWatchRecursive(op);
-        if (func_name == "fs-watch-poll") co_return system_->fsWatchPoll(op);
-        if (func_name == "fs-unwatch") co_return system_->fsUnwatch(op);
-        if (func_name == "ansi-strip") co_return system_->ansiStrip(op);
-        if (func_name == "string-display-width") co_return system_->stringDisplayWidth(op);
-        if (func_name == "string-truncate-display") co_return system_->stringTruncateDisplay(op);
-        if (func_name == "url-encode") co_return system_->urlEncode(op);
-        if (func_name == "url-decode") co_return system_->urlDecode(op);
-        if (func_name == "url-parse") co_return system_->urlParse(op);
-        if (func_name == "base64-encode-string") co_return system_->base64EncodeString(op);
-        if (func_name == "base64-decode-string") co_return system_->base64DecodeString(op);
-        if (func_name == "base64url-encode") co_return system_->base64urlEncode(op);
-        if (func_name == "base64url-decode") co_return system_->base64urlDecode(op);
-        if (func_name == "uuid-v4") co_return system_->uuidV4(op);
-        if (func_name == "constant-time-equal?") co_return system_->constantTimeEqual(op);
-        if (func_name == "sha256-file") co_return system_->sha256File(op);
-        if (func_name == "regex-compile") co_return system_->regexCompile(op);
-        if (func_name == "regex-free") co_return system_->regexFree(op);
-        if (func_name == "regex-match") co_return system_->regexMatch(op);
-        if (func_name == "regex-match?") co_return system_->regexMatchPredicate(op);
-        if (func_name == "regex-match-groups") co_return system_->regexMatchGroups(op);
-        if (func_name == "regex-split") co_return system_->regexSplit(op);
-        if (func_name == "diff-lines") co_return system_->diffLines(op);
-        if (func_name == "fuzzy-match") co_return system_->fuzzyMatch(op);
-        if (func_name == "semver-parse") co_return system_->semverParse(op);
-        if (func_name == "semver-compare") co_return system_->semverCompare(op);
-        if (func_name == "semver-satisfies?") co_return system_->semverSatisfies(op);
-        if (func_name == "make-pipe") co_return system_->makePipe(op);
+        // O(1) hash-table dispatch (131 builtins, zero precedence change)
+        using DispatchFn4 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn4> kBuiltinTable4Dispatch = {
+            {"file-exists?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileExists(op); }},
+            {"file-readable?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileReadable(op); }},
+            {"file-writable?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileWritable(op); }},
+            {"file-delete", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileDelete(op); }},
+            {"delete-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileDelete(op); }},
+            {"file-rename", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileRename(op); }},
+            {"file-size", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileSize(op); }},
+            {"directory-exists?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->directoryExists(op); }},
+            {"make-directory", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeDirectory(op); }},
+            {"delete-directory", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->deleteDirectory(op); }},
+            {"directory-list", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->directoryList(op); }},
+            {"current-directory", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->currentDirectory(op); }},
+            {"set-current-directory!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->setCurrentDirectory(op); }},
+            {"read-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->readFile(op); }},
+            {"write-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->writeFile(op); }},
+            {"append-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->appendFile(op); }},
+            {"os-type", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->osType(op); }},
+            {"os-arch", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->osArch(op); }},
+            {"hostname", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->hostnameBuiltin(op); }},
+            {"username", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->usernameBuiltin(op); }},
+            {"cpu-count", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->cpuCount(op); }},
+            {"getpid", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->getpidBuiltin(op); }},
+            {"home-directory", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->homeDirectory(op); }},
+            {"current-timestamp", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->currentTimestamp(op); }},
+            {"format-iso8601", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->formatIso8601(op); }},
+            {"parse-iso8601", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->parseIso8601(op); }},
+            {"format-relative", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->formatRelative(op); }},
+            {"local-timezone-offset", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->localTimezoneOffset(op); }},
+            {"sleep-ms", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->sleepMs(op); }},
+            {"executable-exists?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->executableExists(op); }},
+            {"executable-path", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->executablePath(op); }},
+            {"monotonic-time-ms", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->monotonicTimeMs(op); }},
+            {"__arena-used", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->arenaUsed(op); }},
+            {"ad-reset-counters!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adResetCounters(op); }},
+            {"ad-primal-calls", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adPrimalCalls(op); }},
+            {"ad-reverse-passes", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adReversePasses(op); }},
+            {"ad-tape-allocations", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adTapeAllocations(op); }},
+            {"ad-scalar-ad-nodes", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adScalarAdNodes(op); }},
+            {"ad-tensor-ad-nodes", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adTensorAdNodes(op); }},
+            {"ad-finite-difference-evals", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adFiniteDifferenceEvals(op); }},
+            {"ad-note-finite-difference!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adNoteFiniteDifference(op); }},
+            {"ad-counters", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adCounters(op); }},
+            {"temp-directory", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tempDirectory(op); }},
+            {"prevent-sleep", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->preventSleep(op); }},
+            {"allow-sleep", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->allowSleep(op); }},
+            {"path-join", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pathJoin(op); }},
+            {"path-dirname", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pathDirname(op); }},
+            {"path-basename", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pathBasename(op); }},
+            {"path-extname", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pathExtname(op); }},
+            {"path-is-absolute?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pathIsAbsolute(op); }},
+            {"path-normalize", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pathNormalize(op); }},
+            {"realpath", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->realpathBuiltin(op); }},
+            {"file-stat", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileStat(op); }},
+            {"file-copy", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileCopy(op); }},
+            {"mkdir-recursive", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->mkdirRecursive(op); }},
+            {"mkdtemp", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->mkdtempBuiltin(op); }},
+            {"make-temp-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeTempFile(op); }},
+            {"make-temp-dir", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeTempDir(op); }},
+            {"directory-delete-recursive", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->directoryDeleteRecursive(op); }},
+            {"shell-quote", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->shellQuote(op); }},
+            {"fork", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->forkBuiltin(op); }},
+            {"execv", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->execvBuiltin(op); }},
+            {"process-spawn", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->processSpawn(op); }},
+            {"process-wait", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->processWait(op); }},
+            {"poll-fd", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pollFd(op); }},
+            {"file-chmod", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileChmod(op); }},
+            {"symlink-create", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->symlinkCreate(op); }},
+            {"symlink-read", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->symlinkRead(op); }},
+            {"directory-walk", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->directoryWalk(op); }},
+            {"mkstemp", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->mkstempBuiltin(op); }},
+            {"process-kill", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->processKill(op); }},
+            {"file-mtime", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileMtime(op); }},
+            {"file-atime", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileAtime(op); }},
+            {"file-lock", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileLock(op); }},
+            {"file-unlock", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileUnlock(op); }},
+            {"path-relative", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pathRelative(op); }},
+            {"path-resolve", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->pathResolve(op); }},
+            {"glob-expand", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->globExpand(op); }},
+            {"glob-match", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->globMatch(op); }},
+            {"process-setpgid", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->processSetpgid(op); }},
+            {"process-kill-tree", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->processKillTree(op); }},
+            {"process-spawn-pty", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->processSpawnPty(op); }},
+            {"process-read-nonblocking", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->processReadNonblocking(op); }},
+            {"process-pid", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->processPid(op); }},
+            {"file-mmap", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileMmap(op); }},
+            {"file-munmap", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fileMunmap(op); }},
+            {"unix-socket-connect", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->unixSocketConnect(op); }},
+            {"socket-send", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->socketSend(op); }},
+            {"socket-recv", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->socketRecv(op); }},
+            {"socket-close", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->socketClose(op); }},
+            {"term-set-scroll-region", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termSetScrollRegion(op); }},
+            {"term-reset-scroll-region", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termResetScrollRegion(op); }},
+            {"term-enable-mouse", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termEnableMouse(op); }},
+            {"term-disable-mouse", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termDisableMouse(op); }},
+            {"term-read-mouse-event", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termReadMouseEvent(op); }},
+            {"term-enable-alternate-screen", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termEnableAlternateScreen(op); }},
+            {"term-disable-alternate-screen", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termDisableAlternateScreen(op); }},
+            {"term-clipboard-write", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termClipboardWrite(op); }},
+            {"term-clipboard-read", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termClipboardRead(op); }},
+            {"term-hyperlink", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termHyperlink(op); }},
+            {"term-detect-capabilities", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termDetectCapabilities(op); }},
+            {"term-bell", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->termBell(op); }},
+            {"fs-watch-native", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fsWatchNative(op); }},
+            {"fs-watch-recursive", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fsWatchRecursive(op); }},
+            {"fs-watch-poll", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fsWatchPoll(op); }},
+            {"fs-unwatch", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fsUnwatch(op); }},
+            {"ansi-strip", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->ansiStrip(op); }},
+            {"string-display-width", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->stringDisplayWidth(op); }},
+            {"string-truncate-display", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->stringTruncateDisplay(op); }},
+            {"url-encode", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->urlEncode(op); }},
+            {"url-decode", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->urlDecode(op); }},
+            {"url-parse", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->urlParse(op); }},
+            {"base64-encode-string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->base64EncodeString(op); }},
+            {"base64-decode-string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->base64DecodeString(op); }},
+            {"base64url-encode", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->base64urlEncode(op); }},
+            {"base64url-decode", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->base64urlDecode(op); }},
+            {"uuid-v4", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->uuidV4(op); }},
+            {"constant-time-equal?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->constantTimeEqual(op); }},
+            {"sha256-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->sha256File(op); }},
+            {"regex-compile", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->regexCompile(op); }},
+            {"regex-free", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->regexFree(op); }},
+            {"regex-match", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->regexMatch(op); }},
+            {"regex-match?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->regexMatchPredicate(op); }},
+            {"regex-match-groups", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->regexMatchGroups(op); }},
+            {"regex-split", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->regexSplit(op); }},
+            {"diff-lines", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->diffLines(op); }},
+            {"fuzzy-match", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fuzzyMatch(op); }},
+            {"semver-parse", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->semverParse(op); }},
+            {"semver-compare", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->semverCompare(op); }},
+            {"semver-satisfies?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->semverSatisfies(op); }},
+            {"make-pipe", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makePipe(op); }},
+        };
+        if (auto it = kBuiltinTable4Dispatch.find(func_name); it != kBuiltinTable4Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         /* ESH-0011 portable event loop. */
         if (func_name == "make-event-loop") co_return system_->makeEventLoop(op);
         if (func_name == "event-loop-add-fd!") co_return system_->eventLoopAddFd(op);
@@ -2593,145 +2607,149 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         if (func_name == "event-loop-close") co_return system_->eventLoopClose(op);
         if (func_name == "event-loop-backend") co_return system_->eventLoopBackend(op);
         /* Stackful coroutines (inc/eshkol/core/coroutine.h). */
-        if (func_name == "make-coroutine") co_return system_->makeCoroutine(op);
-        if (func_name == "coroutine-resume") co_return system_->coroutineResume(op);
-        if (func_name == "coroutine-raise") co_return system_->coroutineRaise(op);
-        if (func_name == "coroutine-yield") co_return system_->coroutineYield(op);
-        if (func_name == "coroutine-status") co_return system_->coroutineStatus(op);
-        if (func_name == "coroutine-release!") co_return system_->coroutineRelease(op);
-        if (func_name == "current-coroutine") co_return system_->currentCoroutine(op);
-        if (func_name == "coroutine?") co_return system_->coroutinePredicate(op);
-        if (func_name == "coroutine-stats") co_return system_->coroutineStats(op);
-        if (func_name == "fd-write") co_return system_->fdWrite(op);
-        if (func_name == "make-line-reader") co_return system_->makeLineReader(op);
-        if (func_name == "line-reader-poll") co_return system_->lineReaderPoll(op);
-        if (func_name == "line-reader-close") co_return system_->lineReaderClose(op);
-        if (func_name == "fd-close") co_return system_->fdClose(op);
-        if (func_name == "make-lru-cache") co_return system_->makeLruCache(op);
-        if (func_name == "lru-get") co_return system_->lruGet(op);
-        if (func_name == "lru-set!") co_return system_->lruSet(op);
-        if (func_name == "lru-has?") co_return system_->lruHas(op);
-        if (func_name == "lru-delete!") co_return system_->lruDelete(op);
-        if (func_name == "lru-clear!") co_return system_->lruClear(op);
-        if (func_name == "lru-size") co_return system_->lruSize(op);
-        if (func_name == "_format-list") co_return system_->formatList(op);
-        if (func_name == "http-server-create") co_return system_->httpServerCreate(op);
-        if (func_name == "http-server-port") co_return system_->httpServerPort(op);
-        if (func_name == "http-server-accept") co_return system_->httpServerAccept(op);
-        if (func_name == "http-server-respond") co_return system_->httpServerRespond(op);
-        if (func_name == "http-server-close") co_return system_->httpServerClose(op);
-        if (func_name == "http-request") co_return system_->httpRequest(op);
-        if (func_name == "websocket-connect") co_return system_->websocketConnect(op);
-        if (func_name == "websocket-send") co_return system_->websocketSend(op);
-        if (func_name == "websocket-send-binary") co_return system_->websocketSendBinary(op);
-        if (func_name == "websocket-receive") co_return system_->websocketReceive(op);
-        if (func_name == "websocket-close") co_return system_->websocketClose(op);
-        if (func_name == "compression-available") co_return system_->compressionAvailable(op);
-        if (func_name == "deflate") co_return system_->deflateBuiltin(op);
-        if (func_name == "inflate") co_return system_->inflateBuiltin(op);
-        if (func_name == "gzip") co_return system_->gzipBuiltin(op);
-        if (func_name == "gunzip") co_return system_->gunzipBuiltin(op);
-        if (func_name == "yoga-node-create") co_return system_->yogaNodeCreate(op);
-        if (func_name == "yoga-node-set!") co_return system_->yogaNodeSet(op);
-        if (func_name == "yoga-node-add-child!") co_return system_->yogaNodeAddChild(op);
-        if (func_name == "yoga-node-calculate!") co_return system_->yogaNodeCalculate(op);
-        if (func_name == "yoga-node-get-computed") co_return system_->yogaNodeGetComputed(op);
-        if (func_name == "yoga-node-free!") co_return system_->yogaNodeFree(op);
-        if (func_name == "ts-parser-new") co_return system_->tsParserNew(op);
-        if (func_name == "ts-parser-free") co_return system_->tsParserFree(op);
-        if (func_name == "ts-parse") co_return system_->tsParse(op);
-        if (func_name == "ts-tree-free") co_return system_->tsTreeFree(op);
-        if (func_name == "ts-node-type") co_return system_->tsNodeType(op);
-        if (func_name == "ts-node-text") co_return system_->tsNodeText(op);
-        if (func_name == "ts-node-children") co_return system_->tsNodeChildren(op);
-        if (func_name == "ts-query-new") co_return system_->tsQueryNew(op);
-        if (func_name == "ts-query-matches") co_return system_->tsQueryMatches(op);
-        if (func_name == "ts-query-free") co_return system_->tsQueryFree(op);
-        if (func_name == "ts-available") co_return system_->tsAvailable(op);
-        if (func_name == "ts-tree-root") co_return system_->tsTreeRoot(op);
-        if (func_name == "http-set-proxy") co_return system_->httpSetProxy(op);
-        if (func_name == "http-set-tls-client-cert") co_return system_->httpSetTlsClientCert(op);
-        if (func_name == "display-error") co_return system_->displayError(op);
-        if (func_name == "string-ends-with?") co_return system_->stringEndsWith(op);
-        if (func_name == "string-index-of") co_return system_->stringIndexOf(op);
-        if (func_name == "string-pad-left") co_return system_->stringPadLeft(op);
-        if (func_name == "string-pad-right") co_return system_->stringPadRight(op);
-        if (func_name == "kb-save") co_return system_->kbSave(op);
-        if (func_name == "kb-load") co_return system_->kbLoad(op);
-        if (func_name == "tensor-token-estimate") co_return system_->tensorTokenEstimate(op);
-        // Noesis requirements
-        if (func_name == "fg-marginal") co_return system_->fgMarginal(op);
-        if (func_name == "fg-entropy") co_return system_->fgEntropy(op);
-        if (func_name == "free-energy-bethe") co_return system_->freeEnergyBethe(op);
-        if (func_name == "kb-retract!") co_return system_->kbRetract(op);
-        // Consciousness engine
-        if (func_name == "make-substitution") co_return system_->makeSubstitution(op);
-        if (func_name == "unify") co_return system_->unifyBuiltin(op);
-        if (func_name == "walk") co_return system_->walkBuiltin(op);
-        if (func_name == "make-fact") co_return system_->makeFactBuiltin(op);
-        if (func_name == "make-kb") co_return system_->makeKbBuiltin(op);
-        if (func_name == "kb-assert!") co_return system_->kbAssertBuiltin(op);
-        if (func_name == "kb-query") co_return system_->kbQueryBuiltin(op);
-        if (func_name == "make-factor-graph") co_return system_->makeFactorGraphBuiltin(op);
-        if (func_name == "fg-add-factor!") co_return system_->fgAddFactorBuiltin(op);
-        if (func_name == "fg-infer!") co_return system_->fgInferBuiltin(op);
-        if (func_name == "free-energy") co_return system_->freeEnergyBuiltin(op);
-        if (func_name == "expected-free-energy") co_return system_->expectedFreeEnergyBuiltin(op);
-        if (func_name == "make-workspace") co_return system_->makeWorkspaceBuiltin(op);
-        if (func_name == "ws-register!") co_return system_->wsRegisterBuiltin(op);
-        if (func_name == "ws-step!") co_return system_->wsStepBuiltin(op);
-        // Reverse-mode AD tape
-        if (func_name == "ad-tape-new") co_return system_->adTapeNew(op);
-        if (func_name == "ad-tape-release") co_return system_->adTapeRelease(op);
-        if (func_name == "ad-const") co_return system_->adConst(op);
-        if (func_name == "ad-var") co_return system_->adVar(op);
-        if (func_name == "ad-add") co_return system_->adBinaryOp(op, "eshkol_ad_add_sret");
-        if (func_name == "ad-sub") co_return system_->adBinaryOp(op, "eshkol_ad_sub_sret");
-        if (func_name == "ad-mul") co_return system_->adBinaryOp(op, "eshkol_ad_mul_sret");
-        if (func_name == "ad-div") co_return system_->adBinaryOp(op, "eshkol_ad_div_sret");
-        if (func_name == "ad-pow") co_return system_->adBinaryOp(op, "eshkol_ad_pow_sret");
-        if (func_name == "ad-sin") co_return system_->adUnaryOp(op, "eshkol_ad_sin_sret");
-        if (func_name == "ad-cos") co_return system_->adUnaryOp(op, "eshkol_ad_cos_sret");
-        if (func_name == "ad-exp") co_return system_->adUnaryOp(op, "eshkol_ad_exp_sret");
-        if (func_name == "ad-log") co_return system_->adUnaryOp(op, "eshkol_ad_log_sret");
-        if (func_name == "ad-sqrt") co_return system_->adUnaryOp(op, "eshkol_ad_sqrt_sret");
-        if (func_name == "ad-neg") co_return system_->adUnaryOp(op, "eshkol_ad_neg_sret");
-        if (func_name == "ad-abs") co_return system_->adUnaryOp(op, "eshkol_ad_abs_sret");
-        if (func_name == "ad-relu") co_return system_->adUnaryOp(op, "eshkol_ad_relu_sret");
-        if (func_name == "ad-sigmoid") co_return system_->adUnaryOp(op, "eshkol_ad_sigmoid_sret");
-        if (func_name == "ad-tanh") co_return system_->adUnaryOp(op, "eshkol_ad_tanh_sret");
-        if (func_name == "ad-backward") co_return system_->adBackward(op);
+        // O(1) hash-table dispatch (105 builtins, zero precedence change)
+        using DispatchFn5 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn5> kBuiltinTable5Dispatch = {
+            {"make-coroutine", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeCoroutine(op); }},
+            {"coroutine-resume", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->coroutineResume(op); }},
+            {"coroutine-raise", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->coroutineRaise(op); }},
+            {"coroutine-yield", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->coroutineYield(op); }},
+            {"coroutine-status", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->coroutineStatus(op); }},
+            {"coroutine-release!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->coroutineRelease(op); }},
+            {"current-coroutine", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->currentCoroutine(op); }},
+            {"coroutine?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->coroutinePredicate(op); }},
+            {"coroutine-stats", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->coroutineStats(op); }},
+            {"fd-write", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fdWrite(op); }},
+            {"make-line-reader", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeLineReader(op); }},
+            {"line-reader-poll", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->lineReaderPoll(op); }},
+            {"line-reader-close", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->lineReaderClose(op); }},
+            {"fd-close", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fdClose(op); }},
+            {"make-lru-cache", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeLruCache(op); }},
+            {"lru-get", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->lruGet(op); }},
+            {"lru-set!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->lruSet(op); }},
+            {"lru-has?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->lruHas(op); }},
+            {"lru-delete!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->lruDelete(op); }},
+            {"lru-clear!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->lruClear(op); }},
+            {"lru-size", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->lruSize(op); }},
+            {"_format-list", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->formatList(op); }},
+            {"http-server-create", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->httpServerCreate(op); }},
+            {"http-server-port", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->httpServerPort(op); }},
+            {"http-server-accept", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->httpServerAccept(op); }},
+            {"http-server-respond", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->httpServerRespond(op); }},
+            {"http-server-close", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->httpServerClose(op); }},
+            {"http-request", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->httpRequest(op); }},
+            {"websocket-connect", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->websocketConnect(op); }},
+            {"websocket-send", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->websocketSend(op); }},
+            {"websocket-send-binary", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->websocketSendBinary(op); }},
+            {"websocket-receive", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->websocketReceive(op); }},
+            {"websocket-close", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->websocketClose(op); }},
+            {"compression-available", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->compressionAvailable(op); }},
+            {"deflate", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->deflateBuiltin(op); }},
+            {"inflate", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->inflateBuiltin(op); }},
+            {"gzip", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->gzipBuiltin(op); }},
+            {"gunzip", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->gunzipBuiltin(op); }},
+            {"yoga-node-create", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->yogaNodeCreate(op); }},
+            {"yoga-node-set!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->yogaNodeSet(op); }},
+            {"yoga-node-add-child!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->yogaNodeAddChild(op); }},
+            {"yoga-node-calculate!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->yogaNodeCalculate(op); }},
+            {"yoga-node-get-computed", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->yogaNodeGetComputed(op); }},
+            {"yoga-node-free!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->yogaNodeFree(op); }},
+            {"ts-parser-new", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsParserNew(op); }},
+            {"ts-parser-free", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsParserFree(op); }},
+            {"ts-parse", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsParse(op); }},
+            {"ts-tree-free", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsTreeFree(op); }},
+            {"ts-node-type", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsNodeType(op); }},
+            {"ts-node-text", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsNodeText(op); }},
+            {"ts-node-children", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsNodeChildren(op); }},
+            {"ts-query-new", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsQueryNew(op); }},
+            {"ts-query-matches", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsQueryMatches(op); }},
+            {"ts-query-free", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsQueryFree(op); }},
+            {"ts-available", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsAvailable(op); }},
+            {"ts-tree-root", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tsTreeRoot(op); }},
+            {"http-set-proxy", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->httpSetProxy(op); }},
+            {"http-set-tls-client-cert", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->httpSetTlsClientCert(op); }},
+            {"display-error", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->displayError(op); }},
+            {"string-ends-with?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->stringEndsWith(op); }},
+            {"string-index-of", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->stringIndexOf(op); }},
+            {"string-pad-left", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->stringPadLeft(op); }},
+            {"string-pad-right", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->stringPadRight(op); }},
+            {"kb-save", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->kbSave(op); }},
+            {"kb-load", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->kbLoad(op); }},
+            {"tensor-token-estimate", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tensorTokenEstimate(op); }},
+            {"fg-marginal", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fgMarginal(op); }},
+            {"fg-entropy", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fgEntropy(op); }},
+            {"free-energy-bethe", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->freeEnergyBethe(op); }},
+            {"kb-retract!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->kbRetract(op); }},
+            {"make-substitution", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeSubstitution(op); }},
+            {"unify", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->unifyBuiltin(op); }},
+            {"walk", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->walkBuiltin(op); }},
+            {"make-fact", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeFactBuiltin(op); }},
+            {"make-kb", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeKbBuiltin(op); }},
+            {"kb-assert!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->kbAssertBuiltin(op); }},
+            {"kb-query", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->kbQueryBuiltin(op); }},
+            {"make-factor-graph", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeFactorGraphBuiltin(op); }},
+            {"fg-add-factor!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fgAddFactorBuiltin(op); }},
+            {"fg-infer!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fgInferBuiltin(op); }},
+            {"free-energy", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->freeEnergyBuiltin(op); }},
+            {"expected-free-energy", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->expectedFreeEnergyBuiltin(op); }},
+            {"make-workspace", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeWorkspaceBuiltin(op); }},
+            {"ws-register!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->wsRegisterBuiltin(op); }},
+            {"ws-step!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->wsStepBuiltin(op); }},
+            {"ad-tape-new", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adTapeNew(op); }},
+            {"ad-tape-release", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adTapeRelease(op); }},
+            {"ad-const", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adConst(op); }},
+            {"ad-var", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adVar(op); }},
+            {"ad-add", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adBinaryOp(op, "eshkol_ad_add_sret"); }},
+            {"ad-sub", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adBinaryOp(op, "eshkol_ad_sub_sret"); }},
+            {"ad-mul", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adBinaryOp(op, "eshkol_ad_mul_sret"); }},
+            {"ad-div", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adBinaryOp(op, "eshkol_ad_div_sret"); }},
+            {"ad-pow", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adBinaryOp(op, "eshkol_ad_pow_sret"); }},
+            {"ad-sin", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_sin_sret"); }},
+            {"ad-cos", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_cos_sret"); }},
+            {"ad-exp", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_exp_sret"); }},
+            {"ad-log", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_log_sret"); }},
+            {"ad-sqrt", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_sqrt_sret"); }},
+            {"ad-neg", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_neg_sret"); }},
+            {"ad-abs", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_abs_sret"); }},
+            {"ad-relu", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_relu_sret"); }},
+            {"ad-sigmoid", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_sigmoid_sret"); }},
+            {"ad-tanh", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adUnaryOp(op, "eshkol_ad_tanh_sret"); }},
+            {"ad-backward", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adBackward(op); }},
+        };
+        if (auto it = kBuiltinTable5Dispatch.find(func_name); it != kBuiltinTable5Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "ad-gradient" || func_name == "ad-gradient-of")
             co_return system_->adGradient(op);
         if (func_name == "ad-node-value" || func_name == "ad-value" ||
             func_name == "ad-value-of")
             co_return system_->adNodeValue(op);
-        if (func_name == "ad-tape-length") co_return system_->adTapeLength(op);
-        if (func_name == "onnx-export-tensor") co_return system_->onnxExportTensor(op);
-        // Type predicates
-        if (func_name == "logic-var?") co_return system_->logicVarPred(op);
-        if (func_name == "substitution?") co_return system_->substitutionPred(op);
-        if (func_name == "fact?") co_return system_->factPred(op);
-        if (func_name == "kb?") co_return system_->kbPred(op);
-        if (func_name == "factor-graph?") co_return system_->factorGraphPred(op);
-        if (func_name == "workspace?") co_return system_->workspacePred(op);
-        if (func_name == "tensor?") co_return system_->tensorPred(op);
-        if (func_name == "dual?") co_return system_->dualPred(op);
-        if (func_name == "fg-update-cpt!") co_return system_->fgUpdateCpt(op);
-        if (func_name == "kb-count") co_return system_->kbCount(op);
-        // Image I/O
-        if (func_name == "image-read") co_return system_->imageRead(op);
-        if (func_name == "image-write") co_return system_->imageWrite(op);
-        if (func_name == "image-to-grayscale") co_return system_->imageGrayscale(op);
-
-        // =========================================================================
-        // R7RS ENVIRONMENT PRIMITIVES
-        // =========================================================================
-        if (func_name == "null-environment") co_return codegenNullEnvironment(op);
-        if (func_name == "scheme-report-environment") co_return codegenSchemeReportEnvironment(op);
-        if (func_name == "interaction-environment") co_return codegenInteractionEnvironment(op);
-        if (func_name == "current-environment") co_return codegenInteractionEnvironment(op);
-        // R7RS features: returns a list of feature identifiers
+        // O(1) hash-table dispatch (19 builtins, zero precedence change)
+        using DispatchFn6 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn6> kBuiltinTable6Dispatch = {
+            {"ad-tape-length", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->adTapeLength(op); }},
+            {"onnx-export-tensor", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->onnxExportTensor(op); }},
+            {"logic-var?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->logicVarPred(op); }},
+            {"substitution?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->substitutionPred(op); }},
+            {"fact?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->factPred(op); }},
+            {"kb?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->kbPred(op); }},
+            {"factor-graph?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->factorGraphPred(op); }},
+            {"workspace?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->workspacePred(op); }},
+            {"tensor?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->tensorPred(op); }},
+            {"dual?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->dualPred(op); }},
+            {"fg-update-cpt!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->fgUpdateCpt(op); }},
+            {"kb-count", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->kbCount(op); }},
+            {"image-read", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->imageRead(op); }},
+            {"image-write", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->imageWrite(op); }},
+            {"image-to-grayscale", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->imageGrayscale(op); }},
+            {"null-environment", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNullEnvironment(op); }},
+            {"scheme-report-environment", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSchemeReportEnvironment(op); }},
+            {"interaction-environment", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenInteractionEnvironment(op); }},
+            {"current-environment", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenInteractionEnvironment(op); }},
+        };
+        if (auto it = kBuiltinTable6Dispatch.find(func_name); it != kBuiltinTable6Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "features") {
             static const std::vector<std::string> feature_ids = {
                 "r7rs", "eshkol", "rationals", "exact-complex",
@@ -2763,22 +2781,24 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // =========================================================================
         // HASH TABLE OPERATIONS (delegated to HashCodegen)
         // =========================================================================
-        if (func_name == "make-hash-table") co_return hash_->makeHashTable(op);
-        if (func_name == "hash-table?") co_return hash_->isHashTable(op);
-        if (func_name == "hash-ref") co_return hash_->hashRef(op);
-        if (func_name == "hash-set!") co_return hash_->hashSet(op);
-        if (func_name == "hash-has-key?") co_return hash_->hashHasKey(op);
-        if (func_name == "hash-remove!") co_return hash_->hashRemove(op);
-        if (func_name == "hash-delete!") co_return hash_->hashRemove(op);
-        if (func_name == "hash-keys") co_return hash_->hashKeys(op);
-        if (func_name == "hash-values") co_return hash_->hashValues(op);
-        if (func_name == "hash-count") co_return hash_->hashCount(op);
-        if (func_name == "hash-clear!") co_return hash_->hashClear(op);
-
-        // SRFI-125 aliases — same codegen, alternate names that external
-        // Scheme code and the audit's reference examples expect. Wired here
-        // (rather than as stdlib wrappers) so they dispatch inline without
-        // a closure hop.
+        // O(1) hash-table dispatch (11 builtins, zero precedence change)
+        using DispatchFn7 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn7> kBuiltinTable7Dispatch = {
+            {"make-hash-table", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->makeHashTable(op); }},
+            {"hash-table?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->isHashTable(op); }},
+            {"hash-ref", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashRef(op); }},
+            {"hash-set!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashSet(op); }},
+            {"hash-has-key?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashHasKey(op); }},
+            {"hash-remove!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashRemove(op); }},
+            {"hash-delete!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashRemove(op); }},
+            {"hash-keys", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashKeys(op); }},
+            {"hash-values", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashValues(op); }},
+            {"hash-count", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashCount(op); }},
+            {"hash-clear!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashClear(op); }},
+        };
+        if (auto it = kBuiltinTable7Dispatch.find(func_name); it != kBuiltinTable7Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "hash-table-ref") {
             co_return hash_->hashRef(op, [this](Value* fallback) -> Value* {
                 Value* callable = builder->CreateICmpEQ(getBaseType(getTaggedValueType(fallback)),
@@ -2801,135 +2821,83 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
                 return value;
             });
         }
-        if (func_name == "hash-table-ref/default") co_return hash_->hashRef(op);
-        if (func_name == "hash-table-set!") co_return hash_->hashSet(op);
-        if (func_name == "hash-table-contains?") co_return hash_->hashHasKey(op);
-        if (func_name == "hash-table-exists?") co_return hash_->hashHasKey(op);
-        if (func_name == "hash-table-delete!") co_return hash_->hashRemove(op);
-        if (func_name == "hash-table-keys") co_return hash_->hashKeys(op);
-        if (func_name == "hash-table-values") co_return hash_->hashValues(op);
-        if (func_name == "hash-table-size") co_return hash_->hashCount(op);
-        if (func_name == "hash-table/count") co_return hash_->hashCount(op);
-        if (func_name == "hash-table-clear!") co_return hash_->hashClear(op);
-
-        // R7RS unspecified-value constructor.  Eshkol represents the single
-        // unspecified value as its canonical null tagged value.
+        // O(1) hash-table dispatch (10 builtins, zero precedence change)
+        using DispatchFn8 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn8> kBuiltinTable8Dispatch = {
+            {"hash-table-ref/default", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashRef(op); }},
+            {"hash-table-set!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashSet(op); }},
+            {"hash-table-contains?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashHasKey(op); }},
+            {"hash-table-exists?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashHasKey(op); }},
+            {"hash-table-delete!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashRemove(op); }},
+            {"hash-table-keys", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashKeys(op); }},
+            {"hash-table-values", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashValues(op); }},
+            {"hash-table-size", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashCount(op); }},
+            {"hash-table/count", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashCount(op); }},
+            {"hash-table-clear!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->hash_->hashClear(op); }},
+        };
+        if (auto it = kBuiltinTable8Dispatch.find(func_name); it != kBuiltinTable8Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "void" && op->call_op.num_vars == 0)
             co_return packUnspecifiedToTaggedValue();  // ADR-0024
 
         // Handle if conditional
-        if (func_name == "if") co_return codegenIfCall(op);
-        
-        // Handle begin sequence
-        if (func_name == "begin") co_return codegenBegin(op);
-        
-        // Handle basic list operations
-        if (func_name == "cons") co_return coll_->cons(op);
-        if (func_name == "car") co_return coll_->car(op);
-        if (func_name == "cdr") co_return coll_->cdr(op);
-        if (func_name == "list") co_return coll_->list(op);
-        if (func_name == "null?") co_return coll_->isNull(op);
-        if (func_name == "pair?") co_return coll_->isPair(op);
-
-        // Compound car/cdr operations - use builtin codegen for AD-aware vector/tensor access
-        // These are also defined in stdlib (core/list/compound.esk), but the builtin version
-        // is needed for gradient computation since stdlib functions are pre-compiled without AD instrumentation
-        if (func_name == "cadr") co_return codegenCompoundCarCdr(op, "ad");
-        if (func_name == "caddr") co_return codegenCompoundCarCdr(op, "add");
-        if (func_name == "cadddr") co_return codegenCompoundCarCdr(op, "addd");
-        if (func_name == "caar") co_return codegenCompoundCarCdr(op, "aa");
-        if (func_name == "cdar") co_return codegenCompoundCarCdr(op, "da");
-        if (func_name == "cddr") co_return codegenCompoundCarCdr(op, "dd");
-        if (func_name == "caaar") co_return codegenCompoundCarCdr(op, "aaa");
-        if (func_name == "caadr") co_return codegenCompoundCarCdr(op, "aad");
-        if (func_name == "cadar") co_return codegenCompoundCarCdr(op, "ada");
-        if (func_name == "cdaar") co_return codegenCompoundCarCdr(op, "daa");
-        if (func_name == "cdadr") co_return codegenCompoundCarCdr(op, "dad");
-        if (func_name == "cddar") co_return codegenCompoundCarCdr(op, "dda");
-        if (func_name == "cdddr") co_return codegenCompoundCarCdr(op, "ddd");
-        
-        // Handle essential list utilities
-        // length is now in stdlib.esk (core/list/query.esk)
-        // append is now in stdlib.esk (core/list/transform.esk)
-        // reverse is now in stdlib.esk (core/list/transform.esk)
-        // list-ref is now in stdlib.esk (core/list/search.esk)
-        // list-tail is now in stdlib.esk (core/list/search.esk)
-        
-        // Handle mutable list operations
-        if (func_name == "set-car!") co_return codegenSetCar(op);
-        if (func_name == "set-cdr!") co_return codegenSetCdr(op);
-        
-        // Handle higher-order list functions
-        // map kept as builtin for performance (iterative LLVM IR vs recursive stdlib)
-        if (func_name == "map") co_return codegenMap(op);
-        // filter is now in stdlib.esk (core/list/transform.esk)
-        // fold is now in stdlib.esk (core/list/higher_order.esk)
-        // fold-right is now in stdlib.esk (core/list/higher_order.esk)
-        // for-each is now in stdlib.esk (core/list/higher_order.esk)
-        // any is now in stdlib.esk (core/list/higher_order.esk)
-        // every is now in stdlib.esk (core/list/higher_order.esk)
-        if (func_name == "apply") co_return codegenApply(op);
-        if (func_name == "eval") co_return codegenEval(op);
-
-        // Handle member/association functions
-        // member is now in stdlib.esk (core/list/search.esk)
-        // memq is now in stdlib.esk (core/list/search.esk)
-        // memv is now in stdlib.esk (core/list/search.esk)
-        // assoc is now in stdlib.esk (core/list/search.esk)
-        // assq is now in stdlib.esk (core/list/search.esk)
-        // assv is now in stdlib.esk (core/list/search.esk)
-
-        // Handle advanced list constructors
-        // make-list is now in stdlib.esk (core/list/generate.esk)
-        if (func_name == "list*") co_return codegenListStar(op);
-        if (func_name == "acons") co_return codegenAcons(op);
-
-        // Handle list processing utilities
-        // take is now in stdlib.esk (core/list/transform.esk)
-        // drop is now in stdlib.esk (core/list/transform.esk)
-        // find is now in stdlib.esk (core/list/query.esk)
-        // partition is now in stdlib.esk
-        if (func_name == "split-at") co_return codegenSplitAt(op);
-        // range is now in stdlib.esk (core/list/generate.esk)
-        // zip is now in stdlib.esk (core/list/generate.esk)
-        // unzip is now in stdlib.esk
-        // sort is now in stdlib.esk
-        // iota is now in stdlib.esk
-        if (func_name == "reduce") co_return codegenReduce(op);
-
-        // Handle random number generation
-        if (func_name == "random") co_return codegenRandom(op);
-        if (func_name == "srand48") co_return codegenSetRandomSeed(op);
-        if (func_name == "set-random-seed!") co_return codegenSetRandomSeed(op);
-        if (func_name == "make-prng") co_return codegenMakePrng(op);
-        if (func_name == "prng?") co_return codegenPrngP(op);
-        if (func_name == "prng-random") co_return codegenPrngRandom(op);
-        if (func_name == "prng-random-integer") co_return codegenPrngRandomInteger(op);
-
-        // Handle quantum random number generation
-        if (func_name == "quantum-random") co_return codegenQuantumRandom(op);
-        if (func_name == "quantum-random-int") co_return codegenQuantumRandomInt(op);
-        if (func_name == "quantum-random-range") co_return codegenQuantumRandomRange(op);
-
-        // Moonlab VQE bridge. This is intentionally a compiler primitive:
-        // ordinary FFI values cannot preserve the AD-node pointers stored in a
-        // reverse-mode parameter tensor. The primitive dispatches to the plain
-        // Moonlab energy evaluator outside AD and records AD_NODE_CUSTOM inside
-        // a live tape, so its scalar result composes with following Eshkol ops.
-        if (func_name == "vqe-energy-primitive") co_return codegenVqeEnergyPrimitive(op);
-
-        // Handle parallel execution primitives - DELEGATED to ParallelCodegen
-        if (func_name == "parallel-map") co_return parallel_ ? parallel_->parallelMap(op) : unavailableParallelBuiltin(func_name);
-        if (func_name == "parallel-fold") co_return parallel_ ? parallel_->parallelFold(op) : unavailableParallelBuiltin(func_name);
-        if (func_name == "parallel-filter") co_return parallel_ ? parallel_->parallelFilter(op) : unavailableParallelBuiltin(func_name);
-        if (func_name == "parallel-for-each") co_return parallel_ ? parallel_->parallelForEach(op) : unavailableParallelBuiltin(func_name);
-        if (func_name == "parallel-execute") co_return parallel_ ? parallel_->parallelExecute(op) : unavailableParallelBuiltin(func_name);
-        if (func_name == "thread-pool-info") co_return parallel_ ? parallel_->threadPoolInfo(op) : unavailableParallelBuiltin(func_name);
-        if (func_name == "thread-pool-size") co_return parallel_ ? parallel_->threadPoolInfo(op) : unavailableParallelBuiltin(func_name);  // Alias
-        if (func_name == "thread-pool-stats") co_return parallel_ ? parallel_->threadPoolStats(op) : unavailableParallelBuiltin(func_name);
-
-        // R7RS promises: delay/force with memoization
-        // %make-lazy-promise is produced by parser desugaring of (delay expr)
+        // O(1) hash-table dispatch (49 builtins, zero precedence change)
+        using DispatchFn9 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn9> kBuiltinTable9Dispatch = {
+            {"if", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenIfCall(op); }},
+            {"begin", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenBegin(op); }},
+            {"cons", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->cons(op); }},
+            {"car", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->car(op); }},
+            {"cdr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->cdr(op); }},
+            {"list", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->list(op); }},
+            {"null?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->isNull(op); }},
+            {"pair?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->isPair(op); }},
+            {"cadr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "ad"); }},
+            {"caddr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "add"); }},
+            {"cadddr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "addd"); }},
+            {"caar", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "aa"); }},
+            {"cdar", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "da"); }},
+            {"cddr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "dd"); }},
+            {"caaar", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "aaa"); }},
+            {"caadr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "aad"); }},
+            {"cadar", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "ada"); }},
+            {"cdaar", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "daa"); }},
+            {"cdadr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "dad"); }},
+            {"cddar", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "dda"); }},
+            {"cdddr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenCompoundCarCdr(op, "ddd"); }},
+            {"set-car!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSetCar(op); }},
+            {"set-cdr!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSetCdr(op); }},
+            {"map", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMap(op); }},
+            {"apply", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenApply(op); }},
+            {"eval", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenEval(op); }},
+            {"list*", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenListStar(op); }},
+            {"acons", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenAcons(op); }},
+            {"split-at", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSplitAt(op); }},
+            {"reduce", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenReduce(op); }},
+            {"random", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenRandom(op); }},
+            {"srand48", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSetRandomSeed(op); }},
+            {"set-random-seed!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSetRandomSeed(op); }},
+            {"make-prng", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMakePrng(op); }},
+            {"prng?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenPrngP(op); }},
+            {"prng-random", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenPrngRandom(op); }},
+            {"prng-random-integer", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenPrngRandomInteger(op); }},
+            {"quantum-random", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenQuantumRandom(op); }},
+            {"quantum-random-int", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenQuantumRandomInt(op); }},
+            {"quantum-random-range", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenQuantumRandomRange(op); }},
+            {"vqe-energy-primitive", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenVqeEnergyPrimitive(op); }},
+            {"parallel-map", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->parallel_ ? self->parallel_->parallelMap(op) : self->unavailableParallelBuiltin("parallel-map"); }},
+            {"parallel-fold", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->parallel_ ? self->parallel_->parallelFold(op) : self->unavailableParallelBuiltin("parallel-fold"); }},
+            {"parallel-filter", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->parallel_ ? self->parallel_->parallelFilter(op) : self->unavailableParallelBuiltin("parallel-filter"); }},
+            {"parallel-for-each", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->parallel_ ? self->parallel_->parallelForEach(op) : self->unavailableParallelBuiltin("parallel-for-each"); }},
+            {"parallel-execute", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->parallel_ ? self->parallel_->parallelExecute(op) : self->unavailableParallelBuiltin("parallel-execute"); }},
+            {"thread-pool-info", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->parallel_ ? self->parallel_->threadPoolInfo(op) : self->unavailableParallelBuiltin("thread-pool-info"); }},
+            {"thread-pool-size", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->parallel_ ? self->parallel_->threadPoolInfo(op) : self->unavailableParallelBuiltin("thread-pool-size"); }},
+            {"thread-pool-stats", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->parallel_ ? self->parallel_->threadPoolStats(op) : self->unavailableParallelBuiltin("thread-pool-stats"); }},
+        };
+        if (auto it = kBuiltinTable9Dispatch.find(func_name); it != kBuiltinTable9Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "%make-lazy-promise" || func_name == "%make-lazy-promise-force") {
             // Argument is a thunk (lambda () expr)
             TypedValue thunk_tv = (co_await codegenTypedASTTask(&op->call_op.variables[0]));
@@ -3455,32 +3423,26 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             co_return codegenI128Runtime(op, "eshkol_i128_to_int_tagged", 1, false, false, 0);
 
         // Handle HoTT sum type operations (discriminated unions)
-        if (func_name == "inject-left") co_return codegenSumInject(op, 0);
-        if (func_name == "inject-right") co_return codegenSumInject(op, 1);
-        if (func_name == "sum-tag") co_return codegenSumTag(op);
-        if (func_name == "sum-value") co_return codegenSumValue(op);
-        if (func_name == "left?") co_return codegenSumPredicate(op, 0);
-        if (func_name == "right?") co_return codegenSumPredicate(op, 1);
-
-        // Handle FFT/IFFT operations (Signal Processing)
-        if (func_name == "fft") co_return codegenFFT(op, false);
-        if (func_name == "ifft") co_return codegenFFT(op, true);
-
-        // Handle list removal operations
-        // remove kept as builtin for performance (iterative LLVM IR vs recursive stdlib)
-        if (func_name == "remove") co_return codegenRemove(op, "equal");
-        if (func_name == "remq") co_return codegenRemove(op, "eq");
-        if (func_name == "remv") co_return codegenRemove(op, "eqv");
-
-        // Handle list boundary operations
-        // last/last-pair kept as builtin for performance (iterative LLVM IR vs recursive stdlib)
-        if (func_name == "last") co_return codegenLast(op);
-        if (func_name == "last-pair") co_return codegenLastPair(op);
-        
-        // =========================================================================
-        // R7RS RATIONAL NUMBERS (exact quotient type)
-        // Layout: [header(-8) | numerator(i64,+0) | denominator(i64,+8)]
-        // =========================================================================
+        // O(1) hash-table dispatch (13 builtins, zero precedence change)
+        using DispatchFn10 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn10> kBuiltinTable10Dispatch = {
+            {"inject-left", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSumInject(op, 0); }},
+            {"inject-right", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSumInject(op, 1); }},
+            {"sum-tag", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSumTag(op); }},
+            {"sum-value", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSumValue(op); }},
+            {"left?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSumPredicate(op, 0); }},
+            {"right?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenSumPredicate(op, 1); }},
+            {"fft", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenFFT(op, false); }},
+            {"ifft", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenFFT(op, true); }},
+            {"remove", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenRemove(op, "equal"); }},
+            {"remq", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenRemove(op, "eq"); }},
+            {"remv", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenRemove(op, "eqv"); }},
+            {"last", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenLast(op); }},
+            {"last-pair", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenLastPair(op); }},
+        };
+        if (auto it = kBuiltinTable10Dispatch.find(func_name); it != kBuiltinTable10Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "rational?" || func_name == "exact-rational?") {
             // Exact rationals: fixnum, bignum, or a heap RATIONAL. `rational?`
             // additionally covers the *inexact* rationals, because R7RS §6.2.5
@@ -4279,27 +4241,28 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             co_return codegenTensorVectorRef(op);
         }
         if (func_name == "tensor-set" || func_name == "tensor-set!") co_return tensor_->tensorSet(op);
-        if (func_name == "tensor-rect-fill!") co_return tensor_->tensorRectFill(op);
-        if (func_name == "tensor-disk-fill!") co_return tensor_->tensorDiskFill(op);
-        if (func_name == "tensor") co_return tensor_->makeTensor(op);  // (tensor e1 e2 ...) or (tensor shape fill)
-
-        // Scheme vectors (heterogeneous - can hold any type) - MIGRATED to CollectionCodegen
-        // NOTE: vector? returns #t for both Scheme vectors AND tensor literals (#(...))
-        if (func_name == "vector?") co_return codegenVectorPredicate(op);
-        if (func_name == "make-vector") co_return coll_->makeVector(op);
-        if (func_name == "vector") co_return coll_->vector(op);
-        if (func_name == "vector-ref") co_return coll_->vectorRef(op);
-        if (func_name == "vector-set!") co_return coll_->vectorSet(op);
-        if (func_name == "vector-length") co_return coll_->vectorLength(op);
-        if (func_name == "vector-copy!") co_return coll_->vectorCopy(op);
-        if (func_name == "vector-copy") co_return coll_->vectorCopyNew(op);
-        if (func_name == "vector-append") co_return coll_->vectorAppend(op);
-        if (func_name == "vector-fill!") co_return coll_->vectorFill(op);
-        if (func_name == "vector->list") co_return coll_->vectorToList(op);
-        if (func_name == "list->vector") co_return coll_->listToVector(op);
-        // R7RS vector-for-each: (vector-for-each proc vector)
-        // Handles both Scheme vectors (16-byte tagged elements) and tensors (8-byte doubles)
-        // Uses alloca pattern (not PHI) because codegenClosureCall creates 15+ basic blocks
+        // O(1) hash-table dispatch (15 builtins, zero precedence change)
+        using DispatchFn11 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn11> kBuiltinTable11Dispatch = {
+            {"tensor-rect-fill!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorRectFill(op); }},
+            {"tensor-disk-fill!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorDiskFill(op); }},
+            {"tensor", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->makeTensor(op); }},
+            {"vector?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenVectorPredicate(op); }},
+            {"make-vector", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->makeVector(op); }},
+            {"vector", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vector(op); }},
+            {"vector-ref", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vectorRef(op); }},
+            {"vector-set!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vectorSet(op); }},
+            {"vector-length", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vectorLength(op); }},
+            {"vector-copy!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vectorCopy(op); }},
+            {"vector-copy", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vectorCopyNew(op); }},
+            {"vector-append", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vectorAppend(op); }},
+            {"vector-fill!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vectorFill(op); }},
+            {"vector->list", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->vectorToList(op); }},
+            {"list->vector", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->coll_->listToVector(op); }},
+        };
+        if (auto it = kBuiltinTable11Dispatch.find(func_name); it != kBuiltinTable11Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "vector-for-each") {
             // R7RS: (vector-for-each proc vec1 vec2 ...) — variadic over N
             // vectors, applying proc to corresponding elements up to the
@@ -4561,39 +4524,40 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         }
 
         // MIGRATED: Tensor arithmetic - now delegated to TensorCodegen
-        if (func_name == "tensor-add") co_return tensor_->tensorArithmetic(op, "add");
-        if (func_name == "tensor-sub") co_return tensor_->tensorArithmetic(op, "sub");
-        if (func_name == "tensor-mul") co_return tensor_->tensorArithmetic(op, "mul");
-        if (func_name == "tensor-div") co_return tensor_->tensorArithmetic(op, "div");
-        if (func_name == "tensor-dot") co_return tensor_->tensorDot(op);
-        // Unary element-wise tensor ops
-        if (func_name == "tensor-neg")  co_return tensor_->tensorNeg(op);
-        if (func_name == "tensor-abs")  co_return tensor_->tensorAbs(op);
-        if (func_name == "tensor-sqrt") co_return tensor_->tensorSqrt(op);
-        if (func_name == "tensor-exp")  co_return tensor_->tensorExp(op);
-        if (func_name == "tensor-log")  co_return tensor_->tensorLog(op);
-        if (func_name == "tensor-sin")  co_return tensor_->tensorSin(op);
-        if (func_name == "tensor-cos")  co_return tensor_->tensorCos(op);
-        // Binary element-wise tensor ops
-        if (func_name == "tensor-pow")     co_return tensor_->tensorPow(op);
-        if (func_name == "tensor-maximum") co_return tensor_->tensorMaximum(op);
-        if (func_name == "tensor-minimum") co_return tensor_->tensorMinimum(op);
-        if (func_name == "tensor-scale")   co_return tensor_->tensorScale(op);
-        // Batched matrix multiplication
-        if (func_name == "batch-matmul")   co_return tensor_->batchMatmul(op);
-        // tensor-transpose alias
-        if (func_name == "tensor-transpose") co_return tensor_->transpose(op);
-        // MIGRATED: tensor-shape, tensor-length - now delegated to TensorCodegen
-        if (func_name == "tensor-shape") co_return tensor_->tensorShape(op);
-        if (func_name == "tensor-length") co_return tensor_->tensorLength(op);
-        if (func_name == "tensor-dtype") co_return tensor_->tensorDtype(op);
-        if (func_name == "tensor-cast") co_return tensor_->tensorCast(op);
-        if (func_name == "tensor-save") co_return logic_workspace_->codegenTensorSave(op);
-        if (func_name == "tensor-load") co_return logic_workspace_->codegenTensorLoad(op);
-        if (func_name == "model-save") co_return logic_workspace_->codegenModelSave(op);
-        if (func_name == "model-load") co_return logic_workspace_->codegenModelLoad(op);
-        // MIGRATED: tensor-apply and tensor-reduce - now delegated to TensorCodegen
-        if (func_name == "tensor-apply") co_return tensor_->tensorApply(op);
+        // O(1) hash-table dispatch (27 builtins, zero precedence change)
+        using DispatchFn12 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn12> kBuiltinTable12Dispatch = {
+            {"tensor-add", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorArithmetic(op, "add"); }},
+            {"tensor-sub", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorArithmetic(op, "sub"); }},
+            {"tensor-mul", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorArithmetic(op, "mul"); }},
+            {"tensor-div", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorArithmetic(op, "div"); }},
+            {"tensor-dot", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorDot(op); }},
+            {"tensor-neg", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorNeg(op); }},
+            {"tensor-abs", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorAbs(op); }},
+            {"tensor-sqrt", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorSqrt(op); }},
+            {"tensor-exp", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorExp(op); }},
+            {"tensor-log", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorLog(op); }},
+            {"tensor-sin", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorSin(op); }},
+            {"tensor-cos", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorCos(op); }},
+            {"tensor-pow", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorPow(op); }},
+            {"tensor-maximum", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorMaximum(op); }},
+            {"tensor-minimum", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorMinimum(op); }},
+            {"tensor-scale", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorScale(op); }},
+            {"batch-matmul", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->batchMatmul(op); }},
+            {"tensor-transpose", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->transpose(op); }},
+            {"tensor-shape", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorShape(op); }},
+            {"tensor-length", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorLength(op); }},
+            {"tensor-dtype", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorDtype(op); }},
+            {"tensor-cast", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorCast(op); }},
+            {"tensor-save", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->logic_workspace_->codegenTensorSave(op); }},
+            {"tensor-load", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->logic_workspace_->codegenTensorLoad(op); }},
+            {"model-save", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->logic_workspace_->codegenModelSave(op); }},
+            {"model-load", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->logic_workspace_->codegenModelLoad(op); }},
+            {"tensor-apply", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorApply(op); }},
+        };
+        if (auto it = kBuiltinTable12Dispatch.find(func_name); it != kBuiltinTable12Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "tensor-reduce") {
             // Support both 3-arg (reduce all) and 4-arg (reduce with dimension) versions
             if (op->call_op.num_vars == 3) {
@@ -4602,153 +4566,115 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
                 co_return tensor_->tensorReduceWithDim(op);
             }
         }
-        if (func_name == "tensor-reduce-all") co_return tensor_->tensorReduceAll(op);
-
-        // MIGRATED: ML tensor creation functions - now delegated to TensorCodegen
-        if (func_name == "make-tensor") co_return tensor_->makeTensor(op);
-        if (func_name == "zeros") co_return tensor_->zeros(op);
-        if (func_name == "ones") co_return tensor_->ones(op);
-        if (func_name == "eye") co_return tensor_->eye(op);
-        if (func_name == "arange") co_return tensor_->arange(op);
-        if (func_name == "linspace") co_return tensor_->linspace(op);
-
-        // MIGRATED: ML tensor manipulation functions - reshape now delegated to TensorCodegen
-        if (func_name == "reshape") co_return tensor_->reshape(op);
-        if (func_name == "tensor-reshape") co_return tensor_->reshape(op);  // alias
-        // MIGRATED: transpose - now delegated to TensorCodegen
-        if (func_name == "transpose") co_return tensor_->transpose(op);
-        if (func_name == "flatten") co_return tensor_->flatten(op);
-
-        // Shape operations (Phase 4)
-        if (func_name == "squeeze") co_return tensor_->squeeze(op);
-        if (func_name == "unsqueeze") co_return tensor_->unsqueeze(op);
-        if (func_name == "concatenate") co_return tensor_->concatenate(op);
-        if (func_name == "stack") co_return tensor_->stack(op);
-        if (func_name == "split") co_return tensor_->split(op);
-        if (func_name == "slice") co_return tensor_->slice(op);
-
-        // ML linear algebra
-        if (func_name == "matmul") co_return codegenMatmul(op);
-        if (func_name == "tensor-matmul") co_return codegenMatmul(op);  // alias
-        if (func_name == "trace") co_return codegenTrace(op);
-        // det is now implemented in lib/math.esk library
-        // if (func_name == "det") return codegenDeterminant(op);
-        if (func_name == "norm") co_return codegenNorm(op);
-        if (func_name == "outer") co_return codegenOuterProduct(op);
-
-        // MIGRATED: ML statistics - now delegated to TensorCodegen
-        if (func_name == "tensor-sum") co_return tensor_->tensorSum(op);
-        if (func_name == "tensor-mean") co_return tensor_->tensorMean(op);
-
-        // Vector ↔ Tensor conversion builtins
-        if (func_name == "vector->tensor") co_return tensor_->vectorToTensor(op);
-        if (func_name == "tensor->vector") co_return tensor_->tensorToVector(op);
-        if (func_name == "tensor-data") co_return tensor_->tensorToVector(op);  // Alias for tensor->vector
-
-        // Activation functions (SIMD-accelerated)
-        // The elementwise activation family (a number or a tensor). Each name
-        // is spelled out -- scripts/gen_language_surface.py enumerates the
-        // builtin surface from these lines -- but every one of them reaches the
-        // single lowering, codegenActivationFamily(), and its one table.
-        if (func_name == "gelu") co_return codegenActivationFamily(op, *findActivation("gelu"));
-        if (func_name == "leaky-relu") co_return codegenActivationFamily(op, *findActivation("leaky-relu"));
-        if (func_name == "silu") co_return codegenActivationFamily(op, *findActivation("silu"));
-        if (func_name == "swish") co_return codegenActivationFamily(op, *findActivation("swish"));
-        if (func_name == "elu") co_return codegenActivationFamily(op, *findActivation("elu"));
-        if (func_name == "selu") co_return codegenActivationFamily(op, *findActivation("selu"));
-        if (func_name == "mish") co_return codegenActivationFamily(op, *findActivation("mish"));
-        if (func_name == "hard-swish") co_return codegenActivationFamily(op, *findActivation("hard-swish"));
-        if (func_name == "hard-sigmoid") co_return codegenActivationFamily(op, *findActivation("hard-sigmoid"));
-        if (func_name == "softplus") co_return codegenActivationFamily(op, *findActivation("softplus"));
-        if (func_name == "celu") co_return codegenActivationFamily(op, *findActivation("celu"));
-        if (func_name == "softmax") co_return tensor_->tensorSoftmax(op);
-        if (func_name == "dropout") co_return tensor_->tensorDropout(op);
-
-        // Statistics operations
-        if (func_name == "tensor-var") co_return tensor_->tensorVar(op);
-        if (func_name == "tensor-std") co_return tensor_->tensorStd(op);
-
-        // Random tensor generation
-        if (func_name == "rand") co_return tensor_->tensorRand(op);
-        if (func_name == "randn") co_return tensor_->tensorRandn(op);
-        if (func_name == "randint") co_return tensor_->tensorRandint(op);
-
-        // Additional Shape operations (Phase 4)
-        if (func_name == "tile") co_return tensor_->tile(op);
-        if (func_name == "pad") co_return tensor_->pad(op);
-
-        // Additional Statistics operations (Phase 5)
-        if (func_name == "tensor-min") co_return tensor_->tensorMin(op);
-        if (func_name == "tensor-max") co_return tensor_->tensorMax(op);
-        if (func_name == "tensor-argmin") co_return tensor_->tensorArgmin(op);
-        if (func_name == "tensor-argmax") co_return tensor_->tensorArgmax(op);
-        if (func_name == "tensor-cov") co_return tensor_->tensorCov(op);
-        if (func_name == "tensor-corrcoef") co_return tensor_->tensorCorrcoef(op);
-
-        // Convolution & Pooling operations (Phase 7)
-        if (func_name == "max-pool2d") co_return tensor_->maxPool2d(op);
-        if (func_name == "avg-pool2d") co_return tensor_->avgPool2d(op);
-        if (func_name == "conv1d") co_return tensor_->conv1d(op);
-        if (func_name == "conv2d") co_return tensor_->conv2d(op);
-        if (func_name == "conv3d") co_return tensor_->conv3d(op);
-        if (func_name == "batch-norm") co_return tensor_->batchNorm(op);
-        if (func_name == "layer-norm") co_return tensor_->layerNorm(op);
-
-        // Loss functions (Track 6.3)
-        if (func_name == "mse-loss") co_return tensor_->mseLoss(op);
-        if (func_name == "mae-loss") co_return tensor_->maeLoss(op);
-        if (func_name == "cross-entropy-loss") co_return tensor_->crossEntropyLoss(op);
-        if (func_name == "bce-loss") co_return tensor_->bceLoss(op);
-        if (func_name == "binary-cross-entropy-loss") co_return tensor_->binaryCrossEntropyLoss(op);
-        if (func_name == "huber-loss") co_return tensor_->huberLoss(op);
-        if (func_name == "kl-div-loss") co_return tensor_->klDivLoss(op);
-        if (func_name == "hinge-loss") co_return tensor_->hingeLoss(op);
-        if (func_name == "smooth-l1-loss") co_return tensor_->smoothL1Loss(op);
-        if (func_name == "focal-loss") co_return tensor_->focalLoss(op);
-        if (func_name == "triplet-loss") co_return tensor_->tripletLoss(op);
-        if (func_name == "contrastive-loss") co_return tensor_->contrastiveLoss(op);
-        if (func_name == "label-smoothing-loss") co_return tensor_->labelSmoothingLoss(op);
-        if (func_name == "cosine-embedding-loss") co_return tensor_->cosineEmbeddingLoss(op);
-
-        // Optimizer functions (Track 10.1)
-        if (func_name == "sgd-step") co_return tensor_->sgdStep(op);
-        if (func_name == "adam-step") co_return tensor_->adamStep(op);
-        if (func_name == "adamw-step") co_return tensor_->adamwStep(op);
-        if (func_name == "rmsprop-step") co_return tensor_->rmspropStep(op);
-        if (func_name == "adagrad-step") co_return tensor_->adagradStep(op);
-        if (func_name == "zero-grad!") co_return tensor_->zeroGrad(op);
-        if (func_name == "clip-grad-norm!") co_return tensor_->clipGradNorm(op);
-        if (func_name == "check-grad-health") co_return tensor_->checkGradHealth(op);
-
-        // Weight initialization
-        if (func_name == "xavier-uniform!") co_return tensor_->xavierUniform(op);
-        if (func_name == "xavier-normal!") co_return tensor_->xavierNormal(op);
-        if (func_name == "kaiming-uniform!") co_return tensor_->kaimingUniform(op);
-        if (func_name == "kaiming-normal!") co_return tensor_->kaimingNormal(op);
-        if (func_name == "lecun-normal!") co_return tensor_->lecunNormal(op);
-
-        // Learning rate schedulers
-        if (func_name == "cosine-annealing-lr") co_return tensor_->cosineAnnealingLR(op);
-        if (func_name == "step-decay-lr") co_return tensor_->stepDecayLR(op);
-        if (func_name == "linear-warmup-lr") co_return tensor_->linearWarmupLR(op);
-        if (func_name == "exponential-decay-lr") co_return tensor_->exponentialDecayLR(op);
-
-        // Linear algebra (Phase 4.4)
-        if (func_name == "tensor-lu") co_return tensor_->tensorLU(op);
-        if (func_name == "tensor-det") co_return tensor_->tensorDet(op);
-        if (func_name == "tensor-inverse") co_return tensor_->tensorInverse(op);
-        if (func_name == "tensor-solve") co_return tensor_->tensorSolve(op);
-        if (func_name == "linear-solve") co_return tensor_->tensorLinearSolve(op);
-        if (func_name == "tensor-cholesky") co_return tensor_->tensorCholesky(op);
-        if (func_name == "tensor-qr") co_return tensor_->tensorQR(op);
-        if (func_name == "tensor-svd") co_return tensor_->tensorSVD(op);
-
-        // Einsum (Phase 4.6)
-        if (func_name == "einsum") co_return tensor_->tensorEinsum(op);
-
-        // Data loading infrastructure (Track 10.3)
-        if (func_name == "make-dataloader") co_return tensor_->makeDataloader(op);
-        if (func_name == "dataloader-next") co_return tensor_->dataloaderNext(op);
+        // O(1) hash-table dispatch (102 builtins, zero precedence change)
+        using DispatchFn13 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn13> kBuiltinTable13Dispatch = {
+            {"tensor-reduce-all", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorReduceAll(op); }},
+            {"make-tensor", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->makeTensor(op); }},
+            {"zeros", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->zeros(op); }},
+            {"ones", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->ones(op); }},
+            {"eye", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->eye(op); }},
+            {"arange", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->arange(op); }},
+            {"linspace", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->linspace(op); }},
+            {"reshape", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->reshape(op); }},
+            {"tensor-reshape", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->reshape(op); }},
+            {"transpose", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->transpose(op); }},
+            {"flatten", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->flatten(op); }},
+            {"squeeze", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->squeeze(op); }},
+            {"unsqueeze", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->unsqueeze(op); }},
+            {"concatenate", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->concatenate(op); }},
+            {"stack", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->stack(op); }},
+            {"split", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->split(op); }},
+            {"slice", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->slice(op); }},
+            {"matmul", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMatmul(op); }},
+            {"tensor-matmul", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMatmul(op); }},
+            {"trace", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenTrace(op); }},
+            {"norm", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNorm(op); }},
+            {"outer", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenOuterProduct(op); }},
+            {"tensor-sum", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorSum(op); }},
+            {"tensor-mean", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorMean(op); }},
+            {"vector->tensor", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->vectorToTensor(op); }},
+            {"tensor->vector", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorToVector(op); }},
+            {"tensor-data", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorToVector(op); }},
+            {"gelu", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("gelu")); }},
+            {"leaky-relu", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("leaky-relu")); }},
+            {"silu", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("silu")); }},
+            {"swish", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("swish")); }},
+            {"elu", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("elu")); }},
+            {"selu", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("selu")); }},
+            {"mish", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("mish")); }},
+            {"hard-swish", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("hard-swish")); }},
+            {"hard-sigmoid", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("hard-sigmoid")); }},
+            {"softplus", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("softplus")); }},
+            {"celu", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenActivationFamily(op, *self->findActivation("celu")); }},
+            {"softmax", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorSoftmax(op); }},
+            {"dropout", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorDropout(op); }},
+            {"tensor-var", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorVar(op); }},
+            {"tensor-std", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorStd(op); }},
+            {"rand", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorRand(op); }},
+            {"randn", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorRandn(op); }},
+            {"randint", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorRandint(op); }},
+            {"tile", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tile(op); }},
+            {"pad", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->pad(op); }},
+            {"tensor-min", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorMin(op); }},
+            {"tensor-max", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorMax(op); }},
+            {"tensor-argmin", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorArgmin(op); }},
+            {"tensor-argmax", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorArgmax(op); }},
+            {"tensor-cov", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorCov(op); }},
+            {"tensor-corrcoef", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorCorrcoef(op); }},
+            {"max-pool2d", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->maxPool2d(op); }},
+            {"avg-pool2d", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->avgPool2d(op); }},
+            {"conv1d", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->conv1d(op); }},
+            {"conv2d", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->conv2d(op); }},
+            {"conv3d", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->conv3d(op); }},
+            {"batch-norm", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->batchNorm(op); }},
+            {"layer-norm", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->layerNorm(op); }},
+            {"mse-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->mseLoss(op); }},
+            {"mae-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->maeLoss(op); }},
+            {"cross-entropy-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->crossEntropyLoss(op); }},
+            {"bce-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->bceLoss(op); }},
+            {"binary-cross-entropy-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->binaryCrossEntropyLoss(op); }},
+            {"huber-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->huberLoss(op); }},
+            {"kl-div-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->klDivLoss(op); }},
+            {"hinge-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->hingeLoss(op); }},
+            {"smooth-l1-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->smoothL1Loss(op); }},
+            {"focal-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->focalLoss(op); }},
+            {"triplet-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tripletLoss(op); }},
+            {"contrastive-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->contrastiveLoss(op); }},
+            {"label-smoothing-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->labelSmoothingLoss(op); }},
+            {"cosine-embedding-loss", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->cosineEmbeddingLoss(op); }},
+            {"sgd-step", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->sgdStep(op); }},
+            {"adam-step", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->adamStep(op); }},
+            {"adamw-step", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->adamwStep(op); }},
+            {"rmsprop-step", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->rmspropStep(op); }},
+            {"adagrad-step", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->adagradStep(op); }},
+            {"zero-grad!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->zeroGrad(op); }},
+            {"clip-grad-norm!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->clipGradNorm(op); }},
+            {"check-grad-health", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->checkGradHealth(op); }},
+            {"xavier-uniform!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->xavierUniform(op); }},
+            {"xavier-normal!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->xavierNormal(op); }},
+            {"kaiming-uniform!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->kaimingUniform(op); }},
+            {"kaiming-normal!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->kaimingNormal(op); }},
+            {"lecun-normal!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->lecunNormal(op); }},
+            {"cosine-annealing-lr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->cosineAnnealingLR(op); }},
+            {"step-decay-lr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->stepDecayLR(op); }},
+            {"linear-warmup-lr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->linearWarmupLR(op); }},
+            {"exponential-decay-lr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->exponentialDecayLR(op); }},
+            {"tensor-lu", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorLU(op); }},
+            {"tensor-det", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorDet(op); }},
+            {"tensor-inverse", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorInverse(op); }},
+            {"tensor-solve", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorSolve(op); }},
+            {"linear-solve", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorLinearSolve(op); }},
+            {"tensor-cholesky", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorCholesky(op); }},
+            {"tensor-qr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorQR(op); }},
+            {"tensor-svd", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorSVD(op); }},
+            {"einsum", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->tensorEinsum(op); }},
+            {"make-dataloader", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->makeDataloader(op); }},
+            {"dataloader-next", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->dataloaderNext(op); }},
+        };
+        if (auto it = kBuiltinTable13Dispatch.find(func_name); it != kBuiltinTable13Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "dataloader-reset" || func_name == "dataloader-reset!") co_return tensor_->dataloaderReset(op);
         if (func_name == "dataloader-length") co_return tensor_->dataloaderLength(op);
         // "dataloader-has-next?" is canonical (Scheme predicate convention;
@@ -4757,30 +4683,30 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // all use). The bare "dataloader-has-next" spelling is kept as an
         // alias so programs written against the pre-BI-7 dispatch keep working.
         if (func_name == "dataloader-has-next?" || func_name == "dataloader-has-next") co_return tensor_->dataloaderHasNext(op);
-        if (func_name == "train-test-split") co_return tensor_->trainTestSplit(op);
-
-        // Transformer architecture (Track 8.1-8.3)
-        if (func_name == "scaled-dot-attention") co_return tensor_->scaledDotProductAttention(op);
-        if (func_name == "multi-head-attention") co_return tensor_->multiHeadAttention(op);
-        if (func_name == "positional-encoding") co_return tensor_->positionalEncoding(op);
-        if (func_name == "rotary-embedding") co_return tensor_->rotaryEmbedding(op);
-        if (func_name == "causal-mask") co_return tensor_->causalMask(op);
-        if (func_name == "padding-mask") co_return tensor_->paddingMask(op);
-        if (func_name == "feed-forward") co_return tensor_->feedForward(op);
-        if (func_name == "dropout") co_return tensor_->dropout(op);
-        if (func_name == "embedding") co_return tensor_->embedding(op);
-
-        // Bitwise operations (Phase 8)
-        if (func_name == "bitwise-and") co_return codegenBitwiseAnd(op);
-        if (func_name == "bitwise-or") co_return codegenBitwiseOr(op);
-        if (func_name == "bitwise-xor") co_return codegenBitwiseXor(op);
-        if (func_name == "bitwise-not") co_return codegenBitwiseNot(op);
-        if (func_name == "arithmetic-shift") co_return codegenArithmeticShift(op);
-        // Directional shift spellings and population count — documented in
-        // docs/tutorials/20_BITWISE_AND_SYSTEM.md; `bit-count` is the
-        // docs/API_REFERENCE.md spelling of `popcount`.
-        if (func_name == "bit-shift-left") co_return codegenBitShift(op, false);
-        if (func_name == "bit-shift-right") co_return codegenBitShift(op, true);
+        // O(1) hash-table dispatch (17 builtins, zero precedence change)
+        using DispatchFn14 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFn14> kBuiltinTable14Dispatch = {
+            {"train-test-split", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->trainTestSplit(op); }},
+            {"scaled-dot-attention", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->scaledDotProductAttention(op); }},
+            {"multi-head-attention", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->multiHeadAttention(op); }},
+            {"positional-encoding", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->positionalEncoding(op); }},
+            {"rotary-embedding", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->rotaryEmbedding(op); }},
+            {"causal-mask", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->causalMask(op); }},
+            {"padding-mask", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->paddingMask(op); }},
+            {"feed-forward", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->feedForward(op); }},
+            {"dropout", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->dropout(op); }},
+            {"embedding", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->tensor_->embedding(op); }},
+            {"bitwise-and", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenBitwiseAnd(op); }},
+            {"bitwise-or", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenBitwiseOr(op); }},
+            {"bitwise-xor", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenBitwiseXor(op); }},
+            {"bitwise-not", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenBitwiseNot(op); }},
+            {"arithmetic-shift", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenArithmeticShift(op); }},
+            {"bit-shift-left", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenBitShift(op, false); }},
+            {"bit-shift-right", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenBitShift(op, true); }},
+        };
+        if (auto it = kBuiltinTable14Dispatch.find(func_name); it != kBuiltinTable14Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "popcount" || func_name == "bit-count")
             co_return codegenPopcount(op);
 
