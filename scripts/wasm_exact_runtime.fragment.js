@@ -94,12 +94,17 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         new Uint8Array(mem().buffer, p, end - p).fill(0);
         return p;
     };
+    // ADR-0012 Stage 6: active object-header geometry (v1=8B default; v2=32B/16B-aligned).
+    const abiGeom = () => (owner._abiVersion === 2
+        ? { hdrSize: 32, subtypeOff: 6, flagsOff: 7, sizeOff: 0, align: 16 }
+        : { hdrSize: 8,  subtypeOff: 0, flagsOff: 1, sizeOff: 4, align: 8 });
     const header = (size, subtype, flags = 0) => {
         size = uint(size);
-        const block = allocate(size + 8), v = view();
-        v.setUint8(block, subtype); v.setUint8(block + 1, flags);
-        v.setUint32(block + 4, size, true);
-        const payload = block + 8;
+        const g = abiGeom();
+        const block = allocate(size + g.hdrSize, g.align), v = view();
+        v.setUint8(block + g.subtypeOff, subtype); v.setUint8(block + g.flagsOff, flags);
+        v.setUint32(block + g.sizeOff, size, true);
+        const payload = block + g.hdrSize;
         if (subtype === 0) {
             const consHeaders = owner._exactConsHeaders || (owner._exactConsHeaders = new Map());
             consHeaders.set(payload, size);
@@ -112,9 +117,10 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         catch (error) { owner._bumpPtr = checkpoint; throw error; }
     };
     const payload = (p, subtype, minimum) => {
-        p = span(p, minimum, 8); span(p - 8, 8);
-        const v = view(), size = v.getUint32(p - 4, true);
-        if (v.getUint8(p - 8) !== subtype || size < minimum)
+        const g = abiGeom();
+        p = span(p, minimum, g.align); span(p - g.hdrSize, g.hdrSize);
+        const v = view(), size = v.getUint32(p - g.hdrSize + g.sizeOff, true);
+        if (v.getUint8(p - g.hdrSize + g.subtypeOff) !== subtype || size < minimum)
             fail('invalid numeric object header', 'ESH_NUMERIC_ABI');
         span(p, size); return size;
     };
@@ -180,7 +186,11 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         if (x > 0xffffffffn) fail('numeric pointer exceeds wasm32', 'ESH_NUMERIC_ABI');
         return Number(x);
     };
-    const subtype = p => { p = span(p, 1, 8); span(p - 8, 8); return view().getUint8(p - 8); };
+    const subtype = p => {
+        const g = abiGeom();
+        p = span(p, 1, g.align); span(p - g.hdrSize, g.hdrSize);
+        return view().getUint8(p - g.hdrSize + g.subtypeOff);
+    };
     const isSubtype = (p, type) => baseType(p) === 8 && subtype(pointer(p)) === type;
     const read = p => {
         const type = baseType(p), v = view();
@@ -378,7 +388,8 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         const buffer = mem().buffer;
         if (pointer > buffer.byteLength) fail('invalid WASM string span', 'ESH_NUMERIC_ABI');
         const v = new DataView(buffer);
-        if (pointer >= 8 && v.getUint8(pointer - 8) === 1) {
+        const g = abiGeom();
+        if (pointer >= g.hdrSize && v.getUint8(pointer - g.hdrSize + g.subtypeOff) === 1) {
             const size = v.getUint32(pointer - 4, true);
             if (size > 0) {
                 if (pointer + size > buffer.byteLength)
