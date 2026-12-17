@@ -125,6 +125,24 @@ find_path(Eshkol_VM_INCLUDE_DIR
   PATH_SUFFIXES include
   DOC "Eshkol embeddable VM header")
 
+find_path(Eshkol_FFI_INCLUDE_DIR
+  NAMES eshkol/eshkol_ffi.h
+  HINTS ${_eshkol_search_roots}
+  PATH_SUFFIXES include
+  DOC "Eshkol C FFI / JIT Embedding SDK header")
+
+find_library(Eshkol_COMPILER_ARCHIVE
+  NAMES eshkol-evaluator-compiler eshkol-static
+  HINTS ${_eshkol_search_roots}
+  PATH_SUFFIXES lib lib/eshkol
+  DOC "Eshkol compiler/JIT embedding static archive")
+
+find_library(Eshkol_REPL_LIBRARY
+  NAMES eshkol-repl-lib
+  HINTS ${_eshkol_search_roots}
+  PATH_SUFFIXES lib lib/eshkol
+  DOC "Eshkol REPL/eval-bridge static archive (force-loaded for BridgeRegistrar)")
+
 find_file(Eshkol_STDLIB_OBJECT
   NAMES stdlib.o
   HINTS ${_eshkol_search_roots}
@@ -234,6 +252,39 @@ if(Eshkol_FOUND AND Eshkol_VM_LIBRARY AND Eshkol_VM_INCLUDE_DIR
   unset(_eshkol_vm_cxx_runtime)
 endif()
 
+if(Eshkol_FOUND AND Eshkol_FFI_INCLUDE_DIR AND Eshkol_COMPILER_ARCHIVE AND Eshkol_REPL_LIBRARY
+   AND NOT TARGET Eshkol::ffi)
+  add_library(Eshkol::ffi INTERFACE IMPORTED)
+  set_target_properties(Eshkol::ffi PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES "${Eshkol_FFI_INCLUDE_DIR}")
+  set(_eshkol_ffi_links)
+  if(APPLE)
+    list(APPEND _eshkol_ffi_links
+      "-Wl,-force_load,${Eshkol_COMPILER_ARCHIVE}"
+      "-Wl,-force_load,${Eshkol_REPL_LIBRARY}"
+      "Eshkol::eshkol"
+      "c++")
+  elseif(MSVC)
+    list(APPEND _eshkol_ffi_links
+      "/WHOLEARCHIVE:${Eshkol_COMPILER_ARCHIVE}"
+      "/WHOLEARCHIVE:${Eshkol_REPL_LIBRARY}"
+      "Eshkol::eshkol")
+  else()
+    list(APPEND _eshkol_ffi_links
+      "-Wl,--whole-archive"
+      "${Eshkol_COMPILER_ARCHIVE}"
+      "${Eshkol_REPL_LIBRARY}"
+      "-Wl,--no-whole-archive"
+      "Eshkol::eshkol"
+      "${CMAKE_DL_LIBS}"
+      "stdc++")
+  endif()
+  set_target_properties(Eshkol::ffi PROPERTIES
+    INTERFACE_LINK_LIBRARIES "${_eshkol_ffi_links}")
+  unset(_eshkol_ffi_links)
+  set(Eshkol_FFI_FOUND TRUE)
+endif()
+
 mark_as_advanced(
   Eshkol_COMPILER
   Eshkol_LIBRARY
@@ -242,4 +293,7 @@ mark_as_advanced(
   Eshkol_STDLIB_MODULE_DIR
   Eshkol_VM_LIBRARY
   Eshkol_VM_EMBED_LIBRARY
-  Eshkol_VM_INCLUDE_DIR)
+  Eshkol_VM_INCLUDE_DIR
+  Eshkol_FFI_INCLUDE_DIR
+  Eshkol_COMPILER_ARCHIVE
+  Eshkol_REPL_LIBRARY)

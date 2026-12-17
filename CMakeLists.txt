@@ -3906,6 +3906,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/release-tag" DESTINATION ${CMAKE_INST
 install(FILES lib/tensorcore.esk DESTINATION ${CMAKE_INSTALL_DATADIR}/eshkol/lib)
 install(FILES inc/eshkol/tensorcore_adapter.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
 install(FILES inc/eshkol/agent_platform.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
+install(FILES inc/eshkol/eshkol_ffi.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
 install(FILES inc/eshkol/backend/tensorcore_codegen.h
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/backend)
 
@@ -3958,6 +3959,21 @@ elseif(WIN32)
 endif()
 configure_file(cmake/eshkol.pc.in ${CMAKE_CURRENT_BINARY_DIR}/eshkol.pc @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/eshkol.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+
+# v1.4.1 Packaged Embedding SDK pkg-config descriptor (eshkol-ffi.pc).
+if(APPLE)
+  set(ESHKOL_FFI_PC_LIBS
+      "-Wl,-force_load,\${libdir}/libeshkol-evaluator-compiler.a -Wl,-force_load,\${libdir}/libeshkol-repl-lib.a -L\${libdir}/runtime-deps -lLLVM -lncurses -lc++")
+elseif(WIN32)
+  set(ESHKOL_FFI_PC_LIBS
+      "-L\${libdir} -leshkol-evaluator-compiler -leshkol-repl-lib")
+else()
+  set(ESHKOL_FFI_PC_LIBS
+      "-Wl,--whole-archive \${libdir}/libeshkol-evaluator-compiler.a \${libdir}/libeshkol-repl-lib.a -Wl,--no-whole-archive -ldl -lpthread -lm -lstdc++")
+endif()
+configure_file(cmake/eshkol-ffi.pc.in ${CMAKE_CURRENT_BINARY_DIR}/eshkol-ffi.pc @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/eshkol-ffi.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 
 message(STATUS "Standard library will be pre-compiled to: ${STDLIB_OUTPUT} and ${STDLIB_BITCODE}")

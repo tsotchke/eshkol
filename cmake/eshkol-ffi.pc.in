@@ -1,0 +1,18 @@
+# eshkol-ffi.pc — pkg-config module for the Eshkol C FFI / JIT Embedding SDK (v1.4.1).
+#
+# Links a C/C++ host directly against Eshkol's in-process JIT compiler and
+# evaluator (`#include <eshkol/eshkol_ffi.h>`), including the mandatory
+# whole-archive / force-load registration of `eshkol-repl-lib` so
+# `BridgeRegistrar` is retained by the linker.
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+bindir=${prefix}/@CMAKE_INSTALL_BINDIR@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@/eshkol
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: Eshkol-FFI
+Description: Eshkol C FFI and in-process JIT compiler embedding SDK
+URL: https://eshkol.ai
+Version: @ESHKOL_RELEASE_VERSION@
+Libs: @ESHKOL_FFI_PC_LIBS@ @ESHKOL_PC_EXTRA_LIBS@
+Cflags: -I${includedir}
