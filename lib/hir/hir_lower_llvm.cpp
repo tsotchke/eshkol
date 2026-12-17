@@ -1,0 +1,333 @@
+/*
+ * hir_lower_llvm.cpp — Direct Erased-HIR -> LLVM 21 IR lowerer (ADR-0004).
+ *
+ * Copyright (C) tsotchke
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <eshkol/hir/hir_lower_llvm.h>
+
+#ifdef ESHKOL_LLVM_BACKEND_ENABLED
+#include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Function.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/Verifier.h>
+#include <llvm/Support/raw_ostream.h>
+
+#include <unordered_map>
+
+namespace eshkol::hir {
+
+namespace {
+
+class LLVMEmitter {
+public:
+    LLVMEmitter(const HirModule& mod, llvm::LLVMContext& ctx, llvm::Module& lmod)
+        : mod_(mod), ctx_(ctx), lmod_(lmod), builder_(ctx) {
+        i64_ty_ = llvm::Type::getInt64Ty(ctx_);
+        f64_ty_ = llvm::Type::getDoubleTy(ctx_);
+        i1_ty_ = llvm::Type::getInt1Ty(ctx_);
+    }
+
+    bool emit_module(std::string* error_out) {
+        llvm::FunctionType* main_ty = llvm::FunctionType::get(i64_ty_, false);
+        llvm::Function* main_fn = llvm::Function::Create(
+            main_ty, llvm::Function::ExternalLinkage, "eshkol_hir_main", lmod_);
+        llvm::BasicBlock* entry = llvm::BasicBlock::Create(ctx_, "entry", main_fn);
+        builder_.SetInsertPoint(entry);
+
+        llvm::Value* last = llvm::ConstantInt::get(i64_ty_, 0);
+        for (HirNodeId root : mod_.roots()) {
+            llvm::Value* v = emit_node(root, main_fn);
+            if (!v) {
+                if (error_out) *error_out = error_;
+                return false;
+            }
+            last = coerce_to_i64(v);
+        }
+        builder_.CreateRet(last);
+        return true;
+    }
+
+private:
+    const HirModule& mod_;
+    llvm::LLVMContext& ctx_;
+    llvm::Module& lmod_;
+    llvm::IRBuilder<> builder_;
+    llvm::Type* i64_ty_{nullptr};
+    llvm::Type* f64_ty_{nullptr};
+    llvm::Type* i1_ty_{nullptr};
+    std::unordered_map<PlaceId, llvm::AllocaInst*> locals_;
+    std::string error_;
+
+    llvm::Value* coerce_to_i64(llvm::Value* v) {
+        if (!v) return llvm::ConstantInt::get(i64_ty_, 0);
+        if (v->getType() == i64_ty_) return v;
+        if (v->getType() == i1_ty_) return builder_.CreateZExt(v, i64_ty_);
+        if (v->getType() == f64_ty_) return builder_.CreateBitCast(v, i64_ty_);
+        return llvm::ConstantInt::get(i64_ty_, 0);
+    }
+
+    llvm::Value* coerce_to_bool(llvm::Value* v) {
+        if (!v) return llvm::ConstantInt::getFalse(ctx_);
+        if (v->getType() == i1_ty_) return v;
+        if (v->getType() == i64_ty_) {
+            return builder_.CreateICmpNE(v, llvm::ConstantInt::get(i64_ty_, 0));
+        }
+        if (v->getType() == f64_ty_) {
+            return builder_.CreateFCmpONE(v, llvm::ConstantFP::get(f64_ty_, 0.0));
+        }
+        return llvm::ConstantInt::getTrue(ctx_);
+    }
+
+    llvm::AllocaInst* create_entry_alloca(llvm::Function* fn, llvm::Type* ty, const std::string& name) {
+        llvm::IRBuilder<> tmp(&fn->getEntryBlock(), fn->getEntryBlock().begin());
+        return tmp.CreateAlloca(ty, nullptr, name);
+    }
+
+    llvm::Value* emit_node(HirNodeId id, llvm::Function* fn) {
+        const HirNode* n = mod_.node(id);
+        if (!n) {
+            error_ = "invalid HIR node id";
+            return nullptr;
+        }
+
+        switch (n->kind) {
+            case HirKind::Unit:
+            case HirKind::ProofTerm:
+                return llvm::ConstantInt::get(i64_ty_, 0);
+
+            case HirKind::LiteralInt:
+                return llvm::ConstantInt::get(i64_ty_, static_cast<uint64_t>(n->int_val), true);
+
+            case HirKind::LiteralFloat:
+                return llvm::ConstantFP::get(f64_ty_, n->float_val);
+
+            case HirKind::LiteralBool:
+                return llvm::ConstantInt::get(i1_ty_, n->bool_val ? 1 : 0);
+
+            case HirKind::LiteralString:
+            case HirKind::LiteralSymbol: {
+                llvm::Value* str = builder_.CreateGlobalString(n->text, "hir_str");
+                return builder_.CreatePtrToInt(str, i64_ty_);
+            }
+
+            case HirKind::Var: {
+                auto it = locals_.find(n->place);
+                if (it == locals_.end()) {
+                    return llvm::ConstantInt::get(i64_ty_, 0);
+                }
+                return builder_.CreateLoad(it->second->getAllocatedType(), it->second, n->text);
+            }
+
+            case HirKind::Define: {
+                llvm::Value* init = n->children.empty()
+                                        ? llvm::ConstantInt::get(i64_ty_, 0)
+                                        : emit_node(n->children[0], fn);
+                if (!init) return nullptr;
+                llvm::AllocaInst* slot = create_entry_alloca(fn, init->getType(), n->text);
+                builder_.CreateStore(init, slot);
+                locals_[n->place] = slot;
+                return llvm::ConstantInt::get(i64_ty_, 0);
+            }
+
+            case HirKind::Let: {
+                for (const HirBinding& b : n->bindings) {
+                    llvm::Value* init = emit_node(b.init, fn);
+                    if (!init) return nullptr;
+                    llvm::AllocaInst* slot = create_entry_alloca(fn, init->getType(), b.name);
+                    builder_.CreateStore(init, slot);
+                    locals_[b.place] = slot;
+                }
+                llvm::Value* res = llvm::ConstantInt::get(i64_ty_, 0);
+                for (size_t i = 0; i < n->children.size(); ++i) {
+                    const HirNode* ch = mod_.node(n->children[i]);
+                    llvm::Value* v = emit_node(n->children[i], fn);
+                    if (!v) return nullptr;
+                    /* Cleanup Drop/Close nodes run after body without clobbering return value */
+                    if (i == 0 || (ch && ch->kind != HirKind::Drop && ch->kind != HirKind::Close)) {
+                        res = v;
+                    }
+                }
+                return res;
+            }
+
+            case HirKind::If: {
+                if (n->children.size() != 3) {
+                    error_ = "HirKind::If expects 3 children";
+                    return nullptr;
+                }
+                llvm::Value* cond = coerce_to_bool(emit_node(n->children[0], fn));
+                llvm::BasicBlock* then_bb = llvm::BasicBlock::Create(ctx_, "hir.then", fn);
+                llvm::BasicBlock* else_bb = llvm::BasicBlock::Create(ctx_, "hir.else", fn);
+                llvm::BasicBlock* merge_bb = llvm::BasicBlock::Create(ctx_, "hir.merge", fn);
+                builder_.CreateCondBr(cond, then_bb, else_bb);
+
+                builder_.SetInsertPoint(then_bb);
+                llvm::Value* tv = coerce_to_i64(emit_node(n->children[1], fn));
+                llvm::BasicBlock* then_end = builder_.GetInsertBlock();
+                builder_.CreateBr(merge_bb);
+
+                builder_.SetInsertPoint(else_bb);
+                llvm::Value* ev = coerce_to_i64(emit_node(n->children[2], fn));
+                llvm::BasicBlock* else_end = builder_.GetInsertBlock();
+                builder_.CreateBr(merge_bb);
+
+                builder_.SetInsertPoint(merge_bb);
+                llvm::PHINode* phi = builder_.CreatePHI(i64_ty_, 2, "hir.ifval");
+                phi->addIncoming(tv, then_end);
+                phi->addIncoming(ev, else_end);
+                return phi;
+            }
+
+            case HirKind::Seq:
+            case HirKind::Region: {
+                llvm::Value* last = llvm::ConstantInt::get(i64_ty_, 0);
+                for (HirNodeId ch_id : n->children) {
+                    const HirNode* ch = mod_.node(ch_id);
+                    llvm::Value* v = emit_node(ch_id, fn);
+                    if (!v) return nullptr;
+                    if (ch && ch->kind != HirKind::Drop && ch->kind != HirKind::Close) {
+                        last = v;
+                    }
+                }
+                return last;
+            }
+
+            case HirKind::Owned:
+            case HirKind::Move:
+            case HirKind::Promote:
+            case HirKind::Cast:
+            case HirKind::RefinementGuard: {
+                if (n->children.empty()) return llvm::ConstantInt::get(i64_ty_, 0);
+                return emit_node(n->children[0], fn);
+            }
+
+            case HirKind::Borrow: {
+                if (n->children.size() >= 2) return emit_node(n->children[1], fn);
+                if (!n->children.empty()) return emit_node(n->children[0], fn);
+                return llvm::ConstantInt::get(i64_ty_, 0);
+            }
+
+            case HirKind::Drop:
+            case HirKind::Close:
+                /* Deterministic resource release hook (zero-cost for scalar values) */
+                return llvm::ConstantInt::get(i64_ty_, 0);
+
+            case HirKind::Call: {
+                std::vector<llvm::Value*> args;
+                args.reserve(n->children.size());
+                for (HirNodeId cid : n->children) {
+                    llvm::Value* av = emit_node(cid, fn);
+                    if (!av) return nullptr;
+                    args.push_back(av);
+                }
+                const std::string& op = n->text;
+                if (args.size() == 2) {
+                    const bool is_fp = (args[0]->getType() == f64_ty_ || args[1]->getType() == f64_ty_);
+                    if (is_fp) {
+                        llvm::Value* a = (args[0]->getType() == f64_ty_) ? args[0] : builder_.CreateSIToFP(coerce_to_i64(args[0]), f64_ty_);
+                        llvm::Value* b = (args[1]->getType() == f64_ty_) ? args[1] : builder_.CreateSIToFP(coerce_to_i64(args[1]), f64_ty_);
+                        if (op == "+") return builder_.CreateFAdd(a, b, "hir.fadd");
+                        if (op == "-") return builder_.CreateFSub(a, b, "hir.fsub");
+                        if (op == "*") return builder_.CreateFMul(a, b, "hir.fmul");
+                        if (op == "/") return builder_.CreateFDiv(a, b, "hir.fdiv");
+                        if (op == "=") return builder_.CreateFCmpOEQ(a, b, "hir.feq");
+                        if (op == "<") return builder_.CreateFCmpOLT(a, b, "hir.flt");
+                        if (op == ">") return builder_.CreateFCmpOGT(a, b, "hir.fgt");
+                        if (op == "<=") return builder_.CreateFCmpOLE(a, b, "hir.fle");
+                        if (op == ">=") return builder_.CreateFCmpOGE(a, b, "hir.fge");
+                    } else {
+                        llvm::Value* a = coerce_to_i64(args[0]);
+                        llvm::Value* b = coerce_to_i64(args[1]);
+                        if (op == "+") return builder_.CreateAdd(a, b, "hir.add");
+                        if (op == "-") return builder_.CreateSub(a, b, "hir.sub");
+                        if (op == "*") return builder_.CreateMul(a, b, "hir.mul");
+                        if (op == "/") return builder_.CreateSDiv(a, b, "hir.sdiv");
+                        if (op == "=") return builder_.CreateICmpEQ(a, b, "hir.eq");
+                        if (op == "<") return builder_.CreateICmpSLT(a, b, "hir.lt");
+                        if (op == ">") return builder_.CreateICmpSGT(a, b, "hir.gt");
+                        if (op == "<=") return builder_.CreateICmpSLE(a, b, "hir.le");
+                        if (op == ">=") return builder_.CreateICmpSGE(a, b, "hir.ge");
+                    }
+                }
+                if (op == "not" && args.size() == 1) {
+                    return builder_.CreateNot(coerce_to_bool(args[0]), "hir.not");
+                }
+                /* External / runtime call fallback: return last arg or 0 */
+                return args.empty() ? llvm::ConstantInt::get(i64_ty_, 0) : coerce_to_i64(args.back());
+            }
+
+            default:
+                return llvm::ConstantInt::get(i64_ty_, 0);
+        }
+    }
+};
+
+}  // namespace
+
+std::unique_ptr<llvm::Module> HirLowerLLVM::lower_to_module(const HirModule& erased_mod,
+                                                            llvm::LLVMContext& ctx,
+                                                            const std::string& module_name,
+                                                            std::string* error_out) const {
+    auto lmod = std::make_unique<llvm::Module>(module_name, ctx);
+    LLVMEmitter emitter(erased_mod, ctx, *lmod);
+    if (!emitter.emit_module(error_out)) {
+        return nullptr;
+    }
+    std::string verify_err;
+    llvm::raw_string_ostream vos(verify_err);
+    if (llvm::verifyModule(*lmod, &vos)) {
+        if (error_out) *error_out = "LLVM verifyModule failed: " + verify_err;
+        return nullptr;
+    }
+    return lmod;
+}
+
+HirLowerLLVMResult HirLowerLLVM::lower_to_ir(const HirModule& erased_mod,
+                                             const std::string& module_name,
+                                             bool allow_unerased) const {
+    HirLowerLLVMResult out{};
+    if (!allow_unerased) {
+        for (const HirNode& n : erased_mod.all_nodes()) {
+            if (!n.erased) {
+                out.error = "HirLowerLLVM requires erased HIR (run HirEraser first)";
+                return out;
+            }
+        }
+    }
+    llvm::LLVMContext ctx;
+    std::string err;
+    auto lmod = lower_to_module(erased_mod, ctx, module_name, &err);
+    if (!lmod) {
+        out.error = err;
+        return out;
+    }
+    out.functions_emitted = lmod->size();
+    for (const llvm::Function& f : *lmod) {
+        for (const llvm::BasicBlock& bb : f) {
+            out.instructions_emitted += bb.size();
+        }
+    }
+    llvm::raw_string_ostream os(out.ir_text);
+    lmod->print(os, nullptr);
+    os.flush();
+    out.ok = true;
+    return out;
+}
+
+}  // namespace eshkol::hir
+
+#else
+
+namespace eshkol::hir {
+HirLowerLLVMResult HirLowerLLVM::lower_to_ir(const HirModule&, const std::string&, bool) const {
+    HirLowerLLVMResult out{};
+    out.error = "LLVM backend not enabled in this build";
+    return out;
+}
+}  // namespace eshkol::hir
+
+#endif

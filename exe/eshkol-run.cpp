@@ -31,6 +31,8 @@
 #include <eshkol/strict_source_identity.h>
 #include <eshkol/frontend/ownership.h>
 #include <eshkol/hir/hir.h>
+#include <eshkol/hir/hir_lower_llvm.h>
+#include <eshkol/hir/hir_lower_vm.h>
 #include <eshkol/pkg/subprocess.h>
 
 #include <eshkol/llvm_backend.h>
@@ -1423,6 +1425,8 @@ static struct option long_options[] = {
     {"lto", optional_argument, nullptr, 273},
     {"dump-hir", no_argument, nullptr, 274},
     {"hir-verify", no_argument, nullptr, 275},
+    {"hir-lower-ll", required_argument, nullptr, 276},
+    {"hir-lower-eskb", required_argument, nullptr, 277},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -2271,6 +2275,8 @@ static void print_help(int x = 0)
         "\t--dump-ast:[-a] = Dumps the AST into a .ast file.\n"
         "\t--dump-hir = Elaborates, verifies, and dumps ADR-0004 Typed HIR.\n"
         "\t--hir-verify = Run ADR-0004 Typed HIR verification as a hard gate before lowering.\n"
+        "\t--hir-lower-ll PATH = Directly lower verified Erased HIR to LLVM IR at PATH.\n"
+        "\t--hir-lower-eskb PATH = Directly lower verified Erased HIR to ESKB v2 bytecode at PATH.\n"
         "\t--dump-ir:[-i] = Dumps the IR into a .ll file.\n"
         "\t--output:[-o] = Set the output path. The artifact kind follows the\n"
         "\t    other flags: a native binary by default, a relocatable object\n"
@@ -4531,6 +4537,8 @@ static int eshkol_run_main(int argc, char **argv)
     uint8_t dump_ast = 0;
     uint8_t dump_hir = 0;
     uint8_t hir_verify = 0;
+    const char* hir_lower_ll_path = nullptr;
+    const char* hir_lower_eskb_path = nullptr;
     uint8_t dump_ir = 0;
     uint8_t compile_only = 0;
     uint8_t shared_lib = 0;
@@ -4599,6 +4607,14 @@ static int eshkol_run_main(int argc, char **argv)
             dump_hir = 1;
             break;
         case 275:
+            hir_verify = 1;
+            break;
+        case 276:
+            hir_lower_ll_path = optarg;
+            hir_verify = 1;
+            break;
+        case 277:
+            hir_lower_eskb_path = optarg;
             hir_verify = 1;
             break;
         case 'd':
@@ -5920,8 +5936,8 @@ static int eshkol_run_main(int argc, char **argv)
     auto esh0103_t_escape1 = esh0103_now();
     esh0103_report("escape", esh0103_t_own1, esh0103_t_escape1);
 
-    // ADR-0004 Typed HIR elaboration, verification, and erasure
-    if (!asts.empty() && (dump_hir || hir_verify || strict_resources)) {
+    // ADR-0004 Typed HIR elaboration, verification, erasure, and optional direct lowering
+    if (!asts.empty() && (dump_hir || hir_verify || hir_lower_ll_path || hir_lower_eskb_path || strict_resources)) {
         auto t_hir0 = esh0103_now();
         eshkol::hir::HirElaborator hir_elab;
         eshkol::hir::HirModule typed_hir = hir_elab.elaborate(asts);
@@ -5950,7 +5966,46 @@ static int eshkol_run_main(int argc, char **argv)
             return 1;
         }
         eshkol::hir::HirEraser hir_eraser;
-        (void)hir_eraser.erase(typed_hir);
+        eshkol::hir::HirModule erased_hir = hir_eraser.erase(typed_hir);
+        if (hir_lower_ll_path) {
+            eshkol::hir::HirLowerLLVM ll_lower;
+            eshkol::hir::HirLowerLLVMResult lres = ll_lower.lower_to_ir(erased_hir, "eshkol_hir_unit");
+            if (!lres.ok) {
+                eshkol_error("HIR -> LLVM lowering failed: %s", lres.error.c_str());
+                eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
+                return 1;
+            }
+            std::ofstream lf(hir_lower_ll_path);
+            if (!lf.is_open()) {
+                eshkol_error("Failed to open --hir-lower-ll output: %s", hir_lower_ll_path);
+                eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
+                return 1;
+            }
+            lf << lres.ir_text;
+            lf.close();
+            eshkol_info("HIR lowered directly to verified LLVM IR: %s (%zu insts)",
+                        hir_lower_ll_path, lres.instructions_emitted);
+        }
+        if (hir_lower_eskb_path) {
+            eshkol::hir::HirLowerVM vm_lower;
+            eshkol::hir::HirLowerVMResult vres = vm_lower.lower_to_eskb(erased_hir);
+            if (!vres.ok) {
+                eshkol_error("HIR -> ESKB lowering failed: %s", vres.error.c_str());
+                eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
+                return 1;
+            }
+            std::ofstream vf(hir_lower_eskb_path, std::ios::binary);
+            if (!vf.is_open()) {
+                eshkol_error("Failed to open --hir-lower-eskb output: %s", hir_lower_eskb_path);
+                eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
+                return 1;
+            }
+            vf.write(reinterpret_cast<const char*>(vres.eskb_bytes.data()),
+                     static_cast<std::streamsize>(vres.eskb_bytes.size()));
+            vf.close();
+            eshkol_info("HIR lowered directly to ESKB v2 bytecode: %s (%zu bytes, crc=0x%08x)",
+                        hir_lower_eskb_path, vres.eskb_bytes.size(), vres.crc32);
+        }
         auto t_hir1 = esh0103_now();
         esh0103_report("typed_hir", t_hir0, t_hir1);
     }

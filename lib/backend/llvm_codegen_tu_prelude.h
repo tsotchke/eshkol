@@ -33,6 +33,8 @@
 #include <eshkol/frontend/semantic_identity.h>
 #include <eshkol/frontend/shadowable_ops.h>
 #include <eshkol/frontend/syntax_color.h>
+#include <eshkol/frontend/differentiation_graph.h>
+#include <eshkol/frontend/incrementalize.h>
 #include <eshkol/core/arity_contract.h>
 #include <eshkol/core/reader_limits.h>
 #include <eshkol/core/stack_guard.h>

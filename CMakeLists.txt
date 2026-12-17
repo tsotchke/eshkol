@@ -2394,6 +2394,7 @@ foreach(_eshkol_codegen_src
     lib/backend/llvm_codegen_closures.cpp
     lib/backend/llvm_codegen_symbolic_quoted.cpp
     lib/backend/llvm_codegen_builtins_workspace.cpp
+    lib/backend/llvm_codegen_call_dispatch.cpp
     lib/backend/autodiff_gradient_jacobian.cpp
     lib/backend/autodiff_taylor_veccalc.cpp
     lib/backend/autodiff_backprop.cpp
@@ -2402,6 +2403,8 @@ foreach(_eshkol_codegen_src
     lib/hir/hir_verifier.cpp
     lib/hir/hir_eraser.cpp
     lib/hir/hir_printer.cpp
+    lib/hir/hir_lower_llvm.cpp
+    lib/hir/hir_lower_vm.cpp
 )
     if(NOT "${_eshkol_codegen_src}" IN_LIST LIB_SRC)
         list(APPEND LIB_SRC "${_eshkol_codegen_src}")
@@ -20604,6 +20607,29 @@ if(BUILD_TESTING)
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: hir_pipeline_test"
     )
+    if(TARGET eshkol-run)
+        add_executable(hir_backend_parity_test
+            tests/hir/hir_backend_parity_test.cpp
+            lib/hir/flow_env.cpp
+            lib/hir/hir_elaborator.cpp
+            lib/hir/hir_verifier.cpp
+            lib/hir/hir_eraser.cpp
+            lib/hir/hir_lower_llvm.cpp
+            lib/hir/hir_lower_vm.cpp
+        )
+        target_compile_definitions(hir_backend_parity_test PRIVATE ESHKOL_LLVM_BACKEND_ENABLED)
+        target_include_directories(hir_backend_parity_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/inc
+            ${CMAKE_CURRENT_BINARY_DIR}/inc
+            ${LLVM_INCLUDE_DIRS}
+        )
+        target_link_libraries(hir_backend_parity_test PRIVATE ${LLVM_LDFLAGS_LIST} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+        add_test(NAME hir_backend_parity_test COMMAND hir_backend_parity_test)
+        set_tests_properties(hir_backend_parity_test PROPERTIES
+            TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "PASS: hir_backend_parity_test"
+        )
+    endif()
     add_test(NAME zx_compact_extract_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/zx_compact_extract_test.esk"
                 -L"${CMAKE_CURRENT_BINARY_DIR}")
