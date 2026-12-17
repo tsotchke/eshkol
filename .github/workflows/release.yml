@@ -502,6 +502,14 @@ jobs:
           cp "cmake/FindEshkol.cmake" "$pkg_dir/share/eshkol/cmake/"
           cp "cmake/EshkolCompile.cmake" "$pkg_dir/share/eshkol/cmake/"
 
+          # v1.4.1 Packaged Embedding SDK public header & pkg-config descriptor
+          mkdir -p "$pkg_dir/include/eshkol"
+          cp "inc/eshkol/eshkol_ffi.h" "$pkg_dir/include/eshkol/"
+          if [[ -f "${{ matrix.build_dir }}/eshkol-ffi.pc" ]]; then
+            mkdir -p "$pkg_dir/lib/pkgconfig"
+            cp "${{ matrix.build_dir }}/eshkol-ffi.pc" "$pkg_dir/lib/pkgconfig/"
+          fi
+
           while IFS= read -r -d '' source_file; do
             rel_path="${source_file#lib/}"
             dest_path="$pkg_dir/share/eshkol/lib/$rel_path"
@@ -1197,6 +1205,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path $shareCmakeDir | Out-Null
           Copy-Item -LiteralPath 'cmake\FindEshkol.cmake' -Destination $shareCmakeDir
           Copy-Item -LiteralPath 'cmake\EshkolCompile.cmake' -Destination $shareCmakeDir
+
+          # v1.4.1 Packaged Embedding SDK public header
+          $includeEshkolDir = Join-Path $pkgDir 'include\eshkol'
+          New-Item -ItemType Directory -Force -Path $includeEshkolDir | Out-Null
+          Copy-Item -LiteralPath 'inc\eshkol\eshkol_ffi.h' -Destination $includeEshkolDir
 
           $libRoot = (Resolve-Path 'lib').Path
           Get-ChildItem -Path 'lib' -Recurse -File -Filter '*.esk' | ForEach-Object {

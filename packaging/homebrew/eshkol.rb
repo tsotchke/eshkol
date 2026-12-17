@@ -205,6 +205,9 @@ class Eshkol < Formula
     (lib/"eshkol").install "build/stdlib.bc"
     (lib/"eshkol").install "build/libeshkol-runtime.a"
     (lib/"eshkol").install "build/libeshkol-static.a"
+    (lib/"eshkol").install "build/libeshkol-repl-lib.a" if File.exist?("build/libeshkol-repl-lib.a")
+    (include/"eshkol").install "inc/eshkol/eshkol_ffi.h" if File.exist?("inc/eshkol/eshkol_ffi.h")
+    (lib/"pkgconfig").install "build/eshkol-ffi.pc" if File.exist?("build/eshkol-ffi.pc")
 
     # eshkol-run force-loads libeshkol-agent-ffi.a and replays its dependency
     # closure (the stable-named eshkol-agent-*.a archives) at AOT link time for
