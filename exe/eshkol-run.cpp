@@ -30,6 +30,7 @@
 #include <eshkol/stdlib_identity.h>
 #include <eshkol/strict_source_identity.h>
 #include <eshkol/frontend/ownership.h>
+#include <eshkol/hir/hir.h>
 #include <eshkol/pkg/subprocess.h>
 
 #include <eshkol/llvm_backend.h>
@@ -1420,6 +1421,8 @@ static struct option long_options[] = {
     {"max-source-bytes", required_argument, nullptr, 270},
     {"specialize-known-procs", no_argument, nullptr, 272},
     {"lto", optional_argument, nullptr, 273},
+    {"dump-hir", no_argument, nullptr, 274},
+    {"hir-verify", no_argument, nullptr, 275},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -2266,6 +2269,8 @@ static void print_help(int x = 0)
         "\t--help:[-h] = Print this help message.\n"
         "\t--debug:[-d] = Debugging information added inside the program.\n"
         "\t--dump-ast:[-a] = Dumps the AST into a .ast file.\n"
+        "\t--dump-hir = Elaborates, verifies, and dumps ADR-0004 Typed HIR.\n"
+        "\t--hir-verify = Run ADR-0004 Typed HIR verification as a hard gate before lowering.\n"
         "\t--dump-ir:[-i] = Dumps the IR into a .ll file.\n"
         "\t--output:[-o] = Set the output path. The artifact kind follows the\n"
         "\t    other flags: a native binary by default, a relocatable object\n"
@@ -4524,6 +4529,8 @@ static int eshkol_run_main(int argc, char **argv)
 
     uint8_t debug_mode = 0;
     uint8_t dump_ast = 0;
+    uint8_t dump_hir = 0;
+    uint8_t hir_verify = 0;
     uint8_t dump_ir = 0;
     uint8_t compile_only = 0;
     uint8_t shared_lib = 0;
@@ -4588,6 +4595,12 @@ static int eshkol_run_main(int argc, char **argv)
             lto_mode = mode;
             break;
         }
+        case 274:
+            dump_hir = 1;
+            break;
+        case 275:
+            hir_verify = 1;
+            break;
         case 'd':
             debug_mode = 1;
             eshkol_set_logger_level(ESHKOL_DEBUG);
@@ -5906,6 +5919,41 @@ static int eshkol_run_main(int argc, char **argv)
     }
     auto esh0103_t_escape1 = esh0103_now();
     esh0103_report("escape", esh0103_t_own1, esh0103_t_escape1);
+
+    // ADR-0004 Typed HIR elaboration, verification, and erasure
+    if (!asts.empty() && (dump_hir || hir_verify || strict_resources)) {
+        auto t_hir0 = esh0103_now();
+        eshkol::hir::HirElaborator hir_elab;
+        eshkol::hir::HirModule typed_hir = hir_elab.elaborate(asts);
+        eshkol::hir::HirVerifier hir_verifier;
+        eshkol::hir::VerificationResult hir_res = hir_verifier.verify(typed_hir);
+        if (dump_hir) {
+            std::string hir_text = eshkol::hir::print_hir_module(typed_hir);
+            if (!source_files.empty()) {
+                std::string hir_path = output ? (std::string(output) + ".hir") : (std::string(source_files[0]) + ".hir");
+                std::ofstream hf(hir_path);
+                if (hf.is_open()) {
+                    hf << hir_text;
+                    hf.close();
+                    eshkol_info("Typed HIR dumped to: %s", hir_path.c_str());
+                }
+            } else {
+                std::fwrite(hir_text.data(), 1, hir_text.size(), stdout);
+            }
+        }
+        if (!hir_res.ok && hir_verify) {
+            eshkol_error("Typed HIR verification failed (%zu error(s)):", hir_res.errors.size());
+            for (const auto& d : hir_res.errors) {
+                eshkol_error("  [HIR] %s", d.message.c_str());
+            }
+            eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
+            return 1;
+        }
+        eshkol::hir::HirEraser hir_eraser;
+        (void)hir_eraser.erase(typed_hir);
+        auto t_hir1 = esh0103_now();
+        esh0103_report("typed_hir", t_hir0, t_hir1);
+    }
 
     // Generate LLVM IR if we have ASTs and need compilation or IR output
     // Default behavior is to compile to executable unless only AST dump is requested

@@ -204,6 +204,9 @@ public:
     HirModule erase(const HirModule& verified_mod) const;
 };
 
+/** Format a Typed or Erased HIR module as readable S-expressions. */
+std::string print_hir_module(const HirModule& mod);
+
 }  // namespace eshkol::hir
 
 #endif  // ESHKOL_HIR_HIR_H

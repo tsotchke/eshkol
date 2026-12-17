@@ -281,7 +281,7 @@ inline bool callsProcedureArguments(const std::string& name) {
 // Builtins that keep an argument after they return. A Scheme mutator keeps
 // every argument after the object it mutates; the others keep all of them.
 enum class Keeps { NONE, AFTER_FIRST, ALL };
-Keeps builtinKeeps(const std::string& name) {
+inline Keeps builtinKeeps(const std::string& name) {
     static const char* const parts[] = {
         "spawn", "thread", "register", "schedule", "async", "future", "send", "enqueue",
         "publish", "atexit", "set-", "parameter", "promise", "delay", "channel"

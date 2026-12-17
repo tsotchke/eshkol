@@ -2397,6 +2397,11 @@ foreach(_eshkol_codegen_src
     lib/backend/autodiff_gradient_jacobian.cpp
     lib/backend/autodiff_taylor_veccalc.cpp
     lib/backend/autodiff_backprop.cpp
+    lib/hir/flow_env.cpp
+    lib/hir/hir_elaborator.cpp
+    lib/hir/hir_verifier.cpp
+    lib/hir/hir_eraser.cpp
+    lib/hir/hir_printer.cpp
 )
     if(NOT "${_eshkol_codegen_src}" IN_LIST LIB_SRC)
         list(APPEND LIB_SRC "${_eshkol_codegen_src}")
@@ -5896,6 +5901,8 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_blc_stream_substitution_gate.sh")
     set_tests_properties(blc_stream_substitution_gate PROPERTIES TIMEOUT 1800
         LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "BLC-STREAM-SUBSTITUTION GATE: PASS")
+endif()
+
 # CRC-32 checkpoint: a receiver resumed from an eight-bit checkpoint, run on
 # the bounded evaluator of core.blc_bytes on JIT and AOT against the EOF
 # answers of the Lean model in verification/crc-checkpoint.
@@ -20586,6 +20593,7 @@ if(BUILD_TESTING)
         lib/hir/hir_elaborator.cpp
         lib/hir/hir_verifier.cpp
         lib/hir/hir_eraser.cpp
+        lib/hir/hir_printer.cpp
     )
     target_include_directories(hir_pipeline_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/inc

@@ -18,15 +18,15 @@ static void check(const char *name, int cond) {
 int main(void) {
     eshkol_layout_init_builtins();
 
-    eshkol_memctx_t ctx;
-    check("memctx-init", eshkol_memctx_init(&ctx, 42u) == 0);
+    eshkol_residence_ctx_t ctx;
+    check("memctx-init", eshkol_residence_ctx_init(&ctx, 42u) == 0);
 
     eshkol_residence_t r_outer, r_inner;
     check("res-outer-init", eshkol_residence_init(&r_outer, 1u, 42u, 64u) == 0);
     check("res-inner-init", eshkol_residence_init(&r_inner, 2u, 42u, 64u) == 0);
-    check("push-outer", eshkol_memctx_push(&ctx, &r_outer) == 0);
-    check("push-inner", eshkol_memctx_push(&ctx, &r_inner) == 0);
-    check("current-is-inner", eshkol_memctx_current(&ctx) == &r_inner);
+    check("push-outer", eshkol_residence_ctx_push(&ctx, &r_outer) == 0);
+    check("push-inner", eshkol_residence_ctx_push(&ctx, &r_inner) == 0);
+    check("current-is-inner", eshkol_residence_ctx_current(&ctx) == &r_inner);
 
     /* Allocate two 16B-aligned object slots and stamp headers */
     _Alignas(16) uint8_t buf_a[128];
@@ -34,7 +34,7 @@ int main(void) {
     memset(buf_a, 0, sizeof(buf_a));
     memset(buf_b, 0, sizeof(buf_b));
 
-    eshkol_memctx_stamp_header(&ctx, buf_a, HEAP_SUBTYPE_STRING, 0u, 16u);
+    eshkol_residence_ctx_stamp_header(&ctx, buf_a, HEAP_SUBTYPE_STRING, 0u, 16u);
     void *obj_a = buf_a + ESHKOL_OBJECT_HEADER_SIZE;
     check("subtype-exact", ESHKOL_GET_SUBTYPE(obj_a) == HEAP_SUBTYPE_STRING);
     check("size-exact", ESHKOL_GET_OBJ_SIZE(obj_a) == 16u);
@@ -60,8 +60,8 @@ int main(void) {
     check("recent-epoch-retired", eshkol_residence_epoch_is_retired(&r_inner, e1 + 19u) == 1);
     check("old-wrapped-out", eshkol_residence_epoch_is_retired(&r_inner, e1) == 0);
 
-    check("pop-inner", eshkol_memctx_pop(&ctx) == &r_inner);
-    check("current-is-outer", eshkol_memctx_current(&ctx) == &r_outer);
+    check("pop-inner", eshkol_residence_ctx_pop(&ctx) == &r_inner);
+    check("current-is-outer", eshkol_residence_ctx_current(&ctx) == &r_outer);
     eshkol_residence_destroy(&r_inner);
     eshkol_residence_destroy(&r_outer);
 

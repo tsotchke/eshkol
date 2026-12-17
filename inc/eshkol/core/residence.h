@@ -42,12 +42,12 @@ struct eshkol_residence {
     eshkol_escape_ledger_t   escape_ledger;
 };
 
-typedef struct eshkol_memctx {
+typedef struct eshkol_residence_ctx {
     uint64_t             owner_thread_id;
     eshkol_residence_t  *stack[ESHKOL_MEMCTX_MAX_DEPTH];
     size_t               depth;
     uint64_t             next_object_id;
-} eshkol_memctx_t;
+} eshkol_residence_ctx_t;
 
 int  eshkol_residence_init(eshkol_residence_t *res,
                            uint64_t residence_id,
@@ -58,14 +58,14 @@ void eshkol_residence_destroy(eshkol_residence_t *res);
 uint32_t eshkol_residence_advance_epoch(eshkol_residence_t *res);
 int      eshkol_residence_epoch_is_retired(const eshkol_residence_t *res, uint32_t epoch);
 
-int  eshkol_memctx_init(eshkol_memctx_t *ctx, uint64_t owner_thread_id);
-int  eshkol_memctx_push(eshkol_memctx_t *ctx, eshkol_residence_t *res);
-eshkol_residence_t *eshkol_memctx_pop(eshkol_memctx_t *ctx);
-eshkol_residence_t *eshkol_memctx_current(const eshkol_memctx_t *ctx);
-uint64_t            eshkol_memctx_alloc_object_id(eshkol_memctx_t *ctx);
+int  eshkol_residence_ctx_init(eshkol_residence_ctx_t *ctx, uint64_t owner_thread_id);
+int  eshkol_residence_ctx_push(eshkol_residence_ctx_t *ctx, eshkol_residence_t *res);
+eshkol_residence_t *eshkol_residence_ctx_pop(eshkol_residence_ctx_t *ctx);
+eshkol_residence_t *eshkol_residence_ctx_current(const eshkol_residence_ctx_t *ctx);
+uint64_t            eshkol_residence_ctx_alloc_object_id(eshkol_residence_ctx_t *ctx);
 
 /* Stamp an object header bound to `ctx`'s active residence and unique object_id. */
-void eshkol_memctx_stamp_header(eshkol_memctx_t *ctx,
+void eshkol_residence_ctx_stamp_header(eshkol_residence_ctx_t *ctx,
                                 void *mem,
                                 uint8_t subtype,
                                 uint8_t flags,

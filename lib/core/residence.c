@@ -55,7 +55,7 @@ int eshkol_residence_epoch_is_retired(const eshkol_residence_t *res, uint32_t ep
     return 0;
 }
 
-int eshkol_memctx_init(eshkol_memctx_t *ctx, uint64_t owner_thread_id) {
+int eshkol_residence_ctx_init(eshkol_residence_ctx_t *ctx, uint64_t owner_thread_id) {
     if (!ctx) return -1;
     memset(ctx, 0, sizeof(*ctx));
     ctx->owner_thread_id = owner_thread_id;
@@ -63,32 +63,32 @@ int eshkol_memctx_init(eshkol_memctx_t *ctx, uint64_t owner_thread_id) {
     return 0;
 }
 
-int eshkol_memctx_push(eshkol_memctx_t *ctx, eshkol_residence_t *res) {
+int eshkol_residence_ctx_push(eshkol_residence_ctx_t *ctx, eshkol_residence_t *res) {
     if (!ctx || !res || ctx->depth >= ESHKOL_MEMCTX_MAX_DEPTH) return -1;
     ctx->stack[ctx->depth++] = res;
     return 0;
 }
 
-eshkol_residence_t *eshkol_memctx_pop(eshkol_memctx_t *ctx) {
+eshkol_residence_t *eshkol_residence_ctx_pop(eshkol_residence_ctx_t *ctx) {
     if (!ctx || ctx->depth == 0u) return NULL;
     eshkol_residence_t *top = ctx->stack[--ctx->depth];
     ctx->stack[ctx->depth] = NULL;
     return top;
 }
 
-eshkol_residence_t *eshkol_memctx_current(const eshkol_memctx_t *ctx) {
+eshkol_residence_t *eshkol_residence_ctx_current(const eshkol_residence_ctx_t *ctx) {
     if (!ctx || ctx->depth == 0u) return NULL;
     return ctx->stack[ctx->depth - 1u];
 }
 
-uint64_t eshkol_memctx_alloc_object_id(eshkol_memctx_t *ctx) {
+uint64_t eshkol_residence_ctx_alloc_object_id(eshkol_residence_ctx_t *ctx) {
     if (!ctx) return 0u;
     uint64_t id = ctx->next_object_id++;
     if (id == 0u) id = ctx->next_object_id++;
     return id;
 }
 
-void eshkol_memctx_stamp_header(eshkol_memctx_t *ctx,
+void eshkol_residence_ctx_stamp_header(eshkol_residence_ctx_t *ctx,
                                 void *mem,
                                 uint8_t subtype,
                                 uint8_t flags,
@@ -97,8 +97,8 @@ void eshkol_memctx_stamp_header(eshkol_memctx_t *ctx,
 #if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
     if (ctx) {
         eshkol_object_header_v2_t *hdr = (eshkol_object_header_v2_t *)mem;
-        hdr->object_id = eshkol_memctx_alloc_object_id(ctx);
-        hdr->home = eshkol_memctx_current(ctx);
+        hdr->object_id = eshkol_residence_ctx_alloc_object_id(ctx);
+        hdr->home = eshkol_residence_ctx_current(ctx);
     }
 #else
     (void)ctx;
