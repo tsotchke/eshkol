@@ -612,7 +612,7 @@ code {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  background: rgba(14, 18, 27, 0.9);
+  background: rgba(18, 10, 15, 0.94);
 }
 .eshkol-studio-desc {
   font-size: 0.86rem;
