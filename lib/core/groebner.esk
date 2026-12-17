@@ -61,6 +61,10 @@
   affine-scheme-intersect affine-scheme-union affine-scheme-contains-point?
   make-scheme-morphism scheme-morphism? scheme-morphism-valid?
   scheme-morphism-pullback
+  ;; F4 Macaulay-matrix reduction & projective coherent sheaf cohomology (ADR-0040 v1.4.1)
+  groebner-f4-reduce groebner-basis-f4
+  projective-o-cohomology-dim projective-o-euler-char
+  projective-hypersurface-cohomology
   ;; core.symbolic polynomials
   symbolic->ring-poly ring-poly->symbolic)
 
@@ -1314,6 +1318,309 @@
       (or (null? gs)
           (and (r-zero? PX (scheme-morphism-pullback phi (car gs)))
                (loop (cdr gs)))))))
+
+;; ===========================================================================
+;; F4 Macaulay-matrix reduction & Projective Coherent Sheaf Cohomology
+;; (ADR-0040 v1.4.1)
+;; ===========================================================================
+
+;; Insert monomial m into descending-sorted deduplicated list using cmp.
+(define (f4-insert-mono cmp m sorted)
+  (cond
+    ((null? sorted) (list m))
+    (else
+     (let ((c (cmp m (car sorted))))
+       (cond ((> c 0) (cons m sorted))
+             ((= c 0) sorted)
+             (else (cons (car sorted) (f4-insert-mono cmp m (cdr sorted)))))))))
+
+(define (f4-collect-monos cmp term-lists)
+  (let outer ((ps term-lists) (acc '()))
+    (if (null? ps)
+        acc
+        (let inner ((ts (car ps)) (acc2 acc))
+          (if (null? ts)
+              (outer (cdr ps) acc2)
+              (inner (cdr ts) (f4-insert-mono cmp (car (car ts)) acc2)))))))
+
+(define (f4-mono-index m monos)
+  (let loop ((xs monos) (i 0))
+    (cond ((null? xs) -1)
+          ((equal? m (car xs)) i)
+          (else (loop (cdr xs) (+ i 1))))))
+
+;; Exact Reduced Row Echelon Form (RREF) over field context cx on an R x C
+;; vector-of-vectors matrix M (mutates M in place and returns M).
+(define (f4-rref! cx mat nrows ncols)
+  (let ((zero (vector-ref cx 5))
+        (one  (vector-ref cx 6))
+        (add  (vector-ref cx 7))
+        (neg  (vector-ref cx 8))
+        (mul  (vector-ref cx 9))
+        (inv  (vector-ref cx 10))
+        (eq?f (vector-ref cx 11)))
+    (let col-loop ((col 0) (prow 0))
+      (if (or (>= col ncols) (>= prow nrows))
+          mat
+          ;; Find pivot row >= prow with nonzero entry in col
+          (let find-piv ((r prow))
+            (cond
+              ((>= r nrows) (col-loop (+ col 1) prow))
+              ((eq?f (vector-ref (vector-ref mat r) col) zero)
+               (find-piv (+ r 1)))
+              (else
+               ;; Swap row r into prow
+               (if (not (= r prow))
+                   (let ((tmp (vector-ref mat prow)))
+                     (vector-set! mat prow (vector-ref mat r))
+                     (vector-set! mat r tmp)))
+               ;; Scale pivot row to make leading entry = 1
+               (let* ((pv-row (vector-ref mat prow))
+                      (pv-val (vector-ref pv-row col))
+                      (pv-inv (inv pv-val)))
+                 (let sc ((c col))
+                   (if (< c ncols)
+                       (begin
+                         (vector-set! pv-row c (mul (vector-ref pv-row c) pv-inv))
+                         (sc (+ c 1)))))
+                 ;; Eliminate col from every other row
+                 (let elim ((rr 0))
+                   (if (< rr nrows)
+                       (begin
+                         (if (not (= rr prow))
+                             (let* ((row (vector-ref mat rr))
+                                    (f (vector-ref row col)))
+                               (if (not (eq?f f zero))
+                                   (let sub ((c col))
+                                     (if (< c ncols)
+                                         (begin
+                                           (vector-set! row c
+                                             (add (vector-ref row c)
+                                                  (neg (mul f (vector-ref pv-row c)))))
+                                           (sub (+ c 1))))))))
+                         (elim (+ rr 1)))))
+                 (col-loop (+ col 1) (+ prow 1))))))))))
+
+;; Reduce a list of located polynomials via exact Macaulay-matrix RREF over K.
+;; Returns the list of nonzero monic reduced located polynomials in descending LM order.
+(define (groebner-f4-reduce polys)
+  (if (null? polys)
+      '()
+      (let* ((P (ring-carrier-of (car polys)))
+             (cx (gb-context P "groebner-f4-reduce"))
+             (cmp (vector-ref cx 2))
+             (to-terms (vector-ref cx 3))
+             (from-terms (vector-ref cx 4))
+             (zero (vector-ref cx 5))
+             (eq?f (vector-ref cx 11))
+             (tlists (let loop ((ps polys) (acc '()))
+                       (if (null? ps) acc
+                           (let ((tl (to-terms (car ps))))
+                             (loop (cdr ps) (if (null? tl) acc (cons tl acc))))))))
+        (if (null? tlists)
+            '()
+            (let* ((monos (f4-collect-monos cmp tlists))
+                   (mono-vec (list->vector monos))
+                   (ncols (vector-length mono-vec))
+                   (nrows (length tlists))
+                   (mat (make-vector nrows #f)))
+              (let fill-r ((rs tlists) (r 0))
+                (if (pair? rs)
+                    (let ((row (make-vector ncols zero)))
+                      (let fill-t ((ts (car rs)))
+                        (if (pair? ts)
+                            (let* ((t (car ts))
+                                   (c-idx (f4-mono-index (car t) monos)))
+                              (if (>= c-idx 0)
+                                  (vector-set! row c-idx (cdr t)))
+                              (fill-t (cdr ts)))))
+                      (vector-set! mat r row)
+                      (fill-r (cdr rs) (+ r 1)))))
+              (f4-rref! cx mat nrows ncols)
+              ;; Read nonzero rows back into located polynomials
+              (let read-r ((r (- nrows 1)) (out '()))
+                (if (< r 0)
+                    out
+                    (let ((row (vector-ref mat r)))
+                      (let read-c ((c (- ncols 1)) (terms '()))
+                        (if (< c 0)
+                            (read-r (- r 1)
+                                    (if (null? terms) out (cons (from-terms terms) out)))
+                            (let ((v (vector-ref row c)))
+                              (read-c (- c 1)
+                                      (if (eq?f v zero)
+                                          terms
+                                          (cons (cons (vector-ref mono-vec c) v) terms))))))))))))))
+
+;; Symbolic preprocessing: given seed polynomials and current basis G, gather
+;; reducer multiples m * g for every non-leading monomial appearing in the matrix.
+(define (f4-symbolic-preprocess cx seeds basis-terms)
+  (let ((cmp (vector-ref cx 2))
+        (to-terms (vector-ref cx 3))
+        (from-terms (vector-ref cx 4)))
+    (let loop ((work seeds) (seen-lms '()) (rows seeds))
+      (let* ((tlists (map to-terms work))
+             (all-monos (f4-collect-monos cmp tlists)))
+        (let scan ((ms all-monos) (new-rows '()) (seen seen-lms))
+          (if (null? ms)
+              (if (null? new-rows)
+                  rows
+                  (loop new-rows seen (append rows new-rows)))
+              (let ((m (car ms)))
+                (if (member m seen)
+                    (scan (cdr ms) new-rows seen)
+                    ;; Find a basis polynomial g whose LM divides m
+                    (let find-g ((gs basis-terms))
+                      (if (null? gs)
+                          (scan (cdr ms) new-rows (cons m seen))
+                          (let* ((g (car gs))
+                                 (lm-g (car (car g))))
+                            (if (mono-divides? lm-g m)
+                                (let* ((q-exp (mono-div m lm-g))
+                                       (mg (map (lambda (t) (cons (mono-mul q-exp (car t)) (cdr t))) g)))
+                                  (scan (cdr ms)
+                                        (cons (from-terms mg) new-rows)
+                                        (cons m seen)))
+                                (find-g (cdr gs))))))))))))))
+
+;; Faugere F4-style linear-algebraic Groebner basis over any field carrier.
+;; Uses degree-batched critical pairs, symbolic preprocessing, and exact
+;; Macaulay-matrix RREF (groebner-f4-reduce), then interreduces to the unique
+;; reduced Groebner basis.
+(define (groebner-basis-f4 fs)
+  (if (null? fs)
+      '()
+      (let* ((P (ring-carrier-of (car fs)))
+             (cx (gb-context P "groebner-basis-f4"))
+             (to-terms (vector-ref cx 3))
+             (from-terms (vector-ref cx 4))
+             (init-reduced (groebner-f4-reduce fs)))
+        (if (null? init-reduced)
+            '()
+            (let* ((basis-t (map to-terms init-reduced))
+                   (make-pairs
+                    (lambda (g-new existing)
+                      (let loop ((gs existing) (acc '()))
+                        (if (null? gs)
+                            acc
+                            (let* ((g2 (car gs))
+                                   (l1 (car (car g-new)))
+                                   (l2 (car (car g2)))
+                                   (lcm-m (mono-lcm l1 l2))
+                                   (deg (let sum ((i 0) (s 0))
+                                          (if (>= i (vector-length lcm-m)) s
+                                              (sum (+ i 1) (+ s (vector-ref lcm-m i)))))))
+                              (if (mono-coprime? l1 l2)
+                                  (loop (cdr gs) acc)
+                                  (loop (cdr gs) (cons (list deg g-new g2 lcm-m) acc)))))))))
+              ;; Build initial pair set
+              (let* ((init-pairs
+                      (let outer ((gs basis-t) (acc '()))
+                        (if (null? gs) acc
+                            (outer (cdr gs) (append acc (make-pairs (car gs) (cdr gs))))))))
+                (let f4-loop ((G basis-t) (pairs init-pairs))
+                  (if (null? pairs)
+                      ;; Final interreduction to canonical reduced Groebner basis
+                      (map from-terms (gb-interreduce cx G))
+                      ;; Select all pairs of minimum total degree (normal selection)
+                      (let* ((min-deg (let mloop ((ps (cdr pairs)) (md (car (car pairs))))
+                                        (if (null? ps) md
+                                            (mloop (cdr ps) (if (< (car (car ps)) md) (car (car ps)) md)))))
+                             (batch '())
+                             (rest-pairs '()))
+                        (let split ((ps pairs))
+                          (if (pair? ps)
+                              (begin
+                                (if (= (car (car ps)) min-deg)
+                                    (set! batch (cons (car ps) batch))
+                                    (set! rest-pairs (cons (car ps) rest-pairs)))
+                                (split (cdr ps)))))
+                        ;; Build S-polynomial seeds for the degree batch
+                        (let* ((seeds
+                                (let sloop ((bs batch) (acc '()))
+                                  (if (null? bs) acc
+                                      (let* ((p (car bs))
+                                             (sp (gb-spoly cx (cadr p) (caddr p))))
+                                        (sloop (cdr bs)
+                                               (if (null? sp) acc (cons (from-terms sp) acc)))))))
+                               (matrix-rows (if (null? seeds) '() (f4-symbolic-preprocess cx seeds G)))
+                               (reduced (if (null? matrix-rows) '() (groebner-f4-reduce matrix-rows)))
+                               (cur-lms (map (lambda (g) (car (car g))) G))
+                               (new-gs
+                                (let filter-new ((rs reduced) (acc '()))
+                                  (if (null? rs) acc
+                                      (let* ((rt (to-terms (car rs)))
+                                             (lm (car (car rt)))
+                                             (div? (let dloop ((ls cur-lms))
+                                                     (cond ((null? ls) #f)
+                                                           ((mono-divides? (car ls) lm) #t)
+                                                           (else (dloop (cdr ls)))))))
+                                        (filter-new (cdr rs) (if div? acc (cons rt acc))))))))
+                          (if (null? new-gs)
+                              (f4-loop G rest-pairs)
+                              (let add-loop ((ngs new-gs) (G2 G) (P2 rest-pairs))
+                                (if (null? ngs)
+                                    (f4-loop G2 P2)
+                                    (let ((ng (car ngs)))
+                                      (add-loop (cdr ngs)
+                                                (cons ng G2)
+                                                (append P2 (make-pairs ng G2)))))))))))))))))
+
+;; ── Projective Coherent Sheaf Cohomology on P^n ──────────────────────────
+;;
+;; Exact binomial coefficient C(a, b) for integer a and nonnegative integer b.
+(define (proj-binom a b)
+  (cond
+    ((< b 0) 0)
+    ((= b 0) 1)
+    (else
+     (let loop ((k 1) (num 1) (den 1))
+       (if (> k b)
+           (/ num den)
+           (loop (+ k 1) (* num (+ (- a k) 1)) (* den k)))))))
+
+;; Exact Serre cohomology dimension h^q(P^n, O(d)) over any field:
+;;   q = 0 and d >= 0        -> C(n + d, n)
+;;   q = n and d <= -n - 1   -> C(-d - 1, n)
+;;   otherwise               -> 0
+(define (projective-o-cohomology-dim n d q)
+  (if (or (< n 0) (< q 0) (> q n))
+      0
+      (cond
+        ((and (= q 0) (>= d 0)) (proj-binom (+ n d) n))
+        ((and (= q n) (<= d (- (- n) 1))) (proj-binom (- (- d) 1) n))
+        (else 0))))
+
+;; Exact Euler characteristic chi(P^n, O(d)) = C(n + d, n) for all d in Z.
+(define (projective-o-euler-char n d)
+  (let loop ((q 0) (acc 0))
+    (if (> q n)
+        acc
+        (let ((h (projective-o-cohomology-dim n d q)))
+          (loop (+ q 1) (if (even? q) (+ acc h) (- acc h)))))))
+
+;; Exact cohomology dimensions (h^0, ..., h^{n-1}) of O_X(d) for a smooth
+;; degree-deg hypersurface X = V(F) in P^n (n >= 2), computed from the exact
+;; Koszul/ideal-sheaf sequence 0 -> O_{P^n}(d - deg) -> O_{P^n}(d) -> O_X(d) -> 0.
+(define (projective-hypersurface-cohomology n deg d)
+  (if (or (< n 2) (< deg 1))
+      (error "projective-hypersurface-cohomology: expected n >= 2 and deg >= 1" n deg))
+  (let loop ((q 0) (acc '()))
+    (if (>= q n)
+        (reverse acc)
+        (let ((hq
+               (cond
+                 ;; H^0(X, O_X(d)) = H^0(P^n, O(d)) / H^0(P^n, O(d - deg))
+                 ((= q 0)
+                  (- (projective-o-cohomology-dim n d 0)
+                     (projective-o-cohomology-dim n (- d deg) 0)))
+                 ;; H^{n-1}(X, O_X(d)) connects to H^n(P^n, O(d - deg)) -> H^n(P^n, O(d))
+                 ((= q (- n 1))
+                  (- (projective-o-cohomology-dim n (- d deg) n)
+                     (projective-o-cohomology-dim n d n)))
+                 ;; Intermediate cohomology vanishes for hypersurfaces in P^n
+                 (else 0))))
+          (loop (+ q 1) (cons hq acc))))))
 
 ;; ===========================================================================
 ;; core.symbolic polynomials
