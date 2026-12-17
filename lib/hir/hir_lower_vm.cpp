@@ -176,6 +176,25 @@ private:
                 return true;
             }
 
+            case HirKind::Set: {
+                if (!n->children.empty()) {
+                    if (!emit_node(n->children[0])) return false;
+                } else {
+                    code_.push_back({OP_VOID, 0});
+                }
+                auto it = locals_.find(n->place);
+                if (it != locals_.end()) {
+                    code_.push_back({OP_SET_LOCAL, it->second});
+                }
+                return true;
+            }
+
+            case HirKind::Lambda: {
+                /* Emit placeholder constant for lambda descriptor in flat ESKB stream */
+                code_.push_back({OP_CONST, add_str(n->text.empty() ? "<lambda>" : n->text)});
+                return true;
+            }
+
             case HirKind::Define: {
                 if (!n->children.empty()) {
                     if (!emit_node(n->children[0])) return false;

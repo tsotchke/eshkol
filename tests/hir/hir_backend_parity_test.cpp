@@ -147,6 +147,54 @@ int main() {
     check(vres.constant_count >= 4u && vres.instruction_count >= 10u,
           "ESKB contains lowered constants and bytecode instructions");
 
+    /* Test 2: User-defined function + direct call: (define (square n) (* n n)) (square 6) */
+    {
+        eshkol_ast_t param_n{}; param_n.type = ESHKOL_VAR; param_n.variable.id = const_cast<char*>("n"); param_n.node_id = 0xE5000201u;
+        eshkol_ast_t mul_fn{};  mul_fn.type = ESHKOL_VAR;  mul_fn.variable.id = const_cast<char*>("*");
+        eshkol_ast_t mul_args[2] = {param_n, param_n};
+        eshkol_ast_t mul_call{};
+        mul_call.type = ESHKOL_OP;
+        mul_call.node_id = 0xE5000202u;
+        mul_call.operation.op = ESHKOL_CALL_OP;
+        mul_call.operation.call_op.func = &mul_fn;
+        mul_call.operation.call_op.variables = mul_args;
+        mul_call.operation.call_op.num_vars = 2;
+
+        eshkol_ast_t def_sq{};
+        def_sq.type = ESHKOL_OP;
+        def_sq.node_id = 0xE5000203u;
+        def_sq.operation.op = ESHKOL_DEFINE_OP;
+        def_sq.operation.define_op.name = const_cast<char*>("square");
+        def_sq.operation.define_op.is_function = 1;
+        def_sq.operation.define_op.parameters = &param_n;
+        def_sq.operation.define_op.num_params = 1;
+        def_sq.operation.define_op.value = &mul_call;
+
+        eshkol_ast_t sq_fn{}; sq_fn.type = ESHKOL_VAR; sq_fn.variable.id = const_cast<char*>("square");
+        eshkol_ast_t lit6{};  lit6.type = ESHKOL_INT64; lit6.int64_val = 6; lit6.node_id = 0xE5000204u;
+        eshkol_ast_t call_sq{};
+        call_sq.type = ESHKOL_OP;
+        call_sq.node_id = 0xE5000205u;
+        call_sq.operation.op = ESHKOL_CALL_OP;
+        call_sq.operation.call_op.func = &sq_fn;
+        call_sq.operation.call_op.variables = &lit6;
+        call_sq.operation.call_op.num_vars = 1;
+
+        HirElaborator elab2;
+        HirModule m2 = elab2.elaborate({def_sq, call_sq});
+        check(verifier.verify(m2).ok, "function define + call HIR verifies");
+        HirModule e2 = eraser.erase(m2);
+        HirLowerLLVMResult l2 = llvm_lower.lower_to_ir(e2, "hir_fn_mod");
+        check(l2.ok && l2.functions_emitted == 2, "HirLowerLLVM emits both @square and @eshkol_hir_main");
+        check(l2.ir_text.find("define internal i64 @square(i64 %n)") != std::string::npos,
+              "LLVM IR defines @square(i64 %n)");
+        check(l2.ir_text.find("call i64 @square(i64 6)") != std::string::npos,
+              "LLVM IR emits direct call i64 @square(i64 6)");
+        HirLowerVMResult v2 = vm_lower.lower_to_eskb(e2);
+        check(v2.ok && read_u32_le(v2.eskb_bytes.data()) == ESKB_MAGIC,
+              "HirLowerVM lowers function define + call to valid ESKB v2");
+    }
+
     std::printf("%s: hir_backend_parity_test (passed=%d failed=%d)\n",
                 g_fail == 0 ? "PASS" : "FAIL", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

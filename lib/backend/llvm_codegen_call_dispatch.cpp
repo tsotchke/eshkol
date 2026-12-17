@@ -493,30 +493,21 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         if (func_name == "*") co_return (co_await codegenArithmeticTask(op, "mul"));
         if (func_name == "/") co_return (co_await codegenArithmeticTask(op, "div"));
 
-        // Handle comparison operations
-        if (func_name == "<") co_return codegenComparison(op, "lt");
-        if (func_name == ">") co_return codegenComparison(op, "gt");
-        if (func_name == "=") co_return codegenComparison(op, "eq");
-        if (func_name == "<=") co_return codegenComparison(op, "le");
-        if (func_name == ">=") co_return codegenComparison(op, "ge");
-        
+        // O(1) table-driven comparison dispatch
+        static const std::unordered_map<std::string_view, const char*> kComparisonDispatch = {
+            {"<", "lt"}, {">", "gt"}, {"=", "eq"}, {"<=", "le"}, {">=", "ge"},
+        };
+        if (auto it = kComparisonDispatch.find(func_name); it != kComparisonDispatch.end()) {
+            co_return codegenComparison(op, it->second);
+        }
+
         // Scalar activations share the numeric dispatch with the tensor names.
         // In particular, a Taylor carrier must not be handed to the tensor
         // implementation, which only understands tensor layout.
         if (func_name == "relu") co_return codegenActivationFamily(op, *findActivation("relu"));
         if (func_name == "sigmoid") co_return codegenActivationFamily(op, *findActivation("sigmoid"));
 
-        // Handle math functions with dual number support (Phase 2)
-        if (func_name == "sin") co_return codegenMathFunction(op, "sin");
-        if (func_name == "cos") co_return codegenMathFunction(op, "cos");
-        if (func_name == "exp") co_return codegenMathFunction(op, "exp");
-        if (func_name == "exp2") co_return codegenMathFunction(op, "exp2");
-        if (func_name == "log") co_return codegenMathFunction(op, "log");
-
-        // Additional trigonometric functions
-        if (func_name == "tan") co_return codegenMathFunction(op, "tan");
-        if (func_name == "asin") co_return codegenMathFunction(op, "asin");
-        if (func_name == "acos") co_return codegenMathFunction(op, "acos");
+        // Special-case 2-arg atan, atan2, polymorphic abs, and round
         if (func_name == "atan") {
             // R7RS: (atan y) is unary, (atan y x) calls atan2
             if (op->call_op.num_vars == 2) {
@@ -525,32 +516,22 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             co_return codegenMathFunction(op, "atan");
         }
         if (func_name == "atan2") co_return codegenBinaryMathFunction(op, "atan2");
-
-        // Hyperbolic functions
-        if (func_name == "sinh") co_return codegenMathFunction(op, "sinh");
-        if (func_name == "cosh") co_return codegenMathFunction(op, "cosh");
-        if (func_name == "tanh") co_return codegenMathFunction(op, "tanh");
-        if (func_name == "asinh") co_return codegenMathFunction(op, "asinh");
-        if (func_name == "acosh") co_return codegenMathFunction(op, "acosh");
-        if (func_name == "atanh") co_return codegenMathFunction(op, "atanh");
-
-        // Logarithmic functions
-        if (func_name == "log10") co_return codegenMathFunction(op, "log10");
-        if (func_name == "log2") co_return codegenMathFunction(op, "log2");
-
-        // Root functions (also need dual number support for autodiff)
-        if (func_name == "sqrt") co_return codegenMathFunction(op, "sqrt");
-
-        // Numeric/rounding functions
         if (func_name == "abs") co_return codegenAbs(op);  // Polymorphic abs preserves int type
-        if (func_name == "fabs") co_return codegenMathFunction(op, "fabs");
-        if (func_name == "floor") co_return codegenMathFunction(op, "floor");
-        if (func_name == "ceiling") co_return codegenMathFunction(op, "ceil");
-        if (func_name == "ceil") co_return codegenMathFunction(op, "ceil");
         if (func_name == "round") co_return codegenRound(op);
-        if (func_name == "truncate") co_return codegenMathFunction(op, "trunc");
-        if (func_name == "trunc") co_return codegenMathFunction(op, "trunc");
-        if (func_name == "cbrt") co_return codegenMathFunction(op, "cbrt");
+
+        // O(1) table-driven unary math dispatch (dual/AD-node/Taylor/complex aware)
+        static const std::unordered_map<std::string_view, const char*> kUnaryMathDispatch = {
+            {"sin", "sin"}, {"cos", "cos"}, {"exp", "exp"}, {"exp2", "exp2"}, {"log", "log"},
+            {"tan", "tan"}, {"asin", "asin"}, {"acos", "acos"},
+            {"sinh", "sinh"}, {"cosh", "cosh"}, {"tanh", "tanh"},
+            {"asinh", "asinh"}, {"acosh", "acosh"}, {"atanh", "atanh"},
+            {"log10", "log10"}, {"log2", "log2"}, {"sqrt", "sqrt"},
+            {"fabs", "fabs"}, {"floor", "floor"}, {"ceiling", "ceil"}, {"ceil", "ceil"},
+            {"truncate", "trunc"}, {"trunc", "trunc"}, {"cbrt", "cbrt"},
+        };
+        if (auto it = kUnaryMathDispatch.find(func_name); it != kUnaryMathDispatch.end()) {
+            co_return codegenMathFunction(op, it->second);
+        }
 
         // Directed rounding (certified enclosures): fl-next-up / fl-next-down
         // are deliberately NOT routed through codegenMathFunction — that

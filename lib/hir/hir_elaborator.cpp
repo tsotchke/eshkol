@@ -182,20 +182,101 @@ HirNodeId HirElaborator::elaborate_expr(HirModule& mod,
             const auto& op = ast->operation;
             if (op.op == ESHKOL_DEFINE_OP) {
                 const std::string name = op.define_op.name ? op.define_op.name : "";
-                HirNodeId init = elaborate_expr(mod, op.define_op.value, env, current_region, scope_depth);
-                result = mod.alloc_node(HirKind::Define, src);
                 PlaceId pid = mod.fresh_place();
+                /* Pre-bind for recursion */
+                env.bind(pid, name, mod.types().dyn_type(), UsageMode::Unrestricted,
+                         current_region, scope_depth, src);
+                lexical_scopes_.back()[name] = pid;
+
+                HirNodeId init = kInvalidHirNode;
+                if (op.define_op.is_function) {
+                    init = mod.alloc_node(HirKind::Lambda, src);
+                    push_lexical_scope();
+                    const uint32_t fn_depth = scope_depth + 1u;
+                    std::vector<HirBinding> params;
+                    for (uint64_t i = 0; i < op.define_op.num_params; ++i) {
+                        const char* pname = (op.define_op.parameters &&
+                                             op.define_op.parameters[i].type == ESHKOL_VAR &&
+                                             op.define_op.parameters[i].variable.id)
+                                                ? op.define_op.parameters[i].variable.id
+                                                : "_";
+                        PlaceId ppid = mod.fresh_place();
+                        env.bind(ppid, pname, mod.types().int64_type(), UsageMode::Unrestricted,
+                                 current_region, fn_depth, op.define_op.parameters[i].node_id);
+                        lexical_scopes_.back()[pname] = ppid;
+                        params.push_back({ppid, pname, mod.types().int64_type(),
+                                          UsageMode::Unrestricted, kInvalidHirNode});
+                    }
+                    HirNodeId body = elaborate_expr(mod, op.define_op.value, env, current_region, fn_depth);
+                    std::vector<HirNodeId> cleanups;
+                    pop_lexical_scope(mod, env, fn_depth, src, cleanups);
+                    HirNode* ln = mod.node(init);
+                    ln->text = name;
+                    ln->bindings = std::move(params);
+                    ln->type = mod.types().dyn_type();
+                    ln->effects = mod.node(body) ? mod.node(body)->effects : EFFECT_PURE;
+                    ln->region = current_region;
+                    ln->children.push_back(body);
+                    for (HirNodeId cid : cleanups) ln->children.push_back(cid);
+                } else {
+                    init = elaborate_expr(mod, op.define_op.value, env, current_region, scope_depth);
+                }
+
+                result = mod.alloc_node(HirKind::Define, src);
                 const HirNode* init_n = mod.node(init);
                 const HirTypeId init_ty = init_n ? init_n->type : mod.types().dyn_type();
                 const UsageMode init_mode = init_n ? init_n->mode : UsageMode::Unrestricted;
                 env.bind(pid, name, init_ty, init_mode, current_region, scope_depth, src);
-                lexical_scopes_.back()[name] = pid;
                 HirNode* n = mod.node(result);
                 n->place = pid;
                 n->text = name;
                 n->type = mod.types().unit_type();
                 n->effects = init_n ? init_n->effects : EFFECT_PURE;
                 n->children.push_back(init);
+                break;
+            }
+            if (op.op == ESHKOL_LAMBDA_OP) {
+                result = mod.alloc_node(HirKind::Lambda, src);
+                push_lexical_scope();
+                const uint32_t fn_depth = scope_depth + 1u;
+                std::vector<HirBinding> params;
+                for (uint64_t i = 0; i < op.lambda_op.num_params; ++i) {
+                    const char* pname = (op.lambda_op.parameters &&
+                                         op.lambda_op.parameters[i].type == ESHKOL_VAR &&
+                                         op.lambda_op.parameters[i].variable.id)
+                                            ? op.lambda_op.parameters[i].variable.id
+                                            : "_";
+                    PlaceId ppid = mod.fresh_place();
+                    env.bind(ppid, pname, mod.types().int64_type(), UsageMode::Unrestricted,
+                             current_region, fn_depth, op.lambda_op.parameters[i].node_id);
+                    lexical_scopes_.back()[pname] = ppid;
+                    params.push_back({ppid, pname, mod.types().int64_type(),
+                                      UsageMode::Unrestricted, kInvalidHirNode});
+                }
+                HirNodeId body = elaborate_expr(mod, op.lambda_op.body, env, current_region, fn_depth);
+                std::vector<HirNodeId> cleanups;
+                pop_lexical_scope(mod, env, fn_depth, src, cleanups);
+                HirNode* ln = mod.node(result);
+                ln->bindings = std::move(params);
+                ln->type = mod.types().dyn_type();
+                ln->effects = mod.node(body) ? mod.node(body)->effects : EFFECT_PURE;
+                ln->region = current_region;
+                ln->children.push_back(body);
+                for (HirNodeId cid : cleanups) ln->children.push_back(cid);
+                break;
+            }
+            if (op.op == ESHKOL_SET_OP) {
+                const std::string name = op.set_op.name ? op.set_op.name : "";
+                HirNodeId val = elaborate_expr(mod, op.set_op.value, env, current_region, scope_depth);
+                result = mod.alloc_node(HirKind::Set, src);
+                HirNode* n = mod.node(result);
+                n->text = name;
+                n->place = lookup_name(name);
+                n->type = mod.types().unit_type();
+                n->effects = (mod.node(val) ? mod.node(val)->effects : EFFECT_PURE) | EFFECT_STATE;
+                n->region = current_region;
+                n->children.push_back(val);
+                env.add_effect(EFFECT_STATE);
                 break;
             }
             if (op.op == ESHKOL_LET_OP || op.op == ESHKOL_LET_STAR_OP) {

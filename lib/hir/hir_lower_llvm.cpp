@@ -60,6 +60,8 @@ private:
     llvm::Type* f64_ty_{nullptr};
     llvm::Type* i1_ty_{nullptr};
     std::unordered_map<PlaceId, llvm::AllocaInst*> locals_;
+    std::unordered_map<std::string, llvm::Function*> user_funcs_;
+    uint32_t lambda_counter_{0};
     std::string error_;
 
     llvm::Value* coerce_to_i64(llvm::Value* v) {
@@ -122,7 +124,59 @@ private:
                 return builder_.CreateLoad(it->second->getAllocatedType(), it->second, n->text);
             }
 
+            case HirKind::Lambda: {
+                const std::string fname = n->text.empty()
+                                              ? ("hir_lambda_" + std::to_string(lambda_counter_++))
+                                              : n->text;
+                std::vector<llvm::Type*> param_tys(n->bindings.size(), i64_ty_);
+                llvm::FunctionType* fty = llvm::FunctionType::get(i64_ty_, param_tys, false);
+                llvm::Function* lfn = llvm::Function::Create(
+                    fty, llvm::Function::InternalLinkage, fname, lmod_);
+                if (!n->text.empty()) {
+                    user_funcs_[n->text] = lfn;
+                }
+                llvm::BasicBlock* saved_bb = builder_.GetInsertBlock();
+                auto saved_pt = builder_.GetInsertPoint();
+                auto saved_locals = locals_;
+
+                llvm::BasicBlock* fentry = llvm::BasicBlock::Create(ctx_, "entry", lfn);
+                builder_.SetInsertPoint(fentry);
+                size_t idx = 0;
+                for (llvm::Argument& arg : lfn->args()) {
+                    const HirBinding& pb = n->bindings[idx++];
+                    arg.setName(pb.name);
+                    llvm::AllocaInst* slot = create_entry_alloca(lfn, i64_ty_, pb.name);
+                    builder_.CreateStore(&arg, slot);
+                    locals_[pb.place] = slot;
+                }
+                llvm::Value* ret_val = llvm::ConstantInt::get(i64_ty_, 0);
+                for (size_t i = 0; i < n->children.size(); ++i) {
+                    const HirNode* ch = mod_.node(n->children[i]);
+                    llvm::Value* v = emit_node(n->children[i], lfn);
+                    if (!v) return nullptr;
+                    if (i == 0 || (ch && ch->kind != HirKind::Drop && ch->kind != HirKind::Close)) {
+                        ret_val = v;
+                    }
+                }
+                builder_.CreateRet(coerce_to_i64(ret_val));
+
+                locals_ = std::move(saved_locals);
+                if (saved_bb) builder_.SetInsertPoint(saved_bb, saved_pt);
+                return builder_.CreatePtrToInt(lfn, i64_ty_);
+            }
+
             case HirKind::Define: {
+                if (!n->children.empty()) {
+                    const HirNode* init_n = mod_.node(n->children[0]);
+                    if (init_n && init_n->kind == HirKind::Lambda) {
+                        llvm::Value* fn_val = emit_node(n->children[0], fn);
+                        if (!fn_val) return nullptr;
+                        if (llvm::Function* lf = lmod_.getFunction(n->text)) {
+                            user_funcs_[n->text] = lf;
+                        }
+                        return llvm::ConstantInt::get(i64_ty_, 0);
+                    }
+                }
                 llvm::Value* init = n->children.empty()
                                         ? llvm::ConstantInt::get(i64_ty_, 0)
                                         : emit_node(n->children[0], fn);
@@ -130,6 +184,18 @@ private:
                 llvm::AllocaInst* slot = create_entry_alloca(fn, init->getType(), n->text);
                 builder_.CreateStore(init, slot);
                 locals_[n->place] = slot;
+                return llvm::ConstantInt::get(i64_ty_, 0);
+            }
+
+            case HirKind::Set: {
+                llvm::Value* val = n->children.empty()
+                                       ? llvm::ConstantInt::get(i64_ty_, 0)
+                                       : emit_node(n->children[0], fn);
+                if (!val) return nullptr;
+                auto it = locals_.find(n->place);
+                if (it != locals_.end() && it->second->getAllocatedType() == val->getType()) {
+                    builder_.CreateStore(val, it->second);
+                }
                 return llvm::ConstantInt::get(i64_ty_, 0);
             }
 
@@ -255,6 +321,14 @@ private:
                 }
                 if (op == "not" && args.size() == 1) {
                     return builder_.CreateNot(coerce_to_bool(args[0]), "hir.not");
+                }
+                /* Direct call to user-defined HIR function */
+                auto ufit = user_funcs_.find(op);
+                if (ufit != user_funcs_.end() && ufit->second->arg_size() == args.size()) {
+                    std::vector<llvm::Value*> call_args;
+                    call_args.reserve(args.size());
+                    for (llvm::Value* a : args) call_args.push_back(coerce_to_i64(a));
+                    return builder_.CreateCall(ufit->second, call_args, "hir.call");
                 }
                 /* External / runtime call fallback: return last arg or 0 */
                 return args.empty() ? llvm::ConstantInt::get(i64_ty_, 0) : coerce_to_i64(args.back());

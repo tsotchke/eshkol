@@ -33,6 +33,7 @@
 #include <eshkol/hir/hir.h>
 #include <eshkol/hir/hir_lower_llvm.h>
 #include <eshkol/hir/hir_lower_vm.h>
+#include <eshkol/hir/hir_opt.h>
 #include <eshkol/pkg/subprocess.h>
 
 #include <eshkol/llvm_backend.h>
@@ -5967,6 +5968,15 @@ static int eshkol_run_main(int argc, char **argv)
         }
         eshkol::hir::HirEraser hir_eraser;
         eshkol::hir::HirModule erased_hir = hir_eraser.erase(typed_hir);
+        if (opt_level > 0) {
+            eshkol::hir::HirOptimizer hir_opt;
+            eshkol::hir::HirOptStats hstats{};
+            erased_hir = hir_opt.optimize(erased_hir, &hstats);
+            eshkol_debug("HIR opt: nodes %zu->%zu (folded=%zu, br=%zu, reg=%zu, dce=%zu)",
+                         hstats.nodes_before, hstats.nodes_after,
+                         hstats.constants_folded, hstats.branches_eliminated,
+                         hstats.regions_elided, hstats.dead_stmts_eliminated);
+        }
         if (hir_lower_ll_path) {
             eshkol::hir::HirLowerLLVM ll_lower;
             eshkol::hir::HirLowerLLVMResult lres = ll_lower.lower_to_ir(erased_hir, "eshkol_hir_unit");

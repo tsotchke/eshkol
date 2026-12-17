@@ -2405,6 +2405,7 @@ foreach(_eshkol_codegen_src
     lib/hir/hir_printer.cpp
     lib/hir/hir_lower_llvm.cpp
     lib/hir/hir_lower_vm.cpp
+    lib/hir/hir_opt.cpp
 )
     if(NOT "${_eshkol_codegen_src}" IN_LIST LIB_SRC)
         list(APPEND LIB_SRC "${_eshkol_codegen_src}")
@@ -2676,6 +2677,7 @@ set(ESHKOL_RUNTIME_CORE_SRC
   lib/core/residence.c
   lib/core/ring_carrier.c
   lib/core/ring_carrier_tagged.cpp
+  lib/core/kernels/kernels_ml_ops.c
   lib/core/reader_limits.c
   lib/core/ad_tape_builtins.c
   lib/core/bignum.cpp
@@ -20590,6 +20592,25 @@ if(BUILD_TESTING)
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: ring_carrier_tagged_test"
     )
+    add_executable(runtime_kernels_test
+        tests/core/runtime_kernels_test.c
+        lib/core/kernels/kernels_ml_ops.c
+    )
+    target_include_directories(runtime_kernels_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+    )
+    set_target_properties(runtime_kernels_test PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+    )
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(runtime_kernels_test PRIVATE m)
+    endif()
+    add_test(NAME runtime_kernels_test COMMAND runtime_kernels_test)
+    set_tests_properties(runtime_kernels_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: runtime_kernels_test"
+    )
     add_executable(hir_pipeline_test
         tests/hir/hir_pipeline_test.cpp
         lib/hir/flow_env.cpp
@@ -20628,6 +20649,28 @@ if(BUILD_TESTING)
         set_tests_properties(hir_backend_parity_test PROPERTIES
             TIMEOUT 60
             PASS_REGULAR_EXPRESSION "PASS: hir_backend_parity_test"
+        )
+        add_executable(hir_opt_test
+            tests/hir/hir_opt_test.cpp
+            lib/hir/flow_env.cpp
+            lib/hir/hir_elaborator.cpp
+            lib/hir/hir_verifier.cpp
+            lib/hir/hir_eraser.cpp
+            lib/hir/hir_opt.cpp
+            lib/hir/hir_lower_llvm.cpp
+            lib/hir/hir_lower_vm.cpp
+        )
+        target_compile_definitions(hir_opt_test PRIVATE ESHKOL_LLVM_BACKEND_ENABLED)
+        target_include_directories(hir_opt_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/inc
+            ${CMAKE_CURRENT_BINARY_DIR}/inc
+            ${LLVM_INCLUDE_DIRS}
+        )
+        target_link_libraries(hir_opt_test PRIVATE ${LLVM_LDFLAGS_LIST} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+        add_test(NAME hir_opt_test COMMAND hir_opt_test)
+        set_tests_properties(hir_opt_test PROPERTIES
+            TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "PASS: hir_opt_test"
         )
     endif()
     add_test(NAME zx_compact_extract_jit
