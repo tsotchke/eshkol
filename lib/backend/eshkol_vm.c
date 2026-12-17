@@ -274,7 +274,10 @@ static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont);
 static int vm_eval_env_ext_dispatch(VM* vm, int fid);
 static void vm_exec_set_car(VM* vm);
 static void vm_exec_set_cdr(VM* vm);
+#include "vm_native_helpers.c"
+#include "vm_native_ad_io.c"
 #include "vm_native.c"
+#include "vm_native_dispatch_ext.c"
 #include "../core/kernels/kernels_tensor_linalg.c"
 #include "vm_tensor_linalg_ext.c"
 #include "vm_provider_ext.c"

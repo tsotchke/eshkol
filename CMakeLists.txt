@@ -2449,7 +2449,10 @@ set(ESHKOL_VM_HOSTED_COMPONENT_SRC
   lib/backend/vm_io.c
   lib/backend/vm_model_io.c
   lib/backend/vm_parallel.c
+  lib/backend/vm_native_helpers.c
+  lib/backend/vm_native_ad_io.c
   lib/backend/vm_native.c
+  lib/backend/vm_native_dispatch_ext.c
   # Stage-1 region evacuator (SW-14). HOSTED rather than CORE because its
   # deep-walk reaches hosted payload types — VmFuture's thread primitives,
   # VmPort's FILE* — and because it reads its policy through the hosted
