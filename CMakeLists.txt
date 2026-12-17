@@ -3873,6 +3873,9 @@ else()
   set(STDLIB_CODEGEN_LAUNCHER sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/lib/stack_limit_exec.sh")
 endif()
 
+set(ESHKOL_STDLIB_OPT_LEVEL "1" CACHE STRING
+    "Optimization level passed to eshkol-run when building stdlib.o (0-3; default 1 avoids multi-minute -O2 compile times on monolithic stdlib)")
+
 add_custom_command(
   OUTPUT ${STDLIB_OUTPUT}
   BYPRODUCTS ${STDLIB_BITCODE}
@@ -3887,7 +3890,7 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -E env ${STDLIB_CODEGEN_ENV}
           "ESHKOL_LIB_DIR=${CMAKE_CURRENT_SOURCE_DIR}/lib"
           ${STDLIB_CODEGEN_LAUNCHER}
-          $<TARGET_FILE:eshkol-run> --shared-lib -c -o "${CMAKE_CURRENT_BINARY_DIR}/stdlib"
+          $<TARGET_FILE:eshkol-run> -O ${ESHKOL_STDLIB_OPT_LEVEL} --shared-lib -c -o "${CMAKE_CURRENT_BINARY_DIR}/stdlib"
           --embed-stdlib-identity=${ESHKOL_STDLIB_IDENTITY_SYMBOL} "${STDLIB_SOURCE}"
           # -c pins the library-mode OBJECT flavour: stdlib.o/stdlib.bc are
           # linked into every user binary and loaded by the REPL JIT, so this
