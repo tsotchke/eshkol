@@ -20056,6 +20056,20 @@ if(BUILD_TESTING)
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: model_io_atomic_pair_test"
     )
+    add_executable(sharded_checkpoint_test
+        tests/ml/sharded_checkpoint_test.cpp
+        lib/ml/sharded_checkpoint.cpp
+        lib/core/model_io_atomic.c
+    )
+    target_include_directories(sharded_checkpoint_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/core
+    )
+    add_test(NAME sharded_checkpoint_test COMMAND sharded_checkpoint_test)
+    set_tests_properties(sharded_checkpoint_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: sharded_checkpoint_test"
+    )
 endif()
 
 if(ESHKOL_BUILD_TESTS)
