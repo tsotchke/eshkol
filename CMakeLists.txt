@@ -7825,6 +7825,24 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             ENVIRONMENT "${STDLIB_CODEGEN_ENV};ESHKOL_JIT_CACHE=0"
             PASS_REGULAR_EXPRESSION "PASS: dbsp_tensor_test"
             FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
+    # ADR-0034 v1.4.1: core.dbsp.ring_zset + core.symbolic ring-carrier fields
+    add_test(
+        NAME dbsp_ring_zset_runtime_smoke
+        COMMAND $<TARGET_FILE:eshkol-run>
+                -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/dbsp_ring_zset_test.esk"
+                -L"${CMAKE_CURRENT_BINARY_DIR}"
+    )
+    add_test(
+        NAME dbsp_ring_zset_aot_smoke
+        COMMAND sh -c
+            "'$<TARGET_FILE:eshkol-run>' -o '${CMAKE_CURRENT_BINARY_DIR}/dbsp_ring_zset_aot' '${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/dbsp_ring_zset_test.esk' -L'${CMAKE_CURRENT_BINARY_DIR}' && '${CMAKE_CURRENT_BINARY_DIR}/dbsp_ring_zset_aot'"
+    )
+    set_tests_properties(dbsp_ring_zset_runtime_smoke dbsp_ring_zset_aot_smoke
+        PROPERTIES
+            TIMEOUT 300
+            ENVIRONMENT "${STDLIB_CODEGEN_ENV};ESHKOL_JIT_CACHE=0"
+            PASS_REGULAR_EXPRESSION "PASS: dbsp_ring_zset_test"
+            FAIL_REGULAR_EXPRESSION "FAIL:|LLVM module verification failed|fatal signal")
     # These runtime tests import modules from the source-tree standard library.
     # `-L` is a native linker search path; it is not an Eshkol module path.
     # Keep the test environment explicit so CTest exercises the same modules as

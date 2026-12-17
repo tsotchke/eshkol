@@ -233,6 +233,7 @@
 ;; reintroducing that failure mode.
 (require core.list.sort)
 (require core.exact_linalg)
+(require core.ring)
 
 (provide
   ;; polynomials
@@ -243,9 +244,9 @@
   series-integrate series-inverse series-coeff series-truncate
   series->poly series-exp series-log series-sin series-cos series-sqrt
   series-lowest-order series-singular-part
-  ;; coefficient fields (Q and GF(p))
-  coefficient-field-q coefficient-field-gf coefficient-field?
-  coefficient-field-characteristic poly-field series-field
+  ;; coefficient fields (Q, GF(p), and core.ring field carriers — ADR-0034)
+  coefficient-field-q coefficient-field-gf coefficient-field-from-ring
+  coefficient-field? coefficient-field-characteristic poly-field series-field
   poly->field series->field
   ;; coefficient norm on series values
   series-norm
@@ -388,14 +389,32 @@
     (else (vector 'eshkol-coefficient-field p))))
 (define (coefficient-field? x)
   (and (vector? x) (= (vector-length x) 2) (eq? (vector-ref x 0) 'eshkol-coefficient-field)))
+;; Convert a core.ring field carrier (rationals or prime Z/pZ) to a symbolic
+;; coefficient field descriptor (ADR-0034 library rung).
+(define (coefficient-field-from-ring R)
+  (cond
+    ((not (ring-carrier? R))
+     (error "coefficient-field-from-ring: expected a core.ring carrier" R))
+    ((ring-carrier=? R rationals)
+     (coefficient-field-q))
+    ((= (ring-carrier-family-id R) 4)
+     (let ((p (car (ring-carrier-parameters R))))
+       (coefficient-field-gf p)))
+    (else
+     (error "coefficient-field-from-ring: carrier is not a supported prime/rational field"
+            (ring-carrier-name R)))))
 (define (coefficient-field-characteristic field)
-  (if (coefficient-field? field)
-      (vector-ref field 1)
-      (error "coefficient-field-characteristic: expected a coefficient field" field)))
+  (cond
+    ((coefficient-field? field) (vector-ref field 1))
+    ((ring-carrier? field) (vector-ref (coefficient-field-from-ring field) 1))
+    (else (error "coefficient-field-characteristic: expected a coefficient field or core.ring carrier" field))))
 (define (sf-from-descriptor field who)
-  (if (coefficient-field? field)
-      (let ((p (vector-ref field 1))) (if (= p 0) #f p))
-      (error (string-append who ": expected a coefficient field") field)))
+  (cond
+    ((coefficient-field? field)
+     (let ((p (vector-ref field 1))) (if (= p 0) #f p)))
+    ((ring-carrier? field)
+     (let ((p (vector-ref (coefficient-field-from-ring field) 1))) (if (= p 0) #f p)))
+    (else (error (string-append who ": expected a coefficient field or core.ring carrier") field))))
 (define (sf-descriptor F) (vector 'eshkol-coefficient-field (if F F 0)))
 
 (define (sf-same F G who)
