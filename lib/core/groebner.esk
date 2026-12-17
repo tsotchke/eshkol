@@ -53,6 +53,14 @@
   ;; zero-dimensional ideals
   ideal-zero-dimensional? ideal-standard-monomials ideal-solution-count
   groebner-fglm ideal-triangular-form ideal-solutions
+  ;; syzygies and finitely presented affine schemes (ADR-0040 v1.4.1)
+  ideal-syzygies
+  make-affine-scheme affine-scheme? affine-scheme-ring affine-scheme-ideal
+  affine-scheme-dimension affine-scheme-hilbert-polynomial
+  affine-scheme-empty? affine-scheme-equal? affine-scheme-subset?
+  affine-scheme-intersect affine-scheme-union affine-scheme-contains-point?
+  make-scheme-morphism scheme-morphism? scheme-morphism-valid?
+  scheme-morphism-pullback
   ;; core.symbolic polynomials
   symbolic->ring-poly ring-poly->symbolic)
 
@@ -1125,6 +1133,187 @@
         (cond ((null? xs) (reverse acc))
               ((and (pair? acc) (= (car xs) (car acc))) (dedupe (cdr xs) acc))
               (else (dedupe (cdr xs) (cons (car xs) acc))))))))
+
+;; ===========================================================================
+;; Syzygies (Schreyer's theorem) and Finitely Presented Affine Schemes
+;; ===========================================================================
+;;
+;; Given a Groebner basis G = (g_1 ... g_m) in K[x1..xn], Schreyer's theorem
+;; (Cox-Little-O'Shea, Using Algebraic Geometry, ch. 5 sec. 3, Thm 3.3)
+;; states that the lifts of S(g_i, g_j) for 1 <= i < j <= m generate the
+;; full first syzygy module Syz(G) = { (s_1 ... s_m) in P^m : sum s_k g_k = 0 }.
+
+(define (gb-make-zero-vec P m)
+  (let ((z (ring-admit P 0)))
+    (let loop ((k 0) (acc '()))
+      (if (= k m) acc (loop (+ k 1) (cons z acc))))))
+
+(define (gb-list-set xs idx val)
+  (let loop ((ys xs) (i 0) (acc '()))
+    (if (null? ys)
+        (reverse acc)
+        (loop (cdr ys) (+ i 1) (cons (if (= i idx) val (car ys)) acc)))))
+
+;; Returns a list of syzygy vectors (each a length-m list of polynomials in P)
+;; generating Syz(G) where G is the reduced Groebner basis of fs (or fs itself
+;; if already a Groebner basis). Every returned vector s satisfies sum s_k g_k = 0.
+(define (ideal-syzygies fs)
+  (let* ((P (gb-carrier-of fs "ideal-syzygies"))
+         (cx (gb-context P "ideal-syzygies"))
+         (G (if (groebner-basis? fs) fs (groebner-basis fs)))
+         (Gs (map (cx-terms cx) G))
+         (m (length G))
+         (kinv (cx-inv cx))
+         (wrap (cx-wrap cx)))
+    (if (< m 2)
+        '()
+        (let outer ((i 0) (syzs '()))
+          (if (>= i (- m 1))
+              (reverse syzs)
+              (let inner ((j (+ i 1)) (acc syzs))
+                (if (>= j m)
+                    (outer (+ i 1) acc)
+                    (let* ((gi (list-ref Gs i))
+                           (gj (list-ref Gs j))
+                           (lmi (car (car gi)))
+                           (lmj (car (car gj)))
+                           (L (mono-lcm lmi lmj))
+                           (ti (wrap (list (cons (mono-div L lmi) (kinv (cdr (car gi)))))))
+                           (tj (wrap (list (cons (mono-div L lmj) (kinv (cdr (car gj)))))))
+                           (sp (s-polynomial (list-ref G i) (list-ref G j)))
+                           (div (groebner-divide sp G))
+                           (qs (car div))
+                           (v0 (map (lambda (q) (r-neg P q)) qs))
+                           (v1 (gb-list-set v0 i (r+ P (list-ref v0 i) ti)))
+                           (v2 (gb-list-set v1 j (r- P (list-ref v1 j) tj))))
+                      (inner (+ j 1) (cons v2 acc))))))))))
+
+;; Finitely presented affine scheme Spec(K[x1..xn] / I):
+;; #(affine-scheme-v1 P G) where P = K[x1..xn] and G is the reduced Groebner basis of I.
+(define (make-affine-scheme P gens)
+  (if (not (gb-mpolys? P))
+      (error "make-affine-scheme: expected polynomial ring carrier K[x1..xn]" P))
+  (let* ((admitted (map (lambda (g) (ring-admit P g)) gens))
+         (G (if (null? admitted) '() (groebner-basis admitted))))
+    (vector 'affine-scheme-v1 P G)))
+
+(define (affine-scheme? x)
+  (and (vector? x) (= (vector-length x) 3) (eq? (vector-ref x 0) 'affine-scheme-v1)))
+
+(define (gb-check-scheme x who)
+  (if (not (affine-scheme? x)) (error (string-append who ": expected an affine scheme") x)))
+
+(define (affine-scheme-ring X) (gb-check-scheme X "affine-scheme-ring") (vector-ref X 1))
+(define (affine-scheme-ideal X) (gb-check-scheme X "affine-scheme-ideal") (vector-ref X 2))
+
+(define (affine-scheme-empty? X)
+  (gb-check-scheme X "affine-scheme-empty?")
+  (let* ((P (vector-ref X 1)) (G (vector-ref X 2)))
+    (and (pair? G) (r= P (car G) (ring-admit P 1)))))
+
+(define (affine-scheme-dimension X)
+  (gb-check-scheme X "affine-scheme-dimension")
+  (let* ((P (vector-ref X 1)) (G (vector-ref X 2)))
+    (if (null? G)
+        (length (ring-carrier-extra P 'variables))
+        (ideal-dimension G))))
+
+(define (affine-scheme-hilbert-polynomial X)
+  (gb-check-scheme X "affine-scheme-hilbert-polynomial")
+  (let ((G (vector-ref X 2)))
+    (if (null? G)
+        (error "affine-scheme-hilbert-polynomial: zero ideal (full affine space)")
+        (ideal-hilbert-polynomial G))))
+
+;; Closed subscheme inclusion: X <= Y iff I(Y) <= I(X)
+(define (affine-scheme-subset? X Y)
+  (gb-check-scheme X "affine-scheme-subset?")
+  (gb-check-scheme Y "affine-scheme-subset?")
+  (let ((GX (vector-ref X 2)) (GY (vector-ref Y 2)))
+    (cond ((null? GY) #t)
+          ((null? GX) #f)
+          (else (ideal-subset? GY GX)))))
+
+(define (affine-scheme-equal? X Y)
+  (and (affine-scheme-subset? X Y) (affine-scheme-subset? Y X)))
+
+;; Scheme-theoretic intersection Spec(P / (I + J))
+(define (affine-scheme-intersect X Y)
+  (gb-check-scheme X "affine-scheme-intersect")
+  (gb-check-scheme Y "affine-scheme-intersect")
+  (let ((P (vector-ref X 1)) (GX (vector-ref X 2)) (GY (vector-ref Y 2)))
+    (make-affine-scheme P (append GX GY))))
+
+;; Scheme-theoretic union Spec(P / (I intersect J))
+(define (affine-scheme-union X Y)
+  (gb-check-scheme X "affine-scheme-union")
+  (gb-check-scheme Y "affine-scheme-union")
+  (let ((P (vector-ref X 1)) (GX (vector-ref X 2)) (GY (vector-ref Y 2)))
+    (cond ((or (null? GX) (null? GY)) (make-affine-scheme P '()))
+          (else (make-affine-scheme P (ideal-intersection GX GY))))))
+
+;; Evaluate a polynomial p in K[x1..xn] at values (v_1 ... v_n) in carrier R
+(define (gb-eval-poly-in R P p vals)
+  (let* ((cx (gb-context P "gb-eval-poly-in"))
+         (ts ((cx-terms cx) (ring-admit P p)))
+         (n (cx-n cx))
+         (vvec (list->vector vals)))
+    (let loop ((ts ts) (acc (ring-admit R 0)))
+      (if (null? ts)
+          acc
+          (let* ((term (car ts))
+                 (m (car term))
+                 (c (ring-admit R (cdr term))))
+            (let prod ((i 0) (t c))
+              (if (= i n)
+                  (loop (cdr ts) (r+ R acc t))
+                  (let ((e (vector-ref m i)))
+                    (prod (+ i 1)
+                          (if (= e 0) t (r* R t (r-expt R (vector-ref vvec i) e))))))))))))
+
+;; Does a K-rational point (a_1 ... a_n) lie on X = Spec(K[x]/I)?
+(define (affine-scheme-contains-point? X pt)
+  (gb-check-scheme X "affine-scheme-contains-point?")
+  (let* ((P (vector-ref X 1)) (K (ring-ref P 'base)) (G (vector-ref X 2))
+         (kvals (map (lambda (a) (ring-admit K a)) pt)))
+    (let loop ((gs G))
+      (or (null? gs)
+          (and (r-zero? K (gb-eval-poly-in K P (car gs) kvals))
+               (loop (cdr gs)))))))
+
+;; Morphism of affine schemes phi: X -> Y given by pullback images (phi_1 ... phi_m)
+;; in O(X) = P_X for each coordinate variable y_1 ... y_m of P_Y.
+;; #(scheme-morphism-v1 X Y coord-images)
+(define (make-scheme-morphism X Y coord-images)
+  (gb-check-scheme X "make-scheme-morphism")
+  (gb-check-scheme Y "make-scheme-morphism")
+  (let* ((PX (vector-ref X 1)) (PY (vector-ref Y 1))
+         (m (length (ring-carrier-extra PY 'variables))))
+    (if (not (= (length coord-images) m))
+        (error "make-scheme-morphism: expected one coordinate image per target variable" m (length coord-images)))
+    (vector 'scheme-morphism-v1 X Y (map (lambda (p) (ring-admit PX p)) coord-images))))
+
+(define (scheme-morphism? f)
+  (and (vector? f) (= (vector-length f) 4) (eq? (vector-ref f 0) 'scheme-morphism-v1)))
+
+;; Pull back a regular function h in P_Y along phi: X -> Y to P_X / I(X).
+(define (scheme-morphism-pullback phi h)
+  (if (not (scheme-morphism? phi)) (error "scheme-morphism-pullback: expected a scheme morphism" phi))
+  (let* ((X (vector-ref phi 1)) (Y (vector-ref phi 2))
+         (PX (vector-ref X 1)) (PY (vector-ref Y 1))
+         (GX (vector-ref X 2)) (imgs (vector-ref phi 3))
+         (raw (gb-eval-poly-in PX PY h imgs)))
+    (if (null? GX) raw (groebner-normal-form raw GX))))
+
+;; phi: X -> Y is a valid morphism of schemes iff phi*(g) in I(X) for every g in I(Y).
+(define (scheme-morphism-valid? phi)
+  (if (not (scheme-morphism? phi)) (error "scheme-morphism-valid?: expected a scheme morphism" phi))
+  (let* ((X (vector-ref phi 1)) (Y (vector-ref phi 2))
+         (PX (vector-ref X 1)) (GY (vector-ref Y 2)))
+    (let loop ((gs GY))
+      (or (null? gs)
+          (and (r-zero? PX (scheme-morphism-pullback phi (car gs)))
+               (loop (cdr gs)))))))
 
 ;; ===========================================================================
 ;; core.symbolic polynomials
