@@ -2705,6 +2705,7 @@ set(ESHKOL_RUNTIME_HOSTED_SRC
   lib/core/config.cpp
   lib/core/logger.cpp
   lib/core/platform_runtime.cpp
+  lib/core/platform_runtime_exec.cpp
   lib/core/resource_limits.cpp
   lib/core/runtime_handle.cpp
   lib/core/runtime_arena_diagnostics_hosted.cpp
@@ -13105,6 +13106,7 @@ if((ESHKOL_BUILD_TESTS OR ESHKOL_GPU_BACKEND STREQUAL "CUDA") AND
     add_executable(cuda_runtime_link_args_test
         tests/toolchain/cuda_runtime_link_args_test.cpp
         lib/core/platform_runtime.cpp
+        lib/core/platform_runtime_exec.cpp
         lib/core/capability_policy.cpp)
     target_compile_features(cuda_runtime_link_args_test PRIVATE cxx_std_17)
     target_include_directories(cuda_runtime_link_args_test PRIVATE
