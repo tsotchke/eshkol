@@ -12,7 +12,7 @@ From the repository root, with Python 3 and Lean 4.35.0 on PATH (or pass `--lean
 python3 verification/blc-stream/replay.py
 ```
 
-The driver checks the five packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It reads the named module sources, builds `Resolution` and checks the module-to-file statements (47 pinned axiom reports and six false statements). It then checks the eager lowering described below: 11 more packed files, 38 more pinned axiom reports and five more false statements. It needs only Lean's `Init` library and no Eshkol executable.
+The driver checks the five packed files against pinned SHA-256 digests. It builds the `blc-memo` modules, `Link` and the seven modules here in a fresh temporary directory. It then generates `Artifacts.lean`, which states every claim about the packed files, and has the kernel check it. It reads the named module sources, builds `Resolution` and checks the module-to-file statements (47 pinned axiom reports and six false statements). It then checks the eager lowering described below: 11 more packed files, 38 more pinned axiom reports and five more false statements. Last it checks the higher-order realizers: seven more packed files, 36 more pinned axiom reports and five more false statements. It needs only Lean's `Init` library and no Eshkol executable.
 
 The native gate described below is separate and needs a built `eshkol-run`.
 
@@ -164,6 +164,38 @@ Since `pFileCorrect`, `qFileCorrect` and `packedCorrespondence` equate the packe
 The test also fixes the native replies of the strict-let probe by hand: with one byte available and the writer open it demands input; with the writer closed or a second byte available it emits the first byte and completes. This is the strict behaviour that the compact packed file does not have.
 
 This gate observes the sources in one process, with a demand modelled as a raised condition. It does not run them against an operating-system pipe, so the recorded observation above stays recorded. Agreement is on the row corpus; it is not a proof about the native compiler.
+## Higher-order realizers
+
+The eager filters above are whole programs. [Realizers.lean](Realizers.lean) separates the stream operation from its callback. `Map` is one closed term. Applied by ordinary BLC application to any closed term that realizes a byte function `f`, it yields a closed program that maps `f` over the stream. `Through` does the same for a byte predicate and the inclusive prefix. `Compose` is `λg f x. g (f x)`.
+
+| Statement | Theorem |
+|---|---|
+| For every `f : UInt8 → UInt8` and every closed callback realizing it in every environment, `Map` applied to the callback is closed and corresponds to `mapCut f` on all prefixes | `map_realizes` |
+| The same for a predicate and `throughCut` | `through_realizes` |
+| Applying the packed constructor file to a packed callback file yields the packed application | `applyFiles_correct`, `apply_map_file` |
+| Composing two realizers realizes the composite function | `composeCallback` |
+| Mapping once with the composite callback and linking two mapped terms have equal observations | `map_composition` |
+| A callback that diverges realizes no byte function | `Providers.diverge_rejected`, `rejected` |
+
+The function is arbitrary and the callback is a hypothesis: `map_realizes` assumes no finite test of the callback. "Realizes" is the relation `Residual.mapper` used by the filter proofs: on every closure representing an octet, the callback returns a closure representing the result. The correspondence is `Eager.Correspondence`, so it includes `StreamCorrect`, a derivation of the specified reply at every prefix, writer state and output position, and equality of the observation function.
+
+**Files.** [realizers/](realizers/) holds the three constructors and five callbacks, 181 bytes in total. The constructors are the packed Lean definitions; `Map`, `Through` and `Compose` depend on no axioms. The constant-zero callback encodes `λ_. Code.byte 0`. The external compiler produced the other four callbacks from separate lambda expressions, namely identity, inversion of the high bit, the test for an octet below 128, and `λb. (λx. x x) (λx. x x)`. Lean checks that each file decodes to the term its qualification is about.
+
+Lean checks 12 packed applications against recorded digests using `applyFiles`. The file theorems establish all-prefix correspondence for the identity, flip, inclusive prefix, double flip and both orders of the zero and flip callbacks. Application adds an application node. Lean rejects simple file concatenation as a substitute.
+
+**Run on Eshkol's evaluator.** A gate evaluates the same applications with `blc-run-bytes` from `core.blc_bytes`, on JIT and AOT:
+
+```sh
+BUILD_DIR=build bash scripts/run_blc_stream_realizers_gate.sh
+```
+
+It reads the eight terms as bit strings from `tests/fixtures/blc/realizer-rows.txt`, which the replay requires to equal the Lean terms. Over all 256 octets the identity map returns its input, the inversion map inverts the high bit, and the composite map and the link of two inversion maps both return the input. A double flip cannot detect swapped arguments. On input `41` (hex), zero followed by a flip emits `80`, while a flip followed by zero emits `00`. The prefix stops inclusively at the first octet below 128. The diverging callback is never called on empty input; on one octet the evaluator exhausts its work limit and reports no byte.
+
+**Recorded, not replayed here.** The original seven applications (before adding the zero callback) were run on an independent evaluator outside this repository (Tromp's `uni`, source SHA-256 `233962024ab92f3523db2e0bd6c77dbff2550088d64258bdf7bc20a740996b6f`). All 256 octets gave the outputs above. A client that waits for each reply before sending the next octet received `7f 00 80` for `ff 80 00` from the inversion map, and saw the prefix program exit after `ff 80 00` with its writer still open. With the diverging callback and one input octet that evaluator produced no output and terminated abnormally.
+
+**Axioms.** The three constructors use none. `applyFiles`, the operator lemmas, `composeCallback`, `idOK`, `zeroOK` and `diverge_rejected` use `propext`; `flipOK` and `lowOK` add `Quot.sound`. The realization, composition and file theorems also use `Classical.choice`. The replay pins 45 reports.
+
+**Not claimed.** The five callback qualifications cover these particular terms. No theorem says that a callback compiled from Eshkol source realizes its source function; that is a hypothesis of `map_realizes` each caller must discharge. Cost, sharing and process scheduling are outside the observation relation. The composition law is stated for these executable objects and this observation relation; no universal property is claimed.
 
 ## Controls
 
@@ -223,3 +255,38 @@ Six more refusals vary the first accepted submission. They change the stage or o
 Lean must also refuse five false statements: an input-requesting initializer, a diverging one and an unknown callback as erasable, a certificate for another stage, and a rewrite to a different body.
 
 **Scope.** The checker admits this one rewrite on these entry shapes. It is not a general dead-code elimination, has no branch rule, and infers nothing about callbacks. It runs on packed files after resolution. No compiler performs the rewrite here; the claim is that an accepted pair is observationally equal.
+
+## A plan as a free word
+
+[plans/plan.esk](plans/plan.esk) is one Eshkol definition:
+
+```scheme
+(define (plan compose identity a b)
+  (compose (compose a a) b))
+```
+
+[Plan.lean](Plan.lean) admits expressions built from two generators, an identity and binary composition, and interprets them in any carrier. Lean checks that rendering its admitted expression reproduces `plan.esk` byte for byte (`admittedSource`).
+
+| Statement | Theorem |
+|---|---|
+| The plan reifies to the word `aab` | `aab` |
+| A map preserving identity and composition commutes with interpretation | `natural` |
+| Folding a word preserves concatenation, is unique, and recovers the interpretation of the expression it came from | `liftAppend`, `liftUnique`, `recovery`, `actionRecovery` |
+| Folding a word over `Compose` with callbacks that realize byte functions realizes the composed function; so does the expression's own association | `callbackOK`, `directOK`, `mappedPlan` |
+| Two expressions with the same word give equal mapped stream observations, though their terms differ | `equalWords`, `associationDistinct` |
+| The Church term of any word acts as that word in any carrier with a representation relation | `churchOperator`, `churchOK`, `mappedChurch` |
+| Running an encoded word on append actions recovers it; a family natural in the free action is the action of its recovered word | `recoverEncoded`, `parametricWord` |
+| The Church word applied to letter appenders writes the word, then copies its input | `spellCorrect` |
+| `aab` sends every octet to 128 and `baa` to 0 | `orderControl` |
+
+The Church form of `aab` is `λa.λb.λx. b (a (a x))`, 25 bits, four octets: [plans/church-aab.blc8](plans/church-aab.blc8). Five packed files are bound to their Lean terms, and five consumers have the all-prefix correspondence of the eager section: the fold over `Compose`, the expression's own association, the Church word applied to the generators, the reversed word, and the spelling program.
+
+### Native gate
+
+```sh
+BUILD_DIR=build bash scripts/run_blc_stream_plan_gate.sh
+```
+
+The gate runs `plan.esk` itself, on JIT and AOT. Given the operations of `theory-free-model` for the monoid theory, the plan returns `(a a b)`. Given byte functions it returns 128 at 37, directly and through `free-model-lift`. Given the BLC operations it builds a term. The native word then drives a fold over the decoded constructor terms, and the result must equal the Lean term bit for bit before `blc-run-bytes` runs it. Thirteen checks.
+
+**Scope.** `admittedSource` is a certificate for this one expression and its grammar, not for an Eshkol reader or compiler. The general laws are proved of the Lean interpretation; the gate establishes that the library's free model and the evaluator agree with them on this plan. Reification keeps order and multiplicity and forgets association, identity insertions and sharing. Nothing is claimed about allocation or time.
