@@ -52,7 +52,7 @@
   ideal-dimension ideal-hilbert-series ideal-hilbert-polynomial ideal-degree
   ;; zero-dimensional ideals
   ideal-zero-dimensional? ideal-standard-monomials ideal-solution-count
-  ideal-triangular-form ideal-solutions
+  groebner-fglm ideal-triangular-form ideal-solutions
   ;; core.symbolic polynomials
   symbolic->ring-poly ring-poly->symbolic)
 
@@ -893,15 +893,135 @@
 ;; dim_K K[x]/I: the number of solutions with multiplicity.
 (define (ideal-solution-count fs) (length (ideal-standard-monomials fs)))
 
+;; ===========================================================================
+;; FGLM order conversion for zero-dimensional ideals (Faugere-Gianni-Lazard-Mora 1993)
+;; ===========================================================================
+
+(define (gb-fglm-mono-index m basis-ms)
+  (let loop ((bs basis-ms) (i 0))
+    (cond ((null? bs) -1)
+          ((mono=? m (car bs)) i)
+          (else (loop (cdr bs) (+ i 1))))))
+
+(define (gb-fglm-nf-vec cx1 nf basis-ms d)
+  (let ((v (make-vector d (cx-zero cx1))))
+    (let loop ((ts nf))
+      (if (null? ts)
+          v
+          (let ((idx (gb-fglm-mono-index (car (car ts)) basis-ms)))
+            (if (>= idx 0) (vector-set! v idx (cdr (car ts))))
+            (loop (cdr ts)))))))
+
+(define (gb-fglm-insert-sorted cmp m xs)
+  (cond ((null? xs) (list m))
+        ((mono=? m (car xs)) xs)
+        ((< (cmp m (car xs)) 0) (cons m xs))
+        (else (cons (car xs) (gb-fglm-insert-sorted cmp m (cdr xs))))))
+
+(define (gb-fglm-first-nonzero cx1 v d)
+  (let loop ((i 0))
+    (cond ((= i d) -1)
+          ((not (cx-zero? cx1 (vector-ref v i))) i)
+          (else (loop (+ i 1))))))
+
+;; Convert a zero-dimensional ideal (given by generators or a reduced basis
+;; in any source order) to the reduced Groebner basis under target-order
+;; (a monomial order spec like 'lex, 'grlex, '(weight ...), or a target
+;; polynomial carrier P2 with the same base field and variables).
+(define (groebner-fglm fs target)
+  (let* ((P1 (gb-carrier-of fs "groebner-fglm"))
+         (cx1 (gb-context P1 "groebner-fglm"))
+         (K (cx-K cx1))
+         (vars (cx-vars cx1))
+         (n (cx-n cx1))
+         (P2 (if (gb-mpolys? target) target (make-polys K vars target)))
+         (cx2 (gb-context P2 "groebner-fglm"))
+         (G1 (gb-basis-terms cx1 fs)))
+    (if (not (equal? (cx-vars cx2) vars))
+        (error "groebner-fglm: target carrier must have the same variables" (cx-vars cx2) vars))
+    (cond
+      ((null? G1) '())
+      ((mono-constant? (car (car (car G1)))) (list ((cx-wrap cx2) (list (cons (mono-one n) (cx-one cx2))))))
+      (else
+       (let ((lms1 (map (lambda (g) (car (car g))) G1)))
+         (if (not (gb-zero-dim-lms? lms1 n))
+             (error "groebner-fglm: the ideal is not zero-dimensional"))
+         (let* ((basis-ms (map list->vector (ideal-standard-monomials (map (cx-wrap cx1) G1))))
+                (d (length basis-ms))
+                (cmp2 (cx-cmp cx2))
+                (kadd (cx-add cx1))
+                (kneg (cx-neg cx1))
+                (kmul (cx-mul cx1))
+                (kinv (cx-inv cx1))
+                (one (cx-one cx1))
+                (zero-m (mono-one n)))
+           (let loop ((frontier (list zero-m)) (pivots '()) (G2 '()) (lms2 '()))
+             (if (null? frontier)
+                 (map (cx-wrap cx2)
+                      (sort G2 (lambda (a b) (> (cmp2 (car (car a)) (car (car b))) 0))))
+                 (let ((m (car frontier)) (rest (cdr frontier)))
+                   (if (gb-any? (lambda (l) (mono-divides? l m)) lms2)
+                       (loop rest pivots G2 lms2)
+                       (let* ((nf (gb-reduce cx1 (list (cons m one)) G1))
+                              (v (gb-fglm-nf-vec cx1 nf basis-ms d))
+                              (comb (list (cons m one))))
+                         ;; Eliminate existing pivot columns in triangular insertion order
+                         (let elim ((ps pivots) (c comb))
+                           (if (null? ps)
+                               (let ((p (gb-fglm-first-nonzero cx1 v d)))
+                                 (if (< p 0)
+                                     ;; Linearly dependent: c is a reduced basis element in P2
+                                     (loop rest pivots (cons c G2) (cons m lms2))
+                                     ;; Independent: normalize pivot p, record, and extend frontier
+                                     (let* ((inv (kinv (vector-ref v p)))
+                                            (c-norm (gb-scale cx2 c inv)))
+                                       (let scale ((j 0))
+                                         (if (< j d)
+                                             (begin
+                                               (if (not (cx-zero? cx1 (vector-ref v j)))
+                                                   (vector-set! v j (kmul (vector-ref v j) inv)))
+                                               (scale (+ j 1)))))
+                                       (let ((next-front
+                                              (let add-vars ((i 0) (fr rest))
+                                                (if (= i n)
+                                                    fr
+                                                    (let ((m2 (vector-copy m)))
+                                                      (vector-set! m2 i (+ (vector-ref m2 i) 1))
+                                                      (add-vars (+ i 1)
+                                                                (if (gb-any? (lambda (l) (mono-divides? l m2)) lms2)
+                                                                    fr
+                                                                    (gb-fglm-insert-sorted cmp2 m2 fr))))))))
+                                         (loop next-front (append pivots (list (list p v c-norm))) G2 lms2)))))
+                               (let* ((piv (car ps))
+                                      (col (car piv))
+                                      (evec (cadr piv))
+                                      (pcomb (caddr piv))
+                                      (coef (vector-ref v col)))
+                                 (if (cx-zero? cx1 coef)
+                                     (elim (cdr ps) c)
+                                     (let ((nc (kneg coef)))
+                                       (let sub ((j 0))
+                                         (if (< j d)
+                                             (begin
+                                               (if (not (cx-zero? cx1 (vector-ref evec j)))
+                                                   (vector-set! v j (kadd (vector-ref v j) (kmul nc (vector-ref evec j)))))
+                                               (sub (+ j 1)))))
+                                       (elim (cdr ps) (gb-sub-shift cx2 c pcomb coef zero-m))))))))))))))))))
+
 ;; The reduced lex basis of a zero-dimensional ideal, arranged by the
 ;; least variable each element involves beyond the later ones:
 ;; ((xn g...) (x(n-1) g...) ... (x1 g...)), each group in K[x1..xn] lex.
 ;; The first group is the eliminant in xn alone; each later group lies in
 ;; K[xi, ..., xn] (Cox-Little-O'Shea ch. 3, the Elimination Theorem).
+;; Uses fast grevlex + FGLM conversion to lex.
 (define (ideal-triangular-form fs)
   (let* ((P (gb-carrier-of fs "ideal-triangular-form")) (cx (gb-context P "ideal-triangular-form"))
          (L (make-polys (cx-K cx) (cx-vars cx) 'lex)) (cxL (gb-context L "ideal-triangular-form"))
-         (G (gb-basis-terms cxL (map (lambda (f) (ring-admit L f)) fs))) (n (cx-n cx)))
+         (n (cx-n cx))
+         (G-wrapped (if (eq? (cx-order cx) 'lex)
+                        (groebner-basis fs)
+                        (groebner-fglm fs L)))
+         (G (map (cx-terms cxL) G-wrapped)))
     (if (not (gb-zero-dim-lms? (map (lambda (g) (car (car g))) G) n))
         (if (and (pair? G) (mono-constant? (car (car (car G)))))
             (error "ideal-triangular-form: the ideal is the unit ideal (no solutions)")

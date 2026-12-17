@@ -25,6 +25,12 @@ goals:
     reason: External credibility requires reproducible third-party-comparable benchmarks reporting both wins and losses transparently with hardware receipts
     tags: [v1.4.1, benchmarks, ad, performance]
 
+  - id: v1.4.1-core-module-precompile-cache
+    priority: high
+    goal: Cache precompiled object/bitcode artifacts for heavy lib/core/* modules (core.ring, core.groebner, core.sheaf, etc.) keyed by source SHA-256 + ABI fingerprint
+    reason: Cuts AOT and JIT edit-test compile times for programs importing heavy mathematics libraries from ~25s toward sub-second
+    tags: [v1.4.1, compiler, performance, dx]
+
   - id: v1.4.1-validated-ode-pde-enclosures
     priority: medium
     goal: Build validated ODE/PDE integrators and global optimization enclosures on top of Eshkol's rigorous? outward-rounded intervals and Makino-Berz Taylor models (ADR-0050)
