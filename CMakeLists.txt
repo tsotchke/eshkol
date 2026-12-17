@@ -495,7 +495,9 @@ set(ESHKOL_PGO_RAW_DIR "${CMAKE_BINARY_DIR}/pgo-raw" CACHE PATH
 
 if(NOT ESHKOL_PGO STREQUAL "OFF")
     if(NOT (CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang"))
-        message(WARNING "PGO support is currently clang-only; ESHKOL_PGO ignored.")
+        # ADR-0007: non-Clang toolchains must fail configure rather than silently
+        # degrading to an unprofiled build.
+        message(FATAL_ERROR "ESHKOL_PGO=${ESHKOL_PGO} requires Clang/AppleClang (got '${CMAKE_CXX_COMPILER_ID}')")
     elseif(ESHKOL_PGO STREQUAL "generate")
         message(STATUS "PGO: instrumentation phase (writes .profraw to ${ESHKOL_PGO_RAW_DIR})")
         file(MAKE_DIRECTORY "${ESHKOL_PGO_RAW_DIR}")
@@ -510,17 +512,38 @@ if(NOT ESHKOL_PGO STREQUAL "OFF")
             message(FATAL_ERROR "ESHKOL_PGO_PROFILE not found: ${ESHKOL_PGO_PROFILE}")
         endif()
         message(STATUS "PGO: consumption phase (reading ${ESHKOL_PGO_PROFILE})")
-        # -Wno-profile-instr-out-of-date keeps the build alive when the
-        # profile is captured against a slightly different source tree.
+        # ADR-0007: stale or unprofiled PGO data must never be silently ignored.
         add_compile_options(-fprofile-instr-use=${ESHKOL_PGO_PROFILE}
-                            -Wno-profile-instr-out-of-date
-                            -Wno-profile-instr-unprofiled)
+                            -Werror=profile-instr-out-of-date
+                            -Werror=profile-instr-unprofiled)
         add_link_options(-fprofile-instr-use=${ESHKOL_PGO_PROFILE})
         add_compile_definitions(ESHKOL_PGO_OPTIMIZED=1)
     else()
         message(FATAL_ERROR "ESHKOL_PGO must be OFF, generate, or use (got '${ESHKOL_PGO}')")
     endif()
 endif()
+
+# ADR-0007 PGO & performance orchestration targets
+add_custom_target(eshkol-pgo-train
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_pgo_pipeline.sh" --stage train
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "ADR-0007: run canonical bench/pgo_corpus/ PGO training workload"
+)
+add_custom_target(eshkol-pgo-merge
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_pgo_pipeline.sh" --stage merge
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "ADR-0007: merge .profraw files via llvm-profdata"
+)
+add_custom_target(eshkol-pgo-verify
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_pgo_pipeline.sh" --stage verify
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "ADR-0007: verify PGO-optimized build against baseline"
+)
+add_custom_target(eshkol-perf-gate
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/competitive_suite.py" --smoke
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "ADR-0007: run performance regression smoke gate"
+)
 
 # Whole-Program Optimization / Link-Time Optimization (v1.3.0 / ADR-0007):
 # Enables cross-module inlining and dead code elimination across the compiler
@@ -2629,6 +2652,7 @@ endif()
 set(ESHKOL_RUNTIME_CORE_SRC
   lib/core/abi_fingerprint.c
   lib/core/layout_registry.c
+  lib/core/escape_ledger.c
   lib/core/reader_limits.c
   lib/core/ad_tape_builtins.c
   lib/core/bignum.cpp
@@ -20415,6 +20439,7 @@ if(BUILD_TESTING)
     add_executable(layout_registry_test
         tests/core/layout_registry_test.c
         lib/core/layout_registry.c
+  lib/core/escape_ledger.c
     )
     target_include_directories(layout_registry_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/inc
@@ -20478,6 +20503,14 @@ if(BUILD_TESTING)
     set_tests_properties(shape_specialization_cache_test PROPERTIES
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: shape_specialization_cache_test"
+    )
+    add_executable(qllm_conv2d_batchnorm_gradcheck_test
+        tests/bridge/qllm_conv2d_batchnorm_gradcheck_test.cpp
+    )
+    add_test(NAME qllm_conv2d_batchnorm_gradcheck_test COMMAND qllm_conv2d_batchnorm_gradcheck_test)
+    set_tests_properties(qllm_conv2d_batchnorm_gradcheck_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: qllm_conv2d_batchnorm_gradcheck_test"
     )
     add_test(NAME groebner_triangular_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/groebner_triangular_test.esk"

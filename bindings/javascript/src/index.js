@@ -193,3 +193,9 @@ export async function runEshkolVmEval({
     elapsedMs: Math.max(0, t1 - t0),
   };
 }
+
+export {
+  ULG_ESHKOL_SERVICE_MANIFEST,
+  validateUlgTaskCapsule,
+  createUlgEshkolService,
+} from "./ulg_service.js";
