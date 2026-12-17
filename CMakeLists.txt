@@ -2597,6 +2597,8 @@ set(ESHKOL_RUNTIME_CORE_SRC
   lib/core/reader_limits.c
   lib/core/ad_tape_builtins.c
   lib/core/bignum.cpp
+  lib/core/bignum_io.cpp
+  lib/core/bignum_bitwise.cpp
   lib/core/complex_math.cpp
   lib/core/rational.cpp
   lib/core/i128_runtime.cpp
