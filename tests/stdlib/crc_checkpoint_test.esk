@@ -1,0 +1,50 @@
+;;; A CRC-32 receiver resumed from an eight-bit checkpoint, run on the bounded
+;;; evaluator of core.blc_bytes against the Lean model's EOF answers generated
+;;; by verification/crc-checkpoint/Rows.lean.
+(require core.blc)
+(require core.blc_bytes)
+(define checks 0)
+(define (check name value)
+  (set! checks (+ checks 1))
+  (if (not value) (begin (display "FAIL: ") (display name) (newline) (exit 1))))
+
+;; The residual program. Its first input octet is the checkpoint; the rest is
+;; the suffix. At EOF it emits one octet, the low bit of the checksum.
+(define residual
+  (blc-decode (call-with-input-file (get-environment-variable "ESHKOL_CRC_RESIDUAL")
+                (lambda (port) (read port)))))
+
+(define (resume checkpoint suffix)
+  (blc-run-bytes residual (cons checkpoint suffix) 4000000 4096 4))
+(define (answers? checkpoint suffix bit)
+  (let ((result (resume checkpoint suffix)))
+    (and (eq? (car result) 'normal) (equal? (cadr result) (list bit)))))
+
+;; Histories 00 00 00 00 and 6e 2b ac d8 share the checkpoint 0x16 at
+;; allowance seven, so the receiver cannot tell them apart within it.
+(check 'shared-checkpoint-eof (answers? 22 '() 0))
+(check 'shared-checkpoint-seven-zeros (answers? 22 '(0 0 0 0 0 0 0) 0))
+;; The low checkpoint bit is the immediate EOF answer.
+(check 'eof-reads-low-bit (answers? 23 '() 1))
+;; With no checkpoint octet there is no answer.
+(check 'no-checkpoint
+       (let ((result (blc-run-bytes residual '() 4000000 4096 4)))
+         (and (eq? (car result) 'normal) (null? (cadr result)))))
+
+;; Row: (crc history-index allowance checkpoint suffix bit).
+(define (row-holds? row)
+  (let ((tail (cdddr row)))
+    (answers? (car tail) (cadr tail) (caddr tail))))
+(define (check-rows port count)
+  (let ((row (read port)))
+    (if (eof-object? row)
+        count
+        (begin
+          (if (not (row-holds? row))
+              (begin (display "FAIL: row ") (display row) (newline) (exit 1)))
+          (check-rows port (+ count 1))))))
+(define rows (call-with-input-file (get-environment-variable "ESHKOL_CRC_ROWS")
+               (lambda (port) (check-rows port 0))))
+(display "CRC-CHECKPOINT checks: ") (display checks) (newline)
+(display "CRC-CHECKPOINT rows: ") (display rows) (newline)
+(display "CRC-CHECKPOINT RESULT: PASS") (newline)
