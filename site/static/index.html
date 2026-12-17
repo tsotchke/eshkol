@@ -366,7 +366,7 @@
           });
           return _vmBootPromise;
         };
-        if (window.location.pathname === '/playground') {
+        if (!window.location || window.location.pathname === '/playground') {
           window._ensureEshkolVM().catch(() => {});
         }
 
