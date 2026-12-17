@@ -10,6 +10,7 @@
 
 #include "eshkol/backend/xla/xla_runtime.h"
 #include "eshkol/backend/xla/xla_codegen.h"
+#include "eshkol/backend/xla/device_lowering.h"
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -18,11 +19,11 @@
 #include <future>
 #include <unordered_map>
 #include <chrono>
+#include <atomic>
 #include <mutex>
-#include <limits>
-#include <new>
-#include <stdexcept>
-#include <eshkol/tensor_validation.h>
+#include <set>
+#include <string>
+#include <vector>
 
 // Use the existing BLAS matmul for now
 extern "C" {
@@ -33,24 +34,37 @@ extern "C" {
 // GPU acceleration
 #include "eshkol/backend/gpu/gpu_memory.h"
 
-// Optional PJRT device-execution path. CMake defines this only when the
-// guarded POSIX PJRT client source is part of the XLA runtime, so non-POSIX
-// builds retain the LLVM-direct host path even though this header exists.
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
+// Optional PJRT device-execution path.
+//
+// pjrt_client.h wraps the PJRT C API (see that header's DESIGN NOTES) and is
+// the actual XLA device runtime — the block below is what turns this file's
+// LLVM-direct JIT dispatch into an alternative, opt-in path onto real
+// hardware (TPU, or any other backend a PJRT plugin covers).
+//
+// Every other optional piece in lib/backend/xla/ (xla_codegen.cpp,
+// xla_compiler.cpp, xla_types.cpp, stablehlo_emitter.cpp) is gated by a
+// file-local macro derived from CMake-provided defines:
+//
+//     #if defined(ESHKOL_MLIR_AVAILABLE) && defined(ESHKOL_STABLEHLO_AVAILABLE)
+//     #define ESHKOL_XLA_FULL_MLIR 1
+//     #endif
+//
+// That pattern needs CMakeLists.txt to define the upstream macros, which it
+// does for MLIR/StableHLO but not (yet) for PJRT — deps/pjrt is only added to
+// the include path inside the STABLEHLO_ROOT-bundled-LLVM branch, and
+// pjrt_client.cpp isn't wired into any source list yet. CMakeLists.txt is
+// outside this file's scope for this change. `__has_include` gives the same
+// "compiles either way" guarantee without requiring any build-system change:
+// it is standard C++ (available since C++17; this project targets C++20) and
+// asks the question this file actually cares about — is the header physically
+// present in this checkout — directly, rather than through an intermediate
+// macro. If PJRT is later given a proper CMake-level macro (mirroring
+// ESHKOL_MLIR_AVAILABLE) this can be tightened to match that convention; until
+// then this is the smallest change that does not touch CMakeLists.txt.
+#if __has_include("eshkol/backend/xla/pjrt_client.h")
 #include "eshkol/backend/xla/pjrt_client.h"
+#define ESHKOL_XLA_PJRT_AVAILABLE 1
 #endif
-
-namespace eshkol { namespace xla {
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-// The client references its plugin, so declare the plugin first for reverse
-// destruction. Programs retain this immutable session after runtime teardown.
-struct PjrtSession {
-    std::unique_ptr<PjrtPlugin> plugin;
-    std::unique_ptr<PjrtClient> client;
-    int device_index = -1;
-};
-#endif
-}}
 
 // Lazy GPU initialization for XLA runtime functions
 // Uses std::call_once for thread-safe one-time initialization
@@ -112,7 +126,7 @@ static_assert(sizeof(eshkol_tensor_t) == 40,
 //   a_shape, b_shape - shape arrays (dimensions)
 //   a_rank, b_rank - number of dimensions
 // Returns: pointer to result tensor struct
-extern "C" void* eshkol_xla_matmul(
+extern "C" void* eshkol_xla_matmul_host(
     void* arena,
     const double* a_data,
     const double* b_data,
@@ -121,17 +135,10 @@ extern "C" void* eshkol_xla_matmul(
     int64_t a_rank,
     int64_t b_rank) {
 
-    // Validate signed shapes and allocation products before casts or reads.
-    if (a_rank != 2 || b_rank != 2 || !a_shape || !b_shape) {
+    // Currently only support 2D matmul
+    if (a_rank != 2 || b_rank != 2) {
         return nullptr;
     }
-
-    const int64_t a_total = eshkol_tensor_shape_total(a_shape, 2);
-    const int64_t b_total = eshkol_tensor_shape_total(b_shape, 2);
-    const int64_t out_shape[] = {a_shape[0], b_shape[1]};
-    const int64_t out_total = eshkol_tensor_shape_total(out_shape, 2);
-    if (a_total < 0 || b_total < 0 || out_total < 0 ||
-        (a_total > 0 && !a_data) || (b_total > 0 && !b_data)) return nullptr;
 
     // Extract dimensions: A is MxK, B is KxN, result is MxN
     uint64_t M = static_cast<uint64_t>(a_shape[0]);
@@ -146,18 +153,13 @@ extern "C" void* eshkol_xla_matmul(
 
     // Allocate result tensor with object header (HEAP_SUBTYPE_TENSOR)
     // arena_allocate_tensor_full gives us: header + tensor struct + dims + elements
-    eshkol_tensor_t* result = arena_allocate_tensor_full(reinterpret_cast<arena_t*>(arena), 2, static_cast<uint64_t>(out_total));
+    eshkol_tensor_t* result = arena_allocate_tensor_full(reinterpret_cast<arena_t*>(arena), 2, M * N);
     if (!result) return nullptr;
     result->dtype = ESHKOL_TENSOR_DTYPE_F64;
 
     // Set dimension sizes
     result->dimensions[0] = M;
     result->dimensions[1] = N;
-    if (out_total == 0) return result;
-    if (K == 0) {
-        std::memset(result->elements, 0, static_cast<size_t>(out_total) * sizeof(double));
-        return result;
-    }
 
     // Perform matrix multiplication using GPU/BLAS/SIMD cascade
     // elements is int64_t* but stores doubles as bit patterns — safe to cast
@@ -213,7 +215,36 @@ static bool xla_same_shape(int64_t a_total, const uint64_t* a_shape, int64_t a_r
     return true;
 }
 
-extern "C" void* eshkol_xla_elementwise(
+/**
+ * @brief Whether an elementwise op-code takes two operands.
+ *
+ * ADD..DIV (0..3) are binary and the unary ops follow them, so this test used
+ * to be written inline as `op_code <= 3` in every caller. That stopped being
+ * true when POW/MAX/MIN were appended at 16..18: the ABI numbering is frozen
+ * (see the ElementwiseOp comment in xla_codegen.h), so a new binary op cannot
+ * be given a code below 4, and an arity test by range now reads a binary op as
+ * unary and dereferences nothing where it should dereference `b`.
+ *
+ * Exported rather than static so the parity harnesses ask the same question of
+ * the same function the runtime asks it of. Two copies of an arity table is
+ * how one of them ends up describing a different ABI.
+ */
+extern "C" int eshkol_xla_elementwise_is_binary(int64_t op_code) {
+    switch (op_code) {
+        case 0:   // ADD
+        case 1:   // SUB
+        case 2:   // MUL
+        case 3:   // DIV
+        case 16:  // POW
+        case 17:  // MAX
+        case 18:  // MIN
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+extern "C" void* eshkol_xla_elementwise_host(
     void* arena,
     const double* a_data,
     const double* b_data,
@@ -226,10 +257,16 @@ extern "C" void* eshkol_xla_elementwise(
     int64_t op_code) {
 
     if (total_elements <= 0 || !a_data) return nullptr;
-    const bool binary = (op_code <= 3);
+    const bool binary = eshkol_xla_elementwise_is_binary(op_code) != 0;
     if (binary) {
         if (!b_data || !b_shape) return nullptr;
         if (!xla_same_shape(total_elements, shape, rank, b_total, b_shape, b_rank)) {
+            // eshkol_broadcast_elementwise_f64 implements ADD/SUB/MUL/DIV only
+            // and refuses anything else, so a shape-mismatched POW/MAX/MIN is
+            // refused HERE, by name, rather than reaching a helper that would
+            // have to report the same refusal with less context. Equal-shape
+            // POW/MAX/MIN take the CPU loop below and are fully supported.
+            if (op_code > 3) return nullptr;
             // Broadcast, or refuse. Returning null reaches the emitted fallback
             // branch, which takes the CPU path and raises a real type error for
             // shapes that cannot broadcast; nothing is ever read past the end
@@ -255,8 +292,7 @@ extern "C" void* eshkol_xla_elementwise(
         }
     }
 
-    // Every element is written below (GPU kernel or CPU loop), so skip zeroing.
-    eshkol_tensor_t* result = arena_allocate_tensor_full_uninit(
+    eshkol_tensor_t* result = arena_allocate_tensor_full(
         reinterpret_cast<arena_t*>(arena), static_cast<uint64_t>(rank), static_cast<uint64_t>(total_elements));
     if (!result) return nullptr;
     result->dtype = ESHKOL_TENSOR_DTYPE_F64;
@@ -301,7 +337,7 @@ extern "C" void* eshkol_xla_elementwise(
     // P0: binary ops (ADD/SUB/MUL/DIV, op_code 0-3) dereference b_data; the GPU
     // path above already treats b_data as nullable, so guard the CPU path too
     // rather than dereferencing NULL.
-    if (op_code <= 3 && !b_data) return nullptr;
+    if (binary && !b_data) return nullptr;
     switch (op_code) {
         case 0: // ADD
             for (int64_t i = 0; i < total_elements; i++) out[i] = a_data[i] + b_data[i];
@@ -336,6 +372,44 @@ extern "C" void* eshkol_xla_elementwise(
         case 10: // SIGMOID
             for (int64_t i = 0; i < total_elements; i++) out[i] = 1.0 / (1.0 + std::exp(-a_data[i]));
             break;
+        // Appended for the geometric primitives; see the ElementwiseOp comment
+        // in xla_codegen.h for why these codes start at 11 rather than being
+        // interleaved with the ops they resemble.
+        case 11: // SQRT
+            for (int64_t i = 0; i < total_elements; i++) out[i] = std::sqrt(a_data[i]);
+            break;
+        case 12: // RSQRT
+            // 1/sqrt(x), not std::pow(x, -0.5): the two round differently and
+            // the device has a reciprocal-sqrt unit this is the reference for.
+            for (int64_t i = 0; i < total_elements; i++) out[i] = 1.0 / std::sqrt(a_data[i]);
+            break;
+        case 13: // ABS
+            for (int64_t i = 0; i < total_elements; i++) out[i] = std::fabs(a_data[i]);
+            break;
+        case 14: // NEG
+            for (int64_t i = 0; i < total_elements; i++) out[i] = -a_data[i];
+            break;
+        case 15: // ATANH
+            for (int64_t i = 0; i < total_elements; i++) out[i] = std::atanh(a_data[i]);
+            break;
+        case 16: // POW
+            for (int64_t i = 0; i < total_elements; i++) out[i] = std::pow(a_data[i], b_data[i]);
+            break;
+        case 17: // MAX
+            // Spelled as the same comparison Eshkol's host AD rule for max is
+            // spelled with (AD_NODE_MAX in lib/backend/autodiff_codegen.cpp:
+            // strictly greater wins, everything else goes to the right-hand
+            // operand). The VALUE is the same either way; writing the forward
+            // in the form the derivative was derived from is what keeps the
+            // two from being revised apart. NaN behaviour is not specified
+            // here and is not exercised by any parity row.
+            for (int64_t i = 0; i < total_elements; i++)
+                out[i] = (a_data[i] > b_data[i]) ? a_data[i] : b_data[i];
+            break;
+        case 18: // MIN
+            for (int64_t i = 0; i < total_elements; i++)
+                out[i] = (a_data[i] < b_data[i]) ? a_data[i] : b_data[i];
+            break;
         default:
             return nullptr;
     }
@@ -343,10 +417,96 @@ extern "C" void* eshkol_xla_elementwise(
     return result;
 }
 
+/**
+ * @brief The host answer for an elementwise comparison, as an f64 tensor of
+ *        0.0 / 1.0.
+ *
+ * This is the host reference entry point for the six Compare* device ops. It
+ * exists because the host's own `<`, `>`, `=` return #t/#f for scalars and
+ * have no tensor form at all, so there was nothing a parity row could call:
+ * a comparison could be emitted to the device and never measured. The
+ * encoding is the one every predicate takes when it leaves a device graph
+ * (i1 converted to the float element type): the region emitter, the single-op
+ * executor and this function all agree that a predicate on the host is 0/1.
+ *
+ * @param direction 0 EQ, 1 NE, 2 LT, 3 LE, 4 GT, 5 GE (the order of the
+ *        DeviceOpKind::Compare* enumerators and of stablehlo's directions).
+ *
+ * Operands broadcast right-aligned, exactly as eshkol_broadcast_shape_f64
+ * defines it, so a scalar can be compared against a tensor. Returns NULL for
+ * shapes that do not broadcast or a direction outside 0..5.
+ */
+extern "C" void* eshkol_xla_compare_host(
+    void* arena,
+    const double* a_data,
+    const double* b_data,
+    int64_t a_total,
+    const uint64_t* a_shape,
+    int64_t a_rank,
+    int64_t b_total,
+    const uint64_t* b_shape,
+    int64_t b_rank,
+    int64_t direction) {
+
+    if (!arena || !a_data || !b_data || a_total <= 0 || b_total <= 0) return nullptr;
+    if (direction < 0 || direction > 5) return nullptr;
+    if (a_rank > 16 || b_rank > 16 || a_rank < 0 || b_rank < 0) return nullptr;
+
+    int64_t a_dims[16], b_dims[16], out_dims[16], out_ndim = 0, out_total = 0;
+    for (int64_t i = 0; i < a_rank; i++) a_dims[i] = static_cast<int64_t>(a_shape[i]);
+    for (int64_t i = 0; i < b_rank; i++) b_dims[i] = static_cast<int64_t>(b_shape[i]);
+    if (a_rank == 0) { out_ndim = b_rank; for (int64_t i = 0; i < b_rank; i++) out_dims[i] = b_dims[i]; out_total = b_total; }
+    else if (b_rank == 0) { out_ndim = a_rank; for (int64_t i = 0; i < a_rank; i++) out_dims[i] = a_dims[i]; out_total = a_total; }
+    else if (eshkol_broadcast_shape_f64(a_dims, a_rank, b_dims, b_rank, out_dims, &out_ndim, &out_total) != 0) {
+        return nullptr;
+    }
+
+    // A rank-0 answer is allocated the way every other rank-0 result here is:
+    // one element, one dimension of extent one (see xla_alloc_result).
+    const uint64_t alloc_rank = out_ndim == 0 ? 1u : static_cast<uint64_t>(out_ndim);
+    eshkol_tensor_t* result = arena_allocate_tensor_full(
+        reinterpret_cast<arena_t*>(arena), alloc_rank, static_cast<uint64_t>(out_total));
+    if (!result) return nullptr;
+    result->dtype = ESHKOL_TENSOR_DTYPE_F64;
+    if (out_ndim == 0) result->dimensions[0] = 1;
+    for (int64_t i = 0; i < out_ndim; i++) result->dimensions[i] = static_cast<uint64_t>(out_dims[i]);
+
+    double* out = reinterpret_cast<double*>(result->elements);
+    int64_t idx[16] = {0};
+    for (int64_t flat = 0; flat < out_total; flat++) {
+        // Right-aligned index mapping: an operand dimension of extent 1, or a
+        // dimension the operand does not have, contributes nothing to its
+        // offset.
+        int64_t ai = 0, bi = 0;
+        for (int64_t d = 0; d < out_ndim; d++) {
+            const int64_t ad = d - (out_ndim - a_rank);
+            const int64_t bd = d - (out_ndim - b_rank);
+            if (ad >= 0) ai = ai * a_dims[ad] + (a_dims[ad] == 1 ? 0 : idx[d]);
+            if (bd >= 0) bi = bi * b_dims[bd] + (b_dims[bd] == 1 ? 0 : idx[d]);
+        }
+        const double x = a_data[ai], y = b_data[bi];
+        bool p = false;
+        switch (direction) {
+            case 0: p = x == y; break;
+            case 1: p = x != y; break;
+            case 2: p = x <  y; break;
+            case 3: p = x <= y; break;
+            case 4: p = x >  y; break;
+            case 5: p = x >= y; break;
+        }
+        out[flat] = p ? 1.0 : 0.0;
+        for (int64_t d = out_ndim - 1; d >= 0; d--) {
+            if (++idx[d] < out_dims[d]) break;
+            idx[d] = 0;
+        }
+    }
+    return result;
+}
+
 // ===== XLA Reduce Runtime =====
 // Reduces a tensor along an axis (or all axes if axis == -1).
 // Op codes match ReduceOp enum: SUM=0,MEAN=1,MAX=2,MIN=3,PROD=4
-extern "C" void* eshkol_xla_reduce(
+extern "C" void* eshkol_xla_reduce_host(
     void* arena,
     const double* data,
     int64_t total_elements,
@@ -355,10 +515,7 @@ extern "C" void* eshkol_xla_reduce(
     int64_t axis,
     int64_t op_code) {
 
-    if (total_elements < 0 || (!data && total_elements > 0)) return nullptr;
-    if (total_elements == 0 && (!shape || axis < 0 || axis >= rank ||
-                                (op_code == 1 && shape[axis] == 0)))
-        return nullptr;
+    if (total_elements <= 0 || !data) return nullptr;
 
     // Ensure GPU subsystem is initialized before checking dispatch
     ensure_gpu_initialized();
@@ -450,7 +607,7 @@ extern "C" void* eshkol_xla_reduce(
     double* out = reinterpret_cast<double*>(result->elements);
 
     // Try GPU dispatch for axis-reduce (large tensors)
-    if (total_elements > 0 && eshkol_gpu_should_use(static_cast<size_t>(total_elements)) && op_code >= 0 && op_code <= 4) {
+    if (eshkol_gpu_should_use(static_cast<size_t>(total_elements)) && op_code >= 0 && op_code <= 4) {
         // XLA op codes: SUM=0, MEAN=1, MAX=2, MIN=3, PROD=4
         // GPU op codes: SUM=0, PROD=1, MIN=2, MAX=3, MEAN=4
         static const int xla_to_gpu_reduce[] = {0, 4, 3, 2, 1};
@@ -521,7 +678,7 @@ extern "C" void* eshkol_xla_scale_inplace(
 // ===== XLA Softmax Runtime =====
 // Numerically stable softmax along a specified axis.
 // axis == -1 means softmax over all elements (global softmax).
-extern "C" void* eshkol_xla_softmax(
+extern "C" void* eshkol_xla_softmax_host(
     void* arena,
     const double* data,
     int64_t total_elements,
@@ -929,7 +1086,7 @@ extern "C" void* eshkol_xla_reduce_gradient(
 // ===== XLA Transpose Runtime =====
 // Transposes a 2D tensor (matrix transpose).
 // For higher-rank tensors, perm specifies the permutation of axes.
-extern "C" void* eshkol_xla_transpose(
+extern "C" void* eshkol_xla_transpose_host(
     void* arena,
     const double* data,
     const uint64_t* shape,
@@ -1009,7 +1166,7 @@ extern "C" void* eshkol_xla_transpose(
 
 // ===== XLA Broadcast Runtime =====
 // Broadcasts a tensor from src_shape to tgt_shape.
-extern "C" void* eshkol_xla_broadcast(
+extern "C" void* eshkol_xla_broadcast_host(
     void* arena,
     const double* data,
     const uint64_t* src_shape,
@@ -1017,25 +1174,10 @@ extern "C" void* eshkol_xla_broadcast(
     const uint64_t* tgt_shape,
     int64_t tgt_rank) {
 
-    if (tgt_rank <= 0 || !tgt_shape || (src_rank > 0 && !src_shape)) return nullptr;
+    if (!data || tgt_rank <= 0) return nullptr;
     if (tgt_rank > 16 || src_rank > 16) return nullptr;  // P1: tgt_strides[16]/src_strides[16] stack arrays
     if (src_rank < 0) return nullptr;
     if (src_rank > tgt_rank) return nullptr;  // SW-22: broadcasting never reduces rank
-
-    int64_t source_dims[16], target_dims[16];
-    for (int64_t i = 0; i < src_rank; ++i) {
-        if (src_shape[i] > static_cast<uint64_t>(INT64_MAX)) return nullptr;
-        source_dims[i] = static_cast<int64_t>(src_shape[i]);
-    }
-    for (int64_t i = 0; i < tgt_rank; ++i) {
-        if (tgt_shape[i] > static_cast<uint64_t>(INT64_MAX)) return nullptr;
-        target_dims[i] = static_cast<int64_t>(tgt_shape[i]);
-    }
-    const int64_t source_total = src_rank == 0 ? 1 :
-        eshkol_tensor_shape_total(source_dims, src_rank);
-    const int64_t target_total = eshkol_tensor_shape_total(target_dims, tgt_rank);
-    if (source_total < 0 || target_total < 0 ||
-        (target_total > 0 && !data)) return nullptr;
 
     // SW-22: validate NumPy-style broadcast compatibility per right-aligned
     // dimension pair before computing any strides. A source dimension may
@@ -1059,14 +1201,14 @@ extern "C" void* eshkol_xla_broadcast(
         }
     }
 
-    const uint64_t total = static_cast<uint64_t>(target_total);
+    uint64_t total = 1;
+    for (int64_t i = 0; i < tgt_rank; i++) total *= tgt_shape[i];
 
     eshkol_tensor_t* result = arena_allocate_tensor_full(
         reinterpret_cast<arena_t*>(arena), static_cast<uint64_t>(tgt_rank), total);
     if (!result) return nullptr;
     result->dtype = ESHKOL_TENSOR_DTYPE_F64;
     for (int64_t i = 0; i < tgt_rank; i++) result->dimensions[i] = tgt_shape[i];
-    if (total == 0) return result;
 
     double* out = reinterpret_cast<double*>(result->elements);
 
@@ -1103,6 +1245,597 @@ extern "C" void* eshkol_xla_broadcast(
         out[flat] = data[src_flat];
     }
 
+    return result;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Device dispatch: the five entry points below try StableHLO-on-PJRT first
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Each of eshkol_xla_matmul / _elementwise / _reduce / _transpose / _broadcast
+// is now a two-line function that asks the device, and on any answer other
+// than "computed it" calls the *_host function above — which is the ENTIRE
+// implementation that used to carry the public name, unchanged.
+//
+// WHY THE SPLIT IS A RENAME AND NOT A FLAG.
+//
+// The parity harness has to compare the same computation on both paths. If the
+// only entry point were the public one, obtaining the host reference would
+// mean toggling global state (an environment variable, a mutable switch) and
+// hoping nothing else in the process observed the toggle. With the host
+// implementation reachable under its own name, the harness calls
+// eshkol_xla_add_host() for the reference and the public entry point for the
+// device answer, in the same process, with no global mutated between them.
+// There is nothing to get out of sync, and the thing being compared is the
+// code Eshkol programs actually run rather than a copy of it written for the
+// test.
+//
+// FALLBACK POLICY. A device failure falls back to the host and reports itself
+// on stderr ONCE per op kind. Falling back keeps a program correct on a host
+// where the plugin is missing a feature; reporting keeps that from being
+// invisible, which is the failure mode that matters — a device path that
+// silently never runs looks exactly like a device path that works.
+
+namespace {
+
+/** @brief Report a device failure to stderr once per op kind. */
+void xla_report_device_failure(const char* op, const std::string& reason) {
+    static std::mutex mutex;
+    static std::set<std::string> reported;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!reported.insert(op).second) return;
+    std::fprintf(stderr,
+        "eshkol: XLA device path: '%s' fell back to the host runtime: %s\n"
+        "        (further '%s' fallbacks are not repeated)\n",
+        op, reason.c_str(), op);
+}
+
+/**
+ * @brief Run one request on the device, or return false having said why.
+ *
+ * Returns false without any diagnostic when device execution was never
+ * requested: that is the default configuration and is not an anomaly.
+ */
+bool xla_device_try(const eshkol::xla::DeviceOpRequest& request,
+                    const std::vector<const double*>& operands,
+                    double* out) {
+    if (!eshkol::xla::deviceExecutionRequested()) return false;
+    eshkol::xla::DeviceExecutor* executor = eshkol::xla::deviceExecutor();
+    if (!executor) {
+        xla_report_device_failure(eshkol::xla::deviceOpKindName(request.kind),
+            "device execution was requested (ESHKOL_XLA_PJRT=1) but no device "
+            "executor is installed in this binary; only a build that links the "
+            "StableHLO emitter can install one (see device_lowering.h)");
+        return false;
+    }
+    std::string error;
+    if (executor->run(request, operands, out, &error)) return true;
+    xla_report_device_failure(eshkol::xla::deviceOpKindName(request.kind), error);
+    return false;
+}
+
+/** @brief Shape vector from the uint64 shape arrays the C ABI passes. */
+std::vector<int64_t> xla_shape_of(const uint64_t* dims, int64_t rank) {
+    std::vector<int64_t> shape;
+    shape.reserve(rank > 0 ? static_cast<size_t>(rank) : 0u);
+    for (int64_t i = 0; i < rank; i++) shape.push_back(static_cast<int64_t>(dims[i]));
+    return shape;
+}
+
+/** @brief Allocate the f64 result tensor the device will be asked to fill. */
+eshkol_tensor_t* xla_alloc_result(void* arena, const std::vector<int64_t>& shape,
+                                  int64_t total) {
+    const uint64_t rank = shape.empty() ? 1u : static_cast<uint64_t>(shape.size());
+    eshkol_tensor_t* t = arena_allocate_tensor_full(
+        reinterpret_cast<arena_t*>(arena), rank, static_cast<uint64_t>(total));
+    if (!t) return nullptr;
+    t->dtype = ESHKOL_TENSOR_DTYPE_F64;
+    if (shape.empty()) {
+        t->dimensions[0] = 1;
+    } else {
+        for (size_t i = 0; i < shape.size(); i++) {
+            t->dimensions[i] = static_cast<uint64_t>(shape[i]);
+        }
+    }
+    return t;
+}
+
+int64_t xla_num_elements(const std::vector<int64_t>& shape) {
+    int64_t n = 1;
+    for (int64_t d : shape) n *= d;
+    return n;
+}
+
+}  // namespace
+
+// ─────────────────────────────────────────────────────────────────────────
+// Region execution seam.
+//
+// generated code -> eshkol_xla_region() [here, slim archive]
+//                -> the installed RegionRunFn [region_execution.cpp, MLIR]
+//
+// Same shape as the DeviceExecutor split above and for the same link-time
+// reason. The pointer lives here so it exists in every build and starts null;
+// an AOT binary that links only this archive therefore has no region path at
+// all, which is correct, because such a binary was never compiled with a
+// region call in it.
+// ─────────────────────────────────────────────────────────────────────────
+namespace {
+eshkol::xla::RegionRunFn g_region_runner = nullptr;
+}
+
+namespace eshkol {
+namespace xla {
+RegionRunFn regionRunner() { return g_region_runner; }
+void setRegionRunner(RegionRunFn runner) { g_region_runner = runner; }
+}  // namespace xla
+}  // namespace eshkol
+
+/**
+ * @brief Execute region @p region_id over @p operand_tensors.
+ *
+ * Called by generated code where the outlined subtree used to be evaluated.
+ * Returns the region's result as a tensor, or NULL.
+ *
+ * NULL IS NOT A FALLBACK SIGNAL. Every other eshkol_xla_* entry point here
+ * returns NULL to mean "take the host path", because each of them has a host
+ * path for the same op sitting beside it. This one does not: the subtree it
+ * replaced is gone from the generated code, so there is nothing to fall back
+ * to, and a caller that treated NULL as "use the host answer" would be using
+ * no answer at all. It is a hard failure, and it says so on stderr rather than
+ * letting a null propagate into arithmetic.
+ */
+extern "C" void* eshkol_xla_region(void* arena, int64_t region_id,
+                                   int64_t num_operands,
+                                   void* const* operand_tensors) {
+    if (!arena || num_operands < 0 || (num_operands > 0 && !operand_tensors)) {
+        std::fprintf(stderr, "eshkol: region %lld called with bad arguments\n",
+                     static_cast<long long>(region_id));
+        return nullptr;
+    }
+    eshkol::xla::RegionRunFn runner = eshkol::xla::regionRunner();
+    if (!runner) {
+        std::fprintf(stderr,
+                     "eshkol: region %lld was compiled into this program but no "
+                     "region runner is installed\n",
+                     static_cast<long long>(region_id));
+        return nullptr;
+    }
+
+    std::vector<std::vector<int64_t>> shapes;
+    std::vector<const double*> operands;
+    shapes.reserve(static_cast<size_t>(num_operands));
+    operands.reserve(static_cast<size_t>(num_operands));
+    for (int64_t i = 0; i < num_operands; ++i) {
+        auto* t = static_cast<eshkol_tensor_t*>(operand_tensors[i]);
+        if (!t) {
+            std::fprintf(stderr, "eshkol: region %lld operand %lld is null\n",
+                         static_cast<long long>(region_id),
+                         static_cast<long long>(i));
+            return nullptr;
+        }
+        std::vector<int64_t> shape;
+        for (uint64_t d = 0; d < t->num_dimensions; ++d)
+            shape.push_back(static_cast<int64_t>(t->dimensions[d]));
+        shapes.push_back(std::move(shape));
+        operands.push_back(reinterpret_cast<const double*>(t->elements));
+    }
+
+    std::vector<double> result;
+    std::vector<int64_t> result_shape;
+    std::string error;
+    if (!runner(region_id, shapes, operands, &result, &result_shape, &error)) {
+        std::fprintf(stderr, "eshkol: region %lld did not run on the device: %s\n",
+                     static_cast<long long>(region_id), error.c_str());
+        return nullptr;
+    }
+
+    eshkol_tensor_t* out = xla_alloc_result(
+        arena, result_shape, static_cast<int64_t>(result.size()));
+    if (!out) {
+        std::fprintf(stderr, "eshkol: region %lld result could not be allocated\n",
+                     static_cast<long long>(region_id));
+        return nullptr;
+    }
+    double* dst = reinterpret_cast<double*>(out->elements);
+    for (size_t i = 0; i < result.size(); ++i) dst[i] = result[i];
+    return out;
+}
+
+/**
+ * @brief Box a host scalar as a one-element f64 tensor, for a region input
+ *        whose shape is rank 0.
+ *
+ * Generated code can hand eshkol_xla_region() only tensor pointers, and a
+ * scalar Eshkol value (a threshold, a step count, a reduction's result) is a
+ * tagged double, not a tensor. The box is how it crosses; the region runner
+ * knows from the region's own input shapes that the value is a scalar and
+ * builds the module over rank 0, not over [1] (see runRegisteredRegion).
+ */
+extern "C" void* eshkol_xla_scalar_tensor(void* arena, double value) {
+    if (!arena) return nullptr;
+    eshkol_tensor_t* t = xla_alloc_result(arena, {}, 1);
+    if (!t) return nullptr;
+    reinterpret_cast<double*>(t->elements)[0] = value;
+    return t;
+}
+
+extern "C" void* eshkol_xla_matmul(
+    void* arena,
+    const double* a_data,
+    const double* b_data,
+    const int64_t* a_shape,
+    const int64_t* b_shape,
+    int64_t a_rank,
+    int64_t b_rank) {
+
+    if (eshkol::xla::deviceExecutionRequested() && arena && a_data && b_data &&
+        a_rank == 2 && b_rank == 2 && a_shape[1] == b_shape[0]) {
+        eshkol::xla::DeviceOpRequest request;
+        request.kind = eshkol::xla::DeviceOpKind::Matmul;
+        request.operand_shapes = {{a_shape[0], a_shape[1]}, {b_shape[0], b_shape[1]}};
+        request.result_shape = {a_shape[0], b_shape[1]};
+        eshkol_tensor_t* result = xla_alloc_result(
+            arena, request.result_shape, xla_num_elements(request.result_shape));
+        if (result &&
+            xla_device_try(request, {a_data, b_data},
+                           reinterpret_cast<double*>(result->elements))) {
+            return result;
+        }
+    }
+    return eshkol_xla_matmul_host(arena, a_data, b_data, a_shape, b_shape, a_rank, b_rank);
+}
+
+extern "C" void* eshkol_xla_elementwise(
+    void* arena,
+    const double* a_data,
+    const double* b_data,
+    int64_t total_elements,
+    const uint64_t* shape,
+    int64_t rank,
+    int64_t b_total,
+    const uint64_t* b_shape,
+    int64_t b_rank,
+    int64_t op_code) {
+
+    // XLA ElementwiseOp: ADD=0,SUB=1,MUL=2,DIV=3,EXP=4,LOG=5,SIN=6,COS=7,
+    // TANH=8,RELU=9,SIGMOID=10,SQRT=11,RSQRT=12,ABS=13,NEG=14,ATANH=15,
+    // POW=16,MAX=17,MIN=18 — every one of them now has a lowering that has
+    // been measured against this file's own host implementation on device.
+    //
+    // RELU (9) is not a single StableHLO op — its lowering (a maximum
+    // against a zero splat) has a tie on the whole block of zeros it
+    // produces, which is exactly where a gradient convention becomes
+    // visible — but it is lowered AND measured with a tie row like the
+    // rest (see device_lowering.cpp / the parity harness), so it is
+    // included here rather than left to the host path.
+    //
+    // A table indexed by op_code rather than a switch would need a filler
+    // entry for any code that is not lowered, and a filler that named a real
+    // op would route that code to it. So this is a lookup that can say "no".
+    auto device_kind_for = [](int64_t op, eshkol::xla::DeviceOpKind* out) -> bool {
+        using K = eshkol::xla::DeviceOpKind;
+        switch (op) {
+            case 0:  *out = K::Add;      return true;
+            case 1:  *out = K::Subtract; return true;
+            case 2:  *out = K::Multiply; return true;
+            case 3:  *out = K::Divide;   return true;
+            case 4:  *out = K::Exp;      return true;
+            case 5:  *out = K::Log;      return true;
+            case 6:  *out = K::Sin;      return true;
+            case 7:  *out = K::Cos;      return true;
+            case 8:  *out = K::Tanh;     return true;
+            case 9:  *out = K::Relu;     return true;
+            case 10: *out = K::Sigmoid;  return true;
+            case 11: *out = K::Sqrt;     return true;
+            case 12: *out = K::Rsqrt;    return true;
+            case 13: *out = K::Abs;      return true;
+            case 14: *out = K::Negate;   return true;
+            case 15: *out = K::Atanh;    return true;
+            case 16: *out = K::Pow;      return true;
+            case 17: *out = K::Maximum;  return true;
+            case 18: *out = K::Minimum;  return true;
+            default: return false;
+        }
+    };
+    eshkol::xla::DeviceOpKind device_kind = eshkol::xla::DeviceOpKind::Add;
+
+    if (eshkol::xla::deviceExecutionRequested() && arena && a_data &&
+        total_elements > 0 && rank > 0 && device_kind_for(op_code, &device_kind)) {
+        const bool binary = eshkol_xla_elementwise_is_binary(op_code) != 0;
+        if (!binary || (b_data && b_shape && b_rank > 0)) {
+            eshkol::xla::DeviceOpRequest request;
+            request.kind = device_kind;
+            std::vector<const double*> operands;
+            request.operand_shapes.push_back(xla_shape_of(shape, rank));
+            operands.push_back(a_data);
+            if (binary) {
+                request.operand_shapes.push_back(xla_shape_of(b_shape, b_rank));
+                operands.push_back(b_data);
+            }
+            // Result shape: the broadcast of the operands for a binary op, the
+            // operand shape for a unary one. The executor recomputes this
+            // independently and refuses the request if it disagrees, so an
+            // error here becomes a host fallback rather than a wrong answer.
+            std::vector<int64_t> out_shape = request.operand_shapes[0];
+            if (binary) {
+                const std::vector<int64_t>& x = request.operand_shapes[0];
+                const std::vector<int64_t>& y = request.operand_shapes[1];
+                const size_t out_rank = x.size() > y.size() ? x.size() : y.size();
+                out_shape.assign(out_rank, 1);
+                bool ok = true;
+                for (size_t i = 0; i < out_rank && ok; i++) {
+                    const size_t xo = out_rank - x.size();
+                    const size_t yo = out_rank - y.size();
+                    const int64_t xd = i < xo ? 1 : x[i - xo];
+                    const int64_t yd = i < yo ? 1 : y[i - yo];
+                    if (xd != yd && xd != 1 && yd != 1) ok = false;
+                    out_shape[i] = xd > yd ? xd : yd;
+                }
+                if (!ok) out_shape.clear();
+            }
+            if (!out_shape.empty()) {
+                request.result_shape = out_shape;
+                eshkol_tensor_t* result = xla_alloc_result(
+                    arena, out_shape, xla_num_elements(out_shape));
+                if (result &&
+                    xla_device_try(request, operands,
+                                   reinterpret_cast<double*>(result->elements))) {
+                    return result;
+                }
+            }
+        }
+    }
+    return eshkol_xla_elementwise_host(arena, a_data, b_data, total_elements, shape, rank,
+                                       b_total, b_shape, b_rank, op_code);
+}
+
+extern "C" void* eshkol_xla_reduce(
+    void* arena,
+    const double* data,
+    int64_t total_elements,
+    const uint64_t* shape,
+    int64_t rank,
+    int64_t axis,
+    int64_t op_code) {
+
+    // XLA ReduceOp: SUM=0, MEAN=1, MAX=2, MIN=3, PROD=4.
+    static const int kDeviceKind[] = {
+        static_cast<int>(eshkol::xla::DeviceOpKind::ReduceSum),
+        static_cast<int>(eshkol::xla::DeviceOpKind::ReduceMean),
+        static_cast<int>(eshkol::xla::DeviceOpKind::ReduceMax),
+        static_cast<int>(eshkol::xla::DeviceOpKind::ReduceMin),
+        static_cast<int>(eshkol::xla::DeviceOpKind::ReduceProd),
+    };
+
+    if (eshkol::xla::deviceExecutionRequested() && arena && data &&
+        total_elements > 0 && rank > 0 && op_code >= 0 && op_code <= 4 &&
+        (axis == -1 || (axis >= 0 && axis < rank))) {
+        eshkol::xla::DeviceOpRequest request;
+        request.kind = static_cast<eshkol::xla::DeviceOpKind>(kDeviceKind[op_code]);
+        request.operand_shapes = {xla_shape_of(shape, rank)};
+        if (axis >= 0) request.axes = {axis};
+        // Result shape: the input shape with the reduced axes removed. A full
+        // reduction, and a rank-1 axis reduction, both leave nothing — which
+        // the device expresses as rank 0 and the host tensor expresses as a
+        // 1-element rank-1 tensor. xla_alloc_result bridges exactly that.
+        std::vector<int64_t> out_shape;
+        for (int64_t i = 0; i < rank; i++) {
+            if (axis == -1 || i == axis) continue;
+            out_shape.push_back(static_cast<int64_t>(shape[i]));
+        }
+        request.result_shape = out_shape;
+        eshkol_tensor_t* result = xla_alloc_result(
+            arena, out_shape, xla_num_elements(out_shape));
+        if (result &&
+            xla_device_try(request, {data},
+                           reinterpret_cast<double*>(result->elements))) {
+            return result;
+        }
+    }
+    return eshkol_xla_reduce_host(arena, data, total_elements, shape, rank, axis, op_code);
+}
+
+extern "C" void* eshkol_xla_transpose(
+    void* arena,
+    const double* data,
+    const uint64_t* shape,
+    int64_t rank,
+    const int64_t* perm) {
+
+    if (eshkol::xla::deviceExecutionRequested() && arena && data && perm &&
+        rank > 0 && rank <= 16) {
+        eshkol::xla::DeviceOpRequest request;
+        request.kind = eshkol::xla::DeviceOpKind::Transpose;
+        request.operand_shapes = {xla_shape_of(shape, rank)};
+        bool ok = true;
+        for (int64_t i = 0; i < rank; i++) {
+            if (perm[i] < 0 || perm[i] >= rank) { ok = false; break; }
+            request.axes.push_back(perm[i]);
+            request.result_shape.push_back(static_cast<int64_t>(shape[perm[i]]));
+        }
+        if (ok) {
+            eshkol_tensor_t* result = xla_alloc_result(
+                arena, request.result_shape, xla_num_elements(request.result_shape));
+            if (result &&
+                xla_device_try(request, {data},
+                               reinterpret_cast<double*>(result->elements))) {
+                return result;
+            }
+        }
+    }
+    return eshkol_xla_transpose_host(arena, data, shape, rank, perm);
+}
+
+extern "C" void* eshkol_xla_broadcast(
+    void* arena,
+    const double* data,
+    const uint64_t* src_shape,
+    int64_t src_rank,
+    const uint64_t* tgt_shape,
+    int64_t tgt_rank) {
+
+    if (eshkol::xla::deviceExecutionRequested() && arena && data &&
+        src_rank > 0 && tgt_rank > 0 && src_rank <= tgt_rank && tgt_rank <= 16) {
+        eshkol::xla::DeviceOpRequest request;
+        request.kind = eshkol::xla::DeviceOpKind::Broadcast;
+        request.operand_shapes = {xla_shape_of(src_shape, src_rank)};
+        request.result_shape = xla_shape_of(tgt_shape, tgt_rank);
+        // broadcast_in_dim wants, per operand dimension, the result dimension
+        // it maps to. Eshkol's broadcast is right-aligned (NumPy), so operand
+        // dimension i maps to result dimension (tgt_rank - src_rank + i).
+        const int64_t offset = tgt_rank - src_rank;
+        bool ok = true;
+        for (int64_t i = 0; i < src_rank; i++) {
+            const int64_t sd = static_cast<int64_t>(src_shape[i]);
+            const int64_t td = static_cast<int64_t>(tgt_shape[offset + i]);
+            if (sd != td && sd != 1) { ok = false; break; }
+            request.axes.push_back(offset + i);
+        }
+        if (ok) {
+            eshkol_tensor_t* result = xla_alloc_result(
+                arena, request.result_shape, xla_num_elements(request.result_shape));
+            if (result &&
+                xla_device_try(request, {data},
+                               reinterpret_cast<double*>(result->elements))) {
+                return result;
+            }
+        }
+    }
+    return eshkol_xla_broadcast_host(arena, data, src_shape, src_rank, tgt_shape, tgt_rank);
+}
+
+extern "C" void* eshkol_xla_softmax(
+    void* arena,
+    const double* data,
+    int64_t total_elements,
+    const uint64_t* shape,
+    int64_t rank,
+    int64_t axis) {
+
+    if (eshkol::xla::deviceExecutionRequested() && arena && data &&
+        total_elements > 0 && rank > 0 && rank <= 16 &&
+        (axis == -1 || (axis >= 0 && axis < rank))) {
+        eshkol::xla::DeviceOpRequest request;
+        request.kind = eshkol::xla::DeviceOpKind::Softmax;
+        request.operand_shapes = {xla_shape_of(shape, rank)};
+        // Softmax normalises along an axis; it does not remove one, so the
+        // result has the operand's shape whichever axis was named.
+        request.result_shape = request.operand_shapes[0];
+        if (axis >= 0) request.axes = {axis};
+        eshkol_tensor_t* result = xla_alloc_result(
+            arena, request.result_shape, total_elements);
+        if (result &&
+            xla_device_try(request, {data},
+                           reinterpret_cast<double*>(result->elements))) {
+            return result;
+        }
+    }
+    return eshkol_xla_softmax_host(arena, data, total_elements, shape, rank, axis);
+}
+
+// ===== XLA Device Gradient Runtime =====
+//
+// The reverse-mode counterpart of the entry points above: it computes the
+// cotangents of one lowered tensor op ON THE DEVICE and hands one of them back
+// as an ordinary Eshkol tensor, which is what a caller in this runtime can
+// actually hold.
+//
+// WHY THIS ONE DOES NOT FALL BACK TO THE HOST.
+//
+// Every forward entry point above ends in a *_host call, because a host
+// implementation of that op exists and computing it there is correct, merely
+// slower. There is no such thing for most of these gradients: Eshkol's host
+// reverse-mode AD has plain-buffer backward entry points for matmul,
+// transpose, reshape, sum and mean (inc/eshkol/backend/tensor_backward.h) and
+// nothing at all for elementwise, broadcast or max/min reductions. Falling
+// back would therefore mean either refusing half the ops under a name that
+// promises all of them, or quietly answering some of them from a different
+// implementation than the one the caller asked for. So this returns NULL and
+// says why, once, exactly as a missing device path should.
+extern "C" void* eshkol_xla_gradient(
+    void* arena,
+    int64_t op_kind,
+    int64_t num_operands,
+    const double* const* operands,
+    const uint64_t* const* operand_shapes,
+    const int64_t* operand_ranks,
+    const double* cotangent,
+    const uint64_t* result_shape,
+    int64_t result_rank,
+    const int64_t* axes,
+    int64_t num_axes,
+    int64_t which_operand) {
+
+    if (!arena || !operands || !operand_shapes || !operand_ranks) return nullptr;
+    // Three, not two: clamp(lo, x, hi) is a lowered op with three operands and
+    // a gradient for each of them. A bound of two would have refused it here
+    // while runGradient() answered it perfectly well, i.e. the public entry
+    // point would report a missing gradient the device path has.
+    if (num_operands <= 0 || num_operands > 3) return nullptr;
+    if (which_operand < 0 || which_operand >= num_operands) return nullptr;
+    if (result_rank < 0 || result_rank > 16) return nullptr;
+    if (op_kind < 0 || op_kind > static_cast<int64_t>(eshkol::xla::DeviceOpKind::ReduceProd)) {
+        return nullptr;
+    }
+
+    if (!eshkol::xla::deviceExecutionRequested()) {
+        xla_report_device_failure("gradient",
+            "device execution was not requested (set ESHKOL_XLA_PJRT=1); there is no "
+            "host reverse-mode AD entry point covering every lowered op, so no gradient "
+            "is returned rather than one computed by a different implementation");
+        return nullptr;
+    }
+    eshkol::xla::DeviceExecutor* executor = eshkol::xla::deviceExecutor();
+    if (!executor) {
+        xla_report_device_failure("gradient",
+            "no device executor is installed in this binary; only a build that links the "
+            "StableHLO emitter can install one (see device_lowering.h)");
+        return nullptr;
+    }
+
+    eshkol::xla::DeviceOpRequest request;
+    request.kind = static_cast<eshkol::xla::DeviceOpKind>(op_kind);
+    for (int64_t i = 0; i < num_operands; i++) {
+        if (!operands[i] || !operand_shapes[i] || operand_ranks[i] <= 0 ||
+            operand_ranks[i] > 16) {
+            return nullptr;
+        }
+        request.operand_shapes.push_back(xla_shape_of(operand_shapes[i], operand_ranks[i]));
+    }
+    request.result_shape = xla_shape_of(result_shape, result_rank);
+    for (int64_t i = 0; i < num_axes; i++) request.axes.push_back(axes[i]);
+
+    // Every operand's cotangent is produced by one device execution, because
+    // the backward pass shares its forward graph; asking for one and
+    // discarding the rest would compile and run the same module once per
+    // operand. Only the requested one is wrapped as a tensor.
+    std::vector<std::vector<double>> grad_storage;
+    std::vector<double*> grad_ptrs;
+    grad_storage.reserve(static_cast<size_t>(num_operands));
+    for (int64_t i = 0; i < num_operands; i++) {
+        grad_storage.emplace_back(
+            static_cast<size_t>(xla_num_elements(request.operand_shapes[static_cast<size_t>(i)])),
+            0.0);
+        grad_ptrs.push_back(grad_storage.back().data());
+    }
+
+    std::vector<const double*> operand_ptrs;
+    for (int64_t i = 0; i < num_operands; i++) operand_ptrs.push_back(operands[i]);
+
+    std::string error;
+    if (!executor->runGradient(request, operand_ptrs, cotangent, grad_ptrs, &error)) {
+        xla_report_device_failure(eshkol::xla::deviceOpKindName(request.kind), error);
+        return nullptr;
+    }
+
+    const std::vector<int64_t>& out_shape = request.operand_shapes[static_cast<size_t>(which_operand)];
+    const int64_t out_total = xla_num_elements(out_shape);
+    eshkol_tensor_t* result = xla_alloc_result(arena, out_shape, out_total);
+    if (!result) return nullptr;
+    double* dst = reinterpret_cast<double*>(result->elements);
+    const std::vector<double>& src = grad_storage[static_cast<size_t>(which_operand)];
+    for (int64_t i = 0; i < out_total; i++) dst[i] = src[static_cast<size_t>(i)];
     return result;
 }
 
@@ -1174,6 +1907,121 @@ extern "C" void* eshkol_xla_slice(
 namespace eshkol {
 namespace xla {
 
+// ═══════════════════════════════════════════════════════════════════════════
+// The device-lowering seam (see device_lowering.h)
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// These three live HERE, in the slim runtime archive, rather than beside the
+// StableHLO executor that implements them. That placement is the whole point:
+// the pointer below has to exist in every build, including AOT user binaries
+// that link libeshkol-runtime.a alone and have no MLIR anywhere on their link
+// line. It is null there, and the eshkol_xla_* entry points above take their
+// host path exactly as they always did.
+
+namespace {
+/// The installed executor. Written once, early, by
+/// registerStableHLODeviceExecutor(); read on every device-eligible op.
+/// std::atomic rather than a plain pointer because the read happens from
+/// whatever thread ran into a tensor op, including the parallel-map workers.
+std::atomic<DeviceExecutor*> g_device_executor{nullptr};
+}  // namespace
+
+/**
+ * @brief Human-readable name for a device op kind.
+ *
+ * DEFINED HERE, in the slim runtime archive, and not next to the executor
+ * that uses it most. The reason is concrete: the eshkol_xla_* entry points
+ * above name the op in their fallback diagnostic, so this symbol is
+ * referenced from libeshkol-runtime.a. It was first written in
+ * device_lowering.cpp, which lives in libeshkol-static.a, and every AOT link
+ * of an .esk program then failed at link time:
+ *
+ *   Undefined symbols for architecture arm64:
+ *     "eshkol::xla::deviceOpKindName(eshkol::xla::DeviceOpKind)",
+ *       referenced from: xla_device_try(...) in libeshkol-runtime.a
+ *
+ * which is precisely the coupling device_lowering.h exists to prevent — an
+ * AOT binary must never need anything from the MLIR-linked half. A pure
+ * switch over an enum has no reason to be over there.
+ */
+const char* deviceOpKindName(DeviceOpKind kind) {
+    switch (kind) {
+        case DeviceOpKind::Add:        return "add";
+        case DeviceOpKind::Subtract:   return "subtract";
+        case DeviceOpKind::Multiply:   return "multiply";
+        case DeviceOpKind::Divide:     return "divide";
+        case DeviceOpKind::Exp:        return "exp";
+        case DeviceOpKind::Log:        return "log";
+        case DeviceOpKind::Sin:        return "sin";
+        case DeviceOpKind::Cos:        return "cos";
+        case DeviceOpKind::Tanh:       return "tanh";
+        case DeviceOpKind::Sqrt:       return "sqrt";
+        case DeviceOpKind::Rsqrt:      return "rsqrt";
+        case DeviceOpKind::Abs:        return "abs";
+        case DeviceOpKind::Negate:     return "negate";
+        case DeviceOpKind::Relu:       return "relu";
+        case DeviceOpKind::Sigmoid:    return "sigmoid";
+        case DeviceOpKind::Atanh:      return "atanh";
+        case DeviceOpKind::Softmax:    return "softmax";
+        case DeviceOpKind::Pow:        return "pow";
+        case DeviceOpKind::Maximum:    return "maximum";
+        case DeviceOpKind::Minimum:    return "minimum";
+        case DeviceOpKind::Clamp:      return "clamp";
+        case DeviceOpKind::Matmul:     return "matmul";
+        case DeviceOpKind::Transpose:  return "transpose";
+        case DeviceOpKind::Reshape:    return "reshape";
+        case DeviceOpKind::Broadcast:  return "broadcast";
+        case DeviceOpKind::ReduceSum:  return "reduce_sum";
+        case DeviceOpKind::ReduceMean: return "reduce_mean";
+        case DeviceOpKind::ReduceMax:  return "reduce_max";
+        case DeviceOpKind::ReduceMin:  return "reduce_min";
+        case DeviceOpKind::ReduceProd: return "reduce_prod";
+        case DeviceOpKind::CompareEq:  return "compare_eq";
+        case DeviceOpKind::CompareNe:  return "compare_ne";
+        case DeviceOpKind::CompareLt:  return "compare_lt";
+        case DeviceOpKind::CompareLe:  return "compare_le";
+        case DeviceOpKind::CompareGt:  return "compare_gt";
+        case DeviceOpKind::CompareGe:  return "compare_ge";
+    }
+    return "unknown";
+}
+
+bool deviceOpYieldsPredicate(DeviceOpKind kind) {
+    switch (kind) {
+        case DeviceOpKind::CompareEq:
+        case DeviceOpKind::CompareNe:
+        case DeviceOpKind::CompareLt:
+        case DeviceOpKind::CompareLe:
+        case DeviceOpKind::CompareGt:
+        case DeviceOpKind::CompareGe:
+            return true;
+        default:
+            return false;
+    }
+}
+
+DeviceExecutor* deviceExecutor() {
+    return g_device_executor.load(std::memory_order_acquire);
+}
+
+void setDeviceExecutor(DeviceExecutor* executor) {
+    g_device_executor.store(executor, std::memory_order_release);
+}
+
+bool deviceExecutionRequested() {
+    // Read once per process. Re-reading getenv on every tensor op would put a
+    // libc call on the hot path of every elementwise operation in the language,
+    // and the answer cannot change usefully mid-run: the PJRT plugin selection
+    // in initialize() is already latched at first use.
+    static const bool requested = [] {
+        const char* off = std::getenv("ESHKOL_XLA_DEVICE");
+        if (off && std::strcmp(off, "0") == 0) return false;
+        const char* want = std::getenv("ESHKOL_XLA_PJRT");
+        return want != nullptr && std::strcmp(want, "1") == 0;
+    }();
+    return requested;
+}
+
 // ===== XLARuntime Implementation =====
 
 class XLARuntime::Impl {
@@ -1185,33 +2033,24 @@ public:
     std::unordered_map<void*, std::future<ExecutionResult>> async_handles_;
     size_t next_handle_id_ = 1;
 
-    // PJRT device state is plain so diagnostics remain available in every
-    // build. Without the guarded PJRT client, initialization leaves the
-    // active flag false and the explicit StableHLO entry point reports that
-    // no PJRT client was compiled in.
+    // PJRT device execution state. `pjrt_active_` and `pjrt_status_` are
+    // plain types so every read site below can check them unconditionally —
+    // when ESHKOL_XLA_PJRT_AVAILABLE isn't defined, initialize() never sets
+    // pjrt_active_ true and pjrt_status_ never leaves the empty string, so
+    // execute()/toHost()/getDescription() fall straight through to the
+    // existing behaviour with no ifdef needed at those call sites.
     bool pjrt_active_ = false;
     std::string pjrt_status_;   // empty unless PJRT was requested (diagnostic either way)
 #ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    std::shared_ptr<const PjrtSession> pjrt_session_;
+    // Declared client-before-plugin so ~Impl() (reverse declaration order)
+    // destroys the client first — pjrt_client.h requires the plugin to
+    // outlive every client built over it, since every PJRT handle belongs to
+    // the plugin's shared object.
+    std::unique_ptr<PjrtClient> pjrt_client_;
+    std::unique_ptr<PjrtPlugin> pjrt_plugin_;
+    int pjrt_device_index_ = -1;   // index into pjrt_client_->devices() chosen at init
 #endif
 };
-
-class StableHLOProgram::Impl {
-public:
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    std::shared_ptr<const PjrtSession> session;
-    PJRT_LoadedExecutable* executable = nullptr;
-    ~Impl() {
-        if (executable && session && session->client)
-            session->client->destroyExecutable(executable);
-    }
-#endif
-};
-
-StableHLOProgram::StableHLOProgram(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
-StableHLOProgram::~StableHLOProgram() = default;
-StableHLOProgram::StableHLOProgram(StableHLOProgram&&) noexcept = default;
-StableHLOProgram& StableHLOProgram::operator=(StableHLOProgram&&) noexcept = default;
 
 /** @brief Construct an uninitialized XLA runtime; call initialize() before use. */
 XLARuntime::XLARuntime()
@@ -1230,9 +2069,8 @@ XLARuntime::~XLARuntime() = default;
  *         Independently of `target`, if ESHKOL_XLA_PJRT=1 is set in the
  *         environment (and this build has the PJRT client compiled in), also
  *         attempts to load a PJRT plugin and stand up a device client; on
- *         success, executeStableHLO() compiles and routes its module through
- *         that client. execute() always preserves its LLVM-direct function
- *         pointer contract. This never changes the
+ *         success, execute()/toHost() route through it instead of the
+ *         LLVM-direct path (see execute() below). This never changes the
  *         bool this function returns: exactly as a GPU target with no devices
  *         still initializes to the CPU fallback, a PJRT request that fails
  *         still initializes to the LLVM-direct fallback — the failure is
@@ -1290,7 +2128,9 @@ bool XLARuntime::initialize(Target target) {
     impl_->pjrt_active_ = false;
     impl_->pjrt_status_.clear();
 #ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    impl_->pjrt_session_.reset();
+    impl_->pjrt_client_.reset();   // destroyed before pjrt_plugin_ — see the Impl comment
+    impl_->pjrt_plugin_.reset();
+    impl_->pjrt_device_index_ = -1;
 
     const char* want_pjrt = std::getenv("ESHKOL_XLA_PJRT");
     if (want_pjrt && std::strcmp(want_pjrt, "1") == 0) {
@@ -1312,9 +2152,8 @@ bool XLARuntime::initialize(Target target) {
             std::fprintf(stderr, "eshkol: XLA PJRT: %s\n", impl_->pjrt_status_.c_str());
         } else {
             std::string load_error;
-            auto session = std::make_shared<PjrtSession>();
-            session->plugin = PjrtPlugin::load(plugin_path, &load_error);
-            if (!session->plugin) {
+            impl_->pjrt_plugin_ = PjrtPlugin::load(plugin_path, &load_error);
+            if (!impl_->pjrt_plugin_) {
                 impl_->pjrt_status_ =
                     "ESHKOL_XLA_PJRT=1 was set; failed to load PJRT plugin '" +
                     plugin_path + "': " + load_error +
@@ -1322,38 +2161,41 @@ bool XLARuntime::initialize(Target target) {
                 std::fprintf(stderr, "eshkol: XLA PJRT: %s\n", impl_->pjrt_status_.c_str());
             } else {
                 std::string create_error;
-                session->client = PjrtClient::create(session->plugin.get(), &create_error);
-                if (!session->client) {
+                impl_->pjrt_client_ =
+                    PjrtClient::create(impl_->pjrt_plugin_.get(), &create_error);
+                if (!impl_->pjrt_client_) {
                     impl_->pjrt_status_ =
                         "ESHKOL_XLA_PJRT=1 was set; plugin '" + plugin_path +
                         "' loaded but PjrtClient::create failed: " + create_error +
                         ". Falling back to LLVM-direct dispatch.";
                     std::fprintf(stderr, "eshkol: XLA PJRT: %s\n", impl_->pjrt_status_.c_str());
+                    impl_->pjrt_plugin_.reset();
                 } else {
                     // Pick the first addressable device up front, rather than
                     // deferring to the first execute() call, so a plugin that
                     // loads but exposes nothing this process can use is
                     // reported here — at init, where a human is looking —
                     // instead of surfacing later as an opaque execute() failure.
-                    const auto& devices = session->client->devices();
+                    const auto& devices = impl_->pjrt_client_->devices();
                     for (size_t i = 0; i < devices.size(); ++i) {
                         if (devices[i].is_addressable) {
-                            session->device_index = static_cast<int>(i);
+                            impl_->pjrt_device_index_ = static_cast<int>(i);
                             break;
                         }
                     }
-                    if (session->device_index < 0) {
+                    if (impl_->pjrt_device_index_ < 0) {
                         impl_->pjrt_status_ =
                             "ESHKOL_XLA_PJRT=1 was set; plugin '" + plugin_path +
-                            "' loaded (platform=" + session->client->platformName() +
+                            "' loaded (platform=" + impl_->pjrt_client_->platformName() +
                             ") but reports no addressable device. Falling back to "
                             "LLVM-direct dispatch.";
                         std::fprintf(stderr, "eshkol: XLA PJRT: %s\n", impl_->pjrt_status_.c_str());
+                        impl_->pjrt_client_.reset();
+                        impl_->pjrt_plugin_.reset();
                     } else {
-                        impl_->pjrt_session_ = std::move(session);
                         impl_->pjrt_active_ = true;
                         impl_->pjrt_status_ =
-                            "PJRT active: platform=" + impl_->pjrt_session_->client->platformName() +
+                            "PJRT active: platform=" + impl_->pjrt_client_->platformName() +
                             ", plugin=" + plugin_path;
                         std::fprintf(stderr, "eshkol: XLA PJRT: %s\n", impl_->pjrt_status_.c_str());
                     }
@@ -1385,8 +2227,15 @@ Target XLARuntime::getTarget() const {
  *         buffer descriptors, timing the call. Returns a failure result if the
  *         runtime isn't initialized or `executable` is null.
  *
- *         `executable` is always an LLVM-direct function pointer. PJRT uses
- *         executeStableHLO(), whose executable never crosses this boundary. */
+ *         What `executable` IS depends on which path initialize() selected,
+ *         exactly the way it always has for the LLVM-direct/CPU-vs-GPU split
+ *         below: in LLVM-direct mode it is a raw function pointer of type
+ *         `void(const void* const*, void* const*)`; when PJRT is active (see
+ *         initialize()) it is instead the `PJRT_LoadedExecutable*` returned by
+ *         PjrtClient::compile(), reinterpret_cast through the same void*.
+ *         There is no third representation and no runtime tag distinguishing
+ *         them — the caller must compile through whichever path this runtime
+ *         was initialized for. */
 ExecutionResult XLARuntime::execute(void* executable,
                                      const std::vector<BufferDescriptor>& inputs,
                                      std::vector<BufferDescriptor>& outputs) {
@@ -1399,6 +2248,130 @@ ExecutionResult XLARuntime::execute(void* executable,
     }
 
     auto start = std::chrono::high_resolution_clock::now();
+
+#ifdef ESHKOL_XLA_PJRT_AVAILABLE
+    if (impl_->pjrt_active_) {
+        // Element type comes from the descriptor, not from an assumption.
+        //
+        // This used to pass PjrtElementType::kF64 for every buffer, on the
+        // reasoning that every Eshkol tensor is f64. The tensors are — but the
+        // buffers handed to a DEVICE are not: TPU has no f64 arithmetic, so
+        // the device lowering path stages f32 (see device_lowering.cpp). A
+        // PJRT plugin does not validate the claim; it takes the type at its
+        // word and reads `element_count * sizeof(f64)` bytes out of a buffer
+        // holding half that, which is a silent misread and an overrun rather
+        // than a rejected transfer. PjrtElementType is checked against the
+        // real PJRT_Buffer_Type by static_assert inside pjrt_client.cpp, so
+        // these names cannot drift away from the ABI values without failing
+        // the build.
+        auto pjrt_type = [](BufferElementType e) {
+            switch (e) {
+                case BufferElementType::F32:  return PjrtElementType::kF32;
+                case BufferElementType::BF16: return PjrtElementType::kBf16;
+                case BufferElementType::S32:  return PjrtElementType::kS32;
+                case BufferElementType::S64:  return PjrtElementType::kS64;
+                case BufferElementType::PRED: return PjrtElementType::kPred;
+                case BufferElementType::F64:  break;
+            }
+            return PjrtElementType::kF64;
+        };
+        auto expected_size = [](BufferElementType e) -> size_t {
+            switch (e) {
+                case BufferElementType::F32:  return sizeof(float);
+                case BufferElementType::BF16: return sizeof(uint16_t);
+                case BufferElementType::S32:  return sizeof(int32_t);
+                case BufferElementType::S64:  return sizeof(int64_t);
+                // PRED is a byte per element on the wire, not a bit: the ABI
+                // has no sub-byte addressing and a packed bitmask would be a
+                // different layout than any host buffer this runtime holds.
+                case BufferElementType::PRED: return sizeof(uint8_t);
+                case BufferElementType::F64:  break;
+            }
+            return sizeof(double);
+        };
+        auto elem_name = [](BufferElementType e) -> const char* {
+            switch (e) {
+                case BufferElementType::F32:  return "f32";
+                case BufferElementType::BF16: return "bf16";
+                case BufferElementType::S32:  return "s32";
+                case BufferElementType::S64:  return "s64";
+                case BufferElementType::PRED: return "pred";
+                case BufferElementType::F64:  break;
+            }
+            return "f64";
+        };
+
+        auto* pjrt_executable = reinterpret_cast<PJRT_LoadedExecutable*>(executable);
+        auto fail = [&](const std::string& message,
+                        const std::vector<PJRT_Buffer*>& to_release1,
+                        const std::vector<PJRT_Buffer*>& to_release2) -> ExecutionResult {
+            for (auto* b : to_release1) impl_->pjrt_client_->destroyBuffer(b);
+            for (auto* b : to_release2) impl_->pjrt_client_->destroyBuffer(b);
+            auto end = std::chrono::high_resolution_clock::now();
+            auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+            return ExecutionResult{.success = false, .error_message = message, .execution_time_ns = ns};
+        };
+
+        // Stage every host input onto the device chosen at initialize() time.
+        std::vector<PJRT_Buffer*> pjrt_inputs;
+        pjrt_inputs.reserve(inputs.size());
+        for (const auto& in : inputs) {
+            std::string stage_error;
+            if (in.element_size != expected_size(in.elem)) {
+                return fail("PJRT execute: input buffer declares element_size " +
+                                std::to_string(in.element_size) + " but element type " +
+                                elem_name(in.elem) +
+                                " is " + std::to_string(expected_size(in.elem)) + " bytes",
+                            pjrt_inputs, {});
+            }
+            PJRT_Buffer* buf = impl_->pjrt_client_->bufferFromHost(
+                in.data, pjrt_type(in.elem), in.shape, impl_->pjrt_device_index_,
+                &stage_error);
+            if (!buf) {
+                return fail("PJRT execute: bufferFromHost failed: " + stage_error,
+                            pjrt_inputs, {});
+            }
+            pjrt_inputs.push_back(buf);
+        }
+
+        std::vector<PJRT_Buffer*> pjrt_outputs;
+        PjrtStatus status = impl_->pjrt_client_->execute(pjrt_executable, pjrt_inputs, pjrt_outputs);
+        if (!status.ok()) {
+            return fail("PJRT execute failed: " + status.message(), pjrt_inputs, pjrt_outputs);
+        }
+        if (pjrt_outputs.size() != outputs.size()) {
+            return fail("PJRT execute returned " + std::to_string(pjrt_outputs.size()) +
+                             " output buffer(s) but " + std::to_string(outputs.size()) +
+                             " were expected",
+                         pjrt_inputs, pjrt_outputs);
+        }
+
+        // Copy every device result back into the caller's pre-allocated host
+        // buffers before releasing anything, so a mid-loop failure still
+        // leaves every buffer reachable for cleanup by `fail`.
+        std::string copy_error;
+        for (size_t i = 0; i < outputs.size(); ++i) {
+            size_t total = 1;
+            for (auto dim : outputs[i].shape) total *= static_cast<size_t>(dim);
+            PjrtStatus copy_status = impl_->pjrt_client_->bufferToHost(
+                pjrt_outputs[i], outputs[i].data, total * outputs[i].element_size);
+            if (!copy_status.ok() && copy_error.empty()) {
+                copy_error = "PJRT execute: bufferToHost failed for output " +
+                             std::to_string(i) + ": " + copy_status.message();
+            }
+        }
+        if (!copy_error.empty()) {
+            return fail(copy_error, pjrt_inputs, pjrt_outputs);
+        }
+
+        for (auto* b : pjrt_inputs) impl_->pjrt_client_->destroyBuffer(b);
+        for (auto* b : pjrt_outputs) impl_->pjrt_client_->destroyBuffer(b);
+
+        auto end = std::chrono::high_resolution_clock::now();
+        auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+        return ExecutionResult{.success = true, .error_message = "", .execution_time_ns = ns};
+    }
+#endif
 
     // Cast executable to function pointer and call directly
     // In LLVM direct mode, the executable is a function pointer to the compiled IR
@@ -1423,314 +2396,6 @@ ExecutionResult XLARuntime::execute(void* executable,
         .error_message = "",
         .execution_time_ns = ns
     };
-}
-
-/** @brief Compile and execute one StableHLO module on the selected PJRT device. */
-ExecutionResult XLARuntime::executeStableHLO(
-    const std::string& module_text,
-    const std::vector<BufferDescriptor>& inputs,
-    std::vector<BufferDescriptor>& outputs) {
-    if (!impl_->initialized_) {
-        return ExecutionResult{.success = false,
-                               .error_message = "Runtime not initialized",
-                               .execution_time_ns = 0};
-    }
-    if (!impl_->pjrt_active_) {
-        const std::string reason = impl_->pjrt_status_.empty()
-            ? "PJRT device execution is not active; set ESHKOL_XLA_PJRT=1 and make a PJRT plugin discoverable (ESHKOL_PJRT_PLUGIN_PATH)"
-            : impl_->pjrt_status_;
-        return ExecutionResult{.success = false, .error_message = reason,
-                               .execution_time_ns = 0};
-    }
-    if (module_text.empty()) {
-        return ExecutionResult{.success = false,
-                               .error_message = "empty StableHLO module text",
-                               .execution_time_ns = 0};
-    }
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    std::string diagnostic;
-    auto program = compileStableHLO(module_text, &diagnostic);
-    if (!program) return ExecutionResult{.success = false, .error_message = diagnostic,
-                                         .execution_time_ns = 0};
-    return executeCompiledStableHLO(*program, inputs, outputs);
-#else
-    (void)inputs;
-    (void)outputs;
-    return ExecutionResult{.success = false,
-                           .error_message = "this build has no PJRT client compiled in",
-                           .execution_time_ns = 0};
-#endif
-}
-
-ExecutionResult XLARuntime::executeStableHLO(
-    const std::string& module_text,
-    const std::vector<TypedBufferDescriptor>& inputs,
-    std::vector<TypedBufferDescriptor>& outputs) {
-    if (!impl_->initialized_)
-        return ExecutionResult{.success = false, .error_message = "Runtime not initialized", .execution_time_ns = 0};
-    if (!impl_->pjrt_active_)
-        return ExecutionResult{.success = false, .error_message = impl_->pjrt_status_.empty()
-            ? "PJRT device execution is not active" : impl_->pjrt_status_, .execution_time_ns = 0};
-    if (module_text.empty())
-        return ExecutionResult{.success = false, .error_message = "empty StableHLO module text", .execution_time_ns = 0};
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    std::string diagnostic;
-    auto program = compileStableHLO(module_text, &diagnostic);
-    if (!program) return ExecutionResult{.success = false, .error_message = diagnostic, .execution_time_ns = 0};
-    return executeCompiledStableHLO(*program, inputs, outputs);
-#else
-    (void)inputs; (void)outputs;
-    return ExecutionResult{.success = false, .error_message = "this build has no PJRT client compiled in", .execution_time_ns = 0};
-#endif
-}
-
-std::unique_ptr<StableHLOProgram> XLARuntime::compileStableHLO(
-    const std::string& module_text, std::string* diagnostic) {
-    auto refuse = [&](const std::string& message) -> std::unique_ptr<StableHLOProgram> {
-        if (diagnostic) *diagnostic = message;
-        return nullptr;
-    };
-    if (!impl_->initialized_) return refuse("Runtime not initialized");
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    if (!impl_->pjrt_active_ || !impl_->pjrt_session_)
-        return refuse(impl_->pjrt_status_.empty() ? "PJRT device execution is not active" : impl_->pjrt_status_);
-#else
-    return refuse("this build has no PJRT client compiled in");
-#endif
-    if (module_text.empty()) return refuse("empty StableHLO module text");
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    std::string error;
-    auto owner = std::make_unique<StableHLOProgram::Impl>();
-    owner->session = impl_->pjrt_session_;
-    owner->executable = owner->session->client->compile(module_text, "mlir", &error);
-    if (!owner->executable) return refuse("PJRT StableHLO compile failed: " + error);
-    if (diagnostic) diagnostic->clear();
-    return std::unique_ptr<StableHLOProgram>(new StableHLOProgram(std::move(owner)));
-#else
-    return refuse("this build has no PJRT client compiled in");
-#endif
-}
-
-ExecutionResult XLARuntime::executeCompiledStableHLO(
-    const StableHLOProgram& program,
-    const std::vector<BufferDescriptor>& inputs,
-    std::vector<BufferDescriptor>& outputs) {
-    if (!impl_->initialized_)
-        return ExecutionResult{.success = false, .error_message = "Runtime not initialized", .execution_time_ns = 0};
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    if (!impl_->pjrt_active_ || !impl_->pjrt_session_)
-        return ExecutionResult{.success = false, .error_message = "PJRT device execution is not active", .execution_time_ns = 0};
-    if (!program.impl_ || !program.impl_->session || !program.impl_->executable ||
-        program.impl_->session.get() != impl_->pjrt_session_.get())
-        return ExecutionResult{.success = false,
-            .error_message = "StableHLO program belongs to a different or inactive PJRT session",
-            .execution_time_ns = 0};
-    return executePjrt(program.impl_->executable, program.impl_->session.get(), inputs, outputs);
-#else
-    (void)program; (void)inputs; (void)outputs;
-    return ExecutionResult{.success = false, .error_message = "this build has no PJRT client compiled in", .execution_time_ns = 0};
-#endif
-}
-
-ExecutionResult XLARuntime::executeCompiledStableHLO(
-    const StableHLOProgram& program,
-    const std::vector<TypedBufferDescriptor>& inputs,
-    std::vector<TypedBufferDescriptor>& outputs) {
-    if (!impl_->initialized_)
-        return ExecutionResult{.success = false, .error_message = "Runtime not initialized", .execution_time_ns = 0};
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    if (!impl_->pjrt_active_ || !impl_->pjrt_session_)
-        return ExecutionResult{.success = false, .error_message = "PJRT device execution is not active", .execution_time_ns = 0};
-    if (!program.impl_ || !program.impl_->session || !program.impl_->executable ||
-        program.impl_->session.get() != impl_->pjrt_session_.get())
-        return ExecutionResult{.success = false, .error_message = "StableHLO program belongs to a different or inactive PJRT session", .execution_time_ns = 0};
-    return executePjrt(program.impl_->executable, program.impl_->session.get(), inputs, outputs);
-#else
-    (void)program; (void)inputs; (void)outputs;
-    return ExecutionResult{.success = false, .error_message = "this build has no PJRT client compiled in", .execution_time_ns = 0};
-#endif
-}
-
-/** @brief Run a PJRT executable; called only with a handle returned internally above. */
-ExecutionResult XLARuntime::executePjrt(
-    void* executable,
-    const void* session_opaque,
-    const std::vector<BufferDescriptor>& inputs,
-    std::vector<BufferDescriptor>& outputs) {
-    std::vector<TypedBufferDescriptor> typed_inputs, typed_outputs;
-    typed_inputs.reserve(inputs.size()); typed_outputs.reserve(outputs.size());
-    for (const auto& in : inputs) {
-        if (in.element_size != sizeof(double))
-            return ExecutionResult{.success = false, .error_message = "PJRT execute: legacy descriptors support f64 only", .execution_time_ns = 0};
-        typed_inputs.push_back({in.data, in.shape, BufferElementType::kF64, in.on_device});
-    }
-    for (const auto& out : outputs) {
-        if (out.element_size != sizeof(double))
-            return ExecutionResult{.success = false, .error_message = "PJRT execute: legacy descriptors support f64 only", .execution_time_ns = 0};
-        typed_outputs.push_back({out.data, out.shape, BufferElementType::kF64, out.on_device});
-    }
-    return executePjrt(executable, session_opaque, typed_inputs, typed_outputs);
-}
-
-ExecutionResult XLARuntime::executePjrt(
-    void* executable,
-    const void* session_opaque,
-    const std::vector<TypedBufferDescriptor>& inputs,
-    std::vector<TypedBufferDescriptor>& outputs) {
-#ifdef ESHKOL_XLA_PJRT_AVAILABLE
-    auto* session = static_cast<const PjrtSession*>(session_opaque);
-    if (!session || !session->client || !executable) {
-        return ExecutionResult{.success = false,
-                               .error_message = "PJRT executable or active client is unavailable",
-                               .execution_time_ns = 0};
-    }
-    auto start = std::chrono::high_resolution_clock::now();
-    auto* pjrt_executable = reinterpret_cast<PJRT_LoadedExecutable*>(executable);
-    auto element_type = [](BufferElementType type) -> PjrtElementType {
-        switch (type) {
-            case BufferElementType::kF64: return PjrtElementType::kF64;
-            case BufferElementType::kF32: return PjrtElementType::kF32;
-            case BufferElementType::kBF16: return PjrtElementType::kBf16;
-        }
-        return PjrtElementType::kInvalid;
-    };
-    auto typed_bytes = [&](const TypedBufferDescriptor& descriptor, size_t* bytes) {
-        if (!bytes || descriptor.on_device) return false;
-        const size_t element_size = descriptor.element_type == BufferElementType::kF64 ? 8
-            : descriptor.element_type == BufferElementType::kF32 ? 4
-            : descriptor.element_type == BufferElementType::kBF16 ? 2 : 0;
-        if (element_size == 0) return false;
-        size_t size = element_size;  // An empty shape denotes one scalar.
-        for (int64_t dim : descriptor.shape) {
-            if (dim < 0) return false;
-            const size_t extent = static_cast<size_t>(dim);
-            if (extent != 0 && size > std::numeric_limits<size_t>::max() / extent)
-                return false;
-            size *= extent;
-        }
-        *bytes = size;
-        return true;
-    };
-    auto fail = [&](const std::string& message,
-                    const std::vector<PJRT_Buffer*>& to_release1,
-                    const std::vector<PJRT_Buffer*>& to_release2) -> ExecutionResult {
-        for (auto* b : to_release1) session->client->destroyBuffer(b);
-        for (auto* b : to_release2) session->client->destroyBuffer(b);
-        auto end = std::chrono::high_resolution_clock::now();
-        auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-        return ExecutionResult{.success = false, .error_message = message,
-                               .execution_time_ns = ns};
-    };
-
-    std::vector<size_t> output_bytes(outputs.size());
-    std::vector<std::vector<uint8_t>> staged_outputs;
-    for (size_t i = 0; i < outputs.size(); ++i) {
-        if (outputs[i].on_device) {
-            return fail("PJRT execute: output " + std::to_string(i) +
-                            " must be a host-resident buffer descriptor",
-                        {}, {});
-        }
-        if (!typed_bytes(outputs[i], &output_bytes[i]) ||
-            (output_bytes[i] != 0 && !outputs[i].data)) {
-            return fail("PJRT execute: output " + std::to_string(i) +
-                            " must have a valid typed host shape and buffer",
-                        {}, {});
-        }
-    }
-    try {
-        staged_outputs.resize(outputs.size());
-        for (size_t i = 0; i < outputs.size(); ++i)
-            staged_outputs[i].resize(output_bytes[i]);
-    } catch (const std::bad_alloc&) {
-        return ExecutionResult{.success = false,
-            .error_message = "PJRT execute: unable to allocate staged host outputs",
-            .execution_time_ns = 0};
-    } catch (const std::length_error&) {
-        return ExecutionResult{.success = false,
-            .error_message = "PJRT execute: staged host output size is not representable",
-            .execution_time_ns = 0};
-    }
-
-    std::vector<PJRT_Buffer*> pjrt_inputs;
-    pjrt_inputs.reserve(inputs.size());
-    for (const auto& in : inputs) {
-        if (in.on_device) {
-            return fail("PJRT execute: input must be a host-resident buffer descriptor",
-                        pjrt_inputs, {});
-        }
-        size_t input_bytes = 0;
-        if (!typed_bytes(in, &input_bytes) || (input_bytes != 0 && !in.data)) {
-            return fail("PJRT execute: input must have a valid typed host shape and buffer",
-                        pjrt_inputs, {});
-        }
-        std::string stage_error;
-        PJRT_Buffer* buf = session->client->bufferFromHost(
-            in.data, element_type(in.element_type), in.shape, session->device_index,
-            &stage_error);
-        if (!buf) {
-            return fail("PJRT execute: bufferFromHost failed: " + stage_error,
-                        pjrt_inputs, {});
-        }
-        pjrt_inputs.push_back(buf);
-    }
-
-    std::vector<PJRT_Buffer*> pjrt_outputs;
-    PjrtStatus status = session->client->execute(pjrt_executable, pjrt_inputs, pjrt_outputs);
-    if (!status.ok())
-        return fail("PJRT execute failed: " + status.message(), pjrt_inputs, pjrt_outputs);
-    if (pjrt_outputs.size() != outputs.size()) {
-        return fail("PJRT execute returned " + std::to_string(pjrt_outputs.size()) +
-                        " output buffer(s) but " + std::to_string(outputs.size()) +
-                        " were expected",
-                    pjrt_inputs, pjrt_outputs);
-    }
-
-    for (size_t i = 0; i < outputs.size(); ++i) {
-        PjrtBufferMetadata metadata;
-        PjrtStatus metadata_status =
-            session->client->bufferMetadata(pjrt_outputs[i], &metadata);
-        if (!metadata_status.ok()) {
-            return fail("PJRT execute: could not validate output " +
-                            std::to_string(i) + ": " + metadata_status.message(),
-                        pjrt_inputs, pjrt_outputs);
-        }
-        if (metadata.element_type != element_type(outputs[i].element_type)) {
-            return fail("PJRT execute: output " + std::to_string(i) +
-                            " has device element type " +
-                            std::to_string(static_cast<int>(metadata.element_type)) +
-                            "; expected descriptor element type",
-                        pjrt_inputs, pjrt_outputs);
-        }
-        if (metadata.dimensions != outputs[i].shape) {
-            return fail("PJRT execute: output " + std::to_string(i) +
-                            " has device shape inconsistent with the host output descriptor",
-                        pjrt_inputs, pjrt_outputs);
-        }
-    }
-    for (size_t i = 0; i < outputs.size(); ++i) {
-        PjrtStatus copy_status = session->client->bufferToHost(
-            pjrt_outputs[i], staged_outputs[i].data(), output_bytes[i]);
-        if (!copy_status.ok())
-            return fail("PJRT execute: bufferToHost failed for output " +
-                            std::to_string(i) + ": " + copy_status.message(),
-                        pjrt_inputs, pjrt_outputs);
-    }
-    for (size_t i = 0; i < outputs.size(); ++i)
-        if (output_bytes[i] != 0) std::memcpy(outputs[i].data, staged_outputs[i].data(), output_bytes[i]);
-    for (auto* b : pjrt_inputs) session->client->destroyBuffer(b);
-    for (auto* b : pjrt_outputs) session->client->destroyBuffer(b);
-    auto end = std::chrono::high_resolution_clock::now();
-    auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-    return ExecutionResult{.success = true, .error_message = "", .execution_time_ns = ns};
-#else
-    (void)executable;
-    (void)session_opaque;
-    (void)inputs;
-    (void)outputs;
-    return ExecutionResult{.success = false,
-                           .error_message = "this build has no PJRT client compiled in",
-                           .execution_time_ns = 0};
-#endif
 }
 
 /** @brief Launch execute() on a background thread (std::async), storing its
@@ -1772,6 +2437,228 @@ ExecutionResult XLARuntime::wait(void* handle) {
     auto result = it->second.get();
     impl_->async_handles_.erase(it);
     return result;
+}
+
+/** @brief Compile a StableHLO module for the active PJRT device. See the
+ *         header for why this lives on the runtime rather than beside the
+ *         emitter that produces the module text. */
+void* XLARuntime::compileStableHLO(const std::string& module_text, std::string* error) {
+    std::string local;
+    std::string* err = error ? error : &local;
+#ifdef ESHKOL_XLA_PJRT_AVAILABLE
+    if (!impl_->pjrt_active_) {
+        *err = impl_->pjrt_status_.empty()
+            ? "PJRT device execution is not active; set ESHKOL_XLA_PJRT=1 and make a "
+              "PJRT plugin discoverable (ESHKOL_PJRT_PLUGIN_PATH)"
+            : impl_->pjrt_status_;
+        return nullptr;
+    }
+    if (module_text.empty()) {
+        *err = "empty StableHLO module text";
+        return nullptr;
+    }
+    // "mlir" is the PJRT program format name for StableHLO in its textual
+    // form, the same one tests/xla/pjrt_roundtrip_test.cpp compiles with.
+    return impl_->pjrt_client_->compile(module_text, "mlir", err);
+#else
+    (void)module_text;
+    *err = "this build has no PJRT client compiled in";
+    return nullptr;
+#endif
+}
+
+void* XLARuntime::compileStableHLOReplicated(const std::string& module_text,
+                                             int num_replicas,
+                                             std::string* error) {
+    std::string local;
+    std::string* err = error ? error : &local;
+#ifdef ESHKOL_XLA_PJRT_AVAILABLE
+    if (!impl_->pjrt_active_) {
+        *err = impl_->pjrt_status_.empty()
+            ? "PJRT device execution is not active; set ESHKOL_XLA_PJRT=1 and make a "
+              "PJRT plugin discoverable (ESHKOL_PJRT_PLUGIN_PATH)"
+            : impl_->pjrt_status_;
+        return nullptr;
+    }
+    if (module_text.empty()) {
+        *err = "empty StableHLO module text";
+        return nullptr;
+    }
+    if (num_replicas < 1) {
+        *err = "num_replicas must be >= 1";
+        return nullptr;
+    }
+    const size_t addressable = impl_->pjrt_client_->addressableDevices().size();
+    if (static_cast<size_t>(num_replicas) > addressable) {
+        *err = "requested " + std::to_string(num_replicas) + " replicas but only " +
+               std::to_string(addressable) + " addressable device(s) exist";
+        return nullptr;
+    }
+    return impl_->pjrt_client_->compile(module_text, "mlir", num_replicas, err);
+#else
+    (void)module_text; (void)num_replicas;
+    *err = "this build has no PJRT client compiled in";
+    return nullptr;
+#endif
+}
+
+ExecutionResult XLARuntime::executeReplicated(
+        void* executable,
+        const std::vector<std::vector<BufferDescriptor>>& inputs,
+        std::vector<std::vector<BufferDescriptor>>& outputs) {
+    auto start = std::chrono::high_resolution_clock::now();
+    auto result = [&](bool ok, const std::string& msg) {
+        auto end = std::chrono::high_resolution_clock::now();
+        auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+        return ExecutionResult{.success = ok, .error_message = msg, .execution_time_ns = ns};
+    };
+    if (!impl_->initialized_ || !executable) {
+        return result(false, "Runtime not initialized or null executable");
+    }
+    if (inputs.empty() || inputs.size() != outputs.size()) {
+        return result(false, "executeReplicated: need one input row and one output row per replica");
+    }
+#ifdef ESHKOL_XLA_PJRT_AVAILABLE
+    if (!impl_->pjrt_active_) {
+        return result(false, "executeReplicated: PJRT device execution is not active; "
+                             "the LLVM-direct path has a single device");
+    }
+    auto pjrt_type = [](BufferElementType e) {
+        switch (e) {
+            case BufferElementType::F32:  return PjrtElementType::kF32;
+            case BufferElementType::BF16: return PjrtElementType::kBf16;
+            case BufferElementType::S32:  return PjrtElementType::kS32;
+            case BufferElementType::S64:  return PjrtElementType::kS64;
+            case BufferElementType::PRED: return PjrtElementType::kPred;
+            case BufferElementType::F64:  break;
+        }
+        return PjrtElementType::kF64;
+    };
+    auto expected_size = [](BufferElementType e) -> size_t {
+        switch (e) {
+            case BufferElementType::F32:  return sizeof(float);
+            case BufferElementType::BF16: return sizeof(uint16_t);
+            case BufferElementType::S32:  return sizeof(int32_t);
+            case BufferElementType::S64:  return sizeof(int64_t);
+            case BufferElementType::PRED: return sizeof(uint8_t);
+            case BufferElementType::F64:  break;
+        }
+        return sizeof(double);
+    };
+
+    auto* pjrt_executable = reinterpret_cast<PJRT_LoadedExecutable*>(executable);
+    const size_t num_replicas = inputs.size();
+
+    // Replica i's buffers go on the i-th device the executable itself
+    // reports, not on "device i": the plugin's assignment is the authority,
+    // and a buffer on the wrong device is rejected at execute time.
+    std::vector<int> device_indices;
+    PjrtStatus dev_status = impl_->pjrt_client_->executableDevices(pjrt_executable, &device_indices);
+    if (!dev_status.ok()) {
+        return result(false, "executeReplicated: " + dev_status.message());
+    }
+    if (device_indices.size() != num_replicas) {
+        return result(false, "executeReplicated: the executable runs on " +
+                             std::to_string(device_indices.size()) + " device(s) but " +
+                             std::to_string(num_replicas) + " argument row(s) were given");
+    }
+
+    std::vector<std::vector<PJRT_Buffer*>> pjrt_inputs(num_replicas);
+    std::vector<std::vector<PJRT_Buffer*>> pjrt_outputs;
+    auto release_all = [&]() {
+        for (auto& row : pjrt_inputs) for (auto* b : row) impl_->pjrt_client_->destroyBuffer(b);
+        for (auto& row : pjrt_outputs) for (auto* b : row) impl_->pjrt_client_->destroyBuffer(b);
+    };
+
+    for (size_t r = 0; r < num_replicas; ++r) {
+        if (inputs[r].size() != inputs[0].size()) {
+            release_all();
+            return result(false, "executeReplicated: replica " + std::to_string(r) +
+                                 " has a different argument count than replica 0");
+        }
+        pjrt_inputs[r].reserve(inputs[r].size());
+        for (const auto& in : inputs[r]) {
+            if (in.element_size != expected_size(in.elem)) {
+                release_all();
+                return result(false, "executeReplicated: input element_size does not match its element type");
+            }
+            std::string stage_error;
+            PJRT_Buffer* buf = impl_->pjrt_client_->bufferFromHost(
+                in.data, pjrt_type(in.elem), in.shape, device_indices[r], &stage_error);
+            if (!buf) {
+                release_all();
+                return result(false, "executeReplicated: bufferFromHost failed on replica " +
+                                     std::to_string(r) + ": " + stage_error);
+            }
+            pjrt_inputs[r].push_back(buf);
+        }
+    }
+
+    PjrtStatus status = impl_->pjrt_client_->executeReplicated(pjrt_executable, pjrt_inputs, pjrt_outputs);
+    if (!status.ok()) {
+        release_all();
+        return result(false, "PJRT replicated execute failed: " + status.message());
+    }
+
+    std::string copy_error;
+    for (size_t r = 0; r < num_replicas && copy_error.empty(); ++r) {
+        if (pjrt_outputs[r].size() != outputs[r].size()) {
+            copy_error = "replica " + std::to_string(r) + " returned " +
+                         std::to_string(pjrt_outputs[r].size()) + " output buffer(s) but " +
+                         std::to_string(outputs[r].size()) + " were expected";
+            break;
+        }
+        for (size_t i = 0; i < outputs[r].size(); ++i) {
+            size_t total = 1;
+            for (auto dim : outputs[r][i].shape) total *= static_cast<size_t>(dim);
+            PjrtStatus copy_status = impl_->pjrt_client_->bufferToHost(
+                pjrt_outputs[r][i], outputs[r][i].data, total * outputs[r][i].element_size);
+            if (!copy_status.ok()) {
+                copy_error = "bufferToHost failed for replica " + std::to_string(r) +
+                             " output " + std::to_string(i) + ": " + copy_status.message();
+                break;
+            }
+        }
+    }
+    release_all();
+    if (!copy_error.empty()) {
+        return result(false, "executeReplicated: " + copy_error);
+    }
+    return result(true, "");
+#else
+    (void)executable; (void)inputs; (void)outputs;
+    return result(false, "this build has no PJRT client compiled in");
+#endif
+}
+
+int XLARuntime::addressableDeviceCount() const {
+#ifdef ESHKOL_XLA_PJRT_AVAILABLE
+    if (impl_->pjrt_active_ && impl_->pjrt_client_) {
+        return static_cast<int>(impl_->pjrt_client_->addressableDevices().size());
+    }
+#endif
+    return 0;
+}
+
+/** @brief Release an executable from compileStableHLO(). */
+void XLARuntime::releaseExecutable(void* executable) {
+    if (!executable) return;
+#ifdef ESHKOL_XLA_PJRT_AVAILABLE
+    if (impl_->pjrt_active_ && impl_->pjrt_client_) {
+        impl_->pjrt_client_->destroyExecutable(
+            reinterpret_cast<PJRT_LoadedExecutable*>(executable));
+    }
+#endif
+}
+
+/** @brief Whether execute() will run on a PJRT device. */
+bool XLARuntime::isDeviceExecutionActive() const {
+    return impl_->pjrt_active_;
+}
+
+/** @brief Why the device is or is not active; empty if never requested. */
+std::string XLARuntime::deviceStatus() const {
+    return impl_->pjrt_status_;
 }
 
 // ===== Buffer Management =====
@@ -1816,8 +2703,38 @@ BufferDescriptor XLARuntime::toDevice(void* host_data,
     };
 }
 
-/** @brief Copy the host-resident contents of a buffer to host memory. */
+/** @brief Copy a device buffer's contents to host memory. CPU path is a
+ *         no-op if the pointers already alias, otherwise a memcpy. Under
+ *         PJRT, `device_buffer.data` for an actual on-device buffer is a
+ *         `PJRT_Buffer*` handle rather than host memory, and the copy goes
+ *         through PjrtClient::bufferToHost() instead of memcpy. */
 void XLARuntime::toHost(const BufferDescriptor& device_buffer, void* host_data) {
+#ifdef ESHKOL_XLA_PJRT_AVAILABLE
+    // `on_device` is what distinguishes the two: toDevice()/allocateDevice()
+    // are unchanged by this file and still hand back host-resident,
+    // on_device=false descriptors even when PJRT is active (pjrt_client.h has
+    // no device-side "allocate empty buffer" call for them to use — see
+    // s1-runtime-wiring-report.md). The only descriptors that are genuinely
+    // on_device under PJRT are the ones execute() builds internally, and
+    // execute() already copies those back out and destroys them itself before
+    // this function would ever see them — this branch exists for symmetry and
+    // for any future caller that holds one across a call boundary.
+    if (impl_->pjrt_active_ && device_buffer.on_device) {
+        auto* buffer = reinterpret_cast<PJRT_Buffer*>(device_buffer.data);
+        size_t total = 1;
+        for (auto dim : device_buffer.shape) total *= static_cast<size_t>(dim);
+        PjrtStatus status = impl_->pjrt_client_->bufferToHost(
+            buffer, host_data, total * device_buffer.element_size);
+        if (!status.ok()) {
+            // toHost() returns void — there is no channel back to the caller.
+            // stderr is the only diagnostic available here; a silently
+            // unfilled host_data would be far worse than a noisy failure.
+            std::fprintf(stderr, "eshkol: XLA PJRT toHost failed: %s\n",
+                         status.message().c_str());
+        }
+        return;
+    }
+#endif
     // CPU: data is already on host. If pointers differ, memcpy.
     if (device_buffer.data && host_data && device_buffer.data != host_data) {
         size_t total = 1;
@@ -1864,18 +2781,21 @@ void XLARuntime::getMemoryStats(size_t& allocated_bytes, size_t& peak_bytes) {
     peak_bytes = impl_->peak_bytes_;
 }
 
-/** @brief Describe the LLVM target and whether executeStableHLO() has an
- *         active PJRT device. Raw LLVM function pointers remain host-run by
- *         execute(), independently of this optional device selection. */
+/** @brief Human-readable description of this runtime's target/state, for
+ *         diagnostics. This is the string a human reads to find out whether
+ *         they are actually executing on a device or still on the LLVM-direct
+ *         CPU path — under PJRT it names the live platform and how many of
+ *         its devices are addressable, rather than just echoing `target`
+ *         (which, under PJRT, only says what StableHLO was compiled for, not
+ *         what is executing it — see initialize()). */
 std::string XLARuntime::getDescription() const {
     std::string desc = "XLA Runtime (";
     if (impl_->initialized_) {
 #ifdef ESHKOL_XLA_PJRT_AVAILABLE
         if (impl_->pjrt_active_) {
-            size_t total = impl_->pjrt_session_->client->devices().size();
-            size_t addressable = impl_->pjrt_session_->client->addressableDevices().size();
-            desc += "PJRT device active for StableHLO, platform=" +
-                    impl_->pjrt_session_->client->platformName() +
+            size_t total = impl_->pjrt_client_->devices().size();
+            size_t addressable = impl_->pjrt_client_->addressableDevices().size();
+            desc += "PJRT device execution, platform=" + impl_->pjrt_client_->platformName() +
                     ", devices=" + std::to_string(addressable) + "/" +
                     std::to_string(total) + " addressable";
             desc += ")";
