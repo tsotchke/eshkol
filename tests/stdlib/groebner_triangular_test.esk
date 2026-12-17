@@ -1,0 +1,51 @@
+;;; Positive-dimensional & zero-dimensional triangular decomposition tests
+;;; (ADR-0040 / ROADMAP.md v1.4.1).
+
+(require core.ring)
+(require core.groebner)
+
+(define *pass* 0)
+(define *fail* 0)
+
+(define (check name cond)
+  (if cond
+      (set! *pass* (+ *pass* 1))
+      (begin
+        (set! *fail* (+ *fail* 1))
+        (display "FAIL: ")
+        (display name)
+        (newline))))
+
+(define P2 (make-polys rationals '(x y) 'lex))
+(define P3 (make-polys rationals '(x y z) 'lex))
+
+;; 1. Zero-dimensional ideal <x - y, y^2 - 1> -> single triangular set of size 2
+(let* ((f1 (ring-poly P2 '((1 . (1 0)) (-1 . (0 1)))))
+       (f2 (ring-poly P2 '((1 . (0 2)) (-1 . (0 0)))))
+       (comps (groebner-triangular-decompose P2 (list f1 f2))))
+  (check "0d-single-component" (= (length comps) 1))
+  (check "0d-is-triangular" (groebner-triangular-set? P2 (car comps)))
+  (check "0d-two-polys" (= (length (car comps)) 2)))
+
+;; 2. Positive-dimensional twisted cubic <x - z^3, y - z^2> in Q[x,y,z] (dim 1)
+(let* ((g1 (ring-poly P3 '((1 . (1 0 0)) (-1 . (0 0 3)))))
+       (g2 (ring-poly P3 '((1 . (0 1 0)) (-1 . (0 0 2)))))
+       (comps (groebner-triangular-decompose P3 (list g1 g2))))
+  (check "posdim-twisted-cubic-nonempty" (>= (length comps) 1))
+  (check "posdim-twisted-cubic-triangular" (groebner-triangular-set? P3 (car comps)))
+  (check "posdim-twisted-cubic-main-vars"
+         (and (= (groebner-main-var P3 g1) 0)
+              (= (groebner-main-var P3 g2) 1))))
+
+;; 3. Unit ideal <1> -> empty decomposition
+(let* ((one-p (ring-poly P2 '((1 . (0 0)))))
+       (comps (groebner-triangular-decompose P2 (list one-p))))
+  (check "unit-ideal-empty" (null? comps)))
+
+(display "PASS: groebner_triangular_test (passed=")
+(display *pass*)
+(display " failed=")
+(display *fail*)
+(display ")")
+(newline)
+(if (> *fail* 0) (exit 1))

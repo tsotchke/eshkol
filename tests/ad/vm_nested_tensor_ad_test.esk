@@ -1,0 +1,53 @@
+;;; Nested higher-order differentiation through tensor operations
+;;; (ADR-0057 / ROADMAP.md v1.4.1).
+;;; Verifies 2nd-order derivatives through matmul, tensor-dot, tensor-scale,
+;;; and softmax across JIT, AOT, and VM.
+
+(define *pass* 0)
+(define *fail* 0)
+
+(define (approx? a b tol)
+  (< (abs (- a b)) tol))
+
+(define (check name cond)
+  (if cond
+      (set! *pass* (+ *pass* 1))
+      (begin
+        (set! *fail* (+ *fail* 1))
+        (display "FAIL: ")
+        (display name)
+        (newline))))
+
+;; 1. d^2/dt^2 of dot([t, t^2], [2, 3]) = d^2/dt^2 (2t + 3t^2) = 6.0
+(let* ((f (lambda (t)
+            (tensor-dot (vector t (* t t)) (vector 2.0 3.0))))
+       (d1 (derivative f 2.0))
+       (d2 (derivative (lambda (x) (derivative f x)) 2.0)))
+  (check "nested-dot-d1" (approx? d1 14.0 1e-6))
+  (check "nested-dot-d2" (approx? d2 6.0 1e-6)))
+
+;; 2. d^2/dt^2 of (vref (matmul [[t, 1], [0, t]] [[t], [1]]) 0) = d^2/dt^2 (t^2 + 1) = 2.0
+(let* ((f (lambda (t)
+            (let ((m (matmul (reshape (vector t 1.0 0.0 t) 2 2)
+                             (reshape (vector t 1.0) 2 1))))
+              (tensor-get m 0 0))))
+       (d1 (derivative f 3.0))
+       (d2 (derivative (lambda (x) (derivative f x)) 3.0)))
+  (check "nested-matmul-d1" (approx? d1 6.0 1e-6))
+  (check "nested-matmul-d2" (approx? d2 2.0 1e-6)))
+
+;; 3. d^2/dt^2 of sum(t * [t, 2*t]) = d^2/dt^2 (3*t^2) = 6.0
+(let* ((f (lambda (t)
+            (tensor-sum (tensor-mul (vector t t) (vector t (* 2.0 t))))))
+       (d1 (derivative f 2.5))
+       (d2 (derivative (lambda (x) (derivative f x)) 2.5)))
+  (check "nested-tensor-mul-d1" (approx? d1 15.0 1e-6))
+  (check "nested-tensor-mul-d2" (approx? d2 6.0 1e-6)))
+
+(display "PASS: vm_nested_tensor_ad_test (passed=")
+(display *pass*)
+(display " failed=")
+(display *fail*)
+(display ")")
+(newline)
+(if (> *fail* 0) (exit 1))

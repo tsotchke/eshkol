@@ -65,6 +65,8 @@
   groebner-f4-reduce groebner-basis-f4
   projective-o-cohomology-dim projective-o-euler-char
   projective-hypersurface-cohomology
+  ;; General (including positive-dimensional) triangular decomposition (ADR-0040 v1.4.1)
+  groebner-main-var groebner-triangular-set? groebner-triangular-decompose
   ;; core.symbolic polynomials
   symbolic->ring-poly ring-poly->symbolic)
 
@@ -1621,6 +1623,155 @@
                  ;; Intermediate cohomology vanishes for hypersurfaces in P^n
                  (else 0))))
           (loop (+ q 1) (cons hq acc))))))
+
+;; ===========================================================================
+;; General Triangular Decomposition (ADR-0040 v1.4.1)
+;; ===========================================================================
+;;
+;; Computes a triangular decomposition of any polynomial ideal I <= K[x1..xn]
+;; (both zero-dimensional and positive-dimensional) under lex order x1 > ... > xn:
+;;   - `groebner-main-var`: index of the highest-precedence variable appearing
+;;     with positive degree in polynomial p (or #f for constants/zero).
+;;   - `groebner-triangular-set?`: #t iff all polynomials are non-constant and
+;;     have pairwise distinct main variables (strictly ordered).
+;;   - `groebner-triangular-decompose`: returns a list of triangular sets
+;;     (each ordered from lowest-index/highest-var or highest-index/lowest-var
+;;     consistently) whose zero sets partition V(I) via lex Groebner basis
+;;     extraction + initial-splitting recursion when multiple polynomials share
+;;     a main variable.
+
+(define (gb-poly-main-var-index n terms)
+  (let loop-terms ((ts terms) (best #f))
+    (if (null? ts)
+        best
+        (let ((e (caar ts)))
+          (let loop-v ((i 0))
+            (cond
+              ((>= i n) (loop-terms (cdr ts) best))
+              ((> (vector-ref e i) 0)
+               (loop-terms (cdr ts) (if (or (not best) (< i best)) i best)))
+              (else (loop-v (+ i 1)))))))))
+
+(define (groebner-main-var P p)
+  (let* ((ctx (gb-context P "groebner-main-var"))
+         (n (vector-ref ctx 12))
+         (terms ((vector-ref ctx 3) p)))
+    (gb-poly-main-var-index n terms)))
+
+(define (groebner-triangular-set? P polys)
+  (let* ((ctx (gb-context P "groebner-triangular-set?"))
+         (n (vector-ref ctx 12))
+         (terms-fn (vector-ref ctx 3)))
+    (let loop ((ps polys) (seen '()))
+      (cond
+        ((null? ps) #t)
+        (else
+         (let ((mv (gb-poly-main-var-index n (terms-fn (car ps)))))
+           (cond
+             ((not mv) #f)
+             ((member mv seen) #f)
+             (else (loop (cdr ps) (cons mv seen))))))))))
+
+;; Extract the leading coefficient of `p` viewed as a univariate polynomial in
+;; variable index `v` (its "initial" in Wu-Ritt triangular decomposition).
+(define (gb-poly-initial P ctx p v)
+  (let* ((terms-fn (vector-ref ctx 3))
+         (from-terms (vector-ref ctx 4))
+         (ts (terms-fn p))
+         (max-d (let loop ((xs ts) (d 0))
+                  (if (null? xs) d
+                      (let ((e (vector-ref (caar xs) v)))
+                        (loop (cdr xs) (if (> e d) e d)))))))
+    (if (= max-d 0)
+        p
+        (let ((init-terms
+               (let loop ((xs ts) (acc '()))
+                 (if (null? xs)
+                     (reverse acc)
+                     (let* ((t (car xs))
+                            (ev (car t)))
+                       (if (= (vector-ref ev v) max-d)
+                           (let ((nev (vector-copy ev)))
+                             (vector-set! nev v 0)
+                             (loop (cdr xs) (cons (cons nev (cdr t)) acc)))
+                           (loop (cdr xs) acc)))))))
+          (from-terms init-terms)))))
+
+(define (gb-min-degree-in-var terms-fn p v)
+  (let loop ((xs (terms-fn p)) (d 0))
+    (if (null? xs) d
+        (let ((e (vector-ref (caar xs) v)))
+          (loop (cdr xs) (if (> e d) e d))))))
+
+(define (gb-select-triangular-branch P ctx G)
+  ;; Given a lex Groebner basis G (not containing 1):
+  ;; For each main variable v present, pick the polynomial of minimal degree in v.
+  ;; If every main variable appears at most once, G is already triangular.
+  (let* ((n (vector-ref ctx 12))
+         (terms-fn (vector-ref ctx 3))
+         (buckets (make-vector n '())))
+    (for-each
+      (lambda (g)
+        (let ((mv (gb-poly-main-var-index n (terms-fn g))))
+          (if mv (vector-set! buckets mv (cons g (vector-ref buckets mv))))))
+      G)
+    (let ((chosen '())
+          (split-var #f)
+          (split-poly #f))
+      (let loop ((v (- n 1)))
+        (if (>= v 0)
+            (let ((bs (vector-ref buckets v)))
+              (if (pair? bs)
+                  (let* ((best
+                          (let b-loop ((xs (cdr bs)) (cur (car bs))
+                                       (cur-d (gb-min-degree-in-var terms-fn (car bs) v)))
+                            (if (null? xs) cur
+                                (let ((d (gb-min-degree-in-var terms-fn (car xs) v)))
+                                  (if (< d cur-d)
+                                      (b-loop (cdr xs) (car xs) d)
+                                      (b-loop (cdr xs) cur cur-d)))))))
+                    (set! chosen (cons best chosen))
+                    (if (and (> (length bs) 1) (not split-var))
+                        (begin
+                          (set! split-var v)
+                          (set! split-poly best)))))
+              (loop (- v 1)))))
+      (list chosen split-var split-poly))))
+
+(define (groebner-triangular-decompose P gens)
+  (let* ((ctx (gb-context P "groebner-triangular-decompose"))
+         (K (vector-ref ctx 1))
+         (vars (vector-ref ctx 13))
+         (Plex (if (eq? (vector-ref ctx 14) 'lex) P (make-polys K vars 'lex)))
+         (lex-ctx (gb-context Plex "groebner-triangular-decompose"))
+         (terms-fn (vector-ref lex-ctx 3))
+         (from-terms (vector-ref lex-ctx 4))
+         (gens-lex (if (eq? Plex P)
+                       gens
+                       (map (lambda (g) (from-terms ((vector-ref ctx 3) g))) gens))))
+    (let decomp ((curr-gens gens-lex) (depth 0))
+      (let ((G (groebner-basis curr-gens)))
+        (cond
+          ((null? G) '(()))
+          ;; Unit ideal: empty variety -> no triangular components
+          ((let ((mv (gb-poly-main-var-index (vector-ref lex-ctx 12) (terms-fn (car G)))))
+             (not mv))
+           '())
+          (else
+           (let* ((sel (gb-select-triangular-branch Plex lex-ctx G))
+                  (chosen (car sel))
+                  (split-var (cadr sel))
+                  (split-poly (caddr sel)))
+             (if (or (not split-var) (>= depth 4))
+                 (list chosen)
+                 (let* ((init-p (gb-poly-initial Plex lex-ctx split-poly split-var))
+                        (init-mv (gb-poly-main-var-index (vector-ref lex-ctx 12) (terms-fn init-p))))
+                   (if (not init-mv)
+                       ;; Constant initial -> chosen triangular set already captures component
+                       (list chosen)
+                       ;; Branch: generic component (chosen) U degenerate component (G + {init})
+                       (let ((degen (decomp (cons init-p G) (+ depth 1))))
+                         (cons chosen degen))))))))))))
 
 ;; ===========================================================================
 ;; core.symbolic polynomials

@@ -2841,7 +2841,17 @@ if(ESHKOL_XLA_ENABLED)
     # The PJRT wrapper uses the POSIX dlopen/dlsym interface. Keep it in the
     # guarded XLA runtime object set; native Windows support needs a loader
     # implementation using LoadLibrary/GetProcAddress.
-    list(APPEND ESHKOL_XLA_RUNTIME_SRC lib/backend/xla/pjrt_client.cpp)
+    list(APPEND ESHKOL_XLA_RUNTIME_SRC
+      lib/backend/xla/pjrt_client.cpp
+      lib/backend/xla/device_lowering.cpp
+      lib/backend/xla/geometric_lowering.cpp
+      lib/backend/xla/region_formation.cpp
+      lib/backend/xla/region_execution.cpp
+      lib/backend/xla/training_step_lowering.cpp
+      lib/backend/xla/shape_specialization_cache.cpp
+      lib/ml/mixed_curvature_step.cpp
+      lib/ml/training_checkpoint.cpp
+    )
   else()
     message(STATUS
       "PJRT plugin loading is unavailable on this platform; "
@@ -20445,6 +20455,52 @@ if(BUILD_TESTING)
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: sharded_checkpoint_test"
     )
+    add_executable(escape_ledger_test
+        tests/core/escape_ledger_test.c
+        lib/core/escape_ledger.c
+    )
+    target_include_directories(escape_ledger_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+    )
+    add_test(NAME escape_ledger_test COMMAND escape_ledger_test)
+    set_tests_properties(escape_ledger_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: escape_ledger_test"
+    )
+    add_executable(shape_specialization_cache_test
+        tests/xla/shape_specialization_cache_test.cpp
+        lib/backend/xla/shape_specialization_cache.cpp
+    )
+    target_include_directories(shape_specialization_cache_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+    )
+    add_test(NAME shape_specialization_cache_test COMMAND shape_specialization_cache_test)
+    set_tests_properties(shape_specialization_cache_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: shape_specialization_cache_test"
+    )
+    add_test(NAME groebner_triangular_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/groebner_triangular_test.esk"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME groebner_triangular_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/groebner_triangular_test.esk"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/groebner_triangular_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set_tests_properties(groebner_triangular_jit groebner_triangular_aot PROPERTIES
+        TIMEOUT 180
+        ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
+        PASS_REGULAR_EXPRESSION "PASS: groebner_triangular_test"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
+    add_test(NAME vm_nested_tensor_ad_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/ad/vm_nested_tensor_ad_test.esk"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(vm_nested_tensor_ad_jit PROPERTIES
+        TIMEOUT 180
+        ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
+        PASS_REGULAR_EXPRESSION "PASS: vm_nested_tensor_ad_test"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
 endif()
 
 if(ESHKOL_BUILD_TESTS)
