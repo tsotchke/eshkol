@@ -214,7 +214,7 @@ code, pre { font-family: var(--font-mono); }
 
 /* ── Cards ── */
 .card {
-  background: linear-gradient(180deg, rgba(20, 25, 37, 0.88) 0%, rgba(15, 19, 28, 0.94) 100%) !important;
+  background: linear-gradient(180deg, rgba(28, 16, 23, 0.88) 0%, rgba(19, 11, 16, 0.94) 100%) !important;
   border: 1px solid var(--border) !important;
   border-radius: var(--radius) !important;
   padding: 26px;
@@ -310,7 +310,7 @@ code {
 .eshkol-install-bar {
   margin-top: 24px;
   margin-bottom: 24px;
-  background: rgba(9, 12, 18, 0.92);
+  background: rgba(14, 8, 12, 0.92);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   overflow: hidden;
@@ -322,7 +322,7 @@ code {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  background: rgba(23, 29, 43, 0.72);
+  background: rgba(32, 18, 26, 0.72);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
@@ -458,7 +458,7 @@ code {
   justify-content: space-between;
   gap: 16px;
   padding: 16px 22px;
-  background: rgba(23, 29, 43, 0.76);
+  background: rgba(32, 18, 26, 0.76);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
@@ -497,7 +497,7 @@ code {
   font-family: var(--font-mono);
   font-size: 0.73rem;
   font-weight: 500;
-  background: rgba(9, 12, 18, 0.85);
+  background: rgba(14, 8, 12, 0.85);
   border: 1px solid var(--border-strong);
   color: var(--text-1);
 }
@@ -528,7 +528,7 @@ code {
   color: var(--text-2);
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(9, 12, 18, 0.72);
+  background: rgba(14, 8, 12, 0.72);
   border: 1px solid var(--border);
   min-width: 72px;
   text-align: center;
@@ -605,7 +605,7 @@ code {
   font-size: 0.72rem;
   color: var(--text-3);
   border-top: 1px solid var(--border);
-  background: rgba(9, 12, 18, 0.86);
+  background: rgba(14, 8, 12, 0.86);
 }
 .eshkol-studio-controls {
   padding: 18px 20px;
@@ -624,7 +624,7 @@ code {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  background: rgba(9, 12, 18, 0.75);
+  background: rgba(14, 8, 12, 0.75);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
@@ -661,7 +661,7 @@ code {
   align-items: center;
   gap: 4px;
   padding: 3px;
-  background: rgba(9, 12, 18, 0.85);
+  background: rgba(14, 8, 12, 0.85);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
@@ -1146,7 +1146,7 @@ code {
 }
 .eshkol-examples-search {
   width: 100%;
-  background: rgba(9, 12, 18, 0.9);
+  background: rgba(14, 8, 12, 0.9);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 9px 13px;
@@ -1291,7 +1291,7 @@ code {
 }
 .eshkol-docs-search input {
   width: 100%;
-  background: rgba(9, 12, 18, 0.85);
+  background: rgba(14, 8, 12, 0.85);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   padding: 8px 34px 8px 12px;
@@ -1613,7 +1613,7 @@ html, body { overflow-x: hidden; max-width: 100vw; }
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid rgba(212, 168, 83, 0.28);
-  background: rgba(7, 9, 13, 0.92);
+  background: rgba(11, 6, 9, 0.92);
   color: #f3efe6;
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.74rem;

@@ -4417,40 +4417,69 @@ class EshkolRuntime {
                     const ctx = canvas.getContext('2d');
                     if (!ctx) return 0;
                     if (modeIdx === 0 || modeIdx === 2) {
-                        if (!rt._vmOffscreen) {
+                        const GW = 32, GH = 18, RW = 240, RH = 135;
+                        if (!rt._vmOffscreen || rt._vmOffscreen.width !== RW) {
                             rt._vmOffscreen = document.createElement('canvas');
-                            rt._vmOffscreen.width = 32; rt._vmOffscreen.height = 18;
+                            rt._vmOffscreen.width = RW; rt._vmOffscreen.height = RH;
                             rt._vmOffCtx = rt._vmOffscreen.getContext('2d');
-                            rt._vmImg = rt._vmOffCtx.createImageData(32, 18);
+                            rt._vmImg = rt._vmOffCtx.createImageData(RW, RH);
+                            rt._vmGridD = new Float32Array(GW * GH);
+                            rt._vmGridNx = new Float32Array(GW * GH);
+                            rt._vmGridNy = new Float32Array(GW * GH);
                         }
-                        const lines = out.trim().split('\n'), data = rt._vmImg.data;
-                        for (let i = 0; i < Math.min(lines.length, 32 * 18); i++) {
-                            const idx = i * 4;
-                            if (modeIdx === 0) {
+                        const lines = out.trim().split('\n');
+                        const gD = rt._vmGridD, gNx = rt._vmGridNx, gNy = rt._vmGridNy;
+                        const count = Math.min(lines.length, GW * GH);
+                        if (modeIdx === 0) {
+                            for (let i = 0; i < count; i++) {
                                 const p = lines[i].trim().split(/\s+/);
-                                const d = parseFloat(p[0]) || 0, nx = parseFloat(p[1]) || 0, ny = parseFloat(p[2]) || 0;
-                                const light = Math.max(0, nx * 0.58 - ny * 0.72 + 0.44);
-                                if (d < 0) {
-                                    const rim = Math.exp(d * 5.2), spec = Math.pow(light, 5) * 0.52;
-                                    data[idx] = Math.min(255, 38 + light * 172 + rim * 48 + spec * 120);
-                                    data[idx + 1] = Math.min(255, 34 + light * 132 + rim * 40 + spec * 95);
-                                    data[idx + 2] = Math.min(255, 28 + light * 64 + rim * 26 + spec * 45);
-                                } else {
-                                    const line = Math.pow(0.5 + 0.5 * Math.cos(d * a0 * Math.PI), 10) * Math.exp(-d * 1.45);
-                                    const glow = Math.exp(-d * 6.5);
-                                    data[idx] = Math.min(255, 9 + glow * 80 + line * 42);
-                                    data[idx + 1] = Math.min(255, 12 + glow * 115 + line * 145);
-                                    data[idx + 2] = Math.min(255, 19 + glow * 110 + line * 140);
-                                }
-                            } else {
-                                const v = Math.max(-1, Math.min(1, (parseFloat(lines[i]) || 0) * 1.15));
-                                const c = Math.pow(0.5 + 0.5 * Math.cos(v * 14), 12) * Math.abs(v) * 45;
-                                const a = Math.abs(v);
-                                data[idx] = Math.min(255, 11 + a * (v >= 0 ? 212 : 79) + c);
-                                data[idx + 1] = Math.min(255, 14 + a * (v >= 0 ? 168 : 209) + c);
-                                data[idx + 2] = Math.min(255, 22 + a * (v >= 0 ? 83 : 197) + c);
+                                gD[i] = parseFloat(p[0]) || 0;
+                                gNx[i] = parseFloat(p[1]) || 0;
+                                gNy[i] = parseFloat(p[2]) || 0;
                             }
-                            data[idx + 3] = 255;
+                        } else {
+                            for (let i = 0; i < count; i++) {
+                                gD[i] = parseFloat(lines[i]) || 0;
+                            }
+                        }
+                        const data = rt._vmImg.data;
+                        const sx = (GW - 1) / (RW - 1), sy = (GH - 1) / (RH - 1);
+                        for (let py = 0; py < RH; py++) {
+                            const fy = py * sy, y0 = fy | 0, y1 = y0 < GH - 1 ? y0 + 1 : y0, ty = fy - y0;
+                            const r0 = y0 * GW, r1 = y1 * GW;
+                            for (let px = 0; px < RW; px++) {
+                                const fx = px * sx, x0 = fx | 0, x1 = x0 < GW - 1 ? x0 + 1 : x0, tx = fx - x0;
+                                const i00 = r0 + x0, i10 = r0 + x1, i01 = r1 + x0, i11 = r1 + x1;
+                                const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+                                const idx = (py * RW + px) * 4;
+                                if (modeIdx === 0) {
+                                    const d = gD[i00] * w00 + gD[i10] * w10 + gD[i01] * w01 + gD[i11] * w11;
+                                    const nx = gNx[i00] * w00 + gNx[i10] * w10 + gNx[i01] * w01 + gNx[i11] * w11;
+                                    const ny = gNy[i00] * w00 + gNy[i10] * w10 + gNy[i01] * w01 + gNy[i11] * w11;
+                                    const light = Math.max(0, nx * 0.58 - ny * 0.72 + 0.44);
+                                    if (d < 0) {
+                                        const rim = Math.exp(d * 5.2), spec = Math.pow(light, 5) * 0.52;
+                                        data[idx] = Math.min(255, 48 + light * 168 + rim * 48 + spec * 120);
+                                        data[idx + 1] = Math.min(255, 34 + light * 128 + rim * 38 + spec * 92);
+                                        data[idx + 2] = Math.min(255, 24 + light * 58 + rim * 22 + spec * 40);
+                                    } else {
+                                        const line = Math.pow(0.5 + 0.5 * Math.cos(d * a0 * Math.PI), 10) * Math.exp(-d * 1.45);
+                                        const glow = Math.exp(-d * 6.5);
+                                        data[idx] = Math.min(255, 16 + glow * 135 + line * 165);
+                                        data[idx + 1] = Math.min(255, 10 + glow * 44 + line * 62);
+                                        data[idx + 2] = Math.min(255, 14 + glow * 82 + line * 102);
+                                    }
+                                } else {
+                                    const rawV = gD[i00] * w00 + gD[i10] * w10 + gD[i01] * w01 + gD[i11] * w11;
+                                    const v = Math.max(-1, Math.min(1, rawV * 1.15));
+                                    const c = Math.pow(0.5 + 0.5 * Math.cos(v * 14), 12) * Math.abs(v) * 45;
+                                    const a = Math.abs(v);
+                                    data[idx] = Math.min(255, 16 + a * (v >= 0 ? 212 : 184) + c);
+                                    data[idx + 1] = Math.min(255, 10 + a * (v >= 0 ? 168 : 54) + c);
+                                    data[idx + 2] = Math.min(255, 14 + a * (v >= 0 ? 83 : 112) + c);
+                                }
+                                data[idx + 3] = 255;
+                            }
                         }
                         rt._vmOffCtx.putImageData(rt._vmImg, 0, 0);
                         ctx.imageSmoothingEnabled = true;
@@ -4458,10 +4487,10 @@ class EshkolRuntime {
                     } else if (modeIdx === 1 && rt._vmOrbital) {
                         const W = canvas.width, H = canvas.height, aspect = W / H;
                         const toS = (wx, wy) => [(wx / (aspect * 1.45) * 0.5 + 0.5) * W, (wy / 1.45 * 0.5 + 0.5) * H];
-                        ctx.fillStyle = '#07090d'; ctx.fillRect(0, 0, W, H);
+                        ctx.fillStyle = '#0b0609'; ctx.fillRect(0, 0, W, H);
                         const [s1x, s1y] = toS(-a0 * a1, 0), [s2x, s2y] = toS((1 - a0) * a1, 0);
-                        ctx.fillStyle = '#e7c882'; ctx.beginPath(); ctx.arc(s1x, s1y, 5, 0, Math.PI * 2); ctx.fill();
-                        ctx.fillStyle = '#4fd1c5'; ctx.beginPath(); ctx.arc(s2x, s2y, 4.5, 0, Math.PI * 2); ctx.fill();
+                        ctx.fillStyle = '#f0d796'; ctx.beginPath(); ctx.arc(s1x, s1y, 5, 0, Math.PI * 2); ctx.fill();
+                        ctx.fillStyle = '#e889b0'; ctx.beginPath(); ctx.arc(s2x, s2y, 4.5, 0, Math.PI * 2); ctx.fill();
                         const lines = out.trim().split('\n');
                         for (let i = 0; i < Math.min(lines.length, rt._vmOrbital.length); i++) {
                             const p = lines[i].trim().split(/\s+/).map(Number);
