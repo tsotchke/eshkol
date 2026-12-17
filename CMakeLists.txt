@@ -20674,6 +20674,21 @@ if(BUILD_TESTING)
             TIMEOUT 60
             PASS_REGULAR_EXPRESSION "PASS: hir_opt_test"
         )
+        add_executable(hir_exec_differential_test
+            tests/hir/hir_exec_differential_test.cpp
+        )
+        target_compile_definitions(hir_exec_differential_test PRIVATE ESHKOL_LLVM_BACKEND_ENABLED)
+        target_include_directories(hir_exec_differential_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/inc
+            ${CMAKE_CURRENT_BINARY_DIR}/inc
+            ${LLVM_INCLUDE_DIRS}
+        )
+        target_link_libraries(hir_exec_differential_test PRIVATE eshkol-static ${LLVM_LDFLAGS_LIST} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+        add_test(NAME hir_exec_differential_test COMMAND hir_exec_differential_test)
+        set_tests_properties(hir_exec_differential_test PROPERTIES
+            TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "PASS: hir_exec_differential_test"
+        )
     endif()
     add_test(NAME zx_compact_extract_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/zx_compact_extract_test.esk"
