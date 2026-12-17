@@ -2385,6 +2385,15 @@ foreach(_eshkol_codegen_src
     lib/backend/module_init_codegen.cpp
     lib/backend/builtin_factory_codegen.cpp
     lib/backend/repl_resolution_codegen.cpp
+    lib/backend/llvm_codegen_numeric.cpp
+    lib/backend/llvm_codegen_control_flow.cpp
+    lib/backend/llvm_codegen_tco_guard.cpp
+    lib/backend/llvm_codegen_tensor_ops.cpp
+    lib/backend/llvm_codegen_prng_signal.cpp
+    lib/backend/llvm_codegen_bitwise.cpp
+    lib/backend/llvm_codegen_closures.cpp
+    lib/backend/llvm_codegen_symbolic_quoted.cpp
+    lib/backend/llvm_codegen_builtins_workspace.cpp
 )
     if(NOT "${_eshkol_codegen_src}" IN_LIST LIB_SRC)
         list(APPEND LIB_SRC "${_eshkol_codegen_src}")
