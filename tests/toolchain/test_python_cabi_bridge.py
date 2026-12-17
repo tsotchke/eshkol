@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+from fractions import Fraction
 import math
 import os
 import pathlib
@@ -35,6 +37,14 @@ KERNEL_SRC = r"""
 
 (define (cabi-make-matrix a b c d)
   (reshape (vector a b c d) 2 2))
+
+(define (cabi-rational-sum a b) (+ a b))
+
+(define (cabi-exact-third) (/ 1 3))
+
+(define (cabi-exact-bignum) (expt 2 100))
+
+(define (cabi-exact-big-rational) (/ 1 (expt 2 100)))
 """
 
 
@@ -95,6 +105,57 @@ class PythonCabiBridgeTest(unittest.TestCase):
         self.assertTrue(lib_cached.cache_hit)
         self.assertEqual(lib_cached.path, lib.path)
         self.assertAlmostEqual(lib_cached.call("cabi-cube-deriv", 4.0), 48.0, places=9)
+
+    def test_w5_exactness_and_silent_demotion_refusal(self) -> None:
+        lib = esk.compile_library(
+            KERNEL_SRC,
+            eshkol_run=self.compiler,
+            opt_level=0,
+            cache_dir=self.cache_dir,
+        )
+
+        # 1. Exact rational return from Eshkol -> Python Fraction (0 precision loss)
+        third = lib.call("cabi-exact-third")
+        self.assertIsInstance(third, Fraction)
+        self.assertEqual(third, Fraction(1, 3))
+
+        # 2. Exact Fraction roundtrip Python -> Eshkol -> Python: 1/3 + 1/6 == 1/2
+        half = lib.call("cabi-rational-sum", Fraction(1, 3), Fraction(1, 6))
+        self.assertIsInstance(half, Fraction)
+        self.assertEqual(half, Fraction(1, 2))
+
+        # 3. Exact arbitrary-precision bignum return & roundtrip: 2^100
+        big = lib.call("cabi-exact-bignum")
+        self.assertIsInstance(big, int)
+        self.assertEqual(big, 1 << 100)
+        big_sum = lib.call("cabi-add", 1 << 100, (1 << 100) + 7)
+        self.assertIsInstance(big_sum, int)
+        self.assertEqual(big_sum, (1 << 101) + 7)
+
+        # 4. Exact big rational return: 1 / 2^100
+        big_rat = lib.call("cabi-exact-big-rational")
+        self.assertIsInstance(big_rat, Fraction)
+        self.assertEqual(big_rat, Fraction(1, 1 << 100))
+
+        # 5. Silent-demotion refusal gate on raw pack_value
+        with self.assertRaises(esk.ExactnessDemotionError):
+            esk.pack_value(Fraction(1, 3))
+        with self.assertRaises(esk.ExactnessDemotionError):
+            esk.pack_value(Decimal("0.1"))
+        with self.assertRaises(esk.ExactnessDemotionError):
+            esk.pack_value(1 << 100)
+
+        # 6. Explicit opt-in demotion succeeds cleanly
+        tv_demoted = esk.pack_value(Fraction(1, 4), allow_inexact_demotion=True)
+        self.assertEqual(esk.unpack_value(tv_demoted), 0.25)
+
+        # 7. Exact NumPy boundary preserves Fraction without float64 demotion
+        exact_arr = esk.to_numpy_exact([Fraction(1, 3), Fraction(2, 3)])
+        if esk._np is not None:
+            self.assertEqual(exact_arr.dtype, object)
+            self.assertEqual(exact_arr[0], Fraction(1, 3))
+        else:
+            self.assertEqual(exact_arr, [Fraction(1, 3), Fraction(2, 3)])
 
 
 if __name__ == "__main__":

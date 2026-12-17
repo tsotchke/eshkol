@@ -522,6 +522,40 @@ if(NOT ESHKOL_PGO STREQUAL "OFF")
     endif()
 endif()
 
+# Whole-Program Optimization / Link-Time Optimization (v1.3.0 / ADR-0007):
+# Enables cross-module inlining and dead code elimination across the compiler
+# and runtime libraries.
+set(ESHKOL_LTO "OFF" CACHE STRING
+    "Whole-program LTO mode: OFF | thin | full")
+set_property(CACHE ESHKOL_LTO PROPERTY STRINGS OFF thin full)
+if(NOT ESHKOL_LTO STREQUAL "OFF")
+    if(ESHKOL_LTO STREQUAL "thin" OR ESHKOL_LTO STREQUAL "full")
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            message(STATUS "Whole-Program LTO: ENABLED (${ESHKOL_LTO})")
+            add_compile_options(-flto=${ESHKOL_LTO} -ffunction-sections -fdata-sections)
+            add_link_options(-flto=${ESHKOL_LTO})
+            if(APPLE)
+                add_link_options(-Wl,-dead_strip)
+            elseif(UNIX)
+                add_link_options(-Wl,--gc-sections)
+            endif()
+            add_compile_definitions(ESHKOL_LTO_ENABLED=1)
+        else()
+            include(CheckIPOSupported)
+            check_ipo_supported(RESULT ESHKOL_IPO_OK OUTPUT ESHKOL_IPO_ERR)
+            if(ESHKOL_IPO_OK)
+                message(STATUS "Whole-Program LTO: ENABLED via CMake IPO (${ESHKOL_LTO})")
+                set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+                add_compile_definitions(ESHKOL_LTO_ENABLED=1)
+            else()
+                message(WARNING "ESHKOL_LTO=${ESHKOL_LTO} requested but IPO not supported: ${ESHKOL_IPO_ERR}")
+            endif()
+        endif()
+    else()
+        message(FATAL_ERROR "ESHKOL_LTO must be OFF, thin, or full (got '${ESHKOL_LTO}')")
+    endif()
+endif()
+
 if(ESHKOL_ENABLE_LSAN)
     # LSan standalone — only valid when NOT combined with ASan (ASan
     # enables LSan automatically). Useful on Linux for leak-only CI.
@@ -5290,8 +5324,33 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
         PASS_REGULAR_EXPRESSION "PASS: groebner_f4_cohomology_test"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
+    add_test(NAME core_utility_modules_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/core_utility_modules_test.esk"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME core_utility_modules_aot COMMAND ${CMAKE_COMMAND}
+        "-DESHKOL_RUN=$<TARGET_FILE:eshkol-run>"
+        "-DESHKOL_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/core_utility_modules_test.esk"
+        "-DESHKOL_BINARY=${CMAKE_CURRENT_BINARY_DIR}/core_utility_modules_aot${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DESHKOL_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_stdlib_aot.cmake")
+    set_tests_properties(core_utility_modules_jit core_utility_modules_aot PROPERTIES
+        TIMEOUT 180
+        ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
+        PASS_REGULAR_EXPRESSION "PASS: core_utility_modules_test"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME core_module_coverage
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_core_module_coverage.py")
+        set_tests_properties(core_module_coverage PROPERTIES TIMEOUT 60)
+        add_test(NAME shell_hardening_wave1
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_shell_hardening.py")
+        set_tests_properties(shell_hardening_wave1 PROPERTIES TIMEOUT 60)
+        add_test(NAME python_cabi_exactness_bridge
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_python_cabi_bridge.py")
+        set_tests_properties(python_cabi_exactness_bridge PROPERTIES
+            TIMEOUT 120
+            ENVIRONMENT "ESHKOL_RUN=$<TARGET_FILE:eshkol-run>;ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
         add_test(NAME groebner_sympy_crosscheck
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/groebner_sympy_crosscheck.py" compare
                 --eshkol-run $<TARGET_FILE:eshkol-run> --engines jit,aot

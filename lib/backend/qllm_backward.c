@@ -406,3 +406,9 @@ typedef struct {
     uint32_t flags;
 } QlmwHeaderV4;
 
+/* ADR-0012 Stage 5: QLMW v3/v4 stores flat IEEE-754 weight/optimizer arrays
+ * independent of the host's in-memory object header size (8B ABI v1 vs 16B
+ * ABI v2). Header size is pinned at 36 bytes across all builds. */
+#define QLMW_FLAG_OBJECT_ABI_V2 0x01u
+_Static_assert(sizeof(QlmwHeaderV4) == 36, "QLMW v4 header layout must remain 36 bytes across ABI v1/v2");
+

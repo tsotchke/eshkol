@@ -1419,6 +1419,7 @@ static struct option long_options[] = {
      * Data nesting has no limit and none is configurable. */
     {"max-source-bytes", required_argument, nullptr, 270},
     {"specialize-known-procs", no_argument, nullptr, 272},
+    {"lto", optional_argument, nullptr, 273},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -4555,6 +4556,7 @@ static int eshkol_run_main(int argc, char **argv)
     char *output = nullptr;
     char *eval_expr = nullptr;  // For -e/--eval flag
     bool specialize_known_procs = false;
+    std::string lto_mode;       // --lto[=thin|full] whole-program optimization
     uint8_t run_mode = 0;       // For -r/--run flag (JIT run file)
     const char* profile_name = nullptr;
     const char* target_triple = nullptr;
@@ -4577,6 +4579,15 @@ static int eshkol_run_main(int argc, char **argv)
         case 272:
             specialize_known_procs = true;
             break;
+        case 273: {
+            std::string mode = (optarg && *optarg) ? std::string(optarg) : "thin";
+            if (mode != "thin" && mode != "full") {
+                eshkol_error("--lto expects 'thin' or 'full' (got '%s')", mode.c_str());
+                return 1;
+            }
+            lto_mode = mode;
+            break;
+        }
         case 'd':
             debug_mode = 1;
             eshkol_set_logger_level(ESHKOL_DEBUG);
@@ -4740,6 +4751,11 @@ static int eshkol_run_main(int argc, char **argv)
             printf("xla=on\n");
 #else
             printf("xla=off\n");
+#endif
+#if defined(ESHKOL_LTO_ENABLED)
+            printf("lto=on\n");
+#else
+            printf("lto=off\n");
 #endif
             /* Tensor element dtypes this build supports (brief §1, ESH-0020).
              * Storage is f64 bit patterns; dtype records logical precision and
@@ -6382,6 +6398,14 @@ static int eshkol_run_main(int argc, char **argv)
         } else {
 #ifndef _WIN32
             link_args.emplace_back("-fPIE");
+#endif
+        }
+        if (!lto_mode.empty()) {
+            link_args.emplace_back("-flto=" + lto_mode);
+#ifdef __APPLE__
+            link_args.emplace_back("-Wl,-dead_strip");
+#elif !defined(_WIN32)
+            link_args.emplace_back("-Wl,--gc-sections");
 #endif
         }
 

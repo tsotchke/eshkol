@@ -20,6 +20,8 @@ Example:
 from __future__ import annotations
 
 import ctypes
+from decimal import Decimal
+from fractions import Fraction
 import hashlib
 import os
 import pathlib
@@ -50,6 +52,15 @@ ESHKOL_VALUE_INEXACT_FLAG = 0x20
 HEAP_SUBTYPE_STRING = 1
 HEAP_SUBTYPE_VECTOR = 2
 HEAP_SUBTYPE_TENSOR = 3
+HEAP_SUBTYPE_BIGNUM = 11
+HEAP_SUBTYPE_RATIONAL = 19
+
+_INT64_MIN = -(1 << 63)
+_INT64_MAX = (1 << 63) - 1
+
+
+class ExactnessDemotionError(ValueError):
+    """Raised when an exact numeric value would be silently demoted to float64."""
 
 
 class _TaggedData(ctypes.Union):
@@ -93,8 +104,55 @@ class _TensorStruct(ctypes.Structure):
     ]
 
 
-def pack_value(value: Any) -> EshkolTaggedValue:
-    """Pack a Python scalar (`int`, `float`, `bool`, `None`) into `EshkolTaggedValue`."""
+class _BignumStruct(ctypes.Structure):
+    """Exact layout of `eshkol_bignum_t` (inc/eshkol/core/bignum.h)."""
+
+    _fields_ = [
+        ("sign", ctypes.c_int32),
+        ("num_limbs", ctypes.c_uint32),
+    ]
+
+
+class _RationalStruct(ctypes.Structure):
+    """Exact layout of `eshkol_rational_t` (inc/eshkol/core/rational.h)."""
+
+    _fields_ = [
+        ("numerator", ctypes.c_int64),
+        ("denominator", ctypes.c_int64),
+        ("is_big", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32),
+        ("big_num", ctypes.c_void_p),
+        ("big_den", ctypes.c_void_p),
+    ]
+
+
+def _unpack_bignum_ptr(ptr: int) -> int:
+    bn = _BignumStruct.from_address(ptr)
+    limbs_addr = ptr + ctypes.sizeof(_BignumStruct)
+    val = 0
+    for i in range(int(bn.num_limbs)):
+        limb = ctypes.c_uint64.from_address(limbs_addr + i * 8).value
+        val |= int(limb) << (64 * i)
+    return -val if bn.sign else val
+
+
+def _unpack_rational_ptr(ptr: int) -> Fraction:
+    rat = _RationalStruct.from_address(ptr)
+    if rat.is_big:
+        if not rat.big_num or not rat.big_den:
+            raise ValueError("Corrupt big rational: NULL bignum pointer")
+        return Fraction(_unpack_bignum_ptr(int(rat.big_num)), _unpack_bignum_ptr(int(rat.big_den)))
+    return Fraction(int(rat.numerator), int(rat.denominator))
+
+
+def pack_value(value: Any, *, allow_inexact_demotion: bool = False) -> EshkolTaggedValue:
+    """Pack a Python scalar (`int`, `float`, `bool`, `None`) into `EshkolTaggedValue`.
+
+    Refuses silent demotion of exact values (`Fraction`, `Decimal`, or `int`
+    outside signed 64-bit range) unless `allow_inexact_demotion=True` is
+    explicitly passed. Use `EshkolLibrary.call()` to pass exact `Fraction` and
+    arbitrary-precision `int` values losslessly into Eshkol's arena.
+    """
     if isinstance(value, EshkolTaggedValue):
         return value
     tv = EshkolTaggedValue()
@@ -110,9 +168,31 @@ def pack_value(value: Any) -> EshkolTaggedValue:
         tv.data.int_val = 1 if value else 0
         return tv
     if isinstance(value, int):
+        if value < _INT64_MIN or value > _INT64_MAX:
+            if not allow_inexact_demotion:
+                raise ExactnessDemotionError(
+                    f"Exact integer {value} exceeds int64 range; refusing silent "
+                    f"demotion to float64 (pass via EshkolLibrary.call() for exact "
+                    f"bignum packing, or set allow_inexact_demotion=True)"
+                )
+            tv.type = ESHKOL_VALUE_DOUBLE
+            tv.flags = ESHKOL_VALUE_INEXACT_FLAG
+            tv.data.double_val = float(value)
+            return tv
         tv.type = ESHKOL_VALUE_INT64
         tv.flags = ESHKOL_VALUE_EXACT_FLAG
         tv.data.int_val = int(value)
+        return tv
+    if isinstance(value, (Fraction, Decimal)):
+        if not allow_inexact_demotion:
+            raise ExactnessDemotionError(
+                f"Refusing silent demotion of exact {type(value).__name__}({value!r}) "
+                f"to float64 (pass via EshkolLibrary.call() for exact rational packing, "
+                f"or set allow_inexact_demotion=True)"
+            )
+        tv.type = ESHKOL_VALUE_DOUBLE
+        tv.flags = ESHKOL_VALUE_INEXACT_FLAG
+        tv.data.double_val = float(value)
         return tv
     if isinstance(value, float):
         tv.type = ESHKOL_VALUE_DOUBLE
@@ -122,6 +202,28 @@ def pack_value(value: Any) -> EshkolTaggedValue:
     raise TypeError(
         f"Unsupported Python argument type for Eshkol C-ABI: {type(value).__name__}"
     )
+
+
+def to_numpy_exact(values: Sequence[Any], *, allow_inexact_demotion: bool = False) -> Any:
+    """Convert a Python sequence to a NumPy array without silent exactness loss.
+
+    If any element is an exact `Fraction`, `Decimal`, or out-of-int64 `int`,
+    returns an object-dtype NumPy array preserving exactness; if NumPy is
+    unavailable returns a list. Setting `allow_inexact_demotion=True` explicitly
+    permits conversion to `np.float64`.
+    """
+    has_exact_extended = any(
+        isinstance(v, (Fraction, Decimal))
+        or (isinstance(v, int) and not isinstance(v, bool) and (v < _INT64_MIN or v > _INT64_MAX))
+        for v in values
+    )
+    if _np is None:
+        return [float(v) for v in values] if allow_inexact_demotion else list(values)
+    if has_exact_extended and not allow_inexact_demotion:
+        return _np.array(list(values), dtype=object)
+    if allow_inexact_demotion:
+        return _np.array([float(v) for v in values], dtype=_np.float64)
+    return _np.array(list(values))
 
 
 def _reshape_flat(flat: list[float], dims: list[int]) -> Any:
@@ -156,6 +258,10 @@ def unpack_value(tv: EshkolTaggedValue, *, as_numpy: bool = True) -> Any:
         hdr = _ObjectHeader.from_address(ptr - ctypes.sizeof(_ObjectHeader))
         if hdr.subtype == HEAP_SUBTYPE_STRING:
             return ctypes.string_at(ptr).decode("utf-8", errors="replace")
+        if hdr.subtype == HEAP_SUBTYPE_BIGNUM:
+            return _unpack_bignum_ptr(ptr)
+        if hdr.subtype == HEAP_SUBTYPE_RATIONAL:
+            return _unpack_rational_ptr(ptr)
         if hdr.subtype == HEAP_SUBTYPE_TENSOR:
             tens = _TensorStruct.from_address(ptr)
             ndim = int(tens.num_dimensions)
@@ -196,7 +302,51 @@ class EshkolLibrary:
         get_arena = self._cdll["get_global_arena"]
         get_arena.argtypes = []
         get_arena.restype = ctypes.c_void_p
-        lib_init(get_arena())
+        self._arena = get_arena()
+        lib_init(self._arena)
+
+        # Optional exact numeric constructors for lossless Python -> Eshkol packing.
+        self._bignum_from_str = getattr(self._cdll, "eshkol_bignum_from_string", None)
+        if self._bignum_from_str is not None:
+            self._bignum_from_str.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+            self._bignum_from_str.restype = ctypes.c_void_p
+        self._rational_create = getattr(self._cdll, "eshkol_rational_create", None)
+        if self._rational_create is not None:
+            self._rational_create.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64]
+            self._rational_create.restype = ctypes.c_void_p
+
+    def pack_arg(self, value: Any, *, allow_inexact_demotion: bool = False) -> EshkolTaggedValue:
+        """Pack a Python value, using Eshkol's arena for exact bignums and rationals."""
+        if isinstance(value, int) and not isinstance(value, bool):
+            if value < _INT64_MIN or value > _INT64_MAX:
+                if self._bignum_from_str is not None:
+                    s = str(value).encode("ascii")
+                    ptr = self._bignum_from_str(self._arena, s, len(s))
+                    if not ptr:
+                        raise MemoryError("eshkol_bignum_from_string returned NULL")
+                    tv = EshkolTaggedValue()
+                    tv.type = ESHKOL_VALUE_HEAP_PTR
+                    tv.flags = ESHKOL_VALUE_EXACT_FLAG
+                    tv.reserved = 0
+                    tv.data.ptr_val = int(ptr)
+                    return tv
+        if isinstance(value, Fraction):
+            num, den = value.numerator, value.denominator
+            if (
+                self._rational_create is not None
+                and _INT64_MIN <= num <= _INT64_MAX
+                and _INT64_MIN <= den <= _INT64_MAX
+            ):
+                ptr = self._rational_create(self._arena, int(num), int(den))
+                if not ptr:
+                    raise MemoryError("eshkol_rational_create returned NULL")
+                tv = EshkolTaggedValue()
+                tv.type = ESHKOL_VALUE_HEAP_PTR
+                tv.flags = ESHKOL_VALUE_EXACT_FLAG
+                tv.reserved = 0
+                tv.data.ptr_val = int(ptr)
+                return tv
+        return pack_value(value, allow_inexact_demotion=allow_inexact_demotion)
 
     def raw_fn(self, name: str, arity: int) -> Callable[..., EshkolTaggedValue]:
         """Return a cached `ctypes` callable for exported symbol `name`."""
@@ -209,21 +359,37 @@ class EshkolLibrary:
             self._fn_cache[key] = fn
         return fn
 
-    def call(self, name: str, *args: Any, as_numpy: bool = True) -> Any:
+    def call(
+        self,
+        name: str,
+        *args: Any,
+        as_numpy: bool = True,
+        allow_inexact_demotion: bool = False,
+    ) -> Any:
         """Call exported Eshkol function `name` with Python args and unpack result."""
         fn = self.raw_fn(name, len(args))
-        packed = [pack_value(a) for a in args]
+        packed = [self.pack_arg(a, allow_inexact_demotion=allow_inexact_demotion) for a in args]
         result = fn(*packed)
         return unpack_value(result, as_numpy=as_numpy)
 
-    def bind(self, name: str, arity: int, *, as_numpy: bool = True) -> Callable[..., Any]:
+    def bind(
+        self,
+        name: str,
+        arity: int,
+        *,
+        as_numpy: bool = True,
+        allow_inexact_demotion: bool = False,
+    ) -> Callable[..., Any]:
         """Return a fast Python wrapper bound to exported Eshkol function `name`."""
         fn = self.raw_fn(name, arity)
 
         def _wrapper(*args: Any) -> Any:
             if len(args) != arity:
                 raise TypeError(f"{name} expects {arity} arguments, got {len(args)}")
-            return unpack_value(fn(*(pack_value(a) for a in args)), as_numpy=as_numpy)
+            return unpack_value(
+                fn(*(self.pack_arg(a, allow_inexact_demotion=allow_inexact_demotion) for a in args)),
+                as_numpy=as_numpy,
+            )
 
         _wrapper.__name__ = name.replace("-", "_")
         return _wrapper

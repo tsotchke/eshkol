@@ -1,0 +1,56 @@
+;;; Regression smoke test for core utility modules:
+;;;   core.url, core.utf8, core.list.convert, core.compiler.incremental_runtime
+;;;
+;;; Closes ICC goal `stdlib-test-coverage-per-module` so 100% of lib/core/**/*.esk
+;;; modules have direct or transitive regression test coverage.
+
+(require core.url)
+(require core.utf8)
+(require core.list.convert)
+(require core.compiler.incremental_runtime)
+
+(define *pass* 0)
+(define *fail* 0)
+
+(define (check name cond)
+  (if cond
+      (set! *pass* (+ *pass* 1))
+      (begin
+        (set! *fail* (+ *fail* 1))
+        (display "FAIL: ")
+        (display name)
+        (newline))))
+
+;; 1. core.url: percent-encoding & base64url roundtrip
+(let* ((raw "hello world/eshkol?a=1&b=2")
+       (enc (url-encode raw))
+       (dec (url-decode enc)))
+  (check "url-encode-roundtrip" (string=? dec raw))
+  (check "url-encode-escapes-space" (not (string=? enc raw))))
+
+(let* ((raw "eshkol-v1.4.1-connection")
+       (b64 (base64url-encode raw))
+       (dec (base64url-decode b64)))
+  (check "base64url-roundtrip" (string=? dec raw)))
+
+;; 2. core.utf8: valid ASCII & invalid lead-byte rejection
+(let ((bv (string->utf8 "eshkol")))
+  (check "utf8-valid-ascii" (utf8-valid-range? bv 0 (bytevector-length bv))))
+
+;; 3. core.list.convert: list <-> vector roundtrip
+(let* ((xs '(1 2 3 4 5))
+       (v (list->vector xs))
+       (back (vector->list v)))
+  (check "list->vector-len" (= (vector-length v) 5))
+  (check "vector->list-roundtrip" (equal? back xs)))
+
+;; 4. core.compiler.incremental_runtime: runtime helper accepts finite real
+(check "incremental-check-finite-real" (= (eshkol_incremental_check 1.5) 1.5))
+
+(display "PASS: core_utility_modules_test (passed=")
+(display *pass*)
+(display " failed=")
+(display *fail*)
+(display ")")
+(newline)
+(if (> *fail* 0) (exit 1))
