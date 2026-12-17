@@ -19992,6 +19992,27 @@ if(BUILD_TESTING)
         TIMEOUT 60
         LABELS "graphics;os;abi;unit"
     )
+    if(TARGET eshkol-os-k5-k6-services)
+        add_executable(os_k5_scene_bridge_test
+            tests/graphics/test_os_k5_scene_bridge.c
+            lib/graphics/os_k5_scene_bridge.c
+        )
+        target_link_libraries(os_k5_scene_bridge_test PRIVATE eshkol_scene_v1 eshkol-os-k5-k6-services)
+        set_target_properties(os_k5_scene_bridge_test PROPERTIES
+            C_STANDARD 11
+            C_STANDARD_REQUIRED ON
+            C_EXTENSIONS OFF
+        )
+        if(NOT MSVC)
+            target_compile_options(os_k5_scene_bridge_test PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+        endif()
+        add_test(NAME os_k5_scene_bridge_test COMMAND os_k5_scene_bridge_test)
+        set_tests_properties(os_k5_scene_bridge_test PROPERTIES
+            TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "PASS: os_k5_scene_bridge_test"
+            LABELS "graphics;os;abi;unit"
+        )
+    endif()
     add_executable(layout_registry_test
         tests/core/layout_registry_test.c
         lib/core/layout_registry.c
