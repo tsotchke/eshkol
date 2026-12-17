@@ -9992,6 +9992,15 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
                 PROPERTIES
                     TIMEOUT 300)
         endif()
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_lean4_cert_exchange.py")
+            add_test(
+                NAME lean4_cert_exchange_test
+                COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_lean4_cert_exchange.py"
+            )
+            set_tests_properties(lean4_cert_exchange_test
+                PROPERTIES
+                    TIMEOUT 300)
+        endif()
     endif()
     if(NOT WIN32 AND
        EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/runtime_archive_resolution_test.sh")
