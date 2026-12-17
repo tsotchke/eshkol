@@ -20030,6 +20030,18 @@ if(BUILD_TESTING)
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: layout_registry_test"
     )
+    add_executable(model_io_atomic_pair_test
+        tests/core/model_io_atomic_pair_test.c
+        lib/core/model_io_atomic.c
+    )
+    target_include_directories(model_io_atomic_pair_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/core
+    )
+    add_test(NAME model_io_atomic_pair_test COMMAND model_io_atomic_pair_test)
+    set_tests_properties(model_io_atomic_pair_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: model_io_atomic_pair_test"
+    )
 endif()
 
 if(ESHKOL_BUILD_TESTS)

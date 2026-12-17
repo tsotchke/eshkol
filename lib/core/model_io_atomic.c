@@ -321,3 +321,152 @@ int eshkol_atomic_checkpoint_commit(eshkol_atomic_checkpoint_file_t* file) {
     atomic_checkpoint_restore_signals(file);
     return 1;
 }
+
+/* ── Paired Atomic Checkpoint Publication & Verification (v1.4.4 / XLA S9) ── */
+
+uint32_t eshkol_checkpoint_crc32(const void* data, size_t len) {
+    const uint8_t* bytes = (const uint8_t*)data;
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= (uint32_t)bytes[i];
+        for (int b = 0; b < 8; b++) {
+            uint32_t mask = (uint32_t)(-(int32_t)(crc & 1u));
+            crc = (crc >> 1) ^ (0xEDB88320u & mask);
+        }
+    }
+    return ~crc;
+}
+
+static char* atomic_checkpoint_manifest_path(const char* payload_path) {
+    if (!payload_path || !*payload_path) return NULL;
+    size_t len = strlen(payload_path);
+    char* out = (char*)malloc(len + 10u); /* ".manifest\0" */
+    if (!out) return NULL;
+    memcpy(out, payload_path, len);
+    memcpy(out + len, ".manifest", 10u);
+    return out;
+}
+
+int eshkol_atomic_checkpoint_pair_publish(const char* payload_path,
+                                          const void* payload_data,
+                                          size_t payload_len,
+                                          const char* extra_metadata) {
+    if (!payload_path || !*payload_path || (!payload_data && payload_len != 0u)) {
+        return 0;
+    }
+
+    uint32_t crc = eshkol_checkpoint_crc32(payload_data, payload_len);
+
+    /* Step 1: Atomically publish payload file first. */
+    eshkol_atomic_checkpoint_file_t payload_file;
+    if (!eshkol_atomic_checkpoint_begin(&payload_file, payload_path)) {
+        return 0;
+    }
+    if (payload_len > 0u &&
+        eshkol_atomic_checkpoint_write(&payload_file, payload_data, payload_len) != payload_len) {
+        eshkol_atomic_checkpoint_abort(&payload_file);
+        return 0;
+    }
+    if (!eshkol_atomic_checkpoint_commit(&payload_file)) {
+        return 0;
+    }
+
+    /* Step 2: Atomically publish <payload_path>.manifest binding length + CRC-32. */
+    char* manifest_path = atomic_checkpoint_manifest_path(payload_path);
+    if (!manifest_path) return 0;
+
+    char header_buf[256];
+    int header_len = snprintf(
+        header_buf, sizeof(header_buf),
+        "schema=eshkol-checkpoint-pair-v1\npayload_bytes=%zu\npayload_crc32=%08x\n",
+        payload_len, (unsigned)crc);
+    if (header_len <= 0 || (size_t)header_len >= sizeof(header_buf)) {
+        free(manifest_path);
+        return 0;
+    }
+
+    eshkol_atomic_checkpoint_file_t manifest_file;
+    if (!eshkol_atomic_checkpoint_begin(&manifest_file, manifest_path)) {
+        free(manifest_path);
+        return 0;
+    }
+    size_t meta_len = (extra_metadata && *extra_metadata) ? strlen(extra_metadata) : 0u;
+    int write_ok =
+        (eshkol_atomic_checkpoint_write(&manifest_file, header_buf, (size_t)header_len) ==
+         (size_t)header_len);
+    if (write_ok && meta_len > 0u) {
+        write_ok = (eshkol_atomic_checkpoint_write(&manifest_file, extra_metadata, meta_len) ==
+                    meta_len);
+    }
+    if (!write_ok) {
+        eshkol_atomic_checkpoint_abort(&manifest_file);
+        free(manifest_path);
+        return 0;
+    }
+    int committed = eshkol_atomic_checkpoint_commit(&manifest_file);
+    free(manifest_path);
+    return committed;
+}
+
+int eshkol_atomic_checkpoint_pair_verify(const char* payload_path,
+                                         size_t* out_payload_len,
+                                         uint32_t* out_crc32) {
+    if (!payload_path || !*payload_path) return 0;
+
+    char* manifest_path = atomic_checkpoint_manifest_path(payload_path);
+    if (!manifest_path) return 0;
+
+    FILE* mf = fopen(manifest_path, "rb");
+    free(manifest_path);
+    if (!mf) return 0; /* Reject orphan payload with missing manifest */
+
+    char line[256];
+    int saw_schema = 0;
+    int saw_bytes = 0;
+    int saw_crc = 0;
+    size_t expected_len = 0u;
+    unsigned expected_crc = 0u;
+
+    while (fgets(line, (int)sizeof(line), mf) != NULL) {
+        if (strcmp(line, "schema=eshkol-checkpoint-pair-v1\n") == 0 ||
+            strcmp(line, "schema=eshkol-checkpoint-pair-v1\r\n") == 0) {
+            saw_schema = 1;
+        } else if (sscanf(line, "payload_bytes=%zu", &expected_len) == 1) {
+            saw_bytes = 1;
+        } else if (sscanf(line, "payload_crc32=%8x", &expected_crc) == 1) {
+            saw_crc = 1;
+        }
+    }
+    fclose(mf);
+    if (!saw_schema || !saw_bytes || !saw_crc) return 0;
+
+    FILE* pf = fopen(payload_path, "rb");
+    if (!pf) return 0; /* Reject orphan manifest with missing payload */
+
+    uint32_t crc = 0xFFFFFFFFu;
+    size_t total_read = 0u;
+    uint8_t chunk[4096];
+    for (;;) {
+        size_t n = fread(chunk, 1, sizeof(chunk), pf);
+        if (n == 0u) break;
+        for (size_t i = 0; i < n; i++) {
+            crc ^= (uint32_t)chunk[i];
+            for (int b = 0; b < 8; b++) {
+                uint32_t mask = (uint32_t)(-(int32_t)(crc & 1u));
+                crc = (crc >> 1) ^ (0xEDB88320u & mask);
+            }
+        }
+        total_read += n;
+    }
+    int io_err = ferror(pf);
+    fclose(pf);
+    if (io_err) return 0;
+
+    crc = ~crc;
+    if (total_read != expected_len || crc != (uint32_t)expected_crc) {
+        return 0; /* Reject torn, truncated, or corrupted pair */
+    }
+    if (out_payload_len) *out_payload_len = total_read;
+    if (out_crc32) *out_crc32 = crc;
+    return 1;
+}
