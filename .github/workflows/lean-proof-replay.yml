@@ -6,6 +6,8 @@ on:
       - "tests/fixtures/blc/stream-rows.txt"
       - "tests/fixtures/blc/realizer-rows.txt"
       - "tests/fixtures/blc/plan-rows.txt"
+      - "tests/fixtures/blc/crc-rows.txt"
+      - "tests/fixtures/blc/crc-residual.txt"
       - "lib/core/blc.esk"
       - "lib/core/streams.esk"
       - "lib/core/list/transform.esk"
@@ -19,6 +21,8 @@ on:
       - "tests/fixtures/blc/stream-rows.txt"
       - "tests/fixtures/blc/realizer-rows.txt"
       - "tests/fixtures/blc/plan-rows.txt"
+      - "tests/fixtures/blc/crc-rows.txt"
+      - "tests/fixtures/blc/crc-residual.txt"
       - "lib/core/blc.esk"
       - "lib/core/streams.esk"
       - "lib/core/list/transform.esk"
@@ -63,3 +67,5 @@ jobs:
         run: python3 verification/blc-link/replay.py
       - name: Replay BLC stream correspondence proofs
         run: python3 verification/blc-stream/replay.py
+      - name: Replay CRC checkpoint observability proofs
+        run: python3 verification/crc-checkpoint/replay.py
