@@ -554,7 +554,17 @@ static arena_block_t* create_arena_block(size_t size) {
         return nullptr;
     }
 
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    void* aligned_mem = nullptr;
+#ifdef _WIN32
+    aligned_mem = _aligned_malloc(size, 16);
+#else
+    if (posix_memalign(&aligned_mem, 16, size) != 0) aligned_mem = nullptr;
+#endif
+    block->memory = static_cast<uint8_t*>(aligned_mem);
+#else
     block->memory = (uint8_t*)malloc(size);
+#endif
     if (!block->memory) {
         eshkol_error("Failed to allocate arena block memory of size %zu", size);
         free(block);
@@ -588,7 +598,11 @@ static void free_arena_block(arena_block_t* block) {
             return;
         }
         if (block_pool_put(block)) return;
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2 && defined(_WIN32)
+        _aligned_free(block->memory);
+#else
         free(block->memory);
+#endif
         free(block);
     }
 }

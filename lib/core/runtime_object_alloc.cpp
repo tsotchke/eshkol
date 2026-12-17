@@ -17,48 +17,59 @@
 
 // Allocate object with header prepended.
 // Returns pointer to data (after header), or nullptr on failure.
+#include <atomic>
+
+static std::atomic<uint64_t> g_v2_next_object_id{1};
+
+static inline void stamp_active_object_header(void* raw, size_t data_size,
+                                              uint8_t subtype, uint8_t flags) {
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    auto* hdr = reinterpret_cast<eshkol_object_header_v2_t*>(raw);
+    hdr->payload_size = static_cast<uint32_t>(data_size);
+    hdr->layout_id    = eshkol_layout_id_for_heap_subtype(subtype);
+    hdr->subtype      = subtype;
+    hdr->flags        = flags;
+    hdr->object_id    = g_v2_next_object_id.fetch_add(1, std::memory_order_relaxed);
+    hdr->home         = nullptr;
+    hdr->aux          = 0;
+#else
+    auto* hdr = reinterpret_cast<eshkol_object_header_t*>(raw);
+    hdr->subtype   = subtype;
+    hdr->flags     = flags;
+    hdr->ref_count = 0;
+    hdr->size      = static_cast<uint32_t>(data_size);
+#endif
+}
+
 void* arena_allocate_with_header(arena_t* arena, size_t data_size, uint8_t subtype, uint8_t flags) {
     if (!arena || data_size == 0) {
         return nullptr;
     }
 
-    // #192 CRITICAL: integer-overflow guard on total_size. If data_size
-    // is close to SIZE_MAX, adding sizeof(header) + alignment rounding
-    // wraps to a small value; arena_allocate_aligned then returns a
-    // buffer much smaller than the caller expects. Callers often derive
-    // data_size from file contents (kb-load) or tensor shapes
-    // (user-controlled), so any wrap yields an immediate heap-overflow
-    // primitive.
-    if (data_size > SIZE_MAX - sizeof(eshkol_object_header_t) - 8) {
+    constexpr size_t hdr_size = ESHKOL_OBJECT_HEADER_SIZE;
+    constexpr size_t align = ESHKOL_OBJECT_PAYLOAD_ALIGN;
+
+    if (data_size > SIZE_MAX - hdr_size - align) {
         eshkol_error("arena_allocate_with_header: data_size=%zu would overflow", data_size);
         return nullptr;
     }
 
-    // #192 HIGH: header->size is uint32_t. Silently truncating a 4GB+
-    // allocation to its low 32 bits makes downstream readers think the
-    // object is tiny and under-copy it. Reject rather than truncate.
     if (!eshkol_object_payload_fits(data_size)) {
         eshkol_error("arena_allocate_with_header: data_size=%zu exceeds UINT32_MAX", data_size);
         return nullptr;
     }
 
-    // Total size: header + data, aligned to 8 bytes.
-    size_t total_size = sizeof(eshkol_object_header_t) + data_size;
-    total_size = (total_size + 7) & ~((size_t)7);
+    size_t total_size = hdr_size + data_size;
+    total_size = (total_size + (align - 1)) & ~(align - 1);
 
-    void* raw = arena_allocate_aligned(arena, total_size, 8);
+    void* raw = arena_allocate_aligned(arena, total_size, align);
     if (!raw) {
         eshkol_error("Failed to allocate object with header (size=%zu)", data_size);
         return nullptr;
     }
 
-    eshkol_object_header_t* header = (eshkol_object_header_t*)raw;
-    header->subtype = subtype;
-    header->flags = flags;
-    header->ref_count = 0;
-    header->size = (uint32_t)data_size;
-
-    return (void*)((uint8_t*)raw + sizeof(eshkol_object_header_t));
+    stamp_active_object_header(raw, data_size, subtype, flags);
+    return (void*)((uint8_t*)raw + hdr_size);
 }
 
 /**
@@ -125,21 +136,17 @@ arena_tagged_cons_cell_t* arena_allocate_cons_with_header(arena_t* arena) {
         return nullptr;
     }
 
-    size_t total = sizeof(eshkol_object_header_t) + sizeof(arena_tagged_cons_cell_t);
+    size_t total = ESHKOL_OBJECT_HEADER_SIZE + sizeof(arena_tagged_cons_cell_t);
     uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, 16);
     if (!mem) {
         eshkol_error("Failed to allocate cons cell with header");
         return nullptr;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = HEAP_SUBTYPE_CONS;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = sizeof(arena_tagged_cons_cell_t);
+    stamp_active_object_header(mem, sizeof(arena_tagged_cons_cell_t), HEAP_SUBTYPE_CONS, 0);
 
     arena_tagged_cons_cell_t* cell =
-        (arena_tagged_cons_cell_t*)(mem + sizeof(eshkol_object_header_t));
+        (arena_tagged_cons_cell_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
     cell->car.type = ESHKOL_VALUE_NULL;
     cell->car.flags = 0;
     cell->car.reserved = 0;
@@ -173,7 +180,9 @@ char* arena_allocate_string_with_header(arena_t* arena, size_t length) {
         return nullptr;
     }
 
-    if (length >= SIZE_MAX - sizeof(eshkol_object_header_t) - 8) {
+    constexpr size_t hdr_size = ESHKOL_OBJECT_HEADER_SIZE;
+    constexpr size_t align = ESHKOL_OBJECT_PAYLOAD_ALIGN;
+    if (length >= SIZE_MAX - hdr_size - align) {
         eshkol_error("String length overflow (length=%zu)", length);
         return nullptr;
     }
@@ -203,22 +212,18 @@ char* arena_allocate_string_with_header(arena_t* arena, size_t length) {
     }
 
     size_t data_size = length + 1;
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
-    total = (total + 7) & ~((size_t)7);
+    size_t total = hdr_size + data_size;
+    total = (total + (align - 1)) & ~(align - 1);
 
-    uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, 8);
+    uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, align);
     if (!mem) {
         eshkol_error("Failed to allocate string with header (length=%zu)", length);
         return nullptr;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = HEAP_SUBTYPE_STRING;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    stamp_active_object_header(mem, data_size, HEAP_SUBTYPE_STRING, 0);
 
-    char* str = (char*)(mem + sizeof(eshkol_object_header_t));
+    char* str = (char*)(mem + hdr_size);
     str[0] = '\0';
 
     return str;
@@ -251,18 +256,18 @@ void* arena_allocate_vector_with_header(arena_t* arena, size_t capacity) {
         return nullptr;
     }
 
-    if (capacity > (SIZE_MAX - 8 - sizeof(eshkol_object_header_t)) /
+    if (capacity > (SIZE_MAX - 8 - ESHKOL_OBJECT_HEADER_SIZE) /
                      sizeof(eshkol_tagged_value_t)) {
         eshkol_error("Vector capacity overflow (capacity=%zu)", capacity);
         return nullptr;
     }
 
     size_t data_size = 8 + capacity * sizeof(eshkol_tagged_value_t);
-    if (data_size > SIZE_MAX - sizeof(eshkol_object_header_t) - 15) {
+    if (data_size > SIZE_MAX - ESHKOL_OBJECT_HEADER_SIZE - 15) {
         eshkol_error("Vector allocation size overflow (capacity=%zu)", capacity);
         return nullptr;
     }
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
+    size_t total = ESHKOL_OBJECT_HEADER_SIZE + data_size;
     total = (total + 15) & ~((size_t)15);
 
     uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, 16);
@@ -271,13 +276,9 @@ void* arena_allocate_vector_with_header(arena_t* arena, size_t capacity) {
         return nullptr;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = HEAP_SUBTYPE_VECTOR;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    stamp_active_object_header(mem, data_size, HEAP_SUBTYPE_VECTOR, 0);
 
-    return mem + sizeof(eshkol_object_header_t);
+    return mem + ESHKOL_OBJECT_HEADER_SIZE;
 }
 
 /**
@@ -306,25 +307,23 @@ void* arena_allocate_symbol_with_header(arena_t* arena, size_t length) {
         eshkol_error("Symbol payload length=%zu exceeds uint32_t header limit", length);
         return nullptr;
     }
+    constexpr size_t hdr_size = ESHKOL_OBJECT_HEADER_SIZE;
+    constexpr size_t align = ESHKOL_OBJECT_PAYLOAD_ALIGN;
     size_t data_size = 8 + length + 1;
-    if (data_size > SIZE_MAX - sizeof(eshkol_object_header_t) - 7) {
+    if (data_size > SIZE_MAX - hdr_size - (align - 1)) {
         eshkol_error("Symbol allocation size overflow (length=%zu)", length);
         return nullptr;
     }
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
-    total = (total + 7) & ~((size_t)7);
+    size_t total = hdr_size + data_size;
+    total = (total + (align - 1)) & ~(align - 1);
 
-    uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, 8);
+    uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, align);
     if (!mem) {
         eshkol_error("Failed to allocate symbol with header (length=%zu)", length);
         return nullptr;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = HEAP_SUBTYPE_SYMBOL;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    stamp_active_object_header(mem, data_size, HEAP_SUBTYPE_SYMBOL, 0);
 
-    return mem + sizeof(eshkol_object_header_t);
+    return mem + hdr_size;
 }

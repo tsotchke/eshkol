@@ -324,13 +324,26 @@ static EvacKind evac_kind_for(EvacState& st, const eshkol_tagged_value_t& v, con
                          ((type & ESHKOL_VALUE_HEAP_PTR) == ESHKOL_VALUE_HEAP_PTR);
     if (is_port) { if (st.abort_on_refusal) st.refuse(); return EVAC_LEAF; }
 
-    const auto* h = (const eshkol_object_header_t*)
-        ((const uint8_t*)old_data - sizeof(eshkol_object_header_t));
+    const auto* h = reinterpret_cast<const eshkol_object_header_active_t*>(
+        (const uint8_t*)old_data - ESHKOL_OBJECT_HEADER_SIZE);
     const uint8_t sub = h->subtype;
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    const uint32_t obj_payload_size = h->payload_size;
+    /* ADR-0001 §3: under ABI v2, consult the registered layout descriptor for
+     * leaf objects instead of relying solely on subtype heuristics. */
+    if (!ESHKOL_IS_ANY_CALLABLE_TYPE(type) && h->layout_id != ESHKOL_LAYOUT_ID_INVALID) {
+        const eshkol_layout_desc_t* ldesc = eshkol_layout_lookup(h->layout_id);
+        if (ldesc && (ldesc->flags & ESHKOL_LAYOUT_FLAG_LEAF) != 0u) {
+            return EVAC_LEAF;
+        }
+    }
+#else
+    const uint32_t obj_payload_size = h->size;
+#endif
 
     if (ESHKOL_IS_ANY_CALLABLE_TYPE(type)) {
         const bool zero_capture_closure = sub == CALLABLE_SUBTYPE_LAMBDA_SEXPR &&
-            h->size == sizeof(eshkol_closure_t) &&
+            obj_payload_size == sizeof(eshkol_closure_t) &&
             static_cast<const eshkol_closure_t*>(old_data)->env == nullptr;
         if (st.abort_on_refusal && sub != CALLABLE_SUBTYPE_CLOSURE && !zero_capture_closure) {
             st.refuse();
