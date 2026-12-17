@@ -1430,6 +1430,7 @@ static struct option long_options[] = {
     {"hir-verify", no_argument, nullptr, 275},
     {"hir-lower-ll", required_argument, nullptr, 276},
     {"hir-lower-eskb", required_argument, nullptr, 277},
+    {"hir-opt", no_argument, nullptr, 278},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -1633,6 +1634,7 @@ static void print_help(int x = 0)
         "\t--hir-verify = Run ADR-0004 Typed HIR verification as a hard gate before lowering.\n"
         "\t--hir-lower-ll PATH = Directly lower verified Erased HIR to LLVM IR at PATH.\n"
         "\t--hir-lower-eskb PATH = Directly lower verified Erased HIR to ESKB v2 bytecode at PATH.\n"
+        "\t--hir-opt = Run ADR-0004 Typed HIR optimization passes (also enabled by -O1+).\n"
         "\t--dump-ir:[-i] = Dumps the IR into a .ll file.\n"
         "\t--output:[-o] = Set the output path. The artifact kind follows the\n"
         "\t    other flags: a native binary by default, a relocatable object\n"
@@ -3893,6 +3895,7 @@ static int eshkol_run_main(int argc, char **argv)
     uint8_t dump_ast = 0;
     uint8_t dump_hir = 0;
     uint8_t hir_verify = 0;
+    uint8_t hir_opt_explicit = 0;
     const char* hir_lower_ll_path = nullptr;
     const char* hir_lower_eskb_path = nullptr;
     uint8_t dump_ir = 0;
@@ -3971,6 +3974,10 @@ static int eshkol_run_main(int argc, char **argv)
             break;
         case 277:
             hir_lower_eskb_path = optarg;
+            hir_verify = 1;
+            break;
+        case 278:
+            hir_opt_explicit = 1;
             hir_verify = 1;
             break;
         case 'd':
@@ -5293,7 +5300,7 @@ static int eshkol_run_main(int argc, char **argv)
     esh0103_report("escape", esh0103_t_own1, esh0103_t_escape1);
 
     // ADR-0004 Typed HIR elaboration, verification, erasure, and optional direct lowering
-    if (!asts.empty() && (dump_hir || hir_verify || hir_lower_ll_path || hir_lower_eskb_path || strict_resources)) {
+    if (!asts.empty() && (dump_hir || hir_verify || hir_opt_explicit || hir_lower_ll_path || hir_lower_eskb_path || strict_resources)) {
         auto t_hir0 = esh0103_now();
         eshkol::hir::HirElaborator hir_elab;
         eshkol::hir::HirModule typed_hir = hir_elab.elaborate(asts);
@@ -5323,7 +5330,7 @@ static int eshkol_run_main(int argc, char **argv)
         }
         eshkol::hir::HirEraser hir_eraser;
         eshkol::hir::HirModule erased_hir = hir_eraser.erase(typed_hir);
-        if (opt_level > 0) {
+        if (opt_level > 0 || hir_opt_explicit) {
             eshkol::hir::HirOptimizer hir_opt;
             eshkol::hir::HirOptStats hstats{};
             erased_hir = hir_opt.optimize(erased_hir, &hstats);

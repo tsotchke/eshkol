@@ -3468,6 +3468,7 @@ target_link_libraries(eshkol-runtime PUBLIC eshkol-qllm-abi)
 # hosted reader/runtime support but no LLVM libraries or code-generation TU.
 add_library(eshkol-workspace STATIC
   lib/frontend/parser.cpp
+  lib/frontend/parser_ast_transforms.cpp
   lib/frontend/differentiation_graph.cpp
   lib/frontend/scalar_lowering.cpp
   lib/frontend/ast_strings.cpp
