@@ -317,7 +317,7 @@ llvm::Value* HashCodegen::isHashTable(const eshkol_operations_t* op) {
     builder.SetInsertPoint(check_subtype);
     llvm::Value* obj_ptr = builder.CreateIntToPtr(ptr_val, ctx_.ptrType());
     llvm::Value* header_ptr = builder.CreateGEP(ctx_.int8Type(), obj_ptr,
-        llvm::ConstantInt::get(ctx_.int64Type(), -8), "header_ptr");
+        llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)), "header_ptr");
     llvm::Value* subtype = builder.CreateLoad(ctx_.int8Type(), header_ptr, "subtype");
     llvm::Value* is_hash_subtype = builder.CreateICmpEQ(subtype,
         llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_HASH));
@@ -373,7 +373,7 @@ void HashCodegen::requireHashTable(llvm::Value* arg, const char* func_name) {
     builder.SetInsertPoint(check_subtype);
     llvm::Value* obj_ptr = builder.CreateIntToPtr(ptr_val, ctx_.ptrType());
     llvm::Value* header_ptr = builder.CreateGEP(ctx_.int8Type(), obj_ptr,
-        llvm::ConstantInt::get(ctx_.int64Type(), -8), "req_hash_header_ptr");
+        llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)), "req_hash_header_ptr");
     llvm::Value* subtype = builder.CreateLoad(ctx_.int8Type(), header_ptr, "req_hash_subtype");
     llvm::Value* is_hash_subtype = builder.CreateICmpEQ(subtype,
         llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_HASH));

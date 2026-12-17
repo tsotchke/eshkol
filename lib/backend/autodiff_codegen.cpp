@@ -4935,7 +4935,7 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
 
                     ctx_.builder().SetInsertPoint(pre_check);
                     Value* pre_ptr = tagged_.unpackPtr(point_val);
-                    Value* pre_hdr = ctx_.builder().CreateGEP(ctx_.int8Type(), pre_ptr, ConstantInt::get(ctx_.int64Type(), -8));
+                    Value* pre_hdr = ctx_.builder().CreateGEP(ctx_.int8Type(), pre_ptr, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
                     Value* pre_sub = ctx_.builder().CreateLoad(ctx_.int8Type(), pre_hdr);
                     Value* pre_is_cons = ctx_.builder().CreateICmpEQ(pre_sub,
                         ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_CONS));
@@ -5058,7 +5058,7 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
 
                     b.SetInsertPoint(rvt_check);
                     Value* rvt_hp = tagged_.unpackPtr(point_val);
-                    Value* rvt_hdr = b.CreateGEP(ctx_.int8Type(), rvt_hp, ConstantInt::get(ctx_.int64Type(), -8));
+                    Value* rvt_hdr = b.CreateGEP(ctx_.int8Type(), rvt_hp, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
                     Value* rvt_sub = b.CreateLoad(ctx_.int8Type(), rvt_hdr);
                     Value* rvt_is_tensor = b.CreateICmpEQ(rvt_sub,
                         ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));
@@ -5363,7 +5363,7 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
                     b.SetInsertPoint(rvt_tcheck);
                     Value* rvt_ohp = tagged_.unpackPtr(rvt_out);
                     Value* rvt_osub = b.CreateLoad(ctx_.int8Type(),
-                        b.CreateGEP(ctx_.int8Type(), rvt_ohp, ConstantInt::get(ctx_.int64Type(), -8)));
+                        b.CreateGEP(ctx_.int8Type(), rvt_ohp, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype))));
                     Value* rvt_ois_ten = b.CreateICmpEQ(rvt_osub,
                         ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));
                     b.CreateCondBr(rvt_ois_ten, rvt_tlen, rvt_decide);
@@ -5779,7 +5779,7 @@ llvm::Value* AutodiffCodegen::emitRuntimeClosureGradient(llvm::Value* closure_va
                 // HEAP_PTR dispatch - read subtype from header and route accordingly
                 ctx_.builder().SetInsertPoint(heap_ptr_dispatch);
                 Value* heap_ptr_val = tagged_.unpackPtr(point_val);
-                Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), heap_ptr_val, ConstantInt::get(ctx_.int64Type(), -8));
+                Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), heap_ptr_val, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
                 Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr);
                 Value* is_vec_subtype = ctx_.builder().CreateICmpEQ(subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_VECTOR));
                 Value* is_tensor_subtype = ctx_.builder().CreateICmpEQ(subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));
@@ -6902,7 +6902,7 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     // HEAP_PTR dispatch - read subtype from header
     ctx_.builder().SetInsertPoint(heap_ptr_dispatch);
     Value* grad_heap_ptr = tagged_.unpackPtr(vector_val);
-    Value* grad_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), grad_heap_ptr, ConstantInt::get(ctx_.int64Type(), -8));
+    Value* grad_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), grad_heap_ptr, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     Value* grad_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), grad_header_ptr);
     Value* is_vec_subtype_grad = ctx_.builder().CreateICmpEQ(grad_subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_VECTOR));
     Value* is_tensor_subtype_grad = ctx_.builder().CreateICmpEQ(grad_subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));
@@ -8203,7 +8203,7 @@ llvm::Value* AutodiffCodegen::gradientJetPath(const eshkol_operations_t* op) {
     ctx_.builder().SetInsertPoint(out_tcheck);
     Value* out_hp = tagged_.unpackPtr(output_tagged);
     Value* out_sub = ctx_.builder().CreateLoad(ctx_.int8Type(),
-        ctx_.builder().CreateGEP(ctx_.int8Type(), out_hp, ConstantInt::get(ctx_.int64Type(), -8)));
+        ctx_.builder().CreateGEP(ctx_.int8Type(), out_hp, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype))));
     Value* out_is_ten = ctx_.builder().CreateICmpEQ(out_sub,
         ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));
     ctx_.builder().CreateCondBr(out_is_ten, out_tlen, out_decide);
@@ -8555,7 +8555,7 @@ llvm::Value* AutodiffCodegen::normalizeFieldOutputList(llvm::Value* out_tagged, 
     ctx_.builder().SetInsertPoint(check_sub);
     Value* heap_ptr = tagged_.unpackPtr(out_tagged);
     Value* hdr = ctx_.builder().CreateGEP(ctx_.int8Type(), heap_ptr,
-        ConstantInt::get(ctx_.int64Type(), -8));
+        ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), hdr);
     Value* is_cons = ctx_.builder().CreateICmpEQ(subtype,
         ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_CONS));
@@ -8879,7 +8879,7 @@ llvm::Value* AutodiffCodegen::jacobian(const eshkol_operations_t* op) {
     // HEAP_PTR dispatch - read subtype from header
     ctx_.builder().SetInsertPoint(jac_heap_dispatch);
     Value* jac_heap_ptr_val = tagged_.unpackPtr(vector_val);
-    Value* jac_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), jac_heap_ptr_val, ConstantInt::get(ctx_.int64Type(), -8));
+    Value* jac_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), jac_heap_ptr_val, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     Value* jac_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), jac_header_ptr);
     Value* jac_is_vec_subtype = ctx_.builder().CreateICmpEQ(jac_subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_VECTOR));
     ctx_.builder().CreateCondBr(jac_is_vec_subtype, jac_scheme_vector_input, jac_check_cons);
@@ -9157,7 +9157,7 @@ llvm::Value* AutodiffCodegen::jacobian(const eshkol_operations_t* op) {
     ctx_.builder().SetInsertPoint(jac_output_check_subtype);
     Value* test_out_ptr_int = tagged_.unpackInt64(test_output_tagged);
     Value* test_out_ptr = ctx_.builder().CreateIntToPtr(test_out_ptr_int, ctx_.builder().getPtrTy());
-    Value* test_out_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), test_out_ptr, ConstantInt::get(ctx_.int64Type(), -8));
+    Value* test_out_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), test_out_ptr, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     Value* test_out_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), test_out_header_ptr);
     Value* test_out_is_svec = ctx_.builder().CreateICmpEQ(test_out_subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_VECTOR));
     ctx_.builder().CreateCondBr(test_out_is_svec, jac_output_scheme_vec, jac_output_tensor);
@@ -9474,7 +9474,7 @@ llvm::Value* AutodiffCodegen::jacobian(const eshkol_operations_t* op) {
     ctx_.builder().SetInsertPoint(jac_loop_check_subtype);
     // Header is at ptr - 8 bytes
     Value* jac_loop_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), jac_output_ptr,
-        ConstantInt::get(ctx_.int64Type(), -8));
+        ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     // Subtype is first byte of header
     Value* jac_loop_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), jac_loop_header_ptr);
     Value* jac_is_scheme_vec = ctx_.builder().CreateICmpEQ(jac_loop_subtype,
@@ -11806,7 +11806,7 @@ llvm::Value* AutodiffCodegen::hessianJetPath(const eshkol_operations_t* op) {
     // HEAP_PTR dispatch - read subtype from header
     ctx_.builder().SetInsertPoint(hess_heap_dispatch);
     Value* hess_heap_ptr_val = tagged_.unpackPtr(vector_val);
-    Value* hess_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), hess_heap_ptr_val, ConstantInt::get(ctx_.int64Type(), -8));
+    Value* hess_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), hess_heap_ptr_val, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     Value* hess_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), hess_header_ptr);
     Value* hess_is_vec_subtype = ctx_.builder().CreateICmpEQ(hess_subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_VECTOR));
     ctx_.builder().CreateCondBr(hess_is_vec_subtype, hess_scheme_vector_input, hess_check_cons);
@@ -12548,7 +12548,7 @@ llvm::Value* AutodiffCodegen::curl(const eshkol_operations_t* op) {
     // HEAP_PTR dispatch - read subtype from header
     ctx_.builder().SetInsertPoint(curl_heap_dispatch);
     Value* curl_heap_ptr_val = tagged_.unpackPtr(vector_val);
-    Value* curl_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), curl_heap_ptr_val, ConstantInt::get(ctx_.int64Type(), -8));
+    Value* curl_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), curl_heap_ptr_val, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     Value* curl_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), curl_header_ptr);
     Value* curl_is_vec_subtype = ctx_.builder().CreateICmpEQ(curl_subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_VECTOR));
     ctx_.builder().CreateCondBr(curl_is_vec_subtype, curl_scheme_input, curl_check_cons);
@@ -13048,7 +13048,7 @@ llvm::Value* AutodiffCodegen::directionalDerivative(const eshkol_operations_t* o
     // HEAP_PTR dispatch - read subtype from header
     ctx_.builder().SetInsertPoint(dd_heap_dispatch);
     Value* dd_heap_ptr_val = tagged_.unpackPtr(direction_val);
-    Value* dd_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), dd_heap_ptr_val, ConstantInt::get(ctx_.int64Type(), -8));
+    Value* dd_header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), dd_heap_ptr_val, ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     Value* dd_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), dd_header_ptr);
     Value* dd_is_vec_subtype = ctx_.builder().CreateICmpEQ(dd_subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_VECTOR));
     Value* dd_is_cons_subtype = ctx_.builder().CreateICmpEQ(dd_subtype, ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_CONS));

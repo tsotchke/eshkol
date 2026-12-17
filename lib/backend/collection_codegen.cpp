@@ -271,7 +271,7 @@ llvm::Value* CollectionCodegen::car(const eshkol_operations_t* op) {
         llvm::Value* obj_ptr_int = tagged_.unpackInt64(pair_val);
         llvm::Value* obj_ptr = ctx_.builder().CreateIntToPtr(obj_ptr_int, ctx_.ptrType());
         llvm::Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), obj_ptr,
-            llvm::ConstantInt::get(ctx_.int64Type(), -8));
+            llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         llvm::Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr, "subtype");
 
         // Check subtypes - HEAP_SUBTYPE_VECTOR=2, HEAP_SUBTYPE_TENSOR=3, HEAP_SUBTYPE_CONS=0
@@ -497,7 +497,7 @@ llvm::Value* CollectionCodegen::car(const eshkol_operations_t* op) {
         ctx_.builder().SetInsertPoint(valid_block);
         llvm::Value* cons_ptr = ctx_.builder().CreateIntToPtr(pair_int_safe, ctx_.ptrType());
         llvm::Value* hdr_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), cons_ptr,
-            llvm::ConstantInt::get(ctx_.int64Type(), -8));
+            llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         llvm::Value* hdr_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), hdr_ptr, "car_hdr_subtype");
         llvm::Value* is_cons_subtype = ctx_.builder().CreateICmpEQ(hdr_subtype,
             llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_CONS));
@@ -835,7 +835,7 @@ llvm::Value* CollectionCodegen::cdr(const eshkol_operations_t* op) {
         llvm::Value* obj_ptr_int = tagged_.unpackInt64(pair_val);
         llvm::Value* obj_ptr = ctx_.builder().CreateIntToPtr(obj_ptr_int, ctx_.ptrType());
         llvm::Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), obj_ptr,
-            llvm::ConstantInt::get(ctx_.int64Type(), -8));
+            llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         llvm::Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr, "subtype");
 
         llvm::Value* is_vector_subtype = ctx_.builder().CreateICmpEQ(subtype,
@@ -1555,7 +1555,7 @@ llvm::Value* CollectionCodegen::vectorLengthValue(llvm::Value* vec_arg, bool out
         // Check subtype in header at ptr-8
         ctx_.builder().SetInsertPoint(check_subtype);
         llvm::Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), ptr,
-            llvm::ConstantInt::get(ctx_.int64Type(), -8), "header_ptr");
+            llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)), "header_ptr");
         llvm::Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr, "subtype");
         llvm::Value* is_tensor = ctx_.builder().CreateICmpEQ(subtype,
             llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));
@@ -1677,7 +1677,7 @@ llvm::Value* CollectionCodegen::vectorRefValue(llvm::Value* vec_arg, llvm::Value
     llvm::Value* vec_ptr_for_sub = ctx_.builder().CreateIntToPtr(
         tagged_.unpackInt64(vec_arg), ctx_.ptrType());
     llvm::Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), vec_ptr_for_sub,
-        llvm::ConstantInt::get(ctx_.int64Type(), -8));
+        llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     llvm::Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr);
     llvm::Value* is_tensor = ctx_.builder().CreateICmpEQ(subtype,
         llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));
@@ -2067,7 +2067,7 @@ llvm::Value* CollectionCodegen::vectorSet(const eshkol_operations_t* op) {
     ctx_.builder().SetInsertPoint(vset_check_subtype);
     llvm::Value* vptr_sub = ctx_.builder().CreateIntToPtr(tagged_.unpackInt64(vec_arg), ctx_.ptrType());
     llvm::Value* vset_header = ctx_.builder().CreateGEP(ctx_.int8Type(), vptr_sub,
-        llvm::ConstantInt::get(ctx_.int64Type(), -8));
+        llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     llvm::Value* vset_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), vset_header);
     llvm::Value* vset_is_vector = ctx_.builder().CreateICmpEQ(vset_subtype,
         llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_VECTOR));
@@ -2307,7 +2307,7 @@ llvm::Value* CollectionCodegen::vectorCopyNew(const eshkol_operations_t* op) {
     // different copy/allocation code below. Dispatch on the header subtype at
     // ptr-8, exactly like vector-ref/vector-length/vector-map do.
     llvm::Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), vec_ptr,
-        llvm::ConstantInt::get(ctx_.int64Type(), -8));
+        llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     llvm::Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr, "vcopy_subtype");
     llvm::Value* is_tensor = ctx_.builder().CreateICmpEQ(subtype,
         llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));
@@ -2519,7 +2519,7 @@ llvm::Value* CollectionCodegen::vectorAppend(const eshkol_operations_t* op) {
 
         llvm::Value* ptr = ctx_.builder().CreateIntToPtr(tagged_.unpackInt64(vec_arg), ctx_.ptrType());
         llvm::Value* header_ptr = ctx_.builder().CreateGEP(
-            ctx_.int8Type(), ptr, llvm::ConstantInt::get(ctx_.int64Type(), -8));
+            ctx_.int8Type(), ptr, llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         llvm::Value* subtype = ctx_.builder().CreateLoad(
             ctx_.int8Type(), header_ptr, "vappend_subtype");
         llvm::Value* is_tensor = ctx_.builder().CreateICmpEQ(
@@ -2789,7 +2789,7 @@ llvm::Value* CollectionCodegen::vectorToList(const eshkol_operations_t* op) {
     // and element layout.
     llvm::Value* vec_ptr = ctx_.builder().CreateIntToPtr(tagged_.unpackInt64(vec_arg), ctx_.ptrType());
     llvm::Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), vec_ptr,
-        llvm::ConstantInt::get(ctx_.int64Type(), -8));
+        llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     llvm::Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr, "v2l_subtype");
     llvm::Value* is_tensor = ctx_.builder().CreateICmpEQ(subtype,
         llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));

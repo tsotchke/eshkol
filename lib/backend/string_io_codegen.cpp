@@ -1015,7 +1015,7 @@ llvm::Value* StringIOCodegen::numberToString(const eshkol_operations_t* op) {
         // header.size offset: -8 (header start) + 4 (subtype:1 + flags:1 + ref_count:2)
         llvm::Value* size_field_ptr = ctx_.builder().CreateGEP(
             ctx_.int8Type(), buf,
-            llvm::ConstantInt::get(ctx_.int64Type(), -4));
+            llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Size)));
         ctx_.builder().CreateStore(new_size_i32, size_field_ptr);
     };
 
@@ -1068,7 +1068,7 @@ llvm::Value* StringIOCodegen::numberToString(const eshkol_operations_t* op) {
         ctx_.builder().SetInsertPoint(bignum_block);
         llvm::Value* heap_ptr = ctx_.builder().CreateIntToPtr(data_i64, ctx_.ptrType());
         llvm::Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), heap_ptr,
-            {llvm::ConstantInt::get(ctx_.int64Type(), -8)});
+            {llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype))});
         llvm::Value* subtype_val = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr);
         llvm::Value* is_rational = ctx_.builder().CreateICmpEQ(subtype_val,
             llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_RATIONAL));
@@ -2937,7 +2937,7 @@ llvm::Value* StringIOCodegen::readString(const eshkol_operations_t* op) {
             llvm::Type::getInt32Ty(ctx_.context()));
         llvm::Value* size_field_ptr = ctx_.builder().CreateGEP(
             ctx_.int8Type(), buffer,
-            llvm::ConstantInt::get(ctx_.int64Type(), -4));
+            llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Size)));
         ctx_.builder().CreateStore(new_size_i32, size_field_ptr);
     }
 

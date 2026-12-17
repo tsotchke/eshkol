@@ -7071,7 +7071,7 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
         // before doing any normal dispatch. Reading header subtype at closure_ptr - 8.
         {
             Value* header_ptr = builder->CreateGEP(int8_type, closure_ptr,
-                ConstantInt::get(int64_type, -8));
+                ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
             Value* subtype_byte = builder->CreateLoad(int8_type, header_ptr);
             Value* is_continuation = builder->CreateICmpEQ(subtype_byte,
                 ConstantInt::get(int8_type, CALLABLE_SUBTYPE_CONTINUATION));
@@ -8501,7 +8501,7 @@ Value* EshkolLLVMCodeGen::getObjectSubtype(Value* ptr_val) {
         }
         // Header is at ptr - 8, subtype is the first byte
         Value* header_ptr = builder->CreateGEP(int8_type, ptr,
-            ConstantInt::get(int64_type, -8));
+            ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         return builder->CreateLoad(int8_type, header_ptr);
     }
 
@@ -10860,7 +10860,7 @@ Value* EshkolLLVMCodeGen::emitBorrowMutationCheck(Value* var_val, const std::str
 
         builder->SetInsertPoint(borrow_nonnull_bb);
         Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
-        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -7));
+        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
         Value* flags = builder->CreateLoad(int8_type, flags_ptr, "borrow_flags");
         Value* borrowed = builder->CreateAnd(flags, ConstantInt::get(int8_type, ESHKOL_OBJ_FLAG_BORROWED));
         Value* is_borrowed = builder->CreateICmpNE(borrowed, ConstantInt::get(int8_type, 0));
@@ -17924,7 +17924,7 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
                 builder->CreateExtractValue(promise_current, {4}),
                 PointerType::getUnqual(*context));
             Value* header = builder->CreateLoad(int8_type,
-                builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -8)));
+                builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype))));
             Value* is_promise = builder->CreateICmpEQ(header,
                 ConstantInt::get(int8_type, HEAP_SUBTYPE_PROMISE));
             builder->CreateCondBr(is_promise, promise_bb, not_promise_bb);
@@ -18644,7 +18644,7 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             Value* ptr = builder->CreateIntToPtr(
                 builder->CreateExtractValue(arg, {4}), PointerType::getUnqual(*context));
             Value* header = builder->CreateLoad(int8_type,
-                builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -8)));
+                builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype))));
             Value* is_bv = builder->CreateICmpEQ(header,
                 ConstantInt::get(int8_type, HEAP_SUBTYPE_BYTEVECTOR));
             builder->CreateBr(merge_bb);
@@ -19009,7 +19009,7 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
                 va = tagged_->resolveSequenceOperand(va, "vector-for-each");  // SW-221
                 Value* vpi = unpackInt64FromTaggedValue(va);
                 Value* vp = builder->CreateIntToPtr(vpi, PointerType::getUnqual(*context));
-                Value* hdr = builder->CreateGEP(int8_type, vp, ConstantInt::get(int64_type, -8));
+                Value* hdr = builder->CreateGEP(int8_type, vp, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
                 Value* st = builder->CreateLoad(int8_type, hdr);
                 Value* is_t = builder->CreateICmpEQ(st, ConstantInt::get(int8_type, HEAP_SUBTYPE_TENSOR));
                 BasicBlock* tb = BasicBlock::Create(*context, "vfe_at", cur_func);
@@ -19103,7 +19103,7 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
                 va = tagged_->resolveSequenceOperand(va, "vector-map");  // SW-221
                 Value* vpi = unpackInt64FromTaggedValue(va);
                 Value* vp = builder->CreateIntToPtr(vpi, PointerType::getUnqual(*context));
-                Value* hdr = builder->CreateGEP(int8_type, vp, ConstantInt::get(int64_type, -8));
+                Value* hdr = builder->CreateGEP(int8_type, vp, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
                 Value* st = builder->CreateLoad(int8_type, hdr);
                 Value* is_t = builder->CreateICmpEQ(st, ConstantInt::get(int8_type, HEAP_SUBTYPE_TENSOR));
                 BasicBlock* tb = BasicBlock::Create(*context, "vm_at", cur_func);
@@ -27737,7 +27737,7 @@ Value* EshkolLLVMCodeGen::codegenSymbolToString(const eshkol_operations_t* op) {
         // Get string length from header->size at offset -4 (i32)
         // Header layout: subtype(1) + flags(1) + ref_count(2) + size(4) = 8 bytes total
         // size field starts at offset 4 in header, so from data pointer it's at -4
-        Value* size_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -4));
+        Value* size_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Size)));
         Value* size_val = builder->CreateLoad(int32_type, size_ptr);
         // Size includes null terminator, so subtract 1 to get actual string length
         Value* length = builder->CreateZExt(
@@ -28316,7 +28316,7 @@ Value* EshkolLLVMCodeGen::emitPromisePredicate(Value* arg) {
     Value* ptr = builder->CreateIntToPtr(
         builder->CreateExtractValue(arg, {4}), PointerType::getUnqual(*context));
     Value* header = builder->CreateLoad(int8_type,
-        builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -8)));
+        builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype))));
     Value* is_promise = builder->CreateICmpEQ(header,
         ConstantInt::get(int8_type, HEAP_SUBTYPE_PROMISE));
     builder->CreateBr(merge_bb);
@@ -37224,7 +37224,7 @@ Value* EshkolLLVMCodeGen::codegenTensorVectorRef(const eshkol_operations_t* op) 
         Value* heap_ptr = builder->CreateIntToPtr(heap_ptr_int, builder->getPtrTy());
         // Header is at ptr - 8 bytes
         Value* header_ptr = builder->CreateGEP(int8_type, heap_ptr,
-            ConstantInt::get(int64_type, -8));
+            ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         // Subtype is first byte of header
         Value* subtype = builder->CreateLoad(int8_type, header_ptr);
 
@@ -40855,7 +40855,7 @@ Value* EshkolLLVMCodeGen::codegenOwnedValue(Value* value) {
         Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
         // Object header: [subtype(1)][flags(1)][ref_count(2)][size(4)]
         // Flags byte is at data_ptr - 7
-        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -7));
+        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
         Value* old_flags = builder->CreateLoad(int8_type, flags_ptr, "owned_flags");
         Value* new_flags = builder->CreateOr(old_flags, ConstantInt::get(int8_type, ESHKOL_OBJ_FLAG_LINEAR));
         builder->CreateStore(new_flags, flags_ptr);
@@ -40939,7 +40939,7 @@ Value* EshkolLLVMCodeGen::codegenBorrow(const eshkol_operations_t* op) {
         builder->SetInsertPoint(set_borrow_bb);
         Value* ptr_int = unpackInt64FromTaggedValue(borrowed_value);
         Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
-        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -7));
+        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
         Value* old_flags = builder->CreateLoad(int8_type, flags_ptr, "borrow_flags");
         Value* new_flags = builder->CreateOr(old_flags, ConstantInt::get(int8_type, ESHKOL_OBJ_FLAG_BORROWED));
         builder->CreateStore(new_flags, flags_ptr);
@@ -41005,7 +41005,7 @@ Value* EshkolLLVMCodeGen::codegenSharedValue(Value* value) {
         Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
         // Object header: [subtype(1)][flags(1)][ref_count(2)][size(4)]
         // flags at data_ptr - 7, ref_count at data_ptr - 6
-        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -7));
+        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
         Value* old_flags = builder->CreateLoad(int8_type, flags_ptr, "shared_flags");
         // Set SHARED, clear LINEAR (shared and owned are mutually exclusive)
         Value* cleared_linear = builder->CreateAnd(old_flags,
@@ -41015,7 +41015,7 @@ Value* EshkolLLVMCodeGen::codegenSharedValue(Value* value) {
 
         // Set ref_count to 1 (atomic store for thread safety)
         // ref_count is i16 at data_ptr - 6
-        Value* refcount_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -6));
+        Value* refcount_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::RefCount)));
         Value* refcount_typed = builder->CreatePointerCast(refcount_ptr, builder->getPtrTy());
         builder->CreateStore(ConstantInt::get(int16_type, 1), refcount_typed);
         builder->CreateBr(done_bb);
@@ -41051,7 +41051,7 @@ Value* EshkolLLVMCodeGen::codegenWeakRef(const eshkol_operations_t* op) {
         builder->SetInsertPoint(set_weak_bb);
         Value* ptr_int = unpackInt64FromTaggedValue(value);
         Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
-        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, -7));
+        Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
         Value* old_flags = builder->CreateLoad(int8_type, flags_ptr, "weak_flags");
         Value* new_flags = builder->CreateOr(old_flags, ConstantInt::get(int8_type, ESHKOL_OBJ_FLAG_WEAK));
         builder->CreateStore(new_flags, flags_ptr);
@@ -41879,7 +41879,7 @@ Value* EshkolLLVMCodeGen::codegenCompoundCarCdr(const eshkol_operations_t* op, c
                 Value* obj_ptr_int = unpackInt64FromTaggedValue(current);
                 Value* obj_ptr = builder->CreateIntToPtr(obj_ptr_int, builder->getPtrTy());
                 Value* header_ptr = builder->CreateGEP(int8_type, obj_ptr,
-                    ConstantInt::get(int64_type, -8));
+                    ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
                 Value* subtype = builder->CreateLoad(int8_type, header_ptr, "subtype");
 
                 // Check subtypes - HEAP_SUBTYPE_VECTOR=2, HEAP_SUBTYPE_TENSOR=3
@@ -44100,7 +44100,7 @@ Value* EshkolLLVMCodeGen::codegenProcedurePredicate(const eshkol_operations_t* o
         // Check subtype - read from header at ptr-8
         builder->SetInsertPoint(check_subtype);
         Value* ptr_val = unpackPtrFromTaggedValue(val);
-        Value* header_ptr = builder->CreateGEP(int8_type, ptr_val, ConstantInt::get(int64_type, -8));
+        Value* header_ptr = builder->CreateGEP(int8_type, ptr_val, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         Value* subtype = builder->CreateLoad(int8_type, header_ptr);
 
         // AD_NODE=2 is NOT a procedure, everything else is
@@ -46778,7 +46778,7 @@ Value* EshkolLLVMCodeGen::codegenSubstPred(const eshkol_operations_t* op) {
         Value* data_ptr = builder->CreateIntToPtr(data_int, ptr_type);
         // Header is at offset -8 from data_ptr
         Value* header_ptr = builder->CreateGEP(int8_type, data_ptr,
-            ConstantInt::get(int64_type, -8), "header_ptr");
+            ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)), "header_ptr");
         Value* subtype_byte = builder->CreateLoad(int8_type, header_ptr, "subtype");
         Value* is_subst = builder->CreateICmpEQ(subtype_byte,
             ConstantInt::get(int8_type, HEAP_SUBTYPE_SUBSTITUTION), "is_subst");
@@ -46815,7 +46815,7 @@ Value* EshkolLLVMCodeGen::codegenKBPred(const eshkol_operations_t* op) {
         Value* data_int = builder->CreateExtractValue(val, {4}, "kp_data");
         Value* data_ptr = builder->CreateIntToPtr(data_int, ptr_type);
         Value* header_ptr = builder->CreateGEP(int8_type, data_ptr,
-            ConstantInt::get(int64_type, -8), "header_ptr");
+            ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)), "header_ptr");
         Value* subtype_byte = builder->CreateLoad(int8_type, header_ptr, "subtype");
         Value* is_kb = builder->CreateICmpEQ(subtype_byte,
             ConstantInt::get(int8_type, HEAP_SUBTYPE_KNOWLEDGE_BASE), "is_kb");
@@ -46852,7 +46852,7 @@ Value* EshkolLLVMCodeGen::codegenFactPred(const eshkol_operations_t* op) {
         Value* data_int = builder->CreateExtractValue(val, {4}, "fp_data");
         Value* data_ptr = builder->CreateIntToPtr(data_int, ptr_type);
         Value* header_ptr = builder->CreateGEP(int8_type, data_ptr,
-            ConstantInt::get(int64_type, -8), "header_ptr");
+            ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)), "header_ptr");
         Value* subtype_byte = builder->CreateLoad(int8_type, header_ptr, "subtype");
         Value* is_fact = builder->CreateICmpEQ(subtype_byte,
             ConstantInt::get(int8_type, HEAP_SUBTYPE_FACT), "is_fact");
@@ -46889,7 +46889,7 @@ Value* EshkolLLVMCodeGen::codegenFactorGraphPred(const eshkol_operations_t* op) 
         Value* data_int = builder->CreateExtractValue(val, {4}, "fgp_data");
         Value* data_ptr = builder->CreateIntToPtr(data_int, ptr_type);
         Value* header_ptr = builder->CreateGEP(int8_type, data_ptr,
-            ConstantInt::get(int64_type, -8), "header_ptr");
+            ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)), "header_ptr");
         Value* subtype_byte = builder->CreateLoad(int8_type, header_ptr, "subtype");
         Value* is_fg = builder->CreateICmpEQ(subtype_byte,
             ConstantInt::get(int8_type, HEAP_SUBTYPE_FACTOR_GRAPH), "is_fg");
@@ -46926,7 +46926,7 @@ Value* EshkolLLVMCodeGen::codegenWorkspacePred(const eshkol_operations_t* op) {
         Value* data_int = builder->CreateExtractValue(val, {4}, "wsp_data");
         Value* data_ptr = builder->CreateIntToPtr(data_int, ptr_type);
         Value* header_ptr = builder->CreateGEP(int8_type, data_ptr,
-            ConstantInt::get(int64_type, -8), "header_ptr");
+            ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)), "header_ptr");
         Value* subtype_byte = builder->CreateLoad(int8_type, header_ptr, "subtype");
         Value* is_ws = builder->CreateICmpEQ(subtype_byte,
             ConstantInt::get(int8_type, HEAP_SUBTYPE_WORKSPACE), "is_ws");

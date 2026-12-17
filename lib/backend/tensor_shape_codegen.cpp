@@ -1749,7 +1749,7 @@ llvm::Value* TensorCodegen::reshape(const eshkol_operations_t* op) {
         llvm::Value* heap_ptr = ctx_.builder().CreateIntToPtr(heap_ptr_int, ctx_.ptrType());
         // Header is at ptr - 8, subtype is the first byte
         llvm::Value* header_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), heap_ptr,
-            llvm::ConstantInt::get(ctx_.int64Type(), -8));
+            llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         llvm::Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr);
         llvm::Value* is_tensor = ctx_.builder().CreateICmpEQ(subtype,
             llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_TENSOR));

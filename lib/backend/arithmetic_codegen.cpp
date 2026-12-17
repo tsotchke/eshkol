@@ -3211,7 +3211,7 @@ llvm::Value* ArithmeticCodegen::extractAsDouble(llvm::Value* tagged_val) {
     ctx_.builder().SetInsertPoint(heap_dispatch_bb);
     llvm::Value* heap_ptr = tagged_.unpackPtr(tagged_val);
     llvm::Value* header_ptr = ctx_.builder().CreateGEP(
-        ctx_.int8Type(), heap_ptr, llvm::ConstantInt::get(ctx_.int64Type(), -8));
+        ctx_.int8Type(), heap_ptr, llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     llvm::Value* subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), header_ptr, "heap_subtype");
     llvm::Value* is_rational = ctx_.builder().CreateICmpEQ(subtype,
         llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_RATIONAL));
@@ -3433,7 +3433,7 @@ llvm::Value* ArithmeticCodegen::compare(llvm::Value* left, llvm::Value* right,
         auto& b = ctx_.builder();
         llvm::Value* ptr = tagged_.unpackPtr(tagged);
         llvm::Value* hdr = b.CreateGEP(ctx_.int8Type(), ptr,
-            llvm::ConstantInt::get(ctx_.int64Type(), -8));
+            llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         llvm::Value* addr = b.CreateSelect(is_heap, hdr, nh_dummy);
         llvm::Value* sub = b.CreateLoad(ctx_.int8Type(), addr, "nh_subtype");
         llvm::Value* is_bn = b.CreateICmpEQ(sub,
@@ -3792,7 +3792,7 @@ llvm::Value* ArithmeticCodegen::pow(llvm::Value* base, llvm::Value* exponent) {
         ctx_.builder().SetInsertPoint(rational_exp_subtype_check);
         llvm::Value* exp_heap_ptr = tagged_.unpackPtr(exponent);
         llvm::Value* exp_header_ptr = ctx_.builder().CreateGEP(
-            ctx_.int8Type(), exp_heap_ptr, llvm::ConstantInt::get(ctx_.int64Type(), -8));
+            ctx_.int8Type(), exp_heap_ptr, llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
         llvm::Value* exp_subtype = ctx_.builder().CreateLoad(ctx_.int8Type(), exp_header_ptr, "pow_exp_heap_subtype");
         llvm::Value* exp_is_rational = ctx_.builder().CreateICmpEQ(exp_subtype,
             llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_RATIONAL));
