@@ -480,3 +480,38 @@ static void vm_exec_push_handler(VM* vm, int32_t operand) {
     }
     vm->n_handlers++;
 }
+
+static int vm_callcc_state_valid(VM* vm) {
+    if (!vm || vm->sp < 0 || vm->sp > STACK_SIZE ||
+        vm->fp < 0 || vm->fp >= STACK_SIZE ||
+        vm->global_top < 0 || vm->global_top > vm->sp ||
+        vm->frame_count < 0 || vm->frame_count > vm->frame_cap ||
+        !vm->frames ||
+        vm->n_handlers < 0 || vm->n_handlers > vm->handler_cap ||
+        (vm->n_handlers > 0 && !vm->handler_stack) ||
+        vm->n_winds < 0 || vm->n_winds > vm->wind_cap ||
+        (vm->n_winds > 0 && !vm->wind_stack) ||
+        vm->n_parameter_bindings < 0 ||
+        vm->n_parameter_bindings > vm->parameter_binding_cap) {
+        if (vm) vm->error = 1;
+        return 0;
+    }
+    return 1;
+}
+
+static int vm_push_wind(VM* vm, Value before, Value after) {
+    if (before.type == VAL_PARAMETER_OBJ || after.type == VAL_PARAMETER_OBJ) {
+        fprintf(stderr, "ERROR: OP_WIND_PUSH cannot push parameter bindings directly\n");
+        vm->error = 1;
+        return 0;
+    }
+    if (vm->n_winds < 0 || !vm_ensure_wind_capacity(vm, vm->n_winds + 1)) {
+        /* A catchable condition: guard and with-exception-handler see it. */
+        vm_raise_error_msg(vm, "dynamic-wind: dynamic extent nesting exceeds the supported depth");
+        return 0;
+    }
+    vm->wind_stack[vm->n_winds].before = before;
+    vm->wind_stack[vm->n_winds].after = after;
+    vm->n_winds++;
+    return 1;
+}
