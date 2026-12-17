@@ -10187,6 +10187,18 @@ static int vm_sqlite_pop_string(VM* vm, const char* who, VmString** result) {
  * this synchronous SQLITE_TRANSIENT bind and synthesize the same header so
  * embedded NULs and multibyte UTF-8 retain their exact byte length without
  * changing the shared 21-function C ABI. */
+#if defined(ESHKOL_MEMORY_ABI_V2_ENABLED) && (ESHKOL_MEMORY_ABI_V2_ENABLED)
+typedef struct {
+    uint32_t payload_size;
+    uint16_t layout_id;
+    uint8_t  subtype;
+    uint8_t  flags;
+    uint64_t object_id;
+    void*    home;
+    uint64_t aux;
+} VmSqliteStringHeader;
+_Static_assert(sizeof(VmSqliteStringHeader) == 32, "native Eshkol ABI v2 string header changed");
+#else
 typedef struct {
     uint8_t subtype;
     uint8_t flags;
@@ -10194,6 +10206,7 @@ typedef struct {
     uint32_t size;
 } VmSqliteStringHeader;
 _Static_assert(sizeof(VmSqliteStringHeader) == 8, "native Eshkol string header ABI changed");
+#endif
 
 static char* vm_sqlite_header_string_copy(const VmString* string) {
     if (!string || !string->data || string->byte_len < 0 ||
@@ -10204,10 +10217,15 @@ static char* vm_sqlite_header_string_copy(const VmString* string) {
     VmSqliteStringHeader* header = (VmSqliteStringHeader*)malloc(
         sizeof(*header) + byte_len + 1);
     if (!header) return NULL;
+    memset(header, 0, sizeof(*header));
     header->subtype = 1; /* HEAP_SUBTYPE_STRING in inc/eshkol/eshkol.h */
     header->flags = 0;
+#if defined(ESHKOL_MEMORY_ABI_V2_ENABLED) && (ESHKOL_MEMORY_ABI_V2_ENABLED)
+    header->payload_size = (uint32_t)(byte_len + 1);
+#else
     header->ref_count = 0;
     header->size = (uint32_t)(byte_len + 1);
+#endif
     char* data = (char*)(header + 1);
     if (byte_len) memcpy(data, string->data, byte_len);
     data[byte_len] = '\0';
