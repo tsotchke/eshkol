@@ -2594,6 +2594,7 @@ endif()
 
 set(ESHKOL_RUNTIME_CORE_SRC
   lib/core/abi_fingerprint.c
+  lib/core/layout_registry.c
   lib/core/reader_limits.c
   lib/core/ad_tape_builtins.c
   lib/core/bignum.cpp
@@ -19990,6 +19991,23 @@ if(BUILD_TESTING)
     set_tests_properties(scene_v1_unit PROPERTIES
         TIMEOUT 60
         LABELS "graphics;os;abi;unit"
+    )
+    add_executable(layout_registry_test
+        tests/core/layout_registry_test.c
+        lib/core/layout_registry.c
+    )
+    target_include_directories(layout_registry_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${CMAKE_CURRENT_BINARY_DIR}/inc
+    )
+    set_target_properties(layout_registry_test PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+    )
+    add_test(NAME layout_registry_test COMMAND layout_registry_test)
+    set_tests_properties(layout_registry_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: layout_registry_test"
     )
 endif()
 

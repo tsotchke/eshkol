@@ -244,6 +244,68 @@ typedef eshkol_object_header_t eshkol_object_header_active_t;
  */
 uint32_t eshkol_memory_abi_active(void);
 
+/* ─────────────────────────────────────────────────────────────────────────
+ * Layout-descriptor registry (ADR-0001 §3, ADR-0012 Stage 6)
+ * ───────────────────────────────────────────────────────────────────────── */
+
+/** Maximum number of registered layout descriptors (ids 1..ESHKOL_LAYOUT_MAX-1). */
+#define ESHKOL_LAYOUT_MAX 256u
+
+/** Canonical builtin layout IDs covering every ADR-0001 §3 heap/callable kind. */
+typedef enum {
+    ESHKOL_LAYOUT_CONS           = 1u,
+    ESHKOL_LAYOUT_STRING         = 2u,
+    ESHKOL_LAYOUT_VECTOR         = 3u,
+    ESHKOL_LAYOUT_TENSOR         = 4u,
+    ESHKOL_LAYOUT_MULTI_VALUE    = 5u,
+    ESHKOL_LAYOUT_HASH           = 6u,
+    ESHKOL_LAYOUT_EXCEPTION      = 7u,
+    ESHKOL_LAYOUT_RECORD         = 8u,
+    ESHKOL_LAYOUT_BYTEVECTOR     = 9u,
+    ESHKOL_LAYOUT_PORT           = 10u,
+    ESHKOL_LAYOUT_SYMBOL         = 11u,
+    ESHKOL_LAYOUT_BIGNUM         = 12u,
+    ESHKOL_LAYOUT_SUBSTITUTION   = 13u,
+    ESHKOL_LAYOUT_FACT           = 14u,
+    ESHKOL_LAYOUT_RULE           = 15u,
+    ESHKOL_LAYOUT_KNOWLEDGE_BASE = 16u,
+    ESHKOL_LAYOUT_FACTOR_GRAPH   = 17u,
+    ESHKOL_LAYOUT_WORKSPACE      = 18u,
+    ESHKOL_LAYOUT_PROMISE        = 19u,
+    ESHKOL_LAYOUT_RATIONAL       = 20u,
+    ESHKOL_LAYOUT_TAYLOR         = 21u,
+    ESHKOL_LAYOUT_CLOSURE        = 22u,
+    ESHKOL_LAYOUT_PARAMETER      = 23u,
+    ESHKOL_LAYOUT_CONTINUATION   = 24u,
+    ESHKOL_LAYOUT_BUILTIN_COUNT  = 24u
+} eshkol_builtin_layout_id_t;
+
+/**
+ * @brief Register one layout descriptor.
+ *
+ * Rejects ESHKOL_LAYOUT_ID_INVALID (0), out-of-range ids, duplicate
+ * registration with conflicting descriptors, and non-LEAF layouts with a NULL
+ * trace callback ("unknown means leaf" is forbidden under ABI v2).
+ *
+ * @return 0 on success, non-zero error code on refusal.
+ */
+int eshkol_layout_register(const eshkol_layout_desc_t *desc);
+
+/** @brief Look up a registered descriptor by layout_id, or NULL if absent. */
+const eshkol_layout_desc_t *eshkol_layout_lookup(uint16_t layout_id);
+
+/** @brief Map a legacy heap_subtype_t to its canonical builtin layout_id (0 if unknown). */
+uint16_t eshkol_layout_id_for_heap_subtype(uint8_t heap_subtype);
+
+/** @brief Idempotently register all canonical ADR-0001 §3 builtin layouts. */
+int eshkol_layout_init_builtins(void);
+
+/**
+ * @brief Startup completeness gate: returns 0 iff every builtin layout
+ *        (1..ESHKOL_LAYOUT_BUILTIN_COUNT) is registered and valid.
+ */
+int eshkol_layout_verify_startup(void);
+
 #ifdef __cplusplus
 }
 #endif
