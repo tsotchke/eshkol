@@ -2653,6 +2653,7 @@ set(ESHKOL_RUNTIME_CORE_SRC
   lib/core/abi_fingerprint.c
   lib/core/layout_registry.c
   lib/core/escape_ledger.c
+  lib/core/ring_carrier.c
   lib/core/reader_limits.c
   lib/core/ad_tape_builtins.c
   lib/core/bignum.cpp
@@ -20440,6 +20441,7 @@ if(BUILD_TESTING)
         tests/core/layout_registry_test.c
         lib/core/layout_registry.c
   lib/core/escape_ledger.c
+  lib/core/ring_carrier.c
     )
     target_include_directories(layout_registry_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/inc
@@ -20512,6 +20514,26 @@ if(BUILD_TESTING)
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: qllm_conv2d_batchnorm_gradcheck_test"
     )
+    add_executable(ring_carrier_test
+        tests/core/ring_carrier_test.c
+        lib/core/ring_carrier.c
+    )
+    target_include_directories(ring_carrier_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+    )
+    add_test(NAME ring_carrier_test COMMAND ring_carrier_test)
+    set_tests_properties(ring_carrier_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: ring_carrier_test"
+    )
+    add_test(NAME zx_compact_extract_jit
+        COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/zx_compact_extract_test.esk"
+                -L"${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(zx_compact_extract_jit PROPERTIES
+        TIMEOUT 180
+        ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
+        PASS_REGULAR_EXPRESSION "PASS: zx_compact_extract_test"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
     add_test(NAME groebner_triangular_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/groebner_triangular_test.esk"
                 -L"${CMAKE_CURRENT_BINARY_DIR}")

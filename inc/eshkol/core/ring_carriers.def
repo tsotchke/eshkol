@@ -1,0 +1,15 @@
+/*
+ * ring_carriers.def — Canonical X-macro table of native ring carriers
+ * (ADR-0034 v1.4.2).
+ *
+ * Columns: X(ENUM_NAME, ID, NAME_STR, IS_FIELD, IS_EXACT)
+ *
+ * Copyright (C) tsotchke
+ * SPDX-License-Identifier: MIT
+ */
+
+X(ESHKOL_RING_Z,        1, "Z",        0, 1)
+X(ESHKOL_RING_Q,        2, "Q",        1, 1)
+X(ESHKOL_RING_FP,       3, "F_p",      1, 1)
+X(ESHKOL_RING_F64,      4, "binary64", 1, 0)
+X(ESHKOL_RING_DUAL_F64, 5, "F64[e]/e2",0, 0)
