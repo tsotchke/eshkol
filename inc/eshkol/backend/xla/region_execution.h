@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "eshkol/backend/xla/region_formation.h"
+#include "eshkol/backend/xla/shape_specialization_cache.h"
 
 namespace eshkol {
 namespace xla {
@@ -157,6 +158,9 @@ void clearRegisteredRegions();
 
 /** @brief How many registered regions have executed, and how many refused. */
 void registeredRegionStats(uint64_t* executed, uint64_t* failed);
+
+/** @brief Bounded LRU shape-specialization cache stats for executed regions. */
+ShapeCacheStats registeredRegionCacheStats();
 
 } // namespace xla
 } // namespace eshkol

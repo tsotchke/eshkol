@@ -17,7 +17,9 @@
 
 #include "eshkol/backend/xla/device_lowering.h"
 #include "eshkol/backend/xla/device_op_emission.h"
+#include "eshkol/backend/xla/shape_specialization_cache.h"
 #include "eshkol/backend/xla/stablehlo_emitter.h"
+#include <unordered_map>
 
 namespace eshkol {
 namespace xla {
@@ -665,6 +667,48 @@ bool RegionExecutor::buildGradientModule(const Region& region,
     return impl_->build(region, operand_shapes, true, module_text, result_shape, error);
 }
 
+struct CachedModulePayload {
+    std::string module_text;
+    std::vector<int64_t> out_shape;
+    std::string cache_key;
+};
+
+ShapeSpecializationCache& regionShapeCache() {
+    static ShapeSpecializationCache cache(64, 0.25);
+    return cache;
+}
+
+std::unordered_map<uint64_t, CachedModulePayload>& regionModulePayloads() {
+    static std::unordered_map<uint64_t, CachedModulePayload> payloads;
+    return payloads;
+}
+
+uint64_t& nextRegionExecutableId() {
+    static uint64_t next_id = 1;
+    return next_id;
+}
+
+ShapeSpecializationKey makeShapeKey(const Region& region,
+                                    const std::vector<std::vector<int64_t>>& shapes,
+                                    ElementType elem) {
+    ShapeSpecializationKey key;
+    char id_buf[96];
+    std::snprintf(id_buf, sizeof(id_buf), "%p|%d|%s",
+                  static_cast<const void*>(region.root),
+                  region.inside_gradient ? 1 : 0,
+                  region.shape_signature.c_str());
+    key.region_id = id_buf;
+    const DeviceDType dt = (elem == ElementType::F64) ? DeviceDType::F64 : DeviceDType::F32;
+    key.inputs.reserve(shapes.size());
+    for (const auto& s : shapes) {
+        TensorShapeSig sig;
+        sig.dtype = dt;
+        sig.dims = s;
+        key.inputs.push_back(std::move(sig));
+    }
+    return key;
+}
+
 bool RegionExecutor::execute(const Region& region,
                              const std::vector<RegionOperand>& operands,
                              double* result,
@@ -685,30 +729,45 @@ bool RegionExecutor::execute(const Region& region,
         data.push_back(o.data);
     }
 
+    const ShapeSpecializationKey spec_key = makeShapeKey(region, shapes, impl_->elem_);
+    ShapeSpecializationCache& cache = regionShapeCache();
+    const ShapePolicyDecision policy = cache.decide_policy(spec_key);
+    const CompiledRegionEntry* cached = cache.lookup(policy.effective_key);
+
     std::string module_text;
     std::vector<int64_t> out_shape;
-    if (!impl_->build(region, shapes, region.inside_gradient,
-                      &module_text, &out_shape, error))
-        return false;
+    std::string key;
+    bool payload_hit = false;
+    if (cached != nullptr) {
+        auto it = regionModulePayloads().find(cached->executable_id);
+        if (it != regionModulePayloads().end()) {
+            module_text = it->second.module_text;
+            out_shape = it->second.out_shape;
+            key = it->second.cache_key;
+            payload_hit = true;
+        }
+    }
 
-    // THE CACHE KEY IS DERIVED FROM THE MODULE, not only from the region's
-    // shape signature.
-    //
-    // The signature names the region within its compilation unit — "R#1:
-    // [4],[4]->[4]" — and two different programs both have a unit called R
-    // with a region 1 over two rank-4 operands. Keyed on the signature alone,
-    // the second program's tensor-add collected the executable the first
-    // program's tensor-mul had compiled, and returned its numbers. That is
-    // exactly the failure runModule's contract warns about: not a crash, a
-    // confidently wrong answer, and the corpus measurement is where it
-    // surfaced (two regions of 14_cond_break came back with O(1) errors
-    // against the host while every other region was exact).
-    //
-    // Hashing the module text cannot collide with a different module by
-    // accident and still gives one executable per (region, shapes): the same
-    // region entered with the same shapes emits the same text.
-    std::string key = region.shape_signature + "|" + moduleFingerprint(module_text);
-    if (region.inside_gradient) key += "|vjp";
+    if (!payload_hit) {
+        if (!impl_->build(region, shapes, region.inside_gradient,
+                          &module_text, &out_shape, error))
+            return false;
+
+        // Hashing the module text cannot collide with a different module by
+        // accident and still gives one executable per (region, shapes): the same
+        // region entered with the same shapes emits the same text.
+        const std::string fp = moduleFingerprint(module_text);
+        key = region.shape_signature + "|" + fp;
+        if (region.inside_gradient) key += "|vjp";
+
+        const uint64_t exec_id = nextRegionExecutableId()++;
+        CompiledRegionEntry entry{};
+        entry.executable_id = exec_id;
+        entry.stablehlo_fingerprint = fp;
+        entry.compile_time_us = 0;
+        cache.insert(policy.effective_key, entry);
+        regionModulePayloads()[exec_id] = CachedModulePayload{module_text, out_shape, key};
+    }
 
     std::vector<std::vector<int64_t>> result_shapes;
     std::vector<double*> results;
@@ -822,6 +881,8 @@ int64_t registerRegionForExecution(const Region& region,
 
 void clearRegisteredRegions() {
     registry().clear();
+    regionShapeCache().clear();
+    regionModulePayloads().clear();
     g_executed = 0;
     g_failed = 0;
 }
@@ -829,6 +890,10 @@ void clearRegisteredRegions() {
 void registeredRegionStats(uint64_t* executed, uint64_t* failed) {
     if (executed) *executed = g_executed;
     if (failed) *failed = g_failed;
+}
+
+ShapeCacheStats registeredRegionCacheStats() {
+    return regionShapeCache().stats();
 }
 
 uint64_t RegionExecutor::modulesBuilt() const { return impl_->modules_built_; }

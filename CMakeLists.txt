@@ -2653,6 +2653,7 @@ set(ESHKOL_RUNTIME_CORE_SRC
   lib/core/abi_fingerprint.c
   lib/core/layout_registry.c
   lib/core/escape_ledger.c
+  lib/core/residence.c
   lib/core/ring_carrier.c
   lib/core/reader_limits.c
   lib/core/ad_tape_builtins.c
@@ -2877,6 +2878,7 @@ if(ESHKOL_XLA_ENABLED)
       lib/backend/xla/shape_specialization_cache.cpp
       lib/ml/mixed_curvature_step.cpp
       lib/ml/training_checkpoint.cpp
+      lib/ml/sharded_checkpoint.cpp
     )
   else()
     message(STATUS
@@ -20495,6 +20497,25 @@ if(BUILD_TESTING)
     set_tests_properties(escape_ledger_test PROPERTIES
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "PASS: escape_ledger_test"
+    )
+    add_executable(residence_test
+        tests/core/residence_test.c
+        lib/core/residence.c
+        lib/core/escape_ledger.c
+        lib/core/layout_registry.c
+    )
+    target_include_directories(residence_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${CMAKE_CURRENT_BINARY_DIR}/inc
+    )
+    set_target_properties(residence_test PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+    )
+    add_test(NAME residence_test COMMAND residence_test)
+    set_tests_properties(residence_test PROPERTIES
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "PASS: residence_test"
     )
     add_executable(shape_specialization_cache_test
         tests/xla/shape_specialization_cache_test.cpp

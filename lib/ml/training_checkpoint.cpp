@@ -504,3 +504,158 @@ bool eshkol_training_checkpoint_load(const char* path,
     }
     return true;
 }
+
+namespace {
+
+std::vector<double> pack_training_state_shard(const EshkolMixedCurvatureShape& s,
+                                              const EshkolMixedCurvatureParams& p,
+                                              const EshkolMixedCurvatureMoments& m) {
+    const int64_t w_n = eshkol_mixed_curvature_w_elements(s);
+    const int64_t p_n = eshkol_mixed_curvature_p_elements(s);
+    const size_t total = static_cast<size_t>(3 * w_n + 9 * p_n);
+    std::vector<double> flat;
+    flat.reserve(total);
+    auto append = [&](const double* ptr, int64_t n) {
+        flat.insert(flat.end(), ptr, ptr + n);
+    };
+    append(p.w, w_n);
+    append(p.p_hyp, p_n);
+    append(p.p_sph, p_n);
+    append(p.p_euc, p_n);
+    append(m.m_w, w_n);
+    append(m.v_w, w_n);
+    append(m.m_hyp, p_n);
+    append(m.v_hyp, p_n);
+    append(m.m_sph, p_n);
+    append(m.v_sph, p_n);
+    append(m.m_euc, p_n);
+    append(m.v_euc, p_n);
+    return flat;
+}
+
+bool unpack_training_state_shard(const EshkolMixedCurvatureShape& s,
+                                 const std::vector<double>& flat,
+                                 EshkolMixedCurvatureParams* p,
+                                 EshkolMixedCurvatureMoments* m) {
+    const int64_t w_n = eshkol_mixed_curvature_w_elements(s);
+    const int64_t p_n = eshkol_mixed_curvature_p_elements(s);
+    const size_t expected = static_cast<size_t>(3 * w_n + 9 * p_n);
+    if (flat.size() != expected) return false;
+    size_t off = 0;
+    auto take = [&](double* dst, int64_t n) {
+        std::memcpy(dst, flat.data() + off, static_cast<size_t>(n) * sizeof(double));
+        off += static_cast<size_t>(n);
+    };
+    take(p->w, w_n);
+    take(p->p_hyp, p_n);
+    take(p->p_sph, p_n);
+    take(p->p_euc, p_n);
+    take(m->m_w, w_n);
+    take(m->v_w, w_n);
+    take(m->m_hyp, p_n);
+    take(m->v_hyp, p_n);
+    take(m->m_sph, p_n);
+    take(m->v_sph, p_n);
+    take(m->m_euc, p_n);
+    take(m->v_euc, p_n);
+    return true;
+}
+
+}  // namespace
+
+bool eshkol_training_checkpoint_save_sharded(const char* path,
+                                             const EshkolTrainingCheckpointMeta* meta,
+                                             eshkol_shard_mode_t mode,
+                                             const EshkolMixedCurvatureParams* shard_params,
+                                             const EshkolMixedCurvatureMoments* shard_moments,
+                                             uint32_t num_shards) {
+    if (!path || !*path || !meta || !shard_params || !shard_moments || num_shards == 0u) {
+        return false;
+    }
+    const int64_t w_n = eshkol_mixed_curvature_w_elements(meta->shape);
+    const int64_t p_n = eshkol_mixed_curvature_p_elements(meta->shape);
+    if (w_n <= 0 || p_n <= 0) return false;
+
+    std::vector<std::vector<double>> packed(num_shards);
+    std::vector<eshkol_shard_view_t> views(num_shards);
+    const int64_t step = shard_moments[0].step;
+    for (uint32_t i = 0; i < num_shards; ++i) {
+        if (shard_moments[i].step != step) return false;
+        if (!shard_params[i].w || !shard_params[i].p_hyp || !shard_params[i].p_sph || !shard_params[i].p_euc ||
+            !shard_moments[i].m_w || !shard_moments[i].v_w || !shard_moments[i].m_hyp || !shard_moments[i].v_hyp ||
+            !shard_moments[i].m_sph || !shard_moments[i].v_sph || !shard_moments[i].m_euc || !shard_moments[i].v_euc) {
+            return false;
+        }
+        packed[i] = pack_training_state_shard(meta->shape, shard_params[i], shard_moments[i]);
+        views[i].data = packed[i].data();
+        views[i].count = packed[i].size();
+    }
+
+    const std::string shard_path = std::string(path) + ".shards";
+    if (!eshkol_sharded_checkpoint_save(shard_path.c_str(),
+                                        static_cast<uint64_t>(step >= 0 ? step : 0),
+                                        mode, views.data(), num_shards)) {
+        return false;
+    }
+
+    /* Also publish the canonical single-host ESKM checkpoint from rank 0 so
+     * standard `(model-load path)` and `eshkol_training_checkpoint_is_valid`
+     * work seamlessly on the same checkpoint generation. */
+    return eshkol_training_checkpoint_save(path, meta, &shard_params[0], &shard_moments[0]);
+}
+
+bool eshkol_training_checkpoint_load_sharded(const char* path,
+                                             const EshkolMixedCurvatureShape* expected_shape,
+                                             eshkol_shard_mode_t target_mode,
+                                             EshkolTrainingCheckpointMeta* out_meta,
+                                             EshkolMixedCurvatureParams* target_params,
+                                             EshkolMixedCurvatureMoments* target_moments,
+                                             uint32_t num_shards) {
+    if (!path || !*path || !target_params || !target_moments || num_shards == 0u) {
+        return false;
+    }
+    ParsedManifest manifest;
+    if (!validate_and_parse(path, expected_shape, &manifest, nullptr)) return false;
+
+    const EshkolMixedCurvatureShape shape{manifest.n, manifest.d, manifest.c};
+    const int64_t w_n = eshkol_mixed_curvature_w_elements(shape);
+    const int64_t p_n = eshkol_mixed_curvature_p_elements(shape);
+    const size_t per_shard = static_cast<size_t>(3 * w_n + 9 * p_n);
+
+    std::vector<std::vector<double>> buffers(num_shards, std::vector<double>(per_shard, 0.0));
+    std::vector<eshkol_shard_mut_view_t> views(num_shards);
+    for (uint32_t i = 0; i < num_shards; ++i) {
+        views[i].data = buffers[i].data();
+        views[i].count = buffers[i].size();
+    }
+
+    eshkol_sharded_ckpt_meta_t smeta{};
+    const std::string shard_path = std::string(path) + ".shards";
+    if (!eshkol_sharded_checkpoint_load(shard_path.c_str(), target_mode,
+                                        views.data(), num_shards, &smeta)) {
+        return false;
+    }
+    if (static_cast<int64_t>(smeta.step) != manifest.step) return false;
+
+    for (uint32_t i = 0; i < num_shards; ++i) {
+        if (!unpack_training_state_shard(shape, buffers[i], &target_params[i], &target_moments[i])) {
+            return false;
+        }
+        target_moments[i].step = manifest.step;
+    }
+
+    if (out_meta) {
+        EshkolTrainingCheckpointMeta tmp{};
+        if (!eshkol_training_checkpoint_load(path, expected_shape, &tmp,
+                                             &target_params[0], &target_moments[0])) {
+            return false;
+        }
+        /* Re-apply rank 0 shard unpacked values after metadata extraction */
+        if (!unpack_training_state_shard(shape, buffers[0], &target_params[0], &target_moments[0])) {
+            return false;
+        }
+        target_moments[0].step = manifest.step;
+        *out_meta = tmp;
+    }
+    return true;
+}

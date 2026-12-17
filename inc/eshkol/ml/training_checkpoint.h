@@ -67,6 +67,7 @@
 #define ESHKOL_ML_TRAINING_CHECKPOINT_H
 
 #include "eshkol/ml/mixed_curvature_step.h"
+#include "eshkol/ml/sharded_checkpoint.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -138,6 +139,30 @@ bool eshkol_training_checkpoint_load(const char* path,
  *         same refusal conditions, including a missing file. */
 bool eshkol_training_checkpoint_is_valid(const char* path,
                                          const EshkolMixedCurvatureShape* expected_shape);
+
+/** @brief Save a multi-device sharded training checkpoint using
+ *         eshkol_sharded_checkpoint_save() (atomic CRC-32 pair + fail-closed
+ *         replica divergence detection). Writes the flattened sharded tensors
+ *         for `num_shards` devices under `<path>.shards` alongside the
+ *         canonical ESKM checkpoint at `<path>`. */
+bool eshkol_training_checkpoint_save_sharded(const char* path,
+                                             const EshkolTrainingCheckpointMeta* meta,
+                                             eshkol_shard_mode_t mode,
+                                             const EshkolMixedCurvatureParams* shard_params,
+                                             const EshkolMixedCurvatureMoments* shard_moments,
+                                             uint32_t num_shards);
+
+/** @brief Restore a multi-device sharded training checkpoint into `num_shards`
+ *         target device buffers (supports both same-topology restore and
+ *         resharding). Fail-closed if either `<path>` or `<path>.shards`
+ *         fails CRC-32 or manifest verification. */
+bool eshkol_training_checkpoint_load_sharded(const char* path,
+                                             const EshkolMixedCurvatureShape* expected_shape,
+                                             eshkol_shard_mode_t target_mode,
+                                             EshkolTrainingCheckpointMeta* out_meta,
+                                             EshkolMixedCurvatureParams* target_params,
+                                             EshkolMixedCurvatureMoments* target_moments,
+                                             uint32_t num_shards);
 
 #ifdef __cplusplus
 }
