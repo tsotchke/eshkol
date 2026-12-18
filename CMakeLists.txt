@@ -2404,6 +2404,7 @@ foreach(_eshkol_codegen_src
     lib/frontend/parser_ast_transforms.cpp
     lib/frontend/parser_tokenizer.cpp
     lib/frontend/parser_types.cpp
+    lib/frontend/parser_datum.cpp
     lib/backend/autodiff_gradient_jacobian.cpp
     lib/backend/autodiff_taylor_veccalc.cpp
     lib/backend/autodiff_backprop.cpp
@@ -3484,6 +3485,7 @@ add_library(eshkol-workspace STATIC
   lib/frontend/parser_ast_transforms.cpp
   lib/frontend/parser_tokenizer.cpp
   lib/frontend/parser_types.cpp
+  lib/frontend/parser_datum.cpp
   lib/frontend/differentiation_graph.cpp
   lib/frontend/scalar_lowering.cpp
   lib/frontend/ast_strings.cpp

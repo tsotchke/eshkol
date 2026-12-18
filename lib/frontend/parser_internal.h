@@ -10,7 +10,9 @@
 #define ESHKOL_FRONTEND_PARSER_INTERNAL_H
 
 #include <eshkol/eshkol.h>
+#include <eshkol/core/stack_guard.h>
 #include <eshkol/core/string_escape.h>
+#include <eshkol/frontend/node_identity.h>
 #include <eshkol/frontend/syntax_color.h>
 #include <eshkol/frontend/syntax_datum.h>
 #include <eshkol/logger.h>
@@ -85,6 +87,24 @@ static inline void decolor_symbol_token(Token& token) {
     if (token.type != TOKEN_SYMBOL) return;
     const size_t base = eshkol_syntax_base_length(token.value.c_str());
     if (base < token.value.size()) token.value.resize(base);
+}
+
+static inline bool token_is_keyword(const Token& token, const char* keyword) {
+    return token.type == TOKEN_SYMBOL && eshkol_syntax_base_is(token.value.c_str(), keyword);
+}
+
+static inline std::string token_base(const Token& token) {
+    return token.value.substr(0, eshkol_syntax_base_length(token.value.c_str()));
+}
+
+static inline void stamp_node(eshkol_ast_t& node, uint32_t line, uint32_t column) {
+    node.line = line;
+    node.column = column;
+    node.node_id = eshkol_node_id_new(::eshkol::parser_detail::parse_filename_id(), line, column);
+}
+
+static inline bool check_stack_space() {
+    return eshkol_stack_headroom_ok() != 0;
 }
 
 class SchemeTokenizer {
@@ -215,6 +235,15 @@ hott_type_expr_t* parsePrimitiveType(const std::string& spelled);
 bool parseIndexLiteralToken(const Token& token, int64_t& out);
 ParserTask<hott_type_expr_t*> parseTypeExpression(SchemeTokenizer& tokenizer);
 ParserTask<eshkol_ast_t> parse_expression(SchemeTokenizer& tokenizer);
+ParserTask<eshkol_ast_t> parse_atom(const Token& token);
+void trace_parser_dispatch(uint32_t line, uint32_t column, uint32_t operation, const char* name);
+ParserTask<eshkol_ast_t> parse_quoted_data(SchemeTokenizer& tokenizer);
+ParserTask<eshkol_ast_t> parse_quoted_data_with_token(SchemeTokenizer& tokenizer, Token token);
+ParserTask<eshkol_ast_t> parse_quoted_list_internal(SchemeTokenizer& tokenizer);
+ParserTask<eshkol_ast_t> parse_quasiquoted_data(SchemeTokenizer& tokenizer);
+ParserTask<eshkol_ast_t> parse_quasiquoted_data_with_token(SchemeTokenizer& tokenizer, Token token);
+ParserTask<eshkol_ast_t> parse_quasiquoted_list_internal(SchemeTokenizer& tokenizer);
+ParserTask<eshkol_pattern_t*> parse_pattern(SchemeTokenizer& tokenizer, unsigned quasi_depth = 0);
 
 }  // namespace eshkol::parser_detail
 
