@@ -2401,9 +2401,9 @@ foreach(_eshkol_codegen_src
     lib/backend/llvm_codegen_typed_values.cpp
     lib/backend/llvm_codegen_variadic_wrappers.cpp
     lib/backend/arithmetic_codegen_ops.cpp
-    lib/repl/repl_jit_symbols.cpp
-    lib/repl/repl_jit_modules.cpp
     lib/frontend/parser_ast_transforms.cpp
+    lib/frontend/parser_tokenizer.cpp
+    lib/frontend/parser_types.cpp
     lib/backend/autodiff_gradient_jacobian.cpp
     lib/backend/autodiff_taylor_veccalc.cpp
     lib/backend/autodiff_backprop.cpp
@@ -3482,6 +3482,8 @@ target_link_libraries(eshkol-runtime PUBLIC eshkol-qllm-abi)
 add_library(eshkol-workspace STATIC
   lib/frontend/parser.cpp
   lib/frontend/parser_ast_transforms.cpp
+  lib/frontend/parser_tokenizer.cpp
+  lib/frontend/parser_types.cpp
   lib/frontend/differentiation_graph.cpp
   lib/frontend/scalar_lowering.cpp
   lib/frontend/ast_strings.cpp
