@@ -276,7 +276,12 @@ int main() {
     run_case("unary_neg", "(+ (- -40) 2)", 42);
     run_case("nary_vars", "(let ((a 10) (b 12) (c 20)) (+ a b c))", 42);
     run_case("remainder_const", "(+ (remainder 47 10) 35)", 42);
-    /* User function call + HIR inlining + self/mutual recursion + named-let loops */
+    run_case("quotient_const", "(+ (quotient 85 2) 0)", 42);
+    run_case("case_match", "(let ((x 2)) (case x ((1 3) 10) ((2 4) 42) (else 99)))", 42);
+    run_case("case_else", "(let ((x 9)) (case x ((1 2) 10) ((3 4) 20) (else (+ x 33))))", 42);
+    run_case("not_pred", "(if (not (> 1 2)) 42 0)", 42);
+    /* User function call + HIR inlining + self/mutual recursion + named-let & do loops */
+    run_case("abs_neg", "(abs -42)", 42, /*test_vm=*/false);
     run_case("define_fn_inline", "(define (add1 n) (+ n 1)) (add1 41)", 42, /*test_vm=*/false);
     run_case("named_let_sum100",
              "(let loop ((i 1) (acc 0)) (if (> i 100) acc (loop (+ i 1) (+ acc i))))",
@@ -284,6 +289,15 @@ int main() {
     run_case("named_let_gcd",
              "(let gcd ((a 48) (b 18)) (if (= b 0) a (gcd b (remainder a b))))",
              6, /*test_vm=*/false);
+    run_case("do_loop_sum100",
+             "(do ((i 1 (+ i 1)) (acc 0 (+ acc i))) ((> i 100) acc))",
+             5050, /*test_vm=*/false);
+    run_case("do_loop_fact10",
+             "(do ((n 10 (- n 1)) (acc 1 (* acc n))) ((<= n 1) acc))",
+             3628800, /*test_vm=*/false);
+    run_case("do_loop_step_default",
+             "(do ((i 0 (+ i 1)) (step 7)) ((= i 6) (* i step)))",
+             42, /*test_vm=*/false);
     run_case("recursive_fact10",
              "(define (fact n) (if (<= n 1) 1 (* n (fact (- n 1))))) (fact 10)",
              3628800, /*test_vm=*/false);

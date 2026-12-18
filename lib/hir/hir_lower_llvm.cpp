@@ -367,7 +367,7 @@ private:
                         if (op == "+") return builder_.CreateAdd(a, b, "hir.add");
                         if (op == "-") return builder_.CreateSub(a, b, "hir.sub");
                         if (op == "*") return builder_.CreateMul(a, b, "hir.mul");
-                        if (op == "/") return builder_.CreateSDiv(a, b, "hir.sdiv");
+                        if (op == "/" || op == "quotient") return builder_.CreateSDiv(a, b, "hir.sdiv");
                         if (op == "remainder" || op == "modulo") return builder_.CreateSRem(a, b, "hir.srem");
                         if (op == "=") return builder_.CreateICmpEQ(a, b, "hir.eq");
                         if (op == "<") return builder_.CreateICmpSLT(a, b, "hir.lt");
@@ -378,6 +378,12 @@ private:
                 }
                 if (op == "not" && args.size() == 1) {
                     return builder_.CreateNot(coerce_to_bool(args[0]), "hir.not");
+                }
+                if (op == "abs" && args.size() == 1) {
+                    llvm::Value* v = coerce_to_i64(args[0]);
+                    llvm::Value* is_neg = builder_.CreateICmpSLT(v, llvm::ConstantInt::get(i64_ty_, 0), "hir.isneg");
+                    llvm::Value* neg_v = builder_.CreateSub(llvm::ConstantInt::get(i64_ty_, 0), v, "hir.absneg");
+                    return builder_.CreateSelect(is_neg, neg_v, v, "hir.abs");
                 }
                 /* Direct call to user-defined HIR function */
                 auto ufit = user_funcs_.find(op);

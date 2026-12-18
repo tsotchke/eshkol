@@ -309,7 +309,7 @@ private:
                     if (op == "+")  { code_.push_back({OP_ADD, 0}); return true; }
                     if (op == "-")  { code_.push_back({OP_SUB, 0}); return true; }
                     if (op == "*")  { code_.push_back({OP_MUL, 0}); return true; }
-                    if (op == "/")  { code_.push_back({OP_DIV, 0}); return true; }
+                    if (op == "/" || op == "quotient")  { code_.push_back({OP_DIV, 0}); return true; }
                     if (op == "remainder" || op == "modulo") { code_.push_back({OP_MOD, 0}); return true; }
                     if (op == "=")  { code_.push_back({OP_EQ,  0}); return true; }
                     if (op == "<")  { code_.push_back({OP_LT,  0}); return true; }
