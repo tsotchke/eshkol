@@ -313,6 +313,40 @@ private:
                     args.push_back(av);
                 }
                 const std::string& op = n->text;
+                if (op == "-" && args.size() == 1) {
+                    if (args[0]->getType() == f64_ty_) {
+                        return builder_.CreateFNeg(args[0], "hir.fneg");
+                    }
+                    return builder_.CreateSub(llvm::ConstantInt::get(i64_ty_, 0),
+                                              coerce_to_i64(args[0]), "hir.neg");
+                }
+                if (args.size() >= 2 && (op == "+" || op == "-" || op == "*")) {
+                    bool is_fp = false;
+                    for (llvm::Value* a : args) {
+                        if (a->getType() == f64_ty_) { is_fp = true; break; }
+                    }
+                    if (is_fp) {
+                        auto to_f = [&](llvm::Value* v) {
+                            return v->getType() == f64_ty_ ? v : builder_.CreateSIToFP(coerce_to_i64(v), f64_ty_);
+                        };
+                        llvm::Value* acc = to_f(args[0]);
+                        for (size_t i = 1; i < args.size(); ++i) {
+                            llvm::Value* rhs = to_f(args[i]);
+                            if (op == "+") acc = builder_.CreateFAdd(acc, rhs, "hir.fadd");
+                            else if (op == "-") acc = builder_.CreateFSub(acc, rhs, "hir.fsub");
+                            else acc = builder_.CreateFMul(acc, rhs, "hir.fmul");
+                        }
+                        return acc;
+                    }
+                    llvm::Value* acc = coerce_to_i64(args[0]);
+                    for (size_t i = 1; i < args.size(); ++i) {
+                        llvm::Value* rhs = coerce_to_i64(args[i]);
+                        if (op == "+") acc = builder_.CreateAdd(acc, rhs, "hir.add");
+                        else if (op == "-") acc = builder_.CreateSub(acc, rhs, "hir.sub");
+                        else acc = builder_.CreateMul(acc, rhs, "hir.mul");
+                    }
+                    return acc;
+                }
                 if (args.size() == 2) {
                     const bool is_fp = (args[0]->getType() == f64_ty_ || args[1]->getType() == f64_ty_);
                     if (is_fp) {

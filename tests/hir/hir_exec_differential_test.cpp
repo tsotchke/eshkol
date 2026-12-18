@@ -269,6 +269,11 @@ int main() {
     run_case("or_shortcircuit", "(if (or (> 1 2) (= 5 5)) 42 0)", 42);
     run_case("set_mutable", "(let ((x 10)) (begin (set! x (+ x 32)) x))", 42);
     run_case("owned_move_region", "(with-region (let ((x (owned 40))) (+ (move x) 2)))", 42);
+    run_case("nary_add", "(+ 10 12 20)", 42);
+    run_case("nary_mul", "(* 2 3 7)", 42);
+    run_case("nary_sub", "(- 50 5 3)", 42);
+    run_case("unary_neg", "(+ (- -40) 2)", 42);
+    run_case("nary_vars", "(let ((a 10) (b 12) (c 20)) (+ a b c))", 42);
     /* User function call + HIR inlining + self/mutual recursion (LLVM unopt == LLVM opt) */
     run_case("define_fn_inline", "(define (add1 n) (+ n 1)) (add1 41)", 42, /*test_vm=*/false);
     run_case("recursive_fact10",

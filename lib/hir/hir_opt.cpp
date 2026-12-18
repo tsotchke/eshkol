@@ -244,6 +244,49 @@ HirNodeId clone_and_opt(const HirModule& src,
     /* Pass 1: Constant folding & algebraic identities on pure Calls */
     if (n->kind == HirKind::Call) {
         const std::string& op = n->text;
+        if (op == "-" && opt_children.size() == 1) {
+            const HirNode* a = dst.node(opt_children[0]);
+            if (a && a->kind == HirKind::LiteralInt && a->int_val != INT64_MIN) {
+                HirNodeId folded = dst.alloc_node(HirKind::LiteralInt, n->source_node);
+                HirNode* fn = dst.node(folded);
+                fn->int_val = -a->int_val;
+                fn->type = dst.types().int64_type();
+                fn->erased = n->erased;
+                stats.constants_folded++;
+                changed = true;
+                memo[id] = folded;
+                return folded;
+            }
+        }
+        if (opt_children.size() >= 3 && (op == "+" || op == "-" || op == "*")) {
+            bool all_int = true;
+            for (HirNodeId cid : opt_children) {
+                const HirNode* cn = dst.node(cid);
+                if (!cn || cn->kind != HirKind::LiteralInt) { all_int = false; break; }
+            }
+            if (all_int) {
+                int64_t acc = dst.node(opt_children[0])->int_val;
+                bool overflow = false;
+                for (size_t i = 1; i < opt_children.size(); ++i) {
+                    const int64_t v = dst.node(opt_children[i])->int_val;
+                    if (op == "+") overflow = __builtin_add_overflow(acc, v, &acc);
+                    else if (op == "-") overflow = __builtin_sub_overflow(acc, v, &acc);
+                    else overflow = __builtin_mul_overflow(acc, v, &acc);
+                    if (overflow) break;
+                }
+                if (!overflow) {
+                    HirNodeId folded = dst.alloc_node(HirKind::LiteralInt, n->source_node);
+                    HirNode* fn = dst.node(folded);
+                    fn->int_val = acc;
+                    fn->type = dst.types().int64_type();
+                    fn->erased = n->erased;
+                    stats.constants_folded++;
+                    changed = true;
+                    memo[id] = folded;
+                    return folded;
+                }
+            }
+        }
         if (op == "not" && opt_children.size() == 1) {
             const HirNode* a = dst.node(opt_children[0]);
             if (a && a->kind == HirKind::LiteralBool) {

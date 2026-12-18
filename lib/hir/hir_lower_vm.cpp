@@ -285,10 +285,25 @@ private:
                 return true;
 
             case HirKind::Call: {
+                const std::string& op = n->text;
+                if (op == "-" && n->children.size() == 1) {
+                    code_.push_back({OP_CONST, add_int(0)});
+                    if (!emit_node(n->children[0])) return false;
+                    code_.push_back({OP_SUB, 0});
+                    return true;
+                }
+                if (n->children.size() >= 2 && (op == "+" || op == "-" || op == "*")) {
+                    if (!emit_node(n->children[0])) return false;
+                    const uint8_t vm_op = (op == "+") ? OP_ADD : (op == "-") ? OP_SUB : OP_MUL;
+                    for (size_t i = 1; i < n->children.size(); ++i) {
+                        if (!emit_node(n->children[i])) return false;
+                        code_.push_back({vm_op, 0});
+                    }
+                    return true;
+                }
                 for (HirNodeId cid : n->children) {
                     if (!emit_node(cid)) return false;
                 }
-                const std::string& op = n->text;
                 if (n->children.size() == 2) {
                     if (op == "+")  { code_.push_back({OP_ADD, 0}); return true; }
                     if (op == "-")  { code_.push_back({OP_SUB, 0}); return true; }
