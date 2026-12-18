@@ -2395,6 +2395,15 @@ foreach(_eshkol_codegen_src
     lib/backend/llvm_codegen_symbolic_quoted.cpp
     lib/backend/llvm_codegen_builtins_workspace.cpp
     lib/backend/llvm_codegen_call_dispatch.cpp
+    lib/backend/llvm_codegen_hardware_abi.cpp
+    lib/backend/llvm_codegen_functions.cpp
+    lib/backend/llvm_codegen_closure_call.cpp
+    lib/backend/llvm_codegen_typed_values.cpp
+    lib/backend/llvm_codegen_variadic_wrappers.cpp
+    lib/backend/arithmetic_codegen_ops.cpp
+    lib/repl/repl_jit_symbols.cpp
+    lib/repl/repl_jit_modules.cpp
+    lib/frontend/parser_ast_transforms.cpp
     lib/backend/autodiff_gradient_jacobian.cpp
     lib/backend/autodiff_taylor_veccalc.cpp
     lib/backend/autodiff_backprop.cpp
