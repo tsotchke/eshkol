@@ -317,6 +317,9 @@ HirNodeId clone_and_opt(const HirModule& src,
                 else if (op == "/" && bv != 0 && !(av == INT64_MIN && bv == -1) && (av % bv) == 0) {
                     ir = av / bv;
                     folded_int = true;
+                } else if ((op == "remainder" || op == "modulo") && bv != 0 && !(av == INT64_MIN && bv == -1)) {
+                    ir = av % bv;
+                    folded_int = true;
                 } else if (op == "=")  { br = (av == bv); folded_bool = true; }
                 else if (op == "<")    { br = (av < bv);  folded_bool = true; }
                 else if (op == ">")    { br = (av > bv);  folded_bool = true; }

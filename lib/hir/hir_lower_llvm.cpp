@@ -368,6 +368,7 @@ private:
                         if (op == "-") return builder_.CreateSub(a, b, "hir.sub");
                         if (op == "*") return builder_.CreateMul(a, b, "hir.mul");
                         if (op == "/") return builder_.CreateSDiv(a, b, "hir.sdiv");
+                        if (op == "remainder" || op == "modulo") return builder_.CreateSRem(a, b, "hir.srem");
                         if (op == "=") return builder_.CreateICmpEQ(a, b, "hir.eq");
                         if (op == "<") return builder_.CreateICmpSLT(a, b, "hir.lt");
                         if (op == ">") return builder_.CreateICmpSGT(a, b, "hir.gt");

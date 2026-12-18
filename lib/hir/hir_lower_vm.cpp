@@ -31,6 +31,7 @@ enum VmOp : uint8_t {
     OP_SUB           = 8,
     OP_MUL           = 9,
     OP_DIV           = 10,
+    OP_MOD           = 11,
     OP_EQ            = 14,
     OP_LT            = 15,
     OP_GT            = 16,
@@ -309,6 +310,7 @@ private:
                     if (op == "-")  { code_.push_back({OP_SUB, 0}); return true; }
                     if (op == "*")  { code_.push_back({OP_MUL, 0}); return true; }
                     if (op == "/")  { code_.push_back({OP_DIV, 0}); return true; }
+                    if (op == "remainder" || op == "modulo") { code_.push_back({OP_MOD, 0}); return true; }
                     if (op == "=")  { code_.push_back({OP_EQ,  0}); return true; }
                     if (op == "<")  { code_.push_back({OP_LT,  0}); return true; }
                     if (op == ">")  { code_.push_back({OP_GT,  0}); return true; }

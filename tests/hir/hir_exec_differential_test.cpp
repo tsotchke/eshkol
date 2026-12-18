@@ -187,6 +187,7 @@ bool run_eskb_v2(const std::vector<uint8_t>& bytes, int64_t& out_val, std::strin
             case 8: { /* SUB */ int64_t b = stack.back(); stack.pop_back(); int64_t a = stack.back(); stack.pop_back(); stack.push_back(a - b); break; }
             case 9: { /* MUL */ int64_t b = stack.back(); stack.pop_back(); int64_t a = stack.back(); stack.pop_back(); stack.push_back(a * b); break; }
             case 10: { /* DIV */ int64_t b = stack.back(); stack.pop_back(); int64_t a = stack.back(); stack.pop_back(); stack.push_back(b ? a / b : 0); break; }
+            case 11: { /* MOD */ int64_t b = stack.back(); stack.pop_back(); int64_t a = stack.back(); stack.pop_back(); stack.push_back(b ? a % b : 0); break; }
             case 14: { /* EQ */ int64_t b = stack.back(); stack.pop_back(); int64_t a = stack.back(); stack.pop_back(); stack.push_back(a == b ? 1 : 0); break; }
             case 15: { /* LT */ int64_t b = stack.back(); stack.pop_back(); int64_t a = stack.back(); stack.pop_back(); stack.push_back(a < b ? 1 : 0); break; }
             case 16: { /* GT */ int64_t b = stack.back(); stack.pop_back(); int64_t a = stack.back(); stack.pop_back(); stack.push_back(a > b ? 1 : 0); break; }
@@ -274,8 +275,15 @@ int main() {
     run_case("nary_sub", "(- 50 5 3)", 42);
     run_case("unary_neg", "(+ (- -40) 2)", 42);
     run_case("nary_vars", "(let ((a 10) (b 12) (c 20)) (+ a b c))", 42);
-    /* User function call + HIR inlining + self/mutual recursion (LLVM unopt == LLVM opt) */
+    run_case("remainder_const", "(+ (remainder 47 10) 35)", 42);
+    /* User function call + HIR inlining + self/mutual recursion + named-let loops */
     run_case("define_fn_inline", "(define (add1 n) (+ n 1)) (add1 41)", 42, /*test_vm=*/false);
+    run_case("named_let_sum100",
+             "(let loop ((i 1) (acc 0)) (if (> i 100) acc (loop (+ i 1) (+ acc i))))",
+             5050, /*test_vm=*/false);
+    run_case("named_let_gcd",
+             "(let gcd ((a 48) (b 18)) (if (= b 0) a (gcd b (remainder a b))))",
+             6, /*test_vm=*/false);
     run_case("recursive_fact10",
              "(define (fact n) (if (<= n 1) 1 (* n (fact (- n 1))))) (fact 10)",
              3628800, /*test_vm=*/false);
