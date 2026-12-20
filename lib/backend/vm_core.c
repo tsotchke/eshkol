@@ -2095,7 +2095,7 @@ static double as_number_vm(VM* vm, Value v) {
  *
  * @return 1 and the slot value in @p out, or 0 when the value is refused. */
 static int vm_tensor_slot_value(VM* vm, Value v, double* out) {
-    switch (v.type) {
+    switch ((int)v.type) {
     case VAL_INT: case VAL_FLOAT: case VAL_RATIONAL: case VAL_BIGNUM:
     case VAL_DUAL: case VAL_HYPER_DUAL:
         *out = as_number_vm(vm, v);

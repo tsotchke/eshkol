@@ -812,16 +812,6 @@ static std::string g_source_text;
 static std::string g_source_filepath;
 static std::string g_source_hostpath;
 
-/* Module privacy is an internal linkage detail, not part of the source-level
- * name users should see in diagnostics. Private definitions are qualified as
- * __<module>__<symbol>; peel that prefix only when both delimiters exist. */
-static std::string source_symbol_name(const std::string& name) {
-    if (!name.starts_with("__")) return name;
-    const size_t separator = name.find("__", 2);
-    if (separator == std::string::npos || separator + 2 >= name.size()) return name;
-    return name.substr(separator + 2);
-}
-
 /* Per-file source text, for diagnostics rendered from a file that is NOT the
  * ambient source context (ESH-0364).
  *
@@ -1597,9 +1587,6 @@ uint32_t& sourceFileIdActive() { return g_source_file_id_active; }
 bool& usesStdlib() { return g_uses_stdlib; }
 bool& emitDebugInfo() { return g_emit_debug_info; }
 }
-
-static constexpr size_t LIB_INIT_AST_CHUNK_SIZE = 4;
-static constexpr size_t LIB_INIT_LAMBDA_SEXPR_CHUNK_SIZE = 4;
 
 // Helper function to check if a function name is a lambda name
 // Handles both old format "lambda_N" and new format "prefix_lambda_N"

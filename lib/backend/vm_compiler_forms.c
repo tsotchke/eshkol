@@ -875,7 +875,7 @@ static void compile_form_let(FuncChunk* c, Node* node, int tail) {
                 /* Wrap value in a 1-element vector (box) */
                 chunk_emit(c, OP_VEC_CREATE, 1);
             }
-            int slot = add_local(c, vname);
+            (void)add_local(c, vname);
             if (box) {
                 /* Mark this local as boxed */
                 c->locals[c->n_locals - 1].boxed = 1;
@@ -1490,7 +1490,6 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
         chunk_emit(&func, OP_RETURN, 0);
 
         /* Emit function code at end of current chunk, record its PC */
-        int func_pc = c->code_len + 2; /* +2 for CLOSURE + NOP below */
         /* Map child constants to parent indices */
         int* const_map = vm_alloc_const_map(func.n_constants);
         if (!const_map) {

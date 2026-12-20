@@ -941,7 +941,7 @@ static int64_t vm_ad_point_arity(VM* vm, Value x_val, int* is_collection) {
  * conversion helper, not a validator: carriers and unknown heap tags can
  * otherwise become a plausible 0.0 point and produce a fabricated gradient. */
 static int vm_ad_real_scalar_value(VM* vm, Value value) {
-    switch (value.type) {
+    switch ((int)value.type) {
     case VAL_INT: case VAL_FLOAT: return 1;
     case VAL_RATIONAL: return is_valid_heap_ptr(vm, value.as.ptr) && is_heap_type(vm, value, HEAP_RATIONAL);
     case VAL_BIGNUM: return is_valid_heap_ptr(vm, value.as.ptr) && is_heap_type(vm, value, HEAP_BIGNUM);
@@ -4270,7 +4270,7 @@ static void vm_dispatch_exception(VM* vm, Value exn) {
              * cases directly to stderr rather than calling print_value(), which
              * would put them on the program's stdout. */
             char buf[64];
-            switch (exn.type) {
+            switch ((int)exn.type) {
             case VAL_NIL:    fprintf(stderr, "ERROR: unhandled exception: ()\n"); break;
             case VAL_INT:    fprintf(stderr, "ERROR: unhandled exception: %lld\n",
                                      (long long)exn.as.i); break;

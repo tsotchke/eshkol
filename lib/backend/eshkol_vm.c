@@ -548,6 +548,10 @@ static int vm_load_prelude_cache(FuncChunk* chunk) {
 #define ESHKOL_BUILTIN_MIN_ZERO     (-2)
 typedef struct { const char* name; int native_id; int arity; int min_arity; int variadic; } BuiltinDef;
 
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
 static const BuiltinDef BUILTINS[] = {
     /* ═══════════════════════════════════════════════════════════════
      * Math (1 arg) — IDs 20-31, 35
@@ -1426,6 +1430,9 @@ static const BuiltinDef BUILTINS[] = {
     {"target-intrinsic", 2930, 3},
     {NULL, 0, 0}
 };
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 /* The caller obligation carried by ONE BuiltinDef row, in one place.
  *
@@ -2266,7 +2273,6 @@ static int compile_program_unit(const char* source, FuncChunk* main_chunk) {
              * IS_GROUPABLE_FUNC_DEFINE and vm_redefinition_target_slot). */
             g_vm_predeclared_group_depth++;
             for (int gi = 0; gi < group_size; gi++) {
-                int locals_before = main_chunk->n_locals;
                 compile_expr(main_chunk, top_exprs[group_start + gi], 0);
                 /* compile_form_define pushed closure and added a new local.
                  * Copy the closure to the pre-registered slot, then pop the extra. */

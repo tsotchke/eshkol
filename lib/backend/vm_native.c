@@ -187,7 +187,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
          * principal a^b = exp(b log a). Without it as_number() answered 0 for
          * the complex side and (expt z 2) silently became 0^2. */
         if (a.type==VAL_COMPLEX || b.type==VAL_COMPLEX) {
-            VmComplex az32 = { as_number(a), 0.0 }, bz32 = { as_number(b), 0.0 };
+            VmComplex az32 = { .real = as_number(a), .imag = 0.0 }, bz32 = { .real = as_number(b), .imag = 0.0 };
             VmComplex* rz32;
             int32_t pz32;
             if (a.type==VAL_COMPLEX) az32 = *(VmComplex*)vm->heap.objects[a.as.ptr]->opaque.ptr;
@@ -326,8 +326,8 @@ static void vm_dispatch_native(VM* vm, int fid) {
                 vm_push(vm, pick_left ? a : b);
                 break;
             }
-            VmDual ad = {as_number_vm(vm,a), 0.0};
-            VmDual bd = {as_number_vm(vm,b), 0.0};
+            VmDual ad = { .primal = as_number_vm(vm,a), .tangent = 0.0 };
+            VmDual bd = { .primal = as_number_vm(vm,b), .tangent = 0.0 };
             if (a.type == VAL_DUAL) ad = *(VmDual*)vm->heap.objects[a.as.ptr]->opaque.ptr;
             if (b.type == VAL_DUAL) bd = *(VmDual*)vm->heap.objects[b.as.ptr]->opaque.ptr;
             const VmDual* pick = want_max ? ((ad.primal >= bd.primal) ? &ad : &bd)
@@ -1433,7 +1433,7 @@ static void vm_dispatch_native(VM* vm, int fid) {
             if (!d) { vm_push(vm, NIL_VAL); break; }
             VM_PUSH_HEAP_OPAQUE(vm, HEAP_DUAL, VAL_DUAL, d); break; }
         case 389: { Value dual_val = vm_pop(vm), scalar_val = vm_pop(vm);
-            VmDual a_d = {as_number_vm(vm, dual_val), 0.0};   /* ESH-0410 */
+            VmDual a_d = { .primal = as_number_vm(vm, dual_val), .tangent = 0.0 };   /* ESH-0410 */
             if (dual_val.type == VAL_DUAL) a_d = *(VmDual*)vm->heap.objects[dual_val.as.ptr]->opaque.ptr;
             VmDual* result = vm_dual_scale(dual_rs, as_number_vm(vm, scalar_val), &a_d);
             if (!result) { vm_push(vm, NIL_VAL); break; }

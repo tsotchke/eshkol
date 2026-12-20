@@ -327,7 +327,7 @@ static void test_fibonacci(void) {
      *   (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
      * (display (fib 10))  → 55 */
 
-    int c0 = add_constant(vm, INT_VAL(0));
+    (void)add_constant(vm, INT_VAL(0));
     int c1 = add_constant(vm, INT_VAL(1));
     int c2 = add_constant(vm, INT_VAL(2));
     int c10 = add_constant(vm, INT_VAL(10));

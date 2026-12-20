@@ -1922,7 +1922,6 @@ static void vm_dispatch_native_ext(VM* vm, int fid) {
         uint64_t mant214 = (uint64_t)ldexp(frac214, 53);
         int exp214 = e214 - 53;
         while (mant214 && (mant214 & 1u) == 0u) { mant214 >>= 1; exp214 += 1; }
-        int64_t num214 = (d214 < 0) ? -(int64_t)mant214 : (int64_t)mant214;
         {
             VmRegionStack* i2e_rs = &vm->heap.regions;
             VmBignum* numerator = bignum_from_uint64(i2e_rs, mant214);

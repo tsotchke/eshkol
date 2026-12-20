@@ -929,9 +929,16 @@ static VmTensor* vm_tensor_layer_norm(VmRegionStack* rs, const VmTensor* t,
  * ordinary data remains the primal array so existing shape/printer code keeps
  * its ABI; dual_data carries the tangent in parallel when a dual-bearing
  * Scheme vector crosses the tensor boundary. */
+static VmDual vm_tensor_dual_make(double primal, double tangent) {
+    VmDual d = {0};
+    d.primal = primal;
+    d.tangent = tangent;
+    return d;
+}
+
 static VmDual vm_tensor_dual_at(const VmTensor* t, int64_t index) {
     if (t && t->dual_data) return t->dual_data[index];
-    return (VmDual){t ? t->data[index] : 0.0, 0.0};
+    return vm_tensor_dual_make(t ? t->data[index] : 0.0, 0.0);
 }
 
 static VmDual vm_tensor_dual_add(VmRegionStack* rs, VmDual a, VmDual b) {
@@ -939,7 +946,7 @@ static VmDual vm_tensor_dual_add(VmRegionStack* rs, VmDual a, VmDual b) {
         VmDual* r = vm_dual_add(rs, &a, &b);
         if (r) return *r;
     }
-    return (VmDual){a.primal + b.primal, a.tangent + b.tangent};
+    return vm_tensor_dual_make(a.primal + b.primal, a.tangent + b.tangent);
 }
 
 static VmDual vm_tensor_dual_sub(VmRegionStack* rs, VmDual a, VmDual b) {
@@ -947,7 +954,7 @@ static VmDual vm_tensor_dual_sub(VmRegionStack* rs, VmDual a, VmDual b) {
         VmDual* r = vm_dual_sub(rs, &a, &b);
         if (r) return *r;
     }
-    return (VmDual){a.primal - b.primal, a.tangent - b.tangent};
+    return vm_tensor_dual_make(a.primal - b.primal, a.tangent - b.tangent);
 }
 
 /* These mirror lib/core/runtime_tensor_math.cpp's jet arithmetic operation for
@@ -961,8 +968,8 @@ static VmDual vm_tensor_dual_mul(VmRegionStack* rs, VmDual a, VmDual b) {
         VmDual* r = vm_dual_mul(rs, &a, &b);
         if (r) return *r;
     }
-    return (VmDual){a.primal * b.primal,
-                    a.tangent * b.primal + a.primal * b.tangent};
+    return vm_tensor_dual_make(a.primal * b.primal,
+                               a.tangent * b.primal + a.primal * b.tangent);
 }
 
 static VmDual vm_tensor_dual_div(VmRegionStack* rs, VmDual a, VmDual b) {
@@ -976,8 +983,8 @@ static VmDual vm_tensor_dual_div(VmRegionStack* rs, VmDual a, VmDual b) {
      * differently and made the VM's last attention derivative differ by one
      * ulp from JIT/AOT. */
     double inv2 = inv * inv;
-    return (VmDual){a.primal * inv,
-                    a.tangent * inv - a.primal * b.tangent * inv2};
+    return vm_tensor_dual_make(a.primal * inv,
+                               a.tangent * inv - a.primal * b.tangent * inv2);
 }
 
 static VmDual vm_tensor_dual_sqrt(VmRegionStack* rs, VmDual a) {
@@ -986,7 +993,7 @@ static VmDual vm_tensor_dual_sqrt(VmRegionStack* rs, VmDual a) {
         if (r) return *r;
     }
     double root = sqrt(a.primal);
-    return (VmDual){root, root == 0.0 ? 0.0 : a.tangent / (2.0 * root)};
+    return vm_tensor_dual_make(root, root == 0.0 ? 0.0 : a.tangent / (2.0 * root));
 }
 
 static VmDual vm_tensor_dual_exp(VmRegionStack* rs, VmDual a) {
@@ -995,7 +1002,7 @@ static VmDual vm_tensor_dual_exp(VmRegionStack* rs, VmDual a) {
         if (r) return *r;
     }
     double value = exp(a.primal);
-    return (VmDual){value, value * a.tangent};
+    return vm_tensor_dual_make(value, value * a.tangent);
 }
 
 /** @brief Exact layer-norm evaluation for a dual/series tensor (ADR-0057). */
@@ -1031,26 +1038,26 @@ static VmTensor* vm_tensor_layer_norm_scalar(VmRegionStack* rs, const VmTensor* 
     int64_t width = t->shape[t->n_dims - 1];
     int64_t groups = t->total / width;
     for (int64_t group = 0; group < groups; group++) {
-        VmDual mean = {0.0, 0.0};
+        VmDual mean = vm_tensor_dual_make(0.0, 0.0);
         for (int64_t i = 0; i < width; i++)
             mean = vm_tensor_dual_add(rs, mean, vm_tensor_dual_at(t, group * width + i));
-        mean = vm_tensor_dual_div(rs, mean, (VmDual){(double)width, 0.0});
-        VmDual variance = {0.0, 0.0};
+        mean = vm_tensor_dual_div(rs, mean, vm_tensor_dual_make((double)width, 0.0));
+        VmDual variance = vm_tensor_dual_make(0.0, 0.0);
         for (int64_t i = 0; i < width; i++) {
             VmDual centered = vm_tensor_dual_sub(rs,
                 vm_tensor_dual_at(t, group * width + i), mean);
             variance = vm_tensor_dual_add(rs, variance,
                                           vm_tensor_dual_mul(rs, centered, centered));
         }
-        variance = vm_tensor_dual_div(rs, variance, (VmDual){(double)width, 0.0});
+        variance = vm_tensor_dual_div(rs, variance, vm_tensor_dual_make((double)width, 0.0));
         VmDual stddev = vm_tensor_dual_sqrt(rs,
-            vm_tensor_dual_add(rs, variance, (VmDual){eps, 0.0}));
+            vm_tensor_dual_add(rs, variance, vm_tensor_dual_make(eps, 0.0)));
         for (int64_t i = 0; i < width; i++) {
             int64_t index = group * width + i;
             VmDual centered = vm_tensor_dual_sub(rs, vm_tensor_dual_at(t, index), mean);
             VmDual value = vm_tensor_dual_div(rs, centered, stddev);
-            value = vm_tensor_dual_mul(rs, value, (VmDual){gamma, 0.0});
-            value = vm_tensor_dual_add(rs, value, (VmDual){beta, 0.0});
+            value = vm_tensor_dual_mul(rs, value, vm_tensor_dual_make(gamma, 0.0));
+            value = vm_tensor_dual_add(rs, value, vm_tensor_dual_make(beta, 0.0));
             out->dual_data[index] = value;
             out->data[index] = value.primal;
         }
@@ -1079,10 +1086,10 @@ static VmTensor* vm_tensor_scaled_dot_attention(VmRegionStack* rs,
     }
     VmDual* scores = (VmDual*)vm_alloc(rs, (size_t)seq_q * (size_t)seq_k * sizeof(VmDual));
     if (!scores) return NULL;
-    VmDual scale = {(double)sqrt((double)d_k), 0.0};
+    VmDual scale = vm_tensor_dual_make((double)sqrt((double)d_k), 0.0);
     for (int64_t i = 0; i < seq_q; i++) {
         for (int64_t j = 0; j < seq_k; j++) {
-            VmDual score = {0.0, 0.0};
+            VmDual score = vm_tensor_dual_make(0.0, 0.0);
             for (int64_t x = 0; x < d_k; x++)
                 score = vm_tensor_dual_add(rs, score,
                     vm_tensor_dual_mul(rs, vm_tensor_dual_at(q, i * d_k + x),
@@ -1096,7 +1103,7 @@ static VmTensor* vm_tensor_scaled_dot_attention(VmRegionStack* rs,
         for (int64_t j = 1; j < seq_k; j++)
             if (scores[i * seq_k + j].primal > max_score.primal)
                 max_score = scores[i * seq_k + j];
-        VmDual exp_sum = {0.0, 0.0};
+        VmDual exp_sum = vm_tensor_dual_make(0.0, 0.0);
         for (int64_t j = 0; j < seq_k; j++) {
             scores[i * seq_k + j] = vm_tensor_dual_exp(rs,
                 vm_tensor_dual_sub(rs, scores[i * seq_k + j], max_score));
@@ -1107,7 +1114,7 @@ static VmTensor* vm_tensor_scaled_dot_attention(VmRegionStack* rs,
     }
     for (int64_t i = 0; i < seq_q; i++) {
         for (int64_t j = 0; j < d_v; j++) {
-            VmDual value = {0.0, 0.0};
+            VmDual value = vm_tensor_dual_make(0.0, 0.0);
             for (int64_t x = 0; x < seq_k; x++)
                 value = vm_tensor_dual_add(rs, value,
                     vm_tensor_dual_mul(rs, scores[i * seq_k + x],
