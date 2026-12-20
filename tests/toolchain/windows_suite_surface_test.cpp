@@ -55,7 +55,16 @@ int main(int argc, char** argv) {
     }
 
     const fs::path source_root = argv[1];
-    const std::string cmake = read_file(source_root / "CMakeLists.txt");
+    std::string cmake = read_file(source_root / "CMakeLists.txt");
+    const fs::path cmake_dir = source_root / "cmake";
+    if (fs::is_directory(cmake_dir)) {
+        for (const auto& entry : fs::directory_iterator(cmake_dir)) {
+            const std::string fname = entry.path().filename().string();
+            if (fname.rfind("Eshkol", 0) == 0 && entry.path().extension() == ".cmake") {
+                cmake += "\n" + read_file(entry.path());
+            }
+        }
+    }
     const fs::path script_path = source_root / "scripts" / "run_all_tests.ps1";
     if (!fs::exists(script_path)) {
         return fail("run_all_tests.ps1 not found under source root");

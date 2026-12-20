@@ -44,7 +44,16 @@ int main(int argc, char** argv) {
         return fail("vm_limits.h not found under source root");
     }
 
-    const std::string cmake = read_file(cmake_path);
+    std::string cmake = read_file(cmake_path);
+    const fs::path cmake_dir = source_root / "cmake";
+    if (fs::is_directory(cmake_dir)) {
+        for (const auto& entry : fs::directory_iterator(cmake_dir)) {
+            const std::string fname = entry.path().filename().string();
+            if (fname.rfind("Eshkol", 0) == 0 && entry.path().extension() == ".cmake") {
+                cmake += "\n" + read_file(entry.path());
+            }
+        }
+    }
     const std::string header = read_file(header_path);
     bool ok = true;
 

@@ -135,7 +135,16 @@ int main(int argc, char** argv) {
     }
 
     const std::filesystem::path source_root = argv[1];
-    const std::string cmake_contents = read_file(source_root / "CMakeLists.txt");
+    std::string cmake_contents = read_file(source_root / "CMakeLists.txt");
+    const std::filesystem::path cmake_dir = source_root / "cmake";
+    if (std::filesystem::is_directory(cmake_dir)) {
+        for (const auto& entry : std::filesystem::directory_iterator(cmake_dir)) {
+            const std::string fname = entry.path().filename().string();
+            if (fname.rfind("Eshkol", 0) == 0 && entry.path().extension() == ".cmake") {
+                cmake_contents += "\n" + read_file(entry.path());
+            }
+        }
+    }
     if (cmake_contents.empty()) {
         return fail("failed to read CMakeLists.txt");
     }

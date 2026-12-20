@@ -37,7 +37,7 @@ class CatalogueTests(unittest.TestCase):
         for path in self.paths: (self.root/path).write_text(source)
         self.inventory=patch.object(module,'inventory',return_value=self.paths)
         self.inventory.start();self.addCleanup(self.inventory.stop)
-        cmake=(ROOT/'CMakeLists.txt').read_text()
+        cmake=module._read_cmake_in_order(ROOT)
         for family,criterion,path in zip(module.FAMILIES,criteria,self.paths):
             stem=Path(path).stem
             cmake=re.sub(rf'\bset\({family}\s+[^)]*\)',f'set({family} {criterion} {stem})',cmake)

@@ -330,8 +330,18 @@ def grade_site(site: dict, repo_root: str) -> dict:
                 "is not wrapped in ESHKOL_EXHAUSTIVE_SWITCH_BEGIN/_END, so "
                 "nothing raises -Wswitch-enum at this switch")
     else:
-        with open(os.path.join(repo_root, CMAKELISTS), encoding="utf-8") as handle:
-            cmake = handle.read()
+        cmake_chunks = []
+        cmake_root = os.path.join(repo_root, CMAKELISTS)
+        if os.path.isfile(cmake_root):
+            with open(cmake_root, encoding="utf-8") as handle:
+                cmake_chunks.append(handle.read())
+        cmake_dir = os.path.join(repo_root, "cmake")
+        if os.path.isdir(cmake_dir):
+            for name in sorted(os.listdir(cmake_dir)):
+                if name.startswith("Eshkol") and name.endswith(".cmake"):
+                    with open(os.path.join(cmake_dir, name), encoding="utf-8") as handle:
+                        cmake_chunks.append(handle.read())
+        cmake = "\n".join(cmake_chunks)
         m = re.search(re.escape(CMAKE_ARM_FUNCTION) + r"\((.*?)\)", cmake, re.S)
         armed = m and site["file"].replace(os.sep, "/") in _strip_comments(m.group(1))
         if not armed:
@@ -584,7 +594,13 @@ def self_test() -> int:
     import shutil
     with tempfile.TemporaryDirectory() as tmp:
         site = SITES[0]
-        for rel in {site["file"], site["enum_file"], AD_REGISTRY, CMAKELISTS}:
+        cmake_files = [CMAKELISTS]
+        cmake_dir = os.path.join(REPO_ROOT, "cmake")
+        if os.path.isdir(cmake_dir):
+            for name in sorted(os.listdir(cmake_dir)):
+                if name.startswith("Eshkol") and name.endswith(".cmake"):
+                    cmake_files.append(os.path.join("cmake", name))
+        for rel in {site["file"], site["enum_file"], AD_REGISTRY, *cmake_files}:
             destination = os.path.join(tmp, rel)
             os.makedirs(os.path.dirname(destination), exist_ok=True)
             shutil.copyfile(os.path.join(REPO_ROOT, rel), destination)
