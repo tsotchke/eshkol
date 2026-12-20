@@ -157,8 +157,8 @@ int main() {
     // The relationship the entire ABI rests on: the header is exactly
     // sizeof(header) bytes below the pointer everyone passes around.
     auto* via_macro = ESHKOL_GET_HEADER(data);
-    auto* via_arithmetic = reinterpret_cast<eshkol_object_header_t*>(
-        static_cast<uint8_t*>(data) - sizeof(eshkol_object_header_t));
+    auto* via_arithmetic = reinterpret_cast<eshkol_object_header_active_t*>(
+        static_cast<uint8_t*>(data) - sizeof(eshkol_object_header_active_t));
     check(via_macro == via_arithmetic,
           "ESHKOL_GET_HEADER(data) == data - sizeof(header)",
           "the accessor and the raw arithmetic sites in the tree disagree");
@@ -170,6 +170,21 @@ int main() {
     // offset from the payload. If this and the struct ever disagree, generated
     // code and the runtime are reading different objects.
     const auto* bytes = static_cast<const uint8_t*>(data);
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    const auto hdr_sz = static_cast<ptrdiff_t>(sizeof(eshkol_object_header_v2_t));
+    check_eq(static_cast<uint32_t>(*(bytes - hdr_sz + offsetof(eshkol_object_header_v2_t, subtype))),
+             static_cast<uint32_t>(HEAP_SUBTYPE_BYTEVECTOR),
+             "v2 subtype byte read raw at payload-hdr+offsetof(subtype)", kBumpAbi);
+    check_eq(static_cast<uint32_t>(*(bytes - hdr_sz + offsetof(eshkol_object_header_v2_t, flags))),
+             static_cast<uint32_t>(ESHKOL_OBJ_FLAG_PINNED),
+             "v2 flags byte read raw at payload-hdr+offsetof(flags)", kBumpAbi);
+    uint32_t raw_size = 0;
+    std::memcpy(&raw_size, bytes - hdr_sz + offsetof(eshkol_object_header_v2_t, payload_size), sizeof(raw_size));
+    check_eq(raw_size, payload_size, "v2 payload_size read raw at payload-hdr", kBumpAbi);
+    uint64_t raw_aux = 0;
+    std::memcpy(&raw_aux, bytes - hdr_sz + offsetof(eshkol_object_header_v2_t, aux), sizeof(raw_aux));
+    check_eq(raw_aux, static_cast<uint64_t>(0), "v2 aux read raw at payload-8", kBumpAbi);
+#else
     check_eq(static_cast<uint32_t>(*(bytes - 8)),
              static_cast<uint32_t>(HEAP_SUBTYPE_BYTEVECTOR),
              "subtype byte read raw at payload-8", kBumpAbi);
@@ -183,6 +198,7 @@ int main() {
     uint32_t raw_size = 0;
     std::memcpy(&raw_size, bytes - 4, sizeof(raw_size));
     check_eq(raw_size, payload_size, "size read raw at payload-4", kBumpAbi);
+#endif
 
     // And the same values through the accessor, so a divergence between the two
     // routes is caught rather than averaged.

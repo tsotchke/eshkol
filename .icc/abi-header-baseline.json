@@ -1,5 +1,5 @@
 {
-  "commit": "c5befd7c4725c3346e2eb08369ff388beafeafc6",
+  "commit": "9c9b87e36679ab3e99ed42bccf52928586e9bc90",
   "counts": {
     "A_macro_api": {
       "inc/eshkol/eshkol.h": 25,
@@ -68,7 +68,7 @@
       "lib/core/runtime_tensor_index.cpp": 7,
       "lib/core/sexp_to_ast.cpp": 1,
       "tests/backend/vm_model_io_fail_closed_test.c": 1,
-      "tests/core/abi_layout_pin_test.cpp": 10,
+      "tests/core/abi_layout_pin_test.cpp": 14,
       "tests/core/dbsp_resident_owner_test.cpp": 1,
       "tests/core/memory_abi_v2_test.cpp": 7,
       "tests/ffi/sqlite_column_roundtrip_test.c": 3
@@ -85,7 +85,7 @@
       "lib/backend/vm_logic.c": 1,
       "lib/backend/vm_multivalue.c": 1,
       "lib/backend/vm_parameter.c": 1,
-      "tests/core/abi_layout_pin_test.cpp": 3,
+      "tests/core/abi_layout_pin_test.cpp": 4,
       "tests/core/memory_abi_v2_test.cpp": 4,
       "verification/nested-regions/fixture/nested_regions.cpp": 1
     },
@@ -194,9 +194,9 @@
       "lib/core/slg_table.cpp": 7,
       "lib/core/system_builtins.c": 2,
       "lib/core/workspace.cpp": 1,
-      "tests/core/runtime_closure_alloc_test.cpp": 3,
-      "tests/core/runtime_object_alloc_test.cpp": 4,
-      "tests/ffi/sqlite_column_roundtrip_test.c": 5
+      "tests/core/runtime_closure_alloc_test.cpp": 2,
+      "tests/core/runtime_object_alloc_test.cpp": 3,
+      "tests/ffi/sqlite_column_roundtrip_test.c": 1
     },
     "H_wasm_glue": {
       "scripts/wasm_exact_imports.fragment.js": 2,
@@ -288,11 +288,11 @@
   "schema": 1,
   "totals": {
     "A_macro_api": 145,
-    "B_header_type": 85,
-    "C_sizeof_header": 25,
+    "B_header_type": 89,
+    "C_sizeof_header": 26,
     "E_alloc_with_header": 235,
     "F_parallel_header_decl": 4,
-    "G_header_field_write": 140,
+    "G_header_field_write": 134,
     "H_wasm_glue": 137,
     "J_secondary_prefix_abi": 20,
     "K_raw_byte_offset": 1,
