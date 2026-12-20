@@ -400,6 +400,10 @@ static int run_compiled_chunk(FuncChunk* chunk) {
     vm->n_constants = chunk->n_constants;
 
     vm->eval_chunk = chunk;
+    {
+        int ec_slot = resolve_local(chunk, "__eshkol-effect-context");
+        vm->effect_context_slot_plus1 = (ec_slot >= 0) ? (ec_slot + 1) : 0;
+    }
     vm_run(vm);
     vm_run_exit_handlers(vm);
     int failed = vm_report_fatal(vm);
@@ -2869,6 +2873,10 @@ static ReplSession* repl_session_create_in_section(void) {
     rs->vm = vm_create();
     if (!rs->vm) { free(rs); return NULL; }
     rs->vm->eval_chunk = &rs->chunk;
+    {
+        int ec_slot = resolve_local(&rs->chunk, "__eshkol-effect-context");
+        rs->vm->effect_context_slot_plus1 = (ec_slot >= 0) ? (ec_slot + 1) : 0;
+    }
 
     free(rs->vm->code);
     rs->vm->code = (Instr*)calloc(rs->chunk.code_len, sizeof(Instr));
@@ -2926,6 +2934,10 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
     /* Compiling the input is one compiler section; running it is not. */
     vm_compile_section_enter();
     rs->vm->eval_chunk = &rs->chunk;
+    {
+        int ec_slot = resolve_local(&rs->chunk, "__eshkol-effect-context");
+        rs->vm->effect_context_slot_plus1 = (ec_slot >= 0) ? (ec_slot + 1) : 0;
+    }
 
     vm_clear_compile_failure();
     vm_set_user_locals_base(rs->user_locals_base);
@@ -3420,6 +3432,10 @@ static FuncChunk* eshkol_vm_make_eval_chunk(VM* vm, const EskbModule* mod) {
     }
     c->stack_depth = c->n_locals;
     vm->eval_chunk = c;
+    {
+        int ec_slot = resolve_local(c, "__eshkol-effect-context");
+        vm->effect_context_slot_plus1 = (ec_slot >= 0) ? (ec_slot + 1) : 0;
+    }
     return c;
 }
 

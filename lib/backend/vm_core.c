@@ -1249,6 +1249,7 @@ typedef struct {
 typedef struct VM {
     struct VmCoroutineRuntime* coroutines;
     void* eval_chunk;
+    int effect_context_slot_plus1; /* 1-based stack slot of __eshkol-effect-context (0 = unset) */
     const VmHostOps *host_ops;
     VmHostPolicy host_policy;
     VmGuestFilesystem guest_filesystem;
