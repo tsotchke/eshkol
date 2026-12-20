@@ -42,7 +42,7 @@ tool() {
     echo "$ESHKOL_EMBEDDED_LLVM_BIN/$name"
     return 0
   fi
-  command -v "$name" 2>/dev/null
+  command -v -- "$name" 2>/dev/null
 }
 
 require_tools() {
@@ -162,7 +162,7 @@ cmd_check() {
 
     if [ "$mode" = qemu ]; then
       local qbin=${qemu%% *}
-      if ! command -v "$qbin" > /dev/null 2>&1; then
+      if ! command -v -- "$qbin" > /dev/null 2>&1; then
         echo "SKIP qemu $target: $qbin not found"
       else
         local out rc

@@ -83,8 +83,8 @@ find_llvm_profdata() {
         return 0
     fi
     for cand in llvm-profdata llvm-profdata-21 llvm-profdata-20 llvm-profdata-19 /opt/homebrew/opt/llvm/bin/llvm-profdata /usr/local/opt/llvm/bin/llvm-profdata; do
-        if command -v "$cand" >/dev/null 2>&1; then
-            command -v "$cand"
+        if command -v -- "$cand" >/dev/null 2>&1; then
+            command -v -- "$cand"
             return 0
         fi
         if [ -x "$cand" ]; then

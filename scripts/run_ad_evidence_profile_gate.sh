@@ -95,7 +95,7 @@ fi
 
 set +e
 ctest --test-dir "$BUILD_PATH" --parallel 1 --verbose --output-on-failure \
-  --output-junit "$JUNIT" --timeout "${GATE_TIMEOUT:-900}" -R "$EXPECTED" > "$LOG" 2>&1
+  --output-junit "$JUNIT" --timeout "${GATE_TIMEOUT:-900}" -R "$EXPECTED" > "${LOG:?}" 2>&1
 CTEST_STATUS=$?
 set -e
 

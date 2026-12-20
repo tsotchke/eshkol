@@ -384,7 +384,7 @@ BUILD_DIR_GPU="$diff_gpu_dir" BUILD_DIR_CPU="$diff_cpu_dir" REUSE_BUILDS="$diff_
     : "${ESHKOL_TEST_OUT:?ESHKOL_TEST_OUT not set}"
     GPU_GATE_SOURCE_DEPS_ROOT="$diff_deps_dir" \
     ESHKOL_TEST_TMP_ROOT="$ESHKOL_TEST_REPO_ROOT/.scratch" \
-    ./tests/gpu/gpu_correctness_gate.sh > "$ESHKOL_TEST_OUT" 2>&1 || diff_rc=$?
+    ./tests/gpu/gpu_correctness_gate.sh > "${ESHKOL_TEST_OUT:?}" 2>&1 || diff_rc=$?
 diff_verdict=0
 gpu_verdict "$ESHKOL_TEST_OUT" "gpu_correctness_gate.sh" || diff_verdict=$?
 if [ "$diff_rc" -ne 0 ] || [ "$diff_verdict" -eq 1 ]; then

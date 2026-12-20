@@ -21,7 +21,7 @@ WORK="$ESHKOL_TEST_TMPDIR"
 # The plan source is the file Lean compares with its admitted expression.
 TEST="$WORK/blc_stream_plan_driver.esk"
 cat "$PROJECT_ROOT/verification/blc-stream/plans/plan.esk" \
-    "$PROJECT_ROOT/tests/stdlib/blc_stream_plan_test.esk" > "$TEST"
+    "$PROJECT_ROOT/tests/stdlib/blc_stream_plan_test.esk" > "${TEST:?}"
 if ! eshkol_test_timeout 900 "$RUN" "${ARGS[@]}" -r "$TEST" > "$WORK/jit.out" 2> "$WORK/jit.err"; then
     cat "$WORK/jit.out" "$WORK/jit.err" >&2; exit 1
 fi

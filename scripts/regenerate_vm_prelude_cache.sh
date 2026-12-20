@@ -140,7 +140,7 @@ if ! cd "$REPO_ROOT"; then
 fi
 
 FRESH_OUTPUT="$(dirname "$GEN_EXE")/vm_prelude_cache.generated.h"
-if ! "$GEN_EXE" > "$FRESH_OUTPUT" 2>/dev/null; then
+if ! "$GEN_EXE" > "${FRESH_OUTPUT:?}" 2>/dev/null; then
     echo "FAIL: prelude cache generator failed: $GEN_EXE" >&2
     exit 2
 fi

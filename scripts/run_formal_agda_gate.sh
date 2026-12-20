@@ -61,7 +61,7 @@ lint_coq() {
 
 # ---------------------------------------------------------------- Agda
 AGDA="${AGDA:-agda}"
-if ! command -v "$AGDA" >/dev/null 2>&1; then
+if ! command -v -- "$AGDA" >/dev/null 2>&1; then
   record agda all SKIP "(agda not installed)"; skip=$((skip+1))
 else
   LIBF="${AGDA_LIBRARY_FILE:-$("$AGDA" --print-agda-data-dir 2>/dev/null)/../example-libraries}"

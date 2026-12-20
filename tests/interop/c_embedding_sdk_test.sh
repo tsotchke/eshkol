@@ -26,12 +26,14 @@ case "$(uname -s)" in
 esac
 
 ESK_SRC="$WORK/embed_kernel.esk"
+ESK_SRC_TMP="$WORK/embed_kernel.esk.tmp"
 SHLIB="$WORK/libembed_kernel.$SHLIB_EXT"
 C_HOST="$WORK/host.c"
+C_HOST_TMP="$WORK/host.c.tmp"
 HOST_BIN="$WORK/host_bin"
 
 : "${ESK_SRC:?}" "${C_HOST:?}"
-cat > "$ESK_SRC" <<'EOF'
+cat > "$ESK_SRC_TMP" <<'EOF'
 (provide sdk_exact_cubic sdk_ad_slope sdk_ad_curv)
 
 (define (sdk_exact_cubic n)
@@ -45,10 +47,11 @@ cat > "$ESK_SRC" <<'EOF'
 (define (sdk_ad_curv x)
   (derivative (lambda (u) (derivative f u)) x))
 EOF
+mv "$ESK_SRC_TMP" "$ESK_SRC"
 
 ESHKOL_PATH="$REPO_ROOT/lib" "$ESHKOL_RUN" --shared-lib -O 2 -L"$BUILD_DIR" -o "$SHLIB" "$ESK_SRC"
 
-cat > "$C_HOST" <<'EOF'
+cat > "$C_HOST_TMP" <<'EOF'
 #include <dlfcn.h>
 #include <math.h>
 #include <stdio.h>
@@ -141,6 +144,7 @@ int main(int argc, char** argv) {
     return 1;
 }
 EOF
+mv "$C_HOST_TMP" "$C_HOST"
 
 CC="${CC:-cc}"
 "$CC" -std=c11 -O2 -Wall -Wextra -I"$REPO_ROOT/inc" -I"$BUILD_DIR/generated" "$C_HOST" -o "$HOST_BIN" -lm -ldl

@@ -235,7 +235,7 @@ else
                    : "FAIL";
             print "$n\t$ok\t$verdict in ${secs}s\n";
         }
-    ' "$RUN_LOG" > "$RESULTS"
+    ' "$RUN_LOG" > "${RESULTS:?}"
 fi
 
 COUNTS_FILE="$RUN_DIR/ctest-counts.tsv"

@@ -103,7 +103,7 @@ emit_event() { # name value family depth mode detail
 RESULTS="$(mktemp "${TMPDIR:-/tmp}/metaprog_results.XXXXXX")"
 : "${RESULTS:?RESULTS not set}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/metaprog_aot.XXXXXX")"
-cleanup() { rm -f "$RESULTS"; rm -rf "$WORK"; }
+cleanup() { rm -f -- "${RESULTS}"; rm -rf "$WORK"; }
 trap cleanup EXIT
 
 # classify one run: args = mode main_abs expected

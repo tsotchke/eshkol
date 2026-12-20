@@ -110,7 +110,7 @@ import json, sys
 print(json.dumps({"kind": "eshkol_smoke", "name": sys.argv[1],
                   "value": sys.argv[2], "snippet": sys.argv[3],
                   "confidence": 1.0}, ensure_ascii=False))
-' "$PROBE_ID" "$status" "$snippet" >> "$TRACE_FILE"
+' "$PROBE_ID" "$status" "$snippet" >> "${TRACE_FILE:?}"
 }
 
 if [ ! -f "$SUPPRESSIONS" ]; then

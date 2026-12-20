@@ -79,7 +79,7 @@ echo "== AD exact Taylor / GUW order-8 gate =="
 : "${LOG:?LOG not set}"
 if ! "$CTEST" --test-dir "$BUILD_PATH" --output-on-failure \
       --output-junit "$JUNIT" --timeout "$GATE_TIMEOUT" \
-      -R "^${EXPECTED}$" >"$LOG" 2>&1; then
+      -R "^${EXPECTED}$" >"${LOG:?}" 2>&1; then
   cat "$LOG"
   fail_gate FAIL "required GUW order-8 JIT/AOT CTest run failed or timed out"
 fi

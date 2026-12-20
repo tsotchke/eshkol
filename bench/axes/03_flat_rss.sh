@@ -165,7 +165,7 @@ if [ -x "$VM_BIN" ]; then
         : "${VM_ROWS_FILE:?}"
         printf '{"n": %s, "peak_rss_mb": %s, "run_rc": %s, "ok": %s, "evac_off_peak_rss_mb": %s}\n' \
             "$n" "$BENCH_RSS_MB" "$BENCH_RUN_RC" "$( [ $ok -eq 1 ] && echo true || echo false )" \
-            "${off_rss:-null}" >> "$VM_ROWS_FILE"
+            "${off_rss:-null}" >> "${VM_ROWS_FILE:?}"
         rm -f "$src"
         bench_disk_cap_check "$WORK_DIR"
     done

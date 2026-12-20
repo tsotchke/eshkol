@@ -88,7 +88,7 @@ emit_event() { # name PASS|FAIL snippet
 import json, sys
 print(json.dumps({"kind": "v1_4_connection", "name": sys.argv[1], "value": sys.argv[2],
                   "snippet": sys.argv[3], "confidence": 0.95, "run_id": sys.argv[4]}, ensure_ascii=False))
-' "$1" "$2" "$3" "$RUN_ID" >> "$TRACE_FILE" || exit 2
+' "$1" "$2" "$3" "$RUN_ID" >> "${TRACE_FILE:?}" || exit 2
 }
 
 . "$REPO_ROOT/scripts/lib/connection_gate_probe.sh"
