@@ -38,6 +38,7 @@ if [ "$VM_STANDALONE" = "none" ] || [ ! -x "$VM_STANDALONE" ]; then
 fi
 
 mkdir -p "$WORKDIR" || { echo "FAIL: cannot create $WORKDIR"; exit 1; }
+: "${WORKDIR:?}"
 rm -f "$WORKDIR"/*.esk "$WORKDIR"/*.eskb 2>/dev/null
 
 # shellcheck source=../../scripts/lib/checked_write.sh
@@ -99,6 +100,7 @@ esac
 
 # ---- 3. --emit-eskb must REJECT the clone and write nothing ---------------
 CLONE_ESKB="$WORKDIR/clone.eskb"
+: "${CLONE_ESKB:?}"
 rm -f "$CLONE_ESKB"
 out=$("$ESHKOL_RUN" "$CLONE" --profile hosted-vm --emit-eskb "$CLONE_ESKB" 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then
@@ -110,6 +112,7 @@ fi
 
 # ---- 4. --emit-eskb must ACCEPT the correct program -----------------------
 LEGAL_ESKB="$WORKDIR/legal.eskb"
+: "${LEGAL_ESKB:?}"
 rm -f "$LEGAL_ESKB"
 out=$("$ESHKOL_RUN" "$LEGAL" --profile hosted-vm --emit-eskb "$LEGAL_ESKB" 2>&1); rc=$?
 if [ "$rc" -ne 0 ]; then
@@ -121,6 +124,7 @@ fi
 
 # A source dependency contributes definitions to the same bytecode unit.
 LOAD="$WORKDIR/load-clone.esk"
+: "${LOAD:?}"
 printf '(load "clone.esk")\n' > "$LOAD" || exit 1
 check_linear_refusal() {
     local source="$1" artifact="$2" entry out rc

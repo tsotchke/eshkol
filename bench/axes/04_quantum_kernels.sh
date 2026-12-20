@@ -65,6 +65,7 @@ if [ -f "$H2_SRC" ]; then
     if "$ESHKOL_RUN" "$H2_SRC" -o "$H2_BIN" -L"$BUILD_DIR" >"$WORK_DIR/h2.compile.log" 2>&1; then
         for i in $(seq 1 "$ROUNDS"); do
             t0="$(bench_now_ns)"
+            : "${H2_OUT:?}"
             perl -e 'my $s=shift; alarm $s; exec @ARGV; die "exec failed: $!\n"' \
                 "$TIMEOUT_S" "$H2_BIN" >"$H2_OUT" 2>"$WORK_DIR/h2.stderr.$i"
             rc=$?
@@ -91,6 +92,7 @@ if [ "$QUANTUM_ENABLED" = "1" ] && [ -f "$VQE_SRC" ]; then
     if "$ESHKOL_RUN" "$VQE_SRC" -o "$VQE_BIN" -L"$BUILD_DIR" >"$WORK_DIR/vqe.compile.log" 2>&1; then
         for i in $(seq 1 "$ROUNDS"); do
             t0="$(bench_now_ns)"
+            : "${VQE_OUT:?}"
             perl -e 'my $s=shift; alarm $s; exec @ARGV; die "exec failed: $!\n"' \
                 "$TIMEOUT_S" "$VQE_BIN" >"$VQE_OUT" 2>"$WORK_DIR/vqe.stderr.$i"
             rc=$?

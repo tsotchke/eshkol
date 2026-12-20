@@ -151,12 +151,12 @@ run_axis() {
             out=$(run_guarded "$JIT_TIMEOUT" "$ESHKOL_RUN" -r "$path" 2>&1); rc=$? ;;
         o0|o2)
             local lvl=0; [ "$mode" = "o2" ] && lvl=2
-            rm -f "$BIN"
+            rm -f "${BIN:?}"
             out=$(run_guarded "$AOT_COMPILE_TIMEOUT" "$ESHKOL_RUN" "$path" -O "$lvl" -o "$BIN" 2>&1); rc=$?
             if [ "$rc" -eq 0 ] && [ -x "$BIN" ]; then
                 out=$(run_guarded "$AOT_RUN_TIMEOUT" "$BIN" 2>&1); rc=$?
             fi
-            rm -f "$BIN" ;;
+            rm -f "${BIN:?}" ;;
     esac
     LAST_OUT="$out"
     axis_outcome "$rc" "$out"

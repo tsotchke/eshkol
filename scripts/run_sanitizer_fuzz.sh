@@ -194,14 +194,14 @@ PY
 fi
 
 cleanup_sanitizer_fuzz() {
-    rm -rf "$BIN_DIR" "$TMP_DIR" "$GENERATED_DIR"
-    rm -rf "$WORK_ROOT_ABS/self-test"
-    rm -f "$CORPUS_RAW" "$CORPUS_LIST" "$RUNS_TSV" "$SELF_TSV" "$RETAINED_SIGNATURES" "$AOT_BIN"
+    rm -rf "${BIN_DIR:?}" "${TMP_DIR:?}" "${GENERATED_DIR:?}"
+    rm -rf "${WORK_ROOT_ABS:?}/self-test"
+    rm -f "${CORPUS_RAW:?}" "${CORPUS_LIST:?}" "${RUNS_TSV:?}" "${SELF_TSV:?}" "${RETAINED_SIGNATURES:?}" "${AOT_BIN:?}"
 }
 trap cleanup_sanitizer_fuzz EXIT
 
-rm -rf "$LOG_DIR" "$REPRO_DIR" "$BIN_DIR" "$TMP_DIR" "$GENERATED_DIR"
-rm -f "$CORPUS_RAW" "$AOT_BIN"
+rm -rf "${LOG_DIR:?}" "${REPRO_DIR:?}" "${BIN_DIR:?}" "${TMP_DIR:?}" "${GENERATED_DIR:?}"
+rm -f "${CORPUS_RAW:?}" "${AOT_BIN:?}"
 if ! mkdir -p "$LOG_DIR" "$REPRO_DIR" "$BIN_DIR" "$TMP_DIR" "$GENERATED_DIR" "$(dirname "$TRACE_FILE_ABS")" "$TASK_DIR"; then
     echo "run_sanitizer_fuzz.sh: failed to create sanitizer-fuzz work directories under $WORK_ROOT_ABS" >&2
     exit 2
