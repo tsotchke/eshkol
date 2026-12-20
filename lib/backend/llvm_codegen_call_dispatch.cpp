@@ -541,19 +541,22 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // representable float and meaningless as an AD primitive), so a
         // deliberately narrow real-scalar-only path avoids silently minting
         // an AD node or tensor map for an operation with no sound derivative.
-        if (func_name == "fl-next-up") co_return codegenNextafter(op, true);
-        if (func_name == "fl-next-down") co_return codegenNextafter(op, false);
-
-        // stop-gradient (ADR-0049): a number's value with every derivative
-        // carrier removed; every enclosing AD pass sees a constant.
-        if (func_name == "stop-gradient") co_return codegenStopGradient(op);
-
-        // Modulo and remainder
-        if (func_name == "modulo" || func_name == "mod" || func_name == "%")
-            co_return codegenModulo(op);
-        if (func_name == "remainder") co_return codegenRemainder(op);
-        if (func_name == "quotient") co_return codegenQuotient(op);
-        if (func_name == "format") co_return codegenFormatBuiltin(op);
+        // O(1) hash-table dispatch (9 builtins, zero precedence change)
+        using DispatchFnExt31 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt31> kBuiltinTableExt31Dispatch = {
+            {"fl-next-up", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNextafter(op, true); }},
+            {"fl-next-down", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNextafter(op, false); }},
+            {"stop-gradient", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenStopGradient(op); }},
+            {"modulo", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenModulo(op); }},
+            {"mod", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenModulo(op); }},
+            {"%", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenModulo(op); }},
+            {"remainder", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenRemainder(op); }},
+            {"quotient", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenQuotient(op); }},
+            {"format", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenFormatBuiltin(op); }},
+        };
+        if (auto it = kBuiltinTableExt31Dispatch.find(func_name); it != kBuiltinTableExt31Dispatch.end()) {
+            co_return it->second(this, op);
+        }
 
         // #341: user-reachable region handles — non-lexical scoped reclamation.
         if (func_name == "region-open" || func_name == "region-close" ||
@@ -645,12 +648,17 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             builder->CreateStore(ensureTaggedValue(tr), builder->CreatePointerCast(mv_v1, ptr_type));
             co_return packPtrToTaggedValue(mv, ESHKOL_VALUE_HEAP_PTR);
         }
-        if (func_name == "gcd") co_return codegenGCD(op);
-        if (func_name == "lcm") co_return codegenLCM(op);
-
-        // Min/max
-        if (func_name == "min") co_return codegenMinMax(op, true);
-        if (func_name == "max") co_return codegenMinMax(op, false);
+        // O(1) hash-table dispatch (4 builtins, zero precedence change)
+        using DispatchFnExt30 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt30> kBuiltinTableExt30Dispatch = {
+            {"gcd", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenGCD(op); }},
+            {"lcm", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenLCM(op); }},
+            {"min", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMinMax(op, true); }},
+            {"max", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMinMax(op, false); }},
+        };
+        if (auto it = kBuiltinTableExt30Dispatch.find(func_name); it != kBuiltinTableExt30Dispatch.end()) {
+            co_return it->second(this, op);
+        }
 
         // Power function with dual number support for autodiff
         if (func_name == "pow" || func_name == "expt") {
@@ -675,13 +683,18 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         }
 
         // Logical operators (short-circuit)
-        if (func_name == "and") co_return codegenAnd(op);
-        if (func_name == "or") co_return codegenOr(op);
-        if (func_name == "not") co_return codegenNot(op);
-
-        // One-armed conditionals
-        if (func_name == "when") co_return codegenWhen(op);
-        if (func_name == "unless") co_return codegenUnless(op);
+        // O(1) hash-table dispatch (5 builtins, zero precedence change)
+        using DispatchFnExt29 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt29> kBuiltinTableExt29Dispatch = {
+            {"and", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenAnd(op); }},
+            {"or", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenOr(op); }},
+            {"not", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenNot(op); }},
+            {"when", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenWhen(op); }},
+            {"unless", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenUnless(op); }},
+        };
+        if (auto it = kBuiltinTableExt29Dispatch.find(func_name); it != kBuiltinTableExt29Dispatch.end()) {
+            co_return it->second(this, op);
+        }
 
         // Type predicates
         if (func_name == "number?") {
@@ -1444,12 +1457,19 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
                 return arith_->mul(arg, arg);
             });
         }
-        if (func_name == "list?") co_return codegenListPredicate(op);
-        if (func_name == "string?") co_return codegenHeapSubtypePredicate(op, HEAP_SUBTYPE_STRING);
-        if (func_name == "boolean?") co_return codegenBooleanPredicate(op);
-        if (func_name == "symbol?") co_return codegenHeapSubtypePredicate(op, HEAP_SUBTYPE_SYMBOL);
-        if (func_name == "procedure?") co_return codegenProcedurePredicate(op);
-        if (func_name == "procedure-arity") co_return codegenProcedureArity(op);
+        // O(1) hash-table dispatch (6 builtins, zero precedence change)
+        using DispatchFnExt28 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt28> kBuiltinTableExt28Dispatch = {
+            {"list?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenListPredicate(op); }},
+            {"string?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenHeapSubtypePredicate(op, HEAP_SUBTYPE_STRING); }},
+            {"boolean?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenBooleanPredicate(op); }},
+            {"symbol?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenHeapSubtypePredicate(op, HEAP_SUBTYPE_SYMBOL); }},
+            {"procedure?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenProcedurePredicate(op); }},
+            {"procedure-arity", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenProcedureArity(op); }},
+        };
+        if (auto it = kBuiltinTableExt28Dispatch.find(func_name); it != kBuiltinTableExt28Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         // procedure-name and procedure-variadic? deferred — the closure-name
         // codegen path doesn't reliably populate closure->name for top-level
         // (define …) forms (only anonymous lambda alloc passes name correctly).
@@ -1546,10 +1566,17 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
 
             co_return packPtrToTaggedValue(str_ptr, ESHKOL_VALUE_HEAP_PTR);
         }
-        if (func_name == "string-set!") co_return strio_->stringSet(op);
-        if (func_name == "string-fill!") co_return strio_->stringFill(op);
-        if (func_name == "string->list") co_return strio_->stringToList(op);
-        if (func_name == "list->string") co_return strio_->listToString(op);
+        // O(1) hash-table dispatch (4 builtins, zero precedence change)
+        using DispatchFnExt27 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt27> kBuiltinTableExt27Dispatch = {
+            {"string-set!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringSet(op); }},
+            {"string-fill!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringFill(op); }},
+            {"string->list", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringToList(op); }},
+            {"list->string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->listToString(op); }},
+        };
+        if (auto it = kBuiltinTableExt27Dispatch.find(func_name); it != kBuiltinTableExt27Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         // R7RS string-copy: copy a string (optionally with start/end)
         if (func_name == "string-copy") {
             // R7RS (string-copy s [start [end]]): the 1- and 2-arg forms
@@ -1604,14 +1631,19 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             co_return packNullToTaggedValue();
         }
         // Extended string functions (dispatched to StringIOCodegen)
-        if (func_name == "string-split") co_return strio_->stringSplit(op);
-        if (func_name == "string-contains?") co_return strio_->stringContains(op);
-        if (func_name == "string-index") co_return strio_->stringIndex(op);
-        if (func_name == "string-upcase") co_return strio_->stringUpcase(op);
-        if (func_name == "string-downcase") co_return strio_->stringDowncase(op);
-        // R7RS string-foldcase uses the shared Unicode full-fold mapping;
-        // unlike downcase, it may expand one scalar to multiple scalars.
-        if (func_name == "string-foldcase") co_return strio_->stringFoldcase(op);
+        // O(1) hash-table dispatch (6 builtins, zero precedence change)
+        using DispatchFnExt26 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt26> kBuiltinTableExt26Dispatch = {
+            {"string-split", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringSplit(op); }},
+            {"string-contains?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringContains(op); }},
+            {"string-index", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringIndex(op); }},
+            {"string-upcase", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringUpcase(op); }},
+            {"string-downcase", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringDowncase(op); }},
+            {"string-foldcase", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->stringFoldcase(op); }},
+        };
+        if (auto it = kBuiltinTableExt26Dispatch.find(func_name); it != kBuiltinTableExt26Dispatch.end()) {
+            co_return it->second(this, op);
+        }
 
         // R7RS string-for-each: (string-for-each proc string)
         // Uses alloca pattern (not PHI) because codegenClosureCall creates 15+ basic blocks
@@ -1956,20 +1988,23 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             co_return builder->CreateLoad(tagged_value_type, result_ptr, "read_val");
         }
 
-        if (func_name == "error") co_return codegenError(op);
-        if (func_name == "error-object?") co_return codegenErrorObjectPredicate(op);
-        if (func_name == "error-object-message")
-            co_return codegenErrorObjectAccessor(op, "eshkol_error_object_message", "error-object-message");
-        if (func_name == "error-object-irritants")
-            co_return codegenErrorObjectAccessor(op, "eshkol_error_object_irritants", "error-object-irritants");
-        if (func_name == "with-exception-handler") co_return codegenWithExceptionHandler(op);
-        if (func_name == "raise-continuable") co_return codegenRaiseContinuable(op);
-
-        // Handle file I/O operations
-        if (func_name == "open-input-file") co_return strio_->openInputFile(op);
-        if (func_name == "read-line") co_return strio_->readLine(op);
-        if (func_name == "read-string") co_return strio_->readString(op);
-        if (func_name == "close-port") co_return strio_->closePort(op);
+        // O(1) hash-table dispatch (10 builtins, zero precedence change)
+        using DispatchFnExt25 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt25> kBuiltinTableExt25Dispatch = {
+            {"error", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenError(op); }},
+            {"error-object?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenErrorObjectPredicate(op); }},
+            {"error-object-message", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenErrorObjectAccessor(op, "eshkol_error_object_message", "error-object-message"); }},
+            {"error-object-irritants", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenErrorObjectAccessor(op, "eshkol_error_object_irritants", "error-object-irritants"); }},
+            {"with-exception-handler", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenWithExceptionHandler(op); }},
+            {"raise-continuable", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenRaiseContinuable(op); }},
+            {"open-input-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->openInputFile(op); }},
+            {"read-line", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->readLine(op); }},
+            {"read-string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->readString(op); }},
+            {"close-port", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->closePort(op); }},
+        };
+        if (auto it = kBuiltinTableExt25Dispatch.find(func_name); it != kBuiltinTableExt25Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "close-input-port") co_return strio_->closePort(op);   // R7RS alias
         if (func_name == "close-output-port") co_return strio_->closePort(op);  // R7RS alias
         if (func_name == "eof-object?") co_return strio_->eofObject(op);
@@ -2015,26 +2050,40 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             co_return packBoolToTaggedValue(is_binary_port);
         }
         // Binary I/O operations
-        if (func_name == "open-binary-input-file") co_return strio_->openBinaryInputFile(op);
-        if (func_name == "open-binary-output-file") co_return strio_->openBinaryOutputFile(op);
-        if (func_name == "read-u8") co_return strio_->readU8(op);
-        if (func_name == "peek-u8") co_return strio_->peekU8(op);
-        if (func_name == "write-u8") co_return strio_->writeU8(op);
-        if (func_name == "read-bytevector") co_return strio_->readBytevector(op);
-        if (func_name == "write-bytevector") co_return strio_->writeBytevector(op);
+        // O(1) hash-table dispatch (7 builtins, zero precedence change)
+        using DispatchFnExt24 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt24> kBuiltinTableExt24Dispatch = {
+            {"open-binary-input-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->openBinaryInputFile(op); }},
+            {"open-binary-output-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->openBinaryOutputFile(op); }},
+            {"read-u8", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->readU8(op); }},
+            {"peek-u8", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->peekU8(op); }},
+            {"write-u8", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->writeU8(op); }},
+            {"read-bytevector", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->readBytevector(op); }},
+            {"write-bytevector", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->writeBytevector(op); }},
+        };
+        if (auto it = kBuiltinTableExt24Dispatch.find(func_name); it != kBuiltinTableExt24Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         if (func_name == "u8-ready?") {
             // Like char-ready?, always return #t for file ports
             co_return packBoolToTaggedValue(ConstantInt::get(int1_type, 1));
         }
-        if (func_name == "open-output-file") co_return strio_->openOutputFile(op);
-        if (func_name == "open-output-file-append") co_return strio_->openOutputFileAppend(op);
-        if (func_name == "write-string") co_return strio_->writeString(op);
-        if (func_name == "write-line") co_return strio_->writeLine(op);
-        if (func_name == "write-char") co_return strio_->writeChar(op);
-        if (func_name == "flush-output-port") co_return strio_->flushOutputPort(op);
-        if (func_name == "read-char") co_return strio_->readChar(op);
-        if (func_name == "peek-char") co_return strio_->peekChar(op);
-        if (func_name == "char-ready?") co_return strio_->charReady(op);
+        // O(1) hash-table dispatch (9 builtins, zero precedence change)
+        using DispatchFnExt23 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt23> kBuiltinTableExt23Dispatch = {
+            {"open-output-file", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->openOutputFile(op); }},
+            {"open-output-file-append", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->openOutputFileAppend(op); }},
+            {"write-string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->writeString(op); }},
+            {"write-line", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->writeLine(op); }},
+            {"write-char", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->writeChar(op); }},
+            {"flush-output-port", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->flushOutputPort(op); }},
+            {"read-char", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->readChar(op); }},
+            {"peek-char", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->peekChar(op); }},
+            {"char-ready?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->strio_->charReady(op); }},
+        };
+        if (auto it = kBuiltinTableExt23Dispatch.find(func_name); it != kBuiltinTableExt23Dispatch.end()) {
+            co_return it->second(this, op);
+        }
 
         // String port operations
         if (func_name == "open-input-string") {
@@ -2329,13 +2378,20 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         // =========================================================================
         if (func_name == "getenv") co_return system_->getenv(op);
         if (func_name == "get-environment-variable") co_return system_->getenv(op);  // R7RS alias
-        if (func_name == "setenv") co_return system_->setenv(op);
-        if (func_name == "unsetenv") co_return system_->unsetenv(op);
-        if (func_name == "system") co_return system_->systemCall(op);
-        if (func_name == "sleep") co_return system_->sleep(op);
-        if (func_name == "current-seconds") co_return system_->currentSeconds(op);
-        if (func_name == "current-time") co_return system_->currentTime(op);
-        if (func_name == "current-time-ms") co_return system_->currentTimeMs(op);
+        // O(1) hash-table dispatch (7 builtins, zero precedence change)
+        using DispatchFnExt22 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt22> kBuiltinTableExt22Dispatch = {
+            {"setenv", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->setenv(op); }},
+            {"unsetenv", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->unsetenv(op); }},
+            {"system", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->systemCall(op); }},
+            {"sleep", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->sleep(op); }},
+            {"current-seconds", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->currentSeconds(op); }},
+            {"current-time", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->currentTime(op); }},
+            {"current-time-ms", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->currentTimeMs(op); }},
+        };
+        if (auto it = kBuiltinTableExt22Dispatch.find(func_name); it != kBuiltinTableExt22Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         // Algebraic effects (ADR-0045): the handler context is thread dynamic
         // state held by the runtime (runtime_continuations.cpp), read and
         // written through an entry-block slot.
@@ -2600,12 +2656,19 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             co_return it->second(this, op);
         }
         /* ESH-0011 portable event loop. */
-        if (func_name == "make-event-loop") co_return system_->makeEventLoop(op);
-        if (func_name == "event-loop-add-fd!") co_return system_->eventLoopAddFd(op);
-        if (func_name == "event-loop-remove-fd!") co_return system_->eventLoopRemoveFd(op);
-        if (func_name == "event-loop-poll") co_return system_->eventLoopPoll(op);
-        if (func_name == "event-loop-close") co_return system_->eventLoopClose(op);
-        if (func_name == "event-loop-backend") co_return system_->eventLoopBackend(op);
+        // O(1) hash-table dispatch (6 builtins, zero precedence change)
+        using DispatchFnExt21 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt21> kBuiltinTableExt21Dispatch = {
+            {"make-event-loop", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->makeEventLoop(op); }},
+            {"event-loop-add-fd!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->eventLoopAddFd(op); }},
+            {"event-loop-remove-fd!", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->eventLoopRemoveFd(op); }},
+            {"event-loop-poll", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->eventLoopPoll(op); }},
+            {"event-loop-close", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->eventLoopClose(op); }},
+            {"event-loop-backend", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->system_->eventLoopBackend(op); }},
+        };
+        if (auto it = kBuiltinTableExt21Dispatch.find(func_name); it != kBuiltinTableExt21Dispatch.end()) {
+            co_return it->second(this, op);
+        }
         /* Stackful coroutines (inc/eshkol/core/coroutine.h). */
         // O(1) hash-table dispatch (105 builtins, zero precedence change)
         using DispatchFn5 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
@@ -3370,57 +3433,42 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
         }
 
         // Handle complex number operations
-        if (func_name == "make-rectangular") co_return codegenMakeRectangular(op);
-        if (func_name == "make-polar") co_return codegenMakePolar(op);
-        if (func_name == "real-part") co_return codegenRealPart(op);
-        if (func_name == "imag-part") co_return codegenImagPart(op);
-        if (func_name == "magnitude") co_return codegenMagnitude(op);
-        if (func_name == "angle") co_return codegenAngle(op);
-        if (func_name == "complex?") co_return codegenComplexPredicate(op);
-        if (func_name == "conjugate") co_return codegenConjugate(op);
-
-        // Native 128-bit integer (i128) — distinct wrapping fixed-width type.
-        // signature: (op, fn_name, nargs, needs_arena, has_op, op_code)
-        if (func_name == "i128" || func_name == "int->i128")
-            co_return codegenI128Runtime(op, "eshkol_i128_from_int_tagged", 1, true, false, 0);
-        if (func_name == "string->i128")
-            co_return codegenI128Runtime(op, "eshkol_i128_from_string_tagged", 1, true, false, 0);
-        if (func_name == "i128?")
-            co_return codegenI128Runtime(op, "eshkol_i128_predicate_tagged", 1, false, false, 0);
-        if (func_name == "i128-add")
-            co_return codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 0);
-        if (func_name == "i128-sub")
-            co_return codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 1);
-        if (func_name == "i128-mul")
-            co_return codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 2);
-        if (func_name == "i128-quotient")
-            co_return codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 3);
-        if (func_name == "i128-remainder")
-            co_return codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 4);
-        if (func_name == "i128-floor-remainder")
-            co_return codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 6);
-        if (func_name == "i128-neg")
-            co_return codegenI128Runtime(op, "eshkol_i128_neg_tagged", 1, true, false, 0);
-        if (func_name == "i128-shl")
-            co_return codegenI128Runtime(op, "eshkol_i128_shift_tagged", 2, true, true, 0);
-        if (func_name == "i128-ashr")
-            co_return codegenI128Runtime(op, "eshkol_i128_shift_tagged", 2, true, true, 1);
-        if (func_name == "i128-lshr")
-            co_return codegenI128Runtime(op, "eshkol_i128_shift_tagged", 2, true, true, 2);
-        if (func_name == "i128=?")
-            co_return codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 0);
-        if (func_name == "i128<?")
-            co_return codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 1);
-        if (func_name == "i128>?")
-            co_return codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 2);
-        if (func_name == "i128<=?")
-            co_return codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 3);
-        if (func_name == "i128>=?")
-            co_return codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 4);
-        if (func_name == "i128->string")
-            co_return codegenI128Runtime(op, "eshkol_i128_to_string_tagged", 1, true, false, 0);
-        if (func_name == "i128->int")
-            co_return codegenI128Runtime(op, "eshkol_i128_to_int_tagged", 1, false, false, 0);
+        // O(1) hash-table dispatch (29 builtins, zero precedence change)
+        using DispatchFnExt20 = Value* (*)(EshkolLLVMCodeGen*, const eshkol_operations_t*);
+        static const std::unordered_map<std::string_view, DispatchFnExt20> kBuiltinTableExt20Dispatch = {
+            {"make-rectangular", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMakeRectangular(op); }},
+            {"make-polar", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMakePolar(op); }},
+            {"real-part", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenRealPart(op); }},
+            {"imag-part", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenImagPart(op); }},
+            {"magnitude", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenMagnitude(op); }},
+            {"angle", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenAngle(op); }},
+            {"complex?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenComplexPredicate(op); }},
+            {"conjugate", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenConjugate(op); }},
+            {"i128", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_from_int_tagged", 1, true, false, 0); }},
+            {"int->i128", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_from_int_tagged", 1, true, false, 0); }},
+            {"string->i128", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_from_string_tagged", 1, true, false, 0); }},
+            {"i128?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_predicate_tagged", 1, false, false, 0); }},
+            {"i128-add", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 0); }},
+            {"i128-sub", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 1); }},
+            {"i128-mul", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 2); }},
+            {"i128-quotient", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 3); }},
+            {"i128-remainder", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 4); }},
+            {"i128-floor-remainder", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_binary_tagged", 2, true, true, 6); }},
+            {"i128-neg", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_neg_tagged", 1, true, false, 0); }},
+            {"i128-shl", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_shift_tagged", 2, true, true, 0); }},
+            {"i128-ashr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_shift_tagged", 2, true, true, 1); }},
+            {"i128-lshr", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_shift_tagged", 2, true, true, 2); }},
+            {"i128=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 0); }},
+            {"i128<?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 1); }},
+            {"i128>?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 2); }},
+            {"i128<=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 3); }},
+            {"i128>=?", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_compare_tagged", 2, false, true, 4); }},
+            {"i128->string", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_to_string_tagged", 1, true, false, 0); }},
+            {"i128->int", [](EshkolLLVMCodeGen* self, const eshkol_operations_t* op) -> Value* { return self->codegenI128Runtime(op, "eshkol_i128_to_int_tagged", 1, false, false, 0); }},
+        };
+        if (auto it = kBuiltinTableExt20Dispatch.find(func_name); it != kBuiltinTableExt20Dispatch.end()) {
+            co_return it->second(this, op);
+        }
 
         // Handle HoTT sum type operations (discriminated unions)
         // O(1) hash-table dispatch (13 builtins, zero precedence change)
