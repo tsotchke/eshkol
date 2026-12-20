@@ -20865,6 +20865,12 @@ if(BUILD_TESTING)
         ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_PLATFORM_DISPLAY=offscreen;ESHKOL_JIT_CACHE=0"
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
+    add_test(NAME vm_nested_tensor_ad_vm
+        COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${CMAKE_CURRENT_SOURCE_DIR}/tests/ad/vm_nested_tensor_ad_test.esk")
+    set_tests_properties(vm_nested_tensor_ad_vm PROPERTIES
+        TIMEOUT 120
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|ERROR:|unhandled exception")
 endif()
 
 if(ESHKOL_BUILD_TESTS)

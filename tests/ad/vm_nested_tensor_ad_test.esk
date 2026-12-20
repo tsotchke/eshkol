@@ -1,53 +1,113 @@
-;;; Nested higher-order differentiation through tensor operations
-;;; (ADR-0057 / ROADMAP.md v1.4.1).
-;;; Verifies 2nd-order derivatives through matmul, tensor-dot, tensor-scale,
-;;; and softmax across JIT, AOT, and VM.
+;;; tests/ad/vm_nested_tensor_ad_test.esk -- ADR-0057 Higher-Order Nested
+;;;   Differentiation Through Tensor Operations (VM, Native JIT, Native AOT).
+;;;
+;;; Verifies 2nd-, 3rd-, and 4th-order derivatives passing through:
+;;;   - tensor-add, tensor-mul, tensor-pow
+;;;   - tensor-dot, matmul, softmax
+;;;   - axis tensor-sum and axis tensor-mean
+;;;   - nested (derivative (lambda (a) (derivative (lambda (b) ...))))
 
-(define *pass* 0)
-(define *fail* 0)
+(define passed 0)
+(define failed 0)
 
-(define (approx? a b tol)
-  (< (abs (- a b)) tol))
+(define (near? a b tol)
+  (<= (abs (- a b)) (* tol (+ 1.0 (abs b)))))
 
-(define (check name cond)
-  (if cond
-      (set! *pass* (+ *pass* 1))
-      (begin
-        (set! *fail* (+ *fail* 1))
-        (display "FAIL: ")
-        (display name)
-        (newline))))
+(define (check name got want)
+  (if (and (number? got) (near? got want 1e-7))
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name)
+             (display " got=") (display got)
+             (display " want=") (display want) (newline)
+             (set! failed (+ failed 1)))))
 
-;; 1. d^2/dt^2 of dot([t, t^2], [2, 3]) = d^2/dt^2 (2t + 3t^2) = 6.0
-(let* ((f (lambda (t)
-            (tensor-dot (vector t (* t t)) (vector 2.0 3.0))))
-       (d1 (derivative f 2.0))
-       (d2 (derivative (lambda (x) (derivative f x)) 2.0)))
-  (check "nested-dot-d1" (approx? d1 14.0 1e-6))
-  (check "nested-dot-d2" (approx? d2 6.0 1e-6)))
+;; 1. 3rd derivative through tensor-mul + tensor-sum:
+;;    f(x) = sum([x, 2x] * [x^2, x^2]) = x^3 + 2x^3 = 3x^3 -> f'''(x) = 18
+(define (f-mul x)
+  (let ((a (tensor-scale #(1.0 2.0) x))
+        (b (tensor-scale #(1.0 1.0) (* x x))))
+    (tensor-sum (tensor-mul a b))))
+(check "nested-3rd-tensor-mul"
+       (derivative (lambda (x) (derivative (lambda (y) (derivative f-mul y)) x)) 2.0)
+       18.0)
 
-;; 2. d^2/dt^2 of (vref (matmul [[t, 1], [0, t]] [[t], [1]]) 0) = d^2/dt^2 (t^2 + 1) = 2.0
-(let* ((f (lambda (t)
-            (let ((m (matmul (reshape (vector t 1.0 0.0 t) 2 2)
-                             (reshape (vector t 1.0) 2 1))))
-              (tensor-get m 0 0))))
-       (d1 (derivative f 3.0))
-       (d2 (derivative (lambda (x) (derivative f x)) 3.0)))
-  (check "nested-matmul-d1" (approx? d1 6.0 1e-6))
-  (check "nested-matmul-d2" (approx? d2 2.0 1e-6)))
+;; 2. 2nd & 3rd derivative through tensor-pow:
+;;    g(x) = sum([x, x+1] ^ [4, 4]) = x^4 + (x+1)^4
+;;    g''(1) = 12*1^2 + 12*2^2 = 60,  g'''(1) = 24*1 + 24*2 = 72
+(define (f-pow x)
+  (let ((base (tensor-add (tensor-scale #(1.0 1.0) x) #(0.0 1.0)))
+        (exps #(4.0 4.0)))
+    (tensor-sum (tensor-pow base exps))))
+(check "nested-2nd-tensor-pow"
+       (derivative (lambda (x) (derivative f-pow x)) 1.0)
+       60.0)
+(check "nested-3rd-tensor-pow"
+       (derivative (lambda (x) (derivative (lambda (y) (derivative f-pow y)) x)) 1.0)
+       72.0)
 
-;; 3. d^2/dt^2 of sum(t * [t, 2*t]) = d^2/dt^2 (3*t^2) = 6.0
-(let* ((f (lambda (t)
-            (tensor-sum (tensor-mul (vector t t) (vector t (* 2.0 t))))))
-       (d1 (derivative f 2.5))
-       (d2 (derivative (lambda (x) (derivative f x)) 2.5)))
-  (check "nested-tensor-mul-d1" (approx? d1 15.0 1e-6))
-  (check "nested-tensor-mul-d2" (approx? d2 6.0 1e-6)))
+;; 3. 2nd derivative through matmul:
+;;    A(x) = [[x, 1], [0, x]], A(x) @ A(x) = [[x^2, 2x], [0, x^2]]
+;;    sum(A @ A) = 2x^2 + 2x -> d^2/dx^2 = 4.0
+(define (f-matmul x)
+  (let* ((base (reshape #(0.0 1.0 0.0 0.0) 2 2))
+         (diag (tensor-scale (reshape #(1.0 0.0 0.0 1.0) 2 2) x))
+         (A (tensor-add diag base)))
+    (tensor-sum (matmul A A))))
+(check "nested-2nd-matmul"
+       (derivative (lambda (x) (derivative f-matmul x)) 3.0)
+       4.0)
 
-(display "PASS: vm_nested_tensor_ad_test (passed=")
-(display *pass*)
-(display " failed=")
-(display *fail*)
-(display ")")
-(newline)
-(if (> *fail* 0) (exit 1))
+;; 4. 2nd derivative through softmax:
+;;    softmax([x, 0])_0 = sigmoid(x) = 1 / (1 + e^-x)
+;;    d^2/dx^2 sigmoid(x) at x = 0.5: s*(1-s)*(1-2s)
+(define (f-softmax x)
+  (let* ((v (tensor-scale #(1.0 0.0) x))
+         (sm (softmax v)))
+    (tensor-ref sm 0)))
+(define s05 (/ 1.0 (+ 1.0 (exp -0.5))))
+(define want-sm2 (* s05 (- 1.0 s05) (- 1.0 (* 2.0 s05))))
+(check "nested-2nd-softmax"
+       (derivative (lambda (x) (derivative f-softmax x)) 0.5)
+       want-sm2)
+
+;; 5. 2nd derivative through axis tensor-sum & axis tensor-mean:
+;;    M(x) = [[x^3, 2x^3], [3x^3, 4x^3]] (2x2)
+;;    sum along axis 1 -> [3x^3, 7x^3]; ref 1 = 7x^3 -> d^2/dx^2 at 2 = 42*2 = 84
+;;    mean along axis 0 -> [2x^3, 3x^3]; ref 0 = 2x^3 -> d^2/dx^2 at 2 = 12*2 = 24
+(define (f-axis-sum x)
+  (let* ((M (tensor-scale (reshape #(1.0 2.0 3.0 4.0) 2 2) (* x x x)))
+         (s (tensor-sum M 1)))
+    (tensor-ref s 1)))
+(define (f-axis-mean x)
+  (let* ((M (tensor-scale (reshape #(1.0 2.0 3.0 4.0) 2 2) (* x x x)))
+         (m (tensor-mean M 0)))
+    (tensor-ref m 0)))
+(check "nested-2nd-axis-tensor-sum"
+       (derivative (lambda (x) (derivative f-axis-sum x)) 2.0)
+       84.0)
+(check "nested-2nd-axis-tensor-mean"
+       (derivative (lambda (x) (derivative f-axis-mean x)) 2.0)
+       24.0)
+
+;; 6. Mixed partial d^2 / (da db) through tensor-dot:
+;;    dot([a, a^2], [b^2, b]) = a*b^2 + a^2*b -> d^2/(da db) = 2b + 2a = 10 at (2, 3)
+(check "mixed-partial-tensor-dot"
+       (derivative
+         (lambda (a)
+           (derivative
+             (lambda (b)
+               (let ((u (tensor-add (tensor-scale #(1.0 0.0) a)
+                                    (tensor-scale #(0.0 1.0) (* a a))))
+                     (v (tensor-add (tensor-scale #(1.0 0.0) (* b b))
+                                    (tensor-scale #(0.0 1.0) b))))
+                 (tensor-dot u v)))
+             3.0))
+         2.0)
+       10.0)
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

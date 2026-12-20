@@ -2551,14 +2551,14 @@ static void vm_dispatch_native(VM* vm, int fid) {
         Value scalar = vm_pop(vm), t_val = vm_pop(vm);
         VmTensor* t = vm_tensor_operand_carrier(vm, t_val, "tensor-scale");
         if (!t) break;   /* raised: push nothing */
-        int scalar_is_series = (scalar.type == VAL_DUAL && scalar.as.ptr &&
-                                vm_dual_is_series((const VmDual*)vm->heap.objects[scalar.as.ptr]));
+        VmDual sd_probe = (scalar.type == VAL_DUAL) ? vm_dual_operand(vm, scalar) : (VmDual){0};
+        int scalar_is_series = (scalar.type == VAL_DUAL && vm_dual_is_series(&sd_probe));
         if (scalar_is_series || vm_tensor_has_series(t)) {
             VmRegionStack* rs = &vm->heap.regions;
             VmDual sd;
             memset(&sd, 0, sizeof(sd));
             if (scalar.type == VAL_DUAL) {
-                sd = *(const VmDual*)vm->heap.objects[scalar.as.ptr];
+                sd = sd_probe;
             } else {
                 double sv0 = 0.0, dsv0 = 0.0;
                 if (!vm_real_with_tangent(vm, scalar, &sv0, &dsv0, "tensor-scale")) break;
@@ -2657,23 +2657,61 @@ static void vm_dispatch_native(VM* vm, int fid) {
             vm_raise_error_msg(vm, "tensor-reduce: cannot reduce a zero-length axis");
             break;
         }
-        if (vm_tensor_has_tangent(t) && !(full && (fid == 457 || fid == 458))) {
-            vm_raise_error_msg(vm, "tensor-reduce: a derivative can pass through a full tensor-sum or tensor-mean only on the VM; use the native backend");
+        if (vm_tensor_has_tangent(t) && !(fid == 457 || fid == 458)) {
+            vm_raise_error_msg(vm, "tensor-reduce: a derivative can pass through tensor-sum or tensor-mean only on the VM; use the native backend");
             break;
         }
         /* Higher-order mapping can produce dual tensor elements even from a
-         * plain input (a differentiable closure capture). Full reductions
-         * must retain their complete scalar carrier through ordinary AD. */
-        if (t->dual_data && full && (fid == 457 || fid == 458)) {
-            VmDual* acc = vm_dual_make(&vm->heap.regions, 0.0, 0.0);
-            for (int64_t i = 0; i < t->total && acc; ++i)
-                acc = vm_dual_add(&vm->heap.regions, acc, &t->dual_data[i]);
-            if (fid == 458 && acc) {
-                VmDual count = {0}; count.primal = (double)t->total;
-                acc = vm_dual_div(&vm->heap.regions, acc, &count);
+         * plain input (a differentiable closure capture). Both full and axis
+         * sum/mean reductions retain their complete VmDual carrier (ADR-0057). */
+        if (t->dual_data && (fid == 457 || fid == 458)) {
+            if (full) {
+                VmDual* acc = vm_dual_make(&vm->heap.regions, 0.0, 0.0);
+                for (int64_t i = 0; i < t->total && acc; ++i)
+                    acc = vm_dual_add(&vm->heap.regions, acc, &t->dual_data[i]);
+                if (fid == 458 && acc) {
+                    VmDual count = {0}; count.primal = (double)t->total;
+                    acc = vm_dual_div(&vm->heap.regions, acc, &count);
+                }
+                if (!acc) { vm_raise_error_msg(vm, "tensor-reduce: allocation failed"); break; }
+                vm_push(vm, vm_make_taylor_val(vm, acc));
+                break;
             }
-            if (!acc) { vm_raise_error_msg(vm, "tensor-reduce: allocation failed"); break; }
-            vm_push(vm, vm_make_taylor_val(vm, acc));
+            /* Axis sum/mean reduction preserving nested VmDual carriers. */
+            int64_t out_shape[16];
+            int out_ndim = 0;
+            for (int d = 0; d < t->n_dims && out_ndim < 16; ++d) {
+                if (d != axis) out_shape[out_ndim++] = t->shape[d];
+            }
+            if (out_ndim == 0) { out_shape[0] = 1; out_ndim = 1; }
+            VmTensor* out = vm_tensor_zeros(&vm->heap.regions, out_shape, out_ndim);
+            if (!out || !vm_tensor_init_dual_carrier(vm, out)) {
+                vm_raise_error_msg(vm, "tensor-reduce: allocation failed");
+                break;
+            }
+            int64_t outer = 1, inner = 1;
+            for (int d = 0; d < axis; ++d) outer *= t->shape[d];
+            for (int d = axis + 1; d < t->n_dims; ++d) inner *= t->shape[d];
+            int64_t axis_len = t->shape[axis];
+            int ok = 1;
+            for (int64_t o = 0; o < outer && ok; ++o) {
+                for (int64_t in = 0; in < inner && ok; ++in) {
+                    VmDual* acc = vm_dual_make(&vm->heap.regions, 0.0, 0.0);
+                    for (int64_t k = 0; k < axis_len && acc; ++k) {
+                        int64_t src_idx = (o * axis_len + k) * inner + in;
+                        VmDual elem = vm_tensor_dual_elem(t, src_idx);
+                        acc = vm_dual_add(&vm->heap.regions, acc, &elem);
+                    }
+                    if (fid == 458 && acc) {
+                        VmDual count = {0}; count.primal = (double)axis_len;
+                        acc = vm_dual_div(&vm->heap.regions, acc, &count);
+                    }
+                    if (!acc) { ok = 0; break; }
+                    vm_tensor_store_dual(out, o * inner + in, acc);
+                }
+            }
+            if (!ok) { vm_raise_error_msg(vm, "tensor-reduce: allocation failed"); break; }
+            VM_PUSH_TENSOR(vm, out);
             break;
         }
         static const int gpu_reduce_ops[] = {0, 4, 3, 2}; /* sum=0, mean=4, max=3, min=2 */

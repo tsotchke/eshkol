@@ -217,6 +217,34 @@ static VmTensor* vm_tensor_binary_special_tangent(VM* vm, const VmTensor* a,
                                                   int fid) {
     if (!out || (!vm_tensor_has_tangent(a) && !vm_tensor_has_tangent(b))) return out;
     VmRegionStack* rs = &vm->heap.regions;
+    if (vm_tensor_has_series(a) || vm_tensor_has_series(b)) {
+        /* ADR-0057: full nested/higher-order tensor-pow/max/min over VmDual carriers. */
+        if (!vm_tensor_init_dual_carrier(vm, out)) return NULL;
+        int64_t* indices = vm_tensor_dim_scratch(rs, out->n_dims);
+        if (!indices) return NULL;
+        for (int64_t i = 0; i < out->total; ++i) {
+            int64_t ai = vm_broadcast_src_index(i, out->shape, out->n_dims,
+                                                a->shape, a->n_dims, a->strides, indices);
+            int64_t bi = vm_broadcast_src_index(i, out->shape, out->n_dims,
+                                                b->shape, b->n_dims, b->strides, indices);
+            VmDual da = vm_tensor_dual_elem(a, ai);
+            VmDual db = vm_tensor_dual_elem(b, bi);
+            VmDual* res = NULL;
+            if (fid == 445) {
+                res = vm_dual_pow_active(rs, &da, &db);
+            } else if (fid == 446) {
+                res = (da.primal > db.primal) ? &da : &db;
+            } else {
+                res = (da.primal < db.primal) ? &da : &db;
+            }
+            if (!res) {
+                vm_raise_error_msg(vm, "tensor binary op: nested derivative domain or allocation failure");
+                return NULL;
+            }
+            vm_tensor_store_dual(out, i, res);
+        }
+        return out;
+    }
     VmTensor* tangent = vm_tensor_new(rs, out->shape, out->n_dims);
     int64_t* indices = vm_tensor_dim_scratch(rs, out->n_dims);
     if (!tangent || !indices) return NULL;
