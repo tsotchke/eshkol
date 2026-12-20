@@ -53,4 +53,6 @@
 (display *fail*)
 (display ")")
 (newline)
-(if (> *fail* 0) (exit 1))
+(if (> *fail* 0)
+    (begin (display "RESULT: FAIL") (newline) (exit 1))
+    (begin (display "RESULT: PASS") (newline)))

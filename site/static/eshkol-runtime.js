@@ -2685,7 +2685,28 @@ class EshkolRuntime {
                 eshkol_taylor_extract_tangent:  () => 0.0,
                 eshkol_taylor_lift_ad_node:     () => {},
                 eshkol_taylor_project_forward_tangent: () => 0,
-                eshkol_taylor_order_tagged:     () => 0,
+                eshkol_tail_transfer_reset: () => {
+                    const slot = this._tailTransferSlot || 0;
+                    if (!slot) return;
+                    const dv = new DataView((this.memory || this._importedMemory).buffer);
+                    dv.setUint32(slot, 0, true);
+                    dv.setUint32(slot + 4, 0, true);
+                    dv.setUint32(slot + 8, 0, true);
+                    dv.setUint32(slot + 12, 0, true);
+                },
+                eshkol_raise_improper_list: () => {
+                    console.error('Eshkol: improper list');
+                    throw new Error('improper list');
+                },
+                eshkol_require_list_argument: (valPtr, _whoPtr) => {
+                    if (!valPtr || !this.memory) return;
+                    const view = new DataView(this.memory.buffer);
+                    const baseType = view.getUint8(valPtr) & 0x7f;
+                    if (baseType === 0 || baseType === 8 || baseType === 32) return;
+                    console.error('Eshkol: iteration argument is not a list');
+                    throw new Error('iteration: argument is not a list');
+                },
+                eshkol_region_resolve_payload: (bits, _tag) => bits,
                 // ADR-0027 nested levels (runtime_taylor.c):
                 //   i64  eshkol_ad_nested_seed(arena*, tagged*, i32, i64, i32, i64, tagged*)
                 //   void eshkol_ad_nested_extract(arena*, tagged*, i64, i32, i32, tagged*)
@@ -2718,8 +2739,6 @@ class EshkolRuntime {
                 eshkol_bignum_to_string: exact.imports.eshkol_bignum_to_string,
                 eshkol_complex_pow: exact.imports.eshkol_complex_pow,
                 eshkol_complex_sqrt: exact.imports.eshkol_complex_sqrt,
-                eshkol_complex_cos: () => { throw new exact.NumericError('Complex cosine is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
-                eshkol_complex_sin: () => { throw new exact.NumericError('Complex sine is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
                 eshkol_display_value: exact.imports.eshkol_display_value,
                 eshkol_display_value_to_port: exact.imports.eshkol_display_value_to_port,
                 eshkol_double_to_exact_tagged: exact.imports.eshkol_double_to_exact_tagged,

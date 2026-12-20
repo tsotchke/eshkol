@@ -12208,7 +12208,6 @@ if(NOT WIN32 AND ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test
        EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/os_u6_native_self_host_test.cpp")
         add_library(eshkol-os-self-host STATIC
             lib/core/os_self_host.c
-            lib/core/os_self_host_native.c
         )
         target_include_directories(eshkol-os-self-host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
         target_compile_features(eshkol-os-self-host PRIVATE c_std_11)
