@@ -1233,7 +1233,7 @@ int arena_scope_end_retaining(arena_t* arena, void** objects, size_t n) {
         void* staged_payload = ESHKOL_GET_DATA_PTR(staged);
         const size_t total = ESHKOL_GET_OBJECT_TOTAL_SIZE(staged_payload);
 
-        void* raw = arena_allocate_aligned(arena, total, 8);
+        void* raw = arena_allocate_aligned(arena, total, ESHKOL_OBJECT_PAYLOAD_ALIGN);
         if (!raw) {
             // Out of memory mid-restore. The survivor cannot be reconstructed
             // and its old address is gone, so say so loudly rather than hand
