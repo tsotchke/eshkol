@@ -1612,6 +1612,7 @@ ESHKOL_STATIC_ASSERT(sizeof(eshkol_closure_t) == 40,
 // object HEADER, which every object shares; a single object's field order is
 // pinned here, and a stale artifact is refused by the stdlib identity digest
 // and the JIT object-cache key, both derived from this header's contents.
+#if UINTPTR_MAX == UINT64_MAX
 ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, return_type) == 32,
                      "closure return_type must stay at offset 32");
 ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity) == 33,
@@ -1622,6 +1623,20 @@ ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity_high) == 35,
                      "closure arity high byte must stay at offset 35");
 ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, hott_type_id) == 36,
                      "closure HoTT type id must stay at offset 36");
+#else
+/* 32-bit targets (e.g. wasm32): env (4B+4B pad) + name (4B) place trailing
+ * metadata at offsets 28..32 while keeping sizeof(eshkol_closure_t) == 40. */
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, return_type) == 28,
+                     "32-bit closure return_type must stay at offset 28");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity) == 29,
+                     "32-bit closure arity low byte must stay at offset 29");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, flags) == 30,
+                     "32-bit closure flags must stay at offset 30");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity_high) == 31,
+                     "32-bit closure arity high byte must stay at offset 31");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, hott_type_id) == 32,
+                     "32-bit closure HoTT type id must stay at offset 32");
+#endif
 ESHKOL_STATIC_ASSERT(ESHKOL_MAX_PARAMETERS <= 0xFFFF,
                      "a procedure's arity must fit the two bytes the closure records it in");
 

@@ -1,0 +1,49 @@
+;;; tests/stdlib/core_uncovered_modules_test.esk -- Direct regression coverage
+;;;   for previously untested hosted lib/core modules:
+;;;   1. core.canonical_polynomial (canonical term-list encoding & SHA-256 subject IDs)
+;;;   2. core.reflection (`describe` across scalars, lists, vectors, closures)
+
+(require core.canonical_polynomial)
+(require core.reflection)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+;; 1. core.canonical_polynomial
+(define P (canonical-polynomial-ring '(x y)))
+(define e1 (canonical-polynomial-element P '(+ (* 2 x y) (* 3 (expt x 2)) -5) "test"))
+(define e2 (canonical-polynomial-element P '(+ -5 (* 3 x x) (* y x 2)) "test"))
+(define t1 (canonical-polynomial-terms e1))
+(define t2 (canonical-polynomial-terms e2))
+(check "canonical-polynomial-normal-form-uniqueness"
+       (and (equal? t1 t2)
+            (= (vector-length t1) 3)))
+
+(define sid1 (canonical-subject-id "poly-claim" (cons "inputs" (list (cons "p" t1)))))
+(define sid2 (canonical-subject-id "poly-claim" (cons "inputs" (list (cons "p" t2)))))
+(check "canonical-subject-id-deterministic-sha256"
+       (and (string? sid1)
+            (> (string-length sid1) 16)
+            (string=? sid1 sid2)))
+
+;; 2. core.reflection
+(define d-int (describe 42))
+(define d-lst (describe '(1 2 3)))
+(define d-fn  (describe (lambda (x y) (+ x y))))
+(check "reflection-describe-returns-informative-strings"
+       (and (string? d-int) (> (string-length d-int) 0)
+            (string? d-lst) (> (string-length d-lst) 0)
+            (string? d-fn)  (> (string-length d-fn) 0)))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))
