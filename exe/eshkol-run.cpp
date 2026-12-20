@@ -4040,7 +4040,10 @@ static int eshkol_run_main(int argc, char **argv)
                     return 1;
                 }
                 g_module_load_failed = false;
+                const bool saved_precompiled_stdlib = using_precompiled_stdlib;
+                using_precompiled_stdlib = !no_stdlib;
                 process_requires(strict_asts, base_dir, debug_mode);
+                using_precompiled_stdlib = saved_precompiled_stdlib;
                 process_imports(strict_asts, base_dir, debug_mode);
                 if (g_module_load_failed) {
                     eshkol_error("Unresolved module dependency; refusing strict resource analysis");

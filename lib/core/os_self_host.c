@@ -1615,4 +1615,4 @@ const char* eshkol_os_target_isa_name(eshkol_os_target_isa_t target) {
 
 /* Single freestanding TU inclusion so libeshkol-os-self-host.a has zero
  * cross-object undefined symbols under llvm-nm -u. */
-#include "os_self_host_native.c"
+#include "os_self_host_native.inc"

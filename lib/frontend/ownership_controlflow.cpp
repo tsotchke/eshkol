@@ -874,8 +874,7 @@ void OwnershipAnalyzer::analyzeOperation(const eshkol_ast_t* node, const WorkIte
                         info.is_proven_callable = true;
                     } else if (!isStaticDataExpression(op->define_op.value)) {
                         info.callable_effect = CallableEffect::UNKNOWN_RESOURCE_EFFECT;
-                        reportResourceError("opaque external initializer for '" +
-                            name + "' is unsupported in strict mode");
+                        info.unknown_reason = "'" + name + "' has an opaque external initializer";
                     }
                 } else if (op->define_op.is_function) {
                     defineFunctionInfo(info, node, name);

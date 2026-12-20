@@ -9,7 +9,11 @@ static bool isLambdaName(const std::string& name) {
 }
 
 static std::string source_symbol_name(const std::string& name) {
-    return eshkol_syntax_source_name(name.c_str());
+    std::string cleaned = eshkol_syntax_source_name(name.c_str());
+    if (!cleaned.starts_with("__")) return cleaned;
+    const size_t separator = cleaned.find("__", 2);
+    if (separator == std::string::npos || separator + 2 >= cleaned.size()) return cleaned;
+    return cleaned.substr(separator + 2);
 }
 
 ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operations_t* op) {

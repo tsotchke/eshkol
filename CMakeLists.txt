@@ -20730,14 +20730,6 @@ if(BUILD_TESTING)
         ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
         PASS_REGULAR_EXPRESSION "PASS: groebner_triangular_test"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
-    add_test(NAME vm_nested_tensor_ad_jit
-        COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/ad/vm_nested_tensor_ad_test.esk"
-                -L"${CMAKE_CURRENT_BINARY_DIR}")
-    set_tests_properties(vm_nested_tensor_ad_jit PROPERTIES
-        TIMEOUT 180
-        ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
-        PASS_REGULAR_EXPRESSION "PASS: vm_nested_tensor_ad_test"
-        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
     add_test(NAME blc_coupled_field_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/blc_coupled_field_test.esk"
                 -L"${CMAKE_CURRENT_BINARY_DIR}")

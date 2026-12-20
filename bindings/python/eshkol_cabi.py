@@ -83,13 +83,27 @@ class EshkolTaggedValue(ctypes.Structure):
 
 
 class _ObjectHeader(ctypes.Structure):
-    """8-byte `eshkol_object_header_t` stored immediately before heap payloads."""
+    """8-byte `eshkol_object_header_t` (ABI v1) stored immediately before heap payloads."""
 
     _fields_ = [
         ("subtype", ctypes.c_uint8),
         ("flags", ctypes.c_uint8),
         ("ref_count", ctypes.c_uint16),
         ("size", ctypes.c_uint32),
+    ]
+
+
+class _ObjectHeaderV2(ctypes.Structure):
+    """32-byte `eshkol_object_header_v2_t` (ABI v2) stored immediately before heap payloads."""
+
+    _fields_ = [
+        ("payload_size", ctypes.c_uint32),
+        ("layout_id", ctypes.c_uint16),
+        ("subtype", ctypes.c_uint8),
+        ("flags", ctypes.c_uint8),
+        ("object_id", ctypes.c_uint64),
+        ("home", ctypes.c_uint64),
+        ("aux", ctypes.c_uint64),
     ]
 
 
@@ -238,7 +252,12 @@ def _reshape_flat(flat: list[float], dims: list[int]) -> Any:
     ]
 
 
-def unpack_value(tv: EshkolTaggedValue, *, as_numpy: bool = True) -> Any:
+def unpack_value(
+    tv: EshkolTaggedValue,
+    *,
+    as_numpy: bool = True,
+    header_size: int = 8,
+) -> Any:
     """Unpack an `EshkolTaggedValue` into a native Python value (or NumPy array)."""
     base_type = tv.type & 0x0F
     if base_type == ESHKOL_VALUE_NULL:
@@ -255,7 +274,8 @@ def unpack_value(tv: EshkolTaggedValue, *, as_numpy: bool = True) -> Any:
         ptr = tv.data.ptr_val
         if not ptr:
             return None
-        hdr = _ObjectHeader.from_address(ptr - ctypes.sizeof(_ObjectHeader))
+        hdr_cls = _ObjectHeaderV2 if header_size == ctypes.sizeof(_ObjectHeaderV2) else _ObjectHeader
+        hdr = hdr_cls.from_address(ptr - ctypes.sizeof(hdr_cls))
         if hdr.subtype == HEAP_SUBTYPE_STRING:
             return ctypes.string_at(ptr).decode("utf-8", errors="replace")
         if hdr.subtype == HEAP_SUBTYPE_BIGNUM:
@@ -279,6 +299,7 @@ def unpack_value(tv: EshkolTaggedValue, *, as_numpy: bool = True) -> Any:
                 unpack_value(
                     EshkolTaggedValue.from_address(elem_base + i * elem_size),
                     as_numpy=as_numpy,
+                    header_size=header_size,
                 )
                 for i in range(count)
             ]
@@ -304,6 +325,13 @@ class EshkolLibrary:
         get_arena.restype = ctypes.c_void_p
         self._arena = get_arena()
         lib_init(self._arena)
+
+        self._header_size = 8
+        hdr_size_fn = getattr(self._cdll, "eshkol_abi_runtime_header_size", None)
+        if hdr_size_fn is not None:
+            hdr_size_fn.argtypes = []
+            hdr_size_fn.restype = ctypes.c_size_t
+            self._header_size = int(hdr_size_fn())
 
         # Optional exact numeric constructors for lossless Python -> Eshkol packing.
         self._bignum_from_str = getattr(self._cdll, "eshkol_bignum_from_string", None)
@@ -370,7 +398,7 @@ class EshkolLibrary:
         fn = self.raw_fn(name, len(args))
         packed = [self.pack_arg(a, allow_inexact_demotion=allow_inexact_demotion) for a in args]
         result = fn(*packed)
-        return unpack_value(result, as_numpy=as_numpy)
+        return unpack_value(result, as_numpy=as_numpy, header_size=self._header_size)
 
     def bind(
         self,
@@ -389,6 +417,7 @@ class EshkolLibrary:
             return unpack_value(
                 fn(*(self.pack_arg(a, allow_inexact_demotion=allow_inexact_demotion) for a in args)),
                 as_numpy=as_numpy,
+                header_size=self._header_size,
             )
 
         _wrapper.__name__ = name.replace("-", "_")
