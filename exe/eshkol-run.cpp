@@ -5306,8 +5306,36 @@ static int eshkol_run_main(int argc, char **argv)
         eshkol::hir::HirModule typed_hir = hir_elab.elaborate(asts);
         eshkol::hir::HirVerifier hir_verifier;
         eshkol::hir::VerificationResult hir_res = hir_verifier.verify(typed_hir);
+        eshkol::hir::HirEraser hir_eraser;
+        eshkol::hir::HirModule erased_hir = hir_eraser.erase(typed_hir);
+        eshkol::hir::HirOptStats hstats{};
+        bool hir_optimized = false;
+        if (opt_level > 0 || hir_opt_explicit) {
+            eshkol::hir::HirOptimizer hir_opt;
+            erased_hir = hir_opt.optimize(erased_hir, &hstats);
+            hir_optimized = true;
+            eshkol_debug("HIR opt: nodes %zu->%zu (folded=%zu, alg=%zu, copy=%zu, inline=%zu, br=%zu, reg=%zu, dce=%zu)",
+                         hstats.nodes_before, hstats.nodes_after,
+                         hstats.constants_folded, hstats.algebraic_simplifications,
+                         hstats.copies_propagated, hstats.functions_inlined,
+                         hstats.branches_eliminated, hstats.regions_elided,
+                         hstats.dead_stmts_eliminated);
+        }
         if (dump_hir) {
-            std::string hir_text = eshkol::hir::print_hir_module(typed_hir);
+            std::string hir_text;
+            if (hir_opt_explicit && hir_optimized) {
+                char hdr[256];
+                std::snprintf(hdr, sizeof(hdr),
+                              ";; HIR opt: nodes %zu->%zu (folded=%zu, alg=%zu, copy=%zu, inline=%zu, br=%zu, reg=%zu, dce=%zu)\n",
+                              hstats.nodes_before, hstats.nodes_after,
+                              hstats.constants_folded, hstats.algebraic_simplifications,
+                              hstats.copies_propagated, hstats.functions_inlined,
+                              hstats.branches_eliminated, hstats.regions_elided,
+                              hstats.dead_stmts_eliminated);
+                hir_text = std::string(hdr) + eshkol::hir::print_hir_module(erased_hir);
+            } else {
+                hir_text = eshkol::hir::print_hir_module(typed_hir);
+            }
             if (!source_files.empty()) {
                 std::string hir_path = output ? (std::string(output) + ".hir") : (std::string(source_files[0]) + ".hir");
                 std::ofstream hf(hir_path);
@@ -5327,17 +5355,6 @@ static int eshkol_run_main(int argc, char **argv)
             }
             eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
             return 1;
-        }
-        eshkol::hir::HirEraser hir_eraser;
-        eshkol::hir::HirModule erased_hir = hir_eraser.erase(typed_hir);
-        if (opt_level > 0 || hir_opt_explicit) {
-            eshkol::hir::HirOptimizer hir_opt;
-            eshkol::hir::HirOptStats hstats{};
-            erased_hir = hir_opt.optimize(erased_hir, &hstats);
-            eshkol_debug("HIR opt: nodes %zu->%zu (folded=%zu, br=%zu, reg=%zu, dce=%zu)",
-                         hstats.nodes_before, hstats.nodes_after,
-                         hstats.constants_folded, hstats.branches_eliminated,
-                         hstats.regions_elided, hstats.dead_stmts_eliminated);
         }
         if (hir_lower_ll_path) {
             eshkol::hir::HirLowerLLVM ll_lower;

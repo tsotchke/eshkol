@@ -12,11 +12,13 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Support/raw_ostream.h>
 
 #include <unordered_map>
+#include <unordered_set>
 
 namespace eshkol::hir {
 
@@ -32,6 +34,13 @@ public:
     }
 
     bool emit_module(std::string* error_out) {
+        /* Identify outer lexical places captured by nested lambdas so they can be
+         * promoted to internal module globals (supporting both reads and set!). */
+        std::unordered_set<PlaceId> top_bound;
+        for (HirNodeId root : mod_.roots()) {
+            collect_captured_places(root, top_bound, false);
+        }
+
         /* Pre-declare all top-level function definitions so mutual recursion works. */
         for (HirNodeId root : mod_.roots()) {
             const HirNode* rn = mod_.node(root);
@@ -73,9 +82,64 @@ private:
     llvm::Type* f64_ty_{nullptr};
     llvm::Type* i1_ty_{nullptr};
     std::unordered_map<PlaceId, llvm::AllocaInst*> locals_;
+    std::unordered_set<PlaceId> captured_places_;
+    std::unordered_map<PlaceId, std::pair<llvm::GlobalVariable*, llvm::Type*>> captured_globals_;
     std::unordered_map<std::string, llvm::Function*> user_funcs_;
+    llvm::Function* last_emitted_lambda_{nullptr};
     uint32_t lambda_counter_{0};
     std::string error_;
+
+    void collect_captured_places(HirNodeId id,
+                                 const std::unordered_set<PlaceId>& fn_bound,
+                                 bool inside_lambda) {
+        const HirNode* n = mod_.node(id);
+        if (!n) return;
+        if (n->kind == HirKind::Lambda) {
+            std::unordered_set<PlaceId> inner_bound;
+            for (const HirBinding& b : n->bindings) {
+                inner_bound.insert(b.place);
+            }
+            for (HirNodeId ch : n->children) {
+                collect_captured_places(ch, inner_bound, true);
+            }
+            return;
+        }
+        if (inside_lambda && (n->kind == HirKind::Var || n->kind == HirKind::Set)) {
+            if (n->place != kInvalidPlace && !fn_bound.count(n->place)) {
+                captured_places_.insert(n->place);
+            }
+        }
+        if (n->kind == HirKind::Let) {
+            for (const HirBinding& b : n->bindings) {
+                if (b.init != kInvalidHirNode) {
+                    collect_captured_places(b.init, fn_bound, inside_lambda);
+                }
+            }
+            std::unordered_set<PlaceId> next_bound = fn_bound;
+            for (const HirBinding& b : n->bindings) {
+                next_bound.insert(b.place);
+            }
+            for (HirNodeId ch : n->children) {
+                collect_captured_places(ch, next_bound, inside_lambda);
+            }
+            return;
+        }
+        for (HirNodeId ch : n->children) {
+            collect_captured_places(ch, fn_bound, inside_lambda);
+        }
+    }
+
+    llvm::GlobalVariable* get_or_create_captured_global(PlaceId place,
+                                                        llvm::Type* ty,
+                                                        const std::string& name) {
+        auto it = captured_globals_.find(place);
+        if (it != captured_globals_.end()) return it->second.first;
+        auto* gv = new llvm::GlobalVariable(
+            lmod_, ty, false, llvm::GlobalValue::InternalLinkage,
+            llvm::Constant::getNullValue(ty), "hir_cap_" + name);
+        captured_globals_[place] = {gv, ty};
+        return gv;
+    }
 
     llvm::Value* coerce_to_i64(llvm::Value* v) {
         if (!v) return llvm::ConstantInt::get(i64_ty_, 0);
@@ -131,10 +195,14 @@ private:
 
             case HirKind::Var: {
                 auto it = locals_.find(n->place);
-                if (it == locals_.end()) {
-                    return llvm::ConstantInt::get(i64_ty_, 0);
+                if (it != locals_.end()) {
+                    return builder_.CreateLoad(it->second->getAllocatedType(), it->second, n->text);
                 }
-                return builder_.CreateLoad(it->second->getAllocatedType(), it->second, n->text);
+                auto git = captured_globals_.find(n->place);
+                if (git != captured_globals_.end()) {
+                    return builder_.CreateLoad(git->second.second, git->second.first, n->text);
+                }
+                return llvm::ConstantInt::get(i64_ty_, 0);
             }
 
             case HirKind::Lambda: {
@@ -184,6 +252,7 @@ private:
 
                 locals_ = std::move(saved_locals);
                 if (saved_bb) builder_.SetInsertPoint(saved_bb, saved_pt);
+                last_emitted_lambda_ = lfn;
                 return builder_.CreatePtrToInt(lfn, i64_ty_);
             }
 
@@ -203,9 +272,14 @@ private:
                                         ? llvm::ConstantInt::get(i64_ty_, 0)
                                         : emit_node(n->children[0], fn);
                 if (!init) return nullptr;
-                llvm::AllocaInst* slot = create_entry_alloca(fn, init->getType(), n->text);
-                builder_.CreateStore(init, slot);
-                locals_[n->place] = slot;
+                if (captured_places_.count(n->place)) {
+                    llvm::GlobalVariable* gv = get_or_create_captured_global(n->place, init->getType(), n->text);
+                    builder_.CreateStore(init, gv);
+                } else {
+                    llvm::AllocaInst* slot = create_entry_alloca(fn, init->getType(), n->text);
+                    builder_.CreateStore(init, slot);
+                    locals_[n->place] = slot;
+                }
                 return llvm::ConstantInt::get(i64_ty_, 0);
             }
 
@@ -217,17 +291,32 @@ private:
                 auto it = locals_.find(n->place);
                 if (it != locals_.end() && it->second->getAllocatedType() == val->getType()) {
                     builder_.CreateStore(val, it->second);
+                } else {
+                    auto git = captured_globals_.find(n->place);
+                    if (git != captured_globals_.end() && git->second.second == val->getType()) {
+                        builder_.CreateStore(val, git->second.first);
+                    }
                 }
                 return llvm::ConstantInt::get(i64_ty_, 0);
             }
 
             case HirKind::Let: {
                 for (const HirBinding& b : n->bindings) {
+                    const HirNode* init_n = mod_.node(b.init);
+                    last_emitted_lambda_ = nullptr;
                     llvm::Value* init = emit_node(b.init, fn);
                     if (!init) return nullptr;
-                    llvm::AllocaInst* slot = create_entry_alloca(fn, init->getType(), b.name);
-                    builder_.CreateStore(init, slot);
-                    locals_[b.place] = slot;
+                    if (init_n && init_n->kind == HirKind::Lambda && last_emitted_lambda_ && !b.name.empty()) {
+                        user_funcs_[b.name] = last_emitted_lambda_;
+                    }
+                    if (captured_places_.count(b.place)) {
+                        llvm::GlobalVariable* gv = get_or_create_captured_global(b.place, init->getType(), b.name);
+                        builder_.CreateStore(init, gv);
+                    } else {
+                        llvm::AllocaInst* slot = create_entry_alloca(fn, init->getType(), b.name);
+                        builder_.CreateStore(init, slot);
+                        locals_[b.place] = slot;
+                    }
                 }
                 llvm::Value* res = llvm::ConstantInt::get(i64_ty_, 0);
                 for (size_t i = 0; i < n->children.size(); ++i) {
