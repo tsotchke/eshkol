@@ -57,6 +57,7 @@ REPO_ROOT="$(pwd)"
 TRACE_DIR="$REPO_ROOT/scripts/icc_traces"
 TRACE_FILE="$TRACE_DIR/adversarial_gate_scenarios.jsonl"
 mkdir -p "$TRACE_DIR"
+: "${TRACE_FILE:?TRACE_FILE not set}"
 : > "$TRACE_FILE"
 
 # Disk cap + cleanup (project rule: every harness needs a bound). This
@@ -76,6 +77,7 @@ trap cleanup EXIT
 run_guarded() { eshkol_outcome_guarded "$@"; } # seconds cmd...
 
 emit_event() { # name PASS|FAIL snippet
+    : "${TRACE_FILE:?TRACE_FILE not set}"
     python3 -c '
 import json, sys
 print(json.dumps({"kind": "adversarial_scenario", "name": sys.argv[1],
@@ -103,6 +105,7 @@ echo
 # ── S1: dirty worktree must not throw off a gate's verdict ────────────────
 echo "-- S1 dirty worktree --"
 DIRTY_MARKER="$REPO_ROOT/.adversarial-scenario-dirty-marker.$$"
+: "${DIRTY_MARKER:?DIRTY_MARKER not set}"
 echo "unrelated scratch content, never committed" > "$DIRTY_MARKER"
 s1_ok=1
 s1_detail=""
@@ -124,7 +127,7 @@ for gate in "scripts/check_self_verdicts.py" "scripts/check_build_fingerprint.py
         break
     fi
 done
-rm -f "$DIRTY_MARKER"
+eshkol_checked_rm "$DIRTY_MARKER"
 if [ "$s1_ok" -eq 1 ]; then
     scenario_result dirty_worktree_does_not_affect_gates PASS \
         "6 gates graded identically to a clean tree with an unrelated dirty file present"

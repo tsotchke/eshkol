@@ -70,6 +70,7 @@ TRACE_FILE="$TRACE_DIR/metaprog_depth.jsonl"
 : "${TRACE_FILE:?TRACE_FILE not set}"
 REPORT="$REPO_ROOT/docs/reports/METAPROG_DEPTH_REPORT.md"
 mkdir -p "$TRACE_DIR" "$(dirname "$REPORT")"
+: "${TRACE_FILE:?TRACE_FILE not set}"
 : > "$TRACE_FILE"
 
 if [ "$REGEN" -eq 1 ]; then
@@ -94,6 +95,7 @@ json_escape() {
     printf '%s' "$1" | perl -0pe 's/\\/\\\\/g; s/"/\\"/g; s/\n/\\n/g; s/\r/\\r/g; s/\t/\\t/g; s/([\x00-\x08\x0b\x0c\x0e-\x1f])/sprintf("\\u%04x", ord($1))/ge'
 }
 emit_event() { # name value family depth mode detail
+    : "${TRACE_FILE:?TRACE_FILE not set}"
     printf '{"kind":"metaprog_depth","name":"%s","value":"%s","family":"%s","depth":%s,"mode":"%s","detail":"%s"}\n' \
         "$1" "$2" "$3" "$4" "$5" "$(json_escape "$6")" >> "$TRACE_FILE"
 }
@@ -146,6 +148,7 @@ while IFS= read -r line; do
         cr="$(classify_run "$mode" "$main_abs" "$expected")"
         cls="${cr%%|*}"; detail="${cr#*|}"
         n_total=$((n_total+1))
+        : "${RESULTS:?RESULTS not set}"
         printf '%s\t%s\t%s\t%s\t%s\n' "$family" "$mode" "$depth" "$cls" "$detail" >> "$RESULTS"
         emit_event "metaprog_case" "$cls" "$family" "$depth" "$mode" "$detail"
         if [ "$cls" = "PASS" ]; then

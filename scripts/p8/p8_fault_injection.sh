@@ -67,6 +67,7 @@ fi
 export ESHKOL_JIT_CACHE_DIR="$WORK/jit"; mkdir -p "$ESHKOL_JIT_CACHE_DIR"
 
 emit() { # id status snippet
+  : "${TRACE_FILE:?TRACE_FILE not set}"
   python3 -c 'import json,sys; print(json.dumps({"kind":"escape_matrix","name":sys.argv[1],"value":sys.argv[2],"snippet":sys.argv[3][:200],"confidence":0.95}))' \
     "$1" "$2" "$3" >> "$TRACE_FILE"
 }
@@ -108,13 +109,13 @@ cell() {
 }
 
 # ---- fixtures ------------------------------------------------------------
-OK="$WORK/ok.esk";       printf '(display 1)(newline)\n' > "$OK"
-MAL="$WORK/malformed.esk"; printf '(display 1\n' > "$MAL"         # unbalanced
-UNDEF="$WORK/undef.esk"; printf '(display (totally-undefined-fn 3))\n' > "$UNDEF"
-BADREQ="$WORK/badreq.esk"; printf '(require nonexistent.module.xyz)(display 1)\n' > "$BADREQ"
-NOPERM="$WORK/noperm.esk"; printf '(display 1)\n' > "$NOPERM"; chmod 000 "$NOPERM"
+OK="$WORK/ok.esk";         : "${OK:?}";     printf '(display 1)(newline)\n' > "$OK"
+MAL="$WORK/malformed.esk"; : "${MAL:?}";    printf '(display 1\n' > "$MAL"         # unbalanced
+UNDEF="$WORK/undef.esk";   : "${UNDEF:?}";  printf '(display (totally-undefined-fn 3))\n' > "$UNDEF"
+BADREQ="$WORK/badreq.esk"; : "${BADREQ:?}"; printf '(require nonexistent.module.xyz)(display 1)\n' > "$BADREQ"
+NOPERM="$WORK/noperm.esk"; : "${NOPERM:?}"; printf '(display 1)\n' > "$NOPERM"; chmod 000 "$NOPERM"
 # Non-allocating infinite tail loop (no bignum growth that would slow SIGALRM).
-HANG="$WORK/hang.esk";   printf '(let loop () (loop))\n' > "$HANG"
+HANG="$WORK/hang.esk";     : "${HANG:?}";   printf '(let loop () (loop))\n' > "$HANG"
 MISSING="$WORK/does-not-exist-$$.esk"      # never created
 
 # ---- HARD-GATE cells (must exit nonzero + diagnose) — retro-guard #334 ----
