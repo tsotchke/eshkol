@@ -1,0 +1,320 @@
+;;; core.validated_analysis -- ADR-0050 Rigorous Exact-Rational Interval
+;;;   Arithmetic, Makino-Berz Taylor Models, Validated Picard-Lindelof ODE
+;;;   Enclosures, and Verified Branch-and-Bound Global Optimization.
+;;;
+;;; Built on Eshkol's exact rational tower (int64/bignum rationals), so every
+;;; interval endpoint and Taylor-model remainder bound is mathematically exact
+;;; with ZERO floating-point rounding drift.
+;;;
+;;; All exported bindings use `iv-`, `tm-`, or `validated-` prefixes.
+
+(require stdlib)
+
+(provide
+  ;; Exact rational interval arithmetic [lo, hi]
+  iv-make iv? iv-lo iv-hi iv-point iv-width iv-midpoint
+  iv-contains? iv-subset? iv-hull iv-intersect iv-round-outward
+  iv-add iv-sub iv-neg iv-mul iv-div iv-pow iv-eval-poly
+  ;; Makino-Berz Taylor Models: P(t) + I_rem on [0, h]
+  tm-make tm? tm-coeffs tm-rem tm-degree tm-domain-h
+  tm-const tm-var tm-add tm-scale tm-mul tm-integrate tm-eval-enclosure
+  ;; Validated ODE enclosures (Picard-Lindelof contraction + Taylor model)
+  validated-picard-enclosure validated-ode-step validated-ode-integrate
+  ;; Verified branch-and-bound global minimization on [a, b]
+  validated-global-min)
+
+;; ── 1. Exact Rational Interval Arithmetic ──────────────────────────────────
+;; Representation: #(eshkol-iv lo hi) with exact rational lo <= hi.
+
+(define (iv-make lo hi)
+  (if (> lo hi)
+      (error "iv-make: inverted interval" (list lo hi))
+      (vector 'eshkol-iv lo hi)))
+
+(define (iv? x)
+  (and (vector? x) (= (vector-length x) 3) (eq? (vector-ref x 0) 'eshkol-iv)))
+
+(define (iv-lo x) (vector-ref x 1))
+(define (iv-hi x) (vector-ref x 2))
+(define (iv-point c) (iv-make c c))
+(define (iv-width x) (- (iv-hi x) (iv-lo x)))
+(define (iv-midpoint x) (/ (+ (iv-lo x) (iv-hi x)) 2))
+
+(define (iv-contains? x v)
+  (and (<= (iv-lo x) v) (<= v (iv-hi x))))
+
+(define (iv-subset? a b)
+  ;; #t iff a is a subset of b
+  (and (<= (iv-lo b) (iv-lo a)) (<= (iv-hi a) (iv-hi b))))
+
+(define (iv-min a b) (if (< a b) a b))
+(define (iv-max a b) (if (> a b) a b))
+
+(define (iv-hull a b)
+  (iv-make (iv-min (iv-lo a) (iv-lo b)) (iv-max (iv-hi a) (iv-hi b))))
+
+(define (iv-intersect a b)
+  (let ((lo (iv-max (iv-lo a) (iv-lo b)))
+        (hi (iv-min (iv-hi a) (iv-hi b))))
+    (if (> lo hi) #f (iv-make lo hi))))
+
+(define (iv-round-outward x denom)
+  ;; Rigorously round an exact rational interval outward to denominator `denom`
+  ;; so multi-step nonlinear ODE integration never suffers denominator blowup
+  ;; while preserving 100% mathematical containment: x subset iv-round-outward(x).
+  (let* ((lo-n (inexact->exact (floor (* (iv-lo x) denom))))
+         (hi-n (inexact->exact (ceiling (* (iv-hi x) denom)))))
+    (iv-make (/ lo-n denom) (/ hi-n denom))))
+
+(define (iv-add a b)
+  (iv-make (+ (iv-lo a) (iv-lo b)) (+ (iv-hi a) (iv-hi b))))
+
+(define (iv-neg a)
+  (iv-make (- (iv-hi a)) (- (iv-lo a))))
+
+(define (iv-sub a b)
+  (iv-make (- (iv-lo a) (iv-hi b)) (- (iv-hi a) (iv-lo b))))
+
+(define (iv-mul a b)
+  (let* ((a0 (iv-lo a)) (a1 (iv-hi a))
+         (b0 (iv-lo b)) (b1 (iv-hi b))
+         (p1 (* a0 b0)) (p2 (* a0 b1))
+         (p3 (* a1 b0)) (p4 (* a1 b1)))
+    (iv-make (iv-min (iv-min p1 p2) (iv-min p3 p4))
+             (iv-max (iv-max p1 p2) (iv-max p3 p4)))))
+
+(define (iv-div a b)
+  (if (and (<= (iv-lo b) 0) (<= 0 (iv-hi b)))
+      (error "iv-div: divisor interval contains zero" b)
+      (iv-mul a (iv-make (/ 1 (iv-hi b)) (/ 1 (iv-lo b))))))
+
+(define (iv-pow a n)
+  (cond
+    ((= n 0) (iv-point 1))
+    ((= n 1) a)
+    ((even? n)
+     (let ((lo (iv-lo a)) (hi (iv-hi a)))
+       (cond
+         ((>= lo 0) (iv-make (expt lo n) (expt hi n)))
+         ((<= hi 0) (iv-make (expt hi n) (expt lo n)))
+         (else
+          (let ((m (iv-max (- lo) hi)))
+            (iv-make 0 (expt m n)))))))
+    (else
+     (iv-make (expt (iv-lo a) n) (expt (iv-hi a) n)))))
+
+(define (iv-eval-poly coeffs x-iv)
+  ;; Horner evaluation of polynomial with exact rational coefficients
+  ;; `coeffs` = (c0 c1 ... cd) on interval `x-iv`.
+  (let loop ((rs (reverse coeffs)) (acc (iv-point 0)))
+    (if (null? rs)
+        acc
+        (loop (cdr rs) (iv-add (iv-point (car rs)) (iv-mul acc x-iv))))))
+
+;; ── 2. Makino-Berz Taylor Models on [0, h] ─────────────────────────────────
+;; Representation: #(eshkol-tm coeffs rem-iv h)
+;;   coeffs: list of exact rational polynomial coefficients (c0 c1 ... cN)
+;;   rem-iv: exact rational interval enclosing all truncation/remainder error
+;;   h:      exact positive rational step size (domain is t in [0, h])
+
+(define (tm-make coeffs rem-iv h)
+  (vector 'eshkol-tm coeffs rem-iv h))
+
+(define (tm? x)
+  (and (vector? x) (= (vector-length x) 4) (eq? (vector-ref x 0) 'eshkol-tm)))
+
+(define (tm-coeffs tm)   (vector-ref tm 1))
+(define (tm-rem tm)      (vector-ref tm 2))
+(define (tm-domain-h tm) (vector-ref tm 3))
+(define (tm-degree tm)   (- (length (tm-coeffs tm)) 1))
+
+(define (tm-const c order h)
+  (let loop ((k order) (acc '()))
+    (if (< k 0)
+        (tm-make (cons c (cdr acc)) (iv-point 0) h)
+        (loop (- k 1) (cons 0 acc)))))
+
+(define (tm-var order h)
+  (let ((cs (make-vector (+ order 1) 0)))
+    (if (>= order 1) (vector-set! cs 1 1))
+    (tm-make (vector->list cs) (iv-point 0) h)))
+
+(define (tm-pad-coeffs cs n)
+  (let ((len (length cs)))
+    (if (>= len n)
+        cs
+        (let loop ((k (- n len)) (acc (reverse cs)))
+          (if (<= k 0) (reverse acc) (loop (- k 1) (cons 0 acc)))))))
+
+(define (tm-add a b)
+  (let* ((ca (tm-coeffs a)) (cb (tm-coeffs b))
+         (n  (iv-max (length ca) (length cb)))
+         (pa (tm-pad-coeffs ca n))
+         (pb (tm-pad-coeffs cb n)))
+    (tm-make (map + pa pb)
+             (iv-add (tm-rem a) (tm-rem b))
+             (tm-domain-h a))))
+
+(define (tm-scale tm k)
+  (tm-make (map (lambda (c) (* c k)) (tm-coeffs tm))
+           (iv-mul (iv-point k) (tm-rem tm))
+           (tm-domain-h tm)))
+
+(define (tm-poly-range coeffs h)
+  ;; Rigorous interval enclosure of sum c_k t^k for t in [0, h].
+  (iv-eval-poly coeffs (iv-make 0 h)))
+
+(define (tm-eval-enclosure tm t-iv)
+  ;; Rigorous enclosure of TM(t) for any subinterval t-iv subset of [0, h].
+  (iv-add (iv-eval-poly (tm-coeffs tm) t-iv) (tm-rem tm)))
+
+(define (tm-mul a b order)
+  ;; Makino-Berz Taylor model multiplication truncated to `order`, with all
+  ;; higher-degree cross terms swept rigorously into the remainder interval!
+  (let* ((h   (tm-domain-h a))
+         (ca  (list->vector (tm-coeffs a)))
+         (cb  (list->vector (tm-coeffs b)))
+         (na  (vector-length ca))
+         (nb  (vector-length cb))
+         (low (make-vector (+ order 1) 0))
+         (hi-iv (iv-point 0))
+         (dom (iv-make 0 h)))
+    (let iloop ((i 0))
+      (if (< i na)
+          (begin
+            (let jloop ((j 0))
+              (if (< j nb)
+                  (let ((prod (* (vector-ref ca i) (vector-ref cb j)))
+                        (deg  (+ i j)))
+                    (if (<= deg order)
+                        (vector-set! low deg (+ (vector-ref low deg) prod))
+                        (if (not (= prod 0))
+                            (set! hi-iv (iv-add hi-iv
+                                                (iv-mul (iv-point prod) (iv-pow dom deg))))))
+                    (jloop (+ j 1)))))
+            (iloop (+ i 1)))))
+    (let* ((pa-range (tm-poly-range (tm-coeffs a) h))
+           (pb-range (tm-poly-range (tm-coeffs b) h))
+           (ra (tm-rem a))
+           (rb (tm-rem b))
+           (rem (iv-add hi-iv
+                  (iv-add (iv-mul pa-range rb)
+                    (iv-add (iv-mul pb-range ra)
+                            (iv-mul ra rb))))))
+      (tm-make (vector->list low) rem h))))
+
+(define (tm-integrate tm y0-iv order)
+  ;; Exact formal integration of Taylor model on [0, h]:
+  ;;   y0 + integral_0^t (P(s) + I_rem) ds
+  ;; Terms of degree > order are swept rigorously into the remainder interval.
+  (let* ((h   (tm-domain-h tm))
+         (cs  (tm-coeffs tm))
+         (out (make-vector (+ order 1) 0))
+         (mid-y0 (iv-midpoint y0-iv))
+         (y0-err (iv-sub y0-iv (iv-point mid-y0)))
+         (extra-rem (iv-add y0-err (iv-mul (tm-rem tm) (iv-make 0 h))))
+         (dom (iv-make 0 h)))
+    (vector-set! out 0 mid-y0)
+    (let loop ((xs cs) (k 0))
+      (if (pair? xs)
+          (let ((c (/ (car xs) (+ k 1)))
+                (deg (+ k 1)))
+            (if (<= deg order)
+                (vector-set! out deg c)
+                (if (not (= c 0))
+                    (set! extra-rem
+                          (iv-add extra-rem (iv-mul (iv-point c) (iv-pow dom deg))))))
+            (loop (cdr xs) (+ k 1)))))
+    (tm-make (vector->list out) extra-rem h)))
+
+;; ── 3. Validated Picard-Lindelof ODE Integrator ────────────────────────────
+;; Solves y'(t) = f(y(t)), y(0) in y0-iv on [0, h] with PROVEN enclosure:
+;;   Step A (Existence & Uniqueness): Find a priori enclosure B such that
+;;          y0-iv + [0, h] * f_iv(B)  subset  B.
+;;   Step B (Taylor Model Picard Iteration): Iterate
+;;          T_{k+1} = integrate(f_tm(T_k), y0-iv, order)
+;;          seeded with initial constant remainder B - y0, certifying contraction!
+
+(define (validated-picard-enclosure f-iv y0-iv h max-iters)
+  ;; Inflate candidate enclosure B until y0 + [0, h] * f(B) subset B.
+  (let* ((step-iv (iv-make 0 h))
+         (f0 (f-iv y0-iv))
+         (init-b (iv-hull y0-iv (iv-add y0-iv (iv-mul step-iv f0)))))
+    (let loop ((k 0) (b init-b))
+      (if (>= k max-iters)
+          #f
+          (let ((next (iv-add y0-iv (iv-mul step-iv (f-iv b)))))
+            (if (iv-subset? next b)
+                next
+                ;; Inflate by 1/4 width + 1/16 to achieve contraction
+                (let* ((w (iv-width (iv-hull b next)))
+                       (pad (+ (/ w 4) 1/64))
+                       (u (iv-hull b next)))
+                  (loop (+ k 1) (iv-make (- (iv-lo u) pad) (+ (iv-hi u) pad))))))))))
+
+(define (validated-ode-step f-iv f-tm y0-iv h order)
+  ;; Returns (cons y-end-iv taylor-model) where y-end-iv rigorously encloses
+  ;; the true solution y(h), or #f if Picard contraction failed.
+  (let ((apriori (validated-picard-enclosure f-iv y0-iv h 24)))
+    (if (not apriori)
+        #f
+        (let* ((mid (iv-midpoint y0-iv))
+               (tm0 (tm-make (tm-coeffs (tm-const mid order h))
+                             (iv-sub apriori (iv-point mid))
+                             h)))
+          ;; Run (order + 2) Picard iterations so all degree-0..order terms
+          ;; stabilize and the remainder contracts by O(h^(order+1)).
+          (let loop ((k 0) (tm tm0))
+            (if (>= k (+ order 2))
+                (cons (iv-round-outward (tm-eval-enclosure tm (iv-point h)) 1000000000) tm)
+                (let* ((raw (tm-integrate (f-tm tm order) y0-iv order))
+                       (next (tm-make (tm-coeffs raw)
+                                      (iv-round-outward (tm-rem raw) 1000000000)
+                                      h)))
+                  (loop (+ k 1) next))))))))
+
+(define (validated-ode-integrate f-iv f-tm y0-iv h n-steps order)
+  ;; Integrate n-steps of size h, returning list of (t . y-enclosure-iv).
+  (let loop ((i 0) (t 0) (y y0-iv) (acc (list (cons 0 y0-iv))))
+    (if (>= i n-steps)
+        (reverse acc)
+        (let ((res (validated-ode-step f-iv f-tm y h order)))
+          (if (not res)
+              (error "validated-ode-integrate: Picard step failed at step" i)
+              (loop (+ i 1) (+ t h) (car res) (cons (cons (+ t h) (car res)) acc)))))))
+
+;; ── 4. Verified Branch-and-Bound Global Optimization ───────────────────────
+;; Computes a PROVEN enclosure `[lower, upper]` of min_{x in [a, b]} f(x)
+;; where `f-iv` is a valid interval extension of `f`, to tolerance `eps`.
+
+(define (validated-global-min f-iv domain-iv eps max-iters)
+  ;; Priority list of (box . box-iv-val), always bisecting the box with the
+  ;; lowest lower bound, pruning any box whose lower bound > best upper bound.
+  (let* ((v0 (f-iv domain-iv))
+         (m0 (iv-hi (f-iv (iv-point (iv-midpoint domain-iv)))))
+         (init-best (iv-min (iv-hi v0) m0)))
+    (let loop ((k 0) (boxes (list (cons domain-iv v0))) (best-hi init-best))
+      ;; Find box with smallest lower bound
+      (let* ((min-box (let fl ((bs (cdr boxes)) (best (car boxes)))
+                        (if (null? bs) best
+                            (if (< (iv-lo (cdar bs)) (iv-lo (cdr best)))
+                                (fl (cdr bs) (car bs))
+                                (fl (cdr bs) best)))))
+             (glob-lo (iv-lo (cdr min-box))))
+        (if (or (>= k max-iters) (<= (- best-hi glob-lo) eps))
+            (iv-make glob-lo best-hi)
+            (let* ((b   (car min-box))
+                   (mid (iv-midpoint b))
+                   (b1  (iv-make (iv-lo b) mid))
+                   (b2  (iv-make mid (iv-hi b)))
+                   (v1  (f-iv b1))
+                   (v2  (f-iv b2))
+                   (u1  (iv-hi (f-iv (iv-point (iv-midpoint b1)))))
+                   (u2  (iv-hi (f-iv (iv-point (iv-midpoint b2)))))
+                   (new-best (iv-min best-hi (iv-min u1 u2)))
+                   (rest (filter (lambda (p) (not (eq? p min-box))) boxes))
+                   (cand (cons (cons b1 v1) (cons (cons b2 v2) rest)))
+                   (pruned (filter (lambda (p) (<= (iv-lo (cdr p)) new-best)) cand)))
+              (loop (+ k 1)
+                    (if (null? pruned) (list (cons b1 v1)) pruned)
+                    new-best)))))))

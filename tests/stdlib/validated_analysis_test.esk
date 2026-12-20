@@ -1,0 +1,73 @@
+;;; tests/stdlib/validated_analysis_test.esk -- ADR-0050 Verification of
+;;;   Exact-Rational Intervals, Makino-Berz Taylor Models, Validated
+;;;   Picard-Lindelof ODE Integration, and Verified Global Optimization.
+
+(require core.validated_analysis)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+;; 1. Exact rational interval enclosure of p(x) = x^2 - 2x + 2 on [0, 2]
+(define p-iv (iv-eval-poly (list 2 -2 1) (iv-make 0 2)))
+(check "interval-exact-rational-enclosure"
+       (and (exact? (iv-lo p-iv))
+            (exact? (iv-hi p-iv))
+            (iv-contains? p-iv 1)
+            (iv-contains? p-iv 2)))
+
+;; 2. Validated ODE #1: y' = y, y(0) = 1 on [0, 1] in 4 steps of h=1/4, order=4
+;;    True value y(1) = e = 2.718281828459045...
+;;    Certified enclosure must strictly contain e with width < 1/1000!
+(define exp-traj
+  (validated-ode-integrate
+    (lambda (y-iv) y-iv)
+    (lambda (tm ord) tm)
+    (iv-point 1)
+    1/4 4 4))
+(define y-at-1 (cdr (car (reverse exp-traj))))
+(check "validated-ode-exp-encloses-e-tightly"
+       (and (exact? (iv-lo y-at-1))
+            (exact? (iv-hi y-at-1))
+            (< (iv-lo y-at-1) 2718281828/1000000000)
+            (> (iv-hi y-at-1) 2718281829/1000000000)
+            (< (iv-width y-at-1) 1/1000)))
+
+;; 3. Validated Nonlinear ODE #2: y' = -y^2, y(0) = 1 on [0, 1/2] in 4 steps of h=1/8
+;;    Exact analytic solution: y(t) = 1 / (1 + t), so y(1/2) = 2/3!
+(define nonlin-traj
+  (validated-ode-integrate
+    (lambda (y-iv) (iv-neg (iv-mul y-iv y-iv)))
+    (lambda (tm ord) (tm-scale (tm-mul tm tm ord) -1))
+    (iv-point 1)
+    1/8 4 4))
+(define y-half (cdr (car (reverse nonlin-traj))))
+(check "validated-nonlinear-ode-encloses-exact-2-thirds"
+       (and (iv-contains? y-half 2/3)
+            (< (iv-width y-half) 1/100)))
+
+;; 4. Verified Branch-and-Bound Global Minimization:
+;;    f(x) = x^4 - 4x^2 + 3 on [-3, 3]
+;;    True global minimum is f(+-sqrt(2)) = -1!
+(define f-quartic-iv
+  (lambda (x-iv)
+    (iv-add (iv-sub (iv-pow x-iv 4) (iv-mul (iv-point 4) (iv-pow x-iv 2)))
+            (iv-point 3))))
+(define min-encl (validated-global-min f-quartic-iv (iv-make -3 3) 1/20 200))
+(check "validated-global-min-proves-quartic-minimum"
+       (and (exact? (iv-lo min-encl))
+            (exact? (iv-hi min-encl))
+            (iv-contains? min-encl -1)
+            (<= (iv-width min-encl) 1/20)))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

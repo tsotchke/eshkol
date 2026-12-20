@@ -24,12 +24,6 @@ goals:
     reason: Cuts AOT and JIT edit-test compile times for programs importing heavy mathematics libraries from ~25s toward sub-second
     tags: [v1.4.1, compiler, performance, dx]
 
-  - id: v1.4.1-validated-ode-pde-enclosures
-    priority: medium
-    goal: Build validated ODE/PDE integrators and global optimization enclosures on top of Eshkol's rigorous? outward-rounded intervals and Makino-Berz Taylor models (ADR-0050)
-    reason: Brings continuous infinite-dimensional analysis into Eshkol's machine-checkable envelope with proven remainder bounds
-    tags: [v1.4.1, math, rigorous-numerics, taylor-models]
-
   - id: stdlib-test-coverage-per-module
     priority: medium
     goal: Every module under lib/core has at least one regression test and a "known builtins" entry
