@@ -18,8 +18,11 @@
   ;; Makino-Berz Taylor Models: P(t) + I_rem on [0, h]
   tm-make tm? tm-coeffs tm-rem tm-degree tm-domain-h
   tm-const tm-var tm-add tm-scale tm-mul tm-integrate tm-eval-enclosure
-  ;; Validated ODE enclosures (Picard-Lindelof contraction + Taylor model)
+  ;; Validated ODE enclosures (1D and coupled N-D Picard-Lindelof + Taylor model)
   validated-picard-enclosure validated-ode-step validated-ode-integrate
+  validated-ode-system-step validated-ode-system-integrate
+  ;; Verified N-D Krawczyk interval-Newton root existence & uniqueness certifier
+  validated-krawczyk-step validated-krawczyk-certify
   ;; Verified branch-and-bound global minimization on [a, b]
   validated-global-min)
 
@@ -318,3 +321,193 @@
               (loop (+ k 1)
                     (if (null? pruned) (list (cons b1 v1)) pruned)
                     new-best)))))))
+
+;; ── 5. Coupled N-Dimensional Validated Nonlinear ODE Systems ───────────────
+;; Solves dy/dt = F(y) for y in R^d using exact rational box Picard-Lindelof
+;; contraction followed by coupled Makino-Berz Taylor model iteration!
+
+(define (iv-box-subset? a-box b-box)
+  (let loop ((as a-box) (bs b-box))
+    (cond
+      ((null? as) #t)
+      ((iv-subset? (car as) (car bs)) (loop (cdr as) (cdr bs)))
+      (else #f))))
+
+(define (iv-box-strict-subset? a-box b-box)
+  ;; Strict interior containment: lo(b) < lo(a) and hi(a) < hi(b) for every coord.
+  (let loop ((as a-box) (bs b-box))
+    (cond
+      ((null? as) #t)
+      ((and (< (iv-lo (car bs)) (iv-lo (car as)))
+            (< (iv-hi (car as)) (iv-hi (car bs))))
+       (loop (cdr as) (cdr bs)))
+      (else #f))))
+
+(define (validated-picard-system-enclosure f-iv-vec y0-box h max-iters)
+  (let* ((step-iv (iv-make 0 h))
+         (f0 (f-iv-vec y0-box))
+         (init-b (map (lambda (y fi) (iv-hull y (iv-add y (iv-mul step-iv fi)))) y0-box f0)))
+    (let loop ((k 0) (b init-b))
+      (if (>= k max-iters)
+          #f
+          (let* ((fb (f-iv-vec b))
+                 (next (map (lambda (y fi) (iv-add y (iv-mul step-iv fi))) y0-box fb)))
+            (if (iv-box-subset? next b)
+                next
+                (let ((inflated
+                        (map (lambda (bi ni)
+                               (let* ((u (iv-hull bi ni))
+                                      (pad (+ (/ (iv-width u) 4) 1/64)))
+                                 (iv-make (- (iv-lo u) pad) (+ (iv-hi u) pad))))
+                             b next)))
+                  (loop (+ k 1) inflated))))))))
+
+(define (validated-ode-system-step f-iv-vec f-tm-vec y0-box h order)
+  ;; Returns (cons y-end-box tm-list) or #f if Picard contraction fails.
+  (let ((apriori (validated-picard-system-enclosure f-iv-vec y0-box h 24)))
+    (if (not apriori)
+        #f
+        (let ((tms0 (map (lambda (y0i bi)
+                           (let ((mid (iv-midpoint y0i)))
+                             (tm-make (tm-coeffs (tm-const mid order h))
+                                      (iv-sub bi (iv-point mid))
+                                      h)))
+                         y0-box apriori)))
+          (let loop ((k 0) (tms tms0))
+            (if (>= k (+ order 2))
+                (cons (map (lambda (tm)
+                             (iv-round-outward (tm-eval-enclosure tm (iv-point h)) 1000000000))
+                           tms)
+                      tms)
+                (let* ((rhs (f-tm-vec tms order))
+                       (next (map (lambda (rt y0i)
+                                    (let ((raw (tm-integrate rt y0i order)))
+                                      (tm-make (tm-coeffs raw)
+                                               (iv-round-outward (tm-rem raw) 1000000000)
+                                               h)))
+                                  rhs y0-box)))
+                  (loop (+ k 1) next))))))))
+
+(define (validated-ode-system-integrate f-iv-vec f-tm-vec y0-box h n-steps order)
+  (let loop ((i 0) (t 0) (y y0-box) (acc (list (cons 0 y0-box))))
+    (if (>= i n-steps)
+        (reverse acc)
+        (let ((res (validated-ode-system-step f-iv-vec f-tm-vec y h order)))
+          (if (not res)
+              (error "validated-ode-system-integrate: Picard step failed at step" i)
+              (loop (+ i 1) (+ t h) (car res) (cons (cons (+ t h) (car res)) acc)))))))
+
+;; ── 6. N-Dimensional Krawczyk Interval-Newton Root Certifier ───────────────
+;; Given F : R^n -> R^n, exact rational box X, point evaluator `f-pt`,
+;; exact Jacobian evaluator `j-pt`, and interval Jacobian `j-iv`:
+;;   m = midpoint(X),  C = J_F(m)^(-1) (exact rational Gauss-Jordan inverse),
+;;   K(X) = m - C*F(m) + (I - C*J_F(X))*(X - m).
+;; By Banach's Fixed-Point Theorem:
+;;   If K(X) strictly inside X (interior containment), then F has a UNIQUE
+;;   root x* in K(X) subset X!
+
+(define (va-exact-mat-inv A)
+  ;; Exact rational Gauss-Jordan inversion of an n x n list-of-lists matrix.
+  (let* ((n (length A))
+         (aug (let loop ((i 0) (rows A) (acc '()))
+                (if (null? rows) (reverse acc)
+                    (let ((id-row (let il ((j 0) (r '()))
+                                    (if (>= j n) (reverse r)
+                                        (il (+ j 1) (cons (if (= i j) 1 0) r))))))
+                      (loop (+ i 1) (cdr rows) (cons (list->vector (append (car rows) id-row)) acc))))))
+         (M (list->vector aug)))
+    (let col-loop ((col 0))
+      (if (>= col n)
+          (let out-loop ((i 0) (res '()))
+            (if (>= i n) (reverse res)
+                (let ((row (vector-ref M i)))
+                  (out-loop (+ i 1)
+                            (cons (let rl ((j n) (xs '()))
+                                    (if (>= j (* 2 n)) (reverse xs)
+                                        (rl (+ j 1) (cons (vector-ref row j) xs))))
+                                  res)))))
+          ;; Find nonzero pivot
+          (let ((piv (let pl ((r col))
+                       (cond
+                         ((>= r n) #f)
+                         ((not (= (vector-ref (vector-ref M r) col) 0)) r)
+                         (else (pl (+ r 1)))))))
+            (if (not piv)
+                #f
+                (begin
+                  (if (not (= piv col))
+                      (let ((tmp (vector-ref M col)))
+                        (vector-set! M col (vector-ref M piv))
+                        (vector-set! M piv tmp)))
+                  (let* ((prow (vector-ref M col))
+                         (pv   (vector-ref prow col)))
+                    (let sl ((j 0))
+                      (if (< j (* 2 n))
+                          (begin (vector-set! prow j (/ (vector-ref prow j) pv))
+                                 (sl (+ j 1)))))
+                    (let el ((r 0))
+                      (if (< r n)
+                          (begin
+                            (if (not (= r col))
+                                (let* ((rrow (vector-ref M r))
+                                       (fac  (vector-ref rrow col)))
+                                  (if (not (= fac 0))
+                                      (let kl ((j 0))
+                                        (if (< j (* 2 n))
+                                            (begin
+                                              (vector-set! rrow j
+                                                (- (vector-ref rrow j) (* fac (vector-ref prow j))))
+                                              (kl (+ j 1))))))))
+                            (el (+ r 1)))))
+                    (col-loop (+ col 1))))))))))
+
+(define (validated-krawczyk-step f-pt j-pt j-iv box)
+  ;; Performs one exact rational Krawczyk step; returns (cons certified? new-box).
+  (let* ((n  (length box))
+         (m  (map iv-midpoint box))
+         (fm (f-pt m))
+         (C  (va-exact-mat-inv (j-pt m))))
+    (if (not C)
+        (cons #f box)
+        (let* ((Jbox (j-iv box))
+               (dx   (map (lambda (xi mi) (iv-sub xi (iv-point mi))) box m))
+               ;; Compute K_i = m_i - sum_j C_{ij} fm_j + sum_k (delta_{ik} - sum_j C_{ij} J_{jk}) dx_k
+               (K-box
+                 (let iloop ((i 0) (acc '()))
+                   (if (>= i n)
+                       (reverse acc)
+                       (let* ((Ci (list-ref C i))
+                              (mi (list-ref m i))
+                              (newton-shift
+                                (let sl ((j 0) (s 0))
+                                  (if (>= j n) s
+                                      (sl (+ j 1) (+ s (* (list-ref Ci j) (list-ref fm j)))))))
+                              (rem-term
+                                (let kl ((k 0) (s (iv-point 0)))
+                                  (if (>= k n) s
+                                      (let* ((cj (let jl ((j 0) (t (iv-point 0)))
+                                                   (if (>= j n) t
+                                                       (jl (+ j 1)
+                                                           (iv-add t (iv-mul (iv-point (list-ref Ci j))
+                                                                             (list-ref (list-ref Jbox j) k)))))))
+                                             (id-minus-cj (iv-sub (iv-point (if (= i k) 1 0)) cj)))
+                                        (kl (+ k 1) (iv-add s (iv-mul id-minus-cj (list-ref dx k)))))))))
+                         (iloop (+ i 1)
+                                (cons (iv-round-outward
+                                        (iv-add (iv-point (- mi newton-shift)) rem-term)
+                                        1000000000)
+                                      acc))))))
+               (certified (iv-box-strict-subset? K-box box))
+               (inter (map iv-intersect box K-box)))
+          (if (let any-false ((xs inter))
+                (cond ((null? xs) #f) ((not (car xs)) #t) (else (any-false (cdr xs)))))
+              (cons #f #f)
+              (cons certified inter))))))
+
+(define (validated-krawczyk-certify f-pt j-pt j-iv box iters)
+  ;; Iterates Krawczyk contraction `iters` times; returns (cons certified? final-box).
+  (let loop ((k 0) (b box) (cert #f))
+    (if (or (>= k iters) (not b))
+        (cons cert b)
+        (let ((step (validated-krawczyk-step f-pt j-pt j-iv b)))
+          (loop (+ k 1) (cdr step) (or cert (car step)))))))

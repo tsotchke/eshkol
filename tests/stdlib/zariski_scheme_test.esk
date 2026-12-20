@@ -84,6 +84,69 @@
             (= glued 7)
             (not bad-glue)))
 
+;; 5. Exact Cech Cohomology of Line Bundles O(d) on P^1 (Bott + Serre Duality!)
+;;    Verify dim H^0(P^1, O(d)) = max(0, d+1), dim H^1(P^1, O(d)) = max(0, -d-1),
+;;    Euler characteristic chi = d+1, and Serre Duality H^1(O(d)) = H^0(O(-2-d))
+;;    for all d in {-4, -3, -2, -1, 0, 1, 2, 3}!
+(define p1-ds (list -4 -3 -2 -1 0 1 2 3))
+(define p1-ok
+  (let loop ((ds p1-ds))
+    (if (null? ds)
+        #t
+        (let* ((d (car ds))
+               (cohom (cech-p1-line-bundle-cohomology d))
+               (h0 (car cohom))
+               (h1 (cdr cohom))
+               (dual (cech-p1-line-bundle-cohomology (- -2 d)))
+               (want-h0 (if (>= d 0) (+ d 1) 0))
+               (want-h1 (if (<= d -2) (- -1 d) 0)))
+          (if (and (= h0 want-h0)
+                   (= h1 want-h1)
+                   (= (- h0 h1) (+ d 1))
+                   (= h1 (car dual)))
+              (loop (cdr ds))
+              #f)))))
+(check "cech-p1-line-bundle-cohomology-bott-and-serre-duality" p1-ok)
+
+;; 6. Exact Farber Zero-Divisors Cup-Length (zcl) for Topological Complexity TC(X):
+;;    - S^1 (odd sphere): basis {1 (deg 0), x (deg 1)}, x^2 = 0 -> zcl = 1 -> TC(S^1) >= 2
+;;    - S^2 (even sphere): basis {1 (deg 0), x (deg 2)}, x^2 = 0 -> (x(x)1 - 1(x)x)^2 = -2 x(x)x != 0 -> zcl = 2 -> TC(S^2) >= 3!
+;;    - T^2 (torus): basis {1(0), a(1), b(1), ab(2)}, ab = -ba -> zcl = 2 -> TC(T^2) >= 3!
+;;    - RP^2 over F_2: basis {1(0), x(1), x^2(2)} -> zcl(RP^2; F_2) = 3 -> TC(RP^2) >= 4!
+(define mul-s1
+  (lambda (i j)
+    (cond ((= i 0) (list (cons 1 j)))
+          ((= j 0) (list (cons 1 i)))
+          (else '()))))
+(define zcl-s1 (farber-zcl rationals 2 (vector 0 1) mul-s1))
+(define zcl-s2 (farber-zcl rationals 2 (vector 0 2) mul-s1))
+
+;; T^2: 0=1, 1=a, 2=b, 3=ab (a*b = ab, b*a = -ab)
+(define mul-t2
+  (lambda (i j)
+    (cond ((= i 0) (list (cons 1 j)))
+          ((= j 0) (list (cons 1 i)))
+          ((and (= i 1) (= j 2)) (list (cons 1 3)))
+          ((and (= i 2) (= j 1)) (list (cons -1 3)))
+          (else '()))))
+(define zcl-t2 (farber-zcl rationals 4 (vector 0 1 1 2) mul-t2))
+
+;; RP^2 over F_2: 0=1, 1=x, 2=x^2 (x*x = x^2)
+(define F2 (make-zmod 2))
+(define mul-rp2
+  (lambda (i j)
+    (cond ((= i 0) (list (cons 1 j)))
+          ((= j 0) (list (cons 1 i)))
+          ((and (= i 1) (= j 1)) (list (cons 1 2)))
+          (else '()))))
+(define zcl-rp2 (farber-zcl F2 3 (vector 0 1 2) mul-rp2))
+
+(check "farber-zcl-sharp-topological-complexity-bounds"
+       (and (= zcl-s1 1)   ;; TC(S^1) >= 2 (exact!)
+            (= zcl-s2 2)   ;; TC(S^2) >= 3 (exact!)
+            (= zcl-t2 2)   ;; TC(T^2) >= 3 (exact!)
+            (= zcl-rp2 3))) ;; TC(RP^2) >= 4 (exact!)
+
 (display "Results: ") (display passed) (display " passed, ")
 (display failed) (display " failed") (newline)
 (if (= failed 0)

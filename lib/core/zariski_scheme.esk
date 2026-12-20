@@ -28,7 +28,11 @@
 (provide
   loc-elem loc-elem? loc-num loc-pow
   make-localization loc-inv-f localization-map
-  zariski-cover? zariski-compatible? zariski-glue-sections)
+  zariski-cover? zariski-compatible? zariski-glue-sections
+  ;; Exact Cech cohomology of O(d) on P^1 (Bott's formula & Serre duality)
+  cech-p1-line-bundle-cohomology
+  ;; Exact Farber zero-divisors cup-length lower bound for TC(X)
+  farber-zcl)
 
 ;; ── 1. Localization Ring Carrier R[f^-1] ───────────────────────────────────
 ;; Element representation: #(eshkol-loc-elem num pow) with num in R, pow >= 0.
@@ -188,3 +192,186 @@
               (if (loc-equal? R (car gs) max-k (loc-elem glued 0) (car ss))
                   (check-loop (cdr gs) (cdr ss))
                   #f))))))
+
+;; ── 3. Exact Cech Cohomology of Line Bundles O(d) on P^1 ───────────────────
+;; Standard affine open cover U = { U_0 = Spec k[z], U_1 = Spec k[z^-1] }
+;; with overlap U_01 = Spec k[z, z^-1].
+;; A section on U_0 is sum_{i=0..M} a_i z^i; a section on U_1 (twisted by O(d))
+;; is sum_{j=0..M} b_j z^{d - j}. The Cech coboundary delta^0(s_0, s_1) = s_0 - s_1
+;; in Laurent degrees [-M..M] is an exact rational linear map!
+;; By exact Gaussian elimination:
+;;   dim H^0(P^1, O(d)) = dim ker(delta^0) = max(0, d + 1)
+;;   dim H^1(P^1, O(d)) = dim coker(delta^0) = max(0, -d - 1)
+;;   Serre Duality: dim H^1(P^1, O(d)) == dim H^0(P^1, O(-2 - d))!
+
+(define (zs-exact-rank rows ncols)
+  ;; Exact rational matrix rank via Gaussian elimination.
+  (let* ((m (length rows))
+         (M (list->vector (map list->vector rows))))
+    (let loop ((r 0) (c 0))
+      (if (or (>= r m) (>= c ncols))
+          r
+          (let ((piv (let pl ((i r))
+                       (cond
+                         ((>= i m) #f)
+                         ((not (= (vector-ref (vector-ref M i) c) 0)) i)
+                         (else (pl (+ i 1)))))))
+            (if (not piv)
+                (loop r (+ c 1))
+                (begin
+                  (if (not (= piv r))
+                      (let ((tmp (vector-ref M r)))
+                        (vector-set! M r (vector-ref M piv))
+                        (vector-set! M piv tmp)))
+                  (let* ((prow (vector-ref M r))
+                         (pv   (vector-ref prow c)))
+                    (let el ((i (+ r 1)))
+                      (if (< i m)
+                          (let* ((irow (vector-ref M i))
+                                 (fac  (/ (vector-ref irow c) pv)))
+                            (if (not (= fac 0))
+                                (let kl ((j c))
+                                  (if (< j ncols)
+                                      (begin
+                                        (vector-set! irow j
+                                          (- (vector-ref irow j) (* fac (vector-ref prow j))))
+                                        (kl (+ j 1))))))
+                            (el (+ i 1)))))
+                    (loop (+ r 1) (+ c 1))))))))))
+
+(define (cech-p1-line-bundle-cohomology d)
+  ;; Compute (cons dim-H0 dim-H1) of O(d) on P^1 directly from the exact
+  ;; Cech coboundary matrix delta^0 : C^0(U, O(d)) -> C^1(U, O(d)).
+  ;; Truncation window [lo..hi] strictly encloses all support degrees of ker & coker:
+  ;;   U_0 exponents: 0 .. hi
+  ;;   U_1 exponents (twisted by z^d): d - 0, d - 1, ..., lo
+  (let* ((lo (if (< d 0) (- d 1) -1))
+         (hi (if (> d 0) (+ d 1) 1))
+         ;; U_0 basis: z^k for k in [0 .. hi]
+         (u0-degs (let loop ((k 0) (acc '()))
+                    (if (> k hi) (reverse acc) (loop (+ k 1) (cons k acc)))))
+         ;; U_1 basis: z^(d - j) for j >= 0 with d - j >= lo  <=>  k in [lo .. d]
+         (u1-degs (let loop ((k lo) (acc '()))
+                    (if (> k d) (reverse acc) (loop (+ k 1) (cons k acc)))))
+         ;; Overlap U_01 Laurent basis: z^k for k in [lo .. hi]
+         (u01-degs (let loop ((k lo) (acc '()))
+                     (if (> k hi) (reverse acc) (loop (+ k 1) (cons k acc)))))
+         (n0 (length u0-degs))
+         (n1 (length u1-degs))
+         (ncols (+ n0 n1))
+         (nrows (length u01-degs))
+         ;; Build exact coboundary matrix rows (one row per Laurent degree k in u01-degs)
+         (mat (map (lambda (k)
+                     (append
+                       (map (lambda (e) (if (= e k) 1 0)) u0-degs)
+                       (map (lambda (e) (if (= e k) -1 0)) u1-degs)))
+                   u01-degs))
+         (rk (zs-exact-rank mat ncols))
+         (dim-h0 (- ncols rk))
+         (dim-h1 (- nrows rk)))
+    (cons dim-h0 dim-h1)))
+
+;; ── 4. Exact Farber Zero-Divisors Cup-Length (zcl) for TC(X) ───────────────
+;; Given a finite-dimensional graded-commutative algebra H*(X; K) over a field
+;; K (`rationals` or `(make-zmod p)`) specified by:
+;;   n-basis : number of basis elements e_0, ..., e_{n-1} (with e_0 = 1)
+;;   degs    : vector of integer cohomological degrees #(d_0 ... d_{n-1})
+;;   mul-fn  : (lambda (i j) -> list of (coeff . k) representing e_i cup e_j)
+;; Computes the exact zero-divisors cup-length zcl(H*(X; K)), i.e., the largest
+;; integer m such that the m-fold product of ker(cup : H* x H* -> H*) is nonzero
+;; in H*(X) (x) H*(X) (with Koszul sign (-1)^{deg(b)*deg(c)}).
+;; Farber's Theorem (2003): TC(X) >= zcl(H*(X; K)) + 1.
+
+(define (zs-vec-zero? K v)
+  (let ((n (vector-length v)))
+    (let loop ((i 0))
+      (cond ((>= i n) #t)
+            ((not (r-zero? K (vector-ref v i))) #f)
+            (else (loop (+ i 1)))))))
+
+(define (zs-tensor-mul K n degs mul-fn u v)
+  ;; Multiply two elements u, v of H*(X) (x) H*(X) (length n*n vectors)
+  ;; with Koszul sign: (e_a (x) e_b) * (e_c (x) e_d) = (-1)^{deg(b)*deg(c)} (e_a e_c) (x) (e_b e_d).
+  (let ((out (make-vector (* n n) (r0 K))))
+    (let al ((a 0))
+      (if (< a n)
+          (begin
+            (let bl ((b 0))
+              (if (< b n)
+                  (let ((uab (vector-ref u (+ (* a n) b))))
+                    (if (not (r-zero? K uab))
+                        (let cl ((c 0))
+                          (if (< c n)
+                              (let ((ac-terms (mul-fn a c)))
+                                (if (pair? ac-terms)
+                                    (let dl ((d 0))
+                                      (if (< d n)
+                                          (let ((vcd (vector-ref v (+ (* c n) d))))
+                                            (if (not (r-zero? K vcd))
+                                                (let ((bd-terms (mul-fn b d))
+                                                      (sign (if (odd? (* (vector-ref degs b) (vector-ref degs c)))
+                                                                (r-int K -1) (r1 K)))
+                                                      (uv (r* K uab vcd)))
+                                                  (for-each
+                                                    (lambda (tac)
+                                                      (for-each
+                                                        (lambda (tbd)
+                                                          (let* ((idx (+ (* (cdr tac) n) (cdr tbd)))
+                                                                 (c-tot (r* K (r* K sign uv)
+                                                                              (r* K (car tac) (car tbd)))))
+                                                            (vector-set! out idx
+                                                              (r+ K (vector-ref out idx) c-tot))))
+                                                        bd-terms))
+                                                    ac-terms)))
+                                            (dl (+ d 1))))))
+                                (cl (+ c 1))))))
+                    (bl (+ b 1)))))
+            (al (+ a 1)))))
+    out))
+
+(define (farber-zcl K n degs mul-fn)
+  ;; Generators of ker(cup) in H* (x) H* for positive-degree classes:
+  ;;   g_i = e_i (x) 1 - 1 (x) e_i  (for i = 1 .. n-1),
+  ;; plus any cross-products (e_i (x) e_j) whose cup product e_i cup e_j = 0!
+  (let* ((gens
+           (let loop ((i 1) (acc '()))
+             (if (>= i n)
+                 (reverse acc)
+                 (let ((v (make-vector (* n n) (r0 K))))
+                   (vector-set! v (+ (* i n) 0) (r1 K))
+                   (vector-set! v (+ (* 0 n) i) (r-int K -1))
+                   (loop (+ i 1) (cons v acc))))))
+         ;; Add (e_i (x) e_j) whenever e_i cup e_j = 0 for i, j >= 1
+         (extra-gens
+           (let il ((i 1) (acc gens))
+             (if (>= i n)
+                 acc
+                 (il (+ i 1)
+                     (let jl ((j 1) (a2 acc))
+                       (if (>= j n)
+                           a2
+                           (if (null? (mul-fn i j))
+                               (let ((v (make-vector (* n n) (r0 K))))
+                                 (vector-set! v (+ (* i n) j) (r1 K))
+                                 (jl (+ j 1) (cons v a2)))
+                               (jl (+ j 1) a2)))))))))
+    ;; Iteratively compute nonzero products in ker(cup)^k until the power vanishes!
+    ;; Deduplicate by retaining a spanning set (exact row-reduced basis).
+    (let ((init-nz (filter (lambda (v) (not (zs-vec-zero? K v))) extra-gens)))
+      (if (null? init-nz)
+          0
+          (let power-loop ((k 1) (cur init-nz))
+            (let ((next '()))
+              (for-each
+                (lambda (u)
+                  (for-each
+                    (lambda (g)
+                      (let ((p (zs-tensor-mul K n degs mul-fn u g)))
+                        (if (not (zs-vec-zero? K p))
+                            (if (not (member p next))
+                                (set! next (cons p next))))))
+                    init-nz))
+                cur)
+              (if (null? next)
+                  k
+                  (power-loop (+ k 1) next))))))))

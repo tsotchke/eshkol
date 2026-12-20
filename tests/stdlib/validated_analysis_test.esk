@@ -66,6 +66,52 @@
             (iv-contains? min-encl -1)
             (<= (iv-width min-encl) 1/20)))
 
+;; 5. Coupled 2D Validated Harmonic Oscillator:
+;;      x' = y,  y' = -x,  x(0) = 1, y(0) = 0  on [0, 1/2] (h=1/8, 4 steps, order=4)
+;;    Exact solution: x(1/2) = cos(1/2) = 0.87758256..., y(1/2) = -sin(1/2) = -0.47942553...
+;;    Conservation law: x(t)^2 + y(t)^2 = 1!
+(define osc-traj
+  (validated-ode-system-integrate
+    (lambda (box) (list (cadr box) (iv-neg (car box))))
+    (lambda (tms ord) (list (cadr tms) (tm-scale (car tms) -1)))
+    (list (iv-point 1) (iv-point 0))
+    1/8 4 4))
+(define osc-end (cdr (car (reverse osc-traj))))
+(define x-end (car osc-end))
+(define y-end (cadr osc-end))
+(define energy-end (iv-add (iv-pow x-end 2) (iv-pow y-end 2)))
+(check "validated-2d-oscillator-encloses-cos-sin-and-energy"
+       (and (iv-contains? x-end 87758256/100000000)
+            (iv-contains? y-end -47942554/100000000)
+            (iv-contains? energy-end 1)
+            (< (iv-width x-end) 1/10000)
+            (< (iv-width y-end) 1/10000)))
+
+;; 6. 2D Krawczyk Interval-Newton Existence & Uniqueness Certification:
+;;      F(x, y) = (x^2 + y^2 - 5, x*y - 2) = (0, 0)
+;;    Exact root at (2, 1). Starting from box [19/10, 21/10] x [9/10, 11/10],
+;;    Krawczyk PROVES existence & uniqueness and contracts width to < 1/1000000!
+(define f-2d (lambda (p)
+               (let ((x (car p)) (y (cadr p)))
+                 (list (- (+ (* x x) (* y y)) 5) (- (* x y) 2)))))
+(define j-2d (lambda (p)
+               (let ((x (car p)) (y (cadr p)))
+                 (list (list (* 2 x) (* 2 y))
+                       (list y x)))))
+(define j-2d-iv (lambda (b)
+                  (let ((x (car b)) (y (cadr b)))
+                    (list (list (iv-mul (iv-point 2) x) (iv-mul (iv-point 2) y))
+                          (list y x)))))
+(define kraw (validated-krawczyk-certify f-2d j-2d j-2d-iv
+                                         (list (iv-make 19/10 21/10) (iv-make 9/10 11/10))
+                                         4))
+(check "validated-2d-krawczyk-certifies-unique-root"
+       (and (car kraw)
+            (iv-contains? (car (cdr kraw)) 2)
+            (iv-contains? (cadr (cdr kraw)) 1)
+            (< (iv-width (car (cdr kraw))) 1/1000000)
+            (< (iv-width (cadr (cdr kraw))) 1/1000000)))
+
 (display "Results: ") (display passed) (display " passed, ")
 (display failed) (display " failed") (newline)
 (if (= failed 0)
