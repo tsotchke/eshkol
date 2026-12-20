@@ -2216,8 +2216,8 @@ class EshkolRuntime {
                         dv.setUint8(closure + 32, Number(BigInt(returnTypeInfo) & 0xffn));
                         dv.setUint8(closure + 33, Number((BigInt(returnTypeInfo) >> 8n) & 0xffn));
                         dv.setUint8(closure + 34, ((BigInt(packedInfo) >> 63n) ? 1 : 0) | (BigInt(namePtr) !== 0n ? 2 : 0));
-                        dv.setUint8(closure + 35, 0);
-                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 16n) & 0xffffffffn), true);
+                        dv.setUint8(closure + 35, Number((BigInt(returnTypeInfo) >> 16n) & 0xffn));
+                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 24n) & 0xffffffffn), true);
                         return closure;
                     });
                 },
