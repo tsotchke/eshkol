@@ -1,0 +1,174 @@
+;;; media/audio.esk -- Built-In RIFF/PCM16 WAV Codec, Differentiable Audio
+;;;   Synthesis Primitives, and Linear Audio/MIDI Integration for the Eshkol
+;;;   Media System (MULTIMEDIA_SYSTEM_ARCHITECTURE.md + ADR-0053).
+;;;
+;;; Zero external codec dependencies. Works identically on CoreAudio (macOS),
+;;; ALSA (Linux), and headless null/loopback CI backends.
+;;;
+;;; All exported bindings use the `media-` prefix (plus `with-media-audio`).
+
+(require stdlib)
+(require platform.audio)
+(require platform.midi)
+
+(provide
+  media-midi-note->hz
+  media-osc-sine
+  media-osc-fm
+  media-adsr-env
+  media-render-synth
+  media-synth-optimize-freq!
+  media-wav-encode
+  media-wav-decode
+  with-media-audio)
+
+;; ── 1. Exact 12-TET MIDI Pitch & Differentiable Synthesis ──────────────────
+
+(define +media-two-pi+ 6.283185307179586)
+
+(define (media-midi-note->hz note)
+  ;; Standard A4 = MIDI 69 = 440.0 Hz.
+  (* 440.0 (expt 2.0 (/ (- note 69.0) 12.0))))
+
+(define (media-osc-sine freq phase t)
+  (sin (+ (* +media-two-pi+ freq t) phase)))
+
+(define (media-osc-fm carrier-hz mod-hz mod-index t)
+  (sin (+ (* +media-two-pi+ carrier-hz t)
+          (* mod-index (sin (* +media-two-pi+ mod-hz t))))))
+
+(define (media-adsr-env t attack decay sustain release note-len)
+  (cond
+    ((< t 0.0) 0.0)
+    ((< t attack) (if (> attack 0.0) (/ t attack) 1.0))
+    ((< t (+ attack decay))
+     (let ((u (if (> decay 0.0) (/ (- t attack) decay) 1.0)))
+       (+ 1.0 (* u (- sustain 1.0)))))
+    ((< t note-len) sustain)
+    ((< t (+ note-len release))
+     (let ((u (if (> release 0.0) (/ (- t note-len) release) 1.0)))
+       (* sustain (- 1.0 u))))
+    (else 0.0)))
+
+(define (media-render-synth sample-rate n-frames sample-fn)
+  ;; Render `n-frames` mono f64 samples in [-1.0, 1.0] via `(sample-fn t)`.
+  (let ((buf (make-vector n-frames 0.0))
+        (dt (/ 1.0 sample-rate)))
+    (let loop ((i 0))
+      (if (= i n-frames)
+          buf
+          (begin
+            (vector-set! buf i (sample-fn (* i dt)))
+            (loop (+ i 1)))))))
+
+(define (media-synth-optimize-freq! initial-freq target-freq t-probe lr steps)
+  ;; Compiler-native AD frequency tuning: minimize (sin(2*pi*f*t) - sin(2*pi*f_target*t))^2
+  ;; using Eshkol's exact `derivative` primitive!
+  (let* ((target-val (sin (* +media-two-pi+ target-freq t-probe)))
+         (loss (lambda (f)
+                 (let ((diff (- (sin (* +media-two-pi+ f t-probe)) target-val)))
+                   (* diff diff)))))
+    (let loop ((i 0) (f initial-freq))
+      (if (= i steps)
+          f
+          (let ((g (derivative loss f)))
+            (loop (+ i 1) (- f (* lr g))))))))
+
+;; ── 2. Built-In RIFF/PCM16 WAV Encoder & Decoder (Zero External Deps) ──────
+
+(define (media-put-u16-le! bv off val)
+  (bytevector-u8-set! bv off       (bitwise-and val 255))
+  (bytevector-u8-set! bv (+ off 1) (bitwise-and (arithmetic-shift val -8) 255)))
+
+(define (media-put-u32-le! bv off val)
+  (bytevector-u8-set! bv off       (bitwise-and val 255))
+  (bytevector-u8-set! bv (+ off 1) (bitwise-and (arithmetic-shift val -8) 255))
+  (bytevector-u8-set! bv (+ off 2) (bitwise-and (arithmetic-shift val -16) 255))
+  (bytevector-u8-set! bv (+ off 3) (bitwise-and (arithmetic-shift val -24) 255)))
+
+(define (media-get-u16-le bv off)
+  (+ (bytevector-u8-ref bv off)
+     (arithmetic-shift (bytevector-u8-ref bv (+ off 1)) 8)))
+
+(define (media-get-u32-le bv off)
+  (+ (bytevector-u8-ref bv off)
+     (arithmetic-shift (bytevector-u8-ref bv (+ off 1)) 8)
+     (arithmetic-shift (bytevector-u8-ref bv (+ off 2)) 16)
+     (arithmetic-shift (bytevector-u8-ref bv (+ off 3)) 24)))
+
+(define (media-put-ascii4! bv off s)
+  (bytevector-u8-set! bv off       (char->integer (string-ref s 0)))
+  (bytevector-u8-set! bv (+ off 1) (char->integer (string-ref s 1)))
+  (bytevector-u8-set! bv (+ off 2) (char->integer (string-ref s 2)))
+  (bytevector-u8-set! bv (+ off 3) (char->integer (string-ref s 3))))
+
+(define (media-clamp-pcm16 x)
+  (let* ((clamped (cond ((< x -1.0) -1.0) ((> x 1.0) 1.0) (else x)))
+         (scaled (inexact->exact (round (* clamped 32767.0)))))
+    (if (< scaled 0) (+ scaled 65536) scaled)))
+
+(define (media-wav-encode samples sample-rate channels)
+  ;; Encode a vector of interleaved f64 samples in [-1, 1] into a RIFF PCM16
+  ;; WAV bytevector (44-byte header + 2*N data bytes).
+  (let* ((n (vector-length samples))
+         (data-bytes (* n 2))
+         (total-bytes (+ 44 data-bytes))
+         (bv (make-bytevector total-bytes 0))
+         (byte-rate (* sample-rate channels 2))
+         (block-align (* channels 2)))
+    (media-put-ascii4! bv 0 "RIFF")
+    (media-put-u32-le! bv 4 (+ 36 data-bytes))
+    (media-put-ascii4! bv 8 "WAVE")
+    (media-put-ascii4! bv 12 "fmt ")
+    (media-put-u32-le! bv 16 16)          ; PCM fmt chunk size
+    (media-put-u16-le! bv 20 1)           ; PCM linear quantization
+    (media-put-u16-le! bv 22 channels)
+    (media-put-u32-le! bv 24 sample-rate)
+    (media-put-u32-le! bv 28 byte-rate)
+    (media-put-u16-le! bv 32 block-align)
+    (media-put-u16-le! bv 34 16)          ; 16 bits per sample
+    (media-put-ascii4! bv 36 "data")
+    (media-put-u32-le! bv 40 data-bytes)
+    (let loop ((i 0))
+      (if (= i n)
+          bv
+          (begin
+            (media-put-u16-le! bv (+ 44 (* i 2))
+                               (media-clamp-pcm16 (vector-ref samples i)))
+            (loop (+ i 1)))))))
+
+(define (media-wav-decode bv)
+  ;; Decode a RIFF PCM16 WAV bytevector into alist:
+  ;;   '((sample-rate . sr) (channels . ch) (samples . #(f64 ...))).
+  (if (< (bytevector-length bv) 44)
+      (error "media-wav-decode: bytevector too short for WAV header"))
+  (let* ((fmt         (media-get-u16-le bv 20))
+         (channels    (media-get-u16-le bv 22))
+         (sample-rate (media-get-u32-le bv 24))
+         (bits        (media-get-u16-le bv 34))
+         (data-bytes  (media-get-u32-le bv 40))
+         (n           (quotient data-bytes 2))
+         (out         (make-vector n 0.0)))
+    (if (not (and (= fmt 1) (= bits 16)))
+        (error "media-wav-decode: only 16-bit PCM WAV is supported"))
+    (let loop ((i 0))
+      (if (= i n)
+          (list (cons 'sample-rate sample-rate)
+                (cons 'channels channels)
+                (cons 'samples out))
+          (let* ((u (media-get-u16-le bv (+ 44 (* i 2))))
+                 (s (if (>= u 32768) (- u 65536) u)))
+            (vector-set! out i (/ (exact->inexact s) 32767.0))
+            (loop (+ i 1)))))))
+
+;; ── 3. Linear-Safe Audio Output Scope ──────────────────────────────────────
+
+(define (with-media-audio sample-rate channels frames proc)
+  ;; Guarantees audio-stop! and audio-close! run even if `proc` raises.
+  (let ((dev (audio-open-output sample-rate channels frames)))
+    (dynamic-wind
+      (lambda () #t)
+      (lambda () (proc dev))
+      (lambda ()
+        (audio-stop! dev)
+        (audio-close! dev)))))

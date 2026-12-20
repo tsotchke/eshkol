@@ -1,0 +1,37 @@
+;;; examples/eshkol_machine_demo.esk -- Interactive Eshkol Machine Desktop Demo.
+;;;
+;;; Boots the 3-pane Eshkol Machine (Embedded REPL + Differentiable SDF Canvas +
+;;; Live Telemetry) in a real native window (Cocoa on macOS, X11 on Linux, or
+;;; offscreen when ESHKOL_PLATFORM_DISPLAY=offscreen).
+;;;
+;;; Run:
+;;;   ESHKOL_PATH=$PWD/lib ./build-verify/eshkol-run -r examples/eshkol_machine_demo.esk -Lbuild-verify
+;;;
+;;; Live commands in the REPL pane (type and press Enter):
+;;;   (radius 30)        -- live-set the SDF circle radius
+;;;   (optimize 1963.5)  -- optimize SDF radius via compiler-native AD
+;;;   (status "HELLO")   -- update live status bar
+;;;   (panes)            -- show live pane count
+;;;   (clear)            -- clear transcript
+;;;   (help)             -- list commands
+;;; Click inside the right-hand DIFF-SDF pane to steer its radius interactively.
+
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+(require machine.app)
+
+(with-media-window "Eshkol Machine — Live Differentiable Desktop" 720 440 '(resizable)
+  (lambda (win)
+    (define bundle (machine-boot-default-world 720 440))
+    (define world (car bundle))
+    (define repl  (cadr bundle))
+    (define sdf   (caddr bundle))
+    (machine-render-frame! world win)
+    (let loop ()
+      (if (not (window-should-close? win))
+          (let ((handled (machine-pump-events! win world repl sdf)))
+            (if (> handled 0)
+                (machine-render-frame! world win))
+            (sleep-ms 16)
+            (loop))))))
