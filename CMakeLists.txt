@@ -20922,6 +20922,15 @@ if(BUILD_TESTING)
         ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
+    add_test(NAME c_embedding_sdk_test
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop/c_embedding_sdk_test.sh"
+                "$<TARGET_FILE:eshkol-run>"
+                "${CMAKE_CURRENT_BINARY_DIR}"
+                "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(c_embedding_sdk_test PROPERTIES
+        TIMEOUT 180
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
 endif()
 
 if(ESHKOL_BUILD_TESTS)
