@@ -20885,6 +20885,15 @@ if(BUILD_TESTING)
         ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
+    add_test(NAME python_cabi_interop_test
+        COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop/python_cabi_interop_test.py"
+                --eshkol-run "$<TARGET_FILE:eshkol-run>"
+                --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
+                --lib-dir "${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    set_tests_properties(python_cabi_interop_test PROPERTIES
+        TIMEOUT 180
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|Traceback")
 endif()
 
 if(ESHKOL_BUILD_TESTS)
