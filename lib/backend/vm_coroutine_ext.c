@@ -192,6 +192,10 @@ static void vm_co_set_effect_context(VM* vm, Value val) {
 
 static int vm_coroutine_save(VM* vm, VmCoroutine* co) {
     if (!vm_coroutine_promote(vm)) return 0;
+    /* Close open upvalues pointing into the outgoing coroutine's control stack
+     * (slots >= vm->global_top) before another coroutine reuses those stack
+     * slots. Bindings below vm->global_top remain open and shared. */
+    vm_close_frame_upvalues(vm, vm->global_top);
     if (!vm_co_reserve(co, vm_continuation_allocation_size(vm))) {
         vm->error = 1; return 0;
     }
@@ -222,6 +226,11 @@ static int vm_coroutine_restore(VM* vm, VmCoroutine* co) {
     /* Top-level definitions may grow the store while a coroutine is parked.
      * Only the saved control slice moves; shared bindings are never copied. */
     if (!c || !vm_continuation_rebase(vm, c)) return 0;
+    {
+        int restore_base = vm->global_top;
+        if (restore_base < c->stack_base) restore_base = c->stack_base;
+        vm_close_frame_upvalues(vm, restore_base);
+    }
     if (!vm_restore_continuation_stack(vm, c)) return 0;
     vm_restore_continuation_handlers(vm, c);
     if (vm->error) return 0;

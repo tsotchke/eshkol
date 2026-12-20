@@ -453,8 +453,9 @@ static void compile_form_guard(FuncChunk* c, Node* node, int tail) {
      * call and the guard handler remains catchable for the callee. */
     int saved_guard_self_tail_only = c->guard_self_tail_only;
     int saved_guard_pop_on_self_tail = c->guard_pop_on_self_tail;
-    c->guard_self_tail_only = tail && c->function_name != NULL;
-    if (c->guard_self_tail_only && vm_guard_is_collapsible(c, clause_list))
+    int body_tail = tail && c->function_name != NULL;
+    c->guard_self_tail_only = body_tail;
+    if (body_tail && vm_guard_is_collapsible(c, clause_list))
         c->guard_pop_on_self_tail++;
     /* A guard body is a lexical body just like let/lambda: internal defines
      * stay live for later body forms, then are removed while preserving the
@@ -463,7 +464,7 @@ static void compile_form_guard(FuncChunk* c, Node* node, int tail) {
      * CALL read a local value as its function (SW-86b). */
     int saved_body_locals = c->n_locals;
     c->scope_depth++;
-    vm_compile_scope_body(c, node, 2, saved_body_locals, tail);
+    vm_compile_scope_body(c, node, 2, saved_body_locals, body_tail);
     c->scope_depth--;
     c->guard_self_tail_only = saved_guard_self_tail_only;
     c->guard_pop_on_self_tail = saved_guard_pop_on_self_tail;
