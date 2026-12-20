@@ -10,6 +10,7 @@
  */
 
 #include "eshkol/backend/xla/region_execution.h"
+#include <eshkol/core/ast_routing.h>
 
 #include <cstdio>
 #include <cstring>
@@ -196,87 +197,113 @@ public:
 
         const eshkol_operations_t& op = node->operation;
 
-        switch (op.op) {
-            case ESHKOL_LET_OP:
-            case ESHKOL_LET_STAR_OP: {
-                if (op.let_op.name) return emitLoop(emitter, op, error);
-                scopes_.emplace_back();
-                for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
-                    const eshkol_ast_t* b = &op.let_op.bindings[i];
-                    Val v = emit(emitter, bindingValue(b), nullptr, error);
-                    if (!v.ok()) { scopes_.pop_back(); return Val{}; }
-                    if (const char* n = bindingName(b)) scopes_.back()[n] = v;
+        {
+            enum class AstRoute { Arm0, Arm1, Arm2, Arm3, Arm4, OtherOperations };
+            switch (eshkol::routeAstOperation(op.op,
+                eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm1, ESHKOL_SEQUENCE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm2, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP, ESHKOL_DIV_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm3, ESHKOL_IF_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm4, ESHKOL_CALL_OP>{},
+                eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                    ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_DEFINE_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP, ESHKOL_LAMBDA_OP,
+                    ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP, ESHKOL_AND_OP, ESHKOL_OR_OP, ESHKOL_COND_OP, ESHKOL_CASE_OP,
+                    ESHKOL_MATCH_OP, ESHKOL_DO_OP, ESHKOL_WHEN_OP, ESHKOL_UNLESS_OP, ESHKOL_QUOTE_OP, ESHKOL_QUASIQUOTE_OP,
+                    ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP, ESHKOL_SET_OP, ESHKOL_DEFINE_TYPE_OP, ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP,
+                    ESHKOL_PROVIDE_OP, ESHKOL_WITH_REGION_OP, ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP, ESHKOL_SHARED_OP,
+                    ESHKOL_WEAK_REF_OP, ESHKOL_TENSOR_OP, ESHKOL_DIFF_OP, ESHKOL_DERIVATIVE_OP, ESHKOL_GRADIENT_OP, ESHKOL_JACOBIAN_OP,
+                    ESHKOL_HESSIAN_OP, ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP, ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_TAYLOR_OP,
+                    ESHKOL_DERIVATIVE_N_OP, ESHKOL_TYPE_ANNOTATION_OP, ESHKOL_FORALL_OP, ESHKOL_GUARD_OP, ESHKOL_RAISE_OP, ESHKOL_LET_VALUES_OP,
+                    ESHKOL_LET_STAR_VALUES_OP, ESHKOL_VALUES_OP, ESHKOL_CALL_WITH_VALUES_OP, ESHKOL_DEFINE_SYNTAX_OP, ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP,
+                    ESHKOL_CALL_CC_OP, ESHKOL_DYNAMIC_WIND_OP, ESHKOL_LOGIC_VAR_OP, ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP,
+                    ESHKOL_MAKE_FACT_OP, ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP, ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP,
+                    ESHKOL_FG_INFER_OP, ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP, ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP,
+                    ESHKOL_FG_UPDATE_CPT_OP, ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP, ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP,
+                    ESHKOL_FACTOR_GRAPH_PRED_OP, ESHKOL_WORKSPACE_PRED_OP, ESHKOL_CASE_LAMBDA_OP, ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_PARAMETERIZE_OP, ESHKOL_MAKE_PARAMETER_OP,
+                    ESHKOL_COND_EXPAND_OP, ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP, ESHKOL_KB_QUERY_PREFIX_OP, ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP,
+                    ESHKOL_DNC_LOC_ADDR_OP, ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP, ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP,
+                    ESHKOL_SDNC_PROGRAM_OP, ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP, ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP,
+                    ESHKOL_SDNC_PRED_OP, ESHKOL_THE_OP, ESHKOL_HOTT_OP>{}
+            )) {
+                case AstRoute::Arm0: {
+                    if (op.let_op.name) return emitLoop(emitter, op, error);
+                    scopes_.emplace_back();
+                    for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
+                        const eshkol_ast_t* b = &op.let_op.bindings[i];
+                        Val v = emit(emitter, bindingValue(b), nullptr, error);
+                        if (!v.ok()) { scopes_.pop_back(); return Val{}; }
+                        if (const char* n = bindingName(b)) scopes_.back()[n] = v;
+                    }
+                    Val body = emit(emitter, op.let_op.body, nullptr, error);
+                    scopes_.pop_back();
+                    return body;
                 }
-                Val body = emit(emitter, op.let_op.body, nullptr, error);
-                scopes_.pop_back();
-                return body;
-            }
-            case ESHKOL_SEQUENCE_OP: {
-                Val last;
-                for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i) {
-                    last = emit(emitter, &op.sequence_op.expressions[i], nullptr, error);
-                    if (!last.ok()) return Val{};
+                case AstRoute::Arm1: {
+                    Val last;
+                    for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i) {
+                        last = emit(emitter, &op.sequence_op.expressions[i], nullptr, error);
+                        if (!last.ok()) return Val{};
+                    }
+                    if (!last.ok()) *error = "an empty begin in a region has no value";
+                    return last;
                 }
-                if (!last.ok()) *error = "an empty begin in a region has no value";
-                return last;
-            }
-            case ESHKOL_ADD_OP: case ESHKOL_SUB_OP:
-            case ESHKOL_MUL_OP: case ESHKOL_DIV_OP: {
-                const char* name = op.op == ESHKOL_ADD_OP ? "+"
-                                 : op.op == ESHKOL_SUB_OP ? "-"
-                                 : op.op == ESHKOL_MUL_OP ? "*" : "/";
-                return emitBuiltin(emitter, name, op.call_op.variables,
-                                   op.call_op.num_vars, error);
-            }
-            case ESHKOL_IF_OP:
-                if (op.call_op.num_vars != 3) {
-                    *error = "a conditional in a region must have a predicate and two arms";
-                    return Val{};
+                case AstRoute::Arm2: {
+                    const char* name = op.op == ESHKOL_ADD_OP ? "+"
+                                     : op.op == ESHKOL_SUB_OP ? "-"
+                                     : op.op == ESHKOL_MUL_OP ? "*" : "/";
+                    return emitBuiltin(emitter, name, op.call_op.variables,
+                                       op.call_op.num_vars, error);
                 }
-                return emitConditional(emitter, &op.call_op.variables[0],
-                                       &op.call_op.variables[1], &op.call_op.variables[2],
-                                       error);
-            case ESHKOL_CALL_OP: {
-                if (isIfCall(op)) {
+                case AstRoute::Arm3:
+                    if (op.call_op.num_vars != 3) {
+                        *error = "a conditional in a region must have a predicate and two arms";
+                        return Val{};
+                    }
                     return emitConditional(emitter, &op.call_op.variables[0],
                                            &op.call_op.variables[1], &op.call_op.variables[2],
                                            error);
-                }
-                const char* callee = calleeName(op.call_op.func);
-                if (!callee) { *error = "a call in a region with no callee name"; return Val{}; }
+                case AstRoute::Arm4: {
+                    if (isIfCall(op)) {
+                        return emitConditional(emitter, &op.call_op.variables[0],
+                                               &op.call_op.variables[1], &op.call_op.variables[2],
+                                               error);
+                    }
+                    const char* callee = calleeName(op.call_op.func);
+                    if (!callee) { *error = "a call in a region with no callee name"; return Val{}; }
 
-                // A call into a top-level function region formation counted as
-                // inlined is inlined here, with its parameters bound to the
-                // emitted argument values. The report says the region contains
-                // the callee's ops; this is what makes that true of the module.
-                auto fn = functions_.find(callee);
-                if (fn != functions_.end() && fn->second.body) {
-                    std::vector<Val> args;
-                    for (uint64_t i = 0; i < op.call_op.num_vars; ++i) {
-                        Val a = emit(emitter, &op.call_op.variables[i], nullptr, error);
-                        if (!a.ok()) return Val{};
-                        args.push_back(a);
+                    // A call into a top-level function region formation counted as
+                    // inlined is inlined here, with its parameters bound to the
+                    // emitted argument values. The report says the region contains
+                    // the callee's ops; this is what makes that true of the module.
+                    auto fn = functions_.find(callee);
+                    if (fn != functions_.end() && fn->second.body) {
+                        std::vector<Val> args;
+                        for (uint64_t i = 0; i < op.call_op.num_vars; ++i) {
+                            Val a = emit(emitter, &op.call_op.variables[i], nullptr, error);
+                            if (!a.ok()) return Val{};
+                            args.push_back(a);
+                        }
+                        if (args.size() != fn->second.params.size()) {
+                            *error = std::string("call to '") + callee + "' has " +
+                                     std::to_string(args.size()) + " arguments and it takes " +
+                                     std::to_string(fn->second.params.size());
+                            return Val{};
+                        }
+                        scopes_.emplace_back();
+                        for (size_t i = 0; i < args.size(); ++i)
+                            scopes_.back()[fn->second.params[i]] = args[i];
+                        Val v = emit(emitter, fn->second.body, nullptr, error);
+                        scopes_.pop_back();
+                        return v;
                     }
-                    if (args.size() != fn->second.params.size()) {
-                        *error = std::string("call to '") + callee + "' has " +
-                                 std::to_string(args.size()) + " arguments and it takes " +
-                                 std::to_string(fn->second.params.size());
-                        return Val{};
-                    }
-                    scopes_.emplace_back();
-                    for (size_t i = 0; i < args.size(); ++i)
-                        scopes_.back()[fn->second.params[i]] = args[i];
-                    Val v = emit(emitter, fn->second.body, nullptr, error);
-                    scopes_.pop_back();
-                    return v;
+                    return emitBuiltin(emitter, callee, op.call_op.variables,
+                                       op.call_op.num_vars, error);
                 }
-                return emitBuiltin(emitter, callee, op.call_op.variables,
-                                   op.call_op.num_vars, error);
+                case AstRoute::OtherOperations:
+                    *error = "a form inside a region that the emitter cannot emit; "
+                             "region formation should have reported it as a break";
+                    return Val{};
             }
-            default:
-                *error = "a form inside a region that the emitter cannot emit; "
-                         "region formation should have reported it as a break";
-                return Val{};
         }
     }
 

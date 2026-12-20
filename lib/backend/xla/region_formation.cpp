@@ -20,6 +20,7 @@
  */
 
 #include "eshkol/backend/xla/region_formation.h"
+#include <eshkol/core/ast_routing.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -196,31 +197,57 @@ bool mentions(const eshkol_ast_t* node, const char* name) {
         return node->variable.id && std::strcmp(node->variable.id, name) == 0;
     if (node->type != ESHKOL_OP) return false;
     const eshkol_operations_t& op = node->operation;
-    switch (op.op) {
-        case ESHKOL_ADD_OP: case ESHKOL_SUB_OP: case ESHKOL_MUL_OP: case ESHKOL_DIV_OP:
-        case ESHKOL_IF_OP: case ESHKOL_CALL_OP:
-            if (mentions(op.call_op.func, name)) return true;
-            for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
-                if (mentions(&op.call_op.variables[i], name)) return true;
-            return false;
-        case ESHKOL_TENSOR_OP:
-            for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i)
-                if (mentions(&op.tensor_op.elements[i], name)) return true;
-            return false;
-        case ESHKOL_LET_OP: case ESHKOL_LET_STAR_OP:
-            for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
-                const eshkol_ast_t* b = &op.let_op.bindings[i];
-                const eshkol_ast_t* v = b->type == ESHKOL_CONS ? b->cons_cell.cdr
-                                      : b->type == ESHKOL_VAR ? b->variable.data : b;
-                if (mentions(v, name)) return true;
-            }
-            return mentions(op.let_op.body, name);
-        case ESHKOL_SEQUENCE_OP:
-            for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
-                if (mentions(&op.sequence_op.expressions[i], name)) return true;
-            return false;
-        default:
-            return true;   // unknown form: assume it might, which only refuses more
+    {
+        enum class AstRoute { Arm0, Arm1, Arm2, Arm3, OtherOperations };
+        switch (eshkol::routeAstOperation(op.op,
+            eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP, ESHKOL_DIV_OP, ESHKOL_IF_OP, ESHKOL_CALL_OP>{},
+            eshkol::AstRouteGroup<AstRoute::Arm1, ESHKOL_TENSOR_OP>{},
+            eshkol::AstRouteGroup<AstRoute::Arm2, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP>{},
+            eshkol::AstRouteGroup<AstRoute::Arm3, ESHKOL_SEQUENCE_OP>{},
+            eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_DEFINE_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP, ESHKOL_LAMBDA_OP,
+                ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP, ESHKOL_AND_OP, ESHKOL_OR_OP, ESHKOL_COND_OP, ESHKOL_CASE_OP,
+                ESHKOL_MATCH_OP, ESHKOL_DO_OP, ESHKOL_WHEN_OP, ESHKOL_UNLESS_OP, ESHKOL_QUOTE_OP, ESHKOL_QUASIQUOTE_OP,
+                ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP, ESHKOL_SET_OP, ESHKOL_DEFINE_TYPE_OP, ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP,
+                ESHKOL_PROVIDE_OP, ESHKOL_WITH_REGION_OP, ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP, ESHKOL_SHARED_OP,
+                ESHKOL_WEAK_REF_OP, ESHKOL_DIFF_OP, ESHKOL_DERIVATIVE_OP, ESHKOL_GRADIENT_OP, ESHKOL_JACOBIAN_OP, ESHKOL_HESSIAN_OP,
+                ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP, ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_TAYLOR_OP, ESHKOL_DERIVATIVE_N_OP,
+                ESHKOL_TYPE_ANNOTATION_OP, ESHKOL_FORALL_OP, ESHKOL_GUARD_OP, ESHKOL_RAISE_OP, ESHKOL_LET_VALUES_OP, ESHKOL_LET_STAR_VALUES_OP,
+                ESHKOL_VALUES_OP, ESHKOL_CALL_WITH_VALUES_OP, ESHKOL_DEFINE_SYNTAX_OP, ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP, ESHKOL_CALL_CC_OP,
+                ESHKOL_DYNAMIC_WIND_OP, ESHKOL_LOGIC_VAR_OP, ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP, ESHKOL_MAKE_FACT_OP,
+                ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP, ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP, ESHKOL_FG_INFER_OP,
+                ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP, ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP, ESHKOL_FG_UPDATE_CPT_OP,
+                ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP, ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP, ESHKOL_FACTOR_GRAPH_PRED_OP,
+                ESHKOL_WORKSPACE_PRED_OP, ESHKOL_CASE_LAMBDA_OP, ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_PARAMETERIZE_OP, ESHKOL_MAKE_PARAMETER_OP, ESHKOL_COND_EXPAND_OP,
+                ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP, ESHKOL_KB_QUERY_PREFIX_OP, ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP, ESHKOL_DNC_LOC_ADDR_OP,
+                ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP, ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP, ESHKOL_SDNC_PROGRAM_OP,
+                ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP, ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP, ESHKOL_SDNC_PRED_OP,
+                ESHKOL_THE_OP, ESHKOL_HOTT_OP>{}
+        )) {
+            case AstRoute::Arm0:
+                if (mentions(op.call_op.func, name)) return true;
+                for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
+                    if (mentions(&op.call_op.variables[i], name)) return true;
+                return false;
+            case AstRoute::Arm1:
+                for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i)
+                    if (mentions(&op.tensor_op.elements[i], name)) return true;
+                return false;
+            case AstRoute::Arm2:
+                for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
+                    const eshkol_ast_t* b = &op.let_op.bindings[i];
+                    const eshkol_ast_t* v = b->type == ESHKOL_CONS ? b->cons_cell.cdr
+                                          : b->type == ESHKOL_VAR ? b->variable.data : b;
+                    if (mentions(v, name)) return true;
+                }
+                return mentions(op.let_op.body, name);
+            case AstRoute::Arm3:
+                for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
+                    if (mentions(&op.sequence_op.expressions[i], name)) return true;
+                return false;
+            case AstRoute::OtherOperations:
+                return true;   // unknown form: assume it might, which only refuses more
+        }
     }
 }
 
@@ -482,61 +509,126 @@ public:
 
     /** @brief The name of an AST form, for a break's `construct` field. */
     static const char* formName(eshkol_op_t op) {
-        switch (op) {
-            case ESHKOL_SET_OP: return "set!";
-            case ESHKOL_COND_OP: return "cond";
-            case ESHKOL_CASE_OP: return "case";
-            case ESHKOL_WHEN_OP: return "when";
-            case ESHKOL_UNLESS_OP: return "unless";
-            case ESHKOL_AND_OP: return "and";
-            case ESHKOL_OR_OP: return "or";
-            case ESHKOL_DO_OP: return "do";
-            case ESHKOL_MATCH_OP: return "match";
-            case ESHKOL_CALL_CC_OP: return "call/cc";
-            case ESHKOL_DYNAMIC_WIND_OP: return "dynamic-wind";
-            case ESHKOL_GUARD_OP: return "guard";
-            case ESHKOL_RAISE_OP: return "raise";
-            case ESHKOL_QUOTE_OP: return "quote";
-            case ESHKOL_QUASIQUOTE_OP: return "quasiquote";
-            case ESHKOL_LAMBDA_OP: return "lambda";
-            case ESHKOL_LETREC_OP: return "letrec";
-            case ESHKOL_LETREC_STAR_OP: return "letrec*";
-            case ESHKOL_GRADIENT_OP: return "gradient";
-            case ESHKOL_DERIVATIVE_OP: return "derivative";
-            case ESHKOL_JACOBIAN_OP: return "jacobian";
-            case ESHKOL_HESSIAN_OP: return "hessian";
-            case ESHKOL_TAYLOR_OP: return "taylor";
-            case ESHKOL_WITH_REGION_OP: return "with-region";
-            case ESHKOL_VALUES_OP: return "values";
-            case ESHKOL_LET_VALUES_OP: return "let-values";
-            case ESHKOL_DEFINE_OP: return "define";
-            case ESHKOL_IMPORT_OP: return "import";
-            case ESHKOL_REQUIRE_OP: return "require";
-            case ESHKOL_PROVIDE_OP: return "provide";
-            case ESHKOL_DEFINE_SYNTAX_OP: return "define-syntax";
-            case ESHKOL_SEQUENCE_OP: return "begin";
-            default: return "unsupported-form";
+        {
+            enum class AstRoute { Arm0, Arm1, Arm2, Arm3, Arm4, Arm5, Arm6, Arm7, Arm8, Arm9, Arm10, Arm11, Arm12, Arm13, Arm14, Arm15, Arm16, Arm17, Arm18, Arm19, Arm20, Arm21, Arm22, Arm23, Arm24, Arm25, Arm26, Arm27, Arm28, Arm29, Arm30, Arm31, OtherOperations };
+            switch (eshkol::routeAstOperation(op,
+                eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_SET_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm1, ESHKOL_COND_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm2, ESHKOL_CASE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm3, ESHKOL_WHEN_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm4, ESHKOL_UNLESS_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm5, ESHKOL_AND_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm6, ESHKOL_OR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm7, ESHKOL_DO_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm8, ESHKOL_MATCH_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm9, ESHKOL_CALL_CC_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm10, ESHKOL_DYNAMIC_WIND_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm11, ESHKOL_GUARD_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm12, ESHKOL_RAISE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm13, ESHKOL_QUOTE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm14, ESHKOL_QUASIQUOTE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm15, ESHKOL_LAMBDA_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm16, ESHKOL_LETREC_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm17, ESHKOL_LETREC_STAR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm18, ESHKOL_GRADIENT_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm19, ESHKOL_DERIVATIVE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm20, ESHKOL_JACOBIAN_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm21, ESHKOL_HESSIAN_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm22, ESHKOL_TAYLOR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm23, ESHKOL_WITH_REGION_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm24, ESHKOL_VALUES_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm25, ESHKOL_LET_VALUES_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm26, ESHKOL_DEFINE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm27, ESHKOL_IMPORT_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm28, ESHKOL_REQUIRE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm29, ESHKOL_PROVIDE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm30, ESHKOL_DEFINE_SYNTAX_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm31, ESHKOL_SEQUENCE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                    ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_IF_OP, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP,
+                    ESHKOL_DIV_OP, ESHKOL_CALL_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP,
+                    ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP, ESHKOL_DEFINE_TYPE_OP, ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP,
+                    ESHKOL_SHARED_OP, ESHKOL_WEAK_REF_OP, ESHKOL_TENSOR_OP, ESHKOL_DIFF_OP, ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP,
+                    ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_DERIVATIVE_N_OP, ESHKOL_TYPE_ANNOTATION_OP, ESHKOL_FORALL_OP, ESHKOL_LET_STAR_VALUES_OP,
+                    ESHKOL_CALL_WITH_VALUES_OP, ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP, ESHKOL_LOGIC_VAR_OP, ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP,
+                    ESHKOL_WALK_OP, ESHKOL_MAKE_FACT_OP, ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP, ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP,
+                    ESHKOL_FG_ADD_FACTOR_OP, ESHKOL_FG_INFER_OP, ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP, ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP,
+                    ESHKOL_WS_STEP_OP, ESHKOL_FG_UPDATE_CPT_OP, ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP, ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP,
+                    ESHKOL_FACT_PRED_OP, ESHKOL_FACTOR_GRAPH_PRED_OP, ESHKOL_WORKSPACE_PRED_OP, ESHKOL_CASE_LAMBDA_OP, ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_PARAMETERIZE_OP,
+                    ESHKOL_MAKE_PARAMETER_OP, ESHKOL_COND_EXPAND_OP, ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP, ESHKOL_KB_QUERY_PREFIX_OP, ESHKOL_DNC_MAKE_OP,
+                    ESHKOL_DNC_CONTENT_ADDR_OP, ESHKOL_DNC_LOC_ADDR_OP, ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP, ESHKOL_DNC_READ_GRAD_OP,
+                    ESHKOL_DNC_PRED_OP, ESHKOL_SDNC_PROGRAM_OP, ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP, ESHKOL_SDNC_SET_PARAMS_OP,
+                    ESHKOL_SDNC_IMPROVE_OP, ESHKOL_SDNC_PRED_OP, ESHKOL_THE_OP, ESHKOL_HOTT_OP>{}
+            )) {
+                case AstRoute::Arm0: return "set!";
+                case AstRoute::Arm1: return "cond";
+                case AstRoute::Arm2: return "case";
+                case AstRoute::Arm3: return "when";
+                case AstRoute::Arm4: return "unless";
+                case AstRoute::Arm5: return "and";
+                case AstRoute::Arm6: return "or";
+                case AstRoute::Arm7: return "do";
+                case AstRoute::Arm8: return "match";
+                case AstRoute::Arm9: return "call/cc";
+                case AstRoute::Arm10: return "dynamic-wind";
+                case AstRoute::Arm11: return "guard";
+                case AstRoute::Arm12: return "raise";
+                case AstRoute::Arm13: return "quote";
+                case AstRoute::Arm14: return "quasiquote";
+                case AstRoute::Arm15: return "lambda";
+                case AstRoute::Arm16: return "letrec";
+                case AstRoute::Arm17: return "letrec*";
+                case AstRoute::Arm18: return "gradient";
+                case AstRoute::Arm19: return "derivative";
+                case AstRoute::Arm20: return "jacobian";
+                case AstRoute::Arm21: return "hessian";
+                case AstRoute::Arm22: return "taylor";
+                case AstRoute::Arm23: return "with-region";
+                case AstRoute::Arm24: return "values";
+                case AstRoute::Arm25: return "let-values";
+                case AstRoute::Arm26: return "define";
+                case AstRoute::Arm27: return "import";
+                case AstRoute::Arm28: return "require";
+                case AstRoute::Arm29: return "provide";
+                case AstRoute::Arm30: return "define-syntax";
+                case AstRoute::Arm31: return "begin";
+                case AstRoute::OtherOperations: return "unsupported-form";
+            }
         }
     }
 
     /** @brief Is this a differentiation operator whose operand's regions must
      *         be emitted forward-and-backward together? */
     static bool isDifferentiation(eshkol_op_t op) {
-        switch (op) {
-            case ESHKOL_GRADIENT_OP:
-            case ESHKOL_DERIVATIVE_OP:
-            case ESHKOL_JACOBIAN_OP:
-            case ESHKOL_HESSIAN_OP:
-            case ESHKOL_DIVERGENCE_OP:
-            case ESHKOL_CURL_OP:
-            case ESHKOL_LAPLACIAN_OP:
-            case ESHKOL_DIRECTIONAL_DERIV_OP:
-            case ESHKOL_TAYLOR_OP:
-            case ESHKOL_DERIVATIVE_N_OP:
-            case ESHKOL_DIFF_OP:
-                return true;
-            default:
-                return false;
+        {
+            enum class AstRoute { Arm0, OtherOperations };
+            switch (eshkol::routeAstOperation(op,
+                eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_GRADIENT_OP, ESHKOL_DERIVATIVE_OP, ESHKOL_JACOBIAN_OP, ESHKOL_HESSIAN_OP, ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP, ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_TAYLOR_OP, ESHKOL_DERIVATIVE_N_OP, ESHKOL_DIFF_OP>{},
+                eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                    ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_IF_OP, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP,
+                    ESHKOL_DIV_OP, ESHKOL_CALL_OP, ESHKOL_DEFINE_OP, ESHKOL_SEQUENCE_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP,
+                    ESHKOL_LAMBDA_OP, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP, ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP, ESHKOL_AND_OP,
+                    ESHKOL_OR_OP, ESHKOL_COND_OP, ESHKOL_CASE_OP, ESHKOL_MATCH_OP, ESHKOL_DO_OP, ESHKOL_WHEN_OP,
+                    ESHKOL_UNLESS_OP, ESHKOL_QUOTE_OP, ESHKOL_QUASIQUOTE_OP, ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP, ESHKOL_SET_OP,
+                    ESHKOL_DEFINE_TYPE_OP, ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP, ESHKOL_PROVIDE_OP, ESHKOL_WITH_REGION_OP, ESHKOL_OWNED_OP,
+                    ESHKOL_MOVE_OP, ESHKOL_BORROW_OP, ESHKOL_SHARED_OP, ESHKOL_WEAK_REF_OP, ESHKOL_TENSOR_OP, ESHKOL_TYPE_ANNOTATION_OP,
+                    ESHKOL_FORALL_OP, ESHKOL_GUARD_OP, ESHKOL_RAISE_OP, ESHKOL_LET_VALUES_OP, ESHKOL_LET_STAR_VALUES_OP, ESHKOL_VALUES_OP,
+                    ESHKOL_CALL_WITH_VALUES_OP, ESHKOL_DEFINE_SYNTAX_OP, ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP, ESHKOL_CALL_CC_OP, ESHKOL_DYNAMIC_WIND_OP,
+                    ESHKOL_LOGIC_VAR_OP, ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP, ESHKOL_MAKE_FACT_OP, ESHKOL_MAKE_KB_OP,
+                    ESHKOL_KB_ASSERT_OP, ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP, ESHKOL_FG_INFER_OP, ESHKOL_FREE_ENERGY_OP,
+                    ESHKOL_EXPECTED_FREE_ENERGY_OP, ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP, ESHKOL_FG_UPDATE_CPT_OP, ESHKOL_FG_OBSERVE_OP,
+                    ESHKOL_LOGIC_VAR_PRED_OP, ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP, ESHKOL_FACTOR_GRAPH_PRED_OP, ESHKOL_WORKSPACE_PRED_OP,
+                    ESHKOL_CASE_LAMBDA_OP, ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_PARAMETERIZE_OP, ESHKOL_MAKE_PARAMETER_OP, ESHKOL_COND_EXPAND_OP, ESHKOL_INCLUDE_OP,
+                    ESHKOL_SYNTAX_ERROR_OP, ESHKOL_KB_QUERY_PREFIX_OP, ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP, ESHKOL_DNC_LOC_ADDR_OP, ESHKOL_DNC_READ_OP,
+                    ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP, ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP, ESHKOL_SDNC_PROGRAM_OP, ESHKOL_SDNC_RUN_OP,
+                    ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP, ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP, ESHKOL_SDNC_PRED_OP, ESHKOL_THE_OP,
+                    ESHKOL_HOTT_OP>{}
+            )) {
+                case AstRoute::Arm0:
+                    return true;
+                case AstRoute::OtherOperations:
+                    return false;
+            }
         }
     }
 
@@ -591,86 +683,104 @@ public:
         }
 
         const eshkol_operations_t& op = node->operation;
-        switch (op.op) {
-            // The arithmetic operators the parser gives their own tag. They
-            // are `+`/`-`/`*`/`/` by another name, and are lowered as such.
-            case ESHKOL_ADD_OP:
-            case ESHKOL_SUB_OP:
-            case ESHKOL_MUL_OP:
-            case ESHKOL_DIV_OP:
-            case ESHKOL_TENSOR_OP:
-            case ESHKOL_CALL_OP:
-            case ESHKOL_IF_OP:
-                return eligibleCall(node, breaks, active);
+        {
+            enum class AstRoute { Arm0, Arm1, Arm2, Arm3, OtherOperations };
+            switch (eshkol::routeAstOperation(op.op,
+                eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP, ESHKOL_DIV_OP, ESHKOL_TENSOR_OP, ESHKOL_CALL_OP, ESHKOL_IF_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm1, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm2, ESHKOL_SEQUENCE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm3, ESHKOL_QUOTE_OP, ESHKOL_QUASIQUOTE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                    ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_DEFINE_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP, ESHKOL_LAMBDA_OP,
+                    ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP, ESHKOL_AND_OP, ESHKOL_OR_OP, ESHKOL_COND_OP, ESHKOL_CASE_OP,
+                    ESHKOL_MATCH_OP, ESHKOL_DO_OP, ESHKOL_WHEN_OP, ESHKOL_UNLESS_OP, ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP,
+                    ESHKOL_SET_OP, ESHKOL_DEFINE_TYPE_OP, ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP, ESHKOL_PROVIDE_OP, ESHKOL_WITH_REGION_OP,
+                    ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP, ESHKOL_SHARED_OP, ESHKOL_WEAK_REF_OP, ESHKOL_DIFF_OP,
+                    ESHKOL_DERIVATIVE_OP, ESHKOL_GRADIENT_OP, ESHKOL_JACOBIAN_OP, ESHKOL_HESSIAN_OP, ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP,
+                    ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_TAYLOR_OP, ESHKOL_DERIVATIVE_N_OP, ESHKOL_TYPE_ANNOTATION_OP, ESHKOL_FORALL_OP,
+                    ESHKOL_GUARD_OP, ESHKOL_RAISE_OP, ESHKOL_LET_VALUES_OP, ESHKOL_LET_STAR_VALUES_OP, ESHKOL_VALUES_OP, ESHKOL_CALL_WITH_VALUES_OP,
+                    ESHKOL_DEFINE_SYNTAX_OP, ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP, ESHKOL_CALL_CC_OP, ESHKOL_DYNAMIC_WIND_OP, ESHKOL_LOGIC_VAR_OP,
+                    ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP, ESHKOL_MAKE_FACT_OP, ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP,
+                    ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP, ESHKOL_FG_INFER_OP, ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP,
+                    ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP, ESHKOL_FG_UPDATE_CPT_OP, ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP,
+                    ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP, ESHKOL_FACTOR_GRAPH_PRED_OP, ESHKOL_WORKSPACE_PRED_OP, ESHKOL_CASE_LAMBDA_OP,
+                    ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_PARAMETERIZE_OP, ESHKOL_MAKE_PARAMETER_OP, ESHKOL_COND_EXPAND_OP, ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP,
+                    ESHKOL_KB_QUERY_PREFIX_OP, ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP, ESHKOL_DNC_LOC_ADDR_OP, ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP,
+                    ESHKOL_DNC_ALLOC_WEIGHTS_OP, ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP, ESHKOL_SDNC_PROGRAM_OP, ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP,
+                    ESHKOL_SDNC_PARAMS_OP, ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP, ESHKOL_SDNC_PRED_OP, ESHKOL_THE_OP, ESHKOL_HOTT_OP>{}
+            )) {
+                // The arithmetic operators the parser gives their own tag. They
+                // are `+`/`-`/`*`/`/` by another name, and are lowered as such.
+                case AstRoute::Arm0:
+                    return eligibleCall(node, breaks, active);
 
-            case ESHKOL_LET_OP:
-            case ESHKOL_LET_STAR_OP: {
-                // A `let` is binding, not control flow: condition 3 does not
-                // exclude it, and every binding it introduces is an SSA name
-                // inside the region. A NAMED let is a loop, and the contract
-                // admits only a tail-recursive loop over fragment-typed state,
-                // which this pass does not yet prove; so it breaks and says so.
-                if (op.let_op.name) return eligibleNamedLet(node, breaks, active);
-                bool ok = true;
-                pushScope();
-                for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
-                    const eshkol_ast_t* b = &op.let_op.bindings[i];
-                    const char* name = bindingName(b);
-                    const eshkol_ast_t* value = bindingValue(b);
-                    bool this_ok = eligible(value, breaks, active);
-                    if (!this_ok) ok = false;
-                    if (name) {
-                        shape_bindings_.back()[name] = shapeOf(value);
-                        if (!this_ok) host_bindings_.back().insert(name);
+                case AstRoute::Arm1: {
+                    // A `let` is binding, not control flow: condition 3 does not
+                    // exclude it, and every binding it introduces is an SSA name
+                    // inside the region. A NAMED let is a loop, and the contract
+                    // admits only a tail-recursive loop over fragment-typed state,
+                    // which this pass does not yet prove; so it breaks and says so.
+                    if (op.let_op.name) return eligibleNamedLet(node, breaks, active);
+                    bool ok = true;
+                    pushScope();
+                    for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
+                        const eshkol_ast_t* b = &op.let_op.bindings[i];
+                        const char* name = bindingName(b);
+                        const eshkol_ast_t* value = bindingValue(b);
+                        bool this_ok = eligible(value, breaks, active);
+                        if (!this_ok) ok = false;
+                        if (name) {
+                            shape_bindings_.back()[name] = shapeOf(value);
+                            if (!this_ok) host_bindings_.back().insert(name);
+                        }
                     }
+                    if (!eligible(op.let_op.body, breaks, active)) ok = false;
+                    popScope();
+                    return ok;
                 }
-                if (!eligible(op.let_op.body, breaks, active)) ok = false;
-                popScope();
-                return ok;
-            }
 
-            case ESHKOL_SEQUENCE_OP: {
-                // (begin a b) is eligible only when every expression is: a
-                // begin exists to sequence effects, and an effect is exactly
-                // what condition 4 excludes.
-                bool ok = op.sequence_op.num_expressions > 0;
-                for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
-                    if (!eligible(&op.sequence_op.expressions[i], breaks, active)) ok = false;
-                return ok;
-            }
+                case AstRoute::Arm2: {
+                    // (begin a b) is eligible only when every expression is: a
+                    // begin exists to sequence effects, and an effect is exactly
+                    // what condition 4 excludes.
+                    bool ok = op.sequence_op.num_expressions > 0;
+                    for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
+                        if (!eligible(&op.sequence_op.expressions[i], breaks, active)) ok = false;
+                    return ok;
+                }
 
-            case ESHKOL_QUOTE_OP:
-            case ESHKOL_QUASIQUOTE_OP:
-                // A quoted datum is a value question, not a control-flow one:
-                // what `quote` yields is a symbol or a list, and condition 1
-                // excludes both. Reporting it as a non-admitted construct
-                // would send a reader to condition 3, which has nothing to
-                // say about it.
-                addBreak(breaks, node, formName(op.op), BreakReason::HostValueDomain,
-                         "", BuiltinLabel::Unclassified);
-                return false;
+                case AstRoute::Arm3:
+                    // A quoted datum is a value question, not a control-flow one:
+                    // what `quote` yields is a symbol or a list, and condition 1
+                    // excludes both. Reporting it as a non-admitted construct
+                    // would send a reader to condition 3, which has nothing to
+                    // say about it.
+                    addBreak(breaks, node, formName(op.op), BreakReason::HostValueDomain,
+                             "", BuiltinLabel::Unclassified);
+                    return false;
 
-            default: {
-                // A special form whose keyword is ALSO a classified builtin
-                // (`gradient`, `jacobian`, `values`, ...) reports the label
-                // the classification table gives it, because that table is
-                // where the decision was actually made. Saying "not admitted
-                // by condition 3" about `gradient` would be true of the form
-                // and silent about the reason, which is that the AD tape is a
-                // host value.
-                const char* form = formName(op.op);
-                BuiltinLabel label = labelOf(form);
-                if (label == BuiltinLabel::Host || label == BuiltinLabel::HostWithDeviceInner) {
-                    addBreak(breaks, node, form,
-                             label == BuiltinLabel::Host ? BreakReason::HostBuiltin
-                                                         : BreakReason::HostWithDeviceInner,
-                             form, label);
+                case AstRoute::OtherOperations: {
+                    // A special form whose keyword is ALSO a classified builtin
+                    // (`gradient`, `jacobian`, `values`, ...) reports the label
+                    // the classification table gives it, because that table is
+                    // where the decision was actually made. Saying "not admitted
+                    // by condition 3" about `gradient` would be true of the form
+                    // and silent about the reason, which is that the AD tape is a
+                    // host value.
+                    const char* form = formName(op.op);
+                    BuiltinLabel label = labelOf(form);
+                    if (label == BuiltinLabel::Host || label == BuiltinLabel::HostWithDeviceInner) {
+                        addBreak(breaks, node, form,
+                                 label == BuiltinLabel::Host ? BreakReason::HostBuiltin
+                                                             : BreakReason::HostWithDeviceInner,
+                                 form, label);
+                        return false;
+                    }
+                    addBreak(breaks, node, form, BreakReason::NonAdmittedConstruct,
+                             "", BuiltinLabel::Unclassified,
+                             std::string("`") + form + "` is not one of them");
                     return false;
                 }
-                addBreak(breaks, node, form, BreakReason::NonAdmittedConstruct,
-                         "", BuiltinLabel::Unclassified,
-                         std::string("`") + form + "` is not one of them");
-                return false;
             }
         }
     }
@@ -1058,72 +1168,99 @@ public:
         if (!node) return;
         if (node->type != ESHKOL_OP) return;
         const eshkol_operations_t& op = node->operation;
-        switch (op.op) {
-            case ESHKOL_ADD_OP: case ESHKOL_SUB_OP:
-            case ESHKOL_MUL_OP: case ESHKOL_DIV_OP: {
-                for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
-                    collectOps(&op.call_op.variables[i], ops, seen_functions);
-                ops->push_back(op.op == ESHKOL_ADD_OP ? "+"
-                             : op.op == ESHKOL_SUB_OP ? "-"
-                             : op.op == ESHKOL_MUL_OP ? "*" : "/");
-                return;
-            }
-            case ESHKOL_IF_OP: {
-                for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
-                    collectOps(&op.call_op.variables[i], ops, seen_functions);
-                ops->push_back("if");
-                return;
-            }
-            case ESHKOL_TENSOR_OP:
-                for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i)
-                    collectOps(&op.tensor_op.elements[i], ops, seen_functions);
-                return;
-            case ESHKOL_CALL_OP: {
-                for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
-                    collectOps(&op.call_op.variables[i], ops, seen_functions);
-                if (isIfCall(op)) { ops->push_back("if"); return; }
-                const char* callee = calleeName(op.call_op.func);
-                if (!callee) return;
-                auto body = bodies_.find(callee);
-                if (body != bodies_.end()) {
-                    // A call into an eligible top-level function contributes
-                    // the ops of its BODY, because that is what the region
-                    // actually contains once the call is inlined into it.
-                    if (seen_functions.insert(callee).second) {
-                        collectOps(body->second, ops, seen_functions);
-                        seen_functions.erase(callee);
+        {
+            enum class AstRoute { Arm0, Arm1, Arm2, Arm3, Arm4, Arm5, OtherOperations };
+            switch (eshkol::routeAstOperation(op.op,
+                eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP, ESHKOL_DIV_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm1, ESHKOL_IF_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm2, ESHKOL_TENSOR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm3, ESHKOL_CALL_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm4, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm5, ESHKOL_SEQUENCE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                    ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_DEFINE_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP, ESHKOL_LAMBDA_OP,
+                    ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP, ESHKOL_AND_OP, ESHKOL_OR_OP, ESHKOL_COND_OP, ESHKOL_CASE_OP,
+                    ESHKOL_MATCH_OP, ESHKOL_DO_OP, ESHKOL_WHEN_OP, ESHKOL_UNLESS_OP, ESHKOL_QUOTE_OP, ESHKOL_QUASIQUOTE_OP,
+                    ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP, ESHKOL_SET_OP, ESHKOL_DEFINE_TYPE_OP, ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP,
+                    ESHKOL_PROVIDE_OP, ESHKOL_WITH_REGION_OP, ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP, ESHKOL_SHARED_OP,
+                    ESHKOL_WEAK_REF_OP, ESHKOL_DIFF_OP, ESHKOL_DERIVATIVE_OP, ESHKOL_GRADIENT_OP, ESHKOL_JACOBIAN_OP, ESHKOL_HESSIAN_OP,
+                    ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP, ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_TAYLOR_OP, ESHKOL_DERIVATIVE_N_OP,
+                    ESHKOL_TYPE_ANNOTATION_OP, ESHKOL_FORALL_OP, ESHKOL_GUARD_OP, ESHKOL_RAISE_OP, ESHKOL_LET_VALUES_OP, ESHKOL_LET_STAR_VALUES_OP,
+                    ESHKOL_VALUES_OP, ESHKOL_CALL_WITH_VALUES_OP, ESHKOL_DEFINE_SYNTAX_OP, ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP, ESHKOL_CALL_CC_OP,
+                    ESHKOL_DYNAMIC_WIND_OP, ESHKOL_LOGIC_VAR_OP, ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP, ESHKOL_MAKE_FACT_OP,
+                    ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP, ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP, ESHKOL_FG_INFER_OP,
+                    ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP, ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP, ESHKOL_FG_UPDATE_CPT_OP,
+                    ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP, ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP, ESHKOL_FACTOR_GRAPH_PRED_OP,
+                    ESHKOL_WORKSPACE_PRED_OP, ESHKOL_CASE_LAMBDA_OP, ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_PARAMETERIZE_OP, ESHKOL_MAKE_PARAMETER_OP, ESHKOL_COND_EXPAND_OP,
+                    ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP, ESHKOL_KB_QUERY_PREFIX_OP, ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP, ESHKOL_DNC_LOC_ADDR_OP,
+                    ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP, ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP, ESHKOL_SDNC_PROGRAM_OP,
+                    ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP, ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP, ESHKOL_SDNC_PRED_OP,
+                    ESHKOL_THE_OP, ESHKOL_HOTT_OP>{}
+            )) {
+                case AstRoute::Arm0: {
+                    for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
+                        collectOps(&op.call_op.variables[i], ops, seen_functions);
+                    ops->push_back(op.op == ESHKOL_ADD_OP ? "+"
+                                 : op.op == ESHKOL_SUB_OP ? "-"
+                                 : op.op == ESHKOL_MUL_OP ? "*" : "/");
+                    return;
+                }
+                case AstRoute::Arm1: {
+                    for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
+                        collectOps(&op.call_op.variables[i], ops, seen_functions);
+                    ops->push_back("if");
+                    return;
+                }
+                case AstRoute::Arm2:
+                    for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i)
+                        collectOps(&op.tensor_op.elements[i], ops, seen_functions);
+                    return;
+                case AstRoute::Arm3: {
+                    for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
+                        collectOps(&op.call_op.variables[i], ops, seen_functions);
+                    if (isIfCall(op)) { ops->push_back("if"); return; }
+                    const char* callee = calleeName(op.call_op.func);
+                    if (!callee) return;
+                    auto body = bodies_.find(callee);
+                    if (body != bodies_.end()) {
+                        // A call into an eligible top-level function contributes
+                        // the ops of its BODY, because that is what the region
+                        // actually contains once the call is inlined into it.
+                        if (seen_functions.insert(callee).second) {
+                            collectOps(body->second, ops, seen_functions);
+                            seen_functions.erase(callee);
+                        }
+                        return;
                     }
+                    ops->push_back(callee);
                     return;
                 }
-                ops->push_back(callee);
-                return;
-            }
-            case ESHKOL_LET_OP:
-            case ESHKOL_LET_STAR_OP: {
-                for (uint64_t i = 0; i < op.let_op.num_bindings; ++i)
-                    collectOps(bindingValue(&op.let_op.bindings[i]), ops, seen_functions);
-                const eshkol_ast_t *pred = nullptr, *self_call = nullptr, *exit = nullptr;
-                if (op.let_op.name && loopStructure(op, &pred, &self_call, &exit)) {
-                    // An admitted loop: the trip predicate, the carried
-                    // values, the exit value, then the while itself. The `if`
-                    // that shapes the body is the loop's structure, not an
-                    // op the device executes, and the self-call is the jump.
-                    collectOps(pred, ops, seen_functions);
-                    for (uint64_t i = 0; i < self_call->operation.call_op.num_vars; ++i)
-                        collectOps(&self_call->operation.call_op.variables[i], ops, seen_functions);
-                    collectOps(exit, ops, seen_functions);
-                    ops->push_back("while");
+                case AstRoute::Arm4: {
+                    for (uint64_t i = 0; i < op.let_op.num_bindings; ++i)
+                        collectOps(bindingValue(&op.let_op.bindings[i]), ops, seen_functions);
+                    const eshkol_ast_t *pred = nullptr, *self_call = nullptr, *exit = nullptr;
+                    if (op.let_op.name && loopStructure(op, &pred, &self_call, &exit)) {
+                        // An admitted loop: the trip predicate, the carried
+                        // values, the exit value, then the while itself. The `if`
+                        // that shapes the body is the loop's structure, not an
+                        // op the device executes, and the self-call is the jump.
+                        collectOps(pred, ops, seen_functions);
+                        for (uint64_t i = 0; i < self_call->operation.call_op.num_vars; ++i)
+                            collectOps(&self_call->operation.call_op.variables[i], ops, seen_functions);
+                        collectOps(exit, ops, seen_functions);
+                        ops->push_back("while");
+                        return;
+                    }
+                    collectOps(op.let_op.body, ops, seen_functions);
                     return;
                 }
-                collectOps(op.let_op.body, ops, seen_functions);
-                return;
+                case AstRoute::Arm5:
+                    for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
+                        collectOps(&op.sequence_op.expressions[i], ops, seen_functions);
+                    return;
+                case AstRoute::OtherOperations:
+                    return;
             }
-            case ESHKOL_SEQUENCE_OP:
-                for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
-                    collectOps(&op.sequence_op.expressions[i], ops, seen_functions);
-                return;
-            default:
-                return;
         }
     }
 
@@ -1146,70 +1283,93 @@ public:
         }
         if (node->type != ESHKOL_OP) return;
         const eshkol_operations_t& op = node->operation;
-        switch (op.op) {
-            case ESHKOL_ADD_OP: case ESHKOL_SUB_OP:
-            case ESHKOL_MUL_OP: case ESHKOL_DIV_OP:
-            case ESHKOL_IF_OP:
-            case ESHKOL_CALL_OP: {
-                // The callee position is a name, not a value: a call to `tanh`
-                // does not make `tanh` an input.
-                for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
-                    collectInputs(&op.call_op.variables[i], bound, inputs);
-                // A call into a module function that the region inlines
-                // (R4) brings that function's BODY into the region, and the
-                // body's free variables — a module-level constant it reads —
-                // are inputs of the region as much as the call's arguments
-                // are. Without this, 06_qllm_manifold_forward's region
-                // inlined `conformal` and then could not emit it: "region
-                // references 'TWO' which is not one of its inputs". The
-                // parameters are bound over the body so an argument is not
-                // counted twice under its parameter's name.
-                if (op.op == ESHKOL_CALL_OP) {
-                    const char* callee = calleeName(op.call_op.func);
-                    auto body = callee ? bodies_.find(callee) : bodies_.end();
-                    if (body != bodies_.end() && body->second) {
-                        size_t depth = bound->size();
-                        auto params = params_.find(callee);
-                        if (params != params_.end())
-                            for (const std::string& prm : params->second) bound->push_back(prm);
-                        collectInputs(body->second, bound, inputs);
-                        bound->resize(depth);
+        {
+            enum class AstRoute { Arm0, Arm1, Arm2, Arm3, OtherOperations };
+            switch (eshkol::routeAstOperation(op.op,
+                eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP, ESHKOL_DIV_OP, ESHKOL_IF_OP, ESHKOL_CALL_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm1, ESHKOL_TENSOR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm2, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm3, ESHKOL_SEQUENCE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                    ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_DEFINE_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP, ESHKOL_LAMBDA_OP,
+                    ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP, ESHKOL_AND_OP, ESHKOL_OR_OP, ESHKOL_COND_OP, ESHKOL_CASE_OP,
+                    ESHKOL_MATCH_OP, ESHKOL_DO_OP, ESHKOL_WHEN_OP, ESHKOL_UNLESS_OP, ESHKOL_QUOTE_OP, ESHKOL_QUASIQUOTE_OP,
+                    ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP, ESHKOL_SET_OP, ESHKOL_DEFINE_TYPE_OP, ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP,
+                    ESHKOL_PROVIDE_OP, ESHKOL_WITH_REGION_OP, ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP, ESHKOL_SHARED_OP,
+                    ESHKOL_WEAK_REF_OP, ESHKOL_DIFF_OP, ESHKOL_DERIVATIVE_OP, ESHKOL_GRADIENT_OP, ESHKOL_JACOBIAN_OP, ESHKOL_HESSIAN_OP,
+                    ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP, ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_TAYLOR_OP, ESHKOL_DERIVATIVE_N_OP,
+                    ESHKOL_TYPE_ANNOTATION_OP, ESHKOL_FORALL_OP, ESHKOL_GUARD_OP, ESHKOL_RAISE_OP, ESHKOL_LET_VALUES_OP, ESHKOL_LET_STAR_VALUES_OP,
+                    ESHKOL_VALUES_OP, ESHKOL_CALL_WITH_VALUES_OP, ESHKOL_DEFINE_SYNTAX_OP, ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP, ESHKOL_CALL_CC_OP,
+                    ESHKOL_DYNAMIC_WIND_OP, ESHKOL_LOGIC_VAR_OP, ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP, ESHKOL_MAKE_FACT_OP,
+                    ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP, ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP, ESHKOL_FG_INFER_OP,
+                    ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP, ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP, ESHKOL_FG_UPDATE_CPT_OP,
+                    ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP, ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP, ESHKOL_FACTOR_GRAPH_PRED_OP,
+                    ESHKOL_WORKSPACE_PRED_OP, ESHKOL_CASE_LAMBDA_OP, ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_PARAMETERIZE_OP, ESHKOL_MAKE_PARAMETER_OP, ESHKOL_COND_EXPAND_OP,
+                    ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP, ESHKOL_KB_QUERY_PREFIX_OP, ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP, ESHKOL_DNC_LOC_ADDR_OP,
+                    ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP, ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP, ESHKOL_SDNC_PROGRAM_OP,
+                    ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP, ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP, ESHKOL_SDNC_PRED_OP,
+                    ESHKOL_THE_OP, ESHKOL_HOTT_OP>{}
+            )) {
+                case AstRoute::Arm0: {
+                    // The callee position is a name, not a value: a call to `tanh`
+                    // does not make `tanh` an input.
+                    for (uint64_t i = 0; i < op.call_op.num_vars; ++i)
+                        collectInputs(&op.call_op.variables[i], bound, inputs);
+                    // A call into a module function that the region inlines
+                    // (R4) brings that function's BODY into the region, and the
+                    // body's free variables — a module-level constant it reads —
+                    // are inputs of the region as much as the call's arguments
+                    // are. Without this, 06_qllm_manifold_forward's region
+                    // inlined `conformal` and then could not emit it: "region
+                    // references 'TWO' which is not one of its inputs". The
+                    // parameters are bound over the body so an argument is not
+                    // counted twice under its parameter's name.
+                    if (op.op == ESHKOL_CALL_OP) {
+                        const char* callee = calleeName(op.call_op.func);
+                        auto body = callee ? bodies_.find(callee) : bodies_.end();
+                        if (body != bodies_.end() && body->second) {
+                            size_t depth = bound->size();
+                            auto params = params_.find(callee);
+                            if (params != params_.end())
+                                for (const std::string& prm : params->second) bound->push_back(prm);
+                            collectInputs(body->second, bound, inputs);
+                            bound->resize(depth);
+                        }
                     }
+                    return;
                 }
-                return;
+                case AstRoute::Arm1:
+                    for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i)
+                        collectInputs(&op.tensor_op.elements[i], bound, inputs);
+                    return;
+                case AstRoute::Arm2: {
+                    size_t depth = bound->size();
+                    for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
+                        const eshkol_ast_t* b = &op.let_op.bindings[i];
+                        collectInputs(bindingValue(b), bound, inputs);
+                        if (const char* n = bindingName(b)) bound->push_back(n);
+                    }
+                    const eshkol_ast_t *pred = nullptr, *self_call = nullptr, *exit = nullptr;
+                    if (op.let_op.name && loopStructure(op, &pred, &self_call, &exit)) {
+                        // The loop name is a jump, not a value the region takes.
+                        bound->push_back(op.let_op.name);
+                        collectInputs(pred, bound, inputs);
+                        for (uint64_t i = 0; i < self_call->operation.call_op.num_vars; ++i)
+                            collectInputs(&self_call->operation.call_op.variables[i], bound, inputs);
+                        collectInputs(exit, bound, inputs);
+                    } else {
+                        collectInputs(op.let_op.body, bound, inputs);
+                    }
+                    bound->resize(depth);
+                    return;
+                }
+                case AstRoute::Arm3:
+                    for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
+                        collectInputs(&op.sequence_op.expressions[i], bound, inputs);
+                    return;
+                case AstRoute::OtherOperations:
+                    return;
             }
-            case ESHKOL_TENSOR_OP:
-                for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i)
-                    collectInputs(&op.tensor_op.elements[i], bound, inputs);
-                return;
-            case ESHKOL_LET_OP:
-            case ESHKOL_LET_STAR_OP: {
-                size_t depth = bound->size();
-                for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
-                    const eshkol_ast_t* b = &op.let_op.bindings[i];
-                    collectInputs(bindingValue(b), bound, inputs);
-                    if (const char* n = bindingName(b)) bound->push_back(n);
-                }
-                const eshkol_ast_t *pred = nullptr, *self_call = nullptr, *exit = nullptr;
-                if (op.let_op.name && loopStructure(op, &pred, &self_call, &exit)) {
-                    // The loop name is a jump, not a value the region takes.
-                    bound->push_back(op.let_op.name);
-                    collectInputs(pred, bound, inputs);
-                    for (uint64_t i = 0; i < self_call->operation.call_op.num_vars; ++i)
-                        collectInputs(&self_call->operation.call_op.variables[i], bound, inputs);
-                    collectInputs(exit, bound, inputs);
-                } else {
-                    collectInputs(op.let_op.body, bound, inputs);
-                }
-                bound->resize(depth);
-                return;
-            }
-            case ESHKOL_SEQUENCE_OP:
-                for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
-                    collectInputs(&op.sequence_op.expressions[i], bound, inputs);
-                return;
-            default:
-                return;
         }
     }
 
@@ -1325,130 +1485,174 @@ public:
             // backward in one module (the S3 VJP machinery), never executed
             // forward-only and left out of the tape.
             gradient_depth_++;
-            switch (op.op) {
-                case ESHKOL_GRADIENT_OP:
-                    outline(op.gradient_op.function);
-                    outline(op.gradient_op.point);
-                    break;
-                case ESHKOL_DERIVATIVE_OP:
-                    outline(op.derivative_op.function);
-                    outline(op.derivative_op.point);
-                    break;
-                case ESHKOL_JACOBIAN_OP:
-                case ESHKOL_HESSIAN_OP:
-                    outline(op.gradient_op.function);
-                    outline(op.gradient_op.point);
-                    break;
-                case ESHKOL_TAYLOR_OP:
-                case ESHKOL_DERIVATIVE_N_OP:
-                    outline(op.taylor_op.function);
-                    outline(op.taylor_op.point);
-                    break;
-                case ESHKOL_DIFF_OP:
-                    outline(op.diff_op.expression);
-                    break;
-                default:
-                    break;
+            {
+                enum class AstRoute { Arm0, Arm1, Arm2, Arm3, Arm4, OtherOperations };
+                switch (eshkol::routeAstOperation(op.op,
+                    eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_GRADIENT_OP>{},
+                    eshkol::AstRouteGroup<AstRoute::Arm1, ESHKOL_DERIVATIVE_OP>{},
+                    eshkol::AstRouteGroup<AstRoute::Arm2, ESHKOL_JACOBIAN_OP, ESHKOL_HESSIAN_OP>{},
+                    eshkol::AstRouteGroup<AstRoute::Arm3, ESHKOL_TAYLOR_OP, ESHKOL_DERIVATIVE_N_OP>{},
+                    eshkol::AstRouteGroup<AstRoute::Arm4, ESHKOL_DIFF_OP>{},
+                    eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                        ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_IF_OP, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP,
+                        ESHKOL_DIV_OP, ESHKOL_CALL_OP, ESHKOL_DEFINE_OP, ESHKOL_SEQUENCE_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP,
+                        ESHKOL_LAMBDA_OP, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP, ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP, ESHKOL_AND_OP,
+                        ESHKOL_OR_OP, ESHKOL_COND_OP, ESHKOL_CASE_OP, ESHKOL_MATCH_OP, ESHKOL_DO_OP, ESHKOL_WHEN_OP,
+                        ESHKOL_UNLESS_OP, ESHKOL_QUOTE_OP, ESHKOL_QUASIQUOTE_OP, ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP, ESHKOL_SET_OP,
+                        ESHKOL_DEFINE_TYPE_OP, ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP, ESHKOL_PROVIDE_OP, ESHKOL_WITH_REGION_OP, ESHKOL_OWNED_OP,
+                        ESHKOL_MOVE_OP, ESHKOL_BORROW_OP, ESHKOL_SHARED_OP, ESHKOL_WEAK_REF_OP, ESHKOL_TENSOR_OP, ESHKOL_DIVERGENCE_OP,
+                        ESHKOL_CURL_OP, ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_TYPE_ANNOTATION_OP, ESHKOL_FORALL_OP, ESHKOL_GUARD_OP,
+                        ESHKOL_RAISE_OP, ESHKOL_LET_VALUES_OP, ESHKOL_LET_STAR_VALUES_OP, ESHKOL_VALUES_OP, ESHKOL_CALL_WITH_VALUES_OP, ESHKOL_DEFINE_SYNTAX_OP,
+                        ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP, ESHKOL_CALL_CC_OP, ESHKOL_DYNAMIC_WIND_OP, ESHKOL_LOGIC_VAR_OP, ESHKOL_UNIFY_OP,
+                        ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP, ESHKOL_MAKE_FACT_OP, ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP, ESHKOL_KB_QUERY_OP,
+                        ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP, ESHKOL_FG_INFER_OP, ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP, ESHKOL_MAKE_WORKSPACE_OP,
+                        ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP, ESHKOL_FG_UPDATE_CPT_OP, ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP, ESHKOL_SUBSTITUTION_PRED_OP,
+                        ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP, ESHKOL_FACTOR_GRAPH_PRED_OP, ESHKOL_WORKSPACE_PRED_OP, ESHKOL_CASE_LAMBDA_OP, ESHKOL_DEFINE_RECORD_TYPE_OP,
+                        ESHKOL_PARAMETERIZE_OP, ESHKOL_MAKE_PARAMETER_OP, ESHKOL_COND_EXPAND_OP, ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP, ESHKOL_KB_QUERY_PREFIX_OP,
+                        ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP, ESHKOL_DNC_LOC_ADDR_OP, ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP,
+                        ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP, ESHKOL_SDNC_PROGRAM_OP, ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP,
+                        ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP, ESHKOL_SDNC_PRED_OP, ESHKOL_THE_OP, ESHKOL_HOTT_OP>{}
+                )) {
+                    case AstRoute::Arm0:
+                        outline(op.gradient_op.function);
+                        outline(op.gradient_op.point);
+                        break;
+                    case AstRoute::Arm1:
+                        outline(op.derivative_op.function);
+                        outline(op.derivative_op.point);
+                        break;
+                    case AstRoute::Arm2:
+                        outline(op.gradient_op.function);
+                        outline(op.gradient_op.point);
+                        break;
+                    case AstRoute::Arm3:
+                        outline(op.taylor_op.function);
+                        outline(op.taylor_op.point);
+                        break;
+                    case AstRoute::Arm4:
+                        outline(op.diff_op.expression);
+                        break;
+                    case AstRoute::OtherOperations:
+                        break;
+                }
             }
             gradient_depth_--;
             return;
         }
 
-        switch (op.op) {
-            case ESHKOL_ADD_OP: case ESHKOL_SUB_OP:
-            case ESHKOL_MUL_OP: case ESHKOL_DIV_OP:
-            case ESHKOL_IF_OP:
-            case ESHKOL_COND_OP:
-            case ESHKOL_CALL_OP: {
-                // A `host-with-device-inner` builtin NAMES the inner
-                // evaluation that is still eligible: "the argument
-                // procedure's body, when that body is itself in Eshkol-S".
-                // So a lambda in that position is not a break — it is the
-                // sanctioned boundary — and what gets outlined is its body.
-                // Under any other callee a lambda is a closure in value
-                // position and breaks as one.
-                const char* callee = calleeName(op.call_op.func);
-                const bool inner_ok =
-                    callee && labelOf(callee) == BuiltinLabel::HostWithDeviceInner;
-                for (uint64_t i = 0; i < op.call_op.num_vars; ++i) {
-                    const eshkol_ast_t* arg = &op.call_op.variables[i];
-                    if (inner_ok && arg->type == ESHKOL_OP &&
-                        arg->operation.op == ESHKOL_LAMBDA_OP) {
-                        pushScope();
-                        for (uint64_t k = 0; k < arg->operation.lambda_op.num_params; ++k) {
-                            const eshkol_ast_t* prm = &arg->operation.lambda_op.parameters[k];
-                            if (prm->type == ESHKOL_VAR && prm->variable.id)
-                                shape_bindings_.back()[prm->variable.id] = RegionShape{};
+        {
+            enum class AstRoute { Arm0, Arm1, Arm2, Arm3, Arm4, Arm5, Arm6, Arm7, OtherOperations };
+            switch (eshkol::routeAstOperation(op.op,
+                eshkol::AstRouteGroup<AstRoute::Arm0, ESHKOL_ADD_OP, ESHKOL_SUB_OP, ESHKOL_MUL_OP, ESHKOL_DIV_OP, ESHKOL_IF_OP, ESHKOL_COND_OP, ESHKOL_CALL_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm1, ESHKOL_TENSOR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm2, ESHKOL_SEQUENCE_OP, ESHKOL_AND_OP, ESHKOL_OR_OP, ESHKOL_WHEN_OP, ESHKOL_UNLESS_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm3, ESHKOL_LET_OP, ESHKOL_LET_STAR_OP, ESHKOL_LETREC_OP, ESHKOL_LETREC_STAR_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm4, ESHKOL_LAMBDA_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm5, ESHKOL_DEFINE_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm6, ESHKOL_SET_OP>{},
+                eshkol::AstRouteGroup<AstRoute::Arm7, ESHKOL_WITH_REGION_OP>{},
+                eshkol::AstRouteGroup<AstRoute::OtherOperations,
+                    ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_EXTERN_OP, ESHKOL_EXTERN_VAR_OP, ESHKOL_CASE_OP, ESHKOL_MATCH_OP,
+                    ESHKOL_DO_OP, ESHKOL_QUOTE_OP, ESHKOL_QUASIQUOTE_OP, ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP, ESHKOL_DEFINE_TYPE_OP,
+                    ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP, ESHKOL_PROVIDE_OP, ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP,
+                    ESHKOL_SHARED_OP, ESHKOL_WEAK_REF_OP, ESHKOL_DIFF_OP, ESHKOL_DERIVATIVE_OP, ESHKOL_GRADIENT_OP, ESHKOL_JACOBIAN_OP,
+                    ESHKOL_HESSIAN_OP, ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP, ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP, ESHKOL_TAYLOR_OP,
+                    ESHKOL_DERIVATIVE_N_OP, ESHKOL_TYPE_ANNOTATION_OP, ESHKOL_FORALL_OP, ESHKOL_GUARD_OP, ESHKOL_RAISE_OP, ESHKOL_LET_VALUES_OP,
+                    ESHKOL_LET_STAR_VALUES_OP, ESHKOL_VALUES_OP, ESHKOL_CALL_WITH_VALUES_OP, ESHKOL_DEFINE_SYNTAX_OP, ESHKOL_LET_SYNTAX_OP, ESHKOL_LETREC_SYNTAX_OP,
+                    ESHKOL_CALL_CC_OP, ESHKOL_DYNAMIC_WIND_OP, ESHKOL_LOGIC_VAR_OP, ESHKOL_UNIFY_OP, ESHKOL_MAKE_SUBST_OP, ESHKOL_WALK_OP,
+                    ESHKOL_MAKE_FACT_OP, ESHKOL_MAKE_KB_OP, ESHKOL_KB_ASSERT_OP, ESHKOL_KB_QUERY_OP, ESHKOL_MAKE_FACTOR_GRAPH_OP, ESHKOL_FG_ADD_FACTOR_OP,
+                    ESHKOL_FG_INFER_OP, ESHKOL_FREE_ENERGY_OP, ESHKOL_EXPECTED_FREE_ENERGY_OP, ESHKOL_MAKE_WORKSPACE_OP, ESHKOL_WS_REGISTER_OP, ESHKOL_WS_STEP_OP,
+                    ESHKOL_FG_UPDATE_CPT_OP, ESHKOL_FG_OBSERVE_OP, ESHKOL_LOGIC_VAR_PRED_OP, ESHKOL_SUBSTITUTION_PRED_OP, ESHKOL_KB_PRED_OP, ESHKOL_FACT_PRED_OP,
+                    ESHKOL_FACTOR_GRAPH_PRED_OP, ESHKOL_WORKSPACE_PRED_OP, ESHKOL_CASE_LAMBDA_OP, ESHKOL_DEFINE_RECORD_TYPE_OP, ESHKOL_PARAMETERIZE_OP, ESHKOL_MAKE_PARAMETER_OP,
+                    ESHKOL_COND_EXPAND_OP, ESHKOL_INCLUDE_OP, ESHKOL_SYNTAX_ERROR_OP, ESHKOL_KB_QUERY_PREFIX_OP, ESHKOL_DNC_MAKE_OP, ESHKOL_DNC_CONTENT_ADDR_OP,
+                    ESHKOL_DNC_LOC_ADDR_OP, ESHKOL_DNC_READ_OP, ESHKOL_DNC_WRITE_OP, ESHKOL_DNC_ALLOC_WEIGHTS_OP, ESHKOL_DNC_READ_GRAD_OP, ESHKOL_DNC_PRED_OP,
+                    ESHKOL_SDNC_PROGRAM_OP, ESHKOL_SDNC_RUN_OP, ESHKOL_SDNC_WEIGHT_GRAD_OP, ESHKOL_SDNC_PARAMS_OP, ESHKOL_SDNC_SET_PARAMS_OP, ESHKOL_SDNC_IMPROVE_OP,
+                    ESHKOL_SDNC_PRED_OP, ESHKOL_THE_OP, ESHKOL_HOTT_OP>{}
+            )) {
+                case AstRoute::Arm0: {
+                    // A `host-with-device-inner` builtin NAMES the inner
+                    // evaluation that is still eligible: "the argument
+                    // procedure's body, when that body is itself in Eshkol-S".
+                    // So a lambda in that position is not a break — it is the
+                    // sanctioned boundary — and what gets outlined is its body.
+                    // Under any other callee a lambda is a closure in value
+                    // position and breaks as one.
+                    const char* callee = calleeName(op.call_op.func);
+                    const bool inner_ok =
+                        callee && labelOf(callee) == BuiltinLabel::HostWithDeviceInner;
+                    for (uint64_t i = 0; i < op.call_op.num_vars; ++i) {
+                        const eshkol_ast_t* arg = &op.call_op.variables[i];
+                        if (inner_ok && arg->type == ESHKOL_OP &&
+                            arg->operation.op == ESHKOL_LAMBDA_OP) {
+                            pushScope();
+                            for (uint64_t k = 0; k < arg->operation.lambda_op.num_params; ++k) {
+                                const eshkol_ast_t* prm = &arg->operation.lambda_op.parameters[k];
+                                if (prm->type == ESHKOL_VAR && prm->variable.id)
+                                    shape_bindings_.back()[prm->variable.id] = RegionShape{};
+                            }
+                            outline(arg->operation.lambda_op.body);
+                            popScope();
+                            continue;
                         }
-                        outline(arg->operation.lambda_op.body);
-                        popScope();
-                        continue;
+                        outline(arg);
                     }
-                    outline(arg);
+                    return;
                 }
-                return;
-            }
-            case ESHKOL_TENSOR_OP:
-                for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i)
-                    outline(&op.tensor_op.elements[i]);
-                return;
-            case ESHKOL_SEQUENCE_OP:
-            case ESHKOL_AND_OP:
-            case ESHKOL_OR_OP:
-            case ESHKOL_WHEN_OP:
-            case ESHKOL_UNLESS_OP:
-                for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
-                    outline(&op.sequence_op.expressions[i]);
-                return;
-            case ESHKOL_LET_OP:
-            case ESHKOL_LET_STAR_OP:
-            case ESHKOL_LETREC_OP:
-            case ESHKOL_LETREC_STAR_OP: {
-                pushScope();
-                for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
-                    const eshkol_ast_t* b = &op.let_op.bindings[i];
-                    const char* name = bindingName(b);
-                    const eshkol_ast_t* value = bindingValue(b);
-                    outline(value);
-                    if (name) {
-                        shape_bindings_.back()[name] = shapeOf(value);
-                        std::vector<GraphBreak> discard;
-                        std::set<std::string> active;
-                        if (!eligible(value, &discard, active))
-                            host_bindings_.back().insert(name);
+                case AstRoute::Arm1:
+                    for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i)
+                        outline(&op.tensor_op.elements[i]);
+                    return;
+                case AstRoute::Arm2:
+                    for (uint64_t i = 0; i < op.sequence_op.num_expressions; ++i)
+                        outline(&op.sequence_op.expressions[i]);
+                    return;
+                case AstRoute::Arm3: {
+                    pushScope();
+                    for (uint64_t i = 0; i < op.let_op.num_bindings; ++i) {
+                        const eshkol_ast_t* b = &op.let_op.bindings[i];
+                        const char* name = bindingName(b);
+                        const eshkol_ast_t* value = bindingValue(b);
+                        outline(value);
+                        if (name) {
+                            shape_bindings_.back()[name] = shapeOf(value);
+                            std::vector<GraphBreak> discard;
+                            std::set<std::string> active;
+                            if (!eligible(value, &discard, active))
+                                host_bindings_.back().insert(name);
+                        }
                     }
+                    outline(op.let_op.body);
+                    popScope();
+                    return;
                 }
-                outline(op.let_op.body);
-                popScope();
-                return;
+                case AstRoute::Arm4:
+                    pushScope();
+                    for (uint64_t i = 0; i < op.lambda_op.num_params; ++i) {
+                        const eshkol_ast_t* p = &op.lambda_op.parameters[i];
+                        if (p->type == ESHKOL_VAR && p->variable.id)
+                            shape_bindings_.back()[p->variable.id] = RegionShape{};
+                    }
+                    outline(op.lambda_op.body);
+                    popScope();
+                    return;
+                case AstRoute::Arm5:
+                    outline(op.define_op.value);
+                    return;
+                case AstRoute::Arm6:
+                    outline(op.set_op.value);
+                    return;
+                case AstRoute::Arm7:
+                    for (uint64_t i = 0; i < op.with_region_op.num_body_exprs; ++i)
+                        outline(&op.with_region_op.body[i]);
+                    return;
+                case AstRoute::OtherOperations:
+                    // A form whose children this pass cannot reach. The break has
+                    // already been reported by outline(); saying so here as well
+                    // would double-count it, and descending into memory this pass
+                    // does not understand the layout of would be worse than not
+                    // descending.
+                    return;
             }
-            case ESHKOL_LAMBDA_OP:
-                pushScope();
-                for (uint64_t i = 0; i < op.lambda_op.num_params; ++i) {
-                    const eshkol_ast_t* p = &op.lambda_op.parameters[i];
-                    if (p->type == ESHKOL_VAR && p->variable.id)
-                        shape_bindings_.back()[p->variable.id] = RegionShape{};
-                }
-                outline(op.lambda_op.body);
-                popScope();
-                return;
-            case ESHKOL_DEFINE_OP:
-                outline(op.define_op.value);
-                return;
-            case ESHKOL_SET_OP:
-                outline(op.set_op.value);
-                return;
-            case ESHKOL_WITH_REGION_OP:
-                for (uint64_t i = 0; i < op.with_region_op.num_body_exprs; ++i)
-                    outline(&op.with_region_op.body[i]);
-                return;
-            default:
-                // A form whose children this pass cannot reach. The break has
-                // already been reported by outline(); saying so here as well
-                // would double-count it, and descending into memory this pass
-                // does not understand the layout of would be worse than not
-                // descending.
-                return;
         }
     }
 
