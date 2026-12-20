@@ -1,0 +1,329 @@
+;;; core.blc.coupled_field -- Operational Beta-Cost Scalar-Field Detection
+;;;   (Theorem 68 / 69 of joint.md) and One-Row Parity-Check Rank-Metric
+;;;   Code Divisibility (one-row.md).
+;;;
+;;; Implements exact GF(2) / GF(2^m) linear algebra and coupled-observation
+;;; rank calculus:
+;;;   1. Exact GF(2) bit-row rank (Gaussian elimination over exact integers)
+;;;      and coupled block-matrix rank w(P) = rank_2(M[P]) for arbitrary
+;;;      s x h request-coupling arrays P = (x_{ij}).
+;;;   2. Exact BLC operational reader cost c(P) = 5*w(P) + 2 (and literal-
+;;;      selector cost 2*w(P)), certifying Theorem 68:
+;;;        an F_{2^t} simultaneous scalar action exists  <=>  t | gcd_P w(P).
+;;;   3. Exact GF(256) = GF(2)[x]/(x^8 + x^4 + x^3 + x^2 + 1) arithmetic with
+;;;      subfields E = GF(16), L = GF(4), and F = GF(2).
+;;;   4. One-row parity-check forced-check detector (one-row.md):
+;;;      given a nonzero functional p : K -> F, computes H_p = sum_{pA=0} im(A)
+;;;      and forced-check dimension t = m - dim_F(H_p).
+;;;   5. Exhaustive construction & separation of the 65,536-word rank-metric
+;;;      codes C_U vs C_L (identical rank distribution {0,2,4,6} and identical
+;;;      pairwise rank distances; separated by a single parity check: joint
+;;;      rank 7 vs 6, forced checks 1 vs 3, 255 singletons vs 85 F_4-triples;
+;;;      and by a 2-matrix proportional pair [A  alpha*A]: rank 3 vs 4).
+;;;
+;;; All exported bindings use the `cf-` prefix to avoid symbol collisions.
+
+(provide
+  ;; GF(2) exact rank & coupled-observation block matrix
+  cf-gf2-rank
+  cf-coupled-block-rows
+  cf-coupled-width
+  cf-blc-reader-cost
+  cf-blc-literal-cost
+  cf-gcd-list
+  ;; GF(256) exact field arithmetic & subfield structure
+  cf-gf256-mul
+  cf-gf256-pow
+  cf-gf256-inv
+  cf-gf256-parity
+  cf-gf256-find-subfields
+  ;; One-row parity-check detector & C_U / C_L separation
+  cf-code-map-rank
+  cf-one-row-forced-checks
+  cf-proportional-pair-rank
+  cf-verify-cu-cl-separation)
+
+;; ── 1. Exact GF(2) Gaussian Elimination (bit-packed exact integer rows) ────
+
+(define (cf-highest-bit n)
+  (if (<= n 0)
+      -1
+      (let loop ((v n) (b -1))
+        (if (= v 0) b (loop (arithmetic-shift v -1) (+ b 1))))))
+
+(define (cf-gf2-rank-capped rows max-rank)
+  ;; Exact rank over GF(2) with early exit once `max-rank` is reached.
+  (let loop ((rem rows) (basis '()) (rk 0))
+    (if (or (null? rem) (= rk max-rank))
+        rk
+        (let reduce ((x (car rem)) (bs basis))
+          (if (or (= x 0) (null? bs))
+              (if (= x 0)
+                  (loop (cdr rem) basis rk)
+                  (let ((hb (cf-highest-bit x)))
+                    (let ins ((prev '()) (rest basis))
+                      (if (or (null? rest) (> hb (cf-highest-bit (car rest))))
+                          (loop (cdr rem) (append (reverse prev) (cons x rest)) (+ rk 1))
+                          (ins (cons (car rest) prev) (cdr rest))))))
+              (let* ((b (car bs))
+                     (hb (cf-highest-bit b)))
+                (if (not (= 0 (bitwise-and x (arithmetic-shift 1 hb))))
+                    (reduce (bitwise-xor x b) (cdr bs))
+                    (reduce x (cdr bs)))))))))
+
+(define (cf-gf2-rank rows)
+  (cf-gf2-rank-capped rows 1000000))
+
+;; ── 2. Coupled-Observation Block Matrix M[P] & Theorem 68 Cost Law ─────────
+;;
+;; A linear map M : GF(2)^d -> GF(2)^m is represented as a vector of d integers
+;; where entry c (0 <= c < d) is the m-bit output image of basis vector e_c.
+;; A request array P is an s x h list of lists of maps (each map of length d).
+;; The coupled block matrix M[P] : (GF(2)^d)^h -> (GF(2)^m)^s has d*h columns,
+;; each represented as an (s*m)-bit integer (row i shifted by i*m bits).
+
+(define (cf-coupled-block-rows P d m)
+  ;; Build the d*h columns of M[P] as exact (s*m)-bit integers.
+  ;; Since row rank = column rank over GF(2), cf-gf2-rank of columns = rank_2(M[P]).
+  (let* ((s (length P))
+         (h (if (null? P) 0 (length (car P)))))
+    (let col-block ((j 0) (cols '()))
+      (if (= j h)
+          (reverse cols)
+          (let col-inner ((c 0) (acc cols))
+            (if (= c d)
+                (col-block (+ j 1) acc)
+                (let row-loop ((i 0) (rows P) (bits 0))
+                  (if (null? rows)
+                      (col-inner (+ c 1) (cons bits acc))
+                      (let* ((mat (list-ref (car rows) j))
+                             (img (vector-ref mat c))
+                             (shifted (arithmetic-shift img (* i m))))
+                        (row-loop (+ i 1) (cdr rows) (bitwise-or bits shifted)))))))))))
+
+(define (cf-coupled-width P d m)
+  ;; Theorem 68: w(P) = rank_2(M[P]).
+  (cf-gf2-rank (cf-coupled-block-rows P d m)))
+
+(define (cf-blc-reader-cost P d m)
+  ;; Exact minimum worst-case BLC beta-contraction cost for 91-bit program digits:
+  ;; c(P) = 0 if w(P) = 0, else 5*w(P) + 2 (joint.md §1).
+  (let ((w (cf-coupled-width P d m)))
+    (if (= w 0) 0 (+ (* 5 w) 2))))
+
+(define (cf-blc-literal-cost P d m)
+  ;; Literal-selector BLC beta cost: 2*w(P) (joint.md §1).
+  (* 2 (cf-coupled-width P d m)))
+
+(define (cf-gcd2 a b)
+  (let loop ((x (abs a)) (y (abs b)))
+    (if (= y 0) x (loop y (modulo x y)))))
+
+(define (cf-gcd-list xs)
+  (let loop ((rest xs) (g 0))
+    (if (null? rest) g (loop (cdr rest) (cf-gcd2 g (car rest))))))
+
+;; ── 3. Exact GF(256) Arithmetic: GF(2)[x] / (x^8 + x^4 + x^3 + x^2 + 1) ───
+;; Primitive polynomial 0x11D = 285; generator x = 2 has order 255.
+
+(define +cf-gf256-poly+ 285)
+
+(define (cf-gf256-mul a b)
+  (let loop ((x a) (y b) (acc 0))
+    (if (= y 0)
+        acc
+        (let* ((acc2 (if (= 1 (bitwise-and y 1)) (bitwise-xor acc x) acc))
+               (x2 (arithmetic-shift x 1))
+               (x3 (if (not (= 0 (bitwise-and x2 256)))
+                       (bitwise-xor x2 +cf-gf256-poly+)
+                       x2)))
+          (loop x3 (arithmetic-shift y -1) acc2)))))
+
+(define (cf-gf256-pow a e)
+  (let loop ((base a) (exp e) (acc 1))
+    (if (= exp 0)
+        acc
+        (let ((acc2 (if (= 1 (bitwise-and exp 1)) (cf-gf256-mul acc base) acc)))
+          (loop (cf-gf256-mul base base) (arithmetic-shift exp -1) acc2)))))
+
+(define (cf-gf256-inv a)
+  (if (= a 0) 0 (cf-gf256-pow a 254)))
+
+(define (cf-gf256-parity mask x)
+  ;; F_2 inner product (parity of bitwise-and mask x) in {0, 1}.
+  (let ((v (bitwise-and mask x)))
+    (let* ((v1 (bitwise-xor v (arithmetic-shift v -4)))
+           (v2 (bitwise-xor v1 (arithmetic-shift v1 -2))))
+      (bitwise-and (bitwise-xor v2 (arithmetic-shift v2 -1)) 1))))
+
+(define (cf-gf256-find-subfields)
+  ;; Return (omega . alpha) where:
+  ;;   omega generates L = GF(4)  (omega^2 + omega + 1 = 0, omega = g^85)
+  ;;   alpha generates E = GF(16) (alpha = g^17, degree 4 over GF(2), alpha not in GF(4))
+  (let ((omega (cf-gf256-pow 2 85))
+        (alpha (cf-gf256-pow 2 17)))
+    (cons omega alpha)))
+
+;; ── 4. One-Row Parity-Check Detector & C_U vs C_L Separation (one-row.md) ──
+;;
+;; For W = span_F(1, w_gen) (2-dim over F_2) and E = GF(16) = span_F(1, a, a^2, a^3)
+;; (4-dim over F_2), the code C_W consists of all 65,536 maps
+;;   f_{a,b} : W (+) E -> K = GF(256),  (u, v) |-> a*u + b*v,  a, b in GF(256).
+;; The 6 basis vectors of the domain V = W (+) E are:
+;;   (1, 0), (w_gen, 0), (0, 1), (0, alpha), (0, alpha^2), (0, alpha^3).
+
+(define (cf-code-map-matrix w-gen alpha a b)
+  ;; Return 6-element vector of GF(256) images of the 6 domain basis vectors.
+  (let* ((a2 (cf-gf256-mul alpha alpha))
+         (a3 (cf-gf256-mul a2 alpha)))
+    (vector a
+            (cf-gf256-mul a w-gen)
+            b
+            (cf-gf256-mul b alpha)
+            (cf-gf256-mul b a2)
+            (cf-gf256-mul b a3))))
+
+(define (cf-code-map-rank w-gen alpha a b)
+  (let ((m (cf-code-map-matrix w-gen alpha a b)))
+    (cf-gf2-rank (list (vector-ref m 0) (vector-ref m 1)
+                       (vector-ref m 2) (vector-ref m 3)
+                       (vector-ref m 4) (vector-ref m 5)))))
+
+(define (cf-annihilator-elems mask basis-elems)
+  ;; All a in GF(256) such that parity(mask, a * u) = 0 for every u in basis-elems.
+  (let loop ((a 0) (acc '()))
+    (if (= a 256)
+        (reverse acc)
+        (let check-u ((us basis-elems))
+          (cond
+            ((null? us) (loop (+ a 1) (cons a acc)))
+            ((= 0 (cf-gf256-parity mask (cf-gf256-mul a (car us))))
+             (check-u (cdr us)))
+            (else (loop (+ a 1) acc)))))))
+
+(define (cf-gf2-basis rows)
+  ;; Return a reduced GF(2) basis list for `rows`.
+  (let loop ((rem rows) (basis '()))
+    (if (null? rem)
+        basis
+        (let reduce ((x (car rem)) (bs basis))
+          (if (or (= x 0) (null? bs))
+              (if (= x 0)
+                  (loop (cdr rem) basis)
+                  (let ((hb (cf-highest-bit x)))
+                    (let ins ((prev '()) (rest basis))
+                      (if (or (null? rest) (> hb (cf-highest-bit (car rest))))
+                          (loop (cdr rem) (append (reverse prev) (cons x rest)))
+                          (ins (cons (car rest) prev) (cdr rest))))))
+              (let* ((b (car bs))
+                     (hb (cf-highest-bit b)))
+                (if (not (= 0 (bitwise-and x (arithmetic-shift 1 hb))))
+                    (reduce (bitwise-xor x b) (cdr bs))
+                    (reduce x (cdr bs)))))))))
+
+(define (cf-make-mul-table c)
+  ;; Precompute length-256 table of a * c in GF(256) for O(1) lookup.
+  (let ((tbl (make-vector 256 0)))
+    (let loop ((a 0))
+      (if (= a 256)
+          tbl
+          (begin (vector-set! tbl a (cf-gf256-mul a c))
+                 (loop (+ a 1)))))))
+
+(define (cf-annihilator-from-tables mask tables)
+  ;; All a in 0..255 such that parity(mask, tbl[a]) = 0 for every tbl in tables.
+  (let loop ((a 0) (acc '()))
+    (if (= a 256)
+        (reverse acc)
+        (let check-t ((ts tables))
+          (cond
+            ((null? ts) (loop (+ a 1) (cons a acc)))
+            ((= 0 (cf-gf256-parity mask (vector-ref (car ts) a)))
+             (check-t (cdr ts)))
+            (else (loop (+ a 1) acc)))))))
+
+(define (cf-one-row-forced-checks-tables t-id t-w t-a t-a2 t-a3 mask)
+  (let* ((a-kept (cf-annihilator-from-tables mask (list t-id t-w)))
+         (b-kept (cf-annihilator-from-tables mask (list t-id t-a t-a2 t-a3)))
+         (kept-count (* (length a-kept) (length b-kept)))
+         (a-basis (cf-gf2-basis a-kept))
+         (b-basis (cf-gf2-basis b-kept))
+         (img-a (let loop-a ((as a-basis) (acc '()))
+                  (if (null? as)
+                      acc
+                      (let ((a (car as)))
+                        (loop-a (cdr as)
+                                (cons a (cons (vector-ref t-w a) acc)))))))
+         (img-all (let loop-b ((bs b-basis) (acc img-a))
+                    (if (null? bs)
+                        acc
+                        (let ((b (car bs)))
+                          (loop-b (cdr bs)
+                                  (cons b
+                                        (cons (vector-ref t-a b)
+                                              (cons (vector-ref t-a2 b)
+                                                    (cons (vector-ref t-a3 b) acc)))))))))
+         (joint-rank (cf-gf2-rank-capped img-all 8))
+         (forced-dim (- 8 joint-rank))
+         (forced-nonzero (- (arithmetic-shift 1 forced-dim) 1)))
+    (list (cons 'kept kept-count)
+          (cons 'joint-rank joint-rank)
+          (cons 'forced-dim forced-dim)
+          (cons 'forced-nonzero forced-nonzero))))
+
+(define (cf-one-row-forced-checks w-gen alpha mask)
+  (let* ((a2 (cf-gf256-mul alpha alpha))
+         (a3 (cf-gf256-mul a2 alpha)))
+    (cf-one-row-forced-checks-tables
+      (cf-make-mul-table 1)
+      (cf-make-mul-table w-gen)
+      (cf-make-mul-table alpha)
+      (cf-make-mul-table a2)
+      (cf-make-mul-table a3)
+      mask)))
+
+(define (cf-proportional-pair-rank w-gen alpha a b c)
+  ;; Rank of horizontal block [ A  c*A ] (one-row.md §5 proportional pair test).
+  (let* ((m1 (cf-code-map-matrix w-gen alpha a b))
+         (m2 (cf-code-map-matrix w-gen alpha (cf-gf256-mul c a) (cf-gf256-mul c b))))
+    (cf-gf2-rank (list (vector-ref m1 0) (vector-ref m1 1)
+                       (vector-ref m1 2) (vector-ref m1 3)
+                       (vector-ref m1 4) (vector-ref m1 5)
+                       (vector-ref m2 0) (vector-ref m2 1)
+                       (vector-ref m2 2) (vector-ref m2 3)
+                       (vector-ref m2 4) (vector-ref m2 5)))))
+
+(define (cf-verify-cu-cl-separation)
+  ;; Certify the complete one-row.md §3-§4 separation between C_U and C_L
+  ;; across all 255 nonzero parity checks and proportional pairs.
+  (let* ((sf (cf-gf256-find-subfields))
+         (omega (car sf))
+         (alpha (cdr sf))
+         (a2 (cf-gf256-mul alpha alpha))
+         (a3 (cf-gf256-mul a2 alpha))
+         (t-id (cf-make-mul-table 1))
+         (t-om (cf-make-mul-table omega))
+         (t-a  (cf-make-mul-table alpha))
+         (t-a2 (cf-make-mul-table a2))
+         (t-a3 (cf-make-mul-table a3))
+         ;; Verify all 255 nonzero masks on both C_U (w=alpha) and C_L (w=omega)
+         (all-masks-ok
+          (let loop ((mask 1))
+            (if (= mask 256)
+                #t
+                (let ((ru (cf-one-row-forced-checks-tables t-id t-a  t-a t-a2 t-a3 mask))
+                      (rl (cf-one-row-forced-checks-tables t-id t-om t-a t-a2 t-a3 mask)))
+                  (if (and (= (cdr (assq 'kept ru)) 1024)
+                           (= (cdr (assq 'joint-rank ru)) 7)
+                           (= (cdr (assq 'forced-dim ru)) 1)
+                           (= (cdr (assq 'forced-nonzero ru)) 1)
+                           (= (cdr (assq 'kept rl)) 1024)
+                           (= (cdr (assq 'joint-rank rl)) 6)
+                           (= (cdr (assq 'forced-dim rl)) 2)
+                           (= (cdr (assq 'forced-nonzero rl)) 3))
+                      (loop (+ mask 1))
+                      #f)))))
+         ;; 2-matrix witness: (a,b)=(1,0) and (alpha,0) -> rank 3 for C_U vs 4 for C_L
+         (pair-u (cf-proportional-pair-rank alpha alpha 1 0 alpha))
+         (pair-l (cf-proportional-pair-rank omega alpha 1 0 alpha)))
+    (and all-masks-ok (= pair-u 3) (= pair-l 4))))
