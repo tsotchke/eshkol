@@ -1025,12 +1025,23 @@ extern "C" void eshkol_tensor_svd(
 {
     int64_t k = (m < n) ? m : n;
 
-    double* B = (double*)std::malloc((size_t)m * (size_t)n * sizeof(double));
-    if (!B) return;
-    std::memcpy(B, A, (size_t)m * (size_t)n * sizeof(double));
+    /* Store B and V transposed (column-major: col p is contiguous at p*m / p*n)
+     * so Jacobi dot products, Givens rotations, and column norms stream with
+     * unit stride while preserving the exact IEEE-754 evaluation order. */
+    double* BT = (double*)std::malloc((size_t)m * (size_t)n * sizeof(double));
+    double* VT = (double*)std::malloc((size_t)n * (size_t)n * sizeof(double));
+    if (!BT || !VT) {
+        std::free(BT);
+        std::free(VT);
+        return;
+    }
+    for (int64_t i = 0; i < m; i++) {
+        const double* a_row = A + i * n;
+        for (int64_t j = 0; j < n; j++) BT[j * m + i] = a_row[j];
+    }
 
-    std::memset(V, 0, (size_t)n * (size_t)n * sizeof(double));
-    for (int64_t i = 0; i < n; i++) V[i * n + i] = 1.0;
+    std::memset(VT, 0, (size_t)n * (size_t)n * sizeof(double));
+    for (int64_t i = 0; i < n; i++) VT[i * n + i] = 1.0;
 
     const double eps = 1e-15;
     const int max_sweeps = 100;
@@ -1039,11 +1050,15 @@ extern "C" void eshkol_tensor_svd(
         double off_norm = 0.0;
 
         for (int64_t p = 0; p < n - 1; p++) {
+            double* bp_col = BT + p * m;
+            double* vp_col = VT + p * n;
             for (int64_t q = p + 1; q < n; q++) {
+                double* bq_col = BT + q * m;
+                double* vq_col = VT + q * n;
                 double alpha = 0.0, beta = 0.0, gamma = 0.0;
                 for (int64_t i = 0; i < m; i++) {
-                    double bp = B[i * n + p];
-                    double bq = B[i * n + q];
+                    double bp = bp_col[i];
+                    double bq = bq_col[i];
                     alpha += bp * bp;
                     beta  += bq * bq;
                     gamma += bp * bq;
@@ -1066,17 +1081,17 @@ extern "C" void eshkol_tensor_svd(
                 double s = t * c;
 
                 for (int64_t i = 0; i < m; i++) {
-                    double bp = B[i * n + p];
-                    double bq = B[i * n + q];
-                    B[i * n + p] =  c * bp + s * bq;
-                    B[i * n + q] = -s * bp + c * bq;
+                    double bp = bp_col[i];
+                    double bq = bq_col[i];
+                    bp_col[i] =  c * bp + s * bq;
+                    bq_col[i] = -s * bp + c * bq;
                 }
 
                 for (int64_t i = 0; i < n; i++) {
-                    double vp = V[i * n + p];
-                    double vq = V[i * n + q];
-                    V[i * n + p] =  c * vp + s * vq;
-                    V[i * n + q] = -s * vp + c * vq;
+                    double vp = vp_col[i];
+                    double vq = vq_col[i];
+                    vp_col[i] =  c * vp + s * vq;
+                    vq_col[i] = -s * vp + c * vq;
                 }
             }
         }
@@ -1084,10 +1099,16 @@ extern "C" void eshkol_tensor_svd(
         if (off_norm < eps * eps) break;
     }
 
+    for (int64_t j = 0; j < n; j++) {
+        const double* vj_col = VT + j * n;
+        for (int64_t i = 0; i < n; i++) V[i * n + j] = vj_col[i];
+    }
+
     for (int64_t j = 0; j < k; j++) {
+        const double* bj_col = BT + j * m;
         double norm = 0.0;
         for (int64_t i = 0; i < m; i++) {
-            double v = B[i * n + j];
+            double v = bj_col[i];
             norm += v * v;
         }
         norm = std::sqrt(norm);
@@ -1095,7 +1116,7 @@ extern "C" void eshkol_tensor_svd(
 
         if (norm > eps) {
             for (int64_t i = 0; i < m; i++) {
-                U[i * k + j] = B[i * n + j] / norm;
+                U[i * k + j] = bj_col[i] / norm;
             }
         } else {
             for (int64_t i = 0; i < m; i++) {
@@ -1124,7 +1145,8 @@ extern "C" void eshkol_tensor_svd(
         }
     }
 
-    std::free(B);
+    std::free(BT);
+    std::free(VT);
 }
 
 /**

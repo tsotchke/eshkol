@@ -201,12 +201,19 @@ int eshkol_kernel_svd(EshkolKernelArena arena, const EshkolKernelTensor *t, Eshk
 
     int64_t k = (m < n) ? m : n;
 
-    double* B = ek_alloc(arena, t->count, sizeof(double));
-    if (!B) return ESHKOL_KERNEL_MEMORY;
-    if (t->count) memcpy(B, A, t->count * sizeof(double));
+    /* Store B and V transposed (column-major: col p is contiguous at p*m / p*n)
+     * so Jacobi dot products, Givens rotations, and column norms stream with
+     * unit stride while preserving the exact IEEE-754 evaluation order. */
+    double* BT = ek_alloc(arena, t->count, sizeof(double));
+    double* VT = ek_alloc(arena, (size_t)n * (size_t)n, sizeof(double));
+    if (!BT || !VT) return ESHKOL_KERNEL_MEMORY;
+    for (int64_t i = 0; i < m; i++) {
+        const double* a_row = A + i * n;
+        for (int64_t j = 0; j < n; j++) BT[j * m + i] = a_row[j];
+    }
 
-    memset(V, 0, (size_t)n * (size_t)n * sizeof(double));
-    for (int64_t i = 0; i < n; i++) V[i * n + i] = 1.0;
+    memset(VT, 0, (size_t)n * (size_t)n * sizeof(double));
+    for (int64_t i = 0; i < n; i++) VT[i * n + i] = 1.0;
 
     const double eps = 1e-15;
     const int max_sweeps = 100;
@@ -215,11 +222,15 @@ int eshkol_kernel_svd(EshkolKernelArena arena, const EshkolKernelTensor *t, Eshk
         double off_norm = 0.0;
 
         for (int64_t p = 0; p < n - 1; p++) {
+            double* bp_col = BT + p * m;
+            double* vp_col = VT + p * n;
             for (int64_t q = p + 1; q < n; q++) {
+                double* bq_col = BT + q * m;
+                double* vq_col = VT + q * n;
                 double alpha = 0.0, beta = 0.0, gamma = 0.0;
                 for (int64_t i = 0; i < m; i++) {
-                    double bp = B[i * n + p];
-                    double bq = B[i * n + q];
+                    double bp = bp_col[i];
+                    double bq = bq_col[i];
                     alpha += bp * bp;
                     beta  += bq * bq;
                     gamma += bp * bq;
@@ -232,27 +243,27 @@ int eshkol_kernel_svd(EshkolKernelArena arena, const EshkolKernelTensor *t, Eshk
                 if (fabs(gamma) < threshold) continue;
 
                 double zeta = (beta - alpha) / (2.0 * gamma);
-                double t;
+                double t_rot;
                 if (zeta >= 0.0) {
-                    t = 1.0 / (zeta + sqrt(zeta * zeta + 1.0));
+                    t_rot = 1.0 / (zeta + sqrt(zeta * zeta + 1.0));
                 } else {
-                    t = -1.0 / (-zeta + sqrt(zeta * zeta + 1.0));
+                    t_rot = -1.0 / (-zeta + sqrt(zeta * zeta + 1.0));
                 }
-                double c = 1.0 / sqrt(1.0 + t * t);
-                double s = t * c;
+                double c = 1.0 / sqrt(1.0 + t_rot * t_rot);
+                double s_rot = t_rot * c;
 
                 for (int64_t i = 0; i < m; i++) {
-                    double bp = B[i * n + p];
-                    double bq = B[i * n + q];
-                    B[i * n + p] =  c * bp + s * bq;
-                    B[i * n + q] = -s * bp + c * bq;
+                    double bp = bp_col[i];
+                    double bq = bq_col[i];
+                    bp_col[i] =  c * bp + s_rot * bq;
+                    bq_col[i] = -s_rot * bp + c * bq;
                 }
 
                 for (int64_t i = 0; i < n; i++) {
-                    double vp = V[i * n + p];
-                    double vq = V[i * n + q];
-                    V[i * n + p] =  c * vp + s * vq;
-                    V[i * n + q] = -s * vp + c * vq;
+                    double vp = vp_col[i];
+                    double vq = vq_col[i];
+                    vp_col[i] =  c * vp + s_rot * vq;
+                    vq_col[i] = -s_rot * vp + c * vq;
                 }
             }
         }
@@ -260,18 +271,24 @@ int eshkol_kernel_svd(EshkolKernelArena arena, const EshkolKernelTensor *t, Eshk
         if (off_norm < eps * eps) break;
     }
 
+    for (int64_t j = 0; j < n; j++) {
+        const double* vj_col = VT + j * n;
+        for (int64_t i = 0; i < n; i++) V[i * n + j] = vj_col[i];
+    }
+
     for (int64_t j = 0; j < k; j++) {
+        const double* bj_col = BT + j * m;
         double norm = 0.0;
         for (int64_t i = 0; i < m; i++) {
-            double v = B[i * n + j];
-            norm += v * v;
+            double v_el = bj_col[i];
+            norm += v_el * v_el;
         }
         norm = sqrt(norm);
         S[j] = norm;
 
         if (norm > eps) {
             for (int64_t i = 0; i < m; i++) {
-                U[i * k + j] = B[i * n + j] / norm;
+                U[i * k + j] = bj_col[i] / norm;
             }
         } else {
             for (int64_t i = 0; i < m; i++) {
