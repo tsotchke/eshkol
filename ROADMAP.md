@@ -913,8 +913,10 @@ under the same discipline that made `Qubit` linear.
 - [ ] W5 interop wave 2: exactness across the Python/NumPy boundary and a
       silent-demotion CI gate; the definition-of-done rule (external-oracle
       case + Python one-liner per new AD/quantum feature) goes live
-- [ ] qLLM backward completion: `input2` wiring for conv2d/batchnorm/
-      layernorm/attention tape nodes
+- [x] qLLM backward completion: `input2` wiring for conv2d/batchnorm/
+      layernorm/attention tape nodes — verified in `lib/backend/tensor_backward.cpp`
+      (`AD_NODE_CONV2D`, `AD_NODE_BATCHNORM`, `AD_NODE_LAYERNORM`, `AD_NODE_ATTENTION`)
+      and `tests/v1_3_edge_cases/ad_input2_test.esk` (11/11 PASS)
 - [x] SDNC control fine-tuning with an exact forward pass (ADR-0032): the
       constructed interpreter's gate thresholds are fine-tuned while every
       forward step stays exact — a smoothed backward (logistic-perturbed gate,
