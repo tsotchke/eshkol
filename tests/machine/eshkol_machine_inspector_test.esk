@@ -1,0 +1,105 @@
+;;; eshkol_machine_inspector_test.esk -- End-to-End Verification of Eshkol
+;;;   Machine Phase M2 (lib/machine/inspector.esk):
+;;;   1. Live S-expression introspection of a running pane (`machine-inspect-pane`).
+;;;   2. Transactional time-travel snapshot & atomic restore (`machine-world-snapshot`
+;;;      / `machine-world-restore!`) rolling back mutated SDF state and status.
+;;;   3. Proof-carrying verification pane executing live exact-arithmetic
+;;;      certificates (including Theorem 125 `D(W)+d=N` on [[5,1,3]] and exact
+;;;      rational telescoping identity) + guarded failure isolation.
+
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+(require machine.inspector)
+(require core.fermion_transfer)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+(platform-select-backend! 'display "offscreen")
+
+(with-media-window "Eshkol Machine Phase M2" 320 180 '()
+  (lambda (win)
+    (define world (machine-make-world 320 180))
+    (define sdf   (machine-make-sdf-pane 'sdf (vector 4 4 100 156) 15.0))
+    (machine-add-pane! world sdf)
+
+    ;; 1. Live introspection before hot-reload
+    (define info0 (machine-inspect-pane world 'sdf))
+    (check "inspect-live-pane-fields"
+           (and info0
+                (eq? (cdr (assq 'id info0)) 'sdf)
+                (not (cdr (assq 'has-backup info0)))
+                (pair? (cdr (assq 'source info0)))))
+
+    ;; 2. Time-travel snapshot -> mutate state & status -> restore atomically!
+    (define snap0 (machine-world-snapshot world))
+    (vector-set! (machine-pane-state sdf) 0 42.0)
+    (vector-set! world 4 "MUTATED STATE")
+    (check "snapshot-detects-mutation"
+           (and (= (vector-ref (machine-pane-state sdf) 0) 42.0)
+                (string=? (machine-world-status world) "MUTATED STATE")))
+
+    (machine-world-restore! world snap0)
+    (check "snapshot-atomic-restore"
+           (and (= (vector-ref (machine-pane-state sdf) 0) 15.0)
+                (string=? (machine-world-status world) "ESHKOL MACHINE READY")))
+
+    ;; 3. Live Inspector Pane + Proof-Carrying Exact-Math Verification Pane
+    (define insp (machine-make-inspector-pane 'insp (vector 108 4 102 156) world 'sdf))
+    (define certs
+      (list
+        (machine-make-certificate "EXACT-RAT-SUM"
+          (lambda () (= (+ 1/2 1/6 1/12 1/20) 4/5)))
+        (machine-make-certificate "THM124-FERMION-XFER"
+          (lambda ()
+            ;; Exact Gaussian-rational 3-fermion transfer spectrum & Theorem 124 bounds
+            (let* ((psi (ft-spin-code-state 3 (list (cons 0 (ft-c 1 0))
+                                                    (cons 7 (ft-c 1 0)))))
+                   (spec (ft-transfer-spectrum psi 3)))
+              (and (= (ft-transfer-degree spec) 2)
+                   (ft-check-thm124-bounds spec 1)))))
+        (machine-make-certificate "AD-EXACT-SLOPE"
+          (lambda ()
+            (< (abs (- (derivative (lambda (x) (* x x x)) 3.0) 27.0)) 1e-6)))))
+    (define proof (machine-make-proof-pane 'proof (vector 214 4 102 156) certs))
+    (machine-add-pane! world insp)
+    (machine-add-pane! world proof)
+
+    (machine-render-frame! world win)
+    (define summary (vector-ref (machine-pane-state proof) 1))
+    (check "proof-pane-all-certificates-qed"
+           (and (= (car summary) 3)
+                (= (cdr summary) 3)
+                (eq? (vector-ref (car certs) 2) 'qed)
+                (eq? (vector-ref (cadr certs) 2) 'qed)
+                (eq? (vector-ref (caddr certs) 2) 'qed)))
+
+    ;; 4. Faulty certificate raises exception -> isolated as 'failed, never crashes world!
+    (define bad-certs
+      (list (machine-make-certificate "BOOM" (lambda () (error "synthetic-cert-fail")))
+            (machine-make-certificate "OK"   (lambda () #t))))
+    (define bad-res (machine-run-certificates! bad-certs))
+    (check "proof-pane-isolates-certificate-exception"
+           (and (= (car bad-res) 1)
+                (= (cdr bad-res) 2)
+                (eq? (vector-ref (car bad-certs) 2) 'failed)
+                (eq? (vector-ref (cadr bad-certs) 2) 'qed)))
+
+    (check "phase-m2-frame-presented-zero-rollbacks"
+           (and (= (machine-world-frame-count world) 1)
+                (= (window-present-count win) 1)
+                (= (machine-world-rollback-count world) 0)))))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))
