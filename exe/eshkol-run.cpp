@@ -30,7 +30,7 @@
 #include <eshkol/stdlib_identity.h>
 #include <eshkol/strict_source_identity.h>
 #include <eshkol/frontend/ownership.h>
-#include <eshkol/frontend/escape_analyzer.h>
+#include "escape_analyzer.h"
 #include <eshkol/frontend/module_graph.h>
 #include <eshkol/hir/hir.h>
 #include <eshkol/hir/hir_lower_llvm.h>
@@ -2523,7 +2523,7 @@ static bool writeDepfile(const std::string& depfile_path,
     return true;
 }
 
-#include <eshkol/frontend/symbol_visibility_helpers.h>
+#include "symbol_visibility_helpers.h"
 
 // Process require statements (new module system)
 static void process_requires(std::vector<eshkol_ast_t>& asts, const std::string& base_dir, bool debug_mode)

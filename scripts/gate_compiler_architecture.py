@@ -449,9 +449,9 @@ def callable_consumers(sources):
                 continue
             site = {'path': path, 'line': clean.count('\n', 0, m.start())+1, 'function': name}
             sites.append(site)
-            if (path, name) != ('lib/backend/llvm_codegen.cpp', 'codegenClosureCall'):
+            if (path, name) != ('lib/backend/llvm_codegen_closure_call.cpp', 'codegenClosureCall'):
                 findings.append({**site, 'rule': 'callable_bypasses_canonical_dispatch'})
-    if not any((s['path'], s['function']) == ('lib/backend/llvm_codegen.cpp', 'codegenClosureCall') for s in sites):
+    if not any((s['path'], s['function']) == ('lib/backend/llvm_codegen_closure_call.cpp', 'codegenClosureCall') for s in sites):
         findings.append({'rule': 'canonical_callable_dispatch_missing'})
     return findings, sites
 
@@ -525,8 +525,8 @@ def self_test():
     if not ast_routes(h, {**domain, 'rogue.cpp':good})[0]:
         raise AssertionError('raw operation routing bypass survived')
     canonical = 'void codegenClosureCall() { auto closure_ptr = b.CreateLoad(x); b.CreateCall(ft, fp, args); }'
-    if callable_consumers({'lib/backend/llvm_codegen.cpp':canonical})[0]: raise AssertionError('canonical rejected')
-    if not callable_consumers({'lib/backend/llvm_codegen.cpp':canonical, 'new.cpp':canonical.replace('codegenClosureCall', 'rogue')})[0]:
+    if callable_consumers({'lib/backend/llvm_codegen_closure_call.cpp':canonical})[0]: raise AssertionError('canonical rejected')
+    if not callable_consumers({'lib/backend/llvm_codegen_closure_call.cpp':canonical, 'new.cpp':canonical.replace('codegenClosureCall', 'rogue')})[0]:
         raise AssertionError('new callable consumer survived')
     if not callable_consumers({'new.cpp':canonical})[0]: raise AssertionError('duplicate dispatcher name exempted')
     if not callable_consumers({})[0]: raise AssertionError('missing dispatcher passed')

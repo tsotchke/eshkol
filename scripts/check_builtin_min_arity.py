@@ -272,7 +272,8 @@ def main():
         )
         rc = 1
     # Every variadic claim must be declared here AND borne out by its handler.
-    llvm_text = LLVM_CPP.read_text() if LLVM_CPP.exists() else ""
+    llvm_files = sorted((ROOT / "lib" / "backend").glob("llvm_codegen*.cpp"))
+    llvm_text = "\n".join(p.read_text(errors="replace") for p in llvm_files) if llvm_files else LLVM_CPP.read_text() if LLVM_CPP.exists() else ""
     for name in sorted(declared_variadic - set(DECLARED_VARIADIC)):
         print(
             f"FAIL: {name} declares min_arity < 0 in BUILTINS[] but is not in "

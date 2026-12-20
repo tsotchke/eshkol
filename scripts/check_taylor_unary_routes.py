@@ -64,9 +64,15 @@ def check(defs: str, runtime: str, codegen: str, complex_cg: str) -> list[str]:
             return aliases[spelling]
         return unary.get(spelling)
 
-    math_names = sorted(set(MATH_RE.findall(codegen)))
+    math_names_set = set(MATH_RE.findall(codegen))
+    m_tbl = re.search(
+        r"kUnaryMathDispatch\s*=\s*\{(.*?)\};", codegen, re.S)
+    if m_tbl:
+        for _k, target in re.findall(r'\{\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\}', m_tbl.group(1)):
+            math_names_set.add(target)
+    math_names = sorted(math_names_set)
     if not math_names:
-        errors.append("llvm_codegen.cpp: no codegenMathFunction(op, \"...\") call sites parsed")
+        errors.append("llvm_codegen*.cpp: no codegenMathFunction(op, \"...\") call sites parsed")
     for name in math_names:
         if unary_row(name) is None:
             errors.append(f"unary builtin '{name}' is lowered through codegenMathFunction "
@@ -100,10 +106,12 @@ def check(defs: str, runtime: str, codegen: str, complex_cg: str) -> list[str]:
 
 
 def read(repo: Path) -> tuple[str, str, str, str]:
+    codegen_files = sorted((repo / "lib/backend").glob("llvm_codegen*.cpp"))
+    codegen_text = "\n".join(p.read_text(encoding="utf-8") for p in codegen_files)
     return (
         (repo / "lib/core/taylor_recurrences.def").read_text(encoding="utf-8"),
         (repo / "lib/core/runtime_taylor.c").read_text(encoding="utf-8"),
-        (repo / "lib/backend/llvm_codegen.cpp").read_text(encoding="utf-8"),
+        codegen_text,
         (repo / "lib/backend/complex_codegen.cpp").read_text(encoding="utf-8"),
     )
 

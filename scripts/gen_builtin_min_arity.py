@@ -170,6 +170,8 @@ MACRO_INSTANCE = re.compile(
     re.M)
 DISPATCH = re.compile(
     r'func_name == "((?:[^"\\]|\\.)*)"\)\s*co_return\s+(?:\w+_?->)?(\w+)\(op\)')
+TABLE_DISPATCH = re.compile(
+    r'\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*\[\]\([^)]*\)\s*->\s*Value\*\s*\{\s*return\s+(?:self->)?(?:\w+_?->)?(\w+)\(op\);\s*\}\s*\}')
 
 
 def fixed_native_arity(repo):
@@ -177,20 +179,22 @@ def fixed_native_arity(repo):
     lowers through a fixed-arity macro."""
     repo = pathlib.Path(repo)
     system = (repo / SYSTEM_CODEGEN)
-    llvm = (repo / LLVM_CODEGEN)
-    if not system.exists() or not llvm.exists():
+    llvm_files = sorted((repo / "lib/backend").glob("llvm_codegen*.cpp"))
+    if not system.exists() or not llvm_files:
         return {}
     by_method = {}
     for words, method in MACRO_INSTANCE.findall(system.read_text(errors="replace")):
         by_method[method] = ARG_COUNT_WORDS[words]
+    llvm_text = "\n".join(p.read_text(errors="replace") for p in llvm_files)
     out = {}
-    for name, method in DISPATCH.findall(llvm.read_text(errors="replace")):
-        if method in by_method:
-            out[name] = (by_method[method],
-                         "%s: %s is a %s_ARG_BUILTIN"
-                         % (SYSTEM_CODEGEN, method,
-                            [w for w, n in ARG_COUNT_WORDS.items()
-                             if n == by_method[method]][0]))
+    for pat in (DISPATCH, TABLE_DISPATCH):
+        for name, method in pat.findall(llvm_text):
+            if method in by_method:
+                out[name] = (by_method[method],
+                             "%s: %s is a %s_ARG_BUILTIN"
+                             % (SYSTEM_CODEGEN, method,
+                                [w for w, n in ARG_COUNT_WORDS.items()
+                                 if n == by_method[method]][0]))
     return out
 
 
@@ -231,10 +235,10 @@ def _brace_block(text, open_index):
 def zero_argument_lowerings(repo):
     """name -> (0, evidence) for builtins whose inline lowering answers a
     zero-argument call with a value."""
-    path = pathlib.Path(repo) / LLVM_CODEGEN
-    if not path.exists():
+    llvm_files = sorted((pathlib.Path(repo) / "lib/backend").glob("llvm_codegen*.cpp"))
+    if not llvm_files:
         return {}
-    text = path.read_text(errors="replace")
+    text = "\n".join(p.read_text(errors="replace") for p in llvm_files)
     out = {}
     for m in re.finditer(r'func_name == "((?:[^"\\]|\\.)*)"\)\s*\{', text):
         body = _brace_block(text, m.end() - 1)
