@@ -1,0 +1,247 @@
+;;; machine/world.esk -- Eshkol Machine Phase M0: Live Introspectable Scheme
+;;;   Desktop World, Transactional Hot-Reload, Differentiable SDF Canvas, and
+;;;   Embedded REPL Pane.
+;;;
+;;; Combines Schevana's live Scheme-value desktop paradigm with Eshkol's
+;;; deterministic OALR regions, compiler-native AD, and transactional rollback
+;;; safety. Runs identically on Cocoa, X11, headless offscreen CI, Browser
+;;; WASM, and Eshkol OS K5 framebuffers.
+;;;
+;;; All exported bindings use the `machine-` prefix.
+
+(require stdlib)
+(require platform.window)
+(require media.graphics)
+
+(provide
+  machine-default-theme
+  machine-make-world
+  machine-world-panes
+  machine-world-status
+  machine-world-frame-count
+  machine-world-rollback-count
+  machine-make-pane
+  machine-pane-id
+  machine-pane-title
+  machine-pane-state
+  machine-pane-source
+  machine-add-pane!
+  machine-find-pane
+  machine-redefine-pane!
+  machine-make-repl-pane
+  machine-repl-append!
+  machine-make-sdf-pane
+  machine-sdf-optimize-radius!
+  machine-render-frame!)
+
+;; ── 1. Theme & World Representation ────────────────────────────────────────
+;; Theme alist: bg, pane-bg, border, title-bg, fg, accent, error.
+
+(define (machine-default-theme)
+  (list (cons 'bg       (rgb 18 16 24))
+        (cons 'pane-bg  (rgb 28 24 38))
+        (cons 'border   (rgb 122 86 168))
+        (cons 'title-bg (rgb 52 36 74))
+        (cons 'fg       (rgb 236 232 244))
+        (cons 'accent   (rgb 196 92 142))
+        (cons 'error    (rgb 224 72 88))))
+
+(define (machine-theme-color world key)
+  (let ((cell (assq key (vector-ref world 2))))
+    (if cell (cdr cell) (rgb 255 255 255))))
+
+;; World vector layout:
+;;   0: 'eshkol-machine-world
+;;   1: (width . height)
+;;   2: theme alist
+;;   3: panes list
+;;   4: status string
+;;   5: frame-count
+;;   6: rollback-count
+(define (machine-make-world width height)
+  (vector 'eshkol-machine-world
+          (cons width height)
+          (machine-default-theme)
+          '()
+          "ESHKOL MACHINE READY"
+          0
+          0))
+
+(define (machine-world-panes world)          (vector-ref world 3))
+(define (machine-world-status world)         (vector-ref world 4))
+(define (machine-world-frame-count world)    (vector-ref world 5))
+(define (machine-world-rollback-count world) (vector-ref world 6))
+
+;; ── 2. Introspectable Pane Record & Transactional Hot-Reload ───────────────
+;; Pane vector layout:
+;;   0: 'eshkol-machine-pane
+;;   1: id (symbol)
+;;   2: title (string)
+;;   3: rect #(x y w h)
+;;   4: state (arbitrary Scheme value)
+;;   5: render-fn (lambda (win rect state theme) ...)
+;;   6: source (S-expression for live introspection)
+;;   7: backup-render-fn (#f or previous working closure)
+;;   8: backup-source (#f or previous source)
+
+(define (machine-make-pane id title rect state render-fn source)
+  (vector 'eshkol-machine-pane id title rect state render-fn source #f #f))
+
+(define (machine-pane-id p)     (vector-ref p 1))
+(define (machine-pane-title p)  (vector-ref p 2))
+(define (machine-pane-rect p)   (vector-ref p 3))
+(define (machine-pane-state p)  (vector-ref p 4))
+(define (machine-pane-source p) (vector-ref p 6))
+
+(define (machine-add-pane! world pane)
+  (vector-set! world 3 (append (vector-ref world 3) (list pane)))
+  pane)
+
+(define (machine-find-pane world id)
+  (let loop ((ps (vector-ref world 3)))
+    (cond
+      ((null? ps) #f)
+      ((eq? (machine-pane-id (car ps)) id) (car ps))
+      (else (loop (cdr ps))))))
+
+(define (machine-redefine-pane! world id new-render-fn new-source)
+  ;; Transactional hot-reload: preserve previous working closure & source so
+  ;; a faulting render automatically rolls back without crashing the world.
+  (let ((p (machine-find-pane world id)))
+    (if (not p)
+        (error "machine-redefine-pane!: unknown pane" id)
+        (begin
+          (vector-set! p 7 (vector-ref p 5))
+          (vector-set! p 8 (vector-ref p 6))
+          (vector-set! p 5 new-render-fn)
+          (vector-set! p 6 new-source)
+          (vector-set! world 4 (string-append "HOT-RELOADED: " (symbol->string id)))
+          p))))
+
+;; ── 3. Built-In Panes: Embedded REPL & Differentiable SDF Canvas ───────────
+
+(define (machine-make-repl-pane id rect initial-lines)
+  (let ((state (vector initial-lines "eshkol> ")))
+    (machine-make-pane
+      id
+      "REPL"
+      rect
+      state
+      (lambda (win r st theme)
+        (let* ((x (+ (vector-ref r 0) 6))
+               (y (+ (vector-ref r 1) 18))
+               (fg (cdr (assq 'fg theme)))
+               (accent (cdr (assq 'accent theme)))
+               (lines (vector-ref st 0))
+               (prompt (vector-ref st 1)))
+          (let loop ((ls lines) (cy y))
+            (if (null? ls)
+                (media-draw-text! win x cy prompt accent 1)
+                (begin
+                  (media-draw-text! win x cy (car ls) fg 1)
+                  (loop (cdr ls) (+ cy 10)))))))
+      '(lambda (win r st theme) (draw-repl-lines win r st theme)))))
+
+(define (machine-repl-append! pane line)
+  (let ((st (machine-pane-state pane)))
+    (vector-set! st 0 (append (vector-ref st 0) (list line)))))
+
+(define (machine-make-sdf-pane id rect initial-radius)
+  ;; Live SDF circle/ring canvas parameterized by `radius` (differentiable!).
+  (let ((state (vector initial-radius)))
+    (machine-make-pane
+      id
+      "DIFF-SDF"
+      rect
+      state
+      (lambda (win r st theme)
+        (let* ((rx (vector-ref r 0))
+               (ry (+ (vector-ref r 1) 14))
+               (rw (vector-ref r 2))
+               (rh (- (vector-ref r 3) 16))
+               (cx (+ rx (quotient rw 2)))
+               (cy (+ ry (quotient rh 2)))
+               (rad (vector-ref st 0))
+               (accent (cdr (assq 'accent theme)))
+               (fg (cdr (assq 'fg theme))))
+          (let row ((py (+ ry 2)))
+            (if (< py (+ ry (- rh 2)))
+                (let col ((px (+ rx 2)))
+                  (if (< px (+ rx (- rw 2)))
+                      (let* ((dx (- px cx))
+                             (dy (- py cy))
+                             (dist (sqrt (+ (* dx dx) (* dy dy))))
+                             (sdf (- dist rad)))
+                        (cond
+                          ((< (abs sdf) 1.2) (window-set-pixel! win px py fg))
+                          ((< sdf 0.0)       (window-set-pixel! win px py accent)))
+                        (col (+ px 1)))
+                      (row (+ py 1))))))))
+      '(lambda (win r st theme) (render-sdf-circle win r (vector-ref st 0))))))
+
+(define (machine-sdf-optimize-radius! pane target-area lr steps)
+  ;; Compiler-native AD optimization of the live SDF canvas radius so that
+  ;; pi * r^2 matches `target-area`!
+  (let* ((st (machine-pane-state pane))
+         (pi 3.141592653589793)
+         (loss (lambda (r)
+                 (let ((diff (- (* pi r r) target-area)))
+                   (* diff diff)))))
+    (let loop ((i 0) (r (vector-ref st 0)))
+      (if (= i steps)
+          (begin (vector-set! st 0 r) r)
+          (let ((g (derivative loss r)))
+            (loop (+ i 1) (- r (* lr g))))))))
+
+;; ── 4. Zero-GC Frame Compositor with Automatic Exception Rollback ──────────
+
+(define (machine-render-pane! world win pane)
+  (let* ((theme (vector-ref world 2))
+         (r (machine-pane-rect pane))
+         (x (vector-ref r 0)) (y (vector-ref r 1))
+         (w (vector-ref r 2)) (h (vector-ref r 3))
+         (pane-bg  (machine-theme-color world 'pane-bg))
+         (title-bg (machine-theme-color world 'title-bg))
+         (border   (machine-theme-color world 'border))
+         (fg       (machine-theme-color world 'fg)))
+    (window-fill-rect! win x y w h pane-bg)
+    (window-fill-rect! win x y w 14 title-bg)
+    (media-draw-rect-outline! win x y w h border 1)
+    (media-draw-text! win (+ x 4) (+ y 3) (machine-pane-title pane) fg 1)
+    ;; Run the pane's live render closure inside a guard; on fault, roll back
+    ;; to the previous working backup closure and re-render cleanly!
+    (let ((ok (guard (e (#t
+                         (if (vector-ref pane 7)
+                             (begin
+                               (vector-set! pane 5 (vector-ref pane 7))
+                               (vector-set! pane 6 (vector-ref pane 8))
+                               (vector-set! pane 7 #f)
+                               (vector-set! pane 8 #f)
+                               (vector-set! world 6 (+ (vector-ref world 6) 1))
+                               (vector-set! world 4
+                                 (string-append "ROLLBACK: " (symbol->string (machine-pane-id pane))))))
+                         #f))
+                ((vector-ref pane 5) win r (machine-pane-state pane) theme)
+                #t)))
+      (if (not ok)
+          ((vector-ref pane 5) win r (machine-pane-state pane) theme)))))
+
+(define (machine-render-frame! world win)
+  ;; Render one complete deterministic frame and present it to `win`.
+  (let* ((wh (vector-ref world 1))
+         (w (car wh)) (h (cdr wh))
+         (bg (machine-theme-color world 'bg))
+         (title-bg (machine-theme-color world 'title-bg))
+         (fg (machine-theme-color world 'fg)))
+    (window-clear! win bg)
+    (let loop ((ps (vector-ref world 3)))
+      (if (not (null? ps))
+          (begin
+            (machine-render-pane! world win (car ps))
+            (loop (cdr ps)))))
+    ;; Bottom status bar
+    (window-fill-rect! win 0 (- h 14) w 14 title-bg)
+    (media-draw-text! win 4 (- h 11) (vector-ref world 4) fg 1)
+    (window-present! win)
+    (vector-set! world 5 (+ (vector-ref world 5) 1))
+    (vector-ref world 5)))

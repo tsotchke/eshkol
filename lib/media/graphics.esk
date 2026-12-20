@@ -1,0 +1,269 @@
+;;; media/graphics.esk -- Zero-Dependency Font/Text Rasterizer, Alpha-Blended
+;;;   2D Compositor, and Linear Window Scope for the Eshkol Media System
+;;;   (MULTIMEDIA_SYSTEM_ARCHITECTURE.md + ADR-0053).
+;;;
+;;; Runs identically on Cocoa (macOS), X11 (Linux), headless offscreen CI,
+;;; Browser WASM, and Eshkol OS K5 framebuffers with zero external libraries.
+;;;
+;;; All exported bindings use the `media-` prefix (plus `with-media-window`).
+
+(require stdlib)
+(require platform.window)
+
+(provide
+  with-media-window
+  media-blend-rgb
+  media-blend-pixel!
+  media-draw-rect-outline!
+  media-draw-line!
+  media-fill-circle!
+  media-blit-rgba!
+  media-glyph-rows
+  media-draw-char!
+  media-draw-text!
+  media-text-width
+  media-text-height)
+
+;; ── 1. Linear-Safe Window Scope ────────────────────────────────────────────
+
+(define (with-media-window title width height flags proc)
+  ;; Guarantees window-destroy! runs even if `proc` raises an exception.
+  (let ((w (apply window-create (cons title (cons width (cons height flags))))))
+    (dynamic-wind
+      (lambda () #t)
+      (lambda () (proc w))
+      (lambda () (window-destroy! w)))))
+
+;; ── 2. Exact Integer Alpha Blending & 2D Drawing Primitives ────────────────
+
+(define (media-blend-rgb dst src alpha)
+  ;; Alpha in [0..255]: exact integer Porter-Duff src-over blend on 0xRRGGBB.
+  (cond
+    ((<= alpha 0) dst)
+    ((>= alpha 255) src)
+    (else
+     (let* ((inv (- 255 alpha))
+            (dr (rgb-red dst))   (dg (rgb-green dst)) (db (rgb-blue dst))
+            (sr (rgb-red src))   (sg (rgb-green src)) (sb (rgb-blue src))
+            (r (quotient (+ (* sr alpha) (* dr inv)) 255))
+            (g (quotient (+ (* sg alpha) (* dg inv)) 255))
+            (b (quotient (+ (* sb alpha) (* db inv)) 255)))
+       (rgb r g b)))))
+
+(define (media-in-bounds? w x y)
+  (and (>= x 0) (>= y 0) (< x (window-width w)) (< y (window-height w))))
+
+(define (media-blend-pixel! w x y color alpha)
+  (if (media-in-bounds? w x y)
+      (if (>= alpha 255)
+          (window-set-pixel! w x y color)
+          (if (> alpha 0)
+              (let ((dst (window-pixel w x y)))
+                (window-set-pixel! w x y (media-blend-rgb dst color alpha)))))))
+
+(define (media-draw-rect-outline! w x y width height color thickness)
+  (let ((t (if (< thickness 1) 1 thickness)))
+    (window-fill-rect! w x y width t color)
+    (window-fill-rect! w x (+ y (- height t)) width t color)
+    (window-fill-rect! w x y t height color)
+    (window-fill-rect! w (+ x (- width t)) y t height color)))
+
+(define (media-draw-line! w x0 y0 x1 y1 color)
+  ;; Exact integer Bresenham line rasterizer.
+  (let* ((dx (abs (- x1 x0)))
+         (dy (- (abs (- y1 y0))))
+         (sx (if (< x0 x1) 1 -1))
+         (sy (if (< y0 y1) 1 -1)))
+    (let loop ((cx x0) (cy y0) (err (+ dx dy)))
+      (if (media-in-bounds? w cx cy)
+          (window-set-pixel! w cx cy color))
+      (if (not (and (= cx x1) (= cy y1)))
+          (let* ((e2 (* 2 err))
+                 (nx (if (>= e2 dy) (+ cx sx) cx))
+                 (err1 (if (>= e2 dy) (+ err dy) err))
+                 (ny (if (<= e2 dx) (+ cy sy) cy))
+                 (err2 (if (<= e2 dx) (+ err1 dx) err1)))
+            (loop nx ny err2))))))
+
+(define (media-fill-circle! w cx cy radius color)
+  (let ((r2 (* radius radius)))
+    (let row ((dy (- radius)))
+      (if (<= dy radius)
+          (let col ((dx (- radius)))
+            (if (<= dx radius)
+                (begin
+                  (if (<= (+ (* dx dx) (* dy dy)) r2)
+                      (let ((px (+ cx dx)) (py (+ cy dy)))
+                        (if (media-in-bounds? w px py)
+                            (window-set-pixel! w px py color))))
+                  (col (+ dx 1)))
+                (row (+ dy 1))))))))
+
+(define (media-blit-rgba! w dst-x dst-y src-w src-h rgba-vec)
+  ;; Blit a flat RGBA byte vector (length 4*src-w*src-h) onto `w` with alpha.
+  (let row ((sy 0))
+    (if (< sy src-h)
+        (let col ((sx 0))
+          (if (< sx src-w)
+              (let* ((idx (* 4 (+ (* sy src-w) sx)))
+                     (r (vector-ref rgba-vec idx))
+                     (g (vector-ref rgba-vec (+ idx 1)))
+                     (b (vector-ref rgba-vec (+ idx 2)))
+                     (a (vector-ref rgba-vec (+ idx 3))))
+                (media-blend-pixel! w (+ dst-x sx) (+ dst-y sy) (rgb r g b) a)
+                (col (+ sx 1)))
+              (row (+ sy 1)))))))
+
+;; ── 3. Built-In Zero-Dependency 8x8 ASCII Bitmap Font (Codes 32..126) ──────
+;; Each glyph is a vector of 8 row bitmasks (MSB bit 7 = leftmost pixel).
+;; Compact table covering uppercase/lowercase/digits/punctuation for REPL,
+;; code editors, status bars, and OS K5 framebuffers.
+
+(define +media-font-table+
+  (list
+    ;; Space & core punctuation
+    (cons 32 #(0 0 0 0 0 0 0 0))                   ; ' '
+    (cons 33 #(24 60 60 24 24 0 24 0))             ; '!'
+    (cons 34 #(102 102 36 0 0 0 0 0))              ; '"'
+    (cons 35 #(108 108 254 108 254 108 108 0))     ; '#'
+    (cons 36 #(24 62 96 60 6 124 24 0))            ; '$'
+    (cons 37 #(0 198 204 24 48 102 198 0))         ; '%'
+    (cons 38 #(56 108 56 118 220 204 118 0))       ; '&'
+    (cons 39 #(24 24 48 0 0 0 0 0))                ; '\''
+    (cons 40 #(12 24 48 48 48 24 12 0))            ; '('
+    (cons 41 #(48 24 12 12 12 24 48 0))            ; ')'
+    (cons 42 #(0 102 60 255 60 102 0 0))           ; '*'
+    (cons 43 #(0 24 24 126 24 24 0 0))             ; '+'
+    (cons 44 #(0 0 0 0 0 24 24 48))                ; ','
+    (cons 45 #(0 0 0 126 0 0 0 0))                 ; '-'
+    (cons 46 #(0 0 0 0 0 24 24 0))                 ; '.'
+    (cons 47 #(6 12 24 48 96 192 128 0))           ; '/'
+    ;; Digits 0..9
+    (cons 48 #(124 198 206 222 246 230 124 0))     ; '0'
+    (cons 49 #(48 112 48 48 48 48 252 0))          ; '1'
+    (cons 50 #(120 204 12 56 96 204 252 0))        ; '2'
+    (cons 51 #(120 204 12 56 12 204 120 0))        ; '3'
+    (cons 52 #(28 60 108 204 254 12 30 0))         ; '4'
+    (cons 53 #(252 192 248 12 12 204 120 0))       ; '5'
+    (cons 54 #(56 96 192 248 204 204 120 0))       ; '6'
+    (cons 55 #(252 204 12 24 48 48 48 0))          ; '7'
+    (cons 56 #(120 204 204 120 204 204 120 0))     ; '8'
+    (cons 57 #(120 204 204 124 12 24 112 0))       ; '9'
+    ;; Colon..at
+    (cons 58 #(0 24 24 0 0 24 24 0))               ; ':'
+    (cons 59 #(0 24 24 0 0 24 24 48))              ; ';'
+    (cons 60 #(12 24 48 96 48 24 12 0))            ; '<'
+    (cons 61 #(0 0 126 0 126 0 0 0))               ; '='
+    (cons 62 #(48 24 12 6 12 24 48 0))             ; '>'
+    (cons 63 #(120 204 12 24 24 0 24 0))           ; '?'
+    (cons 64 #(124 198 222 222 222 192 120 0))     ; '@'
+    ;; Uppercase A..Z
+    (cons 65 #(48 120 204 204 252 204 204 0))      ; 'A'
+    (cons 66 #(252 102 102 124 102 102 252 0))     ; 'B'
+    (cons 67 #(60 102 192 192 192 102 60 0))       ; 'C'
+    (cons 68 #(248 108 102 102 102 108 248 0))     ; 'D'
+    (cons 69 #(254 98 104 120 104 98 254 0))       ; 'E'
+    (cons 70 #(254 98 104 120 104 96 240 0))       ; 'F'
+    (cons 71 #(60 102 192 192 206 102 62 0))       ; 'G'
+    (cons 72 #(204 204 204 252 204 204 204 0))     ; 'H'
+    (cons 73 #(120 48 48 48 48 48 120 0))          ; 'I'
+    (cons 74 #(30 12 12 12 204 204 120 0))         ; 'J'
+    (cons 75 #(230 102 108 120 108 102 230 0))     ; 'K'
+    (cons 76 #(240 96 96 96 98 102 254 0))         ; 'L'
+    (cons 77 #(198 238 254 254 214 198 198 0))     ; 'M'
+    (cons 78 #(198 230 246 222 206 198 198 0))     ; 'N'
+    (cons 79 #(56 108 198 198 198 108 56 0))       ; 'O'
+    (cons 80 #(252 102 102 124 96 96 240 0))       ; 'P'
+    (cons 81 #(120 204 204 204 220 120 28 0))      ; 'Q'
+    (cons 82 #(252 102 102 124 108 102 230 0))     ; 'R'
+    (cons 83 #(120 204 224 112 28 204 120 0))      ; 'S'
+    (cons 84 #(252 180 48 48 48 48 120 0))         ; 'T'
+    (cons 85 #(204 204 204 204 204 204 252 0))     ; 'U'
+    (cons 86 #(204 204 204 204 204 120 48 0))      ; 'V'
+    (cons 87 #(198 198 198 214 254 238 198 0))     ; 'W'
+    (cons 88 #(198 198 108 56 56 108 198 0))       ; 'X'
+    (cons 89 #(204 204 204 120 48 48 120 0))       ; 'Y'
+    (cons 90 #(254 198 140 24 50 102 254 0))       ; 'Z'
+    ;; Brackets & underscore
+    (cons 91 #(60 48 48 48 48 48 60 0))            ; '['
+    (cons 92 #(192 96 48 24 12 6 2 0))             ; '\\'
+    (cons 93 #(60 12 12 12 12 12 60 0))            ; ']'
+    (cons 94 #(16 56 108 198 0 0 0 0))             ; '^'
+    (cons 95 #(0 0 0 0 0 0 0 255))                 ; '_'
+    (cons 96 #(48 48 24 0 0 0 0 0))                ; '`'
+    ;; Lowercase a..z
+    (cons 97  #(0 0 120 12 124 204 118 0))         ; 'a'
+    (cons 98  #(224 96 96 124 102 102 220 0))      ; 'b'
+    (cons 99  #(0 0 120 204 192 204 120 0))        ; 'c'
+    (cons 100 #(28 12 12 124 204 204 118 0))       ; 'd'
+    (cons 101 #(0 0 120 204 252 192 120 0))        ; 'e'
+    (cons 102 #(56 108 96 240 96 96 240 0))        ; 'f'
+    (cons 103 #(0 0 118 204 204 124 12 248))       ; 'g'
+    (cons 104 #(224 96 108 118 102 102 230 0))     ; 'h'
+    (cons 105 #(48 0 112 48 48 48 120 0))          ; 'i'
+    (cons 106 #(12 0 12 12 12 204 204 120))        ; 'j'
+    (cons 107 #(224 96 102 108 120 108 230 0))     ; 'k'
+    (cons 108 #(112 48 48 48 48 48 120 0))         ; 'l'
+    (cons 109 #(0 0 204 254 254 214 198 0))        ; 'm'
+    (cons 110 #(0 0 248 204 204 204 204 0))        ; 'n'
+    (cons 111 #(0 0 120 204 204 204 120 0))        ; 'o'
+    (cons 112 #(0 0 220 102 102 124 96 240))       ; 'p'
+    (cons 113 #(0 0 118 204 204 124 12 30))        ; 'q'
+    (cons 114 #(0 0 220 118 102 96 240 0))         ; 'r'
+    (cons 115 #(0 0 124 192 120 12 248 0))         ; 's'
+    (cons 116 #(16 48 124 48 48 52 24 0))          ; 't'
+    (cons 117 #(0 0 204 204 204 204 118 0))        ; 'u'
+    (cons 118 #(0 0 204 204 204 120 48 0))         ; 'v'
+    (cons 119 #(0 0 198 214 254 254 108 0))        ; 'w'
+    (cons 120 #(0 0 198 108 56 108 198 0))         ; 'x'
+    (cons 121 #(0 0 204 204 204 124 12 248))       ; 'y'
+    (cons 122 #(0 0 252 152 48 100 252 0))         ; 'z'
+    (cons 123 #(28 48 48 224 48 48 28 0))          ; '{'
+    (cons 124 #(24 24 24 0 24 24 24 0))            ; '|'
+    (cons 125 #(224 48 48 28 48 48 224 0))         ; '}'
+    (cons 126 #(118 220 0 0 0 0 0 0))))            ; '~'
+
+(define +media-font-fallback+ #(126 129 165 129 129 165 129 126))
+
+(define (media-glyph-rows ch)
+  (let* ((code (char->integer ch))
+         (cell (assv code +media-font-table+)))
+    (if cell (cdr cell) +media-font-fallback+)))
+
+(define (media-draw-char! w x y ch color scale)
+  ;; Rasterize `ch` at (x, y) with integer pixel scale >= 1 (HiDPI ready).
+  (let ((rows (media-glyph-rows ch))
+        (s (if (< scale 1) 1 scale)))
+    (let row-loop ((r 0))
+      (if (< r 8)
+          (let ((bits (vector-ref rows r)))
+            (let col-loop ((c 0))
+              (if (< c 8)
+                  (begin
+                    (if (not (= 0 (bitwise-and bits (arithmetic-shift 1 (- 7 c)))))
+                        (let ((px (+ x (* c s)))
+                              (py (+ y (* r s))))
+                          (if (= s 1)
+                              (if (media-in-bounds? w px py)
+                                  (window-set-pixel! w px py color))
+                              (window-fill-rect! w px py s s color))))
+                    (col-loop (+ c 1)))
+                  (row-loop (+ r 1)))))))))
+
+(define (media-draw-text! w x y text color scale)
+  (let ((n (string-length text))
+        (s (if (< scale 1) 1 scale)))
+    (let loop ((i 0) (cx x) (cy y))
+      (if (< i n)
+          (let ((ch (string-ref text i)))
+            (if (char=? ch #\newline)
+                (loop (+ i 1) x (+ cy (* 10 s)))
+                (begin
+                  (media-draw-char! w cx cy ch color s)
+                  (loop (+ i 1) (+ cx (* 8 s)) cy))))))))
+
+(define (media-text-width text scale)
+  (* (string-length text) 8 (if (< scale 1) 1 scale)))
+
+(define (media-text-height scale)
+  (* 8 (if (< scale 1) 1 scale)))
