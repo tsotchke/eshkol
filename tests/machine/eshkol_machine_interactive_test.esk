@@ -44,6 +44,9 @@
     (machine-render-frame! world win)
     (check "interactive-boot-3-panes" (= (length (machine-world-panes world)) 3))
 
+    ;; Drain initial window-open events (e.g. expose/resize) before keystrokes
+    (machine-pump-events! win world repl sdf)
+
     ;; Type `(radius 12)` + Return via synthetic keyboard events
     (push-string-keys! win "(radius 12)")
     (window-push-event! win 'key-down (key-code-of 'return) 0 13)

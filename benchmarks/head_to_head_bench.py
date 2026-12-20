@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
 """
 benchmarks/head_to_head_bench.py -- Reproducible Head-to-Head Benchmark Suite:
-  Eshkol (Native AOT) vs Python (and JAX / Julia when installed).
+  Eshkol (Native AOT -O2) vs Python (in-process compute time, apples-to-apples).
 
 Measures three axes directly addressing external comparative critiques:
-  1. Higher-Order Scalar & Reverse-Mode AD Throughput (10,000 evals)
-  2. Deterministic Memory (Flat RSS across 100,000 OALR region iterations)
-  3. Exact Rational Harmonic / Telescoping Sum (exact arithmetic vs Fraction)
+  1. Compiler-Native Forward-Mode AD (200,000 evals vs Python Dual-number AD)
+  2. Deterministic Memory (500,000 OALR region iterations vs Python GC list allocs)
+  3. Exact Rational Telescoping Sum (2,000 steps vs Python fractions.Fraction)
 
 Emits JSON + Markdown summary table. Zero external dependencies required.
 """
 import argparse
 import json
+import math
 import os
-import resource
-import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from fractions import Fraction
@@ -25,28 +23,40 @@ from pathlib import Path
 
 ESHKOL_AD_SRC = """
 (define (f x) (+ (* x x x) (* -2.0 x x) (* 3.0 x) (sin x)))
-(let loop ((i 0) (acc 0.0))
-  (if (= i 20000)
-      (begin (display acc) (newline))
-      (let ((x (* 0.0001 (+ i 1))))
-        (loop (+ i 1) (+ acc (derivative f x))))))
+(define t0 (current-jiffy))
+(define res
+  (let loop ((i 0) (acc 0.0))
+    (if (= i 200000)
+        acc
+        (let ((x (* 0.00001 (+ i 1))))
+          (loop (+ i 1) (+ acc (derivative f x)))))))
+(define t1 (current-jiffy))
+(display (* (/ (- t1 t0) (exact->inexact (jiffies-per-second))) 1000.0)) (display " ") (display res) (newline)
 """
 
 ESHKOL_RSS_SRC = """
-(let loop ((i 0) (acc 0))
-  (if (= i 100000)
-      (begin (display acc) (newline))
-      (let ((v (with-region
-                 (let ((xs (list i (+ i 1) (+ i 2) (+ i 3))))
-                   (+ (car xs) (cadr xs))))))
-        (loop (+ i 1) (+ acc v)))))
+(define t0 (current-jiffy))
+(define res
+  (let loop ((i 0) (acc 0))
+    (if (= i 500000)
+        acc
+        (let ((v (with-region
+                   (let ((xs (list i (+ i 1) (+ i 2) (+ i 3))))
+                     (+ (car xs) (cadr xs))))))
+          (loop (+ i 1) (+ acc v))))))
+(define t1 (current-jiffy))
+(display (* (/ (- t1 t0) (exact->inexact (jiffies-per-second))) 1000.0)) (display " ") (display res) (newline)
 """
 
 ESHKOL_RAT_SRC = """
-(let loop ((i 1) (acc 0))
-  (if (> i 400)
-      (begin (display acc) (newline))
-      (loop (+ i 1) (+ acc (/ 1 (* i (+ i 1)))))))
+(define t0 (current-jiffy))
+(define res
+  (let loop ((i 1) (acc 0))
+    (if (> i 2000)
+        acc
+        (loop (+ i 1) (+ acc (/ 1 (* i (+ i 1))))))))
+(define t1 (current-jiffy))
+(display (* (/ (- t1 t0) (exact->inexact (jiffies-per-second))) 1000.0)) (display " ") (display res) (newline)
 """
 
 
@@ -62,9 +72,9 @@ def bench_eshkol(eshkol_run: Path, build_dir: Path, lib_dir: Path, tmp: Path):
     env["ESHKOL_PATH"] = str(lib_dir)
     results = {}
     for name, src in [
-        ("ad_20k", ESHKOL_AD_SRC),
-        ("oalr_100k", ESHKOL_RSS_SRC),
-        ("exact_rat_400", ESHKOL_RAT_SRC),
+        ("ad_200k", ESHKOL_AD_SRC),
+        ("oalr_500k", ESHKOL_RSS_SRC),
+        ("exact_rat_2k", ESHKOL_RAT_SRC),
     ]:
         src_p = tmp / f"{name}.esk"
         bin_p = tmp / f"{name}_bin"
@@ -73,50 +83,71 @@ def bench_eshkol(eshkol_run: Path, build_dir: Path, lib_dir: Path, tmp: Path):
             [str(eshkol_run), "-I", str(lib_dir), "-O", "2", "-o", str(bin_p), f"-L{build_dir}", str(src_p)],
             env=env,
         )
-        # Run 3 times and take median
         times = []
-        out = ""
+        out_val = ""
         for _ in range(3):
-            dt, out = run_timed([str(bin_p)], env=env)
-            times.append(dt)
+            _, stdout = run_timed([str(bin_p)], env=env)
+            parts = stdout.strip().split(None, 1)
+            times.append(float(parts[0]))
+            out_val = parts[1] if len(parts) > 1 else ""
         times.sort()
         results[name] = {
             "compile_ms": round(comp_ms, 2),
             "median_ms": round(times[1], 3),
-            "output": out,
+            "output": out_val,
         }
     return results
 
 
-def bench_python():
-    import math
+class Dual:
+    __slots__ = ("v", "d")
 
-    # 1. Dual-number forward AD (pure Python)
+    def __init__(self, v: float, d: float = 0.0):
+        self.v = v
+        self.d = d
+
+    def __add__(self, o):
+        if isinstance(o, Dual):
+            return Dual(self.v + o.v, self.d + o.d)
+        return Dual(self.v + o, self.d)
+
+    def __mul__(self, o):
+        if isinstance(o, Dual):
+            return Dual(self.v * o.v, self.v * o.d + self.d * o.v)
+        return Dual(self.v * o, self.d * o)
+
+    def __rmul__(self, o):
+        return Dual(o * self.v, o * self.d)
+
+
+def dual_sin(x: Dual) -> Dual:
+    return Dual(math.sin(x.v), math.cos(x.v) * x.d)
+
+
+def bench_python():
     def py_ad():
         acc = 0.0
-        for i in range(20000):
-            x = 0.0001 * (i + 1)
-            # exact derivative of x^3 - 2x^2 + 3x + sin(x)
-            acc += 3.0 * x * x - 4.0 * x + 3.0 + math.cos(x)
+        for i in range(200000):
+            x = Dual(0.00001 * (i + 1), 1.0)
+            y = (x * x * x) + (-2.0 * (x * x)) + (3.0 * x) + dual_sin(x)
+            acc += y.d
         return acc
 
-    # 2. List allocation loop (GC-managed)
     def py_alloc():
         acc = 0
-        for i in range(100000):
+        for i in range(500000):
             xs = [i, i + 1, i + 2, i + 3]
             acc += xs[0] + xs[1]
         return acc
 
-    # 3. Exact Fraction telescoping sum
     def py_rat():
         acc = Fraction(0, 1)
-        for i in range(1, 401):
+        for i in range(1, 2001):
             acc += Fraction(1, i * (i + 1))
         return f"{acc.numerator}/{acc.denominator}"
 
     out = {}
-    for name, fn in [("ad_20k", py_ad), ("oalr_100k", py_alloc), ("exact_rat_400", py_rat)]:
+    for name, fn in [("ad_200k", py_ad), ("oalr_500k", py_alloc), ("exact_rat_2k", py_rat)]:
         times = []
         val = None
         for _ in range(3):
@@ -136,32 +167,26 @@ def main():
     ap.add_argument("--json-out", default="")
     args = ap.parse_args()
 
-    eshkol_run = Path(args.eshkol_run).resolve()
-    build_dir = Path(args.build_dir).resolve()
-    lib_dir = Path(args.lib_dir).resolve()
+    repo = Path.cwd()
+    eshkol_run = (repo / args.eshkol_run).resolve()
+    build_dir = (repo / args.build_dir).resolve()
+    lib_dir = (repo / args.lib_dir).resolve()
 
-    with tempfile.TemporaryDirectory() as td:
-        tmp = Path(td)
-        esh = bench_eshkol(eshkol_run, build_dir, lib_dir, tmp)
-        py = bench_python()
+    with tempfile.TemporaryDirectory(prefix="eshkol_h2h_") as td:
+        esh = bench_eshkol(eshkol_run, build_dir, lib_dir, Path(td))
+    py = bench_python()
 
-    report = {
-        "eshkol_aot": esh,
-        "python": py,
-        "speedups_eshkol_vs_python": {
-            k: round(py[k]["median_ms"] / max(esh[k]["median_ms"], 1e-6), 2)
-            for k in esh
-        },
-        "julia_available": shutil.which("julia") is not None,
-    }
-
-    print("| Benchmark | Eshkol AOT (ms) | Python (ms) | Speedup |")
-    print("|---|---:|---:|---:|")
-    for k in ["ad_20k", "oalr_100k", "exact_rat_400"]:
-        print(f"| {k} | {esh[k]['median_ms']:.3f} | {py[k]['median_ms']:.3f} | {report['speedups_eshkol_vs_python'][k]}x |")
-
+    summary = {"eshkol_aot_O2": esh, "python": py}
     if args.json_out:
-        Path(args.json_out).write_text(json.dumps(report, indent=2))
+        Path(args.json_out).write_text(json.dumps(summary, indent=2) + "\n")
+
+    print("| Benchmark | Eshkol AOT -O2 (ms) | Python (ms) | Speedup |")
+    print("|---|---:|---:|---:|")
+    for k in ["ad_200k", "oalr_500k", "exact_rat_2k"]:
+        em = esh[k]["median_ms"]
+        pm = py[k]["median_ms"]
+        sp = pm / em if em > 0 else 0.0
+        print(f"| {k} | {em:.3f} | {pm:.3f} | {sp:.2f}x |")
 
 
 if __name__ == "__main__":
