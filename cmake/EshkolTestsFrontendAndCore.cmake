@@ -19,6 +19,24 @@ if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/dtoa_sh
     add_test(NAME dtoa_shortest_cpp_test COMMAND dtoa_shortest_cpp_test)
 endif()
 
+# ===== ADR-0066 Phase 1: Binary module interface (.eski) codec & ABI guard =====
+if(ESHKOL_BUILD_TESTS)
+    add_executable(module_interface_test
+        tests/frontend/module_interface_test.cpp
+        lib/frontend/module_interface.cpp
+    )
+    target_include_directories(module_interface_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${ESHKOL_GENERATED_INCLUDE_DIR}
+    )
+    target_compile_features(module_interface_test PRIVATE cxx_std_20)
+    eshkol_apply_common_compile_settings(module_interface_test)
+    add_test(NAME module_interface_test COMMAND module_interface_test)
+    set_tests_properties(module_interface_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+endif()
+
 # ===== ADR-0000 Stage 1: frontend node-identity substrate =====
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/frontend/node_identity_test.cpp")
     add_executable(node_identity_test tests/frontend/node_identity_test.cpp)

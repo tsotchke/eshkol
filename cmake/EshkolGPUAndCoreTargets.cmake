@@ -1712,6 +1712,7 @@ add_library(eshkol-workspace STATIC
   lib/frontend/syntax_datum.cpp
   lib/frontend/diagnostic.cpp
   lib/frontend/library_registry.cpp
+  lib/frontend/module_interface.cpp
   lib/frontend/workspace.cpp
   lib/types/hott_types.cpp
   lib/types/hott_forms.cpp
