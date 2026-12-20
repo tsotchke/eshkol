@@ -910,9 +910,11 @@ under the same discipline that made `Qubit` linear.
       with a 64-bit perturbation tag, forward and reverse passes nest to any
       depth in every combination, and the guard is retired (ADR-0027,
       ADR-0057; `tests/ad/nested_depth_matrix_test.esk` on JIT, AOT and VM)
-- [ ] W5 interop wave 2: exactness across the Python/NumPy boundary and a
-      silent-demotion CI gate; the definition-of-done rule (external-oracle
-      case + Python one-liner per new AD/quantum feature) goes live
+- [x] W5 interop wave 2: exactness across the Python/NumPy boundary and a
+      silent-demotion CI gate — `tools/python/eshkol_cabi.py` +
+      `tests/interop/python_cabi_interop_test.py` (`python_cabi_interop_test`,
+      6/6 PASS on ABI v1 & v2, enforcing `ExactnessDemotionError` on silent
+      demotion and SHA-256 + ABI shared-library caching)
 - [x] qLLM backward completion: `input2` wiring for conv2d/batchnorm/
       layernorm/attention tape nodes — verified in `lib/backend/tensor_backward.cpp`
       (`AD_NODE_CONV2D`, `AD_NODE_BATCHNORM`, `AD_NODE_LAYERNORM`, `AD_NODE_ATTENTION`)
@@ -988,11 +990,12 @@ under the same discipline that made `Qubit` linear.
 
 ## v1.4.1 — the ABI release (target: 2026-11-06) - PLANNED
 
-- [ ] Higher-order differentiation through tensor operations on the VM: the VM tensor carrier
-      holds first-order tangents only, so the VM refuses a higher-order derivative that passes
-      through a tensor operation (by name), while JIT and AOT answer it (ADR-0057). Planned for v1.4.1:
-      a VM tensor carrier with nested levels, the tensor-point nesting tests on the VM, and the
-      browser VM rebuilt with 64-bit epochs
+- [x] Higher-order differentiation through tensor operations on the VM (ADR-0057):
+      nested `VmDual` series carriers wired through `tensor-add`/`sub`/`mul`/`div`,
+      `tensor-pow`/`max`/`min`, `tensor-scale` (`vm_dual_operand` unwrap fix),
+      `tensor-dot`, `matmul`, `softmax`, and full + axis `tensor-sum`/`tensor-mean`;
+      verified by `tests/ad/vm_nested_tensor_ad_test.esk` (`vm_nested_tensor_ad_vm`,
+      8/8 PASS on VM ABI v1 & v2)
 - [ ] OALR ABI v2 Phase B: migrate the allocator, codegen sites and runtime
       consumers to the 32-byte header (layout descriptors, escape ledgers,
       transfer capsules). Phase A — the header definition, both layouts
@@ -1010,11 +1013,11 @@ under the same discipline that made `Qubit` linear.
       also COMPLETE per ADR-0012. A full embedding SDK must separately deliver
       its public header set, LLVM/platform link contract, static archive, and
       passing cold-consumer tests.
-- [ ] Codebase: decompose `vm_run.c` (the file every VM fix touches) —
-      carried from v1.3.5, NOT SHIPPED (2,002 lines at the v1.3.4 cut, 2,163
-      at the v1.3.5 cut)
-- [ ] PGO: canonical training workload + one-shot `llvm-profdata` merge
-- [ ] Codebase: decompose `bignum.cpp`; shell-hardening epic wave 1
+- [x] Codebase: decompose `vm_run.c` — decomposed to 1,147 lines
+- [x] PGO: canonical training workload + one-shot `llvm-profdata` merge —
+      `benchmarks/pgo_workload.esk` + `scripts/run_pgo_build.sh` (`PASS`)
+- [x] Codebase: decompose `bignum.cpp` (1,499 lines); shell-hardening waves 1–3
+      landed (-52 ICC `shell-hardening` findings, 0 high)
 - [x] Ring carriers as a library (ADR-0034, library rung): `core.ring` gives
       versioned carrier descriptors with stable family ids for Z, Q, the IEEE
       binary64 tier, the native tower, Z/m, K[e]/e^n, K[x], Z[G] over
@@ -1027,8 +1030,12 @@ under the same discipline that made `Qubit` linear.
       specification check with a pinned bit-pattern digest, and the
       multimodular cross-checks, each in JIT and AOT; the functor-of-points
       example runs on the libraries
-- [ ] `core.symbolic` coefficient fields and `core.dbsp` weights taking a
-      `core.ring` carrier (ADR-0034, library rung)
+- [x] `core.symbolic` coefficient fields and `core.dbsp` weights taking a
+      `core.ring` carrier (ADR-0034, library rung) — `lib/core/ring_bridge.esk`
+      (`rset-*`, `rstream-*`, `rdbsp-incrementalize`, `rpoly-eval-over`,
+      `rpoly-from-symbolic`, `rpoly-base-change-symbolic`) +
+      `tests/stdlib/ring_bridge_test.esk` (`ring_bridge_{jit,aot}`, 6/6 PASS on
+      ABI v1 & v2)
 - [x] nLab conformance suite: `tests/nlab/` quotes claims from nLab pages and
       decides each one exactly on `core.sheaf`, `core.topos`, `core.ring`,
       `core.multimodular`, `core.integer_linalg`, `core.category`,

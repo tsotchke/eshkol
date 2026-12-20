@@ -1,18 +1,11 @@
 # Eshkol-side assistant goals. Used by `icc next-action --target eshkol-…`
 # to suggest what to work on next when no specific bug is queued.
 #
-# Refreshed post-v1.4.0-connection (2026-12-16): retired shipped v1.2/v1.3
-# release and HTTP/SSE items; added v1.4.1 / v1.5 priorities covering
-# computational algebraic geometry, validated analysis, Lean/mathlib
-# certificate exchange, Julia/JAX competitive benchmarks, and interop.
+# Refreshed on feat/release-gate-dedup (2026-12-20): retired shipped
+# release-gate-dedup, input2 backward, PGO workload, and Python C-ABI interop
+# bridge items; remaining goals reflect genuinely open v1.4.1 / v2.0 work.
 
 goals:
-  - id: v1.4.1-release-gate-dedup
-    priority: high
-    goal: Land fail-closed ctest_gate receipt reuse so parallel domain producers (ESHKOL_PRODUCER_JOBS=5) run without build/*_aot races
-    reason: v1.4.0-connection shipped with ESHKOL_PRODUCER_JOBS=1 to avoid concurrent ctest clobbering; parallel receipt reuse restores fast release verification without weakening fail-closed checks
-    tags: [v1.4.1, ci, release-tooling]
-
   - id: v1.4.1-groebner-finitely-presented-schemes
     priority: high
     goal: Harden core.groebner (Buchberger criteria, reduced bases, multimodular Q, F4-style reduction, Hilbert polynomials, syzygies) and wire finitely presented infinite affine/projective schemes and coherent sheaves on top of core.ring
@@ -37,29 +30,11 @@ goals:
     reason: Brings continuous infinite-dimensional analysis into Eshkol's machine-checkable envelope with proven remainder bounds
     tags: [v1.4.1, math, rigorous-numerics, taylor-models]
 
-  - id: v1.4.1-python-cabi-kernel-interop
-    priority: medium
-    goal: Ship a drop-in Python / NumPy / C-ABI shared-library interop bridge so external users can compile and call Eshkol AD/math kernels incrementally without rewriting their codebase
-    reason: Lowers ecosystem adoption friction by letting scientific Python and C++ teams adopt Eshkol per-kernel
-    tags: [v1.4.1, interop, ecosystem, ffi]
-
-  - id: v1.3-input2-conv-batchnorm-layernorm-attention
-    priority: medium
-    goal: Wire `input2` into the AD tape nodes created by the conv2d / batchnorm / layernorm / attention forward sites so gradient flows to both operands
-    reason: "tensor-matmul already does this (verified by ICC matmul_kernel_grad_nonzero probe). The other four kernels emit tape nodes but leave `input2` null; the backward kernels in lib/backend/tensor_backward.cpp already gate on `if (node->input2)`."
-    tags: [v1.4.1, autodiff, codegen]
-
   - id: stdlib-test-coverage-per-module
     priority: medium
     goal: Every module under lib/core has at least one regression test and a "known builtins" entry
     reason: silent stdlib regressions are caught by ICC oracle's stdlib-ready criterion, but only if a test exists for each
     tags: [stdlib, tests]
-
-  - id: v1.3-pgo-workload-and-merge
-    priority: low
-    goal: Pick a canonical PGO training workload + script the llvm-profdata merge step so `cmake -DESHKOL_PGO=use` is one-shot reproducible
-    reason: Build scaffold landed (cmake -DESHKOL_PGO=generate/use); canonical reproducible workload and merge script remain
-    tags: [v1.4.1, pgo, release-tooling]
 
   - id: v2.0-lean4-mathlib-certificate-exchange
     priority: medium
