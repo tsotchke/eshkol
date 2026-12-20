@@ -2245,10 +2245,9 @@ class EshkolRuntime {
                 // `pending` reads 0 before the first transfer. One record is
                 // correct here where native needs a thread_local, because the
                 // browser lite runtime is single-threaded.
-                eshkol_tail_transfer_slot: (() => {
-                    let slot = 0;
-                    return () => (slot || (slot = rt._bump(16 + 32 * 16)));
-                })(),
+                eshkol_tail_transfer_slot: () => {
+                    return rt._tailTransferSlot || (rt._tailTransferSlot = rt._bump(16 + 32 * 16));
+                },
                 // R7RS parameter-object runtime (make-parameter / parameterize):
                 // opaque no-ops in the browser lite runtime (no arena), matching
                 // the other hosted-runtime imports. Full fidelity on native + VM.
@@ -2368,6 +2367,15 @@ class EshkolRuntime {
                 eshkol_continuation_restore_handlers: () => { throw new Error('continuation handlers unsupported in WASM glue'); },
                 eshkol_i128_binary_tagged: () => { throw new Error('i128 arithmetic unsupported in WASM glue'); },
                 eshkol_i128_compare_tagged: () => { throw new Error('i128 comparison unsupported in WASM glue'); },
+                eshkol_i128_neg_tagged: () => { throw new Error('i128 negation unsupported in WASM glue'); },
+                eshkol_complex_atan: () => { throw new Error('Complex atan unsupported in WASM glue'); },
+                eshkol_complex_cos: () => { throw new Error('Complex cos unsupported in WASM glue'); },
+                eshkol_complex_exp: () => { throw new Error('Complex exp unsupported in WASM glue'); },
+                eshkol_complex_log: () => { throw new Error('Complex log unsupported in WASM glue'); },
+                eshkol_complex_sin: () => { throw new Error('Complex sin unsupported in WASM glue'); },
+                eshkol_complex_tan: () => { throw new Error('Complex tan unsupported in WASM glue'); },
+                eshkol_sequence_slot_store: () => { throw new Error('sequence slot store unsupported in WASM glue'); },
+                eshkol_vector_slot_store: () => { throw new Error('vector slot store unsupported in WASM glue'); },
                 eshkol_is_i128_tagged: (v) => {
                     // Match lib/core/i128_runtime.cpp: a HEAP_PTR (8) with
                     // HEAP_SUBTYPE_I128 (25) in its eight-byte object header.
@@ -2686,9 +2694,9 @@ class EshkolRuntime {
                 eshkol_taylor_lift_ad_node:     () => {},
                 eshkol_taylor_project_forward_tangent: () => 0,
                 eshkol_tail_transfer_reset: () => {
-                    const slot = this._tailTransferSlot || 0;
+                    const slot = rt._tailTransferSlot || 0;
                     if (!slot) return;
-                    const dv = new DataView((this.memory || this._importedMemory).buffer);
+                    const dv = new DataView((rt.memory || rt._importedMemory).buffer);
                     dv.setUint32(slot, 0, true);
                     dv.setUint32(slot + 4, 0, true);
                     dv.setUint32(slot + 8, 0, true);

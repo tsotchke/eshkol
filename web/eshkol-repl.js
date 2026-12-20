@@ -2172,6 +2172,15 @@ class EshkolRepl {
                 eshkol_continuation_restore_handlers: () => { throw new Error('continuation handlers unsupported in WASM glue'); },
                 eshkol_i128_binary_tagged: () => { throw new Error('i128 arithmetic unsupported in WASM glue'); },
                 eshkol_i128_compare_tagged: () => { throw new Error('i128 comparison unsupported in WASM glue'); },
+                eshkol_i128_neg_tagged: () => { throw new Error('i128 negation unsupported in WASM glue'); },
+                eshkol_complex_atan: () => { throw new Error('Complex atan unsupported in WASM glue'); },
+                eshkol_complex_cos: () => { throw new Error('Complex cos unsupported in WASM glue'); },
+                eshkol_complex_exp: () => { throw new Error('Complex exp unsupported in WASM glue'); },
+                eshkol_complex_log: () => { throw new Error('Complex log unsupported in WASM glue'); },
+                eshkol_complex_sin: () => { throw new Error('Complex sin unsupported in WASM glue'); },
+                eshkol_complex_tan: () => { throw new Error('Complex tan unsupported in WASM glue'); },
+                eshkol_sequence_slot_store: () => { throw new Error('sequence slot store unsupported in WASM glue'); },
+                eshkol_vector_slot_store: () => { throw new Error('vector slot store unsupported in WASM glue'); },
                 eshkol_is_i128_tagged: (v) => {
                     // Match lib/core/i128_runtime.cpp: a HEAP_PTR (8) with
                     // HEAP_SUBTYPE_I128 (25) in its eight-byte object header.
