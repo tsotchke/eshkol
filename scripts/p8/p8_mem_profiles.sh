@@ -61,7 +61,7 @@ LARGE=$([ "$QUICK" -eq 1 ] && echo 8000 || echo 40000)
 RATIO_MAX="1.6"          # allow modest fixed overhead; a leak blows past this
 ABS_CEIL_MB=600
 
-emit() { python3 -c 'import json,sys;print(json.dumps({"kind":"escape_matrix","name":sys.argv[1],"value":sys.argv[2],"snippet":sys.argv[3][:200],"confidence":0.9}))' "$1" "$2" "$3" >> "$TRACE_FILE"; }
+emit() { : "${TRACE_FILE:?TRACE_FILE not set}"; python3 -c 'import json,sys;print(json.dumps({"kind":"escape_matrix","name":sys.argv[1],"value":sys.argv[2],"snippet":sys.argv[3][:200],"confidence":0.9}))' "$1" "$2" "$3" >> "$TRACE_FILE"; }
 
 # peak RSS in MB for a run of $ESHKOL_RUN -r FILE, or empty on nonzero exit.
 peak_rss_mb() { # file
@@ -160,7 +160,7 @@ done
 TBL="| shape | scope | N_small | N_large | RSS_small(MB) | RSS_large(MB) | ratio | verdict |\n|---|---|---|---|---|---|---|---|\n$ROWS"
 printf "\n== axis-8 workload memory profiles (flat-RSS invariant, RATIO_MAX=$RATIO_MAX) ==\n"
 printf "$TBL" | column -t -s '|' 2>/dev/null || printf "$TBL"
-[ -n "$TABLE" ] && printf "$TBL" > "$TABLE"
+[ -n "$TABLE" ] && { : "${TABLE:?}"; printf "$TBL" > "$TABLE"; }
 
 emit p8_mem_profiles_suite "$([ "$FAIL" -eq 0 ] && echo PASS || echo FAIL)" "pass=$PASS fail=$FAIL"
 echo

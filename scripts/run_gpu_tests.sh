@@ -161,6 +161,7 @@ run_ozaki_certification() {
         *)  cert_bin="$PWD/$BUILD_DIR/eshkol-run" ;;
     esac
     local cert_rc=0 cert_verdict=0
+    : "${CERT_LOG:?CERT_LOG not set}"
     ESHKOL_RUN="$cert_bin" TMPDIR="$ESHKOL_TEST_REPO_ROOT/.scratch" \
         ./tests/gpu/ozaki_certification_gate.sh > "$CERT_LOG" 2>&1 || cert_rc=$?
     gpu_verdict "$CERT_LOG" "ozaki_certification_gate.sh" || cert_verdict=$?
@@ -380,6 +381,7 @@ case "$BUILD_DIR" in
     *)  diff_deps_dir="$ESHKOL_TEST_REPO_ROOT/$BUILD_DIR/_deps" ;;
 esac
 BUILD_DIR_GPU="$diff_gpu_dir" BUILD_DIR_CPU="$diff_cpu_dir" REUSE_BUILDS="$diff_reuse" \
+    : "${ESHKOL_TEST_OUT:?ESHKOL_TEST_OUT not set}"
     GPU_GATE_SOURCE_DEPS_ROOT="$diff_deps_dir" \
     ESHKOL_TEST_TMP_ROOT="$ESHKOL_TEST_REPO_ROOT/.scratch" \
     ./tests/gpu/gpu_correctness_gate.sh > "$ESHKOL_TEST_OUT" 2>&1 || diff_rc=$?

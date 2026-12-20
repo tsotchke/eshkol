@@ -123,6 +123,7 @@ json_escape() {
 emit_event() {
     local name="$1" value="$2" snippet="$3" en ev es
     en=$(json_escape "$name"); ev=$(json_escape "$value"); es=$(json_escape "$snippet")
+    : "${TRACE_FILE:?TRACE_FILE not set}"
     printf '{"kind":"nesting_depth","name":"%s","value":"%s","snippet":"%s","confidence":0.95}\n' \
         "$en" "$ev" "$es" >> "$TRACE_FILE"
 }
