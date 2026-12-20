@@ -255,15 +255,15 @@ int eshkol_kernel_svd(EshkolKernelArena arena, const EshkolKernelTensor *t, Eshk
                 for (int64_t i = 0; i < m; i++) {
                     double bp = bp_col[i];
                     double bq = bq_col[i];
-                    bp_col[i] =  c * bp + s_rot * bq;
-                    bq_col[i] = -s_rot * bp + c * bq;
+                    bp_col[i] = c * bp - s_rot * bq;
+                    bq_col[i] = s_rot * bp + c * bq;
                 }
 
                 for (int64_t i = 0; i < n; i++) {
                     double vp = vp_col[i];
                     double vq = vq_col[i];
-                    vp_col[i] =  c * vp + s_rot * vq;
-                    vq_col[i] = -s_rot * vp + c * vq;
+                    vp_col[i] = c * vp - s_rot * vq;
+                    vq_col[i] = s_rot * vp + c * vq;
                 }
             }
         }
@@ -271,19 +271,40 @@ int eshkol_kernel_svd(EshkolKernelArena arena, const EshkolKernelTensor *t, Eshk
         if (off_norm < eps * eps) break;
     }
 
+    /* Sort all n columns by descending norm before truncating to k = min(m, n)
+     * so wide matrices (m < n) preserve all nonzero singular values/vectors. */
+    double* col_norms = ek_alloc(arena, (size_t)n, sizeof(double));
+    int64_t* col_order = ek_alloc(arena, (size_t)n, sizeof(int64_t));
+    if (!col_norms || !col_order) return ESHKOL_KERNEL_MEMORY;
     for (int64_t j = 0; j < n; j++) {
-        const double* vj_col = VT + j * n;
-        for (int64_t i = 0; i < n; i++) V[i * n + j] = vj_col[i];
-    }
-
-    for (int64_t j = 0; j < k; j++) {
         const double* bj_col = BT + j * m;
         double norm = 0.0;
         for (int64_t i = 0; i < m; i++) {
             double v_el = bj_col[i];
             norm += v_el * v_el;
         }
-        norm = sqrt(norm);
+        col_norms[j] = sqrt(norm);
+        col_order[j] = j;
+    }
+    for (int64_t i = 0; i < n - 1; i++) {
+        for (int64_t j = 0; j < n - 1 - i; j++) {
+            if (col_norms[col_order[j]] < col_norms[col_order[j + 1]]) {
+                int64_t tmp = col_order[j];
+                col_order[j] = col_order[j + 1];
+                col_order[j + 1] = tmp;
+            }
+        }
+    }
+
+    for (int64_t j = 0; j < n; j++) {
+        const double* vj_col = VT + col_order[j] * n;
+        for (int64_t i = 0; i < n; i++) V[i * n + j] = vj_col[i];
+    }
+
+    for (int64_t j = 0; j < k; j++) {
+        int64_t src = col_order[j];
+        const double* bj_col = BT + src * m;
+        double norm = col_norms[src];
         S[j] = norm;
 
         if (norm > eps) {
@@ -296,28 +317,6 @@ int eshkol_kernel_svd(EshkolKernelArena arena, const EshkolKernelTensor *t, Eshk
             }
         }
     }
-
-    for (int64_t i = 0; i < k - 1; i++) {
-        for (int64_t j = 0; j < k - 1 - i; j++) {
-            if (S[j] < S[j + 1]) {
-                double tmp = S[j];
-                S[j] = S[j + 1];
-                S[j + 1] = tmp;
-                for (int64_t r = 0; r < m; r++) {
-                    double t2 = U[r * k + j];
-                    U[r * k + j] = U[r * k + (j + 1)];
-                    U[r * k + (j + 1)] = t2;
-                }
-                for (int64_t r = 0; r < n; r++) {
-                    double t2 = V[r * n + j];
-                    V[r * n + j] = V[r * n + (j + 1)];
-                    V[r * n + (j + 1)] = t2;
-                }
-            }
-        }
-    }
-
-
 
     return 0;
 }

@@ -1083,15 +1083,15 @@ extern "C" void eshkol_tensor_svd(
                 for (int64_t i = 0; i < m; i++) {
                     double bp = bp_col[i];
                     double bq = bq_col[i];
-                    bp_col[i] =  c * bp + s * bq;
-                    bq_col[i] = -s * bp + c * bq;
+                    bp_col[i] = c * bp - s * bq;
+                    bq_col[i] = s * bp + c * bq;
                 }
 
                 for (int64_t i = 0; i < n; i++) {
                     double vp = vp_col[i];
                     double vq = vq_col[i];
-                    vp_col[i] =  c * vp + s * vq;
-                    vq_col[i] = -s * vp + c * vq;
+                    vp_col[i] = c * vp - s * vq;
+                    vq_col[i] = s * vp + c * vq;
                 }
             }
         }
@@ -1099,19 +1099,47 @@ extern "C" void eshkol_tensor_svd(
         if (off_norm < eps * eps) break;
     }
 
-    for (int64_t j = 0; j < n; j++) {
-        const double* vj_col = VT + j * n;
-        for (int64_t i = 0; i < n; i++) V[i * n + j] = vj_col[i];
+    /* Compute norms of ALL n rotated columns and sort all n columns in
+     * descending norm order BEFORE truncating to k = min(m, n), so wide
+     * matrices (m < n) never drop nonzero singular vectors. */
+    double* col_norms = (double*)std::malloc((size_t)n * sizeof(double));
+    int64_t* col_order = (int64_t*)std::malloc((size_t)n * sizeof(int64_t));
+    if (!col_norms || !col_order) {
+        std::free(col_norms);
+        std::free(col_order);
+        std::free(BT);
+        std::free(VT);
+        return;
     }
-
-    for (int64_t j = 0; j < k; j++) {
+    for (int64_t j = 0; j < n; j++) {
         const double* bj_col = BT + j * m;
         double norm = 0.0;
         for (int64_t i = 0; i < m; i++) {
             double v = bj_col[i];
             norm += v * v;
         }
-        norm = std::sqrt(norm);
+        col_norms[j] = std::sqrt(norm);
+        col_order[j] = j;
+    }
+    for (int64_t i = 0; i < n - 1; i++) {
+        for (int64_t j = 0; j < n - 1 - i; j++) {
+            if (col_norms[col_order[j]] < col_norms[col_order[j + 1]]) {
+                int64_t tmp = col_order[j];
+                col_order[j] = col_order[j + 1];
+                col_order[j + 1] = tmp;
+            }
+        }
+    }
+
+    for (int64_t j = 0; j < n; j++) {
+        const double* vj_col = VT + col_order[j] * n;
+        for (int64_t i = 0; i < n; i++) V[i * n + j] = vj_col[i];
+    }
+
+    for (int64_t j = 0; j < k; j++) {
+        int64_t src = col_order[j];
+        const double* bj_col = BT + src * m;
+        double norm = col_norms[src];
         S[j] = norm;
 
         if (norm > eps) {
@@ -1125,26 +1153,8 @@ extern "C" void eshkol_tensor_svd(
         }
     }
 
-    for (int64_t i = 0; i < k - 1; i++) {
-        for (int64_t j = 0; j < k - 1 - i; j++) {
-            if (S[j] < S[j + 1]) {
-                double tmp = S[j];
-                S[j] = S[j + 1];
-                S[j + 1] = tmp;
-                for (int64_t r = 0; r < m; r++) {
-                    double t2 = U[r * k + j];
-                    U[r * k + j] = U[r * k + (j + 1)];
-                    U[r * k + (j + 1)] = t2;
-                }
-                for (int64_t r = 0; r < n; r++) {
-                    double t2 = V[r * n + j];
-                    V[r * n + j] = V[r * n + (j + 1)];
-                    V[r * n + (j + 1)] = t2;
-                }
-            }
-        }
-    }
-
+    std::free(col_norms);
+    std::free(col_order);
     std::free(BT);
     std::free(VT);
 }
