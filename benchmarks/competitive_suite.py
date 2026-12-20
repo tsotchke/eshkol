@@ -180,6 +180,43 @@ def bench_matmul(eshkol_run, build_dir, lib_dir, work_dir, sizes=(256, 512), ite
         else:
             entry["pytorch_cpu_fp64"] = "UNAVAILABLE"
 
+        # Julia LinearAlgebra FP64 matmul (built-in, zero external packages)
+        julia_bin = shutil.which("julia")
+        if julia_bin:
+            jl_mm = f"""
+using LinearAlgebra
+n = {n}
+A = Float64[((i-1)*n + (j-1)) % 17 / 17.0 for i in 1:n, j in 1:n]
+B = Float64[((i-1)*n + (j-1) + 7) % 17 / 17.0 for i in 1:n, j in 1:n]
+C = A * B  # warm-up
+times = Float64[]
+for _ in 1:{iters}
+    t0 = time_ns()
+    for _ in 1:{inner_iters}
+        C = A * B
+    end
+    push!(times, (time_ns() - t0) / 1e6 / {inner_iters})
+end
+sort!(times)
+p50 = times[clamp(ceil(Int, 0.5 * length(times)), 1, length(times))]
+println("RESULT ", p50)
+"""
+            try:
+                jl = subprocess.run([julia_bin, "-e", jl_mm], capture_output=True, text=True, timeout=120)
+                line = (jl.stdout or "").strip().splitlines()[-1] if jl.stdout else ""
+                if line.startswith("RESULT "):
+                    p50_ms = round(float(line.split()[1]), 4)
+                    entry["julia_cpu_fp64"] = {
+                        "p50_ms": p50_ms,
+                        "gflops_p50": round((flops / (p50_ms * 1e-3)) / 1e9, 2),
+                    }
+                else:
+                    entry["julia_cpu_fp64"] = "UNAVAILABLE"
+            except Exception:
+                entry["julia_cpu_fp64"] = "UNAVAILABLE"
+        else:
+            entry["julia_cpu_fp64"] = "UNAVAILABLE"
+
         results.append(entry)
     return results
 
@@ -401,6 +438,47 @@ def bench_exact_rational(eshkol_run, build_dir, lib_dir, work_dir, iters=5):
         }
     else:
         res["sympy_rational"] = "UNAVAILABLE"
+
+    # Julia built-in exact Rational{Int128} harmonic sum (zero external packages)
+    julia_bin = shutil.which("julia")
+    if julia_bin:
+        jl_rat = f"""
+function harmonic(n)
+    acc = Rational{{Int128}}(0, 1)
+    for k in 1:n
+        acc += Rational{{Int128}}(1, k)
+    end
+    return acc
+end
+r = harmonic({terms})  # warm-up
+times = Float64[]
+for _ in 1:{iters}
+    t0 = time_ns()
+    for _ in 1:{inner_n}
+        r = harmonic({terms})
+    end
+    push!(times, (time_ns() - t0) / 1e6)
+end
+sort!(times)
+p50 = times[clamp(ceil(Int, 0.5 * length(times)), 1, length(times))]
+println("RESULT ", p50, " ", numerator(r), "/", denominator(r))
+"""
+        try:
+            jl = subprocess.run([julia_bin, "-e", jl_rat], capture_output=True, text=True, timeout=120)
+            line = (jl.stdout or "").strip().splitlines()[-1] if jl.stdout else ""
+            if line.startswith("RESULT "):
+                _, p50_s, val_s = line.split()
+                res["julia_rational"] = {
+                    "p50_ms": round(float(p50_s), 4),
+                    "exact_value": val_s,
+                    "exact_match": (eshkol_val == val_s),
+                }
+            else:
+                res["julia_rational"] = "UNAVAILABLE"
+        except Exception:
+            res["julia_rational"] = "UNAVAILABLE"
+    else:
+        res["julia_rational"] = "UNAVAILABLE"
 
     return res
 
