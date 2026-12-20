@@ -16,7 +16,7 @@ export ESHKOL_JIT_CACHE=0 ESHKOL_JIT_COMPILE_THREADS=1
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export ESHKOL_CRC_ROWS="$PROJECT_ROOT/tests/fixtures/blc/crc-rows.txt"
 export ESHKOL_CRC_RESIDUAL="$PROJECT_ROOT/tests/fixtures/blc/crc-residual.txt"
-ROWS="$(wc -l < "$ESHKOL_CRC_ROWS")"
+ROWS="$(wc -l < "$ESHKOL_CRC_ROWS" | tr -d '[:space:]')"
 ARGS=(--no-stdlib -I "$PROJECT_ROOT/lib" -L "$PROJECT_ROOT/lib" -O0)
 TEST="$PROJECT_ROOT/tests/stdlib/crc_checkpoint_test.esk"
 WORK="$ESHKOL_TEST_TMPDIR"
