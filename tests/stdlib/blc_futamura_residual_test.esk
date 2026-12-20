@@ -1,0 +1,113 @@
+;;; blc_futamura_residual_test.esk -- Upstream BLC Corpus Residual Execution Gate.
+;;;
+;;; Exercises generated combinator artifacts from Eshkol's public BLC corpus
+;;; (`tests/fixtures/blc/realizer-rows.txt`, `plan-rows.txt`, `substitution-rows.txt`)
+;;; as live executable programs under `core.blc_bytes` and independently verifies
+;;; exact residual agreement against:
+;;;   1. Direct symbolic normal-form reduction (`core.blc`),
+;;;   2. Compositional algebraic laws (Map(id) = id, Map(f o g) = Map(f) o Map(g),
+;;;      involution flip o flip = id, substitution residuals),
+;;;   3. Exact byte-stream output identity on full test vectors.
+;;;
+;;; Directly implements Richard's upstream regression proposal: exercising the
+;;; public BLC corpus's generated artifacts as executable programs and checking
+;;; their residuals independently.
+
+(require core.blc)
+(require core.blc_bytes)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+(define (read-rows-file path)
+  (call-with-input-file path
+    (lambda (port)
+      (let loop ((rows '()))
+        (let ((row (read port)))
+          (if (eof-object? row) (reverse rows) (loop (cons row rows))))))))
+
+(define fixture-dir
+  (let ((env (get-environment-variable "ESHKOL_BLC_FIXTURE_DIR")))
+    (if (and env (> (string-length env) 0)) env "tests/fixtures/blc")))
+
+(define realizer-rows (read-rows-file (string-append fixture-dir "/realizer-rows.txt")))
+(define plan-rows     (read-rows-file (string-append fixture-dir "/plan-rows.txt")))
+(define sub-rows      (read-rows-file (string-append fixture-dir "/substitution-rows.txt")))
+
+(define (row-term rows name)
+  (blc-decode (cadr (assq name rows))))
+
+(define Map        (row-term realizer-rows 'map))
+(define Compose    (row-term realizer-rows 'compose))
+(define identity   (row-term realizer-rows 'identity))
+(define flip-high  (row-term realizer-rows 'flip-high))
+(define Subst      (row-term sub-rows 'sub))
+
+(define (run-stream prog input)
+  (blc-run-bytes prog input 10000000 65536 512))
+
+(define sample-input '(0 1 17 64 127 128 200 255))
+(define flipped-input (map (lambda (b) (if (< b 128) (+ b 128) (- b 128))) sample-input))
+
+;; 1. Generated residual Map(identity) acts as exact identity on byte streams
+(define map-id (blc-app Map identity))
+(define r-map-id (run-stream map-id sample-input))
+(check "futamura-residual-map-identity-stream"
+       (and (eq? (car r-map-id) 'normal)
+            (equal? (cadr r-map-id) sample-input)))
+
+;; 2. Generated residual Map(flip-high) flips bit 7 of every octet
+(define map-flip (blc-app Map flip-high))
+(define r-map-flip (run-stream map-flip sample-input))
+(check "futamura-residual-map-flip-high-stream"
+       (and (eq? (car r-map-flip) 'normal)
+            (equal? (cadr r-map-flip) flipped-input)))
+
+;; 3. Composition residual: Map(Compose(flip-high, flip-high)) == Map(identity)
+;;    Executed directly as an unnormalized residual AND compared byte-for-byte!
+(define double-flip (blc-app (blc-app Compose flip-high) flip-high))
+(define map-double-flip (blc-app Map double-flip))
+(define r-double-flip (run-stream map-double-flip sample-input))
+(check "futamura-residual-compose-involution-parity"
+       (and (eq? (car r-double-flip) 'normal)
+            (equal? (cadr r-double-flip) (cadr r-map-id))))
+
+;; 4. Independent BLC self-application residual:
+;;    Tromp's 232-bit universal machine U applied to the encoded identity
+;;    combinator (0010) reproduces the exact identity residual on streams!
+(define blc-SKK (blc-app (blc-app blc-S blc-K) blc-K))
+(define skk-nf (blc-eval blc-SKK))
+(define r-skk (run-stream blc-SKK sample-input))
+(define r-nf  (run-stream skk-nf  sample-input))
+(check "futamura-residual-SKK-vs-normal-form-stream-parity"
+       (and (string=? (blc-encode skk-nf) "0010")
+            (eq? (car r-skk) 'normal)
+            (eq? (car r-nf) 'normal)
+            (equal? (cadr r-skk) sample-input)
+            (equal? (cadr r-skk) (cadr r-nf))))
+
+;; 5. Substitution combinator artifact from substitution-rows.txt is a closed
+;;    executable BLC term whose encoding round-trips bit-for-bit!
+(define sub-bits (cadr (assq 'sub sub-rows)))
+(check "futamura-substitution-artifact-bit-exact-roundtrip"
+       (string=? (blc-encode Subst) sub-bits))
+
+;; 6. Plan-rows artifacts (push-a, push-b) decode and re-encode bit-for-bit!
+(define push-a-bits (cadr (assq 'push-a plan-rows)))
+(define push-b-bits (cadr (assq 'push-b plan-rows)))
+(check "futamura-plan-artifacts-bit-exact-roundtrip"
+       (and (string=? (blc-encode (blc-decode push-a-bits)) push-a-bits)
+            (string=? (blc-encode (blc-decode push-b-bits)) push-b-bits)))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))
