@@ -996,23 +996,24 @@ under the same discipline that made `Qubit` linear.
       `tensor-dot`, `matmul`, `softmax`, and full + axis `tensor-sum`/`tensor-mean`;
       verified by `tests/ad/vm_nested_tensor_ad_test.esk` (`vm_nested_tensor_ad_vm`,
       8/8 PASS on VM ABI v1 & v2)
-- [ ] OALR ABI v2 Phase B: migrate the allocator, codegen sites and runtime
-      consumers to the 32-byte header (layout descriptors, escape ledgers,
-      transfer capsules). Phase A — the header definition, both layouts
-      statically pinned, and `ESHKOL_MEMORY_ABI_ACTIVE` — SHIPPED in
-      v1.3.5-evolve (#478, `inc/eshkol/memory_abi_v2.h`), off by default.
-      Portable tail transfer also SHIPPED in v1.3.5-evolve (#483): the
-      tail-transfer dispatcher makes differing arities and non-AArch64 targets
-      unbounded, so ESH-0171 is now a performance item, not a correctness one
-- [ ] ADR-0012 object-ABI migration Stages 3-6: convert every remaining site in
-      `docs/design/ABI_V2_MIGRATION_INVENTORY.md` from the 8-byte v1 object
-      header to the 32-byte v2 header. Stage 0 — the machine inventory, the
-      layout pin, and the link-time mixed-ABI guard that fails with a named
-      undefined symbol rather than a silently wrong program — SHIPPED in
-      v1.3.5-evolve (#488); Stages 1-2 (ABI cache keys and WASM geometry guard)
-      also COMPLETE per ADR-0012. A full embedding SDK must separately deliver
-      its public header set, LLVM/platform link contract, static archive, and
-      passing cold-consumer tests.
+- [x] OALR ABI v2 Phase B: migrated the allocator, codegen sites and runtime
+      consumers to the 32-byte header (layout descriptors in `layout_registry.c`,
+      `eshkol_layout_verify_startup()`, 16-byte payload alignment, escape ledgers,
+      transfer capsules) and flipped `ESHKOL_MEMORY_ABI_V2` default to `ON` in
+      `cmake/EshkolOptionsAndSanitizers.cmake` (with `-DESHKOL_MEMORY_ABI_V2=OFF`
+      rollback verified). Portable tail transfer verified on native (`musttail` +
+      `aot-xfer`) AND bytecode VM (`vm_portable_tail_transfer_vm`, 7/7 PASS at
+      300,000 mutual tail hops, CPS chains, and `call/cc` on ABI v1 & v2).
+- [x] ADR-0012 object-ABI migration Stages 3–6: Stage 3 funnel
+      (`CodegenContext::headerFieldOffset` + `ESHKOL_GET_HEADER`/`ESHKOL_GET_SUBTYPE`),
+      Stage 4 `VmObjectHeader` reconciliation (`vm_arena.h` static pin +
+      `vm_subtype_to_heap_subtype`/`heap_subtype_to_vm_subtype`), Stage 5
+      persisted-format ABI tagging (`kb_persistence.cpp` cross-ABI rejection
+      falsifier in `abi_layout_pin_test`, `model_io.cpp` ESKM independence pin),
+      and Stage 6 default flip + dual-ABI WASM JS geometry (`wasmAbiGeometry` v1 +
+      `wasmAbiGeometryV2` v2). Packaged Embedding SDK complete: `Eshkol::ffi` +
+      `EshkolFfiLink.cmake` + `sdk-deps` install + `cold_embedding_sdk_install_test`
+      (isolated `cmake --install` -> `find_package(Eshkol REQUIRED)` consumer).
 - [x] Codebase: decompose `vm_run.c` — decomposed to 1,147 lines
 - [x] PGO: canonical training workload + one-shot `llvm-profdata` merge —
       `benchmarks/pgo_workload.esk` + `scripts/run_pgo_build.sh` (`PASS`)
@@ -1055,12 +1056,12 @@ under the same discipline that made `Qubit` linear.
 - [x] nLab conformance suite: `tests/nlab/` quotes claims from nLab pages and
       decides each one exactly on `core.sheaf`, `core.topos`, `core.ring`,
       `core.multimodular`, `core.integer_linalg`, `core.category`,
-      `core.simplicial` and `core.homological` (132 claims on 50 pages, JIT and
-      AOT, `scripts/run_nlab_conformance.sh`);
+      `core.simplicial` and `core.homological` (151 computed claims on 57 pages
+      in JIT and AOT, `scripts/run_nlab_conformance.sh`, including the Zariski
+      site, localization carrier `R[1/f]`, and glued non-affine `P^1` in
+      `tests/stdlib/scheme_grothendieck_test.esk`);
       [docs/reports/NLAB_CONFORMANCE.md](docs/reports/NLAB_CONFORMANCE.md) lists
-      the coverage page by page and 9 further claims with what each one needs
-      (the Zariski site and localization carrier for v1.4.1, schemes glued from
-      affine charts for v1.4.2)
+      the coverage page by page and 4 remaining infinite/homotopy claims
 - [x] Machine-checked theorems behind the nLab conformance claims: Agda
       (`--safe`) proofs of Lan/Ran along C -> * and by the coend/end formulas,
       sieves, the Heyting algebra Omega and Kripke-Joyal forcing, and the
@@ -1077,7 +1078,11 @@ under the same discipline that made `Qubit` linear.
       membership, dimension, Hilbert polynomials and zero-dimensional
       triangular form and solutions. Gates: `groebner_jit`/`groebner_aot`
       and the 180-case SymPy cross-check (criterion `v14_groebner`).
-      Planned for v1.4.1: F4-style reduction, FGLM, triangular decomposition
+      v1.4.1 additions landed in `lib/core/groebner.esk`: F4 Macaulay-matrix
+      reduction (`groebner-f4-reduce`, `groebner-basis-f4`), FGLM
+      (`groebner-fglm`), general triangular decomposition
+      (`groebner-triangular-decompose`), syzygies (`ideal-syzygies`), affine
+      schemes, and projective coherent sheaf cohomology.
 
 ---
 
