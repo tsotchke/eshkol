@@ -627,6 +627,9 @@ foreach(_eshkol_codegen_src
     lib/hir/hir_lower_llvm.cpp
     lib/hir/hir_lower_vm.cpp
     lib/hir/hir_opt.cpp
+    lib/hir/hir_diff_net.cpp
+    lib/types/cubical/post_cubical.cpp
+    lib/types/witness_reflection.cpp
     lib/types/type_checker_control.cpp
     lib/types/type_checker_linear.cpp
 )

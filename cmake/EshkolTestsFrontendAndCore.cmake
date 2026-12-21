@@ -172,6 +172,24 @@ if(ESHKOL_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
 
+    add_executable(type_checker_eshkol_core_wiring_test
+        tests/types/type_checker_eshkol_core_wiring_test.cpp
+    )
+    target_include_directories(type_checker_eshkol_core_wiring_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${ESHKOL_GENERATED_INCLUDE_DIR}
+    )
+    target_compile_features(type_checker_eshkol_core_wiring_test PRIVATE cxx_std_20)
+    if(LLVM_LIBRARY_DIRS)
+        target_link_directories(type_checker_eshkol_core_wiring_test PRIVATE ${LLVM_LIBRARY_DIRS})
+    endif()
+    target_link_libraries(type_checker_eshkol_core_wiring_test PRIVATE eshkol-static ${ESHKOL_EXTRA_LINK_LIBS} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+    eshkol_apply_common_compile_settings(type_checker_eshkol_core_wiring_test)
+    add_test(NAME type_checker_eshkol_core_wiring_test COMMAND type_checker_eshkol_core_wiring_test)
+    set_tests_properties(type_checker_eshkol_core_wiring_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+
     if(TARGET eshkol-run)
         add_test(NAME cli_eski_interop_test
             COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/cli_eski_interop_test.sh"

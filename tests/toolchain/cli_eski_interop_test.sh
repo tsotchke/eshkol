@@ -38,5 +38,16 @@ grep -q "eshkol/core/tensor_view.h" "$HDR" || { echo "FAIL: C header missing ten
 grep -q "use, intrinsic :: iso_c_binding" "$F90" || { echo "FAIL: Fortran mod missing iso_c_binding" >&2; exit 1; }
 grep -q 'bind(C, name="scale_add")' "$F90" || { echo "FAIL: Fortran mod missing bind(C) scale_add" >&2; exit 1; }
 
-echo "PASS: cli-emit-eski-c-header-fortran-mod"
+# Live --use-interface consumption + --hir-verify Danos-Regnier proof-net check
+ESHKOL_PATH="$REPO_ROOT/lib" "$ESHKOL_RUN" --no-stdlib --hir-verify --use-interface "$ESKI" -c -o "$WORK/sample_use.o" "$SRC"
+
+# Negative control: corrupted .eski checksum must fail closed
+cp "$ESKI" "$WORK/corrupt.eski"
+printf '\xff\xff\xff\xff' >> "$WORK/corrupt.eski"
+if ESHKOL_PATH="$REPO_ROOT/lib" "$ESHKOL_RUN" --no-stdlib --use-interface "$WORK/corrupt.eski" -c -o "$WORK/bad.o" "$SRC" 2>/dev/null; then
+    echo "FAIL: corrupted .eski was accepted by --use-interface" >&2
+    exit 1
+fi
+
+echo "PASS: cli-emit-eski-c-header-fortran-mod-and-use-interface"
 echo "RESULT: PASS"

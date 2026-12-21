@@ -3906,4 +3906,43 @@ ContinuationTask<TypeCheckResult> TypeChecker::synthesizeLetTask(eshkol_ast_t* e
  * (integer?/real?) and disjunctive ones (list?) are intentionally excluded to
  * keep the refinement sound and conservative.
  */
+bool TypeChecker::checkDirectedOrder(const post_cubical::DirFormula& lhs,
+                                     const post_cubical::DirFormula& rhs) const {
+    return lhs.leq(rhs);
+}
+
+bool TypeChecker::verifyGroebnerWitness(const eshkol::types::ExactPoly& target,
+                                        const std::vector<eshkol::types::ExactPoly>& generators,
+                                        const std::vector<eshkol::types::ExactPoly>& cofactors) {
+    auto res = eshkol::types::verify_groebner_cofactors(target, generators, cofactors);
+    if (!res.valid) {
+        addError("Gröbner witness verification failed: " + res.reason);
+        return false;
+    }
+    return true;
+}
+
+bool TypeChecker::verifyFarkasWitness(const std::vector<std::vector<eshkol::types::ExactRat>>& A,
+                                      const std::vector<eshkol::types::ExactRat>& b,
+                                      const std::vector<eshkol::types::ExactRat>& y) {
+    auto res = eshkol::types::verify_farkas_unsat(A, b, y);
+    if (!res.valid) {
+        addError("Farkas UNSAT witness verification failed: " + res.reason);
+        return false;
+    }
+    return true;
+}
+
+bool TypeChecker::verifyIntervalWitness(eshkol::types::ExactRat inner_lo,
+                                        eshkol::types::ExactRat inner_hi,
+                                        eshkol::types::ExactRat outer_lo,
+                                        eshkol::types::ExactRat outer_hi) {
+    auto res = eshkol::types::verify_interval_inclusion(inner_lo, inner_hi, outer_lo, outer_hi);
+    if (!res.valid) {
+        addError("Interval enclosure witness verification failed: " + res.reason);
+        return false;
+    }
+    return true;
+}
+
 } // namespace eshkol::hott

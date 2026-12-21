@@ -38,6 +38,7 @@
 #include <eshkol/hir/hir_lower_llvm.h>
 #include <eshkol/hir/hir_lower_vm.h>
 #include <eshkol/hir/hir_opt.h>
+#include <eshkol/hir/hir_diff_net.h>
 #include <eshkol/pkg/subprocess.h>
 
 #include <eshkol/llvm_backend.h>
@@ -1436,6 +1437,7 @@ static struct option long_options[] = {
     {"emit-interface", required_argument, nullptr, 279},
     {"emit-c-header", required_argument, nullptr, 280},
     {"emit-fortran-mod", required_argument, nullptr, 281},
+    {"use-interface", required_argument, nullptr, 282},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -1643,6 +1645,7 @@ static void print_help(int x = 0)
         "\t--emit-interface PATH = Emit versioned binary .eski module interface to PATH.\n"
         "\t--emit-c-header PATH = Emit C11 interop header (.h) for exported symbols to PATH.\n"
         "\t--emit-fortran-mod PATH = Emit Fortran 2008 ISO_C_BINDING module (.f90) to PATH.\n"
+        "\t--use-interface PATH = Load and ABI-validate a precompiled .eski module interface.\n"
         "\t--dump-ir:[-i] = Dumps the IR into a .ll file.\n"
         "\t--output:[-o] = Set the output path. The artifact kind follows the\n"
         "\t    other flags: a native binary by default, a relocatable object\n"
@@ -3206,6 +3209,7 @@ static int eshkol_run_main(int argc, char **argv)
     const char* emit_interface_path = nullptr;
     const char* emit_c_header_path = nullptr;
     const char* emit_fortran_mod_path = nullptr;
+    std::vector<std::string> use_interface_paths;
     uint8_t dump_ir = 0;
     uint8_t compile_only = 0;
     uint8_t shared_lib = 0;
@@ -3296,6 +3300,9 @@ static int eshkol_run_main(int argc, char **argv)
             break;
         case 281:
             emit_fortran_mod_path = optarg;
+            break;
+        case 282:
+            if (optarg && *optarg) use_interface_paths.emplace_back(optarg);
             break;
         case 'd':
             debug_mode = 1;
@@ -4679,6 +4686,21 @@ static int eshkol_run_main(int argc, char **argv)
         }
     }
 
+    // ADR-0066: Validate and consume any explicitly supplied .eski interfaces
+    // (fail-closed on cross-ABI mismatch or corrupted FNV-1a checksum).
+    for (const auto& ipath : use_interface_paths) {
+        auto ires = eshkol::frontend::readModuleInterfaceFile(ipath, /*require_current_abi=*/true);
+        if (!ires.ok) {
+            eshkol_error("Failed to load .eski interface '%s': %s", ipath.c_str(), ires.error.c_str());
+            eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
+            return 1;
+        }
+        eshkol_debug("Loaded verified .eski interface '%s' (module=%s, abi=v%u, exports=%zu)",
+                     ipath.c_str(), ires.iface.module_name.c_str(),
+                     static_cast<unsigned>(ires.iface.abi.abi_version),
+                     ires.iface.exports.size());
+    }
+
     // ADR-0004 / ADR-0066 Typed HIR elaboration, verification, erasure, and optional direct lowering
     if (!asts.empty() && (dump_hir || hir_verify || hir_opt_explicit || hir_lower_ll_path || hir_lower_eskb_path || strict_resources)) {
         auto t_hir0 = esh0103_now();
@@ -4687,6 +4709,32 @@ static int eshkol_run_main(int argc, char **argv)
         typed_hir.set_strict_types(strict_types != 0);
         eshkol::hir::HirVerifier hir_verifier;
         eshkol::hir::VerificationResult hir_res = hir_verifier.verify(typed_hir);
+        if (hir_verify) {
+            eshkol::hir::DillProofNet net;
+            for (const auto& hn : typed_hir.all_nodes()) {
+                if (hn.kind == eshkol::hir::HirKind::CoDerelict ||
+                    hn.kind == eshkol::hir::HirKind::CoContract ||
+                    hn.kind == eshkol::hir::HirKind::CoWeaken) {
+                    eshkol::hir::ProofNetNode pn;
+                    pn.id = static_cast<uint32_t>(net.nodes.size());
+                    pn.kind = (hn.kind == eshkol::hir::HirKind::CoDerelict)
+                                  ? eshkol::hir::ProofNetLinkKind::CoDerelict
+                              : (hn.kind == eshkol::hir::HirKind::CoContract)
+                                  ? eshkol::hir::ProofNetLinkKind::CoContract
+                                  : eshkol::hir::ProofNetLinkKind::CoWeaken;
+                    net.nodes.push_back(std::move(pn));
+                }
+            }
+            if (!net.nodes.empty()) {
+                auto dr = eshkol::hir::verify_danos_regnier(net);
+                if (!dr.valid) {
+                    eshkol_error("DiLL proof-net Danos-Regnier verification failed: %s",
+                                 dr.reason.c_str());
+                    eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
+                    return 1;
+                }
+            }
+        }
         eshkol::hir::HirEraser hir_eraser;
         eshkol::hir::HirModule erased_hir = hir_eraser.erase(typed_hir);
         eshkol::hir::HirOptStats hstats{};

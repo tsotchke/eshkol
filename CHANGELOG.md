@@ -19,19 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   region instead of raising at the store.
 - Inspect work spent on accepted, refused and stopped claims with `certcheck --report-work`. (#1015)
 
-## [1.4.0-connection] - 2026-12-04
-
-- JIT and AOT closures returned from nested named lets now retain their
-  own parameters when an unrelated loop mutates a variable with the same
-  name. Readers also observe later writes to the same global, local or
-  parameter, even when the named let itself only reads that binding.
-
 ## [1.4.0-connection] - 2026-12-13
 
 RELEASE CANDIDATE. Planned release date: Sunday, December 13, 2026.
 
 ### Compiler and runtime fixes
 
+- JIT and AOT closures returned from nested named lets now retain their
+  own parameters when an unrelated loop mutates a variable with the same
+  name. Readers also observe later writes to the same global, local or
+  parameter, even when the named let itself only reads that binding.
 - Preserve captured named-let bindings and give each `do` iteration fresh
   locations on every backend (#995, #1002).
 - Read complete tokens and deeply nested values, including data beyond the
