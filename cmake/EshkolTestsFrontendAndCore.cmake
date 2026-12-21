@@ -116,7 +116,46 @@ if(ESHKOL_BUILD_TESTS)
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib"
             PASS_REGULAR_EXPRESSION "RESULT: PASS"
             FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception")
+
+        add_test(NAME sequent_dill_test_jit
+            COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/sequent_dill_test.esk")
+        set_tests_properties(sequent_dill_test_jit PROPERTIES
+            TIMEOUT 120
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib"
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception")
     endif()
+
+    add_executable(witness_reflection_test
+        tests/types/witness_reflection_test.cpp
+        lib/types/witness_reflection.cpp
+    )
+    target_include_directories(witness_reflection_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${ESHKOL_GENERATED_INCLUDE_DIR}
+    )
+    target_compile_features(witness_reflection_test PRIVATE cxx_std_20)
+    eshkol_apply_common_compile_settings(witness_reflection_test)
+    add_test(NAME witness_reflection_test COMMAND witness_reflection_test)
+    set_tests_properties(witness_reflection_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+
+    add_executable(interop_emit_test
+        tests/frontend/interop_emit_test.cpp
+        lib/frontend/interop_emit.cpp
+        lib/frontend/module_interface.cpp
+    )
+    target_include_directories(interop_emit_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${ESHKOL_GENERATED_INCLUDE_DIR}
+    )
+    target_compile_features(interop_emit_test PRIVATE cxx_std_20)
+    eshkol_apply_common_compile_settings(interop_emit_test)
+    add_test(NAME interop_emit_test COMMAND interop_emit_test)
+    set_tests_properties(interop_emit_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
 endif()
 
 # ===== ADR-0000 Stage 1: frontend node-identity substrate =====
