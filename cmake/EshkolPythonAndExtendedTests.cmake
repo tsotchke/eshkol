@@ -3272,6 +3272,12 @@ if(BUILD_TESTING)
         TIMEOUT 120
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|ERROR:|unhandled exception")
+    add_test(NAME vm_portable_tail_transfer_vm
+        COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/vm_portable_tail_transfer_test.esk")
+    set_tests_properties(vm_portable_tail_transfer_vm PROPERTIES
+        TIMEOUT 120
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|ERROR:|unhandled exception")
     add_test(NAME ring_bridge_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/ring_bridge_test.esk"
                 -L"${CMAKE_CURRENT_BINARY_DIR}")
