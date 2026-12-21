@@ -86,10 +86,12 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         owner._stackTop = stackEnd; owner._heapFloor = floor; owner._bumpPtr = floor; owner._exactPrepared = true;
         return { staticEnd, stackBegin, stackEnd, heapFloor: floor };
     }
-    const allocate = size => {
+    const allocate = (size, alignment = 8) => {
         if (!owner._exactPrepared) fail('prepare WASM memory layout before allocation', 'ESH_NUMERIC_ABI');
         size = uint(size);
-        const p = owner._bumpPtr, end = p + align(Math.max(size, 1));
+        const mask = Math.max(8, uint(alignment));
+        const p = (owner._bumpPtr + mask - 1) & ~(mask - 1);
+        const end = p + align(Math.max(size, 1));
         ensure(end); owner._bumpPtr = end;
         new Uint8Array(mem().buffer, p, end - p).fill(0);
         return p;

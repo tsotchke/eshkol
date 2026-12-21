@@ -210,7 +210,7 @@ option(ESHKOL_BUILD_INTEGRATION_TESTS "Build integration tests" OFF)
 # allocation site is migrated yet, so ON and OFF currently produce identical
 # object code apart from the reported ABI version. See
 # docs/design/ABI_V2_MIGRATION_INVENTORY.md.
-option(ESHKOL_MEMORY_ABI_V2 "Select the 32-byte OALR object header (ABI v2)" OFF)
+option(ESHKOL_MEMORY_ABI_V2 "Select the 32-byte OALR object header (ABI v2)" ON)
 option(ESHKOL_ENABLE_ASAN "Enable Address Sanitizer"            OFF)
 option(ESHKOL_ENABLE_UBSAN "Enable Undefined Behavior Sanitizer" OFF)
 option(ESHKOL_ENABLE_TSAN "Enable Thread Sanitizer"              OFF)

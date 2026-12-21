@@ -288,7 +288,7 @@ this change. Nothing proceeds to a broader lane on a red lite lane.
 | Stage 3 — the funnel | COMPLETE | `CodegenContext::headerFieldOffset(...)` + `ESHKOL_GET_HEADER`/`ESHKOL_GET_SUBTYPE` funnel across codegen and runtime |
 | Stage 4 — reconcile duplicate definitions | COMPLETE | `VmObjectHeader` statically pinned as 8-byte VM-private ABI with explicit `vm_subtype_to_heap_subtype`/`heap_subtype_to_vm_subtype` boundary mapping verified in `abi_layout_pin_test` |
 | Stage 5 — persisted formats declare their ABI | COMPLETE | `kb_persistence.cpp` writes & enforces `ESHKOL_MEMORY_ABI_ACTIVE` in ESKB header word 3 (cross-ABI rejection falsifier in `abi_layout_pin_test`); `model_io.cpp` statically pins ESKM wire format as object-ABI independent |
-| Stage 6 — the flip | IN PROGRESS | Flipping `ESHKOL_MEMORY_ABI_V2=ON` default + WASM v2 geometry + dual-ABI gate verification |
+| Stage 6 — the flip | COMPLETE | `ESHKOL_MEMORY_ABI_V2=ON` default in `cmake/EshkolOptionsAndSanitizers.cmake`; dual-ABI WASM JS geometry (`wasmAbiGeometry` v1 + `wasmAbiGeometryV2` v2) in both JS glue files; `-DESHKOL_MEMORY_ABI_V2=OFF` rollback verified |
 
 Rollback throughout is a flag flip: `-DESHKOL_MEMORY_ABI_V2=OFF` restores the v1
 layout in one configure step, because the option is project-wide and the header

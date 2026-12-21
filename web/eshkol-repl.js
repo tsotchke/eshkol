@@ -96,10 +96,12 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         owner._stackTop = stackEnd; owner._heapFloor = floor; owner._bumpPtr = floor; owner._exactPrepared = true;
         return { staticEnd, stackBegin, stackEnd, heapFloor: floor };
     }
-    const allocate = size => {
+    const allocate = (size, alignment = 8) => {
         if (!owner._exactPrepared) fail('prepare WASM memory layout before allocation', 'ESH_NUMERIC_ABI');
         size = uint(size);
-        const p = owner._bumpPtr, end = p + align(Math.max(size, 1));
+        const mask = Math.max(8, uint(alignment));
+        const p = (owner._bumpPtr + mask - 1) & ~(mask - 1);
+        const end = p + align(Math.max(size, 1));
         ensure(end); owner._bumpPtr = end;
         new Uint8Array(mem().buffer, p, end - p).fill(0);
         return p;
@@ -1900,19 +1902,43 @@ class EshkolRepl {
             taggedValueDataOffset: 8,
             taggedValuePaddingOffset: 4,
         });
+        const wasmAbiGeometryV2 = Object.freeze({
+            abiVersion: 2,
+            pointerWidth: 4,
+            objectHeaderSize: 32,
+            objectHeaderAlign: 16,
+            objectPayloadAlign: 16,
+            objectSubtypeOffset: 6,
+            objectFlagsOffset: 7,
+            objectRefCountOffset: 0xffffffff,
+            objectSizeOffset: 0,
+            objectLayoutIdOffset: 4,
+            objectIdOffset: 8,
+            objectHomeOffset: 16,
+            objectAuxOffset: 24,
+            taggedValueSize: 16,
+            taggedValueAlign: 8,
+            taggedValueTypeOffset: 0,
+            taggedValueFlagsOffset: 1,
+            taggedValueReservedOffset: 2,
+            taggedValueDataOffset: 8,
+            taggedValuePaddingOffset: 4,
+        });
 
         const checkWasmAbiGeometry = (...actual) => {
-            const fields = Object.keys(wasmAbiGeometry);
+            const expectedMap = Number(actual[0]) === 2 ? wasmAbiGeometryV2 : wasmAbiGeometry;
+            const fields = Object.keys(expectedMap);
             if (actual.length !== fields.length) {
                 throw new Error(`Eshkol WASM object ABI mismatch: expected ${fields.length} geometry values, got ${actual.length}`);
             }
             for (let i = 0; i < fields.length; i++) {
-                const expected = wasmAbiGeometry[fields[i]] >>> 0;
+                const expected = expectedMap[fields[i]] >>> 0;
                 const got = Number(actual[i]) >>> 0;
                 if (got !== expected) {
                     throw new Error(`Eshkol WASM object ABI mismatch: ${fields[i]} expected ${expected}, got ${got}`);
                 }
             }
+            this._abiVersion = expectedMap.abiVersion;
         };
 
         return {
