@@ -286,6 +286,33 @@ HirNodeId clone_and_opt(const HirModule& src,
             return fused;
         }
     }
+    /* Pass 5c (ADR-0066 APL/Fortran algebraic fusion):
+     *   tensor-reduce-add(tensor-mul(a, b)) -> tensor-dot(a, b)
+     *   tensor-transpose(tensor-transpose(x)) -> x
+     *   tensor-reverse(tensor-reverse(x))     -> x */
+    if (n->kind == HirKind::TensorOp && opt_children.size() == 1) {
+        const HirNode* inner = dst.node(opt_children[0]);
+        if (n->text == "tensor-reduce-add" && inner &&
+            inner->kind == HirKind::TensorOp && inner->text == "tensor-mul" &&
+            inner->children.size() == 2) {
+            HirNodeId dot = make_like(HirKind::TensorOp);
+            HirNode* dn = dst.node(dot);
+            dn->text = "tensor-dot";
+            dn->children = {inner->children[0], inner->children[1]};
+            stats.tensor_ops_fused++;
+            changed = true;
+            memo[id] = dot;
+            return dot;
+        }
+        if ((n->text == "tensor-transpose" || n->text == "tensor-reverse") &&
+            inner && inner->kind == HirKind::TensorOp && inner->text == n->text &&
+            inner->children.size() == 1) {
+            stats.tensor_ops_fused++;
+            changed = true;
+            memo[id] = inner->children[0];
+            return inner->children[0];
+        }
+    }
 
     /* Pass 6: Small pure user-function inlining */
     if (n->kind == HirKind::Call && !n->text.empty()) {

@@ -92,6 +92,31 @@ if(ESHKOL_BUILD_TESTS)
     set_tests_properties(dill_diff_net_test PROPERTIES
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+
+    add_executable(tensor_view_interop_test
+        tests/core/tensor_view_interop_test.cpp
+        lib/core/tensor_view.c
+    )
+    target_include_directories(tensor_view_interop_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${ESHKOL_GENERATED_INCLUDE_DIR}
+    )
+    target_compile_features(tensor_view_interop_test PRIVATE cxx_std_20)
+    eshkol_apply_common_compile_settings(tensor_view_interop_test)
+    add_test(NAME tensor_view_interop_test COMMAND tensor_view_interop_test)
+    set_tests_properties(tensor_view_interop_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+
+    if(TARGET eshkol-run)
+        add_test(NAME apl_array_test_jit
+            COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/apl_array_test.esk")
+        set_tests_properties(apl_array_test_jit PROPERTIES
+            TIMEOUT 120
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib"
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception")
+    endif()
 endif()
 
 # ===== ADR-0000 Stage 1: frontend node-identity substrate =====
