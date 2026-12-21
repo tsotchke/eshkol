@@ -31,6 +31,62 @@ public:
         i64_ty_ = llvm::Type::getInt64Ty(ctx_);
         f64_ty_ = llvm::Type::getDoubleTy(ctx_);
         i1_ty_ = llvm::Type::getInt1Ty(ctx_);
+        ptr_ty_ = llvm::PointerType::getUnqual(ctx_);
+    }
+
+    llvm::Type* llvm_type_for(HirTypeId tid) const {
+        const HirTypeTerm* t = mod_.types().get(tid);
+        if (!t) return i64_ty_;
+        switch (t->kind) {
+            case HirTypeKind::Float64:
+                return f64_ty_;
+            case HirTypeKind::Bool:
+                return i1_ty_;
+            case HirTypeKind::Tensor:
+            case HirTypeKind::TensorView:
+            case HirTypeKind::Borrow:
+                return ptr_ty_;
+            default:
+                return i64_ty_;
+        }
+    }
+
+    bool is_pointer_hir_type(HirTypeId tid) const {
+        const HirTypeTerm* t = mod_.types().get(tid);
+        return t && (t->kind == HirTypeKind::Tensor ||
+                     t->kind == HirTypeKind::TensorView ||
+                     t->kind == HirTypeKind::Borrow);
+    }
+
+    void apply_param_attrs(llvm::Argument& arg, const HirBinding& pb) {
+        if (!is_pointer_hir_type(pb.type)) return;
+        const HirTypeTerm* pt = mod_.types().get(pb.type);
+        const UsageMode eff = (pb.mode != UsageMode::Unrestricted)
+                                  ? pb.mode
+                                  : (pt ? pt->mode : UsageMode::Unrestricted);
+        if (eff == UsageMode::Linear || eff == UsageMode::BorrowedMut ||
+            eff == UsageMode::BorrowedShared) {
+            arg.addAttr(llvm::Attribute::NoAlias);
+            arg.addAttr(llvm::Attribute::NonNull);
+            arg.addAttr(llvm::Attribute::getWithAlignment(ctx_, llvm::Align(16)));
+        }
+        if (eff == UsageMode::BorrowedShared) {
+            arg.addAttr(llvm::Attribute::ReadOnly);
+        }
+    }
+
+    llvm::FunctionType* function_type_for_lambda(const HirNode* ln) const {
+        std::vector<llvm::Type*> param_tys;
+        param_tys.reserve(ln->bindings.size());
+        for (const HirBinding& b : ln->bindings) {
+            param_tys.push_back(llvm_type_for(b.type));
+        }
+        llvm::Type* ret_ty = i64_ty_;
+        const HirTypeTerm* fn_ty = mod_.types().get(ln->type);
+        if (fn_ty && fn_ty->kind == HirTypeKind::Function && !fn_ty->children.empty()) {
+            ret_ty = llvm_type_for(fn_ty->children.back());
+        }
+        return llvm::FunctionType::get(ret_ty, param_tys, false);
     }
 
     bool emit_module(std::string* error_out) {
@@ -47,8 +103,7 @@ public:
             if (!rn || rn->kind != HirKind::Define || rn->text.empty() || rn->children.empty()) continue;
             const HirNode* ln = mod_.node(rn->children[0]);
             if (!ln || ln->kind != HirKind::Lambda) continue;
-            std::vector<llvm::Type*> param_tys(ln->bindings.size(), i64_ty_);
-            llvm::FunctionType* fty = llvm::FunctionType::get(i64_ty_, param_tys, false);
+            llvm::FunctionType* fty = function_type_for_lambda(ln);
             llvm::Function* lfn = llvm::Function::Create(
                 fty, llvm::Function::InternalLinkage, rn->text, lmod_);
             user_funcs_[rn->text] = lfn;
@@ -81,6 +136,7 @@ private:
     llvm::Type* i64_ty_{nullptr};
     llvm::Type* f64_ty_{nullptr};
     llvm::Type* i1_ty_{nullptr};
+    llvm::Type* ptr_ty_{nullptr};
     std::unordered_map<PlaceId, llvm::AllocaInst*> locals_;
     std::unordered_set<PlaceId> captured_places_;
     std::unordered_map<PlaceId, std::pair<llvm::GlobalVariable*, llvm::Type*>> captured_globals_;
@@ -217,8 +273,7 @@ private:
                     }
                 }
                 if (!lfn) {
-                    std::vector<llvm::Type*> param_tys(n->bindings.size(), i64_ty_);
-                    llvm::FunctionType* fty = llvm::FunctionType::get(i64_ty_, param_tys, false);
+                    llvm::FunctionType* fty = function_type_for_lambda(n);
                     lfn = llvm::Function::Create(
                         fty, llvm::Function::InternalLinkage, fname, lmod_);
                     if (!n->text.empty()) {
@@ -235,11 +290,13 @@ private:
                 for (llvm::Argument& arg : lfn->args()) {
                     const HirBinding& pb = n->bindings[idx++];
                     arg.setName(pb.name);
-                    llvm::AllocaInst* slot = create_entry_alloca(lfn, i64_ty_, pb.name);
+                    apply_param_attrs(arg, pb);
+                    llvm::AllocaInst* slot = create_entry_alloca(lfn, arg.getType(), pb.name);
                     builder_.CreateStore(&arg, slot);
                     locals_[pb.place] = slot;
                 }
-                llvm::Value* ret_val = llvm::ConstantInt::get(i64_ty_, 0);
+                llvm::Type* ret_ty = lfn->getReturnType();
+                llvm::Value* ret_val = llvm::Constant::getNullValue(ret_ty);
                 for (size_t i = 0; i < n->children.size(); ++i) {
                     const HirNode* ch = mod_.node(n->children[i]);
                     llvm::Value* v = emit_node(n->children[i], lfn);
@@ -248,7 +305,15 @@ private:
                         ret_val = v;
                     }
                 }
-                builder_.CreateRet(coerce_to_i64(ret_val));
+                if (ret_val->getType() == ret_ty) {
+                    builder_.CreateRet(ret_val);
+                } else if (ret_ty == f64_ty_ && ret_val->getType() == i64_ty_) {
+                    builder_.CreateRet(builder_.CreateSIToFP(ret_val, f64_ty_));
+                } else if (ret_ty == i1_ty_) {
+                    builder_.CreateRet(coerce_to_bool(ret_val));
+                } else {
+                    builder_.CreateRet(coerce_to_i64(ret_val));
+                }
 
                 locals_ = std::move(saved_locals);
                 if (saved_bb) builder_.SetInsertPoint(saved_bb, saved_pt);
@@ -377,9 +442,31 @@ private:
             case HirKind::Move:
             case HirKind::Promote:
             case HirKind::Cast:
-            case HirKind::RefinementGuard: {
+            case HirKind::RefinementGuard:
+            case HirKind::ShiftUp:
+            case HirKind::ShiftDown:
+            case HirKind::Transport: {
                 if (n->children.empty()) return llvm::ConstantInt::get(i64_ty_, 0);
                 return emit_node(n->children[0], fn);
+            }
+
+            case HirKind::CoWeaken:
+                return llvm::ConstantFP::get(f64_ty_, 0.0);
+
+            case HirKind::TensorOp: {
+                if (n->text == "tensor-fma" && n->children.size() == 3) {
+                    llvm::Value* a = emit_node(n->children[0], fn);
+                    llvm::Value* b = emit_node(n->children[1], fn);
+                    llvm::Value* c = emit_node(n->children[2], fn);
+                    if (!a || !b || !c) return nullptr;
+                    if (a->getType() == f64_ty_ && b->getType() == f64_ty_ && c->getType() == f64_ty_) {
+                        llvm::Value* prod = builder_.CreateFMul(a, b, "hir.fma.mul");
+                        return builder_.CreateFAdd(prod, c, "hir.fma.add");
+                    }
+                    return builder_.CreateAdd(builder_.CreateMul(coerce_to_i64(a), coerce_to_i64(b)),
+                                              coerce_to_i64(c), "hir.fma.i");
+                }
+                return llvm::ConstantInt::get(i64_ty_, 0);
             }
 
             case HirKind::Borrow: {

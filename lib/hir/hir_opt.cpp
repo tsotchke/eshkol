@@ -100,31 +100,44 @@ HirNodeId substitute_places(const HirModule& src,
         auto it = subst.find(n->place);
         if (it != subst.end()) return it->second;
     }
-    HirNodeId nid = dst.alloc_node(n->kind, n->source_node);
-    HirNode* dn = dst.node(nid);
-    dn->type = n->type;
-    dn->effects = n->effects;
-    dn->region = n->region;
-    dn->loan = n->loan;
-    dn->place = n->place;
-    dn->mode = n->mode;
-    dn->is_mut_borrow = n->is_mut_borrow;
-    dn->erased = n->erased;
-    dn->int_val = n->int_val;
-    dn->float_val = n->float_val;
-    dn->bool_val = n->bool_val;
-    dn->text = n->text;
-    dn->evidence = n->evidence;
-    for (HirNodeId ch : n->children) {
-        dn->children.push_back(substitute_places(src, dst, ch, subst));
+    const HirNode orig = *n; /* snapshot by value: src and dst may alias */
+    HirNodeId nid = dst.alloc_node(orig.kind, orig.source_node);
+    {
+        HirNode* dn = dst.node(nid);
+        dn->type = orig.type;
+        dn->effects = orig.effects;
+        dn->region = orig.region;
+        dn->loan = orig.loan;
+        dn->place = orig.place;
+        dn->mode = orig.mode;
+        dn->polarity = orig.polarity;
+        dn->is_mut_borrow = orig.is_mut_borrow;
+        dn->has_layout_bijection = orig.has_layout_bijection;
+        dn->is_noalias = orig.is_noalias;
+        dn->is_readonly = orig.is_readonly;
+        dn->erased = orig.erased;
+        dn->int_val = orig.int_val;
+        dn->float_val = orig.float_val;
+        dn->bool_val = orig.bool_val;
+        dn->text = orig.text;
+        dn->evidence = orig.evidence;
     }
-    for (const HirBinding& b : n->bindings) {
+    std::vector<HirNodeId> new_children;
+    new_children.reserve(orig.children.size());
+    for (HirNodeId ch : orig.children) {
+        new_children.push_back(substitute_places(src, dst, ch, subst));
+    }
+    std::vector<HirBinding> new_bindings;
+    new_bindings.reserve(orig.bindings.size());
+    for (const HirBinding& b : orig.bindings) {
         HirBinding nb = b;
         if (b.init != kInvalidHirNode) {
             nb.init = substitute_places(src, dst, b.init, subst);
         }
-        dn->bindings.push_back(std::move(nb));
+        new_bindings.push_back(std::move(nb));
     }
+    dst.node(nid)->children = std::move(new_children);
+    dst.node(nid)->bindings = std::move(new_bindings);
     return nid;
 }
 
@@ -208,8 +221,71 @@ HirNodeId clone_and_opt(const HirModule& src,
         dn->bool_val = n->bool_val;
         dn->text = n->text;
         dn->evidence = n->evidence;
+        dn->polarity = n->polarity;
+        dn->has_layout_bijection = n->has_layout_bijection;
+        dn->is_noalias = n->is_noalias;
+        dn->is_readonly = n->is_readonly;
         return nid;
     };
+
+    /* Pass 5a (ADR-0066): Polarized Sequent Cut Elimination:
+     *   Cut(v, MuTilde(x, body)) -> body[x := v]
+     *   ShiftDown(ShiftUp(v))    -> v
+     *   ShiftUp(ShiftDown(e))    -> e */
+    if (n->kind == HirKind::Cut && opt_children.size() == 2) {
+        const HirNode* coterm = dst.node(opt_children[1]);
+        if (coterm && coterm->kind == HirKind::MuTilde &&
+            coterm->bindings.size() == 1 && coterm->children.size() == 1) {
+            std::unordered_map<PlaceId, HirNodeId> subst;
+            subst[coterm->bindings[0].place] = opt_children[0];
+            HirNodeId reduced = substitute_places(dst, dst, coterm->children[0], subst);
+            stats.cuts_eliminated++;
+            changed = true;
+            memo[id] = reduced;
+            return reduced;
+        }
+    }
+    if ((n->kind == HirKind::ShiftDown || n->kind == HirKind::ShiftUp) && opt_children.size() == 1) {
+        const HirNode* inner = dst.node(opt_children[0]);
+        const bool cancels = inner && inner->children.size() == 1 &&
+                             ((n->kind == HirKind::ShiftDown && inner->kind == HirKind::ShiftUp) ||
+                              (n->kind == HirKind::ShiftUp && inner->kind == HirKind::ShiftDown));
+        if (cancels) {
+            stats.cuts_eliminated++;
+            changed = true;
+            memo[id] = inner->children[0];
+            return inner->children[0];
+        }
+    }
+
+    /* Pass 5b (ADR-0066): Elementwise Tensor Fusion (zero-temporary FMA):
+     *   TensorOp("tensor-add", TensorOp("tensor-mul", a, b), c) -> TensorOp("tensor-fma", a, b, c) */
+    if (n->kind == HirKind::TensorOp && n->text == "tensor-add" && opt_children.size() == 2) {
+        const HirNode* lhs = dst.node(opt_children[0]);
+        const HirNode* rhs = dst.node(opt_children[1]);
+        if (lhs && lhs->kind == HirKind::TensorOp && lhs->text == "tensor-mul" &&
+            lhs->children.size() == 2) {
+            HirNodeId fused = make_like(HirKind::TensorOp);
+            HirNode* fn = dst.node(fused);
+            fn->text = "tensor-fma";
+            fn->children = {lhs->children[0], lhs->children[1], opt_children[1]};
+            stats.tensor_ops_fused++;
+            changed = true;
+            memo[id] = fused;
+            return fused;
+        }
+        if (rhs && rhs->kind == HirKind::TensorOp && rhs->text == "tensor-mul" &&
+            rhs->children.size() == 2) {
+            HirNodeId fused = make_like(HirKind::TensorOp);
+            HirNode* fn = dst.node(fused);
+            fn->text = "tensor-fma";
+            fn->children = {rhs->children[0], rhs->children[1], opt_children[0]};
+            stats.tensor_ops_fused++;
+            changed = true;
+            memo[id] = fused;
+            return fused;
+        }
+    }
 
     /* Pass 6: Small pure user-function inlining */
     if (n->kind == HirKind::Call && !n->text.empty()) {
@@ -480,6 +556,8 @@ HirModule HirOptimizer::optimize(const HirModule& mod,
 
     for (size_t iter = 0; iter < max_iters; ++iter) {
         HirModule next;
+        next.types() = cur.types();
+        next.set_strict_types(cur.strict_types());
         std::unordered_set<PlaceId> mutated;
         collect_mutated_places(cur, mutated);
         OptEnv oenv;
