@@ -52,6 +52,46 @@ if(ESHKOL_BUILD_TESTS)
     set_tests_properties(post_cubical_qtt_2ltt_test PROPERTIES
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+
+    if(LLVM_LIBS)
+        add_executable(hir_fortran_parity_ir_test
+            tests/hir/hir_fortran_parity_ir_test.cpp
+            lib/hir/hir_verifier.cpp
+            lib/hir/hir_eraser.cpp
+            lib/hir/hir_opt.cpp
+            lib/hir/hir_lower_llvm.cpp
+        )
+        target_compile_definitions(hir_fortran_parity_ir_test PRIVATE ESHKOL_LLVM_BACKEND_ENABLED)
+        target_include_directories(hir_fortran_parity_ir_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/inc
+            ${ESHKOL_GENERATED_INCLUDE_DIR}
+            ${LLVM_INCLUDE_DIRS}
+        )
+        target_compile_features(hir_fortran_parity_ir_test PRIVATE cxx_std_20)
+        eshkol_apply_common_compile_settings(hir_fortran_parity_ir_test)
+        target_link_directories(hir_fortran_parity_ir_test PRIVATE ${LLVM_LIBRARY_DIRS})
+        target_link_libraries(hir_fortran_parity_ir_test PRIVATE ${LLVM_LIBS})
+        add_test(NAME hir_fortran_parity_ir_test COMMAND hir_fortran_parity_ir_test)
+        set_tests_properties(hir_fortran_parity_ir_test PROPERTIES
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+    endif()
+
+    add_executable(dill_diff_net_test
+        tests/hir/dill_diff_net_test.cpp
+        lib/hir/hir_diff_net.cpp
+        lib/hir/hir_opt.cpp
+    )
+    target_include_directories(dill_diff_net_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${ESHKOL_GENERATED_INCLUDE_DIR}
+    )
+    target_compile_features(dill_diff_net_test PRIVATE cxx_std_20)
+    eshkol_apply_common_compile_settings(dill_diff_net_test)
+    add_test(NAME dill_diff_net_test COMMAND dill_diff_net_test)
+    set_tests_properties(dill_diff_net_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
 endif()
 
 # ===== ADR-0000 Stage 1: frontend node-identity substrate =====
