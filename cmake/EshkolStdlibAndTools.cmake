@@ -265,6 +265,14 @@ install(FILES lib/tensorcore.esk DESTINATION ${CMAKE_INSTALL_DATADIR}/eshkol/lib
 install(FILES inc/eshkol/tensorcore_adapter.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
 install(FILES inc/eshkol/agent_platform.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
 install(FILES inc/eshkol/eshkol_ffi.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
+install(FILES inc/eshkol/core/tensor_view.h
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/core)
+install(FILES inc/eshkol/frontend/module_interface.h
+              inc/eshkol/frontend/interop_emit.h
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/frontend)
+install(FILES inc/eshkol/types/witness_reflection.h
+              inc/eshkol/types/post_cubical.h
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/types)
 install(FILES inc/eshkol/backend/tensorcore_codegen.h
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/backend)
 

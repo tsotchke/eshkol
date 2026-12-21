@@ -32,6 +32,8 @@
 #include <eshkol/frontend/ownership.h>
 #include "escape_analyzer.h"
 #include <eshkol/frontend/module_graph.h>
+#include <eshkol/frontend/module_interface.h>
+#include <eshkol/frontend/interop_emit.h>
 #include <eshkol/hir/hir.h>
 #include <eshkol/hir/hir_lower_llvm.h>
 #include <eshkol/hir/hir_lower_vm.h>
@@ -1431,6 +1433,9 @@ static struct option long_options[] = {
     {"hir-lower-ll", required_argument, nullptr, 276},
     {"hir-lower-eskb", required_argument, nullptr, 277},
     {"hir-opt", no_argument, nullptr, 278},
+    {"emit-interface", required_argument, nullptr, 279},
+    {"emit-c-header", required_argument, nullptr, 280},
+    {"emit-fortran-mod", required_argument, nullptr, 281},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -1635,6 +1640,9 @@ static void print_help(int x = 0)
         "\t--hir-lower-ll PATH = Directly lower verified Erased HIR to LLVM IR at PATH.\n"
         "\t--hir-lower-eskb PATH = Directly lower verified Erased HIR to ESKB v2 bytecode at PATH.\n"
         "\t--hir-opt = Run ADR-0004 Typed HIR optimization passes (also enabled by -O1+).\n"
+        "\t--emit-interface PATH = Emit versioned binary .eski module interface to PATH.\n"
+        "\t--emit-c-header PATH = Emit C11 interop header (.h) for exported symbols to PATH.\n"
+        "\t--emit-fortran-mod PATH = Emit Fortran 2008 ISO_C_BINDING module (.f90) to PATH.\n"
         "\t--dump-ir:[-i] = Dumps the IR into a .ll file.\n"
         "\t--output:[-o] = Set the output path. The artifact kind follows the\n"
         "\t    other flags: a native binary by default, a relocatable object\n"
@@ -3195,6 +3203,9 @@ static int eshkol_run_main(int argc, char **argv)
     uint8_t hir_opt_explicit = 0;
     const char* hir_lower_ll_path = nullptr;
     const char* hir_lower_eskb_path = nullptr;
+    const char* emit_interface_path = nullptr;
+    const char* emit_c_header_path = nullptr;
+    const char* emit_fortran_mod_path = nullptr;
     uint8_t dump_ir = 0;
     uint8_t compile_only = 0;
     uint8_t shared_lib = 0;
@@ -3276,6 +3287,15 @@ static int eshkol_run_main(int argc, char **argv)
         case 278:
             hir_opt_explicit = 1;
             hir_verify = 1;
+            break;
+        case 279:
+            emit_interface_path = optarg;
+            break;
+        case 280:
+            emit_c_header_path = optarg;
+            break;
+        case 281:
+            emit_fortran_mod_path = optarg;
             break;
         case 'd':
             debug_mode = 1;
@@ -4599,11 +4619,72 @@ static int eshkol_run_main(int argc, char **argv)
     auto esh0103_t_escape1 = esh0103_now();
     esh0103_report("escape", esh0103_t_own1, esh0103_t_escape1);
 
-    // ADR-0004 Typed HIR elaboration, verification, erasure, and optional direct lowering
+    // ADR-0066: Optional .eski binary interface, C11 header, and Fortran ISO_C_BINDING emission
+    if (!asts.empty() && (emit_interface_path || emit_c_header_path || emit_fortran_mod_path)) {
+        eshkol::frontend::ModuleInterface iface;
+        iface.abi = eshkol::frontend::EskiAbiTag::current();
+        if (!source_files.empty()) {
+            iface.source_path = source_files[0];
+            iface.module_name = std::filesystem::path(source_files[0]).stem().string();
+        } else {
+            iface.module_name = "eshkol_module";
+        }
+        std::set<std::string> provided;
+        for (const auto& form : asts) {
+            if (form.type == ESHKOL_OP && form.operation.op == ESHKOL_PROVIDE_OP) {
+                for (uint64_t i = 0; i < form.operation.provide_op.num_exports; ++i) {
+                    if (form.operation.provide_op.export_names[i]) {
+                        provided.insert(form.operation.provide_op.export_names[i]);
+                    }
+                }
+            }
+        }
+        for (const auto& form : asts) {
+            if (form.type == ESHKOL_OP && form.operation.op == ESHKOL_DEFINE_OP &&
+                form.operation.define_op.name) {
+                std::string sname = form.operation.define_op.name;
+                if (!provided.empty() && !provided.count(sname)) continue;
+                eshkol::frontend::EskiExportSymbol sym;
+                sym.name = sname;
+                sym.physical_name = sname;
+                sym.arity = form.operation.define_op.is_function
+                                ? static_cast<int32_t>(form.operation.define_op.num_params)
+                                : 0;
+                sym.is_variadic = form.operation.define_op.is_variadic ? 1 : 0;
+                iface.exports.push_back(std::move(sym));
+            }
+        }
+        if (emit_interface_path) {
+            std::string err;
+            if (!eshkol::frontend::writeModuleInterfaceFile(emit_interface_path, iface, &err)) {
+                eshkol_error("Failed to emit .eski interface to %s: %s", emit_interface_path, err.c_str());
+                return 1;
+            }
+        }
+        if (emit_c_header_path) {
+            std::ofstream ofs(emit_c_header_path, std::ios::trunc);
+            if (!ofs) {
+                eshkol_error("Failed to open C header output %s", emit_c_header_path);
+                return 1;
+            }
+            ofs << eshkol::frontend::emitCHeaderFromInterface(iface);
+        }
+        if (emit_fortran_mod_path) {
+            std::ofstream ofs(emit_fortran_mod_path, std::ios::trunc);
+            if (!ofs) {
+                eshkol_error("Failed to open Fortran module output %s", emit_fortran_mod_path);
+                return 1;
+            }
+            ofs << eshkol::frontend::emitFortranModuleFromInterface(iface);
+        }
+    }
+
+    // ADR-0004 / ADR-0066 Typed HIR elaboration, verification, erasure, and optional direct lowering
     if (!asts.empty() && (dump_hir || hir_verify || hir_opt_explicit || hir_lower_ll_path || hir_lower_eskb_path || strict_resources)) {
         auto t_hir0 = esh0103_now();
         eshkol::hir::HirElaborator hir_elab;
         eshkol::hir::HirModule typed_hir = hir_elab.elaborate(asts);
+        typed_hir.set_strict_types(strict_types != 0);
         eshkol::hir::HirVerifier hir_verifier;
         eshkol::hir::VerificationResult hir_res = hir_verifier.verify(typed_hir);
         eshkol::hir::HirEraser hir_eraser;

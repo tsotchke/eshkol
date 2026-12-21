@@ -904,6 +904,7 @@ set(ESHKOL_RUNTIME_CORE_SRC
   lib/core/residence.c
   lib/core/ring_carrier.c
   lib/core/ring_carrier_tagged.cpp
+  lib/core/tensor_view.c
   lib/core/kernels/kernels_ml_ops.c
   lib/core/reader_limits.c
   lib/core/ad_tape_builtins.c
@@ -1713,6 +1714,7 @@ add_library(eshkol-workspace STATIC
   lib/frontend/diagnostic.cpp
   lib/frontend/library_registry.cpp
   lib/frontend/module_interface.cpp
+  lib/frontend/interop_emit.cpp
   lib/frontend/workspace.cpp
   lib/types/hott_types.cpp
   lib/types/hott_forms.cpp
@@ -1721,9 +1723,11 @@ add_library(eshkol-workspace STATIC
   lib/types/cubical/conv.cpp
   lib/types/cubical/elab.cpp
   lib/types/cubical/decl.cpp
+  lib/types/cubical/post_cubical.cpp
   lib/types/type_relation.cpp
   lib/types/quantum_index.cpp
   lib/types/type_term.cpp
+  lib/types/witness_reflection.cpp
   lib/core/ast.cpp
 )
 target_include_directories(eshkol-workspace PUBLIC

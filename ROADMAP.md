@@ -1016,8 +1016,24 @@ under the same discipline that made `Qubit` linear.
 - [x] Codebase: decompose `vm_run.c` — decomposed to 1,147 lines
 - [x] PGO: canonical training workload + one-shot `llvm-profdata` merge —
       `benchmarks/pgo_workload.esk` + `scripts/run_pgo_build.sh` (`PASS`)
-- [x] Codebase: decompose `bignum.cpp` (1,499 lines); shell-hardening waves 1–3
-      landed (-52 ICC `shell-hardening` findings, 0 high)
+- [x] Codebase: decompose `bignum.cpp` (1,499 lines); shell-hardening waves 1–5
+      landed (all 64 remaining ICC `shell-hardening` findings cleared → `0`);
+      VM/LLVM/stdlib build warnings cleared (`0` source warnings); 20,948-line
+      `CMakeLists.txt` modularized into 52-line root + 11 `cmake/Eshkol*.cmake`
+      modules (dual-ABI verified)
+- [x] `Eshkol-Core` compiler architecture & Fortran/APL parity (ADR-0066):
+      Polarized Quantitative Sequent HIR (`λ̄μ̃μ_Q`), 2LTT (`Exo`/`Fibrant`),
+      QTT `0/1/ω`, cohesive `♭`, representation-preserving `HirEraser`,
+      cut-elimination + FMA/dot/involution fusion, unboxed `noalias`/`readonly`
+      LLVM 21 IR (`hir_fortran_parity_ir_test`), unified DiLL/CRDC `hir_diff_net`
+      (JVP/VJP/Taylor/DBSP + Danos–Regnier verifier), zero-copy Fortran/DLPack
+      `eshkol_tensor_view_t`, rank-polymorphic `core.array.apl`, `.eski` binary
+      module interface + C11/Fortran `ISO_C_BINDING` CLI emission
+      (`--emit-interface`, `--emit-c-header`, `--emit-fortran-mod`),
+      `core.logic.sequent` (`LJF`/`LKF`), `core.logic.dill`, TCB
+      `witness_reflection` (Gröbner/Farkas/Interval), Directed interval `2` &
+      Miller pattern unification (`post_cubical.h`), and Lean 4 machine-checked
+      `verification/lean-kernel/EshkolCoreSoundness.lean` (`LEAN4_CHECK: PASS`)
 - [x] Ring carriers as a library (ADR-0034, library rung): `core.ring` gives
       versioned carrier descriptors with stable family ids for Z, Q, the IEEE
       binary64 tier, the native tower, Z/m, K[e]/e^n, K[x], Z[G] over

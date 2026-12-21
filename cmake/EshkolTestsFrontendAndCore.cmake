@@ -156,6 +156,32 @@ if(ESHKOL_BUILD_TESTS)
     set_tests_properties(interop_emit_test PROPERTIES
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+
+    add_executable(cubical_post_hott_test
+        tests/types/cubical_post_hott_test.cpp
+        lib/types/cubical/post_cubical.cpp
+    )
+    target_include_directories(cubical_post_hott_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${ESHKOL_GENERATED_INCLUDE_DIR}
+    )
+    target_compile_features(cubical_post_hott_test PRIVATE cxx_std_20)
+    eshkol_apply_common_compile_settings(cubical_post_hott_test)
+    add_test(NAME cubical_post_hott_test COMMAND cubical_post_hott_test)
+    set_tests_properties(cubical_post_hott_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+
+    if(TARGET eshkol-run)
+        add_test(NAME cli_eski_interop_test
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/cli_eski_interop_test.sh"
+                    "$<TARGET_FILE:eshkol-run>"
+                    "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(cli_eski_interop_test PROPERTIES
+            TIMEOUT 120
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+    endif()
 endif()
 
 # ===== ADR-0000 Stage 1: frontend node-identity substrate =====
