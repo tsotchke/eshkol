@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3325/8329 public symbols documented (39.9%), 5004 undocumented.
+**Coverage:** 3552/8998 public symbols documented (39.5%), 5446 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -16,7 +16,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### (root headers)
 
-493/1086 symbols documented.
+500/1107 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -27,19 +27,19 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`agent_platform.h`](agent_platform.md) | 2 | 0 |
 | [`builtin_libraries.h`](builtin_libraries.md) | 4 | 1 |
 | [`driver_output_ownership.h`](driver_output_ownership.md) | 37 | 21 |
-| [`eshkol.h`](eshkol.md) | 388 | 222 |
+| [`eshkol.h`](eshkol.md) | 391 | 222 |
 | [`eshkol_ffi.h`](eshkol_ffi.md) | 45 | 33 |
 | [`exhaustive_dispatch.h`](exhaustive_dispatch.md) | 2 | 0 |
 | [`http_request_utils.h`](http_request_utils.md) | 42 | 16 |
 | [`llvm_backend.h`](llvm_backend.md) | 89 | 6 |
 | [`logger.h`](logger.md) | 42 | 26 |
-| [`memory_abi_v2.h`](memory_abi_v2.md) | 20 | 15 |
+| [`memory_abi_v2.h`](memory_abi_v2.md) | 27 | 22 |
 | [`model_io.h`](model_io.md) | 8 | 5 |
 | [`module_resolver.h`](module_resolver.md) | 8 | 0 |
 | [`module_visibility.h`](module_visibility.md) | 1 | 0 |
 | [`platform_runtime.h`](platform_runtime.md) | 56 | 42 |
 | [`runtime_exports.h`](runtime_exports.md) | 57 | 36 |
-| [`runtime_kernels.h`](runtime_kernels.md) | 30 | 0 |
+| [`runtime_kernels.h`](runtime_kernels.md) | 41 | 0 |
 | [`stdlib_identity.h`](stdlib_identity.md) | 5 | 4 |
 | [`strict_resource_contracts.h`](strict_resource_contracts.md) | 51 | 1 |
 | [`strict_source_identity.h`](strict_source_identity.md) | 2 | 0 |
@@ -49,7 +49,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1385/3466 symbols documented.
+1386/3479 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -62,7 +62,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/call_apply_codegen.h`](backend/call_apply_codegen.md) | 67 | 24 |
 | [`backend/cblas_compat.h`](backend/cblas_compat.md) | 7 | 0 |
 | [`backend/closure_capture_scope.h`](backend/closure_capture_scope.md) | 8 | 8 |
-| [`backend/codegen_context.h`](backend/codegen_context.md) | 200 | 54 |
+| [`backend/codegen_context.h`](backend/codegen_context.md) | 202 | 55 |
 | [`backend/collection_codegen.h`](backend/collection_codegen.md) | 35 | 21 |
 | [`backend/complex_codegen.h`](backend/complex_codegen.md) | 37 | 26 |
 | [`backend/control_flow_codegen.h`](backend/control_flow_codegen.md) | 32 | 12 |
@@ -77,7 +77,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/ir_builder.h`](backend/ir_builder.md) | 10 | 0 |
 | [`backend/libm_codegen.h`](backend/libm_codegen.md) | 5 | 5 |
 | [`backend/link_probe.h`](backend/link_probe.md) | 1 | 1 |
-| [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 1004 | 35 |
+| [`backend/llvm_codegen.h`](backend/llvm_codegen.md) | 1015 | 35 |
 | [`backend/llvm_compat.h`](backend/llvm_compat.md) | 4 | 0 |
 | [`backend/logic_workspace_codegen.h`](backend/logic_workspace_codegen.md) | 43 | 25 |
 | [`backend/map_codegen.h`](backend/map_codegen.md) | 55 | 24 |
@@ -116,30 +116,37 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/xla/`
 
-151/270 symbols documented.
+287/486 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
-| [`backend/xla/pjrt_client.h`](backend/xla/pjrt_client.md) | 61 | 24 |
-| [`backend/xla/stablehlo_emitter.h`](backend/xla/stablehlo_emitter.md) | 34 | 22 |
-| [`backend/xla/xla_codegen.h`](backend/xla/xla_codegen.md) | 32 | 25 |
+| [`backend/xla/device_lowering.h`](backend/xla/device_lowering.md) | 31 | 22 |
+| [`backend/xla/device_op_emission.h`](backend/xla/device_op_emission.md) | 3 | 3 |
+| [`backend/xla/geometric_lowering.h`](backend/xla/geometric_lowering.md) | 8 | 8 |
+| [`backend/xla/pjrt_client.h`](backend/xla/pjrt_client.md) | 57 | 22 |
+| [`backend/xla/region_execution.h`](backend/xla/region_execution.md) | 19 | 10 |
+| [`backend/xla/region_formation.h`](backend/xla/region_formation.md) | 62 | 33 |
+| [`backend/xla/shape_specialization_cache.h`](backend/xla/shape_specialization_cache.md) | 26 | 0 |
+| [`backend/xla/stablehlo_emitter.h`](backend/xla/stablehlo_emitter.md) | 87 | 62 |
+| [`backend/xla/training_step_lowering.h`](backend/xla/training_step_lowering.md) | 23 | 17 |
+| [`backend/xla/xla_codegen.h`](backend/xla/xla_codegen.md) | 41 | 30 |
 | [`backend/xla/xla_compiler.h`](backend/xla/xla_compiler.md) | 29 | 12 |
 | [`backend/xla/xla_memory.h`](backend/xla/xla_memory.md) | 25 | 16 |
-| [`backend/xla/xla_runtime.h`](backend/xla/xla_runtime.md) | 53 | 25 |
+| [`backend/xla/xla_runtime.h`](backend/xla/xla_runtime.md) | 39 | 25 |
 | [`backend/xla/xla_types.h`](backend/xla/xla_types.md) | 36 | 27 |
 
 ### `bridge/`
 
-35/35 symbols documented.
+37/37 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
-| [`bridge/qllm_bridge.h`](bridge/qllm_bridge.md) | 26 | 26 |
+| [`bridge/qllm_bridge.h`](bridge/qllm_bridge.md) | 28 | 28 |
 | [`bridge/space_form.h`](bridge/space_form.md) | 9 | 9 |
 
 ### `core/`
 
-614/1558 symbols documented.
+617/1642 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -159,6 +166,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/dbsp_zset_kg.h`](core/dbsp_zset_kg.md) | 22 | 0 |
 | [`core/diff_egglog.h`](core/diff_egglog.md) | 18 | 0 |
 | [`core/dtoa_shortest.h`](core/dtoa_shortest.md) | 2 | 2 |
+| [`core/escape_ledger.h`](core/escape_ledger.md) | 14 | 0 |
 | [`core/eval_bridge.h`](core/eval_bridge.md) | 9 | 4 |
 | [`core/event_loop.h`](core/event_loop.md) | 33 | 24 |
 | [`core/execution_profile.h`](core/execution_profile.md) | 47 | 11 |
@@ -198,9 +206,12 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/rationalize_impl.h`](core/rationalize_impl.md) | 1 | 0 |
 | [`core/reader_limits.h`](core/reader_limits.md) | 9 | 7 |
 | [`core/recursive_ivm.h`](core/recursive_ivm.md) | 19 | 0 |
+| [`core/residence.h`](core/residence.md) | 25 | 0 |
 | [`core/resident_cognition.h`](core/resident_cognition.md) | 9 | 0 |
 | [`core/resource_lease.h`](core/resource_lease.md) | 51 | 24 |
 | [`core/resource_limits.h`](core/resource_limits.md) | 67 | 40 |
+| [`core/ring_carrier.h`](core/ring_carrier.md) | 18 | 0 |
+| [`core/ring_carrier_tagged.h`](core/ring_carrier_tagged.md) | 5 | 3 |
 | [`core/runtime.h`](core/runtime.md) | 73 | 56 |
 | [`core/saturating_vjp.h`](core/saturating_vjp.md) | 2 | 1 |
 | [`core/scalar_adjoint.h`](core/scalar_adjoint.md) | 2 | 0 |
@@ -219,6 +230,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/symbol_syntax.h`](core/symbol_syntax.md) | 16 | 4 |
 | [`core/table_hash.h`](core/table_hash.md) | 2 | 0 |
 | [`core/tensor_inverse_checked.h`](core/tensor_inverse_checked.md) | 3 | 0 |
+| [`core/tensor_view.h`](core/tensor_view.md) | 22 | 0 |
 | [`core/tls.h`](core/tls.md) | 20 | 17 |
 | [`core/unicode.h`](core/unicode.md) | 12 | 7 |
 | [`core/unix_socket_stream.h`](core/unix_socket_stream.md) | 16 | 0 |
@@ -228,7 +240,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `frontend/`
 
-97/422 symbols documented.
+99/486 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -239,7 +251,10 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`frontend/effect_syntax_core.h`](frontend/effect_syntax_core.md) | 35 | 8 |
 | [`frontend/feature_identifiers.h`](frontend/feature_identifiers.md) | 1 | 0 |
 | [`frontend/incrementalize.h`](frontend/incrementalize.md) | 12 | 0 |
+| [`frontend/interop_emit.h`](frontend/interop_emit.md) | 2 | 2 |
 | [`frontend/macro_expander.h`](frontend/macro_expander.md) | 48 | 21 |
+| [`frontend/module_graph.h`](frontend/module_graph.md) | 15 | 0 |
+| [`frontend/module_interface.h`](frontend/module_interface.md) | 47 | 0 |
 | [`frontend/node_identity.h`](frontend/node_identity.md) | 14 | 14 |
 | [`frontend/ownership.h`](frontend/ownership.md) | 33 | 0 |
 | [`frontend/scalar_lowering.h`](frontend/scalar_lowering.md) | 16 | 0 |
@@ -252,6 +267,29 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`frontend/syntax_rules_core.h`](frontend/syntax_rules_core.md) | 37 | 4 |
 | [`frontend/workspace.h`](frontend/workspace.md) | 21 | 0 |
 
+### `graphics/`
+
+20/43 symbols documented.
+
+| Header | Symbols | Documented |
+|---|---:|---:|
+| [`graphics/os_k5_scene_bridge.h`](graphics/os_k5_scene_bridge.md) | 1 | 1 |
+| [`graphics/scene_v1.h`](graphics/scene_v1.md) | 42 | 19 |
+
+### `hir/`
+
+24/152 symbols documented.
+
+| Header | Symbols | Documented |
+|---|---:|---:|
+| [`hir/flow_env.h`](hir/flow_env.md) | 21 | 9 |
+| [`hir/hir.h`](hir/hir.md) | 47 | 7 |
+| [`hir/hir_diff_net.h`](hir/hir_diff_net.md) | 15 | 6 |
+| [`hir/hir_lower_llvm.h`](hir/hir_lower_llvm.md) | 6 | 0 |
+| [`hir/hir_lower_vm.h`](hir/hir_lower_vm.md) | 5 | 0 |
+| [`hir/hir_opt.h`](hir/hir_opt.md) | 3 | 0 |
+| [`hir/hir_types.h`](hir/hir_types.md) | 55 | 2 |
+
 ### `kernel/`
 
 0/240 symbols documented.
@@ -262,6 +300,16 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`kernel/k2_mmu_frames.h`](kernel/k2_mmu_frames.md) | 80 | 0 |
 | [`kernel/k3_smp_cap_ipc.h`](kernel/k3_smp_cap_ipc.md) | 54 | 0 |
 | [`kernel/k_kernel_policy.h`](kernel/k_kernel_policy.md) | 27 | 0 |
+
+### `ml/`
+
+22/28 symbols documented.
+
+| Header | Symbols | Documented |
+|---|---:|---:|
+| [`ml/mixed_curvature_step.h`](ml/mixed_curvature_step.md) | 15 | 12 |
+| [`ml/sharded_checkpoint.h`](ml/sharded_checkpoint.md) | 6 | 3 |
+| [`ml/training_checkpoint.h`](ml/training_checkpoint.md) | 7 | 7 |
 
 ### `pkg/`
 
@@ -285,7 +333,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `types/`
 
-428/1016 symbols documented.
+438/1062 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -295,14 +343,16 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`types/hott_cubical.h`](types/hott_cubical.md) | 32 | 8 |
 | [`types/hott_forms.h`](types/hott_forms.md) | 9 | 3 |
 | [`types/hott_types.h`](types/hott_types.md) | 149 | 85 |
+| [`types/post_cubical.h`](types/post_cubical.md) | 28 | 4 |
 | [`types/quantum_types.h`](types/quantum_types.md) | 59 | 23 |
 | [`types/refinement.h`](types/refinement.md) | 15 | 4 |
 | [`types/smt.h`](types/smt.md) | 165 | 30 |
 | [`types/structural_checker.h`](types/structural_checker.md) | 10 | 3 |
 | [`types/structural_types.h`](types/structural_types.md) | 95 | 27 |
-| [`types/type_checker.h`](types/type_checker.md) | 302 | 171 |
+| [`types/type_checker.h`](types/type_checker.md) | 309 | 172 |
 | [`types/type_relation.h`](types/type_relation.md) | 32 | 16 |
 | [`types/type_term.h`](types/type_term.md) | 64 | 24 |
+| [`types/witness_reflection.h`](types/witness_reflection.md) | 11 | 5 |
 
 ### `util/`
 

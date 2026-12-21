@@ -164,13 +164,13 @@ true on success, false on any parse failure (NULL/empty input, non-numeric value
 
 ### `eshkol_track_allocation`
 
-*Function* — line 250
+*Function* — line 247
 
 ```c
 bool eshkol_track_allocation(size_t bytes);
 ```
 
-Register a heap allocation of `bytes` against the tracked usage total (call from the arena allocator before/as it allocates). Thread-safe (lock-free CAS loop). If the new total would exceed `max_heap_bytes` (when non-zero) or overflow accounting, records ESHKOL_LIMIT_HEAP_HARD as the last limit error; if `enforce_hard_limits` is set this additionally logs an error and requests a runtime interrupt with ESHKOL_SHUTDOWN_MEMORY, and the call returns false. Also updates peak usage and, once usage crosses the soft-limit threshold, logs a one-time warning (if `enable_warnings` is set) and records ESHKOL_LIMIT_HEAP_SOFT.
+Request a charge against the numeric heap ceiling. This direct check always honors a nonzero `max_heap_bytes`. A charge exceeding it or overflowing the counter returns false and records ESHKOL_LIMIT_HEAP_HARD without changing usage or terminating the caller. Successful charges update peak usage and can trigger a one-time soft warning for an active ceiling. Release each successful charge once. The arena separately accounts all capacity it accepts, even above an inactive reference or an advisory limit.
 
 **Parameters**
 
@@ -178,11 +178,11 @@ Register a heap allocation of `bytes` against the tracked usage total (call from
 
 **Returns**
 
-true if the allocation is allowed to proceed, false if it would exceed the hard limit.
+true if the charge succeeded, false on refusal or overflow.
 
 ### `eshkol_track_deallocation`
 
-*Function* — line 261
+*Function* — line 258
 
 ```c
 void eshkol_track_deallocation(size_t bytes);
@@ -196,7 +196,7 @@ Register a heap deallocation of `bytes` against the tracked usage total. Thread-
 
 ### `eshkol_get_heap_usage`
 
-*Function* — line 269
+*Function* — line 265
 
 ```c
 size_t eshkol_get_heap_usage(void);
@@ -206,11 +206,11 @@ Get the current tracked heap usage.
 
 **Returns**
 
-Current heap usage in bytes, as tracked by eshkol_track_allocation() / eshkol_track_deallocation().
+Outstanding arena reservations and direct charges in bytes.
 
 ### `eshkol_get_peak_heap_usage`
 
-*Function* — line 277
+*Function* — line 273
 
 ```c
 size_t eshkol_get_peak_heap_usage(void);
@@ -224,7 +224,7 @@ High-water mark of heap usage in bytes since the last eshkol_reset_resource_trac
 
 ### `eshkol_is_near_memory_limit`
 
-*Function* — line 286
+*Function* — line 282
 
 ```c
 bool eshkol_is_near_memory_limit(void);
@@ -238,7 +238,7 @@ true if current usage is at or above 90% of `max_heap_bytes` (when a non-zero ma
 
 ### `eshkol_stack_push`
 
-*Function* — line 304
+*Function* — line 300
 
 ```c
 bool eshkol_stack_push(void);
@@ -252,7 +252,7 @@ true if the frame is allowed, false on stack overflow.
 
 ### `eshkol_stack_pop`
 
-*Function* — line 311
+*Function* — line 307
 
 ```c
 void eshkol_stack_pop(void);
@@ -262,7 +262,7 @@ Exit a tracked stack frame (call at function exit). Decrements the thread-local 
 
 ### `eshkol_get_stack_depth`
 
-*Function* — line 319
+*Function* — line 315
 
 ```c
 size_t eshkol_get_stack_depth(void);
@@ -276,7 +276,7 @@ Number of currently active frames registered via eshkol_stack_push()/eshkol_stac
 
 ### `eshkol_start_timer`
 
-*Function* — line 341
+*Function* — line 337
 
 ```c
 void eshkol_start_timer(uint64_t timeout_ms);
@@ -290,7 +290,7 @@ Start (or restart) the execution timer. Records the current time as the timer's 
 
 ### `eshkol_stop_timer`
 
-*Function* — line 350
+*Function* — line 346
 
 ```c
 void eshkol_stop_timer(void);
@@ -300,7 +300,7 @@ Stop the execution timer. Marks the timer inactive and advances its generation c
 
 ### `eshkol_is_timed_out`
 
-*Function* — line 365
+*Function* — line 361
 
 ```c
 bool eshkol_is_timed_out(void);
@@ -314,7 +314,7 @@ true if the timer is active and has timed out, false otherwise (including when n
 
 ### `eshkol_get_remaining_time_ms`
 
-*Function* — line 374
+*Function* — line 370
 
 ```c
 uint64_t eshkol_get_remaining_time_ms(void);
@@ -328,7 +328,7 @@ Milliseconds remaining, 0 if the timer is inactive or has already timed out, or 
 
 ### `eshkol_check_tensor_size`
 
-*Function* — line 389
+*Function* — line 385
 
 ```c
 bool eshkol_check_tensor_size(size_t num_elements);
@@ -346,7 +346,7 @@ true if allowed, false if it exceeds `max_tensor_elements`.
 
 ### `eshkol_check_string_length`
 
-*Function* — line 400
+*Function* — line 396
 
 ```c
 bool eshkol_check_string_length(size_t length);
@@ -364,7 +364,7 @@ true if allowed, false if it exceeds `max_string_length`.
 
 ### `eshkol_limit_error_t`
 
-*Enum* — line 416
+*Enum* — line 412
 
 ```c
 typedef enum {
@@ -382,7 +382,7 @@ Which resource-limit condition was most recently observed. Set by the tracking/v
 
 ### `eshkol_get_last_limit_error`
 
-*Function* — line 433
+*Function* — line 429
 
 ```c
 eshkol_limit_error_t eshkol_get_last_limit_error(void);
@@ -396,7 +396,7 @@ The most recently recorded eshkol_limit_error_t value (ESHKOL_LIMIT_OK if none h
 
 ### `eshkol_limit_error_message`
 
-*Function* — line 442
+*Function* — line 438
 
 ```c
 const char* eshkol_limit_error_message(eshkol_limit_error_t error);
@@ -414,7 +414,7 @@ Static, never-NULL string describing `error`; an unrecognized value returns "Unk
 
 ### `ESHKOL_EXIT_LIMIT_HEAP`
 
-*Macro* — line 460
+*Macro* — line 456
 
 ```c
 #define ESHKOL_EXIT_LIMIT_HEAP 120
@@ -424,7 +424,7 @@ Process exit statuses used when a hard resource limit terminates a run. `ESHKOL_
 
 ### `eshkol_limit_exit_code`
 
-*Function* — line 475
+*Function* — line 471
 
 ```c
 int eshkol_limit_exit_code(eshkol_limit_error_t error);
@@ -442,7 +442,7 @@ One of the `ESHKOL_EXIT_LIMIT_*` statuses; `ESHKOL_EXIT_LIMIT_HEAP` for the soft
 
 ### `eshkol_limit_enforce`
 
-*Function* — line 499
+*Function* — line 495
 
 ```c
 void eshkol_limit_enforce(eshkol_limit_error_t error, const char* detail);
@@ -457,7 +457,7 @@ Act on a detected hard-limit violation according to `enforce_hard_limits`. The s
 
 ### `eshkol_limit_poll_interrupt`
 
-*Function* — line 514
+*Function* — line 510
 
 ```c
 void eshkol_limit_poll_interrupt(void);
@@ -467,7 +467,7 @@ Cooperative poll for a pending resource-limit interrupt. The execution-timeout w
 
 ### `eshkol_enforce_tensor_elements`
 
-*Function* — line 529
+*Function* — line 525
 
 ```c
 void eshkol_enforce_tensor_elements(int64_t num_elements);
@@ -481,7 +481,7 @@ Apply `ESHKOL_MAX_TENSOR_ELEMS` to a tensor about to be built. Native codegen do
 
 ### `eshkol_print_resource_stats`
 
-*Function* — line 542
+*Function* — line 538
 
 ```c
 void eshkol_print_resource_stats(void);
@@ -491,7 +491,7 @@ Log a snapshot of current resource usage. Writes heap usage (current/peak/limit)
 
 ### `eshkol_reset_resource_tracking`
 
-*Function* — line 553
+*Function* — line 549
 
 ```c
 void eshkol_reset_resource_tracking(void);
@@ -501,7 +501,7 @@ Reset all resource-tracking counters and state to their initial values. Clears h
 
 ### `StackFrameGuard`
 
-*class* — line 576
+*class* — line 572
 
 ```c
 class StackFrameGuard
@@ -511,7 +511,7 @@ RAII guard for stack-depth tracking. Calls eshkol_stack_push() on construction a
 
 ### `StackFrameGuard::isValid`
 
-*Function* — line 583
+*Function* — line 579
 
 ```c
 bool isValid() const { ... }
@@ -521,7 +521,7 @@ Whether the frame was allowed (false means stack overflow).
 
 ### `StackFrameGuard::bool`
 
-*Function* — line 585
+*Function* — line 581
 
 ```c
 operator bool() const { ... }
@@ -531,7 +531,7 @@ Equivalent to isValid().
 
 ### `TimerGuard`
 
-*class* — line 602
+*class* — line 598
 
 ```c
 class TimerGuard
@@ -541,7 +541,7 @@ RAII guard for the execution-timeout watchdog. Starts the timer (eshkol_start_ti
 
 ### `TimerGuard::isTimedOut`
 
-*Function* — line 617
+*Function* — line 613
 
 ```c
 bool isTimedOut() const { ... }
@@ -551,7 +551,7 @@ Whether the guarded timer has timed out; see eshkol_is_timed_out().
 
 ### `TimerGuard::remainingMs`
 
-*Function* — line 619
+*Function* — line 615
 
 ```c
 uint64_t remainingMs() const { ... }
@@ -561,7 +561,7 @@ Milliseconds remaining before timeout; see eshkol_get_remaining_time_ms().
 
 ### `ESHKOL_STACK_GUARD`
 
-*Macro* — line 633
+*Macro* — line 629
 
 ```c
 #define ESHKOL_STACK_GUARD() \ eshkol::StackFrameGuard _stack_guard; \ if (!_stack_guard) { \ return; \ }
@@ -571,7 +571,7 @@ Declare a StackFrameGuard and return `void` early on stack overflow. Place at th
 
 ### `ESHKOL_STACK_GUARD_WITH_VALUE`
 
-*Macro* — line 646
+*Macro* — line 642
 
 ```c
 #define ESHKOL_STACK_GUARD_WITH_VALUE(val) \ eshkol::StackFrameGuard _stack_guard; \ if (!_stack_guard) { \ return (val); \ }
@@ -600,17 +600,17 @@ Declare a StackFrameGuard and return `val` early on stack overflow. Like ESHKOL_
 | `ESHKOL_LIMIT_ACTIVE_TIMEOUT` | Macro | 127 |
 | `ESHKOL_LIMIT_ACTIVE_VM_INSN` | Macro | 128 |
 | `ESHKOL_LIMIT_ACTIVE_ALL` | Macro | 129 |
-| `ESHKOL_EXIT_LIMIT_STACK` | Macro | 461 |
-| `ESHKOL_EXIT_LIMIT_TENSOR` | Macro | 462 |
-| `ESHKOL_EXIT_LIMIT_STRING` | Macro | 463 |
-| `ESHKOL_EXIT_LIMIT_TIMEOUT` | Macro | 464 |
-| `ESHKOL_EXIT_LIMIT_VM_INSN` | Macro | 465 |
-| `StackFrameGuard::StackFrameGuard` | Function | 577 |
-| `StackFrameGuard::~StackFrameGuard` | Function | 580 |
-| `StackFrameGuard::StackFrameGuard` | Function | 588 |
-| `StackFrameGuard::operator=` | Function | 589 |
-| `StackFrameGuard::valid_` | Variable | 591 |
-| `TimerGuard::TimerGuard` | Function | 603 |
-| `TimerGuard::~TimerGuard` | Function | 612 |
-| `TimerGuard::TimerGuard` | Function | 622 |
-| `TimerGuard::operator=` | Function | 623 |
+| `ESHKOL_EXIT_LIMIT_STACK` | Macro | 457 |
+| `ESHKOL_EXIT_LIMIT_TENSOR` | Macro | 458 |
+| `ESHKOL_EXIT_LIMIT_STRING` | Macro | 459 |
+| `ESHKOL_EXIT_LIMIT_TIMEOUT` | Macro | 460 |
+| `ESHKOL_EXIT_LIMIT_VM_INSN` | Macro | 461 |
+| `StackFrameGuard::StackFrameGuard` | Function | 573 |
+| `StackFrameGuard::~StackFrameGuard` | Function | 576 |
+| `StackFrameGuard::StackFrameGuard` | Function | 584 |
+| `StackFrameGuard::operator=` | Function | 585 |
+| `StackFrameGuard::valid_` | Variable | 587 |
+| `TimerGuard::TimerGuard` | Function | 599 |
+| `TimerGuard::~TimerGuard` | Function | 608 |
+| `TimerGuard::TimerGuard` | Function | 618 |
+| `TimerGuard::operator=` | Function | 619 |
