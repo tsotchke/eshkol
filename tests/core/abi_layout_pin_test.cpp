@@ -24,14 +24,25 @@
 
 #include <eshkol/eshkol.h>
 #include <eshkol/abi_fingerprint.h>
+#include <eshkol/core/logic.h>
 
 #include "../../lib/core/arena_memory.h"
+#include "../../lib/backend/vm_arena.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <string>
+
+extern "C" void eshkol_kb_save_tagged(arena_t* arena,
+                                      const eshkol_tagged_value_t* path_tv,
+                                      const eshkol_tagged_value_t* kb_tv,
+                                      eshkol_tagged_value_t* result);
+extern "C" void eshkol_kb_load_tagged(arena_t* arena,
+                                      const eshkol_tagged_value_t* path_tv,
+                                      eshkol_tagged_value_t* result);
 
 namespace {
 
@@ -217,21 +228,99 @@ int main() {
     // ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN, because those are two different claims
     // and only one of them is about this code path. Selecting ABI v2 today
     // changes what the *types* say; the arena has not been migrated (ADR-0012
-    // Stage 6) and still prepends the v1 header. The stricter comparison is made
-    // only when the declared ABI and the allocator are the same generation, so
-    // this test reports the allocator's actual behaviour in both flag states
-    // instead of asserting a property the allocator has not been asked for yet.
     check_eq(reinterpret_cast<uintptr_t>(data) % 8,
              static_cast<uintptr_t>(0),
              "payload is 8-byte aligned (the arena's guarantee)", kBumpAbi);
-    if (ESHKOL_OBJECT_ABI_VERSION == 1) {
-        check_eq(reinterpret_cast<uintptr_t>(data) % ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN,
-                 static_cast<uintptr_t>(0),
-                 "payload satisfies the declared ABI's payload alignment", kBumpAbi);
-    } else {
-        std::cout << "  note  declared ABI is v" << ESHKOL_OBJECT_ABI_VERSION
-                  << " while the arena still allocates the v1 header;"
-                     " payload alignment is checked against the arena\n";
+    check_eq(reinterpret_cast<uintptr_t>(data) % ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN,
+             static_cast<uintptr_t>(0),
+             "payload satisfies the declared ABI's payload alignment", kBumpAbi);
+
+    // ── 4. ADR-0012 Stage 4: VmObjectHeader independence & mapping table ────
+    check_eq(sizeof(VmObjectHeader), static_cast<size_t>(8),
+             "ADR-0012 Stage 4: VmObjectHeader stays 8 bytes (VM-private)",
+             "update vm_arena.h and VM arena tests together");
+    check(VM_SUBTYPE_STRING != HEAP_SUBTYPE_STRING,
+          "ADR-0012 Stage 4: VM_SUBTYPE_STRING (2) != HEAP_SUBTYPE_STRING (1) is explicit",
+          "if reconciled, update vm_subtype_to_heap_subtype mapping table");
+    check_eq(vm_subtype_to_heap_subtype(VM_SUBTYPE_CONS),
+             static_cast<uint8_t>(HEAP_SUBTYPE_CONS),
+             "vm_subtype_to_heap_subtype(VM_SUBTYPE_CONS)", "fix vm_arena.h mapping");
+    check_eq(vm_subtype_to_heap_subtype(VM_SUBTYPE_STRING),
+             static_cast<uint8_t>(HEAP_SUBTYPE_STRING),
+             "vm_subtype_to_heap_subtype(VM_SUBTYPE_STRING)", "fix vm_arena.h mapping");
+    check_eq(vm_subtype_to_heap_subtype(VM_SUBTYPE_VECTOR),
+             static_cast<uint8_t>(HEAP_SUBTYPE_VECTOR),
+             "vm_subtype_to_heap_subtype(VM_SUBTYPE_VECTOR)", "fix vm_arena.h mapping");
+    check_eq(heap_subtype_to_vm_subtype(HEAP_SUBTYPE_STRING),
+             static_cast<uint8_t>(VM_SUBTYPE_STRING),
+             "heap_subtype_to_vm_subtype(HEAP_SUBTYPE_STRING)", "fix vm_arena.h mapping");
+    check_eq(vm_subtype_to_heap_subtype(VM_SUBTYPE_CLOSURE),
+             static_cast<uint8_t>(0xFFu),
+             "vm_subtype_to_heap_subtype(VM_SUBTYPE_CLOSURE) fails closed (0xFF)",
+             "closures use CALLABLE_SUBTYPE_CLOSURE, not HEAP_SUBTYPE_*");
+
+    // ── 5. ADR-0012 Stage 5: Persisted ESKB declares & enforces object ABI ──
+    {
+        std::string tmp_path = "/tmp/eshkol_abi_stage5_pin_v" +
+                               std::to_string(ESHKOL_OBJECT_ABI_VERSION) + ".eskb";
+        char* path_str = arena_allocate_string_with_header(arena, tmp_path.size());
+        if (path_str) {
+            std::memcpy(path_str, tmp_path.c_str(), tmp_path.size() + 1);
+        }
+        eshkol_knowledge_base_t* kb = eshkol_make_kb(arena);
+        eshkol_tagged_value_t path_tv{};
+        path_tv.type = ESHKOL_VALUE_HEAP_PTR;
+        path_tv.data.ptr_val = reinterpret_cast<uint64_t>(path_str);
+        eshkol_tagged_value_t kb_tv{};
+        kb_tv.type = ESHKOL_VALUE_HEAP_PTR;
+        kb_tv.data.ptr_val = reinterpret_cast<uint64_t>(kb);
+        eshkol_tagged_value_t save_res{};
+        eshkol_kb_save_tagged(arena, &path_tv, &kb_tv, &save_res);
+        check(save_res.type == ESHKOL_VALUE_BOOL && save_res.data.raw_val == 1,
+              "ADR-0012 Stage 5: kb-save writes ESKB with active object ABI",
+              "check lib/core/kb_persistence.cpp header write");
+
+        eshkol_tagged_value_t load_ok{};
+        eshkol_kb_load_tagged(arena, &path_tv, &load_ok);
+        check(load_ok.type == ESHKOL_VALUE_HEAP_PTR && load_ok.data.ptr_val != 0,
+              "ADR-0012 Stage 5: kb-load accepts ESKB matching active ABI",
+              "check lib/core/kb_persistence.cpp header read");
+
+        // Falsifier: mutate header word 3 (declared object ABI) to the opposite
+        // ABI version and verify kb-load fails closed (returns NULL, not data).
+        FILE* f = std::fopen(tmp_path.c_str(), "r+b");
+        if (f) {
+            uint32_t opposite_abi = (ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2)
+                                        ? static_cast<uint32_t>(ESHKOL_MEMORY_ABI_V1)
+                                        : static_cast<uint32_t>(ESHKOL_MEMORY_ABI_V2);
+            std::fseek(f, 12, SEEK_SET);
+            std::fwrite(&opposite_abi, sizeof(opposite_abi), 1, f);
+            std::fclose(f);
+        }
+        eshkol_tagged_value_t load_mismatch{};
+        eshkol_kb_load_tagged(arena, &path_tv, &load_mismatch);
+        check(load_mismatch.type == ESHKOL_VALUE_NULL,
+              "ADR-0012 Stage 5 falsifier: cross-ABI ESKB file rejected fail-closed",
+              "kb-load must reject files declaring a different object ABI");
+        std::remove(tmp_path.c_str());
+    }
+
+    // ── 6. ABI v2 layout descriptor registry check ──────────────────────────
+    check_eq(eshkol_layout_verify_startup(), 0,
+             "ADR-0001 §3: eshkol_layout_verify_startup() registers all builtin descriptors",
+             "check lib/core/layout_registry.c");
+    if (ESHKOL_OBJECT_ABI_VERSION == 2) {
+        const uint8_t core_subtypes[] = {
+            HEAP_SUBTYPE_CONS, HEAP_SUBTYPE_STRING, HEAP_SUBTYPE_VECTOR,
+            HEAP_SUBTYPE_TENSOR, HEAP_SUBTYPE_HASH, HEAP_SUBTYPE_SYMBOL,
+            HEAP_SUBTYPE_BIGNUM, HEAP_SUBTYPE_KNOWLEDGE_BASE
+        };
+        for (uint8_t st : core_subtypes) {
+            uint16_t lid = eshkol_layout_id_for_heap_subtype(st);
+            check(lid != ESHKOL_LAYOUT_ID_INVALID && eshkol_layout_lookup(lid) != nullptr,
+                  "ABI v2 layout registry has descriptor for subtype " + std::to_string(st),
+                  "register descriptor in lib/core/layout_registry.c");
+        }
     }
 
     arena_destroy(arena);

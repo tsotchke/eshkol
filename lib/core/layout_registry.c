@@ -77,6 +77,9 @@ int eshkol_layout_register(const eshkol_layout_desc_t *desc) {
 }
 
 const eshkol_layout_desc_t *eshkol_layout_lookup(uint16_t layout_id) {
+    if (!g_builtins_initialized) {
+        (void)eshkol_layout_init_builtins();
+    }
     if (layout_id == ESHKOL_LAYOUT_ID_INVALID || layout_id >= ESHKOL_LAYOUT_MAX) {
         return NULL;
     }

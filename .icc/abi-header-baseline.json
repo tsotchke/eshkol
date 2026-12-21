@@ -1,5 +1,5 @@
 {
-  "commit": "9c9b87e36679ab3e99ed42bccf52928586e9bc90",
+  "commit": "b4911572ee0dd36e38c568cbffa2fc98e66ba4f1",
   "counts": {
     "A_macro_api": {
       "inc/eshkol/eshkol.h": 25,
@@ -78,14 +78,14 @@
       "inc/eshkol/backend/codegen_context.h": 2,
       "inc/eshkol/eshkol.h": 1,
       "inc/eshkol/memory_abi_v2.h": 4,
-      "lib/backend/vm_arena.h": 3,
+      "lib/backend/vm_arena.h": 5,
       "lib/backend/vm_bytevector.c": 1,
       "lib/backend/vm_error.c": 1,
       "lib/backend/vm_hashtable.c": 1,
       "lib/backend/vm_logic.c": 1,
       "lib/backend/vm_multivalue.c": 1,
       "lib/backend/vm_parameter.c": 1,
-      "tests/core/abi_layout_pin_test.cpp": 4,
+      "tests/core/abi_layout_pin_test.cpp": 5,
       "tests/core/memory_abi_v2_test.cpp": 4,
       "verification/nested-regions/fixture/nested_regions.cpp": 1
     },
@@ -136,7 +136,7 @@
       "lib/ffi/eshkol_ffi.cpp": 1,
       "lib/frontend/compiler_pass_values.h": 1,
       "lib/repl/repl_jit_symbols.cpp": 9,
-      "tests/core/abi_layout_pin_test.cpp": 1,
+      "tests/core/abi_layout_pin_test.cpp": 2,
       "tests/core/constructor_allocation_shim.cpp": 9,
       "tests/core/dbsp_resident_owner_test.cpp": 4,
       "tests/core/eskm_v2_runtime_test.cpp": 1,
@@ -289,8 +289,8 @@
   "totals": {
     "A_macro_api": 145,
     "B_header_type": 89,
-    "C_sizeof_header": 26,
-    "E_alloc_with_header": 235,
+    "C_sizeof_header": 29,
+    "E_alloc_with_header": 236,
     "F_parallel_header_decl": 4,
     "G_header_field_write": 134,
     "H_wasm_glue": 137,
