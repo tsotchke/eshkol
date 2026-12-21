@@ -3278,6 +3278,14 @@ if(BUILD_TESTING)
         TIMEOUT 120
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|ERROR:|unhandled exception")
+    if(NOT WIN32)
+        add_test(NAME cold_embedding_sdk_install_test
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/cold_embedding_sdk_install_test.sh"
+                         "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(cold_embedding_sdk_install_test PROPERTIES
+            TIMEOUT 180
+            PASS_REGULAR_EXPRESSION "RESULT: PASS")
+    endif()
     add_test(NAME ring_bridge_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/ring_bridge_test.esk"
                 -L"${CMAKE_CURRENT_BINARY_DIR}")

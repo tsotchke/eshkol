@@ -53,11 +53,11 @@
 #                      internals) used when embedding the COMPILER itself,
 #                      not for linking a generated program.
 #
-# Official v1.3.5 binary packages ship the generated-program runtime surface
-# (eshkol-runtime, stdlib.o, compiler, and module sources), but do not ship
-# eshkol-static or the public FFI headers. Compiler embedding currently
-# requires a source build and the matching LLVM/platform link dependencies;
-# it is not an installed binary-package SDK contract. See docs/api/eshkol_ffi.md.
+# Official v1.4.1+ packages ship BOTH the generated-program runtime surface
+# (`Eshkol::eshkol` / `eshkol.pc`) AND the packaged Embedding SDK
+# (`Eshkol::ffi`, `Eshkol::vm`, `Eshkol::vm_embed`, `eshkol-ffi.pc`, public
+# headers under `include/eshkol/`, and `EshkolFfiLink.cmake` carrying the
+# exact LLVM/platform link contract). See docs/api/eshkol_ffi.md.
 #
 # A find_library() call that accepts bare names like "eshkol-static" or
 # "libeshkol" as a stand-in for "the Eshkol library" can silently resolve to
@@ -199,26 +199,40 @@ if(Eshkol_FOUND AND NOT TARGET Eshkol::eshkol)
         list(APPEND _eshkol_interface_link_libraries "${_eshkol_${_eshkol_framework}_framework}")
       endif()
     endforeach()
-    list(APPEND _eshkol_interface_link_libraries "-lobjc")
+    list(APPEND _eshkol_interface_link_libraries "-lobjc" "c++")
     # Relocatable macOS TLS packages carry static OpenSSL archives for
     # downstream AOT consumers. Link by package-relative discovery so the
     # consumer does not inherit the runner's Homebrew paths or dylib RPATHs.
     get_filename_component(_eshkol_prefix "${Eshkol_COMPILER}" DIRECTORY)
     get_filename_component(_eshkol_prefix "${_eshkol_prefix}" DIRECTORY)
     set(_eshkol_tls_dir "${_eshkol_prefix}/lib/eshkol/runtime-deps")
+    set(_eshkol_found_reloc_tls FALSE)
     foreach(_eshkol_tls_archive IN ITEMS libssl.a libcrypto.a)
       if(EXISTS "${_eshkol_tls_dir}/${_eshkol_tls_archive}" AND
          NOT IS_SYMLINK "${_eshkol_tls_dir}/${_eshkol_tls_archive}")
         list(APPEND _eshkol_interface_link_libraries
           "${_eshkol_tls_dir}/${_eshkol_tls_archive}")
+        set(_eshkol_found_reloc_tls TRUE)
       endif()
     endforeach()
+    if(NOT _eshkol_found_reloc_tls AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
+      include("${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
+      if(_eshkol_ffi_tls_libs)
+        list(APPEND _eshkol_interface_link_libraries ${_eshkol_ffi_tls_libs})
+      endif()
+    endif()
   elseif(WIN32)
     list(APPEND _eshkol_interface_link_libraries bcrypt ws2_32)
+  else()
+    list(APPEND _eshkol_interface_link_libraries stdc++)
   endif()
 
   set_target_properties(Eshkol::eshkol PROPERTIES
     INTERFACE_LINK_LIBRARIES "${_eshkol_interface_link_libraries}")
+  if(Eshkol_FFI_INCLUDE_DIR)
+    set_target_properties(Eshkol::eshkol PROPERTIES
+      INTERFACE_INCLUDE_DIRECTORIES "${Eshkol_FFI_INCLUDE_DIR}")
+  endif()
 endif()
 
 if(Eshkol_FOUND AND Eshkol_VM_EMBED_LIBRARY AND Eshkol_VM_INCLUDE_DIR
@@ -278,6 +292,50 @@ if(Eshkol_FOUND AND Eshkol_FFI_INCLUDE_DIR AND Eshkol_COMPILER_ARCHIVE AND Eshko
       "Eshkol::eshkol"
       "${CMAKE_DL_LIBS}"
       "stdc++")
+  endif()
+  if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
+    get_filename_component(_eshkol_ffi_prefix "${Eshkol_COMPILER}" DIRECTORY)
+    get_filename_component(_eshkol_ffi_prefix "${_eshkol_ffi_prefix}" DIRECTORY)
+    set(_eshkol_sdk_deps_dir "${_eshkol_ffi_prefix}/lib/eshkol/sdk-deps")
+    foreach(_dep_name IN LISTS _eshkol_ffi_sdk_dep_archives)
+      if(EXISTS "${_eshkol_sdk_deps_dir}/${_dep_name}")
+        list(APPEND _eshkol_ffi_links "${_eshkol_sdk_deps_dir}/${_dep_name}")
+      endif()
+    endforeach()
+    if(_eshkol_ffi_llvm_link_dirs)
+      set_target_properties(Eshkol::ffi PROPERTIES
+        INTERFACE_LINK_DIRECTORIES "${_eshkol_ffi_llvm_link_dirs}")
+      if(NOT WIN32)
+        set(_eshkol_ffi_rpaths)
+        foreach(_ldir IN LISTS _eshkol_ffi_llvm_link_dirs)
+          list(APPEND _eshkol_ffi_rpaths "-Wl,-rpath,${_ldir}")
+        endforeach()
+        set_target_properties(Eshkol::ffi PROPERTIES
+          INTERFACE_LINK_OPTIONS "${_eshkol_ffi_rpaths}")
+        unset(_eshkol_ffi_rpaths)
+      endif()
+    endif()
+    if(_eshkol_ffi_apple_frameworks)
+      list(APPEND _eshkol_ffi_links ${_eshkol_ffi_apple_frameworks})
+    endif()
+    if(_eshkol_ffi_tls_libs)
+      list(APPEND _eshkol_ffi_links ${_eshkol_ffi_tls_libs})
+    endif()
+    if(_eshkol_ffi_extra_libs)
+      list(APPEND _eshkol_ffi_links ${_eshkol_ffi_extra_libs})
+    endif()
+    if(_eshkol_ffi_llvm_libs)
+      list(APPEND _eshkol_ffi_links ${_eshkol_ffi_llvm_libs})
+    endif()
+    unset(_eshkol_ffi_llvm_link_dirs)
+    unset(_eshkol_ffi_llvm_libs)
+    unset(_eshkol_ffi_extra_libs)
+    unset(_eshkol_ffi_tls_libs)
+    unset(_eshkol_ffi_apple_frameworks)
+    unset(_eshkol_ffi_sdk_dep_archives)
+    unset(_eshkol_ffi_prefix)
+    unset(_eshkol_sdk_deps_dir)
   endif()
   set_target_properties(Eshkol::ffi PROPERTIES
     INTERFACE_LINK_LIBRARIES "${_eshkol_ffi_links}")
