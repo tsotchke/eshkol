@@ -1479,8 +1479,8 @@
 ;; refused (ring-missing-capability ... unit-group) rather than guessed.
 
 (define (rc-group-ring-options rest)
-  (let loop ((xs rest) (name #f) (elements #f) (torsion-free #f))
-    (cond ((null? xs) (list name elements torsion-free))
+  (let loop ((xs rest) (name "") (elements #f) (torsion-free #f))
+    (cond ((null? xs) (list (if (string=? name "") #f name) elements torsion-free))
           ((eq? (car xs) 'elements)
            (if (or (null? (cdr xs)) (not (list? (cadr xs))) (null? (cadr xs)))
                (error "zset-group-ring: 'elements needs a nonempty list of the group's elements"))
@@ -1488,7 +1488,7 @@
           ((eq? (car xs) 'torsion-free)
            (if (null? (cdr xs)) (error "zset-group-ring: 'torsion-free needs a value"))
            (loop (cddr xs) name elements (if (cadr xs) #t #f)))
-          ((and (not name) (or (string? (car xs)) (symbol? (car xs))))
+          ((and (string=? name "") (or (string? (car xs)) (symbol? (car xs))))
            (loop (cdr xs) (if (symbol? (car xs)) (symbol->string (car xs)) (car xs)) elements torsion-free))
           (else (error "zset-group-ring: unexpected option" (car xs))))))
 
