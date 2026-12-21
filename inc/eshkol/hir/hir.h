@@ -54,6 +54,18 @@ enum class HirKind : uint8_t {
     Diff,
     TensorOp,
     ProofTerm,
+    /* ADR-0066: Polarized Quantitative Sequent Calculus (λ̄μ̃μ_Q) & DiLL */
+    Cut,        /**< ⟨v | e⟩: producer children[0] meets coterm children[1] */
+    Mu,         /**< μα.c: capture continuation */
+    MuTilde,    /**< μ̃x.c: consumer / join point / handler / reverse adjoint */
+    ShiftUp,    /**< ↑v: suspend positive value into negative computation */
+    ShiftDown,  /**< ↓e: force/box negative computation into positive value */
+    CoDerelict, /**< DiLL A ⊸ !A: inject linear perturbation dx */
+    CoContract, /**< DiLL !A ⊗ !A ⊸ !A: formal R-sum / resource merge */
+    CoWeaken,   /**< DiLL 1 ⊸ !A: zero proof */
+    ProofSum,   /**< Formal R-linear combination Σ r_i π_i */
+    StrictJ,    /**< 2LTT Exo strict-equality eliminator */
+    Transport,  /**< 2LTT Fibrant transport (zero-copy when has_layout_bijection) */
     Error
 };
 
@@ -75,8 +87,12 @@ struct HirNode {
     LoanVar loan{kNoLoan};
     PlaceId place{kInvalidPlace};
     UsageMode mode{UsageMode::Unrestricted};
+    Polarity polarity{Polarity::Positive};
     bool is_mut_borrow{false};
     bool erased{false};
+    bool has_layout_bijection{false}; /**< True when Transport lowers to zero-copy Exo stride view */
+    bool is_noalias{false};           /**< Stamped by HirEraser from QTT 1 / Borrow proofs */
+    bool is_readonly{false};          /**< Stamped by HirEraser from BorrowedShared proofs */
 
     /* Literal payloads */
     int64_t int_val{0};
@@ -153,6 +169,9 @@ public:
     std::vector<FlowDiagnostic>& diagnostics() noexcept { return diags_; }
     const std::vector<FlowDiagnostic>& diagnostics() const noexcept { return diags_; }
 
+    bool strict_types() const noexcept { return strict_types_; }
+    void set_strict_types(bool v) noexcept { strict_types_ = v; }
+
 private:
     TypeInterner types_;
     std::vector<HirNode> nodes_;
@@ -163,6 +182,7 @@ private:
     PlaceId next_place_{0};
     RegionVar next_region_{0};
     LoanVar next_loan_{0};
+    bool strict_types_{false};
 };
 
 struct VerificationResult {

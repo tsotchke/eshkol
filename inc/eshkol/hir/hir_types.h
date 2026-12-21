@@ -41,13 +41,40 @@ constexpr LoanVar kNoLoan = 0;
 constexpr PredicateRef kTrivialPredicate = 0;
 constexpr HirTypeId kInvalidType = 0;
 
-/** Usage / linearity mode of a place or type (ADR-0004). */
+/** Usage / linearity mode of a place or type (ADR-0004 / ADR-0066 QTT semiring). */
 enum class UsageMode : uint8_t {
-    Unrestricted = 0,
+    Unrestricted = 0,   /**< QTT ω */
     Affine = 1,
-    Linear = 2,
-    BorrowedShared = 3,
-    BorrowedMut = 4
+    Linear = 2,         /**< QTT 1 (qubits, linear handles, noalias owned tensors) */
+    BorrowedShared = 3, /**< &T (LLVM noalias readonly) */
+    BorrowedMut = 4,    /**< &mut T (LLVM noalias) */
+    Erased = 5          /**< QTT 0 (proofs, shapes, types — 0 runtime bytes) */
+};
+
+/** Two-Level Type Theory (2LTT) universe stratification (ADR-0066). */
+enum class UniverseLayer : uint8_t {
+    Exo = 0,     /**< Strict outer layer: hardware layouts, OALR regions, StrictEq */
+    Fibrant = 1  /**< Fibrant Cubical HoTT layer: PathP, Transp, HComp, Glue/ua */
+};
+
+/** Cohesive modality separating exact discrete carriers from smooth/inexact (ADR-0066). */
+enum class CohesiveModality : uint8_t {
+    Smooth = 0,       /**< Float64, Dual64, Jet<Float64>, smooth manifolds */
+    DiscreteFlat = 1  /**< ♭: Int64, Rational, ExactInt, RingElem, Fin n */
+};
+
+/** Homotopy truncation level for observational hSet / hProp fast path (ADR-0066). */
+enum class TruncationLevel : uint8_t {
+    HProp = 0,    /**< (-1)-truncated: mere proposition, proof-irrelevant */
+    HSet = 1,     /**< 0-truncated: observational equality, zero hcomp */
+    Groupoid = 2, /**< 1-truncated */
+    Higher = 3    /**< ∞-groupoid: full cubical Kan composition */
+};
+
+/** Polarity in Polarized Quantitative Sequent Calculus λ̄μ̃μ_Q (ADR-0066). */
+enum class Polarity : uint8_t {
+    Positive = 0, /**< CBV eager values: unboxed scalars, tensors, sums, !A */
+    Negative = 1  /**< CBN/CBNeed computations: functions, thunks, streams, coterms */
 };
 
 /** Flow-sensitive state of a tracked place in FlowEnv. */
@@ -110,7 +137,17 @@ enum class HirTypeKind : uint8_t {
     Borrow = 12,
     Refinement = 13,
     MetaVar = 14,
-    Proof = 15
+    Proof = 15,
+    Jet = 16,        /**< Infinitesimal disk D_k: children=[base_T], jet_order=k */
+    TensorView = 17, /**< Exo zero-copy strided view (CFI_cdesc_t / DLPack compatible) */
+    StrictEq = 18,   /**< 2LTT Exo strict equality (≡ˢ) */
+    Path = 19,       /**< 2LTT Fibrant cubical path (PathP) */
+    Hom = 20,        /**< Directed interval 2 morphism (Hom_A x y) */
+    Equiv = 21,      /**< Fibrant equivalence (A ≃ B) */
+    ShiftUp = 22,    /**< Polarity shift ↑A⁺ (positive -> negative computation) */
+    ShiftDown = 23,  /**< Polarity shift ↓A⁻ (negative -> positive value) */
+    Bang = 24,       /**< DiLL exponential modality !A */
+    Coterm = 25      /**< Sequent consumer / continuation / adjoint A⊥ */
 };
 
 struct HirTypeTerm {
@@ -121,8 +158,14 @@ struct HirTypeTerm {
     LoanVar loan{kNoLoan};
     uint32_t effect_mask{EFFECT_PURE};
     PredicateRef predicate{kTrivialPredicate};
-    std::vector<HirTypeId> children; /**< params + ret for Function; elem for Tensor/Borrow/Refinement */
+    std::vector<HirTypeId> children; /**< params + ret for Function; elem for Tensor/Borrow/Jet/Bang/Coterm */
     std::vector<int64_t> shape;      /**< static tensor dims (-1 = dynamic) */
+    UniverseLayer layer{UniverseLayer::Exo};
+    CohesiveModality modality{CohesiveModality::Smooth};
+    TruncationLevel trunc{TruncationLevel::HSet};
+    Polarity polarity{Polarity::Positive};
+    uint16_t universe_level{0};
+    uint16_t jet_order{0};
 
     bool operator==(const HirTypeTerm& o) const noexcept = default;
 };
@@ -141,26 +184,41 @@ struct HirTypeTermHash {
         mix(t.loan);
         mix(t.effect_mask);
         mix(t.predicate);
+        mix(static_cast<uint64_t>(t.layer));
+        mix(static_cast<uint64_t>(t.modality));
+        mix(static_cast<uint64_t>(t.trunc));
+        mix(static_cast<uint64_t>(t.polarity));
+        mix(t.universe_level);
+        mix(t.jet_order);
         for (HirTypeId c : t.children) mix(c);
         for (int64_t d : t.shape) mix(static_cast<uint64_t>(d));
         return h;
     }
 };
 
-/** Structural hash-consing interner for HirTypeTerm (ADR-0004). */
+/** Structural hash-consing interner for HirTypeTerm (ADR-0004 / ADR-0066). */
 class TypeInterner {
 public:
     TypeInterner() {
         /* Pre-intern canonical primitive types at deterministic IDs. */
-        dyn_id_ = intern(HirTypeTerm{HirTypeKind::Dyn, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
-        unit_id_ = intern(HirTypeTerm{HirTypeKind::Unit, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
-        bool_id_ = intern(HirTypeTerm{HirTypeKind::Bool, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
-        int64_id_ = intern(HirTypeTerm{HirTypeKind::Int64, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
-        rational_id_ = intern(HirTypeTerm{HirTypeKind::Rational, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
-        f64_id_ = intern(HirTypeTerm{HirTypeKind::Float64, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
-        dual64_id_ = intern(HirTypeTerm{HirTypeKind::Dual64, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
-        string_id_ = intern(HirTypeTerm{HirTypeKind::String, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
-        symbol_id_ = intern(HirTypeTerm{HirTypeKind::Symbol, UsageMode::Unrestricted, 0, kGlobalRegion, kNoLoan, EFFECT_PURE, kTrivialPredicate, {}, {}});
+        auto mk_prim = [](HirTypeKind k, CohesiveModality mod) {
+            HirTypeTerm t{};
+            t.kind = k;
+            t.layer = UniverseLayer::Exo;
+            t.modality = mod;
+            t.trunc = TruncationLevel::HSet;
+            t.polarity = Polarity::Positive;
+            return t;
+        };
+        dyn_id_ = intern(mk_prim(HirTypeKind::Dyn, CohesiveModality::Smooth));
+        unit_id_ = intern(mk_prim(HirTypeKind::Unit, CohesiveModality::DiscreteFlat));
+        bool_id_ = intern(mk_prim(HirTypeKind::Bool, CohesiveModality::DiscreteFlat));
+        int64_id_ = intern(mk_prim(HirTypeKind::Int64, CohesiveModality::DiscreteFlat));
+        rational_id_ = intern(mk_prim(HirTypeKind::Rational, CohesiveModality::DiscreteFlat));
+        f64_id_ = intern(mk_prim(HirTypeKind::Float64, CohesiveModality::Smooth));
+        dual64_id_ = intern(mk_prim(HirTypeKind::Dual64, CohesiveModality::Smooth));
+        string_id_ = intern(mk_prim(HirTypeKind::String, CohesiveModality::DiscreteFlat));
+        symbol_id_ = intern(mk_prim(HirTypeKind::Symbol, CohesiveModality::DiscreteFlat));
     }
 
     HirTypeId intern(const HirTypeTerm& term) {
@@ -221,6 +279,112 @@ public:
         t.mode = mode;
         t.nominal_id = nom;
         t.region = region;
+        return intern(t);
+    }
+
+    HirTypeId make_erased(HirTypeId inner) {
+        const HirTypeTerm* base = get(inner);
+        HirTypeTerm t = base ? *base : HirTypeTerm{};
+        t.mode = UsageMode::Erased;
+        return intern(t);
+    }
+
+    HirTypeId make_flat(HirTypeId inner) {
+        const HirTypeTerm* base = get(inner);
+        HirTypeTerm t = base ? *base : HirTypeTerm{};
+        t.modality = CohesiveModality::DiscreteFlat;
+        return intern(t);
+    }
+
+    HirTypeId make_jet(HirTypeId elem, uint16_t order) {
+        const HirTypeTerm* et = get(elem);
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::Jet;
+        t.jet_order = order;
+        t.layer = UniverseLayer::Exo;
+        t.modality = et ? et->modality : CohesiveModality::Smooth;
+        t.polarity = Polarity::Positive;
+        t.children.push_back(elem);
+        return intern(t);
+    }
+
+    HirTypeId make_tensor_view(HirTypeId elem, std::vector<int64_t> shape, UsageMode mode = UsageMode::BorrowedShared) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::TensorView;
+        t.mode = mode;
+        t.layer = UniverseLayer::Exo;
+        t.polarity = Polarity::Positive;
+        t.children.push_back(elem);
+        t.shape = std::move(shape);
+        return intern(t);
+    }
+
+    HirTypeId make_strict_eq(HirTypeId lhs, HirTypeId rhs) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::StrictEq;
+        t.mode = UsageMode::Erased;
+        t.layer = UniverseLayer::Exo;
+        t.trunc = TruncationLevel::HProp;
+        t.children = {lhs, rhs};
+        return intern(t);
+    }
+
+    HirTypeId make_path(HirTypeId space, HirTypeId lhs, HirTypeId rhs) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::Path;
+        t.mode = UsageMode::Erased;
+        t.layer = UniverseLayer::Fibrant;
+        t.trunc = TruncationLevel::Higher;
+        t.children = {space, lhs, rhs};
+        return intern(t);
+    }
+
+    HirTypeId make_hom(HirTypeId cat, HirTypeId src, HirTypeId dst) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::Hom;
+        t.layer = UniverseLayer::Fibrant;
+        t.polarity = Polarity::Negative;
+        t.children = {cat, src, dst};
+        return intern(t);
+    }
+
+    HirTypeId make_equiv(HirTypeId a, HirTypeId b) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::Equiv;
+        t.layer = UniverseLayer::Fibrant;
+        t.children = {a, b};
+        return intern(t);
+    }
+
+    HirTypeId make_bang(HirTypeId inner) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::Bang;
+        t.polarity = Polarity::Positive;
+        t.children.push_back(inner);
+        return intern(t);
+    }
+
+    HirTypeId make_coterm(HirTypeId inner) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::Coterm;
+        t.polarity = Polarity::Negative;
+        t.children.push_back(inner);
+        return intern(t);
+    }
+
+    HirTypeId make_shift_up(HirTypeId pos) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::ShiftUp;
+        t.polarity = Polarity::Negative;
+        t.children.push_back(pos);
+        return intern(t);
+    }
+
+    HirTypeId make_shift_down(HirTypeId neg) {
+        HirTypeTerm t{};
+        t.kind = HirTypeKind::ShiftDown;
+        t.polarity = Polarity::Positive;
+        t.children.push_back(neg);
         return intern(t);
     }
 

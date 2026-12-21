@@ -44,6 +44,17 @@ const char* kind_name(HirKind k) {
         case HirKind::Diff:            return "diff";
         case HirKind::TensorOp:        return "tensor-op";
         case HirKind::ProofTerm:       return "proof";
+        case HirKind::Cut:             return "cut";
+        case HirKind::Mu:              return "mu";
+        case HirKind::MuTilde:         return "mu-tilde";
+        case HirKind::ShiftUp:         return "shift-up";
+        case HirKind::ShiftDown:       return "shift-down";
+        case HirKind::CoDerelict:      return "co-derelict";
+        case HirKind::CoContract:      return "co-contract";
+        case HirKind::CoWeaken:        return "co-weaken";
+        case HirKind::ProofSum:        return "proof-sum";
+        case HirKind::StrictJ:         return "strict-j";
+        case HirKind::Transport:       return "transport";
         case HirKind::Error:           return "error";
     }
     return "unknown";
@@ -56,6 +67,7 @@ const char* mode_name(UsageMode m) {
         case UsageMode::Linear:         return "linear";
         case UsageMode::BorrowedShared: return "borrow-shared";
         case UsageMode::BorrowedMut:    return "borrow-mut";
+        case UsageMode::Erased:         return "erased";
     }
     return "unrestricted";
 }

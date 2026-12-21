@@ -35,6 +35,23 @@ if(ESHKOL_BUILD_TESTS)
     set_tests_properties(module_interface_test PROPERTIES
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
+
+    add_executable(post_cubical_qtt_2ltt_test
+        tests/hir/post_cubical_qtt_2ltt_test.cpp
+        lib/hir/hir_verifier.cpp
+        lib/hir/hir_eraser.cpp
+        lib/hir/hir_printer.cpp
+    )
+    target_include_directories(post_cubical_qtt_2ltt_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc
+        ${ESHKOL_GENERATED_INCLUDE_DIR}
+    )
+    target_compile_features(post_cubical_qtt_2ltt_test PRIVATE cxx_std_20)
+    eshkol_apply_common_compile_settings(post_cubical_qtt_2ltt_test)
+    add_test(NAME post_cubical_qtt_2ltt_test COMMAND post_cubical_qtt_2ltt_test)
+    set_tests_properties(post_cubical_qtt_2ltt_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT: PASS"
+        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL")
 endif()
 
 # ===== ADR-0000 Stage 1: frontend node-identity substrate =====
