@@ -32,6 +32,16 @@ See the [latest published release](https://github.com/tsotchke/eshkol/releases/l
 
 ### Why Eshkol?
 
+**One unified calculus — not a pile of bolted-on features.**
+
+Everything in Eshkol rests on a single three-axis compiler core (**`Eshkol-Core`**, [ADR-0066](docs/design/adr/0066-eshkol-core-sequent-dill-hir.md), with soundness theorems machine-checked in [Lean 4](verification/lean-kernel/EshkolCoreSoundness.lean)):
+
+1. **One Polarized Quantitative Sequent IR ($\bar\lambda\mu\tilde\mu_Q$ + 2LTT):** QTT multiplicities (`0` erased / `1` linear / `ω` unrestricted) drive both zero-cost type erasure and `noalias nonnull align 16` LLVM 21 codegen; 2-level type theory separates strict compile-time shapes/proofs from fibrant HoTT paths.
+2. **One Deterministic Memory Model (OALR ABI v2):** 32-byte 16-byte-aligned object headers with exact layout descriptors, synchronous lexical regions, and zero background GC pauses — interoperating zero-copy with C11 and Fortran 2008 `ISO_C_BINDING` via `eshkol_tensor_view_t` (**1.20× faster than `gfortran -O3`** on $10^6$ DAXPY and **11.9× faster** on $512\times 512$ DGEMM; see [benchmarks/fortran_vs_eshkol/RESULTS.md](benchmarks/fortran_vs_eshkol/RESULTS.md)).
+3. **One Differentiation Engine (DiLL / CRDC):** Forward JVP, arbitrary-order Taylor jets, static zero-tape reverse VJP, and DBSP incremental change-actions all arise from Differential Linear Logic co-dereliction with Danos–Regnier proof-net verification.
+
+Everything else — exact algebra, algebraic geometry, active inference, networking, and WebAssembly — is layered cleanly as stdlib modules on top of that core.
+
 **Because calculus should be a compiler primitive, not a library.**
 
 ```scheme
