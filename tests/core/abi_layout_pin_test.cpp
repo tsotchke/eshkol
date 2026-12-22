@@ -321,6 +321,10 @@ int main() {
                   "ABI v2 layout registry has descriptor for subtype " + std::to_string(st),
                   "register descriptor in lib/core/layout_registry.c");
         }
+        const eshkol_layout_desc_t* rat_desc = eshkol_layout_lookup(ESHKOL_LAYOUT_RATIONAL);
+        check(rat_desc != nullptr && (rat_desc->flags & ESHKOL_LAYOUT_FLAG_LEAF) == 0u && rat_desc->trace != nullptr,
+              "ABI v2 layout registry marks RATIONAL non-leaf (big_num/big_den require EVAC_RATIONAL)",
+              "never set ESHKOL_LAYOUT_FLAG_LEAF on ESHKOL_LAYOUT_RATIONAL");
     }
 
     arena_destroy(arena);

@@ -136,7 +136,11 @@ int eshkol_layout_init_builtins(void) {
         { ESHKOL_LAYOUT_FACTOR_GRAPH,   ESHKOL_LAYOUT_FLAG_MUTABLE,  16u, trace_opaque_managed, NULL },
         { ESHKOL_LAYOUT_WORKSPACE,      ESHKOL_LAYOUT_FLAG_MUTABLE,  16u, trace_opaque_managed, NULL },
         { ESHKOL_LAYOUT_PROMISE,        ESHKOL_LAYOUT_FLAG_MUTABLE,  16u, trace_opaque_managed, NULL },
-        { ESHKOL_LAYOUT_RATIONAL,       ESHKOL_LAYOUT_FLAG_LEAF,     16u, NULL,                 NULL },
+        /* RATIONAL carries raw eshkol_bignum_t* (big_num / big_den) on the
+         * bignum path (is_big == 1), so it MUST NOT be marked LEAF — otherwise
+         * ABI v2 evacuation short-circuits EVAC_RATIONAL and leaves big_num/
+         * big_den dangling across loop/region scopes. */
+        { ESHKOL_LAYOUT_RATIONAL,       ESHKOL_LAYOUT_FLAG_NONE,     32u, trace_opaque_managed, NULL },
         { ESHKOL_LAYOUT_TAYLOR,         ESHKOL_LAYOUT_FLAG_NONE,     32u, trace_opaque_managed, NULL },
         { ESHKOL_LAYOUT_CLOSURE,        ESHKOL_LAYOUT_FLAG_NONE,     16u, trace_opaque_managed, NULL },
         { ESHKOL_LAYOUT_PARAMETER,      ESHKOL_LAYOUT_FLAG_MUTABLE,  16u, trace_opaque_managed, NULL },
