@@ -1438,6 +1438,7 @@ static struct option long_options[] = {
     {"emit-c-header", required_argument, nullptr, 280},
     {"emit-fortran-mod", required_argument, nullptr, 281},
     {"use-interface", required_argument, nullptr, 282},
+    {"no-hir", no_argument, nullptr, 283},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -1646,6 +1647,7 @@ static void print_help(int x = 0)
         "\t--emit-c-header PATH = Emit C11 interop header (.h) for exported symbols to PATH.\n"
         "\t--emit-fortran-mod PATH = Emit Fortran 2008 ISO_C_BINDING module (.f90) to PATH.\n"
         "\t--use-interface PATH = Load and ABI-validate a precompiled .eski module interface.\n"
+        "\t--no-hir = Disable the default Eshkol-Core HIR elaboration/verification/optimization pass.\n"
         "\t--dump-ir:[-i] = Dumps the IR into a .ll file.\n"
         "\t--output:[-o] = Set the output path. The artifact kind follows the\n"
         "\t    other flags: a native binary by default, a relocatable object\n"
@@ -3204,6 +3206,7 @@ static int eshkol_run_main(int argc, char **argv)
     uint8_t dump_hir = 0;
     uint8_t hir_verify = 0;
     uint8_t hir_opt_explicit = 0;
+    uint8_t no_hir = 0;
     const char* hir_lower_ll_path = nullptr;
     const char* hir_lower_eskb_path = nullptr;
     const char* emit_interface_path = nullptr;
@@ -3303,6 +3306,9 @@ static int eshkol_run_main(int argc, char **argv)
             break;
         case 282:
             if (optarg && *optarg) use_interface_paths.emplace_back(optarg);
+            break;
+        case 283:
+            no_hir = 1;
             break;
         case 'd':
             debug_mode = 1;
@@ -4701,15 +4707,23 @@ static int eshkol_run_main(int argc, char **argv)
                      ires.iface.exports.size());
     }
 
-    // ADR-0004 / ADR-0066 Typed HIR elaboration, verification, erasure, and optional direct lowering
-    if (!asts.empty() && (dump_hir || hir_verify || hir_opt_explicit || hir_lower_ll_path || hir_lower_eskb_path || strict_resources)) {
+    // ADR-0004 / ADR-0066: Eshkol-Core Typed HIR elaboration, verification,
+    // Danos-Regnier proof-net check, representation-preserving erasure, and
+    // cut-elimination/algebraic optimization run BY DEFAULT on every compilation
+    // (opt out with --no-hir). Under --hir-verify / --strict-types /
+    // --strict-resources, HIR errors fail compilation closed.
+    const bool run_hir_pipeline =
+        !asts.empty() && !no_hir &&
+        (dump_hir || hir_verify || hir_opt_explicit || hir_lower_ll_path ||
+         hir_lower_eskb_path || strict_resources || !shared_lib);
+    if (run_hir_pipeline) {
         auto t_hir0 = esh0103_now();
         eshkol::hir::HirElaborator hir_elab;
         eshkol::hir::HirModule typed_hir = hir_elab.elaborate(asts);
         typed_hir.set_strict_types(strict_types != 0);
         eshkol::hir::HirVerifier hir_verifier;
         eshkol::hir::VerificationResult hir_res = hir_verifier.verify(typed_hir);
-        if (hir_verify) {
+        {
             eshkol::hir::DillProofNet net;
             for (const auto& hn : typed_hir.all_nodes()) {
                 if (hn.kind == eshkol::hir::HirKind::CoDerelict ||
