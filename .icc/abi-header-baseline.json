@@ -1,5 +1,5 @@
 {
-  "commit": "b4911572ee0dd36e38c568cbffa2fc98e66ba4f1",
+  "commit": "c77fabca4b7a5bfdf79a3621d2915442f52a31df",
   "counts": {
     "A_macro_api": {
       "inc/eshkol/eshkol.h": 25,
@@ -259,6 +259,9 @@
       "lib/ffi/eshkol_ffi.cpp": 1,
       "press/ESHKOL_PRESS_INFORMATION_SHEET.md": 1,
       "site/static/eshkol-runtime.js": 1
+    },
+    "M_cache_key_without_abi": {
+      "exe/eshkol_run_imports_artifacts.inc": 1
     }
   },
   "generated_by": "scripts/abi_header_inventory.py baseline",
@@ -296,6 +299,7 @@
     "H_wasm_glue": 137,
     "J_secondary_prefix_abi": 20,
     "K_raw_byte_offset": 1,
-    "L_layout_in_prose": 84
+    "L_layout_in_prose": 84,
+    "M_cache_key_without_abi": 1
   }
 }
