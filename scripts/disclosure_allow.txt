@@ -47,7 +47,7 @@ variance compared to Xavier
 code keeps Xavier and current RTX
 code preserves Xavier through current RTX
 
-# Differential geometry manifold atlas terminology (public stdlib module core.manifold.atlas).
+# Differential geometry chart-gluing terminology (public stdlib module core.manifold.atlas).
 core.manifold.atlas
 core/manifold/atlas.esk
 manifold_atlas

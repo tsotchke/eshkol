@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **OALR ABI v2 default (`ADR-0012` Stages 0–6):** Flipped
+  `ESHKOL_MEMORY_ABI_V2=ON` as the default 32-byte / 16-byte-aligned object
+  header (with `-DESHKOL_MEMORY_ABI_V2=OFF` rollback verified), reconciled
+  `VmObjectHeader` with explicit `vm_subtype_to_heap_subtype` /
+  `heap_subtype_to_vm_subtype` boundary mapping, enforced cross-ABI ESKB
+  rejection on load, enabled dual-ABI WASM JS geometry (`wasmAbiGeometry` v1 +
+  `wasmAbiGeometryV2` v2), and fixed `ESHKOL_LAYOUT_RATIONAL` non-leaf
+  evacuation for bignum-backed rationals.
+- **Packaged Embedding SDK (`v1.4.1`):** Shipped `Eshkol::ffi` with generated
+  `EshkolFfiLink.cmake` + `sdk-deps` closure, `Eshkol::eshkol` C++ runtime
+  closure, public SDK headers, `release.yml` POSIX/Windows staging, and
+  `cold_embedding_sdk_install_test` (isolated `cmake --install` →
+  `find_package(Eshkol REQUIRED)`).
+- **VM portable tail transfer & continuation-chain gate:** Added
+  `vm_portable_tail_transfer_vm` (7/7 PASS at 300,000 differing-arity mutual
+  tail hops, CPS chains, and `call/cc`) wired into `v1.4.1-abi-stage`.
+- **`Eshkol-Core` compiler architecture & Fortran/APL parity (`ADR-0066`):**
+  Polarized Quantitative Sequent HIR (`λ̄μ̃μ_Q`), 2LTT (`Exo`/`Fibrant`), QTT
+  `0/1/ω`, cohesive `♭`, representation-preserving `HirEraser`, cut-elimination
+  + FMA/dot/involution fusion, unboxed `noalias`/`readonly` LLVM 21 IR, unified
+  DiLL/CRDC `hir_diff_net` + Danos–Regnier proof-net verification
+  (`--hir-verify`), zero-copy Fortran/DLPack `eshkol_tensor_view_t`,
+  rank-polymorphic `core.array.apl`, `.eski` binary module interface
+  (`--emit-interface` / `--use-interface`) + C11/Fortran `ISO_C_BINDING`
+  emitters (`--emit-c-header` / `--emit-fortran-mod`), `core.logic.sequent`
+  (`LJF`/`LKF`), `core.logic.dill`, live `TypeChecker` wiring for Post-Cubical
+  Directed `2` / Miller `MetaStore` / TCB `witness_reflection`, and machine-
+  checked Lean 4 soundness proofs (`EshkolCoreSoundness.lean`).
+
 ### Fixed
 
 - Keep the identity of an object stored from an active region into a
