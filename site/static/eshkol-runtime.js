@@ -3579,8 +3579,9 @@ class EshkolRuntime {
 
                     const tryBtn = document.createElement('button');
                     tryBtn.type = 'button';
-                    tryBtn.className = 'runnable-btn-ghost';
-                    tryBtn.textContent = 'Try in Playground \u2197';
+                    tryBtn.className = 'runnable-btn-ghost runnable-btn-play';
+                    tryBtn.textContent = 'Playground \u2197';
+                    tryBtn.title = 'Open in Playground';
                     tryBtn.addEventListener('click', () => {
                         const text = btn.dataset.runCode || rawCode;
                         try { sessionStorage.setItem('eshkol_playground_snippet', text); } catch (_) {}
