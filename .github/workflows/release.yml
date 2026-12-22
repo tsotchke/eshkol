@@ -501,10 +501,31 @@ jobs:
           mkdir -p "$pkg_dir/share/eshkol/cmake"
           cp "cmake/FindEshkol.cmake" "$pkg_dir/share/eshkol/cmake/"
           cp "cmake/EshkolCompile.cmake" "$pkg_dir/share/eshkol/cmake/"
+          for gen_cmake in EshkolFfiLink.cmake EshkolVmLink.cmake; do
+            if [[ -f "${{ matrix.build_dir }}/$gen_cmake" ]]; then
+              cp "${{ matrix.build_dir }}/$gen_cmake" "$pkg_dir/share/eshkol/cmake/"
+            fi
+          done
 
-          # v1.4.1 Packaged Embedding SDK public header & pkg-config descriptor
-          mkdir -p "$pkg_dir/include/eshkol"
+          # v1.4.1 Packaged Embedding SDK public headers, sdk-deps closure, & pkg-config descriptor
+          mkdir -p "$pkg_dir/include/eshkol/core" \
+                   "$pkg_dir/include/eshkol/frontend" \
+                   "$pkg_dir/include/eshkol/types" \
+                   "$pkg_dir/include/eshkol/backend" \
+                   "$pkg_dir/lib/eshkol/sdk-deps"
           cp "inc/eshkol/eshkol_ffi.h" "$pkg_dir/include/eshkol/"
+          cp "inc/eshkol/core/tensor_view.h" "$pkg_dir/include/eshkol/core/"
+          cp "inc/eshkol/frontend/module_interface.h" \
+             "inc/eshkol/frontend/interop_emit.h" "$pkg_dir/include/eshkol/frontend/"
+          cp "inc/eshkol/types/witness_reflection.h" \
+             "inc/eshkol/types/post_cubical.h" "$pkg_dir/include/eshkol/types/"
+          cp "inc/eshkol/backend/vm.h" \
+             "inc/eshkol/backend/vm_limits.h" "$pkg_dir/include/eshkol/backend/"
+          for sdk_dep in "$agent_ffi_archive" "$agent_pcre2_archive" "$agent_sqlite_archive" \
+                         "$agent_zlib_archive" "$agent_tree_sitter_grammars_archive" \
+                         "$agent_tree_sitter_archive" "$agent_yoga_archive"; do
+            cp "$sdk_dep" "$pkg_dir/lib/eshkol/sdk-deps/"
+          done
           if [[ -f "${{ matrix.build_dir }}/eshkol-ffi.pc" ]]; then
             mkdir -p "$pkg_dir/lib/pkgconfig"
             cp "${{ matrix.build_dir }}/eshkol-ffi.pc" "$pkg_dir/lib/pkgconfig/"
@@ -1205,11 +1226,27 @@ jobs:
           New-Item -ItemType Directory -Force -Path $shareCmakeDir | Out-Null
           Copy-Item -LiteralPath 'cmake\FindEshkol.cmake' -Destination $shareCmakeDir
           Copy-Item -LiteralPath 'cmake\EshkolCompile.cmake' -Destination $shareCmakeDir
+          foreach ($genCmake in @('EshkolFfiLink.cmake', 'EshkolVmLink.cmake')) {
+            $genPath = Join-Path '${{ matrix.build_dir }}' $genCmake
+            if (Test-Path $genPath) {
+              Copy-Item -LiteralPath $genPath -Destination $shareCmakeDir
+            }
+          }
 
-          # v1.4.1 Packaged Embedding SDK public header
+          # v1.4.1 Packaged Embedding SDK public headers
           $includeEshkolDir = Join-Path $pkgDir 'include\eshkol'
-          New-Item -ItemType Directory -Force -Path $includeEshkolDir | Out-Null
+          foreach ($sub in @('', 'core', 'frontend', 'types', 'backend')) {
+            $targetDir = if ($sub) { Join-Path $includeEshkolDir $sub } else { $includeEshkolDir }
+            New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+          }
           Copy-Item -LiteralPath 'inc\eshkol\eshkol_ffi.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'inc\eshkol\core\tensor_view.h' -Destination (Join-Path $includeEshkolDir 'core')
+          Copy-Item -LiteralPath 'inc\eshkol\frontend\module_interface.h' -Destination (Join-Path $includeEshkolDir 'frontend')
+          Copy-Item -LiteralPath 'inc\eshkol\frontend\interop_emit.h' -Destination (Join-Path $includeEshkolDir 'frontend')
+          Copy-Item -LiteralPath 'inc\eshkol\types\witness_reflection.h' -Destination (Join-Path $includeEshkolDir 'types')
+          Copy-Item -LiteralPath 'inc\eshkol\types\post_cubical.h' -Destination (Join-Path $includeEshkolDir 'types')
+          Copy-Item -LiteralPath 'inc\eshkol\backend\vm.h' -Destination (Join-Path $includeEshkolDir 'backend')
+          Copy-Item -LiteralPath 'inc\eshkol\backend\vm_limits.h' -Destination (Join-Path $includeEshkolDir 'backend')
 
           $libRoot = (Resolve-Path 'lib').Path
           Get-ChildItem -Path 'lib' -Recurse -File -Filter '*.esk' | ForEach-Object {
