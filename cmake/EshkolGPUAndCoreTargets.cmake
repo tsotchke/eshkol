@@ -862,9 +862,9 @@ add_compile_definitions(
 # per-target definition would let half the build disagree with the other half.
 if(ESHKOL_MEMORY_ABI_V2)
     add_compile_definitions(ESHKOL_MEMORY_ABI_V2_ENABLED=1)
-    message(STATUS "Eshkol object ABI: v2 (32-byte header) -- EXPERIMENTAL, ADR-0001 Phase A")
+    message(STATUS "Eshkol object ABI: v2 (32-byte header, default — ADR-0012)")
 else()
-    message(STATUS "Eshkol object ABI: v1 (8-byte header)")
+    message(STATUS "Eshkol object ABI: v1 (8-byte header, rollback mode)")
 endif()
 
 if(ESHKOL_USING_MSVC)
