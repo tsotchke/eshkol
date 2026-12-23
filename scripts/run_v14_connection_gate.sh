@@ -590,7 +590,7 @@ else:
             if [ -x "$VM_RUN" ]; then
                 local vm_tail_out
                 vm_tail_out=$("$VM_RUN" "$REPO_ROOT/tests/vm/vm_portable_tail_transfer_test.esk" 2>&1)
-                if printf '%s\n' "$vm_tail_out" | grep -q "RESULT: PASS"; then
+                if case "$vm_tail_out" in *"RESULT: PASS"*) true ;; *) false ;; esac; then
                     emit_event v14_1_portable_tail_transfer PASS \
                         "mutual_tail_{cond,forms,arity} depth cells, $verdict + VM 300k-hop mutual tail/CPS/call-cc PASS"
                     printf '  \xE2\x9C\x93 %-42s %s + VM 7/7 PASS\n' v14_1_portable_tail_transfer "$verdict"
