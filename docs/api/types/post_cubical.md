@@ -44,7 +44,7 @@ Partial order r1 <= r2 in the directed interval (models r1 ⊑ r2).
 bool unify(const MetaTerm& lhs, const MetaTerm& rhs, std::string* err_out = nullptr);
 ```
 
-First-order Miller pattern unification with occurs check.
+First-order unification with occurs check.
 
 ## Undocumented
 
