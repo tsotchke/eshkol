@@ -1,3 +1,52 @@
+// Copyright (C) tsotchke
+// SPDX-License-Identifier: MIT
+#include "llvm_codegen_tu_prelude.h"
+#include <llvm/IR/MDBuilder.h>
+#include <eshkol/core/runtime.h>
+#define g_repl_mode_enabled (::eshkol::llvm_codegen_detail::replModeEnabled())
+#define g_repl_mutex (::eshkol::llvm_codegen_detail::replMutex())
+#define g_repl_function_addresses (::eshkol::llvm_codegen_detail::replFunctionAddresses())
+#define g_repl_function_arities (::eshkol::llvm_codegen_detail::replFunctionArities())
+#define g_repl_lambda_names (::eshkol::llvm_codegen_detail::replLambdaNames())
+#define g_repl_private_symbols (::eshkol::llvm_codegen_detail::replPrivateSymbols())
+#define g_repl_native_c_functions (::eshkol::llvm_codegen_detail::replNativeCFunctions())
+#define g_repl_lambda_captures (::eshkol::llvm_codegen_detail::replLambdaCaptures())
+#define g_repl_symbol_addresses (::eshkol::llvm_codegen_detail::replSymbolAddresses())
+#define g_repl_variadic_functions (::eshkol::llvm_codegen_detail::replVariadicFunctions())
+#define g_repl_user_variable_names (::eshkol::llvm_codegen_detail::replUserVariableNames())
+#define g_repl_user_function_names (::eshkol::llvm_codegen_detail::replUserFunctionNames())
+#define replVarStorageSymbolName ::eshkol::llvm_codegen_detail::replGlobalStorageSymbolNameLocked
+using eshkol::llvm_codegen_detail::replGlobalStorageSymbolNameLocked;
+
+#ifdef ESHKOL_LLVM_BACKEND_ENABLED
+using namespace llvm;
+using namespace eshkol;
+namespace {
+using eshkol::llvm_codegen_detail::coerceCallArgIntegerTypes;
+using eshkol::llvm_codegen_detail::coerceIntegerBinaryOperandTypes;
+using eshkol::llvm_codegen_detail::normalizeDebugLocations;
+using eshkol::llvm_codegen_detail::isLambdaName;
+using eshkol::llvm_codegen_detail::publicDefinitionLinkage;
+using eshkol::llvm_codegen_detail::mangleSchemeFunctionLinkerName;
+using eshkol::llvm_codegen_detail::sexprGlobalLinkage;
+using eshkol::llvm_codegen_detail::optimizeModule;
+using eshkol::llvm_codegen_detail::deadStripWasmModule;
+using eshkol::llvm_codegen_detail::getCodeGenOptLevel;
+}
+#define g_debug_source_filename (::eshkol::llvm_codegen_detail::debugSourceFilename())
+#define g_debug_source_directory (::eshkol::llvm_codegen_detail::debugSourceDirectory())
+#define g_source_filepath (::eshkol::llvm_codegen_detail::sourceFilepath())
+#define g_source_text (::eshkol::llvm_codegen_detail::sourceText())
+#define g_source_hostpath (::eshkol::llvm_codegen_detail::sourceHostpath())
+#define g_emit_debug_info (::eshkol::llvm_codegen_detail::emitDebugInfo())
+#define g_uses_stdlib (::eshkol::llvm_codegen_detail::usesStdlib())
+#define g_optimization_level (::eshkol::llvm_codegen_detail::optimizationLevel())
+#define pending_lambda_sexprs (::eshkol::llvm_codegen_detail::pendingLambdaSExprs())
+#define lambda_sexpr_map (::eshkol::llvm_codegen_detail::lambdaSExprMap())
+#define lambda_ast_to_name (::eshkol::llvm_codegen_detail::lambdaAstToName())
+#define codegen_error_at ::eshkol::llvm_codegen_detail::codegenErrorAt
+#define getModuleTargetTriple eshkolGetModuleTargetTriple
+
 static EshkolTagSet ascriptionTags(const hott_type_expr_t* type) {
     if (!type) return 0;
     switch (type->kind) {
@@ -154,7 +203,8 @@ Value* EshkolLLVMCodeGen::codegenAST(const eshkol_ast_t* ast) {
 // Resolve a held reference at use time. The runtime only consults maps for
 // pointer-bearing tags while a region is active. Keep scalar payloads and
 // the remaining tag fields intact, including exactness and AD metadata.
-static Value* resolveRegionAlias(IRBuilder<>& b, Module& module, Type* tagged, Value* value) {
+namespace eshkol::llvm_codegen_detail {
+Value* resolveRegionAlias(IRBuilder<>& b, Module& module, Type* tagged, Value* value) {
     if (!value || value->getType() != tagged || isa<Constant>(value) ||
         eshkol::llvm_compat::terminatorOrNull(b.GetInsertBlock())) return value;
     auto resolve = module.getOrInsertFunction("eshkol_region_resolve_payload",
@@ -164,6 +214,9 @@ static Value* resolveRegionAlias(IRBuilder<>& b, Module& module, Type* tagged, V
     Value* current = b.CreateCall(resolve, {data, tag}, "region_alias");
     return b.CreateInsertValue(value, current, {4});
 }
+
+} // namespace eshkol::llvm_codegen_detail
+using eshkol::llvm_codegen_detail::resolveRegionAlias;
 
 ContinuationTask<Value*> EshkolLLVMCodeGen::codegenASTTask(const eshkol_ast_t* ast) {
         if (!ast || codegen_depth_exceeded_) co_return nullptr;
@@ -1881,3 +1934,5 @@ Value* EshkolLLVMCodeGen::codegenDefine(const eshkol_operations_t* op) {
 
 // Function definitions, nested closures, set!, and FFI guards moved to lib/backend/llvm_codegen_functions.cpp
 
+
+#endif // ESHKOL_LLVM_BACKEND_ENABLED

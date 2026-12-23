@@ -1,3 +1,62 @@
+// Copyright (C) tsotchke
+// SPDX-License-Identifier: MIT
+#include "llvm_codegen_tu_prelude.h"
+#include <llvm/IR/Verifier.h>
+#define userGlobalStorageName ::eshkol::llvm_codegen_detail::userGlobalStorageName
+#include <eshkol/frontend/ownership.h>
+#include <eshkol/frontend/diagnostic.h>
+#include <eshkol/frontend/macro_expander.h>
+#include <eshkol/types/type_checker.h>
+#include <eshkol/types/refinement.h>
+#include <eshkol/types/hole_synthesis.h>
+#include <eshkol/types/effect_check.h>
+#include <eshkol/core/execution_profile.h>
+#include <eshkol/backend/debug_artifact.h>
+#define g_repl_mode_enabled (::eshkol::llvm_codegen_detail::replModeEnabled())
+#define g_repl_mutex (::eshkol::llvm_codegen_detail::replMutex())
+#define g_repl_function_addresses (::eshkol::llvm_codegen_detail::replFunctionAddresses())
+#define g_repl_function_arities (::eshkol::llvm_codegen_detail::replFunctionArities())
+#define g_repl_lambda_names (::eshkol::llvm_codegen_detail::replLambdaNames())
+#define g_repl_private_symbols (::eshkol::llvm_codegen_detail::replPrivateSymbols())
+#define g_repl_native_c_functions (::eshkol::llvm_codegen_detail::replNativeCFunctions())
+#define g_repl_lambda_captures (::eshkol::llvm_codegen_detail::replLambdaCaptures())
+#define g_repl_symbol_addresses (::eshkol::llvm_codegen_detail::replSymbolAddresses())
+#define g_repl_variadic_functions (::eshkol::llvm_codegen_detail::replVariadicFunctions())
+#define g_repl_user_variable_names (::eshkol::llvm_codegen_detail::replUserVariableNames())
+#define g_repl_user_function_names (::eshkol::llvm_codegen_detail::replUserFunctionNames())
+#define g_external_functions (::eshkol::llvm_codegen_detail::externalFunctions())
+#define g_external_mutex (::eshkol::llvm_codegen_detail::externalMutex())
+#define seedTypeCheckerWithReplFunctions ::eshkol::llvm_codegen_detail::seedTypeCheckerWithReplFunctions
+
+#ifdef ESHKOL_LLVM_BACKEND_ENABLED
+using namespace llvm;
+using namespace eshkol;
+namespace {
+using eshkol::llvm_codegen_detail::coerceCallArgIntegerTypes;
+using eshkol::llvm_codegen_detail::coerceIntegerBinaryOperandTypes;
+using eshkol::llvm_codegen_detail::normalizeDebugLocations;
+using eshkol::llvm_codegen_detail::isLambdaName;
+using eshkol::llvm_codegen_detail::publicDefinitionLinkage;
+using eshkol::llvm_codegen_detail::mangleSchemeFunctionLinkerName;
+using eshkol::llvm_codegen_detail::sexprGlobalLinkage;
+using eshkol::llvm_codegen_detail::optimizeModule;
+using eshkol::llvm_codegen_detail::deadStripWasmModule;
+using eshkol::llvm_codegen_detail::getCodeGenOptLevel;
+}
+#define g_debug_source_filename (::eshkol::llvm_codegen_detail::debugSourceFilename())
+#define g_debug_source_directory (::eshkol::llvm_codegen_detail::debugSourceDirectory())
+#define g_source_filepath (::eshkol::llvm_codegen_detail::sourceFilepath())
+#define g_source_text (::eshkol::llvm_codegen_detail::sourceText())
+#define g_source_hostpath (::eshkol::llvm_codegen_detail::sourceHostpath())
+#define g_emit_debug_info (::eshkol::llvm_codegen_detail::emitDebugInfo())
+#define g_uses_stdlib (::eshkol::llvm_codegen_detail::usesStdlib())
+#define g_optimization_level (::eshkol::llvm_codegen_detail::optimizationLevel())
+#define pending_lambda_sexprs (::eshkol::llvm_codegen_detail::pendingLambdaSExprs())
+#define lambda_sexpr_map (::eshkol::llvm_codegen_detail::lambdaSExprMap())
+#define lambda_ast_to_name (::eshkol::llvm_codegen_detail::lambdaAstToName())
+#define codegen_error_at ::eshkol::llvm_codegen_detail::codegenErrorAt
+#define getModuleTargetTriple eshkolGetModuleTargetTriple
+
 std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeGen::generateIR(const eshkol_ast_t* asts, size_t num_asts) {
         try {
             // Reset the per-compilation name uniquifier so two compilations
@@ -1517,3 +1576,5 @@ Value* EshkolLLVMCodeGen::unavailableParallelBuiltin(const std::string& func_nam
         return nullptr;
     }
 
+
+#endif // ESHKOL_LLVM_BACKEND_ENABLED

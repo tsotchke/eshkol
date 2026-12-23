@@ -117,8 +117,469 @@ bool eshkol_lld_on_path() {
 }
 
 #ifdef ESHKOL_LLVM_BACKEND_ENABLED
+#include <llvm/TargetParser/Host.h>
+#include <llvm/TargetParser/SubtargetFeature.h>
+#include <llvm/IR/Module.h>
+#include <llvm/Target/TargetOptions.h>
+#include <llvm/Target/TargetMachine.h>
+#include <llvm/Transforms/Utils/ModuleUtils.h>
+#include <llvm/Support/TargetSelect.h>
+#include <llvm/MC/TargetRegistry.h>
+#include <eshkol/backend/llvm_codegen.h>
+namespace eshkol::llvm_codegen_detail { struct ExternalFuncInfo { size_t num_params; bool is_variadic; }; }
+using namespace llvm;
+using namespace eshkol;
 
-#include "llvm_codegen_opt_and_link.inc"
+static int g_optimization_level = 0;
+static bool g_uses_stdlib = false;
+
+// DEBUG INFO: Flag to enable DWARF debug info generation
+// When set, the compiler emits DIBuilder metadata for source-level debugging (lldb, gdb)
+static bool g_emit_debug_info = false;
+static std::string g_debug_source_filename;
+static std::string g_debug_source_directory;
+// Source text + filepath for structured error messages with caret display.
+// g_source_filepath is a RECORDING spelling (ADR-0021): it is printed in
+// diagnostics and embedded as a string constant for runtime error locations,
+// so it is the normalized display path, never the absolute host path.
+// g_source_hostpath is the path the text was read from, and is never emitted.
+static std::string g_source_text;
+static std::string g_source_filepath;
+static std::string g_source_hostpath;
+
+/* Per-file source text, for diagnostics rendered from a file that is NOT the
+ * ambient source context (ESH-0364).
+ *
+ * The AOT driver inlines every `(require …)`d module's forms into one flat AST
+ * array and compiles them as a single unit under a single ambient context — the
+ * ENTRY file. Any diagnostic for a form that came from a module therefore
+ * printed the entry file's NAME beside the module's LINE number: a location that
+ * resolves to real but unrelated source, which is worse than no location at all.
+ * (The JIT path was already correct — repl_jit.cpp's executeBatch takes explicit
+ * per-module provenance — so the same mistake was named accurately under `-r`
+ * and misattributed under `-o`.)
+ *
+ * Filled lazily and only on a diagnostic path, so the read costs nothing in a
+ * clean compile. A file that cannot be read caches an empty string: the
+ * diagnostic then prints "file:line:col:" without the source line and caret,
+ * which is still a location the reader can act on. */
+static std::map<std::string, std::string> g_source_text_by_file;
+
+static const std::string& sourceTextForFile(const std::string& path) {
+    static const std::string empty;
+    if (path.empty()) return empty;
+    if (path == g_source_filepath && !g_source_text.empty()) return g_source_text;
+    auto it = g_source_text_by_file.find(path);
+    if (it != g_source_text_by_file.end()) return it->second;
+    std::string text;
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (in.is_open()) {
+            text.assign((std::istreambuf_iterator<char>(in)),
+                        std::istreambuf_iterator<char>());
+        }
+    }
+    return g_source_text_by_file.emplace(path, std::move(text)).first->second;
+}
+
+/* Id of the file `g_source_filepath` currently names, or 0 when the ambient
+ * context did not come from an interned file. Exists so ScopedAstProvenance
+ * can answer "same file?" without resolving the id to a string.
+ *
+ * This became load-bearing when the node-identity substrate started supplying
+ * a file for EVERY node rather than only for top-level forms: the string
+ * resolution it replaces takes a process-wide mutex, and running that once per
+ * AST node instead of once per top-level form would have made a correctness
+ * improvement pay for itself in contention. Now the common case really is the
+ * one integer compare the class always claimed. */
+static uint32_t g_source_file_id_active = 0;
+
+/* Make a form's originating file the ambient source context for the duration
+ * of its codegen, restoring the previous one on the way out. Nodes with no
+ * provenance and nodes from the ambient file itself are a no-op, so the cost
+ * on the hot path is one integer compare. */
+
+
+static void codegen_error_at(const eshkol_ast_t* ast, const char* msg, ...) {
+    char buffer[2048];
+    va_list ap;
+    va_start(ap, msg);
+    vsnprintf(buffer, sizeof(buffer), msg, ap);
+    va_end(ap);
+
+    if (ast && ast->line > 0) {
+        eshkol_error_at(
+            g_source_filepath.empty() ? nullptr : g_source_filepath.c_str(),
+            ast->line, ast->column,
+            g_source_text.empty() ? nullptr : g_source_text.c_str(),
+            "%s", buffer);
+    } else {
+        eshkol_error("%s", buffer);
+    }
+}
+
+// REPL MODE: Global symbol persistence across CodeGenerator instances
+// When REPL mode is enabled, symbols persist across evaluations
+namespace {
+    bool g_repl_mode_enabled = false;
+    std::unordered_map<std::string, uint64_t> g_repl_symbol_addresses;     // var_name -> JIT address
+    std::unordered_map<std::string, uint64_t> g_repl_function_addresses;   // func_name -> JIT address
+    std::unordered_map<std::string, size_t> g_repl_function_arities;       // func_name -> arity
+    std::unordered_map<std::string, std::string> g_repl_lambda_names;      // var_name -> lambda_name (e.g., "square" -> "lambda_name")
+    std::unordered_map<std::string, uint64_t> g_repl_sexpr_values;         // sexpr_name -> s-expression pointer value
+    std::unordered_map<std::string, std::vector<std::string>> g_repl_lambda_captures;  // lambda_name -> capture variable names
+    std::unordered_map<std::string, std::pair<size_t, bool>> g_repl_variadic_functions;  // func_name -> (fixed_params, is_variadic)
+    std::unordered_set<std::string> g_repl_private_symbols;                // Private symbols (not exported from modules)
+    // ── REPL HOT RELOAD ──────────────────────────────────────────────────────
+    // The REPL implements live redefinition for ALL top-level bindings using
+    // PLT/GOT-style indirection: every reachable binding name resolves at the
+    // JIT linker level to a heap slot owned by the REPL host. Redefinition
+    // updates the slot's contents; previously-compiled callers automatically
+    // pick up the new value on their next access.
+    //
+    //   Functions  ((define (f x) ...))         → __repl_fwd_<name> slot holds
+    //                                              a function pointer; the call
+    //                                              site does load+indirect call.
+    //                                              Each definition compiles a
+    //                                              uniquely-named body
+    //                                              (`<name>__rv<N>`) so JIT
+    //                                              materialization never sees a
+    //                                              symbol clash.
+    //
+    //   Variables  ((define x 5),                → @<name> is emitted as a pure
+    //               (define f (lambda ...)))       external declaration. The
+    //                                              REPL host allocates a 16-byte
+    //                                              tagged_value heap slot on
+    //                                              first definition and registers
+    //                                              `@__repl_storage_<name>`
+    //                                              as an absolute JIT symbol
+    //                                              pointing to it. Stores and
+    //                                              loads of that private symbol
+    //                                              then naturally write to / read
+    //                                              from the shared heap location,
+    //                                              so redefinition is just a
+    //                                              store. The private storage
+    //                                              name avoids clashes with LLVM
+    //                                              functions like `log2`.
+    //                                              The marker global
+    //                                              `__repl_var_<name>` tells the
+    //                                              host which externals to back
+    //                                              with heap storage.
+    std::unordered_set<std::string> g_repl_user_function_names;
+    std::unordered_set<std::string> g_repl_user_variable_names;
+    std::atomic<int> g_repl_define_counter{0};                             // Monotonic version counter for REPL user functions
+    // Functions registered via eshkol_repl_register_native_c_function: their
+    // symbols name a C function (compiled by clang/gcc) that takes/returns
+    // eshkol_tagged_value_t under the platform C ABI. Clang lowers a 16-byte
+    // tagged_value to `[2 x i64]` for AAPCS / SysV register passing, NOT to
+    // the IR struct `{i8,i8,i16,i32,i64}` that the JIT uses for Eshkol-to-
+    // Eshkol calls. If we declared these C functions with the IR struct ABI,
+    // the JIT would pass each field in a separate GPR while the C function
+    // expects two i64 GPRs holding the packed bytes, scrambling the args.
+    //
+    // tryResolveReplFunction() detects membership in this set and emits a
+    // thin coercion thunk (struct-ABI on the JIT side, [2 x i64] ABI on the
+    // C side) so existing call sites stay untouched. See the comment block
+    // in tryResolveReplFunction() for the full coercion sequence.
+    std::unordered_set<std::string> g_repl_native_c_functions;
+    std::mutex g_repl_mutex;  // Thread safety for REPL symbol access
+
+    static std::string replVarStorageSymbolName(const std::string& name) {
+        std::string out = "__repl_storage_";
+        char encoded[4];
+        for (unsigned char ch : name) {
+            if (std::isalnum(ch)) {
+                out.push_back(static_cast<char>(ch));
+            } else {
+                std::snprintf(encoded, sizeof(encoded), "_%02X", ch);
+                out += encoded;
+            }
+        }
+        return out;
+    }
+
+    // Resolve the linker symbol name for a REPL-visible global variable.
+    // User-defined REPL variables live in private `__repl_storage_*` slots
+    // managed by ReplJITContext (hot-reloadable, collision-free with C/libm).
+    // Exported data globals discovered from stdlib.bc (e.g. `stream-null`)
+    // live under their raw public symbol name in stdlib until shadowed by a
+    // user definition. Caller must hold g_repl_mutex.
+    static std::string replGlobalStorageSymbolNameLocked(const std::string& name) {
+        return g_repl_user_variable_names.count(name) > 0
+                   ? replVarStorageSymbolName(name)
+                   : name;
+    }
+
+    // Compute the LLVM symbol name used to back a top-level user variable's
+    // storage. User-program globals MUST NOT be emitted under their raw Scheme
+    // name: a name like `free`/`malloc`/`exit` would collide with the C runtime
+    // symbol at JIT/AOT link (calling data as code -> SIGBUS at teardown), and a
+    // name like `log`/`sin` would clash with an in-module libm function
+    // declaration (LLVM auto-renames the GlobalVariable, and two creation sites
+    // then produce two distinct `@log.N` slots — a `set!` writes one while a
+    // read sees the other, so mutations are silently lost on cached-JIT/AOT).
+    // Mangling the symbol removes the whole collision class. See ESH-0092/0103.
+    //
+    //   is_repl   -> private REPL storage (`__repl_storage_*`, hot-reload aware)
+    //   is_public -> raw name (library `provide` bindings and `:external`
+    //                references, which must bind cross-object to stdlib.o)
+    //   otherwise -> `eshkol_g_`-prefixed, encoded so it can never equal a
+    //                C/libm symbol.
+    static std::string userGlobalStorageName(const std::string& name,
+                                             bool is_repl, bool is_public) {
+        if (is_repl) {
+            return replVarStorageSymbolName(name);
+        }
+        if (is_public) {
+            return name;
+        }
+        std::string out = "eshkol_g_";
+        char encoded[4];
+        for (unsigned char ch : name) {
+            if (std::isalnum(ch)) {
+                out.push_back(static_cast<char>(ch));
+            } else {
+                std::snprintf(encoded, sizeof(encoded), "_%02X", ch);
+                out += encoded;
+            }
+        }
+        return out;
+    }
+
+    static void seedTypeCheckerWithReplFunctions(
+        eshkol::hott::TypeChecker& type_checker,
+        eshkol::hott::TypeEnvironment& type_env) {
+        struct ReplFunctionType {
+            std::string name;
+            size_t arity;
+            bool is_variadic;
+        };
+
+        std::vector<ReplFunctionType> functions;
+        {
+            std::lock_guard<std::mutex> lock(g_repl_mutex);
+            if (!g_repl_mode_enabled) {
+                return;
+            }
+
+            functions.reserve(g_repl_function_arities.size());
+            for (const auto& [name, arity] : g_repl_function_arities) {
+                if (g_repl_user_variable_names.find(name) !=
+                    g_repl_user_variable_names.end()) {
+                    continue;
+                }
+
+                size_t fixed_arity = arity;
+                bool is_variadic = false;
+                auto variadic_it = g_repl_variadic_functions.find(name);
+                if (variadic_it != g_repl_variadic_functions.end() &&
+                    variadic_it->second.second) {
+                    fixed_arity = variadic_it->second.first;
+                    is_variadic = true;
+                }
+
+                functions.push_back({name, fixed_arity, is_variadic});
+            }
+        }
+
+        for (const auto& fn : functions) {
+            std::vector<eshkol::hott::TypeId> params(
+                fn.arity, eshkol::hott::BuiltinTypes::Value);
+            type_checker.context().bind(
+                fn.name,
+                type_env.makeFunctionType(
+                    params,
+                    eshkol::hott::BuiltinTypes::Value,
+                    fn.is_variadic));
+        }
+    }
+
+    /* REPL LAST-VALUE CAPTURE
+     *
+     * Bug (2026-05-08, qLLM bridge): top-level expressions evaluated by the
+     * REPL JIT (no user-defined `main`) had their results discarded — the
+     * generated `main` always emitted `ret i32 0` at line ~2069 below, no
+     * matter what the last expression returned. Symptom: every call to
+     * eshkol_eval_string("42", ...) and eshkol_eval_string("(+ 1 2)", ...)
+     * came back with type=INT64 (correct) but data.int_val=0 (wrong).
+     *
+     * Fix: codegen now emits a runtime call to
+     * eshkol_repl_capture_last_value() after each top-level expression. The
+     * JIT-side captures the tagged value into the thread-local slot below.
+     * ReplJITContext::executeTagged then reads the slot in preference to
+     * the truncated-i32 main return.
+     *
+     * Thread-local because the REPL JIT may run on multiple worker threads
+     * (test fixtures, agent contexts) and each must see only its own value.
+     */
+    thread_local eshkol_tagged_value_t g_repl_last_value{
+        ESHKOL_VALUE_NULL, 0, 0, {.raw_val = 0}
+    };
+    thread_local bool g_repl_last_value_set = false;
+
+    // External library function registry
+    // Populated by eshkol_register_external_functions(), consumed during codegen
+    using ExternalFuncInfo = ::eshkol::llvm_codegen_detail::ExternalFuncInfo;
+    std::unordered_map<std::string, ExternalFuncInfo> g_external_functions;
+    std::mutex g_external_mutex;
+
+    // CACHED TARGET INFO: Avoid recomputing on every compilation
+    bool g_target_info_cached = false;
+    std::string g_cached_target_triple;
+    std::string g_cached_cpu_name;
+    std::string g_cached_features;
+    bool g_freestanding_codegen = false;
+    bool g_freestanding_kernel_codegen = false;
+
+    /* SHARED-LIBRARY EXPORT ABI (--shared-lib, linked-library flavour)
+     *
+     * When set, library-mode codegen wraps every exported top-level function
+     * in a thunk that presents the PLATFORM C ABI for `eshkol_tagged_value_t`
+     * instead of LLVM's first-class-struct return/argument convention.  See
+     * emitSharedLibraryExportWrappers() for why the two are not the same
+     * thing.  Only the LINKED shared library sets this: the relocatable
+     * `--shared-lib -c` object flavour (used for the precompiled stdlib and
+     * cmake/EshkolCompile.cmake) is consumed by other Eshkol modules that
+     * call with the internal struct convention, so it must stay unwrapped.
+     */
+    bool g_shared_library_exports = false;
+
+    // Initialize the native target description once per compiler process.
+    // Normal compiler and JIT processes retain host-specialized codegen.  The
+    // stdlib build may set ESHKOL_TARGET_CPU/ESHKOL_TARGET_FEATURES through
+    // CMake so release artifacts are optimized for a portable baseline rather
+    // than inheriting builder-only ISA extensions (for example AArch64 SVE).
+    void initializeCachedTargetInfo() {
+        if (g_target_info_cached) {
+            return;
+        }
+
+        g_cached_target_triple = sys::getDefaultTargetTriple();
+
+        const char* cpu_override = std::getenv("ESHKOL_TARGET_CPU");
+        const char* features_override = std::getenv("ESHKOL_TARGET_FEATURES");
+        const bool has_cpu_override = cpu_override && cpu_override[0] != '\0';
+        const bool has_features_override = features_override != nullptr;
+
+        g_cached_cpu_name = has_cpu_override
+            ? std::string(cpu_override)
+            : sys::getHostCPUName().str();
+
+        if (has_features_override) {
+            // Presence is significant: an explicitly empty value means the
+            // target baseline, not the current host's feature set.
+            g_cached_features = features_override;
+        } else if (has_cpu_override) {
+            // Never combine an overridden CPU (especially "generic") with
+            // extensions detected from the release builder.
+            g_cached_features.clear();
+        } else {
+            SubtargetFeatures features;
+#if LLVM_VERSION_MAJOR >= 21
+            auto host_features = sys::getHostCPUFeatures();
+#else
+            llvm::StringMap<bool> host_features;
+            sys::getHostCPUFeatures(host_features);
+#endif
+            for (auto& feature : host_features) {
+                features.AddFeature(feature.first(), feature.second);
+            }
+            g_cached_features = features.getString();
+        }
+
+        g_target_info_cached = true;
+    }
+
+    // ── Embedded (bare-metal) target descriptions ───────────────────────────
+    //
+    // A freestanding --target that names a microcontroller or bare-metal
+    // application processor resolves to one row of the embedded target table
+    // (eshkol::profile::find_embedded_target).  The module records WHICH row
+    // in this module flag, because the canonical LLVM triple alone does not
+    // identify the machine (rv64gc/lp64d and rv64imac/lp64 share
+    // riscv64-unknown-none-elf).  Every TargetMachine this file creates for
+    // the module -- the data-layout one in the constructor and the object
+    // emitter -- takes its CPU, features, float ABI, ABI name and relocation
+    // model from that row, so instruction selection, the data layout, ELF
+    // e_flags and ARM build attributes always agree.
+    constexpr const char* kEmbeddedTargetModuleFlag = "eshkol.embedded-target";
+    constexpr const char* kFreestandingKernelModuleFlag = "eshkol.freestanding-kernel";
+    constexpr const char* kX86_64UserspaceFeatures = "+sse,+sse2";
+
+    const eshkol::profile::EmbeddedTarget* embeddedTargetForModule(const Module& m) {
+        if (auto* name = dyn_cast_or_null<MDString>(m.getModuleFlag(kEmbeddedTargetModuleFlag))) {
+            return eshkol::profile::find_embedded_target(name->getString().str());
+        }
+        return nullptr;
+    }
+
+    bool moduleIsFreestandingKernel(const Module& m) {
+        if (auto* flag = mdconst::dyn_extract_or_null<ConstantInt>(
+                m.getModuleFlag(kFreestandingKernelModuleFlag))) {
+            return !flag->isZero();
+        }
+        return false;
+    }
+
+    bool usesX86_64UserspaceFeatures(const eshkol::profile::EmbeddedTarget& target,
+                                     bool is_kernel) {
+        return !is_kernel &&
+               target.float_abi == eshkol::profile::FloatAbi::Soft &&
+               std::string_view(target.isa) == "x86-64";
+    }
+
+    std::string effectiveEmbeddedTargetFeatures(const eshkol::profile::EmbeddedTarget& target,
+                                                bool is_kernel) {
+        if (usesX86_64UserspaceFeatures(target, is_kernel)) {
+            return kX86_64UserspaceFeatures;
+        }
+        return target.features ? std::string(target.features) : std::string();
+    }
+
+    void applyEmbeddedTargetOptions(const eshkol::profile::EmbeddedTarget& target,
+                                    TargetOptions& options,
+                                    bool is_kernel) {
+        if (!usesX86_64UserspaceFeatures(target, is_kernel)) {
+            switch (target.float_abi) {
+                case eshkol::profile::FloatAbi::Soft:
+                    options.FloatABIType = FloatABI::Soft;
+                    break;
+                case eshkol::profile::FloatAbi::Hard:
+                    options.FloatABIType = FloatABI::Hard;
+                    break;
+                case eshkol::profile::FloatAbi::Default:
+                    break;
+            }
+        }
+        if (target.abi && target.abi[0] != '\0') {
+            options.MCOptions.ABIName = target.abi;
+        }
+        // Per-function / per-object sections let a firmware link script and
+        // `--gc-sections` keep only what the image references.
+        options.FunctionSections = true;
+        options.DataSections = true;
+    }
+}
+
+// Global vector to accumulate lambdas during compilation
+static std::vector<LambdaSExprMetadata> pending_lambda_sexprs;
+
+// Only active while this compiler thread emits eager procedure source data.
+// A scoped override preserves nesting without changing the codegen class ABI.
+static thread_local bool outlining_metadata_cons = false;
+
+// Track the most recently generated lambda name for codegenList
+static std::string last_generated_lambda_name;
+
+// HOMOICONIC FIX: Map lambda Function* pointers to their S-expression global names
+// This allows codegenList to find the correct S-expression for each inline lambda
+static std::unordered_map<Function*, std::string> lambda_sexpr_map;
+
+// MEMOIZATION FIX: Map AST operation pointers to their lambda names
+// This prevents exponential IR generation when processing nested lambdas in S-expression generation
+static std::unordered_map<const eshkol_operations_t*, std::string> lambda_ast_to_name;
+
+
 
 namespace eshkol::llvm_codegen_detail {
 bool& replModeEnabled() { return g_repl_mode_enabled; }
@@ -575,22 +1036,61 @@ EshkolLLVMCodeGen::EshkolLLVMCodeGen(const char* module_name, bool is_library_mo
         registerBuiltinReturnTypes();
     }
 
-#include "llvm_codegen_generate_ir.inc"
-#include "llvm_codegen_declarations_exports.inc"
-#include "llvm_codegen_ast_dispatch.inc"
 
 namespace eshkol::llvm_codegen_detail {
 llvm::GlobalValue::LinkageTypes sexprGlobalLinkage(
     bool library_mode, llvm::GlobalValue::LinkageTypes local_non_windows) {
     return ::sexprGlobalLinkage(library_mode, local_non_windows);
 }
-llvm::Value* resolveRegionAlias(llvm::IRBuilder<>& b, llvm::Module& module,
-                                llvm::Type* tagged, llvm::Value* value) {
-    return ::resolveRegionAlias(b, module, tagged, value);
+std::string& debugSourceFilename() { return g_debug_source_filename; }
+std::string& debugSourceDirectory() { return g_debug_source_directory; }
+std::string& sourceHostpath() { return g_source_hostpath; }
+int& optimizationLevel() { return g_optimization_level; }
+bool isLambdaName(const std::string& name) { return ::isLambdaName(name); }
+llvm::GlobalValue::LinkageTypes publicDefinitionLinkage(bool library_mode) {
+    return ::publicDefinitionLinkage(library_mode);
+}
+std::string mangleSchemeFunctionLinkerName(const std::string& name) {
+    return ::mangleSchemeFunctionLinkerName(name);
+}
+std::unordered_map<std::string, ExternalFuncInfo>& externalFunctions() { return g_external_functions; }
+std::mutex& externalMutex() { return g_external_mutex; }
+const std::string& sourceTextForFile(const std::string& path) { return ::sourceTextForFile(path); }
+bool& freestandingCodegen() { return g_freestanding_codegen; }
+bool& freestandingKernelCodegen() { return g_freestanding_kernel_codegen; }
+bool& sharedLibraryExports() { return g_shared_library_exports; }
+std::unordered_map<std::string, uint64_t>& replSexprValues() { return g_repl_sexpr_values; }
+std::atomic<int>& replDefineCounter() { return g_repl_define_counter; }
+bool& replHasLastValue() { return g_repl_last_value_set; }
+eshkol_tagged_value_t& replLastValue() { return g_repl_last_value; }
+std::map<std::string, std::string>& sourceTextByFile() { return g_source_text_by_file; }
+void initializeCachedTargetInfo() { ::initializeCachedTargetInfo(); }
+std::string& cachedTargetTriple() { return g_cached_target_triple; }
+std::string& cachedCpuName() { return g_cached_cpu_name; }
+std::string& cachedCpuFeatures() { return g_cached_features; }
+const eshkol::profile::EmbeddedTarget* embeddedTargetForModule(const llvm::Module& module) {
+    return ::embeddedTargetForModule(module);
+}
+bool moduleIsFreestandingKernel(const llvm::Module& module) {
+    return ::moduleIsFreestandingKernel(module);
+}
+std::string effectiveEmbeddedTargetFeatures(const eshkol::profile::EmbeddedTarget& target,
+                                            bool freestanding_kernel) {
+    return ::effectiveEmbeddedTargetFeatures(target, freestanding_kernel);
+}
+void applyEmbeddedTargetOptions(const eshkol::profile::EmbeddedTarget& target,
+                                llvm::TargetOptions& options,
+                                bool freestanding_kernel) {
+    ::applyEmbeddedTargetOptions(target, options, freestanding_kernel);
+}
+std::string userGlobalStorageName(const std::string& name, bool is_repl, bool is_public) {
+    return ::userGlobalStorageName(name, is_repl, is_public);
+}
+void seedTypeCheckerWithReplFunctions(eshkol::hott::TypeChecker& checker, eshkol::hott::TypeEnvironment& env) {
+    ::seedTypeCheckerWithReplFunctions(checker, env);
 }
 } // namespace eshkol::llvm_codegen_detail
 
 
-#include "llvm_codegen_c_api.inc"
 
 #endif // ESHKOL_LLVM_BACKEND_ENABLED

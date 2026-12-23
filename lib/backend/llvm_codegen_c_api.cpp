@@ -1,3 +1,368 @@
+// Copyright (C) tsotchke
+// SPDX-License-Identifier: MIT
+#include "llvm_codegen_tu_prelude.h"
+#include <unistd.h>
+#include <eshkol/pkg/subprocess.h>
+#include <eshkol/backend/debug_artifact.h>
+#include <llvm/Transforms/Utils/ModuleUtils.h>
+#define g_cached_features (::eshkol::llvm_codegen_detail::cachedCpuFeatures())
+#define applyEmbeddedTargetOptions ::eshkol::llvm_codegen_detail::applyEmbeddedTargetOptions
+#define effectiveEmbeddedTargetFeatures ::eshkol::llvm_codegen_detail::effectiveEmbeddedTargetFeatures
+#define g_external_functions (::eshkol::llvm_codegen_detail::externalFunctions())
+#define g_external_mutex (::eshkol::llvm_codegen_detail::externalMutex())
+#define seedTypeCheckerWithReplFunctions ::eshkol::llvm_codegen_detail::seedTypeCheckerWithReplFunctions
+#include <llvm/Support/FileSystem.h>
+#include <eshkol/core/execution_profile.h>
+#define g_repl_last_value_set (::eshkol::llvm_codegen_detail::replHasLastValue())
+#define initializeCachedTargetInfo ::eshkol::llvm_codegen_detail::initializeCachedTargetInfo
+#define g_cached_target_triple (::eshkol::llvm_codegen_detail::cachedTargetTriple())
+#define g_cached_cpu_name (::eshkol::llvm_codegen_detail::cachedCpuName())
+#define g_cached_cpu_features (::eshkol::llvm_codegen_detail::cachedCpuFeatures())
+#define embeddedTargetForModule ::eshkol::llvm_codegen_detail::embeddedTargetForModule
+#define moduleIsFreestandingKernel ::eshkol::llvm_codegen_detail::moduleIsFreestandingKernel
+#include <eshkol/core/runtime.h>
+#include <eshkol/backend/link_probe.h>
+#define g_freestanding_codegen (::eshkol::llvm_codegen_detail::freestandingCodegen())
+#define g_freestanding_kernel_codegen (::eshkol::llvm_codegen_detail::freestandingKernelCodegen())
+#define g_shared_library_exports (::eshkol::llvm_codegen_detail::sharedLibraryExports())
+#define g_repl_sexpr_values (::eshkol::llvm_codegen_detail::replSexprValues())
+#define g_repl_define_counter (::eshkol::llvm_codegen_detail::replDefineCounter())
+#define g_repl_has_last_value (::eshkol::llvm_codegen_detail::replHasLastValue())
+#define g_repl_last_value (::eshkol::llvm_codegen_detail::replLastValue())
+#define g_source_text_by_file (::eshkol::llvm_codegen_detail::sourceTextByFile())
+
+#ifdef ESHKOL_LLVM_BACKEND_ENABLED
+using namespace llvm;
+using namespace eshkol;
+namespace {
+using eshkol::llvm_codegen_detail::coerceCallArgIntegerTypes;
+using eshkol::llvm_codegen_detail::coerceIntegerBinaryOperandTypes;
+using eshkol::llvm_codegen_detail::normalizeDebugLocations;
+using eshkol::llvm_codegen_detail::isLambdaName;
+using eshkol::llvm_codegen_detail::publicDefinitionLinkage;
+using eshkol::llvm_codegen_detail::mangleSchemeFunctionLinkerName;
+using eshkol::llvm_codegen_detail::sexprGlobalLinkage;
+using eshkol::llvm_codegen_detail::optimizeModule;
+using eshkol::llvm_codegen_detail::deadStripWasmModule;
+using eshkol::llvm_codegen_detail::getCodeGenOptLevel;
+}
+#define g_debug_source_filename (::eshkol::llvm_codegen_detail::debugSourceFilename())
+#define g_debug_source_directory (::eshkol::llvm_codegen_detail::debugSourceDirectory())
+#define g_source_filepath (::eshkol::llvm_codegen_detail::sourceFilepath())
+#define g_source_text (::eshkol::llvm_codegen_detail::sourceText())
+#define g_source_hostpath (::eshkol::llvm_codegen_detail::sourceHostpath())
+#define g_emit_debug_info (::eshkol::llvm_codegen_detail::emitDebugInfo())
+#define g_uses_stdlib (::eshkol::llvm_codegen_detail::usesStdlib())
+#define g_optimization_level (::eshkol::llvm_codegen_detail::optimizationLevel())
+#define pending_lambda_sexprs (::eshkol::llvm_codegen_detail::pendingLambdaSExprs())
+#define lambda_sexpr_map (::eshkol::llvm_codegen_detail::lambdaSExprMap())
+#define lambda_ast_to_name (::eshkol::llvm_codegen_detail::lambdaAstToName())
+#define codegen_error_at ::eshkol::llvm_codegen_detail::codegenErrorAt
+#define getModuleTargetTriple eshkolGetModuleTargetTriple
+
+#include <llvm/IR/LegacyPassManager.h>
+#include <llvm/Bitcode/BitcodeWriter.h>
+#include <llvm/MC/TargetRegistry.h>
+#include <llvm/Support/TargetSelect.h>
+#include <llvm/Target/TargetMachine.h>
+#include <llvm/Target/TargetOptions.h>
+#include <llvm/TargetParser/Host.h>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <thread>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#define link_subprocess_timeout_seconds ::eshkol::llvm_codegen_detail::linkSubprocessTimeoutSeconds
+#define append_host_runtime_link_args ::eshkol::llvm_codegen_detail::appendHostRuntimeLinkArgs
+#define append_configured_link_args ::eshkol::llvm_codegen_detail::appendConfiguredLinkArgs
+#define append_host_agent_ffi_dependency_link_args ::eshkol::llvm_codegen_detail::appendHostAgentFfiDependencyLinkArgs
+#define append_host_llvm_link_args ::eshkol::llvm_codegen_detail::appendHostLlvmLinkArgs
+#define append_host_tensorcore_link_args ::eshkol::llvm_codegen_detail::appendHostTensorcoreLinkArgs
+#define g_repl_mode_enabled (::eshkol::llvm_codegen_detail::replModeEnabled())
+#define g_repl_mutex (::eshkol::llvm_codegen_detail::replMutex())
+#define g_repl_function_addresses (::eshkol::llvm_codegen_detail::replFunctionAddresses())
+#define g_repl_function_arities (::eshkol::llvm_codegen_detail::replFunctionArities())
+#define g_repl_lambda_names (::eshkol::llvm_codegen_detail::replLambdaNames())
+#define g_repl_private_symbols (::eshkol::llvm_codegen_detail::replPrivateSymbols())
+#define g_repl_native_c_functions (::eshkol::llvm_codegen_detail::replNativeCFunctions())
+#define g_repl_lambda_captures (::eshkol::llvm_codegen_detail::replLambdaCaptures())
+#define g_repl_symbol_addresses (::eshkol::llvm_codegen_detail::replSymbolAddresses())
+#define g_repl_variadic_functions (::eshkol::llvm_codegen_detail::replVariadicFunctions())
+#define g_repl_user_variable_names (::eshkol::llvm_codegen_detail::replUserVariableNames())
+#define g_repl_user_function_names (::eshkol::llvm_codegen_detail::replUserFunctionNames())
+#define g_source_file_id_active (::eshkol::llvm_codegen_detail::sourceFileIdActive())
+
+struct ScopedObjectTempFile {
+    std::string path;
+    bool keep = false;
+
+    explicit ScopedObjectTempFile(std::string temp_path)
+        : path(std::move(temp_path)) {}
+
+    ~ScopedObjectTempFile() {
+        if (!keep && !path.empty()) {
+            (void)sys::fs::remove(path);
+        }
+    }
+
+    void dismiss() {
+        keep = true;
+    }
+};
+
+// Global storage for LLVM contexts to ensure proper lifetime management
+struct EshkolLLVMModule {
+    std::unique_ptr<LLVMContext> context;
+    std::unique_ptr<Module> module;
+    
+    EshkolLLVMModule(std::unique_ptr<Module> mod, std::unique_ptr<LLVMContext> ctx) 
+        : context(std::move(ctx)), module(std::move(mod)) {}
+};
+
+static std::unordered_map<LLVMModuleRef, std::unique_ptr<EshkolLLVMModule>> g_llvm_modules;
+
+// STDLIB LINKAGE: Flag to track whether the program uses stdlib
+// When set, the generated code will call __eshkol_lib_init__ for homoiconic display
+
+struct AotModuleStats {
+    uint64_t functions = 0;
+    uint64_t definitions = 0;
+    uint64_t globals = 0;
+    uint64_t basic_blocks = 0;
+    uint64_t instructions = 0;
+};
+
+static bool env_flag_enabled(const char* name) {
+    const char* raw = std::getenv(name);
+    return raw && raw[0] != '\0' && std::strcmp(raw, "0") != 0 &&
+           std::strcmp(raw, "false") != 0 && std::strcmp(raw, "FALSE") != 0;
+}
+
+static unsigned int object_emit_timeout_seconds() {
+    const char* raw = std::getenv("ESHKOL_OBJECT_EMIT_TIMEOUT_SECONDS");
+    if (!raw || raw[0] == '\0') {
+        return 0;
+    }
+
+    char* end = nullptr;
+    long parsed = std::strtol(raw, &end, 10);
+    if (end && *end == '\0' && parsed >= 0) {
+        return static_cast<unsigned int>(parsed);
+    }
+
+    eshkol_warn("Ignoring invalid ESHKOL_OBJECT_EMIT_TIMEOUT_SECONDS=%s", raw);
+    return 0;
+}
+
+static AotModuleStats collect_aot_module_stats(const Module& module) {
+    AotModuleStats stats;
+    for (const Function& function : module) {
+        stats.functions++;
+        if (function.isDeclaration()) {
+            continue;
+        }
+        stats.definitions++;
+        for (const BasicBlock& block : function) {
+            stats.basic_blocks++;
+            stats.instructions += static_cast<uint64_t>(block.size());
+        }
+    }
+    for (auto it = module.global_begin(); it != module.global_end(); ++it) {
+        stats.globals++;
+    }
+    return stats;
+}
+
+static void print_object_emit_context(const char* prefix,
+                                      const char* phase,
+                                      const char* note,
+                                      unsigned int timeout_seconds,
+                                      const std::string& module_id,
+                                      const char* source,
+                                      const AotModuleStats& stats,
+                                      const char* output_filename,
+                                      const std::string& temp_filename,
+                                      const std::string& target_triple,
+                                      const std::string& cpu_name,
+                                      int optimization_level,
+                                      long long elapsed_ms = -1) {
+    const char* output = output_filename ? output_filename : "unknown";
+    const char* temp = temp_filename.empty() ? "none" : temp_filename.c_str();
+    const char* target = target_triple.empty() ? "unknown" : target_triple.c_str();
+    const char* cpu = cpu_name.empty() ? "unknown" : cpu_name.c_str();
+
+    std::fprintf(stderr,
+                 "%s phase=%s timeout_seconds=%u elapsed_ms=%lld source=%s "
+                 "module=%s output=%s temp=%s target=%s cpu=%s opt=-O%d "
+                 "functions=%llu definitions=%llu globals=%llu "
+                 "basic_blocks=%llu instructions=%llu note=%s\n",
+                 prefix,
+                 phase ? phase : "unknown",
+                 timeout_seconds,
+                 elapsed_ms,
+                 source,
+                 module_id.empty() ? "unknown" : module_id.c_str(),
+                 output,
+                 temp,
+                 target,
+                 cpu,
+                 optimization_level,
+                 static_cast<unsigned long long>(stats.functions),
+                 static_cast<unsigned long long>(stats.definitions),
+                 static_cast<unsigned long long>(stats.globals),
+                 static_cast<unsigned long long>(stats.basic_blocks),
+                 static_cast<unsigned long long>(stats.instructions),
+                 note ? note : "");
+    std::fflush(stderr);
+}
+
+static void trace_object_emit_phase(const char* phase,
+                                    const char* event,
+                                    const Module& module,
+                                    const char* output_filename,
+                                    const std::string& temp_filename,
+                                    const std::string& target_triple,
+                                    const std::string& cpu_name,
+                                    long long elapsed_ms = -1) {
+    if (!env_flag_enabled("ESHKOL_AOT_PHASE_TRACE")) {
+        return;
+    }
+    AotModuleStats stats = collect_aot_module_stats(module);
+    std::string module_id = module.getModuleIdentifier();
+    const char* source = g_source_filepath.empty() ? "unknown" : g_source_filepath.c_str();
+    std::string prefix = std::string("ESH-0088: AOT object emission ") +
+                         (event ? event : "trace");
+    print_object_emit_context(prefix.c_str(),
+                              phase,
+                              "phase trace",
+                              object_emit_timeout_seconds(),
+                              module_id,
+                              source,
+                              stats,
+                              output_filename,
+                              temp_filename,
+                              target_triple,
+                              cpu_name,
+                              g_optimization_level,
+                              elapsed_ms);
+}
+
+class ScopedObjectEmitWatchdog {
+public:
+    ScopedObjectEmitWatchdog(unsigned int timeout_seconds,
+                             const Module& module,
+                             const char* output_filename,
+                             std::string temp_filename,
+                             std::string target_triple,
+                             std::string cpu_name)
+        : timeout_seconds_(timeout_seconds),
+          module_id_(module.getModuleIdentifier()),
+          source_(g_source_filepath.empty() ? "unknown" : g_source_filepath),
+          stats_(collect_aot_module_stats(module)),
+          output_filename_(output_filename ? output_filename : ""),
+          temp_filename_(std::move(temp_filename)),
+          target_triple_(std::move(target_triple)),
+          cpu_name_(std::move(cpu_name)),
+          optimization_level_(g_optimization_level),
+          start_(std::chrono::steady_clock::now()) {
+        if (timeout_seconds_ == 0) {
+            return;
+        }
+        thread_ = std::thread([this]() { run(); });
+    }
+
+    ~ScopedObjectEmitWatchdog() {
+        finish();
+    }
+
+    void set_phase(const char* phase, const char* note) {
+        if (timeout_seconds_ == 0) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        phase_ = phase ? phase : "unknown";
+        note_ = note ? note : "";
+    }
+
+    void finish() {
+        if (timeout_seconds_ == 0) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            done_ = true;
+        }
+        cv_.notify_all();
+        if (thread_.joinable()) {
+            thread_.join();
+        }
+        timeout_seconds_ = 0;
+    }
+
+private:
+    void run() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        const bool completed = cv_.wait_for(
+            lock,
+            std::chrono::seconds(timeout_seconds_),
+            [this]() { return done_; });
+        if (completed) {
+            return;
+        }
+
+        const std::string phase = phase_;
+        const std::string note = note_;
+        lock.unlock();
+
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start_);
+        print_object_emit_context(
+            "ESH-0088: LLVM object emission watchdog timed out",
+            phase.c_str(),
+            note.empty()
+                ? "stalled inside LLVM backend object emission; final object was not published"
+                : note.c_str(),
+            timeout_seconds_,
+            module_id_,
+            source_.c_str(),
+            stats_,
+            output_filename_.c_str(),
+            temp_filename_,
+            target_triple_,
+            cpu_name_,
+            optimization_level_,
+            elapsed.count());
+
+        if (!temp_filename_.empty()) {
+            std::remove(temp_filename_.c_str());
+        }
+        std::_Exit(124);
+    }
+
+    unsigned int timeout_seconds_ = 0;
+    std::string module_id_;
+    std::string source_;
+    AotModuleStats stats_;
+    std::string output_filename_;
+    std::string temp_filename_;
+    std::string target_triple_;
+    std::string cpu_name_;
+    int optimization_level_ = 0;
+    std::chrono::steady_clock::time_point start_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    bool done_ = false;
+    std::string phase_ = "setup";
+    std::string note_ = "";
+    std::thread thread_;
+};
+
+// Emit a codegen error with source location from an AST node.
+// Falls back to plain eshkol_error if no source location available.
+__attribute__((format(printf, 2, 3)))
+
 extern "C" {
 
 void eshkol_set_uses_stdlib(int uses_stdlib) {
@@ -1440,3 +1805,5 @@ int eshkol_compile_llvm_ir_to_wasm_file(LLVMModuleRef module_ref, const char* fi
 
 } // extern "C"
 
+
+#endif // ESHKOL_LLVM_BACKEND_ENABLED

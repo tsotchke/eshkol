@@ -608,6 +608,12 @@ foreach(_eshkol_codegen_src
     lib/backend/llvm_codegen_call_dispatch.cpp
     lib/backend/llvm_codegen_hardware_abi.cpp
     lib/backend/llvm_codegen_functions.cpp
+    lib/backend/llvm_codegen_opt_and_link.cpp
+    lib/backend/llvm_codegen_generate_ir.cpp
+    lib/backend/llvm_codegen_declarations.cpp
+    lib/backend/llvm_codegen_exports_main.cpp
+    lib/backend/llvm_codegen_ast_dispatch.cpp
+    lib/backend/llvm_codegen_c_api.cpp
     lib/backend/llvm_codegen_closure_call.cpp
     lib/backend/llvm_codegen_typed_values.cpp
     lib/backend/llvm_codegen_variadic_wrappers.cpp
