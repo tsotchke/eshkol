@@ -82,5 +82,23 @@ for (const [path, className] of [
     if (!overlapCaught) {
         throw new Error(`${path}: v2 list reverse failed to catch overlap with 32B header at c1-24`);
     }
-    console.log(`${path}: ABI v2 consSlot + listReverseTagged + 32B overlap guard PASS`);
+
+    // Symbol interning under ABI v2: must write a 32-byte header (subtype@6=10,
+    // payload_size@0=len+1) and return a 16-byte-aligned canonical pointer.
+    const symNamePtr = 2048;
+    const symBytes = new TextEncoder().encode('eshkol-sym-v2');
+    new Uint8Array(instV2.memory.buffer).set(symBytes, symNamePtr);
+    new Uint8Array(instV2.memory.buffer)[symNamePtr + symBytes.length] = 0;
+    const symPtr1 = envV2.eshkol_intern_symbol_lookup(symNamePtr);
+    const symPtr2 = envV2.eshkol_intern_symbol_lookup(symNamePtr);
+    if (symPtr1 !== symPtr2) throw new Error(`${path}: v2 symbol interning not canonical`);
+    if (symPtr1 % 16 !== 0) throw new Error(`${path}: v2 symbol payload not 16B aligned`);
+    const dvSym = new DataView(instV2.memory.buffer);
+    if (dvSym.getUint8(symPtr1 - 32 + 6) !== 10) {
+        throw new Error(`${path}: v2 symbol header subtype@6=${dvSym.getUint8(symPtr1 - 32 + 6)}, expected 10`);
+    }
+    if (dvSym.getUint32(symPtr1 - 32 + 0, true) !== symBytes.length + 1) {
+        throw new Error(`${path}: v2 symbol header size@0=${dvSym.getUint32(symPtr1 - 32 + 0, true)}, expected ${symBytes.length + 1}`);
+    }
+    console.log(`${path}: ABI v2 consSlot + listReverseTagged + 32B overlap + symbol interning PASS`);
 }

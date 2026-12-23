@@ -1,5 +1,5 @@
 {
-  "commit": "7daf8be6d1730db9462d36c8b64fafbbbd87a111",
+  "commit": "b486da334798213f6bc33aaf8f0b75f6c6a3c43a",
   "counts": {
     "A_macro_api": {
       "inc/eshkol/eshkol.h": 25,
@@ -203,12 +203,12 @@
     "H_wasm_glue": {
       "scripts/wasm_exact_imports.fragment.js": 2,
       "scripts/wasm_exact_runtime.fragment.js": 27,
-      "site/static/eshkol-runtime.js": 44,
+      "site/static/eshkol-runtime.js": 36,
       "tests/toolchain/wasm_closure_runtime_test.js": 2,
       "tests/toolchain/wasm_exact_runtime_test.js": 15,
-      "tests/toolchain/wasm_geometry_guard_runtime_test.js": 2,
+      "tests/toolchain/wasm_geometry_guard_runtime_test.js": 3,
       "tests/toolchain/wasm_tensor_jet_runtime_test.js": 3,
-      "web/eshkol-repl.js": 44
+      "web/eshkol-repl.js": 36
     },
     "J_secondary_prefix_abi": {
       "lib/core/arena_memory.h": 5,
@@ -489,7 +489,7 @@
     "E_alloc_with_header": 237,
     "F_parallel_header_decl": 4,
     "G_header_field_write": 136,
-    "H_wasm_glue": 139,
+    "H_wasm_glue": 124,
     "J_secondary_prefix_abi": 20,
     "K_raw_byte_offset": 1,
     "L_layout_in_prose": 84,

@@ -641,8 +641,8 @@ finish_sweep() {
 
 if [ "$TARGET" = v1.4.1-abi-stage ]; then
     probe_run v14_1_oalr_abi_v2_header \
-        'v1.4.1-STAGE (S4): OALR ABI v2 32-byte header, layout descriptors, Stage 4 VM mapping, Stage 5 cross-ABI ESKB rejection, and WASM geometry guard' \
-        '"$BUILD_DIR_PATH/abi_layout_pin_test" && python3 "$REPO_ROOT/scripts/abi_header_inventory.py" check && python3 "$REPO_ROOT/scripts/check_wasm_imports.py" --selftest'
+        'v1.4.1-STAGE (S4): OALR ABI v2 32-byte header, layout descriptors, Stage 4 VM mapping, Stage 5 cross-ABI ESKB rejection, and WASM geometry + runtime guard' \
+        '"$BUILD_DIR_PATH/abi_layout_pin_test" && python3 "$REPO_ROOT/scripts/abi_header_inventory.py" check && python3 "$REPO_ROOT/scripts/check_wasm_imports.py" --selftest && node "$REPO_ROOT/tests/toolchain/wasm_geometry_guard_runtime_test.js"'
     probe_portable_tail_transfer
     finish_sweep
     exit $?
