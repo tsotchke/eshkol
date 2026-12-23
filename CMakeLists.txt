@@ -5461,6 +5461,27 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "BLC-STREAM-NATIVE GATE: PASS")
 endif()
 
+# Higher-order stream realizers: the packed constructors of
+# verification/blc-stream applied to separately supplied callbacks, run on
+# the bounded evaluator of core.blc_bytes on JIT and AOT.
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    add_test(NAME blc_stream_realizers_gate
+        COMMAND ${CMAKE_COMMAND} -E env "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_blc_stream_realizers_gate.sh")
+    set_tests_properties(blc_stream_realizers_gate PROPERTIES TIMEOUT 1800
+        LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "BLC-STREAM-REALIZERS GATE: PASS")
+endif()
+
+# One Eshkol plan evaluated to a free word and to packed BLC terms that the
+# bounded evaluator runs, on JIT and AOT (verification/blc-stream, Plan.lean).
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    add_test(NAME blc_stream_plan_gate
+        COMMAND ${CMAKE_COMMAND} -E env "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_blc_stream_plan_gate.sh")
+    set_tests_properties(blc_stream_plan_gate PROPERTIES TIMEOUT 1800
+        LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "BLC-STREAM-PLAN GATE: PASS")
+endif()
+
 # Stochastic Binary Lambda Calculus (ADR-0017): the gate runs the core.sblc
 # suite on JIT and AOT, requires every oracle on both engines and
 # byte-identical output (fixed-seed parity), and writes its ICC trace into

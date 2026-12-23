@@ -5,6 +5,8 @@ import json
 import os
 
 import lowering
+import plans
+import realizers
 from pathlib import Path
 import re
 import shutil
@@ -271,6 +273,8 @@ def main():
         if done.stdout != ROWS.read_text():
             fail(f"{ROWS.relative_to(HERE.parents[1])} differs from the specification")
         print(f"Committed native rows match the specification: {len(done.stdout.splitlines())}.")
+        realizers.check(lean, work, build, run, must_reject, fail)
+        plans.check(lean, work, build, run, must_reject, fail)
     print("BLC-STREAM REPLAY: PASS")
 
 
