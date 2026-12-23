@@ -179,8 +179,9 @@ def source_reference(root, revision):
         tree = Path(tmp)
         # Historical gates registered different translation units. Give the
         # selected gate its own source layout, including its registry inputs.
-        for directory in ('inc', 'lib'):
-            shutil.copytree(root / directory, tree / directory)
+        for directory in ('inc', 'lib', 'cmake'):
+            if (root / directory).exists():
+                shutil.copytree(root / directory, tree / directory)
         shutil.copyfile(root / 'CMakeLists.txt', tree / 'CMakeLists.txt')
         (tree / script.parent).mkdir()
         shutil.copyfile(root / script, tree / script)
@@ -209,6 +210,7 @@ def corpus(root, out):
         projection=Path(temp)
         files={s['file'] for s in gate.SITES}|{s['enum_file'] for s in gate.SITES}|{
             gate.AD_REGISTRY,gate.BRIDGE_IMPL,gate.CMAKELISTS,'scripts/gate_exhaustive_dispatch.py'}
+        files.update(str(p.relative_to(root)) for p in (root/'cmake').glob('Eshkol*.cmake'))
         for rel in files:
             target=projection/rel
             target.parent.mkdir(parents=True,exist_ok=True)

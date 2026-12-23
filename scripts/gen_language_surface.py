@@ -269,8 +269,14 @@ def extract_ast_ops():
 def extract_special_forms():
     """Extract surface-keyword -> eshkol_op_t from the parser dispatch, plus the
     directly-dispatched syntactic forms not routed through get_operator_type."""
+    parser_dir = os.path.dirname(PARSER)
     with open(PARSER, encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
+        parts = [fh.read()]
+    for fname in sorted(os.listdir(parser_dir)):
+        if fname.startswith("parser_") and fname.endswith(".inc"):
+            with open(os.path.join(parser_dir, fname), encoding="utf-8", errors="replace") as fh:
+                parts.append(fh.read())
+    text = "\n".join(parts)
     forms = {}
     # get_operator_type body: `if (op == "kw") return ESHKOL_X_OP;`
     gm = re.search(r"get_operator_type\(const std::string& op\)\s*\{(.*?)\n\}",

@@ -249,6 +249,8 @@ class ProductionSurfaceSources(unittest.TestCase):
                 "lib/agent/pqc.esk",
             }
             inputs.update(entry["path"] for entry in module_surface["modules"])
+            inputs.update(str(p.relative_to(REPO)) for p in (REPO / "lib/frontend").glob("parser_*.inc"))
+            inputs.update(str(p.relative_to(REPO)) for p in (REPO / "lib/backend").glob("llvm_codegen_*.cpp"))
             for relative in inputs:
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
