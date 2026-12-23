@@ -402,7 +402,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         const v = new DataView(buffer);
         const g = abiGeom();
         if (pointer >= g.hdrSize && v.getUint8(pointer - g.hdrSize + g.subtypeOff) === 1) {
-            const size = v.getUint32(pointer - 4, true);
+            const size = v.getUint32(pointer - g.hdrSize + g.sizeOff, true);
             if (size > 0) {
                 if (pointer + size > buffer.byteLength)
                     fail('invalid WASM string span', 'ESH_NUMERIC_ABI');
@@ -2226,7 +2226,9 @@ class EshkolRepl {
                     if (!dv || !v) return 0;
                     if ((dv.getUint8(Number(v)) & 0x0F) !== 8) return 0;
                     const p = Number(dv.getBigUint64(Number(v) + 8, true) & 0xFFFFFFFFn);
-                    return (p >= 8 && dv.getUint8(p - 8) === 25) ? 1 : 0;
+                    const hdrSize = this._abiVersion === 2 ? 32 : 8;
+                    const subtypeOff = this._abiVersion === 2 ? 6 : 0;
+                    return (p >= hdrSize && dv.getUint8(p - hdrSize + subtypeOff) === 25) ? 1 : 0;
                 },
 
                 // GPU compute (WebGPU). These are the ordinary GPU dispatch

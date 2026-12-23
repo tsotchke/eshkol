@@ -392,7 +392,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         const v = new DataView(buffer);
         const g = abiGeom();
         if (pointer >= g.hdrSize && v.getUint8(pointer - g.hdrSize + g.subtypeOff) === 1) {
-            const size = v.getUint32(pointer - 4, true);
+            const size = v.getUint32(pointer - g.hdrSize + g.sizeOff, true);
             if (size > 0) {
                 if (pointer + size > buffer.byteLength)
                     fail('invalid WASM string span', 'ESH_NUMERIC_ABI');

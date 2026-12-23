@@ -561,12 +561,14 @@ llvm::Value* CodegenContext::internStringWithHeader(const std::string& str, uint
         str_array_type, str_bytes);
 
 #if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
-    // ABI v2 (32-byte header, 16-byte aligned):
-    // {i32 payload_size, i16 layout_id, i8 subtype, i8 flags, i64 object_id, ptr home, i64 aux, [N x i8] data}
+    // ABI v2 (32-byte header, 16-byte aligned across both 64-bit native and 32-bit wasm32):
+    // {i32 payload_size, i16 layout_id, i8 subtype, i8 flags, i64 object_id, i64 home, i64 aux, [N x i8] data}
+    // Use int64Type() (not ptrType()) for `home` so the packed header is always 32 bytes
+    // even on wasm32 where ptr is 4 bytes (otherwise static string literals shift by -4 bytes).
     llvm::StructType* headered_str_type = llvm::StructType::get(
         context_,
         {int32Type(), int16Type(), int8Type(), int8Type(),
-         int64Type(), ptrType(), int64Type(), str_array_type},
+         int64Type(), int64Type(), int64Type(), str_array_type},
         true  // packed for exact layout
     );
     llvm::Constant* struct_init = llvm::ConstantStruct::get(
@@ -576,7 +578,7 @@ llvm::Value* CodegenContext::internStringWithHeader(const std::string& str, uint
          llvm::ConstantInt::get(int8Type(), subtype),
          llvm::ConstantInt::get(int8Type(), 0),
          llvm::ConstantInt::get(int64Type(), 0),
-         llvm::ConstantPointerNull::get(ptrType()),
+         llvm::ConstantInt::get(int64Type(), 0),
          llvm::ConstantInt::get(int64Type(), 0),
          str_data}
     );
