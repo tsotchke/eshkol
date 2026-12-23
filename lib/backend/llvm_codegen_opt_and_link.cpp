@@ -577,6 +577,30 @@ static void optimizeModule(llvm::Module& module, llvm::TargetMachine* TM, bool i
     } else {
         llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(opt_level);
         MPM.run(module, MAM);
+        // Post-optimization guard for backend MachineScheduler: if IR passes
+        // (e.g. SimplifyCFG/inlining) produced a giant single basic block or
+        // oversized function, mark it optnone+noinline before instruction
+        // selection/scheduling so AArch64 RegPressureTracker cannot go O(N^2).
+        constexpr unsigned kMaxCodegenBasicBlockInstructions = 2500;
+        for (llvm::Function& fn : module) {
+            if (fn.isDeclaration() || fn.hasOptNone()) continue;
+            bool too_large = fn.getInstructionCount() > kMaxOptimizedFunctionInstructions;
+            if (!too_large) {
+                for (const llvm::BasicBlock& bb : fn) {
+                    if (bb.size() > kMaxCodegenBasicBlockInstructions) {
+                        too_large = true;
+                        break;
+                    }
+                }
+            }
+            if (too_large) {
+                fn.removeFnAttr(llvm::Attribute::AlwaysInline);
+                fn.removeFnAttr(llvm::Attribute::OptimizeForSize);
+                fn.removeFnAttr(llvm::Attribute::MinSize);
+                fn.addFnAttr(llvm::Attribute::NoInline);
+                fn.addFnAttr(llvm::Attribute::OptimizeNone);
+            }
+        }
         eshkol_info("Applied LLVM optimization passes at -O%d", g_optimization_level);
     }
 }

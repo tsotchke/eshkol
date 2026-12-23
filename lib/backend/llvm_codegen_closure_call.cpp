@@ -1195,7 +1195,12 @@ Function* EshkolLLVMCodeGen::getOrCreateWideVariadicDispatcher(int args_at_this_
         // must not pay for the arms a two-hundred-argument call would need.
         Function* dispatcher = Function::Create(type, Function::InternalLinkage, name,
                                                 module.get());
+        // Wide dispatch stubs emit dozens of arms loading 16-byte tagged_value_t
+        // arguments; optimizing them at -O1+ collapses arms into a multi-thousand
+        // instruction basic block where LLVM's AArch64 MachineScheduler goes O(N^2)
+        // (>12 minutes per AOT module). Keep cold wide dispatchers unoptimized.
         dispatcher->addFnAttr(Attribute::NoInline);
+        dispatcher->addFnAttr(Attribute::OptimizeNone);
         dispatcher->getArg(0)->setName("procedure");
         dispatcher->getArg(1)->setName("argv");
         dispatcher->getArg(2)->setName("argc");
@@ -1212,7 +1217,12 @@ Function* EshkolLLVMCodeGen::getOrCreateWideApplyDispatcher() {
         }
         Function* dispatcher = Function::Create(type, Function::InternalLinkage, name,
                                                 module.get());
+        // Wide dispatch stubs emit dozens of arms loading 16-byte tagged_value_t
+        // arguments; optimizing them at -O1+ collapses arms into a multi-thousand
+        // instruction basic block where LLVM's AArch64 MachineScheduler goes O(N^2)
+        // (>12 minutes per AOT module). Keep cold wide dispatchers unoptimized.
         dispatcher->addFnAttr(Attribute::NoInline);
+        dispatcher->addFnAttr(Attribute::OptimizeNone);
         dispatcher->getArg(0)->setName("procedure");
         dispatcher->getArg(1)->setName("argv");
         dispatcher->getArg(2)->setName("argc");
