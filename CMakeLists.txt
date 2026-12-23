@@ -5461,6 +5461,17 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "BLC-STREAM-NATIVE GATE: PASS")
 endif()
 
+# CRC-32 checkpoint: a receiver resumed from an eight-bit checkpoint, run on
+# the bounded evaluator of core.blc_bytes on JIT and AOT against the EOF
+# answers of the Lean model in verification/crc-checkpoint.
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    add_test(NAME crc_checkpoint_gate
+        COMMAND ${CMAKE_COMMAND} -E env "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_crc_checkpoint_gate.sh")
+    set_tests_properties(crc_checkpoint_gate PROPERTIES TIMEOUT 3600
+        LABELS "stdlib;blc;parity" PASS_REGULAR_EXPRESSION "CRC-CHECKPOINT GATE: PASS")
+endif()
+
 # Stochastic Binary Lambda Calculus (ADR-0017): the gate runs the core.sblc
 # suite on JIT and AOT, requires every oracle on both engines and
 # byte-identical output (fixed-seed parity), and writes its ICC trace into

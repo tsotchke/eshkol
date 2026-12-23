@@ -7,6 +7,11 @@
       "pr": 993,
       "class": "release-machinery",
       "reason": "GitHub Actions release.yml packaging and pages.yml deployment fixes with no user-facing language or runtime change"
+    },
+    {
+      "pr": 1008,
+      "class": "test-only",
+      "reason": "Adds a Lean checkpoint-width proof and bounded CRC receiver fixtures exercised only by verification tests."
     }
   ]
 }
