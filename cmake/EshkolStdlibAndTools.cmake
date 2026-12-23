@@ -264,7 +264,11 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/release-tag" DESTINATION ${CMAKE_INST
 install(FILES lib/tensorcore.esk DESTINATION ${CMAKE_INSTALL_DATADIR}/eshkol/lib)
 install(FILES inc/eshkol/tensorcore_adapter.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
 install(FILES inc/eshkol/agent_platform.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
-install(FILES inc/eshkol/eshkol_ffi.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
+install(FILES inc/eshkol/eshkol_ffi.h
+              inc/eshkol/eshkol.h
+              inc/eshkol/memory_abi_v2.h
+              inc/eshkol/abi_fingerprint.h
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol)
 install(FILES inc/eshkol/core/tensor_view.h
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/eshkol/core)
 install(FILES inc/eshkol/frontend/module_interface.h

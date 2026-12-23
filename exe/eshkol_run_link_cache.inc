@@ -614,6 +614,7 @@ std::string makeJitRunCacheKey(const std::filesystem::path& source_path,
     // explicitly rather than left to be implied by `self` or `eshkol-version`
     // — neither of which moves when only the ABI flag is flipped.
     hashUpdate(hash, "object-abi", ESHKOL_ABI_FINGERPRINT_NAME);
+    hashUpdate(hash, "object-abi-cache-tag", ESHKOL_OBJECT_ABI_CACHE_TAG);
     hashUpdate(hash, "self", fileMetadataFingerprint(self_path));
     hashUpdate(hash, "no-stdlib", std::to_string(no_stdlib));
     hashUpdate(hash, "strict-types", std::to_string(strict_types));

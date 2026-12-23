@@ -190,8 +190,8 @@ int eshkol_layout_init_builtins(void) {
         { ESHKOL_LAYOUT_PARAMETER,      ESHKOL_LAYOUT_FLAG_MUTABLE,  16u, trace_runtime_managed, NULL },
         { ESHKOL_LAYOUT_CONTINUATION,   ESHKOL_LAYOUT_FLAG_PINNED,   16u, trace_runtime_managed, NULL },
         { ESHKOL_LAYOUT_PRNG,           ESHKOL_LAYOUT_FLAG_LEAF | ESHKOL_LAYOUT_FLAG_MUTABLE, 16u, NULL, NULL },
-        { ESHKOL_LAYOUT_DNC,            ESHKOL_LAYOUT_FLAG_MUTABLE,  16u, trace_runtime_managed, NULL },
-        { ESHKOL_LAYOUT_SDNC,           ESHKOL_LAYOUT_FLAG_MUTABLE,  16u, trace_runtime_managed, NULL },
+        { ESHKOL_LAYOUT_DNC,            ESHKOL_LAYOUT_FLAG_LEAF | ESHKOL_LAYOUT_FLAG_MUTABLE | ESHKOL_LAYOUT_FLAG_EXTERNAL, 16u, NULL, NULL },
+        { ESHKOL_LAYOUT_SDNC,           ESHKOL_LAYOUT_FLAG_LEAF | ESHKOL_LAYOUT_FLAG_MUTABLE | ESHKOL_LAYOUT_FLAG_EXTERNAL, 16u, NULL, NULL },
         { ESHKOL_LAYOUT_I128,           ESHKOL_LAYOUT_FLAG_LEAF,     16u, NULL,                  NULL },
     };
 

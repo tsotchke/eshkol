@@ -2135,3 +2135,39 @@ extern "C" void eshkol_iter_nursery_recycle(eshkol_region_t* region,
     //    iteration. It is lazily recreated on the next escape/barrier promotion.
     region_free_fwd_map(region);
 }
+
+// Cross-check: verify that layout_registry.c's ESHKOL_LAYOUT_FLAG_LEAF bit
+// agrees 100% with evac_kind_for's exhaustive heap_subtype_t switch for every
+// declared subtype (preventing any RATIONAL-class leaf/non-leaf table drift).
+extern "C" int eshkol_evac_verify_layout_leaf_agreement(void) {
+    if (eshkol_layout_init_builtins() != 0) return -1;
+    EvacState dummy{};
+    for (uint16_t st = 0; st <= 255; ++st) {
+        if (!eshkol_heap_subtype_is_declared(static_cast<uint8_t>(st))) continue;
+        uint16_t lid = eshkol_layout_id_for_heap_subtype(static_cast<uint8_t>(st));
+        const eshkol_layout_desc_t* desc = eshkol_layout_lookup(lid);
+        if (!desc) return -(int)(1000 + st);
+        const bool reg_is_leaf = (desc->flags & ESHKOL_LAYOUT_FLAG_LEAF) != 0u;
+
+        alignas(32) uint8_t buf[64] = {};
+        void* payload = buf + sizeof(eshkol_object_header_active_t);
+        auto* hdr = ESHKOL_GET_HEADER(payload);
+        hdr->subtype = static_cast<uint8_t>(st);
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+        // Temporarily clear layout_id so evac_kind_for runs the subtype switch
+        // directly instead of taking the layout_registry early-out.
+        hdr->layout_id = ESHKOL_LAYOUT_ID_INVALID;
+        hdr->payload_size = 32;
+#else
+        hdr->size = 32;
+#endif
+        eshkol_tagged_value_t tv{};
+        tv.type = ESHKOL_VALUE_HEAP_PTR;
+        const bool evac_is_leaf =
+            (evac_kind_for(dummy, tv, payload) == EVAC_LEAF);
+        if (reg_is_leaf != evac_is_leaf) {
+            return -(int)(2000 + st);
+        }
+    }
+    return 0;
+}

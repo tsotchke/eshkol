@@ -78,6 +78,8 @@ const char* const kBumpAbi =
 
 }  // namespace
 
+extern "C" int eshkol_evac_verify_layout_leaf_agreement(void);
+
 int main() {
     std::cout << "object header layout pin\n";
 
@@ -325,6 +327,10 @@ int main() {
         check(declared_count >= 26,
               "Exhaustive heap_subtype_t layout sweep checked all >=26 declared subtypes",
               "eshkol_heap_subtype_is_declared table mismatch");
+
+        check_eq(eshkol_evac_verify_layout_leaf_agreement(), 0,
+                 "layout_registry.c LEAF flags agree 100% with runtime_regions_evacuation.cpp evac_kind_for",
+                 "reconcile ESHKOL_LAYOUT_FLAG_LEAF with evac_kind_for switch");
 
         const eshkol_layout_desc_t* rat_desc = eshkol_layout_lookup(ESHKOL_LAYOUT_RATIONAL);
         check(rat_desc != nullptr && (rat_desc->flags & ESHKOL_LAYOUT_FLAG_LEAF) == 0u && rat_desc->trace != nullptr,

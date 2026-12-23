@@ -1,5 +1,5 @@
 {
-  "commit": "8ffbcce65fad99e1c813f18deb5dfadf3572d630",
+  "commit": "fb4a3095c902cb9998899e8a2b8ea315d046f080",
   "counts": {
     "A_macro_api": {
       "inc/eshkol/eshkol.h": 25,
@@ -25,7 +25,7 @@
       "lib/core/runtime_exceptions_hosted.cpp": 1,
       "lib/core/runtime_hash_table.cpp": 3,
       "lib/core/runtime_list_helpers.cpp": 4,
-      "lib/core/runtime_regions_evacuation.cpp": 2,
+      "lib/core/runtime_regions_evacuation.cpp": 3,
       "lib/core/runtime_taylor.c": 12,
       "lib/core/runtime_tensor_alloc.cpp": 5,
       "lib/core/runtime_tensor_fill.cpp": 1,
@@ -86,6 +86,7 @@
       "lib/backend/vm_logic.c": 1,
       "lib/backend/vm_multivalue.c": 1,
       "lib/backend/vm_parameter.c": 1,
+      "lib/core/runtime_regions_evacuation.cpp": 1,
       "tests/core/abi_layout_pin_test.cpp": 5,
       "tests/core/memory_abi_v2_test.cpp": 4,
       "verification/nested-regions/fixture/nested_regions.cpp": 1
@@ -181,7 +182,7 @@
       "lib/core/runtime_deep_equal.cpp": 6,
       "lib/core/runtime_display_hosted.cpp": 7,
       "lib/core/runtime_object_alloc.cpp": 6,
-      "lib/core/runtime_regions_evacuation.cpp": 2,
+      "lib/core/runtime_regions_evacuation.cpp": 4,
       "lib/core/runtime_regions_handles.cpp": 1,
       "lib/core/runtime_string.cpp": 1,
       "lib/core/runtime_taylor.c": 14,
@@ -205,6 +206,7 @@
       "site/static/eshkol-runtime.js": 44,
       "tests/toolchain/wasm_closure_runtime_test.js": 2,
       "tests/toolchain/wasm_exact_runtime_test.js": 15,
+      "tests/toolchain/wasm_geometry_guard_runtime_test.js": 2,
       "tests/toolchain/wasm_tensor_jet_runtime_test.js": 3,
       "web/eshkol-repl.js": 44
     },
@@ -291,13 +293,13 @@
   "note": "Ratchet baseline for object-header layout dependence. Counts are per (class, file). A commit may not raise any count or add a file. Lowering counts requires an exact, reasoned entry in .icc/abi-header-ratchet-allowlist.json; re-run `baseline` afterwards to tighten the ratchet. Raising one requires an explicit, reasoned re-baseline in the same commit.",
   "schema": 1,
   "totals": {
-    "A_macro_api": 147,
+    "A_macro_api": 148,
     "B_header_type": 89,
-    "C_sizeof_header": 29,
+    "C_sizeof_header": 30,
     "E_alloc_with_header": 237,
     "F_parallel_header_decl": 4,
-    "G_header_field_write": 134,
-    "H_wasm_glue": 137,
+    "G_header_field_write": 136,
+    "H_wasm_glue": 139,
     "J_secondary_prefix_abi": 20,
     "K_raw_byte_offset": 1,
     "L_layout_in_prose": 84,
