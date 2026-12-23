@@ -15,4 +15,4 @@ Description: Eshkol C FFI and in-process JIT compiler embedding SDK
 URL: https://eshkol.ai
 Version: @ESHKOL_RELEASE_VERSION@
 Libs: @ESHKOL_FFI_PC_LIBS@ @ESHKOL_PC_EXTRA_LIBS@
-Cflags: -I${includedir}
+Cflags: -I${includedir} @ESHKOL_PC_ABI_CFLAGS@

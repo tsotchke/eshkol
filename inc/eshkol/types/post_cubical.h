@@ -74,7 +74,7 @@ public:
     MetaId fresh() { return ++next_id_; }
     MetaTerm zonk(const MetaTerm& t) const;
     bool occurs(MetaId m, const MetaTerm& t) const;
-    /** First-order Miller pattern unification with occurs check. */
+    /** First-order unification with occurs check. */
     bool unify(const MetaTerm& lhs, const MetaTerm& rhs, std::string* err_out = nullptr);
     std::optional<MetaTerm> lookup(MetaId m) const;
 

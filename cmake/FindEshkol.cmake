@@ -233,6 +233,13 @@ if(Eshkol_FOUND AND NOT TARGET Eshkol::eshkol)
     set_target_properties(Eshkol::eshkol PROPERTIES
       INTERFACE_INCLUDE_DIRECTORIES "${Eshkol_FFI_INCLUDE_DIR}")
   endif()
+  if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
+    if(_eshkol_ffi_abi_defs)
+      set_property(TARGET Eshkol::eshkol APPEND PROPERTY
+        INTERFACE_COMPILE_DEFINITIONS "${_eshkol_ffi_abi_defs}")
+    endif()
+  endif()
 endif()
 
 if(Eshkol_FOUND AND Eshkol_VM_EMBED_LIBRARY AND Eshkol_VM_INCLUDE_DIR

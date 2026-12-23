@@ -310,21 +310,50 @@ int main() {
              "ADR-0001 §3: eshkol_layout_verify_startup() registers all builtin descriptors",
              "check lib/core/layout_registry.c");
     if (ESHKOL_OBJECT_ABI_VERSION == 2) {
-        const uint8_t core_subtypes[] = {
-            HEAP_SUBTYPE_CONS, HEAP_SUBTYPE_STRING, HEAP_SUBTYPE_VECTOR,
-            HEAP_SUBTYPE_TENSOR, HEAP_SUBTYPE_HASH, HEAP_SUBTYPE_SYMBOL,
-            HEAP_SUBTYPE_BIGNUM, HEAP_SUBTYPE_KNOWLEDGE_BASE
-        };
-        for (uint8_t st : core_subtypes) {
-            uint16_t lid = eshkol_layout_id_for_heap_subtype(st);
-            check(lid != ESHKOL_LAYOUT_ID_INVALID && eshkol_layout_lookup(lid) != nullptr,
-                  "ABI v2 layout registry has descriptor for subtype " + std::to_string(st),
-                  "register descriptor in lib/core/layout_registry.c");
+        // Exhaustive check: EVERY declared heap_subtype_t must map to a valid
+        // registered layout descriptor (catching PRNG, DNC, SDNC, PARAMETER, I128).
+        size_t declared_count = 0;
+        for (uint16_t st = 0; st <= 255; ++st) {
+            if (eshkol_heap_subtype_is_declared(static_cast<uint8_t>(st))) {
+                ++declared_count;
+                uint16_t lid = eshkol_layout_id_for_heap_subtype(static_cast<uint8_t>(st));
+                check(lid != ESHKOL_LAYOUT_ID_INVALID && eshkol_layout_lookup(lid) != nullptr,
+                      "ABI v2 layout registry has descriptor for declared subtype " + std::to_string(st),
+                      "register descriptor in lib/core/layout_registry.c");
+            }
         }
+        check(declared_count >= 26,
+              "Exhaustive heap_subtype_t layout sweep checked all >=26 declared subtypes",
+              "eshkol_heap_subtype_is_declared table mismatch");
+
         const eshkol_layout_desc_t* rat_desc = eshkol_layout_lookup(ESHKOL_LAYOUT_RATIONAL);
         check(rat_desc != nullptr && (rat_desc->flags & ESHKOL_LAYOUT_FLAG_LEAF) == 0u && rat_desc->trace != nullptr,
               "ABI v2 layout registry marks RATIONAL non-leaf (big_num/big_den require EVAC_RATIONAL)",
               "never set ESHKOL_LAYOUT_FLAG_LEAF on ESHKOL_LAYOUT_RATIONAL");
+
+        const eshkol_layout_desc_t* param_desc = eshkol_layout_lookup(ESHKOL_LAYOUT_PARAMETER);
+        check(eshkol_layout_id_for_heap_subtype(HEAP_SUBTYPE_PARAMETER) == ESHKOL_LAYOUT_PARAMETER &&
+              param_desc != nullptr && (param_desc->flags & ESHKOL_LAYOUT_FLAG_LEAF) == 0u,
+              "ABI v2 layout registry maps HEAP_SUBTYPE_PARAMETER to non-leaf ESHKOL_LAYOUT_PARAMETER",
+              "map HEAP_SUBTYPE_PARAMETER in eshkol_layout_id_for_heap_subtype");
+
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+        // Bounded tracer OOB falsifier: a vector claiming count=999999 inside a
+        // 24-byte payload must be rejected by trace_vector_like with rc != 0.
+        {
+            void* vec_payload = arena_allocate_with_header(arena, 24, HEAP_SUBTYPE_VECTOR, 0);
+            check(vec_payload != nullptr, "Allocated test vector for bounded tracer check", "arena alloc failed");
+            if (vec_payload) {
+                *static_cast<uint64_t*>(vec_payload) = 999999ULL;
+                const eshkol_layout_desc_t* vec_desc = eshkol_layout_lookup(ESHKOL_LAYOUT_VECTOR);
+                auto noop_visit = [](eshkol_tagged_value_t*, void*) {};
+                int trc = (vec_desc && vec_desc->trace) ? vec_desc->trace(vec_payload, noop_visit, nullptr) : 0;
+                check(trc != 0,
+                      "ABI v2 trace_vector_like rejects out-of-bounds count > payload_size",
+                      "enforce payload_size bound in lib/core/layout_registry.c::trace_vector_like");
+            }
+        }
+#endif
     }
 
     arena_destroy(arena);

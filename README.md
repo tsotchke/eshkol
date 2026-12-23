@@ -34,10 +34,12 @@ See the [latest published release](https://github.com/tsotchke/eshkol/releases/l
 
 **One unified calculus — not a pile of bolted-on features.**
 
-Everything in Eshkol rests on a single three-axis compiler core (**`Eshkol-Core`**, [ADR-0066](docs/design/adr/0066-eshkol-core-sequent-dill-hir.md), with soundness theorems machine-checked in [Lean 4](verification/lean-kernel/EshkolCoreSoundness.lean)):
+Everything in Eshkol is built around a single three-axis architecture (**`Eshkol-Core`**, [ADR-0066](docs/design/adr/0066-eshkol-core-sequent-dill-hir.md), with model-level invariants checked in [Lean 4](verification/lean-kernel/EshkolCoreSoundness.lean)):
 
-1. **One Polarized Quantitative Sequent IR ($\bar\lambda\mu\tilde\mu_Q$ + 2LTT):** QTT multiplicities (`0` erased / `1` linear / `ω` unrestricted) drive both zero-cost type erasure and `noalias nonnull align 16` LLVM 21 codegen; 2-level type theory separates strict compile-time shapes/proofs from fibrant HoTT paths.
-2. **One Deterministic Memory Model (OALR ABI v2):** 32-byte 16-byte-aligned object headers with exact layout descriptors, synchronous lexical regions, and zero background GC pauses — interoperating zero-copy with C11 and Fortran 2008 `ISO_C_BINDING` via `eshkol_tensor_view_t` (**1.20× faster than `gfortran -O3`** on $10^6$ DAXPY and **11.9× faster** on $512\times 512$ DGEMM; see [benchmarks/fortran_vs_eshkol/RESULTS.md](benchmarks/fortran_vs_eshkol/RESULTS.md)).
+1. **One Polarized Quantitative Sequent IR ($\bar\lambda\mu\tilde\mu_Q$ + 2LTT):** QTT multiplicities (`0` erased / `1` linear / `ω` unrestricted) drive type erasure and `noalias nonnull align 16` LLVM 21 emission on the HIR pipeline (`--hir-verify`, `--hir-lower-ll`, `--hir-lower-eskb`), while 2-level type theory separates strict compile-time shapes/proofs from fibrant HoTT paths.
+2. **One Deterministic Memory Model (OALR ABI v2):** 32-byte 16-byte-aligned object headers with runtime-verified layout descriptors, synchronous lexical regions, and zero background GC pauses — interoperating zero-copy with C11 and Fortran 2008 `ISO_C_BINDING` via `eshkol_tensor_view_t`. On Apple M2 Ultra (`gfortran 15.2.0 -O3 -march=native` vs Eshkol ABI v2, see [benchmarks/fortran_vs_eshkol/RESULTS.md](benchmarks/fortran_vs_eshkol/RESULTS.md)):
+   - Zero-copy `eshkol_view_daxpy_1d` C/SDK view kernel ($10^6$, 50 iters): `12.69 ms` vs `gfortran` `15.21 ms` (**1.20× faster**); immutable functional `.esk` tensor DAXPY: `55.0 ms` (allocates per step).
+   - $512\times 512$ DGEMM (5 iters): Eshkol `matmul` (Accelerate BLAS dispatch) `3.0 ms` vs `gfortran` built-in `MATMUL` `35.82 ms` (**11.9× faster**).
 3. **One Differentiation Engine (DiLL / CRDC):** Forward JVP, arbitrary-order Taylor jets, static zero-tape reverse VJP, and DBSP incremental change-actions all arise from Differential Linear Logic co-dereliction with Danos–Regnier proof-net verification.
 
 Everything else — exact algebra, algebraic geometry, active inference, networking, and WebAssembly — is layered cleanly as stdlib modules on top of that core.

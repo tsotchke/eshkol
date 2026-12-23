@@ -95,10 +95,14 @@ MetaTerm MetaStore::zonk(const MetaTerm& t) const {
 }
 
 bool MetaStore::occurs(MetaId m, const MetaTerm& t) const {
-    const MetaTerm z = zonk(t);
-    if (z.kind == MetaTermKind::Meta) return z.meta_id == m;
-    if (z.kind == MetaTermKind::App) {
-        for (const auto& a : z.args) {
+    if (t.kind == MetaTermKind::Meta) {
+        if (t.meta_id == m) return true;
+        auto it = solutions_.find(t.meta_id);
+        if (it != solutions_.end()) return occurs(m, it->second);
+        return false;
+    }
+    if (t.kind == MetaTermKind::App) {
+        for (const auto& a : t.args) {
             if (occurs(m, a)) return true;
         }
     }

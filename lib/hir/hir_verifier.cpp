@@ -46,6 +46,19 @@ bool is_linear_or_mut(UsageMode m) {
 
 }  // namespace
 
+static bool contains_unsolved_metavar(const HirModule& mod,
+                                      HirTypeId tid,
+                                      std::unordered_set<HirTypeId>& seen) {
+    if (tid == 0 || !seen.insert(tid).second) return false;
+    const HirTypeTerm* t = mod.types().get(tid);
+    if (!t) return false;
+    if (t->kind == HirTypeKind::MetaVar) return true;
+    for (HirTypeId child : t->children) {
+        if (contains_unsolved_metavar(mod, child, seen)) return true;
+    }
+    return false;
+}
+
 VerificationResult HirVerifier::verify(const HirModule& mod) const {
     VerificationResult res;
     res.errors = mod.diagnostics();
@@ -58,8 +71,9 @@ VerificationResult HirVerifier::verify(const HirModule& mod) const {
 
         const HirTypeTerm* ty = mod.types().get(n.type);
         if (ty) {
-            /* Rule 1: No unsolved metavariables required by codegen. */
-            if (ty->kind == HirTypeKind::MetaVar) {
+            /* Rule 1: No unsolved metavariables (top-level or nested) required by codegen. */
+            std::unordered_set<HirTypeId> seen_tys;
+            if (contains_unsolved_metavar(mod, n.type, seen_tys)) {
                 res.errors.push_back({n.source_node, n.place,
                                       "unsolved type metavariable remaining in HIR"});
             }

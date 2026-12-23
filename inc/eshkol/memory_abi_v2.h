@@ -2,26 +2,24 @@
  * @file memory_abi_v2.h
  * @brief OALR object/layout ABI v2 — type definitions and layout pinning (ADR-0001 §3).
  *
- * ADR-0000 Stage 4 (v1.4.1) lands the OALR memory-ABI break: the 8-byte
- * ::eshkol_object_header_t grows to a 32-byte header that carries an exact
- * layout descriptor id, a stable object identity, and the object's residence
- * (home). This header is **Phase A** of that work:
+ * ADR-0000 Stage 4 / ADR-0012 Stage 6 (v1.4.1-ABI) lands the OALR memory-ABI
+ * break: the 8-byte ::eshkol_object_header_t grows to a 32-byte header that
+ * carries an exact layout descriptor id, a stable object identity, and the
+ * object's residence (home).
  *
- *  - it *defines* the v2 header and the layout-descriptor record exactly as
+ * This header:
+ *  - *defines* the v2 header and the layout-descriptor record exactly as
  *    ADR-0001 §3 specifies them;
- *  - it *pins both* layouts with static assertions (v1 = 8 bytes, v2 = 32
+ *  - *pins both* layouts with static assertions (v1 = 8 bytes, v2 = 32
  *    bytes with the field offsets the deep-walk evacuators depend on), so a
  *    later migration cannot silently move a field;
- *  - it exposes which ABI the current build actually uses
+ *  - exposes which ABI the current build actually uses
  *    (::ESHKOL_MEMORY_ABI_ACTIVE / ::eshkol_memory_abi_active()).
  *
- * It **does not** migrate any allocator, codegen site, or runtime consumer.
- * Selecting v2 is off by default (`-DESHKOL_MEMORY_ABI_V2=ON` at configure
- * time defines `ESHKOL_MEMORY_ABI_V2_ENABLED`); with the flag off every
- * definition here is inert type-level material and the live object ABI is
- * unchanged. See docs/design/ABI_V2_MIGRATION_INVENTORY.md for the full
- * inventory of sites the migration must convert, and for why the migration
- * cannot be staged one subsystem at a time.
+ * Selecting v2 is **ON by default** (`-DESHKOL_MEMORY_ABI_V2=ON` at configure
+ * time defines `ESHKOL_MEMORY_ABI_V2_ENABLED=1`). Pass
+ * `-DESHKOL_MEMORY_ABI_V2=OFF` for the ADR-0012 rollback build (8-byte v1
+ * header). See docs/design/adr/0012-object-abi-staged-migration.md.
  *
  * Naming: `ESHKOL_MEMORY_ABI_V2` is the ABI *version number* (value 2), as
  * written in ADR-0001. `ESHKOL_MEMORY_ABI_V2_ENABLED` is the build switch.
@@ -277,7 +275,11 @@ typedef enum {
     ESHKOL_LAYOUT_CLOSURE        = 22u,
     ESHKOL_LAYOUT_PARAMETER      = 23u,
     ESHKOL_LAYOUT_CONTINUATION   = 24u,
-    ESHKOL_LAYOUT_BUILTIN_COUNT  = 24u
+    ESHKOL_LAYOUT_PRNG           = 25u,
+    ESHKOL_LAYOUT_DNC            = 26u,
+    ESHKOL_LAYOUT_SDNC           = 27u,
+    ESHKOL_LAYOUT_I128           = 28u,
+    ESHKOL_LAYOUT_BUILTIN_COUNT  = 28u
 } eshkol_builtin_layout_id_t;
 
 /**

@@ -514,13 +514,13 @@
 
     // ADR-0004 / ADR-0066: Eshkol-Core Typed HIR elaboration, verification,
     // Danos-Regnier proof-net check, representation-preserving erasure, and
-    // cut-elimination/algebraic optimization run BY DEFAULT on every compilation
-    // (opt out with --no-hir). Under --hir-verify / --strict-types /
-    // --strict-resources, HIR errors fail compilation closed.
+    // cut-elimination/algebraic optimization. Runs whenever any HIR or strict
+    // verification flag is requested (avoiding pure discard overhead on legacy
+    // AST->LLVM builds until HirLowerLLVM covers the full Scheme runtime).
     const bool run_hir_pipeline =
         !asts.empty() && !no_hir &&
         (dump_hir || hir_verify || hir_opt_explicit || hir_lower_ll_path ||
-         hir_lower_eskb_path || strict_resources || !shared_lib);
+         hir_lower_eskb_path || strict_resources || strict_types);
     if (run_hir_pipeline) {
         auto t_hir0 = esh0103_now();
         eshkol::hir::HirElaborator hir_elab;
@@ -530,18 +530,31 @@
         eshkol::hir::VerificationResult hir_res = hir_verifier.verify(typed_hir);
         {
             eshkol::hir::DillProofNet net;
+            std::unordered_map<eshkol::hir::HirNodeId, uint32_t> hir_to_pn;
             for (const auto& hn : typed_hir.all_nodes()) {
                 if (hn.kind == eshkol::hir::HirKind::CoDerelict ||
                     hn.kind == eshkol::hir::HirKind::CoContract ||
                     hn.kind == eshkol::hir::HirKind::CoWeaken) {
+                    uint32_t pn_id = static_cast<uint32_t>(net.nodes.size());
+                    hir_to_pn[hn.id] = pn_id;
                     eshkol::hir::ProofNetNode pn;
-                    pn.id = static_cast<uint32_t>(net.nodes.size());
+                    pn.id = pn_id;
                     pn.kind = (hn.kind == eshkol::hir::HirKind::CoDerelict)
                                   ? eshkol::hir::ProofNetLinkKind::CoDerelict
                               : (hn.kind == eshkol::hir::HirKind::CoContract)
                                   ? eshkol::hir::ProofNetLinkKind::CoContract
                                   : eshkol::hir::ProofNetLinkKind::CoWeaken;
                     net.nodes.push_back(std::move(pn));
+                }
+            }
+            for (const auto& hn : typed_hir.all_nodes()) {
+                auto it = hir_to_pn.find(hn.id);
+                if (it == hir_to_pn.end()) continue;
+                for (eshkol::hir::HirNodeId cid : hn.children) {
+                    auto cit = hir_to_pn.find(cid);
+                    if (cit != hir_to_pn.end()) {
+                        net.nodes[it->second].premises.push_back(cit->second);
+                    }
                 }
             }
             if (!net.nodes.empty()) {

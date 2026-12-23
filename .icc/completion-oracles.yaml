@@ -2901,7 +2901,7 @@ oracles:
           event_names: ["v14_1_oalr_abi_v2_header"]
           event_values: ["PASS"]
         severity: high
-        label: 'v1.4.1-STAGE (S4): OALR ABI v2 — 8->32 byte header, exact layout descriptors ("every pointer-bearing layout registers a descriptor or startup fails"), alias-preserving escape ledgers, structured cross-thread transfer capsules — Phase A exists (inc/eshkol/memory_abi_v2.h declares the v2 header layout and the ESHKOL_MEMORY_ABI_V2_ENABLED build switch) but is OFF by default, is not wired into the live allocator/object-header path (eshkol_object_header_t, statically asserted at 8 bytes, remains the active header), and the migration is not stageable per subsystem (see ABI_V2_MIGRATION_INVENTORY.md). Planned for v1.4.1: default-path migration'
+        label: 'v1.4.1-STAGE (S4): OALR ABI v2 — 8->32 byte header, 16-byte payload alignment, startup-verified layout descriptors covering all 26 declared heap_subtype_t values, WASM dual-ABI v2 geometry, and ESKB v2 provenance flag. ON by default (-DESHKOL_MEMORY_ABI_V2=ON; -DESHKOL_MEMORY_ABI_V2=OFF rollback supported).'
         action: ./scripts/run_v14_connection_gate.sh --v1.4.1-stage
 
       - runtime_event:

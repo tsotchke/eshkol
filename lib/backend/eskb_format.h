@@ -72,7 +72,7 @@ static inline int eskb_version_supported(uint32_t version) {
 #define ESKB_FLAG_DEBUG_INFO     0x02
 /* ADR-0012 Stage 5: ESKB bytecode sections serialize portable values (LEB128 +
  * IEEE-754 + UTF-8), independent of the host's in-memory object header size
- * (8B ABI v1 vs 16B ABI v2). Bit 0x04 records producer ABI v2 provenance for
+ * (8B ABI v1 vs 32B ABI v2). Bit 0x04 records producer ABI v2 provenance for
  * diagnostics; bits outside ESKB_FLAG_KNOWN_MASK are rejected by strict checks. */
 #define ESKB_FLAG_OBJECT_ABI_V2  0x04
 #define ESKB_FLAG_KNOWN_MASK     (ESKB_FLAG_LITTLE_ENDIAN | ESKB_FLAG_DEBUG_INFO | ESKB_FLAG_OBJECT_ABI_V2)

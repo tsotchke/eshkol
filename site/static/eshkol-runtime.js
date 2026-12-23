@@ -1103,17 +1103,20 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
     const consAllocateWithHeader = (_arena) => header(32, 0);
     const consSlot = (cellValue, isCdr) => {
         const cell = wasm32(cellValue);
+        const g = abiGeom();
         if (!cell || cell % 8) fail('invalid WASM cons cell pointer', 'ESH_NUMERIC_ABI');
         span(cell, 32, 8);
         const knownSize = owner._exactConsHeaders && owner._exactConsHeaders.get(cell);
         if (knownSize !== undefined) {
             if (knownSize !== 32) fail('invalid WASM cons header size', 'ESH_NUMERIC_ABI');
             const v = view();
-            if (v.getUint8(cell - 8) !== 0 || v.getUint32(cell - 4, true) !== 32)
+            const hdrBase = cell - g.hdrSize;
+            if (v.getUint8(hdrBase + g.subtypeOff) !== 0 || v.getUint32(hdrBase + g.sizeOff, true) !== 32)
                 fail('invalid WASM cons header', 'ESH_NUMERIC_ABI');
-        } else if (cell >= 8) {
-            span(cell - 8, 8, 8);
-            const v = view(), subtype = v.getUint8(cell - 8), size = v.getUint32(cell - 4, true);
+        } else if (cell >= g.hdrSize) {
+            const hdrBase = cell - g.hdrSize;
+            span(hdrBase, g.hdrSize, 8);
+            const v = view(), subtype = v.getUint8(hdrBase + g.subtypeOff), size = v.getUint32(hdrBase + g.sizeOff, true);
             if (subtype >= 1 && subtype <= 23 && size > 0 && cell + size <= mem().buffer.byteLength) {
                 fail('WASM cons pointer names a non-cons object', 'ESH_NUMERIC_ABI');
             }
@@ -1182,6 +1185,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         let current = new Uint8Array(mem().buffer, span(head, 16, 8), 16).slice();
         const sourceCells = [], cars = [], seen = new Set();
         const memory = mem().buffer, values = new DataView(memory);
+        const g = abiGeom();
         const maximumItems = 1 << 20;
         while (true) {
             const tag = current[0];
@@ -1191,11 +1195,12 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
             if (raw > 0xffffffffn) fail('cons pointer exceeds wasm32', 'ESH_NUMERIC_ABI');
             const cell = Number(raw);
             if (tag === 8) {
-                if (!cell || cell % 8 || cell < 8 || cell > memory.byteLength)
+                if (!cell || cell % 8 || cell < g.hdrSize || cell > memory.byteLength)
                     fail('invalid WASM cons header span', 'ESH_NUMERIC_ABI');
-                const subtype = values.getUint8(cell - 8);
+                const hdrBase = cell - g.hdrSize;
+                const subtype = values.getUint8(hdrBase + g.subtypeOff);
                 if (subtype !== 0) break;
-                if (values.getUint32(cell - 4, true) !== 32)
+                if (values.getUint32(hdrBase + g.sizeOff, true) !== 32)
                     fail('invalid WASM cons header size', 'ESH_NUMERIC_ABI');
             }
             span(cell, 32, 8);
@@ -1203,7 +1208,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
             if (cars.length >= maximumItems)
                 fail('WASM list reverse exceeds the browser item limit', 'ESH_NUMERIC_MEMORY');
             seen.add(cell);
-            sourceCells.push({ start: tag === 8 ? cell - 8 : cell, end: cell + 32 });
+            sourceCells.push({ start: tag === 8 ? cell - g.hdrSize : cell, end: cell + 32 });
             cars.push(new Uint8Array(memory, cell, 16).slice());
             current = new Uint8Array(memory, cell + 16, 16).slice();
         }

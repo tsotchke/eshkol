@@ -1,5 +1,5 @@
 {
-  "commit": "c77fabca4b7a5bfdf79a3621d2915442f52a31df",
+  "commit": "8ffbcce65fad99e1c813f18deb5dfadf3572d630",
   "counts": {
     "A_macro_api": {
       "inc/eshkol/eshkol.h": 25,
@@ -12,6 +12,7 @@
       "lib/core/inference.cpp": 5,
       "lib/core/introspection.cpp": 4,
       "lib/core/kb_persistence.cpp": 4,
+      "lib/core/layout_registry.c": 2,
       "lib/core/logic.cpp": 7,
       "lib/core/model_io.cpp": 1,
       "lib/core/rational.cpp": 4,
@@ -136,7 +137,7 @@
       "lib/ffi/eshkol_ffi.cpp": 1,
       "lib/frontend/compiler_pass_values.h": 1,
       "lib/repl/repl_jit_symbols.cpp": 9,
-      "tests/core/abi_layout_pin_test.cpp": 2,
+      "tests/core/abi_layout_pin_test.cpp": 3,
       "tests/core/constructor_allocation_shim.cpp": 9,
       "tests/core/dbsp_resident_owner_test.cpp": 4,
       "tests/core/eskm_v2_runtime_test.cpp": 1,
@@ -290,10 +291,10 @@
   "note": "Ratchet baseline for object-header layout dependence. Counts are per (class, file). A commit may not raise any count or add a file. Lowering counts requires an exact, reasoned entry in .icc/abi-header-ratchet-allowlist.json; re-run `baseline` afterwards to tighten the ratchet. Raising one requires an explicit, reasoned re-baseline in the same commit.",
   "schema": 1,
   "totals": {
-    "A_macro_api": 145,
+    "A_macro_api": 147,
     "B_header_type": 89,
     "C_sizeof_header": 29,
-    "E_alloc_with_header": 236,
+    "E_alloc_with_header": 237,
     "F_parallel_header_decl": 4,
     "G_header_field_write": 134,
     "H_wasm_glue": 137,
