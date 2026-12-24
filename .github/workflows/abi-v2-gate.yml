@@ -109,8 +109,9 @@ jobs:
           node tests/toolchain/wasm_geometry_guard_runtime_test.js
       - name: Build eshkol-run & run WASM string-split + cold SDK install tests
         run: |
-          cmake --build ${{ matrix.build_dir }} --target eshkol-run eshkol-runtime -j2
+          cmake --build ${{ matrix.build_dir }} --target eshkol-run eshkol-repl eshkol-runtime eshkol-fixedpoint eshkol-pkg eshkol-lsp eshkol-vm eshkol-vm-embed -j2
+          cmake --build ${{ matrix.build_dir }} --target stdlib -j1
           python3 tests/toolchain/wasm_string_split_runtime_test.py \
             --compiler ${{ matrix.build_dir }}/eshkol-run \
             --node "$(which node)"
-          BUILD_DIR=${{ matrix.build_dir }} bash tests/toolchain/cold_embedding_sdk_install_test.sh
+          bash tests/toolchain/cold_embedding_sdk_install_test.sh ${{ matrix.build_dir }}
