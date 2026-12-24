@@ -2426,13 +2426,11 @@ class EshkolRepl {
                 eshkol_get_output_string: (port) => {
                     if (!this._stringPorts) return 0;
                     const chunks = this._stringPorts.get(port) || [];
-                    const text = chunks.join('');
-                    const totalSize = ((8 + text.length + 1) + 7) & ~7;
-                    const block = this._bump(totalSize);
-                    const dataPtr = block + 8;
+                    const bytes = new TextEncoder().encode(chunks.join(''));
+                    const dataPtr = exact.header(bytes.length + 1, 1, 0); // HEAP_SUBTYPE_STRING
                     const mem = new Uint8Array(this.memory.buffer);
-                    for (let i = 0; i < text.length; i++) mem[dataPtr + i] = text.charCodeAt(i);
-                    mem[dataPtr + text.length] = 0;
+                    mem.set(bytes, dataPtr);
+                    mem[dataPtr + bytes.length] = 0;
                     return dataPtr;
                 },
                 // R7RS `write` to an explicit port: same degraded shape as

@@ -2224,7 +2224,7 @@ class EshkolRuntime {
                 arena_allocate_tensor_full: (_arena, ndim, total) => exact.tensorAllocateFull(ndim, total),
                 arena_allocate_ad_node: () => exact.adNodeAllocateRaw(),
                 arena_allocate_ad_node_with_header: () => exact.adNodeAllocateWithHeader(),
-                arena_hash_table_create_with_header: () => rt._bump(32) + 8,
+                arena_hash_table_create_with_header: () => exact.header(24, 5, 0),
                 arena_allocate_string_with_header: (arena, len) => rt._allocString(Number(len)),
                 // (make-string k [char]): the rules of the native runtime's
                 arena_allocate_closure_with_header: (_arena, funcPtr, packedInfo, sexprPtr, returnTypeInfo, namePtr) => {
@@ -2609,12 +2609,12 @@ class EshkolRuntime {
                 eshkol_get_output_string: (port) => {
                     if (!rt._stringPorts) return 0;
                     const chunks = rt._stringPorts.get(port) || [];
-                    const text = chunks.join('');
-                    const block = rt._bump(8 + text.length + 1);
-                    const dataPtr = block + 8;
-                    const mem = new Uint8Array(rt._importedMemory.buffer);
-                    for (let i = 0; i < text.length; i++) mem[dataPtr + i] = text.charCodeAt(i);
-                    mem[dataPtr + text.length] = 0;
+                    const bytes = new TextEncoder().encode(chunks.join(''));
+                    const dataPtr = exact.header(bytes.length + 1, 1, 0); // HEAP_SUBTYPE_STRING
+                    const memory = rt._importedMemory || rt.memory;
+                    const mem = new Uint8Array(memory.buffer);
+                    mem.set(bytes, dataPtr);
+                    mem[dataPtr + bytes.length] = 0;
                     return dataPtr;
                 },
                 // R7RS `write` to an explicit port: same degraded shape as

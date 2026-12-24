@@ -1,5 +1,5 @@
 {
-  "commit": "b486da334798213f6bc33aaf8f0b75f6c6a3c43a",
+  "commit": "ae9ad32edeb4b048702d877b3c61e4756a6c46a8",
   "counts": {
     "A_macro_api": {
       "inc/eshkol/eshkol.h": 25,
@@ -53,7 +53,7 @@
     "B_header_type": {
       "inc/eshkol/abi_fingerprint.h": 4,
       "inc/eshkol/backend/codegen_context.h": 12,
-      "inc/eshkol/eshkol.h": 6,
+      "inc/eshkol/eshkol.h": 8,
       "inc/eshkol/memory_abi_v2.h": 13,
       "lib/agent/c/agent_system_builtins.c": 1,
       "lib/backend/vm_arena.h": 2,
@@ -161,7 +161,7 @@
       "lib/backend/vm_provider_ext.c": 1
     },
     "G_header_field_write": {
-      "inc/eshkol/eshkol.h": 7,
+      "inc/eshkol/eshkol.h": 13,
       "lib/agent/c/agent_system_builtins.c": 1,
       "lib/backend/vm_arena.h": 4,
       "lib/backend/vm_bytevector.c": 1,
@@ -267,7 +267,7 @@
       "exe/eshkol_run_imports_artifacts.inc": 1
     },
     "S1_clang_header_member": {
-      "inc/eshkol/eshkol.h": 8,
+      "inc/eshkol/eshkol.h": 15,
       "lib/agent/c/agent_subprocess_stream_binding.c": 1,
       "lib/agent/c/agent_system_builtins.c": 1,
       "lib/agent/c/agent_unix_socket_binding.c": 2,
@@ -330,7 +330,7 @@
     "S2_clang_sizeof": {
       "inc/eshkol/abi_fingerprint.h": 2,
       "inc/eshkol/backend/codegen_context.h": 1,
-      "inc/eshkol/eshkol.h": 3,
+      "inc/eshkol/eshkol.h": 4,
       "inc/eshkol/memory_abi_v2.h": 3,
       "lib/agent/c/agent_subprocess_stream_binding.c": 1,
       "lib/agent/c/agent_system_builtins.c": 1,
@@ -395,7 +395,7 @@
       "tests/logic/ce0_substrate_scale_and_bethe_test.cpp": 1
     },
     "S3_clang_header_cast": {
-      "inc/eshkol/eshkol.h": 2,
+      "inc/eshkol/eshkol.h": 3,
       "lib/agent/c/agent_subprocess_stream_binding.c": 1,
       "lib/agent/c/agent_system_builtins.c": 1,
       "lib/agent/c/agent_unix_socket_binding.c": 2,
@@ -484,18 +484,18 @@
   "schema": 1,
   "totals": {
     "A_macro_api": 148,
-    "B_header_type": 89,
+    "B_header_type": 91,
     "C_sizeof_header": 30,
     "E_alloc_with_header": 237,
     "F_parallel_header_decl": 4,
-    "G_header_field_write": 136,
+    "G_header_field_write": 142,
     "H_wasm_glue": 124,
     "J_secondary_prefix_abi": 20,
     "K_raw_byte_offset": 1,
     "L_layout_in_prose": 84,
     "M_cache_key_without_abi": 1,
-    "S1_clang_header_member": 219,
-    "S2_clang_sizeof": 228,
-    "S3_clang_header_cast": 171
+    "S1_clang_header_member": 226,
+    "S2_clang_sizeof": 229,
+    "S3_clang_header_cast": 172
   }
 }

@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['master', 'main', 'feat/**']
+    tags: ['v*']
     paths:
       - '.github/workflows/abi-v2-gate.yml'
       - 'CMakeLists.txt'
@@ -50,41 +51,63 @@ permissions:
 jobs:
   abi-matrix:
     name: ${{ matrix.name }}
-    runs-on: macos-15
-    timeout-minutes: 25
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: ABI v2 default (32-byte header + WASM + SDK)
+          - name: macOS ABI v2 default (32B header + WASM + SDK)
+            os: macos-15
             abi_v2: 'ON'
             build_dir: build-abi-v2
-          - name: ABI v1 rollback (-DESHKOL_MEMORY_ABI_V2=OFF)
+          - name: macOS ABI v1 rollback (-DESHKOL_MEMORY_ABI_V2=OFF + WASM + SDK)
+            os: macos-15
             abi_v2: 'OFF'
             build_dir: build-abi-v1
+          - name: Linux ABI v2 default (32B header + WASM + SDK)
+            os: ubuntu-24.04
+            abi_v2: 'ON'
+            build_dir: build-abi-v2-linux
     steps:
       - uses: actions/checkout@v6
-      - name: Install toolchain dependencies
+      - name: Install toolchain dependencies (macOS)
+        if: runner.os == 'macOS'
         run: brew install llvm@21 ninja cmake node
+      - name: Install toolchain dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake nodejs pkg-config libreadline-dev libsqlite3-dev libssl-dev lsb-release wget software-properties-common gnupg
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm-21.list
+          sudo apt-get update
+          sudo apt-get install -y llvm-21-dev clang-21 lld-21
       - name: Configure (${{ matrix.name }})
         run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            LLVM_CMAKE_DIR="$(brew --prefix llvm@21)/lib/cmake/llvm"
+            EXTRA_ARGS=""
+          else
+            LLVM_CMAKE_DIR="/usr/lib/llvm-21/lib/cmake/llvm"
+            EXTRA_ARGS="-DCMAKE_C_COMPILER=clang-21 -DCMAKE_CXX_COMPILER=clang++-21"
+          fi
           cmake -S . -B ${{ matrix.build_dir }} -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DESHKOL_LITE_BUILD=ON \
             -DESHKOL_MEMORY_ABI_V2=${{ matrix.abi_v2 }} \
-            -DLLVM_DIR="$(brew --prefix llvm@21)/lib/cmake/llvm"
+            -DLLVM_DIR="$LLVM_CMAKE_DIR" \
+            $EXTRA_ARGS
       - name: Build ABI pin test
         run: cmake --build ${{ matrix.build_dir }} --target abi_layout_pin_test -j2
       - name: Run ABI layout pin & LEAF cross-check
         run: ./${{ matrix.build_dir }}/abi_layout_pin_test
-      - name: Run static ABI inventory & WASM runtime guards (ABI v2)
-        if: matrix.abi_v2 == 'ON'
+      - name: Run static ABI inventory & WASM runtime guards
         run: |
           python3 scripts/abi_header_inventory.py check
           python3 scripts/check_wasm_imports.py --selftest
           node tests/toolchain/wasm_geometry_guard_runtime_test.js
-      - name: Build eshkol-run & run WASM string-split + cold SDK install tests (ABI v2)
-        if: matrix.abi_v2 == 'ON'
+      - name: Build eshkol-run & run WASM string-split + cold SDK install tests
         run: |
           cmake --build ${{ matrix.build_dir }} --target eshkol-run eshkol-runtime -j2
           python3 tests/toolchain/wasm_string_split_runtime_test.py \

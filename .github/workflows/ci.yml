@@ -637,9 +637,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Install PyYAML
+      - name: Install PyYAML and pinned SymPy
         shell: bash
-        run: python3 -m pip install --quiet --disable-pip-version-check pyyaml
+        run: python3 -m pip install --quiet --disable-pip-version-check pyyaml sympy==1.14.0
 
       - name: Self-test — each gate must be able to fail
         shell: bash

@@ -1432,7 +1432,9 @@ std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeG
                 return std::make_pair(nullptr, nullptr);
             }
 
-            if (verifyModule(*module, &error_stream)) {
+            const char* no_verify_env = std::getenv("ESHKOL_NO_VERIFY");
+            const bool skip_verify = (no_verify_env && no_verify_env[0] == '1' && no_verify_env[1] == '\0');
+            if (!skip_verify && verifyModule(*module, &error_stream)) {
                 // Diagnostic: with ESHKOL_DUMP_IR_ON_VERIFY_FAIL set, print the whole module
                 // before failing. The verifier names the function and the block; it does
                 // not show what was emitted into them, and there is no other way to get

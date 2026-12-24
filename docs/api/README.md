@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3552/8998 public symbols documented (39.5%), 5446 undocumented.
+**Coverage:** 3556/9003 public symbols documented (39.5%), 5447 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -16,7 +16,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### (root headers)
 
-500/1107 symbols documented.
+503/1111 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -27,13 +27,13 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`agent_platform.h`](agent_platform.md) | 2 | 0 |
 | [`builtin_libraries.h`](builtin_libraries.md) | 4 | 1 |
 | [`driver_output_ownership.h`](driver_output_ownership.md) | 37 | 21 |
-| [`eshkol.h`](eshkol.md) | 391 | 222 |
+| [`eshkol.h`](eshkol.md) | 392 | 222 |
 | [`eshkol_ffi.h`](eshkol_ffi.md) | 45 | 33 |
 | [`exhaustive_dispatch.h`](exhaustive_dispatch.md) | 2 | 0 |
 | [`http_request_utils.h`](http_request_utils.md) | 42 | 16 |
 | [`llvm_backend.h`](llvm_backend.md) | 89 | 6 |
 | [`logger.h`](logger.md) | 42 | 26 |
-| [`memory_abi_v2.h`](memory_abi_v2.md) | 27 | 22 |
+| [`memory_abi_v2.h`](memory_abi_v2.md) | 30 | 25 |
 | [`model_io.h`](model_io.md) | 8 | 5 |
 | [`module_resolver.h`](module_resolver.md) | 8 | 0 |
 | [`module_visibility.h`](module_visibility.md) | 1 | 0 |
@@ -49,7 +49,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1386/3479 symbols documented.
+1387/3480 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -98,7 +98,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/tensorcore_codegen.h`](backend/tensorcore_codegen.md) | 7 | 0 |
 | [`backend/thread_pool.h`](backend/thread_pool.md) | 61 | 48 |
 | [`backend/type_system.h`](backend/type_system.md) | 77 | 21 |
-| [`backend/vm.h`](backend/vm.md) | 73 | 1 |
+| [`backend/vm.h`](backend/vm.md) | 74 | 2 |
 | [`backend/vm_func_arity.h`](backend/vm_func_arity.md) | 8 | 2 |
 | [`backend/vm_host_ops.h`](backend/vm_host_ops.md) | 25 | 0 |
 | [`backend/vm_limits.h`](backend/vm_limits.md) | 29 | 0 |

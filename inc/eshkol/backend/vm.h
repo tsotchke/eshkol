@@ -268,6 +268,9 @@ int eshkol_vm_reset(EshkolVmInstance* inst);
 void eshkol_vm_free_buffer(char* buf);
 /* Borrowed until the next operation or destruction. Empty after success. */
 const char* eshkol_vm_last_error(const EshkolVmInstance* inst);
+/** @brief Public embedding C ABI version returned by eshkol_vm_abi_version(). */
+#define ESHKOL_VM_ABI_VERSION 1u
+
 uint32_t eshkol_vm_abi_version(void);
 
 /* Install a deterministic host-native table. Slots map directly to the input

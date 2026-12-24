@@ -154,7 +154,7 @@ void vm_run(VM* vm) {
                 goto vm_exit; \
         } \
         instr = vm->code[vm->pc++]; \
-        if (instr.op != OP_LANGUAGE_COVERAGE_READ) vm->language_coverage_load_pc = 0; \
+        if (__builtin_expect(vm->language_coverage_load_pc != 0, 0) && instr.op != OP_LANGUAGE_COVERAGE_READ) vm->language_coverage_load_pc = 0; \
         if (instr.op >= OP_COUNT) { \
             fprintf(stderr, "UNKNOWN OPCODE %u\n", (unsigned)instr.op); \
             vm->error = 1; \
@@ -704,7 +704,7 @@ vm_exit:
             if (!vm_limits_checkpoint(vm, &vm->insns_executed, vm_max_insn)) break;
         }
         Instr instr = vm->code[vm->pc++];
-        if (instr.op != OP_LANGUAGE_COVERAGE_READ) vm->language_coverage_load_pc = 0;
+        if (__builtin_expect(vm->language_coverage_load_pc != 0, 0) && instr.op != OP_LANGUAGE_COVERAGE_READ) vm->language_coverage_load_pc = 0;
 
         switch (instr.op) {
         case OP_NOP: break;

@@ -1059,7 +1059,7 @@ typedef enum {
     (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->size)
 #endif
 
-// Stamp an active-ABI object header (8B v1 or 32B v2) at @p mem.
+// Stamp an active-ABI heap object header (8B v1 or 32B v2) at @p mem.
 static inline void eshkol_stamp_object_header(void* mem,
                                               uint8_t subtype,
                                               uint8_t flags,
@@ -1067,7 +1067,7 @@ static inline void eshkol_stamp_object_header(void* mem,
 #if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
     eshkol_object_header_v2_t* hdr = (eshkol_object_header_v2_t*)mem;
     hdr->payload_size = payload_size;
-    hdr->layout_id = eshkol_layout_id_for_heap_subtype(subtype);
+    hdr->layout_id = eshkol_layout_id_for_heap_subtype_inline(subtype);
     hdr->subtype = subtype;
     hdr->flags = flags;
     hdr->object_id = (uint64_t)(uintptr_t)((uint8_t*)mem + ESHKOL_OBJECT_HEADER_SIZE);
@@ -1076,6 +1076,30 @@ static inline void eshkol_stamp_object_header(void* mem,
 #else
     eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
     hdr->subtype = subtype;
+    hdr->flags = flags;
+    hdr->ref_count = 0;
+    hdr->size = payload_size;
+#endif
+}
+
+// Stamp an active-ABI callable object header (8B v1 or 32B v2) at @p mem
+// using the callable subtype namespace (not heap_subtype_t, which aliases 0..4).
+static inline void eshkol_stamp_callable_header(void* mem,
+                                                uint8_t callable_subtype,
+                                                uint8_t flags,
+                                                uint32_t payload_size) {
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    eshkol_object_header_v2_t* hdr = (eshkol_object_header_v2_t*)mem;
+    hdr->payload_size = payload_size;
+    hdr->layout_id = eshkol_layout_id_for_callable_subtype_inline(callable_subtype);
+    hdr->subtype = callable_subtype;
+    hdr->flags = flags;
+    hdr->object_id = (uint64_t)(uintptr_t)((uint8_t*)mem + ESHKOL_OBJECT_HEADER_SIZE);
+    hdr->home = NULL;
+    hdr->aux = 0;
+#else
+    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
+    hdr->subtype = callable_subtype;
     hdr->flags = flags;
     hdr->ref_count = 0;
     hdr->size = payload_size;
@@ -1097,7 +1121,8 @@ static inline void eshkol_stamp_object_header(void* mem,
                (size_t)ESHKOL_GET_OBJ_SIZE(data_ptr) + \
                (ESHKOL_OBJECT_PAYLOAD_ALIGN - 1u)) & ~(size_t)(ESHKOL_OBJECT_PAYLOAD_ALIGN - 1u)))
 
-// Get reference count from data pointer
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V1
+// Get reference count from data pointer (ABI v1 only; v2 uses OALR regions)
 #define ESHKOL_GET_REF_COUNT(data_ptr) \
     (ESHKOL_GET_HEADER(data_ptr)->ref_count)
 
@@ -1108,6 +1133,7 @@ static inline void eshkol_stamp_object_header(void* mem,
 // Decrement reference count (returns new count)
 #define ESHKOL_DEC_REF(data_ptr) \
     (--(ESHKOL_GET_HEADER(data_ptr)->ref_count))
+#endif
 
 // ───────────────────────────────────────────────────────────────────────────
 // COMPATIBILITY MACROS FOR TYPE CHECKING (Display System Use)

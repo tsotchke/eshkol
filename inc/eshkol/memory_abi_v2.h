@@ -299,6 +299,54 @@ const eshkol_layout_desc_t *eshkol_layout_lookup(uint16_t layout_id);
 /** @brief Map a legacy heap_subtype_t to its canonical builtin layout_id (0 if unknown). */
 uint16_t eshkol_layout_id_for_heap_subtype(uint8_t heap_subtype);
 
+/** @brief Map a callable_subtype_t to its canonical builtin layout_id (0 if unknown). */
+uint16_t eshkol_layout_id_for_callable_subtype(uint8_t callable_subtype);
+
+/** @brief Inline constant-foldable heap_subtype_t -> layout_id lookup (B-3). */
+static inline uint16_t eshkol_layout_id_for_heap_subtype_inline(uint8_t heap_subtype) {
+    static const uint16_t kHeapLayoutTable[26] = {
+        ESHKOL_LAYOUT_CONS,           /*  0: HEAP_SUBTYPE_CONS */
+        ESHKOL_LAYOUT_STRING,         /*  1: HEAP_SUBTYPE_STRING */
+        ESHKOL_LAYOUT_VECTOR,         /*  2: HEAP_SUBTYPE_VECTOR */
+        ESHKOL_LAYOUT_TENSOR,         /*  3: HEAP_SUBTYPE_TENSOR */
+        ESHKOL_LAYOUT_MULTI_VALUE,    /*  4: HEAP_SUBTYPE_MULTI_VALUE */
+        ESHKOL_LAYOUT_HASH,           /*  5: HEAP_SUBTYPE_HASH */
+        ESHKOL_LAYOUT_EXCEPTION,      /*  6: HEAP_SUBTYPE_EXCEPTION */
+        ESHKOL_LAYOUT_RECORD,         /*  7: HEAP_SUBTYPE_RECORD */
+        ESHKOL_LAYOUT_BYTEVECTOR,     /*  8: HEAP_SUBTYPE_BYTEVECTOR */
+        ESHKOL_LAYOUT_PORT,           /*  9: HEAP_SUBTYPE_PORT */
+        ESHKOL_LAYOUT_SYMBOL,         /* 10: HEAP_SUBTYPE_SYMBOL */
+        ESHKOL_LAYOUT_BIGNUM,         /* 11: HEAP_SUBTYPE_BIGNUM */
+        ESHKOL_LAYOUT_SUBSTITUTION,   /* 12: HEAP_SUBTYPE_SUBSTITUTION */
+        ESHKOL_LAYOUT_FACT,           /* 13: HEAP_SUBTYPE_FACT */
+        ESHKOL_LAYOUT_RULE,           /* 14: HEAP_SUBTYPE_RULE */
+        ESHKOL_LAYOUT_KNOWLEDGE_BASE, /* 15: HEAP_SUBTYPE_KNOWLEDGE_BASE */
+        ESHKOL_LAYOUT_FACTOR_GRAPH,   /* 16: HEAP_SUBTYPE_FACTOR_GRAPH */
+        ESHKOL_LAYOUT_WORKSPACE,      /* 17: HEAP_SUBTYPE_WORKSPACE */
+        ESHKOL_LAYOUT_PROMISE,        /* 18: HEAP_SUBTYPE_PROMISE */
+        ESHKOL_LAYOUT_RATIONAL,       /* 19: HEAP_SUBTYPE_RATIONAL */
+        ESHKOL_LAYOUT_PRNG,           /* 20: HEAP_SUBTYPE_PRNG */
+        ESHKOL_LAYOUT_DNC,            /* 21: HEAP_SUBTYPE_DNC */
+        ESHKOL_LAYOUT_SDNC,           /* 22: HEAP_SUBTYPE_SDNC */
+        ESHKOL_LAYOUT_TAYLOR,         /* 23: HEAP_SUBTYPE_TAYLOR */
+        ESHKOL_LAYOUT_PARAMETER,      /* 24: HEAP_SUBTYPE_PARAMETER */
+        ESHKOL_LAYOUT_I128            /* 25: HEAP_SUBTYPE_I128 */
+    };
+    return (heap_subtype < 26u) ? kHeapLayoutTable[heap_subtype] : ESHKOL_LAYOUT_ID_INVALID;
+}
+
+/** @brief Inline constant-foldable callable_subtype_t -> layout_id lookup (A4/B-3). */
+static inline uint16_t eshkol_layout_id_for_callable_subtype_inline(uint8_t callable_subtype) {
+    static const uint16_t kCallableLayoutTable[5] = {
+        ESHKOL_LAYOUT_CLOSURE,      /* 0: CALLABLE_SUBTYPE_CLOSURE */
+        ESHKOL_LAYOUT_CLOSURE,      /* 1: CALLABLE_SUBTYPE_LAMBDA_SEXPR */
+        ESHKOL_LAYOUT_ID_INVALID,   /* 2: CALLABLE_SUBTYPE_AD_NODE */
+        ESHKOL_LAYOUT_ID_INVALID,   /* 3: CALLABLE_SUBTYPE_PRIMITIVE */
+        ESHKOL_LAYOUT_CONTINUATION  /* 4: CALLABLE_SUBTYPE_CONTINUATION */
+    };
+    return (callable_subtype < 5u) ? kCallableLayoutTable[callable_subtype] : ESHKOL_LAYOUT_ID_INVALID;
+}
+
 /** @brief Idempotently register all canonical ADR-0001 §3 builtin layouts. */
 int eshkol_layout_init_builtins(void);
 

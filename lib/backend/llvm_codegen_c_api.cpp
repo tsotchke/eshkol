@@ -933,19 +933,20 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
             target_options.DataSections = true;
         }
         auto codegen_opt = getCodeGenOptLevel();
-        // Keep backend instruction selection and register allocation linear when
-        // a module contains a huge generated function (e.g., deeply nested
-        // quoted-datum builders), while preserving full -O codegen elsewhere.
+        // B-7: keep per-function optnone+noinline on giant generated functions
+        // instead of demoting the entire module to CodeGenOptLevel::None, so
+        // normal neighbor functions retain full backend optimization.
         constexpr unsigned kMaxBackendOptInstructions = 50000;
-        for (const llvm::Function& fn : *module) {
-            if (!fn.isDeclaration() &&
+        for (llvm::Function& fn : *module) {
+            if (!fn.isDeclaration() && !fn.hasOptNone() &&
                 fn.getInstructionCount() > kMaxBackendOptInstructions) {
-#if LLVM_VERSION_MAJOR >= 18
-                codegen_opt = llvm::CodeGenOptLevel::None;
-#else
-                codegen_opt = llvm::CodeGenOpt::None;
-#endif
-                break;
+                fn.removeFnAttr(llvm::Attribute::AlwaysInline);
+                fn.removeFnAttr(llvm::Attribute::OptimizeForSize);
+                fn.removeFnAttr(llvm::Attribute::MinSize);
+                fn.addFnAttr(llvm::Attribute::NoInline);
+                fn.addFnAttr(llvm::Attribute::OptimizeNone);
+                eshkol_info("Backend codegen demoted '%s' (%u instructions) to optnone+noinline",
+                            fn.getName().str().c_str(), fn.getInstructionCount());
             }
         }
         const bool use_host_cpu_features =
@@ -1642,19 +1643,20 @@ int eshkol_compile_llvm_ir_to_wasm(LLVMModuleRef module_ref, uint8_t** output_bu
         std::string features = "";
 
         auto codegen_opt = getCodeGenOptLevel();
-        // Keep backend instruction selection and register allocation linear when
-        // a module contains a huge generated function (e.g., deeply nested
-        // quoted-datum builders), while preserving full -O codegen elsewhere.
+        // B-7: keep per-function optnone+noinline on giant generated functions
+        // instead of demoting the entire module to CodeGenOptLevel::None, so
+        // normal neighbor functions retain full backend optimization.
         constexpr unsigned kMaxBackendOptInstructions = 50000;
-        for (const llvm::Function& fn : *module) {
-            if (!fn.isDeclaration() &&
+        for (llvm::Function& fn : *module) {
+            if (!fn.isDeclaration() && !fn.hasOptNone() &&
                 fn.getInstructionCount() > kMaxBackendOptInstructions) {
-#if LLVM_VERSION_MAJOR >= 18
-                codegen_opt = llvm::CodeGenOptLevel::None;
-#else
-                codegen_opt = llvm::CodeGenOpt::None;
-#endif
-                break;
+                fn.removeFnAttr(llvm::Attribute::AlwaysInline);
+                fn.removeFnAttr(llvm::Attribute::OptimizeForSize);
+                fn.removeFnAttr(llvm::Attribute::MinSize);
+                fn.addFnAttr(llvm::Attribute::NoInline);
+                fn.addFnAttr(llvm::Attribute::OptimizeNone);
+                eshkol_info("Backend codegen demoted '%s' (%u instructions) to optnone+noinline",
+                            fn.getName().str().c_str(), fn.getInstructionCount());
             }
         }
         // Use Reloc::Static for standalone WASM modules loaded via WebAssembly.instantiate().

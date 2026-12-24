@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1-abi] - 2026-12-23
+
 ### Added
 
 - **OALR ABI v2 default (`ADR-0012` Stages 0–6):** Flipped
@@ -52,7 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.0-connection] - 2026-12-13
 
-RELEASE CANDIDATE. Planned release date: Sunday, December 13, 2026.
+Archived prior release (`2026-12-13`).
 
 ### Compiler and runtime fixes
 

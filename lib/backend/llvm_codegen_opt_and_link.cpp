@@ -520,12 +520,15 @@ static void optimizeModule(llvm::Module& module, llvm::TargetMachine* TM, bool i
     constexpr unsigned kMaxOptimizedFunctionInstructions = 50000;
     for (llvm::Function& fn : module) {
         if (fn.isDeclaration() || fn.hasOptNone()) continue;
-        if (fn.getInstructionCount() > kMaxOptimizedFunctionInstructions) {
+        unsigned count = fn.getInstructionCount();
+        if (count > kMaxOptimizedFunctionInstructions) {
             fn.removeFnAttr(llvm::Attribute::AlwaysInline);
             fn.removeFnAttr(llvm::Attribute::OptimizeForSize);
             fn.removeFnAttr(llvm::Attribute::MinSize);
             fn.addFnAttr(llvm::Attribute::NoInline);
             fn.addFnAttr(llvm::Attribute::OptimizeNone);
+            eshkol_info("Demoted function '%s' (%u instructions > %u) to optnone+noinline",
+                        fn.getName().str().c_str(), count, kMaxOptimizedFunctionInstructions);
         }
     }
 
@@ -543,7 +546,14 @@ static void optimizeModule(llvm::Module& module, llvm::TargetMachine* TM, bool i
     llvm::StandardInstrumentations SI(module.getContext(), /*DebugLogging=*/false);
     SI.registerCallbacks(PIC, &MAM);
 
-    llvm::PassBuilder PB(TM, llvm::PipelineTuningOptions(), std::nullopt, &PIC);
+    // B-6: enable SLP vectorization and function merging at -O1+ for FP-dense
+    // kernels and reduced code size (default PTO leaves both off).
+    llvm::PipelineTuningOptions pto;
+    if (opt_level != llvm::OptimizationLevel::O0) {
+        pto.SLPVectorization = true;
+        pto.MergeFunctions = true;
+    }
+    llvm::PassBuilder PB(TM, pto, std::nullopt, &PIC);
 
     PB.registerModuleAnalyses(MAM);
     PB.registerCGSCCAnalyses(CGAM);
@@ -599,6 +609,8 @@ static void optimizeModule(llvm::Module& module, llvm::TargetMachine* TM, bool i
                 fn.removeFnAttr(llvm::Attribute::MinSize);
                 fn.addFnAttr(llvm::Attribute::NoInline);
                 fn.addFnAttr(llvm::Attribute::OptimizeNone);
+                eshkol_info("Post-opt demoted function '%s' (%u instructions) to optnone+noinline for MachineScheduler",
+                            fn.getName().str().c_str(), fn.getInstructionCount());
             }
         }
         eshkol_info("Applied LLVM optimization passes at -O%d", g_optimization_level);

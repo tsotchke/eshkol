@@ -1,5 +1,16 @@
-<h1 id="eshkol-v140-connection--release-notes">Eshkol v1.4.0-connection — Release Notes</h1>
-<p><strong>Status:</strong> PREPARED FOR PUBLICATION. <strong>Release date:</strong> Sunday, December 13, 2026.</p>
+<h1 id="eshkol-v141-abi--release-notes">Eshkol v1.4.1-abi — Release Notes</h1>
+<p><strong>Status:</strong> PREPARED FOR PUBLICATION. <strong>Release date:</strong> Wednesday, December 23, 2026.</p>
+<p>The release configuration passes CTest 1,904/1,904 and VM parity differential 520/520 with zero waivers.</p>
+<h3 id="highlights-in-v141-abi">Highlights in <code>v1.4.1-abi</code></h3>
+<ul>
+<li><strong>OALR ABI v2 Default (<code>ADR-0012</code> Stages 0–6):</strong> 32-byte / 16-byte-aligned object headers (<code>ESHKOL_MEMORY_ABI_V2=ON</code> default, <code>-DESHKOL_MEMORY_ABI_V2=OFF</code> rollback verified), thread-safe <code>layout_registry.c</code> with startup completeness verification and 100% <code>evac_kind_for</code> LEAF cross-check, family-aware callable layout stamping, per-thread object-id block allocation, and cross-ABI ESKB rejection.</li>
+<li><strong>Complete Packaged Embedding SDK:</strong> <code>Eshkol::eshkol</code> and <code>Eshkol::ffi</code> CMake targets + <code>pkg-config</code> (<code>eshkol.pc</code>, <code>eshkol-ffi.pc</code>) with <code>ESHKOL_MEMORY_ABI_V2_ENABLED=1</code> propagation, public ABI headers (<code>eshkol.h</code>, <code>memory_abi_v2.h</code>, <code>abi_fingerprint.h</code>), and isolated <code>cold_embedding_sdk_install_test</code>.</li>
+<li><strong>WASM32 ABI v2 &amp; Browser Runtime:</strong> 32-byte-aligned static string headers on 32-bit <code>wasm32</code>, dual-ABI JS runtime (<code>web/eshkol-repl.js</code> and <code>site/static/eshkol-runtime.js</code>), symbol interning, string ports, and live Node.js runtime guards.</li>
+<li><strong>Compiler &amp; VM Performance:</strong> Fixed O(N²) AArch64 <code>MachineScheduler</code> blowup in wide apply/variadic dispatchers (<code>stdlib.o</code> builds 8.2× faster; heavy math/topos/certificate AOT suites pass in 50–84s), enabled LLVM SLP vectorization and function merging at <code>-O1+</code>, removed redundant whole-module <code>CodeGenOptLevel::None</code> demotion, and added integer/float fast paths in the bytecode VM arithmetic loop.</li>
+</ul>
+<hr />
+<h2 id="eshkol-v140-connection--release-notes">Eshkol v1.4.0-connection — Release Notes</h2>
+<p><strong>Status:</strong> Archived prior release (<code>2026-12-13</code>).</p>
 <p>The Linux release configuration passes CTest 1,794/1,794 and VM parity differential 520/520 with zero waivers.</p>
 <h3 id="install-the-prebuilt-sdk">Install the prebuilt SDK</h3>
 <p>After publication, these commands install the <code>v1.4.0-connection</code> SDK in the <code>.eshkol</code> folder in your home directory. Both installers default to <code>lite</code> and verify the archive’s SHA-256 digest and the compiler version.</p>

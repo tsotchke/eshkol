@@ -191,7 +191,7 @@ eshkol_closure_t* arena_allocate_closure_with_header(arena_t* arena, uint64_t fu
 
     uint8_t closure_subtype = (actual_num_captures == 0) ?
         CALLABLE_SUBTYPE_LAMBDA_SEXPR : CALLABLE_SUBTYPE_CLOSURE;
-    eshkol_stamp_object_header(mem, closure_subtype, 0, (uint32_t)data_size);
+    eshkol_stamp_callable_header(mem, closure_subtype, 0, (uint32_t)data_size);
 
     auto* closure = (eshkol_closure_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
     closure->func_ptr = func_ptr;

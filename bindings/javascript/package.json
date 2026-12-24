@@ -1,6 +1,6 @@
 {
   "name": "@tsotchkecorp/eshkol-wasm",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Browser-safe ES6 WebAssembly/WebGPU runtime and PeerCompute opaque-capsule adapter for Eshkol",
   "license": "MIT",
   "type": "module",

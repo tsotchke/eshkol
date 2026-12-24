@@ -740,7 +740,7 @@ Ordered. These are v1.3.5-line items, not v1.4 features:
 
 ## v1.4.0-connection — the systems profile (target: 2026-10-15) - PREPARED FOR PUBLICATION
 
-Intended release date: Sunday, December 13, 2026.
+Intended release date: Wednesday, December 23, 2026.
 
 **Focus:** A resource-sound systems profile — connect to the outside world
 under the same discipline that made `Qubit` linear.

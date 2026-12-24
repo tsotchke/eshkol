@@ -390,12 +390,17 @@ void eshkol_kb_load_tagged(arena_t* arena,
         fclose(f); return;
     }
 
-    /* ADR-0012 Stage 5: validate declared object ABI (legacy 0 == ABI v1). */
-    const uint32_t declared_abi = (reserved == 0u) ? (uint32_t)ESHKOL_MEMORY_ABI_V1 : reserved;
-    if (declared_abi != (uint32_t)ESHKOL_MEMORY_ABI_ACTIVE) {
+    /* ADR-0012 Stage 5: validate declared object ABI. Legacy files written
+     * with reserved==0 carry portable fact payloads without raw heap pointers,
+     * so warn and accept; explicit cross-ABI declarations still fail closed. */
+    if (reserved == 0u) {
+        eshkol_warn("kb-load: '%s' has legacy ABI header 0 (unknown provenance); "
+                    "re-save with kb-save to stamp ABI v%u",
+                    path, (unsigned)ESHKOL_MEMORY_ABI_ACTIVE);
+    } else if (reserved != (uint32_t)ESHKOL_MEMORY_ABI_ACTIVE) {
         eshkol_error(
             "kb-load: object-ABI mismatch in '%s' (file declares ABI v%u, runtime is ABI v%u)",
-            path, (unsigned)declared_abi, (unsigned)ESHKOL_MEMORY_ABI_ACTIVE);
+            path, (unsigned)reserved, (unsigned)ESHKOL_MEMORY_ABI_ACTIVE);
         fclose(f); return;
     }
 

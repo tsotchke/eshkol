@@ -69,3 +69,9 @@ jobs:
         run: python3 verification/blc-stream/replay.py
       - name: Replay CRC checkpoint observability proofs
         run: python3 verification/crc-checkpoint/replay.py
+      - name: Check Eshkol-Core soundness kernel (zero sorry / standard axioms)
+        shell: bash
+        run: |
+          set -eu
+          lean verification/lean-kernel/EshkolCoreSoundness.lean
+          ! grep -nE '\b(sorry|admit)\b' verification/lean-kernel/EshkolCoreSoundness.lean

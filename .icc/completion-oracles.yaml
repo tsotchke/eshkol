@@ -4813,3 +4813,21 @@ oracles:
         severity: high
         label: The Windows context-restoration helper preserves native setjmp return values
         action: ctest --test-dir build -C Release -R '^windows_x64_continuation_restore_test$' --output-on-failure
+
+  - name: v1.4-abi
+    aliases: [v1.4.1-abi]
+    requires:
+      - runtime_event:
+          event_kinds: [v14_probe]
+          event_names: ["v14_1_oalr_abi_v2_header"]
+          event_values: ["PASS"]
+        severity: high
+        label: OALR ABI v2 32-byte header, layout descriptors, Stage 4 VM mapping, Stage 5 cross-ABI ESKB rejection, and WASM geometry + runtime guard pass
+        action: ./scripts/run_v14_connection_gate.sh --v1.4.1-stage
+      - runtime_event:
+          event_kinds: [v14_probe]
+          event_names: ["v14_1_portable_tail_transfer"]
+          event_values: ["PASS"]
+        severity: high
+        label: Portable tail-call transfer (27 native/JIT/AOT cells + 7/7 VM 300k-hop suite) passes
+        action: ./scripts/run_v14_connection_gate.sh --v1.4.1-stage

@@ -11,7 +11,7 @@ Eshkol is a Scheme-based programming language that unifies functional programmin
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-v1.4.0--connection-blue.svg)](RELEASE_NOTES.md)
 
 **Prepared for publication** v1.4.0-connection
-**Release date:** Sunday, December 13, 2026.
+**Release date:** Wednesday, December 23, 2026.
 
 The release profile registers 1,798 CTest cases. Publication requires the full
 test suite, cross-engine parity and platform checks to pass on the same commit.
@@ -40,7 +40,7 @@ Everything in Eshkol is built around a single three-axis architecture (**`Eshkol
 2. **One Deterministic Memory Model (OALR ABI v2):** 32-byte 16-byte-aligned object headers with runtime-verified layout descriptors, synchronous lexical regions, and zero background GC pauses — interoperating zero-copy with C11 and Fortran 2008 `ISO_C_BINDING` via `eshkol_tensor_view_t`. On Apple M2 Ultra (`gfortran 15.2.0 -O3 -march=native` vs Eshkol ABI v2, see [benchmarks/fortran_vs_eshkol/RESULTS.md](benchmarks/fortran_vs_eshkol/RESULTS.md)):
    - Zero-copy `eshkol_view_daxpy_1d` C/SDK view kernel ($10^6$, 50 iters): `12.69 ms` vs `gfortran` `15.21 ms` (**1.20× faster**); immutable functional `.esk` tensor DAXPY: `55.0 ms` (allocates per step).
    - $512\times 512$ DGEMM (5 iters): Eshkol `matmul` (Accelerate BLAS dispatch) `3.0 ms` vs `gfortran` built-in `MATMUL` `35.82 ms` (**11.9× faster**).
-3. **One Differentiation Engine (DiLL / CRDC):** Forward JVP, arbitrary-order Taylor jets, static zero-tape reverse VJP, and DBSP incremental change-actions all arise from Differential Linear Logic co-dereliction with Danos–Regnier proof-net verification.
+3. **One Differentiation Engine (DiLL / CRDC):** Forward JVP, arbitrary-order Taylor jets, static zero-tape reverse VJP, and DBSP incremental change-actions all arise from Differential Linear Logic co-dereliction, backed by a unit-verified Danos–Regnier proof-net checker (`lib/hir/hir_diff_net.cpp`).
 
 Everything else — exact algebra, algebraic geometry, active inference, networking, and WebAssembly — is layered cleanly as stdlib modules on top of that core.
 
@@ -781,9 +781,8 @@ runtime foundations.**
   Gumbel-Softmax/Concrete grammar proposals — every relaxed candidate is
   projected to a strict closed program and re-verified exactly),
   content-addressed certified transcripts (`core.transcript`), independent
-  Lean proof replay (ADR-0061, ADR-0063) with 395 machine-checked Lean 4.12.0
-  theorems across 12 standalone proof files (287 for the mathematics programme
-  and 108 in `EshkolSBLCRelaxation.lean`), and 90 tracked examples (50 mathematics).
+  Lean proof replay (ADR-0061, ADR-0063) checked with pinned Lean 4.35.0
+  across standalone proof suites (`verification/`), and 90 tracked examples (50 mathematics).
 - **Accelerator & distributed foundations (W6)**:
   PJRT CPU plugin execution path and socket-backed collective communication
   primitives laying the foundation for v1.4.5-accelerate.
@@ -870,7 +869,7 @@ limits of what it establishes. **46.**
   or not readline is present; interactive sessions keep their prompts. Release
   builds require a native image I/O backend.
 - **Publication is bound to its measurements.** The release gate validates the
-  full configured <!-- release-record:ctest -->CTest **1,794/1,794**<!-- /release-record -->
+  full configured <!-- release-record:ctest -->CTest **1,904/1,904**<!-- /release-record -->
   and <!-- release-record:vm-parity -->VM parity differential **520/520**<!-- /release-record -->
   against the exact source, workflow run and build cohort; coverage and
   measurement run as separate bounded steps. Hosted ESKM v2 model I/O remains
@@ -1292,7 +1291,7 @@ Eshkol welcomes contributions from researchers and practitioners. The codebase i
 - **Modular codegen**: Add new backends by implementing CodegenModule interface
 - **Type system**: Extend HoTT types through TypeFamily registration
 - **Standard library**: Pure Eshkol implementations in `lib/core/`
-- **Testing**: v1.4.0-connection qualification requires the aggregate suites, <!-- release-record:ctest -->CTest **1,794/1,794**<!-- /release-record -->, executable language coverage and <!-- release-record:vm-parity -->VM parity differential **520/520**<!-- /release-record --> at the final release SHA. [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md) distinguishes measurement preparation, final-source qualification and historical evidence.
+- **Testing**: v1.4.0-connection qualification requires the aggregate suites, <!-- release-record:ctest -->CTest **1,904/1,904**<!-- /release-record -->, executable language coverage and <!-- release-record:vm-parity -->VM parity differential **520/520**<!-- /release-record --> at the final release SHA. [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md) distinguishes measurement preparation, final-source qualification and historical evidence.
 
 See **[CONTRIBUTING.md](CONTRIBUTING.md)** for development setup and coding standards.
 
@@ -1354,7 +1353,7 @@ Eshkol is released under the **MIT License**. For academic use, please cite:
 - **Memory**: Arena-based allocation with deterministic cleanup
 - **Types**: HoTT-based gradual typing with dependent type support
 - **AD**: Forward/reverse/symbolic modes with nested computation
-- **Testing**: v1.4.0-connection publication verifies the aggregate suites, <!-- release-record:ctest -->CTest **1,794/1,794**<!-- /release-record -->, execution-backed coverage of 1,702 constructs at the tagged source (0 deficit) and <!-- release-record:vm-parity -->VM parity differential **520/520**<!-- /release-record --> over a 1,007-row manifest (1,007 `vm-supported`, 0 `native-only-justified`, 0 `gap`), regenerated by the Release workflow at the tagged commit. [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md) distinguishes required final-source qualification from historical measurements.
+- **Testing**: v1.4.0-connection publication verifies the aggregate suites, <!-- release-record:ctest -->CTest **1,904/1,904**<!-- /release-record -->, execution-backed coverage of 1,702 constructs at the tagged source (0 deficit) and <!-- release-record:vm-parity -->VM parity differential **520/520**<!-- /release-record --> over a 1,007-row manifest (1,007 `vm-supported`, 0 `native-only-justified`, 0 `gap`), regenerated by the Release workflow at the tagged commit. [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md) distinguishes required final-source qualification from historical measurements.
 - **Platform**: macOS x64/ARM64, Linux x64/ARM64, and Windows x64/ARM64. CUDA 12.4 packages target Linux x64/ARM64 and Windows x64; Windows ARM64 CUDA is not advertised.
 
 ---

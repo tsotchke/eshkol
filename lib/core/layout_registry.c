@@ -22,15 +22,35 @@
  */
 
 #include <eshkol/eshkol.h>
-#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <windows.h>
+#define ESHKOL_ATOMIC_INT volatile long
+#define ESHKOL_ATOMIC_U8 volatile char
+#define ESHKOL_LOAD_ACQ(p) InterlockedCompareExchange((volatile long*)(p), 0, 0)
+#define ESHKOL_LOAD_ACQ_U8(p) (*(volatile const uint8_t*)(p))
+#define ESHKOL_STORE_REL(p, v) InterlockedExchange((volatile long*)(p), (long)(v))
+#define ESHKOL_STORE_REL_U8(p, v) do { MemoryBarrier(); *(volatile uint8_t*)(p) = (uint8_t)(v); } while (0)
+#define ESHKOL_CAS_INT(p, exp, des) (InterlockedCompareExchange((volatile long*)(p), (long)(des), (long)(exp)) == (long)(exp))
+#else
+#include <stdatomic.h>
+#define ESHKOL_ATOMIC_INT _Atomic int
+#define ESHKOL_ATOMIC_U8 _Atomic uint8_t
+#define ESHKOL_LOAD_ACQ(p) atomic_load_explicit((p), memory_order_acquire)
+#define ESHKOL_LOAD_ACQ_U8(p) atomic_load_explicit((p), memory_order_acquire)
+#define ESHKOL_STORE_REL(p, v) atomic_store_explicit((p), (v), memory_order_release)
+#define ESHKOL_STORE_REL_U8(p, v) atomic_store_explicit((p), (uint8_t)(v), memory_order_release)
+#define ESHKOL_CAS_INT(p, exp, des) \
+    ({ int _e = (exp); atomic_compare_exchange_strong_explicit((p), &_e, (des), memory_order_acq_rel, memory_order_acquire); })
+#endif
+
 static eshkol_layout_desc_t g_layouts[ESHKOL_LAYOUT_MAX];
-static uint8_t g_layout_present[ESHKOL_LAYOUT_MAX];
+static ESHKOL_ATOMIC_U8 g_layout_present[ESHKOL_LAYOUT_MAX];
 /* 0 = uninitialized, 1 = initializing, 2 = initialized */
-static _Atomic int g_builtins_state = 0;
+static ESHKOL_ATOMIC_INT g_builtins_state = 0;
 
 /* ── Bounded tracers for pointer-bearing builtin layouts ────────────────── */
 
@@ -89,7 +109,7 @@ int eshkol_layout_register(const eshkol_layout_desc_t *desc) {
         /* ADR-0001 §3: every non-leaf layout must supply a non-NULL tracer. */
         return -3;
     }
-    if (g_layout_present[desc->layout_id]) {
+    if (ESHKOL_LOAD_ACQ_U8(&g_layout_present[desc->layout_id])) {
         const eshkol_layout_desc_t *cur = &g_layouts[desc->layout_id];
         if (cur->flags == desc->flags &&
             cur->min_size == desc->min_size &&
@@ -100,64 +120,37 @@ int eshkol_layout_register(const eshkol_layout_desc_t *desc) {
         return -4; /* conflicting duplicate */
     }
     g_layouts[desc->layout_id] = *desc;
-    g_layout_present[desc->layout_id] = 1u;
+    ESHKOL_STORE_REL_U8(&g_layout_present[desc->layout_id], 1u);
     return 0;
 }
 
 const eshkol_layout_desc_t *eshkol_layout_lookup(uint16_t layout_id) {
-    if (atomic_load_explicit(&g_builtins_state, memory_order_acquire) != 2) {
+    if (ESHKOL_LOAD_ACQ(&g_builtins_state) != 2) {
         (void)eshkol_layout_init_builtins();
     }
     if (layout_id == ESHKOL_LAYOUT_ID_INVALID || layout_id >= ESHKOL_LAYOUT_MAX) {
         return NULL;
     }
-    return g_layout_present[layout_id] ? &g_layouts[layout_id] : NULL;
+    return ESHKOL_LOAD_ACQ_U8(&g_layout_present[layout_id]) ? &g_layouts[layout_id] : NULL;
 }
 
 uint16_t eshkol_layout_id_for_heap_subtype(uint8_t heap_subtype) {
-    switch (heap_subtype) {
-        case HEAP_SUBTYPE_CONS:           return ESHKOL_LAYOUT_CONS;
-        case HEAP_SUBTYPE_STRING:         return ESHKOL_LAYOUT_STRING;
-        case HEAP_SUBTYPE_VECTOR:         return ESHKOL_LAYOUT_VECTOR;
-        case HEAP_SUBTYPE_TENSOR:         return ESHKOL_LAYOUT_TENSOR;
-        case HEAP_SUBTYPE_MULTI_VALUE:    return ESHKOL_LAYOUT_MULTI_VALUE;
-        case HEAP_SUBTYPE_HASH:           return ESHKOL_LAYOUT_HASH;
-        case HEAP_SUBTYPE_EXCEPTION:      return ESHKOL_LAYOUT_EXCEPTION;
-        case HEAP_SUBTYPE_RECORD:         return ESHKOL_LAYOUT_RECORD;
-        case HEAP_SUBTYPE_BYTEVECTOR:     return ESHKOL_LAYOUT_BYTEVECTOR;
-        case HEAP_SUBTYPE_PORT:           return ESHKOL_LAYOUT_PORT;
-        case HEAP_SUBTYPE_SYMBOL:         return ESHKOL_LAYOUT_SYMBOL;
-        case HEAP_SUBTYPE_BIGNUM:         return ESHKOL_LAYOUT_BIGNUM;
-        case HEAP_SUBTYPE_SUBSTITUTION:   return ESHKOL_LAYOUT_SUBSTITUTION;
-        case HEAP_SUBTYPE_FACT:           return ESHKOL_LAYOUT_FACT;
-        case HEAP_SUBTYPE_RULE:           return ESHKOL_LAYOUT_RULE;
-        case HEAP_SUBTYPE_KNOWLEDGE_BASE: return ESHKOL_LAYOUT_KNOWLEDGE_BASE;
-        case HEAP_SUBTYPE_FACTOR_GRAPH:   return ESHKOL_LAYOUT_FACTOR_GRAPH;
-        case HEAP_SUBTYPE_WORKSPACE:      return ESHKOL_LAYOUT_WORKSPACE;
-        case HEAP_SUBTYPE_PROMISE:        return ESHKOL_LAYOUT_PROMISE;
-        case HEAP_SUBTYPE_RATIONAL:       return ESHKOL_LAYOUT_RATIONAL;
-        case HEAP_SUBTYPE_PRNG:           return ESHKOL_LAYOUT_PRNG;
-        case HEAP_SUBTYPE_DNC:            return ESHKOL_LAYOUT_DNC;
-        case HEAP_SUBTYPE_SDNC:           return ESHKOL_LAYOUT_SDNC;
-        case HEAP_SUBTYPE_TAYLOR:         return ESHKOL_LAYOUT_TAYLOR;
-        case HEAP_SUBTYPE_PARAMETER:      return ESHKOL_LAYOUT_PARAMETER;
-        case HEAP_SUBTYPE_I128:           return ESHKOL_LAYOUT_I128;
-        default:                          return ESHKOL_LAYOUT_ID_INVALID;
-    }
+    return eshkol_layout_id_for_heap_subtype_inline(heap_subtype);
+}
+
+uint16_t eshkol_layout_id_for_callable_subtype(uint8_t callable_subtype) {
+    return eshkol_layout_id_for_callable_subtype_inline(callable_subtype);
 }
 
 int eshkol_layout_init_builtins(void) {
-    int state = atomic_load_explicit(&g_builtins_state, memory_order_acquire);
+    int state = ESHKOL_LOAD_ACQ(&g_builtins_state);
     if (state == 2) return 0;
 
-    int expected = 0;
-    if (!atomic_compare_exchange_strong_explicit(
-            &g_builtins_state, &expected, 1,
-            memory_order_acq_rel, memory_order_acquire)) {
+    if (!ESHKOL_CAS_INT(&g_builtins_state, 0, 1)) {
         /* Another thread is initializing; spin until state == 2. */
-        while (atomic_load_explicit(&g_builtins_state, memory_order_acquire) == 1) {
+        while (ESHKOL_LOAD_ACQ(&g_builtins_state) == 1) {
         }
-        return (atomic_load_explicit(&g_builtins_state, memory_order_acquire) == 2) ? 0 : -1;
+        return (ESHKOL_LOAD_ACQ(&g_builtins_state) == 2) ? 0 : -1;
     }
 
     static const eshkol_layout_desc_t kBuiltins[] = {
@@ -198,11 +191,11 @@ int eshkol_layout_init_builtins(void) {
     for (size_t i = 0; i < sizeof(kBuiltins) / sizeof(kBuiltins[0]); i++) {
         int rc = eshkol_layout_register(&kBuiltins[i]);
         if (rc != 0) {
-            atomic_store_explicit(&g_builtins_state, 0, memory_order_release);
+            ESHKOL_STORE_REL(&g_builtins_state, 0);
             return rc;
         }
     }
-    atomic_store_explicit(&g_builtins_state, 2, memory_order_release);
+    ESHKOL_STORE_REL(&g_builtins_state, 2);
     return 0;
 }
 

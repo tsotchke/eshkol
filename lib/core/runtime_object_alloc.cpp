@@ -21,15 +21,28 @@
 
 static std::atomic<uint64_t> g_v2_next_object_id{1};
 
+// Per-thread object-id block reservation (B-2): avoids global atomic
+// cacheline ping-pong on every allocation under parallel workloads.
+static inline uint64_t next_v2_object_id() {
+    static constexpr uint64_t kBlockSize = 1ULL << 20;
+    thread_local uint64_t tls_cur = 0;
+    thread_local uint64_t tls_end = 0;
+    if (__builtin_expect(tls_cur >= tls_end, 0)) {
+        tls_cur = g_v2_next_object_id.fetch_add(kBlockSize, std::memory_order_relaxed);
+        tls_end = tls_cur + kBlockSize;
+    }
+    return tls_cur++;
+}
+
 static inline void stamp_active_object_header(void* raw, size_t data_size,
                                               uint8_t subtype, uint8_t flags) {
 #if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
     auto* hdr = reinterpret_cast<eshkol_object_header_v2_t*>(raw);
     hdr->payload_size = static_cast<uint32_t>(data_size);
-    hdr->layout_id    = eshkol_layout_id_for_heap_subtype(subtype);
+    hdr->layout_id    = eshkol_layout_id_for_heap_subtype_inline(subtype);
     hdr->subtype      = subtype;
     hdr->flags        = flags;
-    hdr->object_id    = g_v2_next_object_id.fetch_add(1, std::memory_order_relaxed);
+    hdr->object_id    = next_v2_object_id();
     hdr->home         = nullptr;
     hdr->aux          = 0;
 #else
