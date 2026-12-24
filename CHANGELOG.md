@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **OALR ABI v2 default (`ADR-0012` Stages 0–6):** Flipped
+- **OALR ABI v2 default (`ADR-0012` Stages 0–6, #1025):** Flipped
   `ESHKOL_MEMORY_ABI_V2=ON` as the default 32-byte / 16-byte-aligned object
   header (with `-DESHKOL_MEMORY_ABI_V2=OFF` rollback verified), reconciled
   `VmObjectHeader` with explicit `vm_subtype_to_heap_subtype` /
