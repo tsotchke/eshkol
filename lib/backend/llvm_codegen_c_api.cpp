@@ -1,7 +1,9 @@
 // Copyright (C) tsotchke
 // SPDX-License-Identifier: MIT
 #include "llvm_codegen_tu_prelude.h"
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 #include <eshkol/pkg/subprocess.h>
 #include <eshkol/backend/debug_artifact.h>
 #include <llvm/Transforms/Utils/ModuleUtils.h>
