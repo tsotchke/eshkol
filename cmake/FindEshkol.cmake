@@ -228,7 +228,14 @@ if(Eshkol_FOUND AND NOT TARGET Eshkol::eshkol)
     # Eshkol::eshkol's IMPORTED_LOCATION (${Eshkol_LIBRARY}) is emitted before
     # INTERFACE_LINK_LIBRARIES (${Eshkol_STDLIB_OBJECT}), so re-list
     # ${Eshkol_LIBRARY} after stdlib.o to satisfy stdlib.o -> runtime symbols.
-    list(APPEND _eshkol_interface_link_libraries "${Eshkol_LIBRARY}" stdc++ m pthread ${CMAKE_DL_LIBS})
+    list(APPEND _eshkol_interface_link_libraries "${Eshkol_LIBRARY}")
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
+      include("${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
+      if(_eshkol_ffi_tls_libs)
+        list(APPEND _eshkol_interface_link_libraries ${_eshkol_ffi_tls_libs})
+      endif()
+    endif()
+    list(APPEND _eshkol_interface_link_libraries stdc++ m pthread ${CMAKE_DL_LIBS})
   endif()
 
   set_target_properties(Eshkol::eshkol PROPERTIES
