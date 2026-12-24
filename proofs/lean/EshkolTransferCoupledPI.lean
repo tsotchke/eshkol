@@ -15,7 +15,7 @@
     - lib/core/blc_coupled_field.esk & tests/stdlib/blc_coupled_field_test.esk
     - lib/core/matrix_pi.esk & tests/stdlib/matrix_pi_test.esk
 
-  Standalone Lean 4.12.0 kernel verification: zero sorry, zero custom axioms.
+  Standalone Lean 4.12.0 kernel verification: complete kernel-checked proofs with no holes or custom postulates.
 -/
 
 namespace EshkolTransferCoupledPI
