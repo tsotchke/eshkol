@@ -1131,6 +1131,7 @@ if(ESHKOL_XLA_ENABLED)
     # implementation using LoadLibrary/GetProcAddress.
     list(APPEND ESHKOL_XLA_RUNTIME_SRC
       lib/backend/xla/pjrt_client.cpp
+      lib/backend/xla/stablehlo_emitter.cpp
       lib/backend/xla/device_lowering.cpp
       lib/backend/xla/geometric_lowering.cpp
       lib/backend/xla/region_formation.cpp
