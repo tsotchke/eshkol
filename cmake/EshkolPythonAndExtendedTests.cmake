@@ -3266,18 +3266,20 @@ if(BUILD_TESTING)
         ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_PLATFORM_DISPLAY=offscreen;ESHKOL_JIT_CACHE=0"
         PASS_REGULAR_EXPRESSION "RESULT: PASS"
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
-    add_test(NAME vm_nested_tensor_ad_vm
-        COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${CMAKE_CURRENT_SOURCE_DIR}/tests/ad/vm_nested_tensor_ad_test.esk")
-    set_tests_properties(vm_nested_tensor_ad_vm PROPERTIES
-        TIMEOUT 120
-        PASS_REGULAR_EXPRESSION "RESULT: PASS"
-        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|ERROR:|unhandled exception")
-    add_test(NAME vm_portable_tail_transfer_vm
-        COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/vm_portable_tail_transfer_test.esk")
-    set_tests_properties(vm_portable_tail_transfer_vm PROPERTIES
-        TIMEOUT 120
-        PASS_REGULAR_EXPRESSION "RESULT: PASS"
-        FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|ERROR:|unhandled exception")
+    if(TARGET eshkol-vm-standalone-test)
+        add_test(NAME vm_nested_tensor_ad_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${CMAKE_CURRENT_SOURCE_DIR}/tests/ad/vm_nested_tensor_ad_test.esk")
+        set_tests_properties(vm_nested_tensor_ad_vm PROPERTIES
+            TIMEOUT 120
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|ERROR:|unhandled exception")
+        add_test(NAME vm_portable_tail_transfer_vm
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test> "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/vm_portable_tail_transfer_test.esk")
+        set_tests_properties(vm_portable_tail_transfer_vm PROPERTIES
+            TIMEOUT 120
+            PASS_REGULAR_EXPRESSION "RESULT: PASS"
+            FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|ERROR:|unhandled exception")
+    endif()
     if(NOT WIN32)
         add_test(NAME cold_embedding_sdk_install_test
             COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/cold_embedding_sdk_install_test.sh"
