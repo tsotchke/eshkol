@@ -224,7 +224,11 @@ if(Eshkol_FOUND AND NOT TARGET Eshkol::eshkol)
   elseif(WIN32)
     list(APPEND _eshkol_interface_link_libraries bcrypt ws2_32)
   else()
-    list(APPEND _eshkol_interface_link_libraries stdc++)
+    # GNU ld resolves static archives in a single left-to-right pass.
+    # Eshkol::eshkol's IMPORTED_LOCATION (${Eshkol_LIBRARY}) is emitted before
+    # INTERFACE_LINK_LIBRARIES (${Eshkol_STDLIB_OBJECT}), so re-list
+    # ${Eshkol_LIBRARY} after stdlib.o to satisfy stdlib.o -> runtime symbols.
+    list(APPEND _eshkol_interface_link_libraries "${Eshkol_LIBRARY}" stdc++)
   endif()
 
   set_target_properties(Eshkol::eshkol PROPERTIES
