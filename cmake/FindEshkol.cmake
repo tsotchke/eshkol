@@ -228,7 +228,7 @@ if(Eshkol_FOUND AND NOT TARGET Eshkol::eshkol)
     # Eshkol::eshkol's IMPORTED_LOCATION (${Eshkol_LIBRARY}) is emitted before
     # INTERFACE_LINK_LIBRARIES (${Eshkol_STDLIB_OBJECT}), so re-list
     # ${Eshkol_LIBRARY} after stdlib.o to satisfy stdlib.o -> runtime symbols.
-    list(APPEND _eshkol_interface_link_libraries "${Eshkol_LIBRARY}" stdc++)
+    list(APPEND _eshkol_interface_link_libraries "${Eshkol_LIBRARY}" stdc++ m pthread ${CMAKE_DL_LIBS})
   endif()
 
   set_target_properties(Eshkol::eshkol PROPERTIES
