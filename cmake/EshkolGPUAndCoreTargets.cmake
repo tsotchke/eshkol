@@ -1305,6 +1305,9 @@ if(ESHKOL_XLA_ENABLED AND ESHKOL_BUILD_TESTS AND UNIX)
 
     # Offline fake-plugin controls prove output metadata mismatches refuse
     # before a host copy and still release input/output/executable handles.
+    # Legacy pre-S0-S9 PJRT tests (superseded by pjrt_smoke_test, pjrt_roundtrip_test,
+    # and bf16_numerics_test after the S0-S9 XLARuntime API consolidation).
+    if(ESHKOL_BUILD_LEGACY_PJRT_TESTS)
     add_executable(pjrt_runtime_output_mismatch_test
         tests/xla/pjrt_runtime_output_mismatch_test.cpp
     )
@@ -1413,6 +1416,7 @@ if(ESHKOL_XLA_ENABLED AND ESHKOL_BUILD_TESTS AND UNIX)
                 $<TARGET_FILE:pjrt_test_output_mismatch>
         )
     endforeach()
+    endif() # ESHKOL_BUILD_LEGACY_PJRT_TESTS
 endif()
 
 # ───────────────────────────────────────────────────────────────────────────

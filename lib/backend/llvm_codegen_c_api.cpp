@@ -6,6 +6,7 @@
 #endif
 #include <eshkol/pkg/subprocess.h>
 #include <eshkol/backend/debug_artifact.h>
+#include <llvm/IR/Verifier.h>
 #include <llvm/Transforms/Utils/ModuleUtils.h>
 #define g_cached_features (::eshkol::llvm_codegen_detail::cachedCpuFeatures())
 #define applyEmbeddedTargetOptions ::eshkol::llvm_codegen_detail::applyEmbeddedTargetOptions

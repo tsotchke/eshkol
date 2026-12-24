@@ -320,6 +320,8 @@ operators:
 fd_scan:
   paths:
     - lib/backend/vm_native.c
+    - lib/backend/vm_native_ad_io.c
+    - lib/backend/vm_native_dispatch_ext.c
     - lib/backend/vm_dual.c
     - lib/backend/vm_hyperdual.c
     - lib/backend/vm_autodiff.c
