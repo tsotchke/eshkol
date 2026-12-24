@@ -1,3 +1,12 @@
+---
+kind: reference
+status: current
+owner-area: gpu
+since: v1.4.1-abi
+sources:
+  - inc/eshkol/ml/training_checkpoint.h
+  - lib/ml/training_checkpoint.cpp
+---
 # S9: checkpoint authority, preemption survival, and inference from a checkpoint
 
 Status: single-device checkpoint authority, preemption survival, and

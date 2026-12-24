@@ -19,12 +19,12 @@ class ReleaseGateInputs(unittest.TestCase):
     def test_candidate_cannot_select_readiness_target(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         target = workflow["env"]["RELEASE_TARGET"]
-        self.assertEqual(target, "v1.4-connection")
+        self.assertEqual(target, "v1.4-abi")
         for tag, oracle, expected in (
-            ("v1.4.0-connection", target, 0),
+            ("v1.4.1-abi", target, 0),
             ("v1.3.6-evolve", target, 1),
             ("v1.3.6-evolve", "v1.3.6-evolve", 1),
-            ("v1.4.0-connection", "v1.4.0-connection", 1),
+            ("v1.4.1-abi", "v1.4.1-abi", 1),
         ):
             with self.subTest(tag=tag, oracle=oracle):
                 result = subprocess.run([sys.executable, SCRIPTS / "release_target.py",
@@ -130,7 +130,7 @@ sys.exit(0 if mode == 'accept' else 1)
         from verify_release_package import verify_version
         scratch = ROOT / ".scratch"
         scratch.mkdir(exist_ok=True)
-        tag = "v1.4.0-connection"
+        tag = "v1.4.1-abi"
         with tempfile.TemporaryDirectory(dir=scratch) as directory:
             package = Path(directory)
             stamp = package / "share/eshkol/release-tag"

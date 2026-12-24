@@ -1,3 +1,12 @@
+---
+kind: reference
+status: current
+owner-area: gpu
+since: v1.4.1-abi
+sources:
+  - inc/eshkol/backend/xla/training_step_lowering.h
+  - lib/backend/xla/training_step_lowering.cpp
+---
 # The mixed-curvature training step, and what the device program mirrors
 
 Status: implemented (Stage 4 of the XLA-to-TPU program, criterion

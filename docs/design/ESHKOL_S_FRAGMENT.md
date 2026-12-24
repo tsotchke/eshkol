@@ -1,3 +1,12 @@
+---
+kind: reference
+status: current
+owner-area: gpu
+since: v1.4.1-abi
+sources:
+  - inc/eshkol/backend/xla/device_lowering.h
+  - lib/backend/xla/device_lowering.cpp
+---
 # Eshkol-S: the device-eligible fragment
 
 Status: contract, stage S2a of the XLA-to-TPU program. This document defines

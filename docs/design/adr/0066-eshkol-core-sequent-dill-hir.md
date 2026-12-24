@@ -1,11 +1,11 @@
 ---
 kind: explanation
-status: proposed
-owner-area: compiler
-since: v1.4.1
+status: current
+owner-area: language
+since: v1.4.1-abi
 sources:
   - inc/eshkol/hir/hir_types.h
-  - inc/eshkol/hir/hir_ir.h
+  - inc/eshkol/hir/hir.h
   - lib/hir/hir_eraser.cpp
   - lib/hir/hir_verifier.cpp
   - lib/hir/hir_opt.cpp
