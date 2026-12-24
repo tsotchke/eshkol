@@ -26,6 +26,65 @@ extern "C" int eshkol_capability_require(const char* capability);
 namespace eshkol::platform {
 namespace {
 
+#ifdef _WIN32
+std::wstring widen_utf8(std::string_view value) {
+    if (value.empty()) {
+        return {};
+    }
+    const auto* bytes = value.data();
+    const int size = static_cast<int>(value.size());
+    int required = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, size, nullptr, 0);
+    if (required <= 0) {
+        required = MultiByteToWideChar(CP_ACP, 0, bytes, size, nullptr, 0);
+        if (required <= 0) return {};
+        std::wstring wide(required, L'\0');
+        if (MultiByteToWideChar(CP_ACP, 0, bytes, size, wide.data(), required) <= 0) return {};
+        return wide;
+    }
+    std::wstring wide(required, L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, size, wide.data(), required) <= 0) {
+        return {};
+    }
+    return wide;
+}
+
+std::wstring quote_windows_argument(std::string_view argument) {
+    const auto wide = widen_utf8(argument);
+    if (wide.empty()) return L"\"\"";
+    if (wide.find_first_of(L" \t\n\v\"") == std::wstring::npos) return wide;
+    std::wstring quoted;
+    quoted.reserve(wide.size() + 2);
+    quoted.push_back(L'"');
+    std::size_t backslash_count = 0;
+    for (wchar_t ch : wide) {
+        if (ch == L'\\') { ++backslash_count; continue; }
+        if (ch == L'"') {
+            quoted.append(backslash_count * 2 + 1, L'\\');
+            quoted.push_back(L'"');
+            backslash_count = 0;
+            continue;
+        }
+        quoted.append(backslash_count, L'\\');
+        backslash_count = 0;
+        quoted.push_back(ch);
+    }
+    quoted.append(backslash_count * 2, L'\\');
+    quoted.push_back(L'"');
+    return quoted;
+}
+
+std::wstring build_windows_command_line(const std::vector<std::string>& arguments) {
+    std::wstring command_line;
+    bool first = true;
+    for (const auto& argument : arguments) {
+        if (!first) command_line.push_back(L' ');
+        first = false;
+        command_line += quote_windows_argument(argument);
+    }
+    return command_line;
+}
+#endif
+
 std::filesystem::path canonical_if_exists(const std::filesystem::path& path) {
     if (path.empty()) {
         return {};
