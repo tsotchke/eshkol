@@ -306,10 +306,13 @@ if(Eshkol_FOUND AND Eshkol_FFI_INCLUDE_DIR AND Eshkol_COMPILER_ARCHIVE AND Eshko
       "-Wl,--whole-archive"
       "${Eshkol_COMPILER_ARCHIVE}"
       "${Eshkol_REPL_LIBRARY}"
+      "${Eshkol_LIBRARY}"
       "-Wl,--no-whole-archive"
       "Eshkol::eshkol"
       "${CMAKE_DL_LIBS}"
       "stdc++")
+    set_property(TARGET Eshkol::ffi APPEND PROPERTY
+      INTERFACE_LINK_OPTIONS "-Wl,--export-dynamic")
   endif()
   if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
     include("${CMAKE_CURRENT_LIST_DIR}/EshkolFfiLink.cmake")
@@ -329,8 +332,8 @@ if(Eshkol_FOUND AND Eshkol_FFI_INCLUDE_DIR AND Eshkol_COMPILER_ARCHIVE AND Eshko
         foreach(_ldir IN LISTS _eshkol_ffi_llvm_link_dirs)
           list(APPEND _eshkol_ffi_rpaths "-Wl,-rpath,${_ldir}")
         endforeach()
-        set_target_properties(Eshkol::ffi PROPERTIES
-          INTERFACE_LINK_OPTIONS "${_eshkol_ffi_rpaths}")
+        set_property(TARGET Eshkol::ffi APPEND PROPERTY
+          INTERFACE_LINK_OPTIONS ${_eshkol_ffi_rpaths})
         unset(_eshkol_ffi_rpaths)
       endif()
     endif()

@@ -133,10 +133,15 @@ cmake --build "$CONSUMER_BLD" -j2 >/dev/null
 (
     cd "$WORK_DIR"
     FFI_ERR="$WORK_DIR/cold_ffi_consumer.stderr"
-    ESHKOL_LIB_DIR="$PREFIX/lib/eshkol" \
-    ESHKOL_PATH="$PREFIX/share/eshkol/lib" \
-    ESHKOL_STDLIB_PATH="$PREFIX/lib/eshkol/stdlib.bc" \
-        "$CONSUMER_BLD/cold_ffi_consumer" 2>"$FFI_ERR"
+    if ! ESHKOL_LIB_DIR="$PREFIX/lib/eshkol" \
+         ESHKOL_PATH="$PREFIX/share/eshkol/lib" \
+         ESHKOL_STDLIB_PATH="$PREFIX/lib/eshkol/stdlib.bc" \
+         "$CONSUMER_BLD/cold_ffi_consumer" 2>"$FFI_ERR"; then
+        rc=$?
+        echo "FAIL: cold_ffi_consumer exited with status $rc:" >&2
+        cat "$FFI_ERR" >&2
+        exit "$rc"
+    fi
     if grep -E "error:|Module not found:|Cellar/eshkol/1\.4\.0" "$FFI_ERR" >/dev/null 2>&1; then
         echo "FAIL: cold_ffi_consumer emitted unexpected errors or resolved stale system stdlib:" >&2
         cat "$FFI_ERR" >&2
