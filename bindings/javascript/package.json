@@ -1,0 +1,36 @@
+{
+  "name": "@tsotchkecorp/eshkol-wasm",
+  "version": "1.4.0",
+  "description": "Browser-safe ES6 WebAssembly/WebGPU runtime and PeerCompute opaque-capsule adapter for Eshkol",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./peercompute": "./src/peercompute.js"
+  },
+  "files": [
+    "src/**",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "eshkol",
+    "webassembly",
+    "wasm",
+    "webgpu",
+    "peercompute",
+    "symbolic-ad"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tsotchke/eshkol.git",
+    "directory": "bindings/javascript"
+  }
+}
