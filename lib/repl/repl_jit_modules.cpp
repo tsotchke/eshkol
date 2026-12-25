@@ -471,7 +471,14 @@ llvm::Error ReplJITContext::loadStdlib() {
         if (auto lib_init = jit_->lookup("__eshkol_lib_init__")) {
             using LibInitFn = void (*)(void*);
             auto fn = reinterpret_cast<LibInitFn>(lib_init->getValue());
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+            std::cerr << "[REPL-WIN-ARM64] calling __eshkol_lib_init__@" << reinterpret_cast<void*>(fn)
+                      << " arena=" << shared_arena_ << std::endl;
+#endif
             fn(shared_arena_);
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+            std::cerr << "[REPL-WIN-ARM64] __eshkol_lib_init__ returned" << std::endl;
+#endif
         } else {
             consumeError(lib_init.takeError());
             std::cerr << "[REPL] Warning: stdlib loaded from " << source_path

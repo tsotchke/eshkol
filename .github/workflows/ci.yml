@@ -2605,6 +2605,8 @@ jobs:
             --eshkol-run "$BUILD_DIR/eshkol-run" \
             --serial-file docs/reference/stdlib/homological.md \
             --serial-file docs/reference/stdlib/effective.md \
+            --serial-file docs/reference/stdlib/theory.md \
+            --timeout 240 \
             --work-dir "${{ runner.temp }}/doc-example-gate" \
             --report "${{ runner.temp }}/doc-example-gate-report.json"
 
