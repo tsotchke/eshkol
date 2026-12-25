@@ -571,6 +571,9 @@ llvm::Error ReplJITContext::loadStdlib() {
                     std::error_code ec;
                     bool have_obj = std::filesystem::exists(cache_o, ec);
                     if (!have_obj) {
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+                        std::cerr << "[REPL-WIN-ARM64] emitting cached stdlib object: " << cache_o.string() << std::endl;
+#endif
                         auto emit_ctx = std::make_unique<LLVMContext>();
                         auto emit_mod =
                             parseBitcodeFile((*bc_buf)->getMemBufferRef(), *emit_ctx);
@@ -664,10 +667,16 @@ llvm::Error ReplJITContext::loadStdlib() {
                         }
                         {
                             auto& dylib = jit_->getMainJITDylib();
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+                            std::cerr << "[REPL-WIN-ARM64] addObjectFile (" << (*obj_buf)->getBufferSize() << " B)" << std::endl;
+#endif
                             if (auto err =
                                     jit_->addObjectFile(dylib, std::move(*obj_buf))) {
                                 consumeError(std::move(err));  // fall through to IR path
                             } else {
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+                                std::cerr << "[REPL-WIN-ARM64] registerStdlibSymbols + run_stdlib_initializers" << std::endl;
+#endif
                                 registerStdlibSymbols();
                                 run_stdlib_initializers(cache_o.string());
                                 std::cerr << "[REPL] Loaded stdlib from cached object: "
