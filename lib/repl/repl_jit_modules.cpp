@@ -8,6 +8,15 @@
 //
 
 #include "repl_jit_internal.h"
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #include <eshkol/eshkol.h>
 #include <eshkol/abi_fingerprint.h>
 #include <eshkol/frontend/ast_strings.h>
@@ -472,12 +481,27 @@ llvm::Error ReplJITContext::loadStdlib() {
             using LibInitFn = void (*)(void*);
             auto fn = reinterpret_cast<LibInitFn>(lib_init->getValue());
 #if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+            auto veh = [](PEXCEPTION_POINTERS ep) -> LONG {
+                if (ep && ep->ExceptionRecord && ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
+                    auto* er = ep->ExceptionRecord;
+                    auto* cr = ep->ContextRecord;
+                    std::cerr << "[REPL-WIN-ARM64] AV pc=" << er->ExceptionAddress
+                              << " lr=" << reinterpret_cast<void*>(cr ? cr->Lr : 0)
+                              << " sp=" << reinterpret_cast<void*>(cr ? cr->Sp : 0)
+                              << " op=" << (er->NumberParameters > 0 ? er->ExceptionInformation[0] : 99)
+                              << " addr=" << reinterpret_cast<void*>(er->NumberParameters > 1 ? er->ExceptionInformation[1] : 0)
+                              << std::endl;
+                }
+                return EXCEPTION_CONTINUE_SEARCH;
+            };
+            PVOID veh_handle = AddVectoredExceptionHandler(1, veh);
             std::cerr << "[REPL-WIN-ARM64] calling __eshkol_lib_init__@" << reinterpret_cast<void*>(fn)
                       << " arena=" << shared_arena_ << std::endl;
-#endif
             fn(shared_arena_);
-#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+            if (veh_handle) RemoveVectoredExceptionHandler(veh_handle);
             std::cerr << "[REPL-WIN-ARM64] __eshkol_lib_init__ returned" << std::endl;
+#else
+            fn(shared_arena_);
 #endif
         } else {
             consumeError(lib_init.takeError());
