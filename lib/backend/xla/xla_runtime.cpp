@@ -61,7 +61,7 @@ extern "C" {
 // macro. If PJRT is later given a proper CMake-level macro (mirroring
 // ESHKOL_MLIR_AVAILABLE) this can be tightened to match that convention; until
 // then this is the smallest change that does not touch CMakeLists.txt.
-#if __has_include("eshkol/backend/xla/pjrt_client.h")
+#if !defined(_WIN32) && __has_include("eshkol/backend/xla/pjrt_client.h")
 #include "eshkol/backend/xla/pjrt_client.h"
 #define ESHKOL_XLA_PJRT_AVAILABLE 1
 #endif

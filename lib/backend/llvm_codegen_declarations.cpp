@@ -420,16 +420,36 @@ Value* EshkolLLVMCodeGen::emitNamedFunctionAsCallableValue(Function* func,
                 ConstantInt::get(int8_type, CLOSURE_RETURN_UNKNOWN), ConstantInt::get(int8_type, arity),
                 ConstantInt::get(int8_type, is_variadic ? CLOSURE_FLAG_VARIADIC : 0),
                 ConstantInt::get(int8_type, 0), ConstantInt::get(int32_type, arity >> 8)});
+            const uint32_t payload_bytes =
+                static_cast<uint32_t>(layout.getTypeAllocSize(payload_type).getFixedValue());
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+            // ABI v2 32-byte header (must match eshkol_object_header_v2_t on native & wasm32):
+            // { u32 payload_size, u16 layout_id, u8 subtype, u8 flags, u64 object_id, u64 home, u64 aux }
+            auto* header_type = StructType::get(*context, {
+                int32_type, Type::getInt16Ty(*context), int8_type, int8_type,
+                int64_type, int64_type, int64_type}, /*isPacked=*/true);
+            auto* header = ConstantStruct::get(header_type, {
+                ConstantInt::get(int32_type, payload_bytes),
+                ConstantInt::get(Type::getInt16Ty(*context),
+                                 eshkol_layout_id_for_callable_subtype_inline(CALLABLE_SUBTYPE_LAMBDA_SEXPR)),
+                ConstantInt::get(int8_type, CALLABLE_SUBTYPE_LAMBDA_SEXPR),
+                ConstantInt::get(int8_type, 0),
+                ConstantInt::get(int64_type, 0),
+                ConstantInt::get(int64_type, 0),
+                ConstantInt::get(int64_type, 0)});
+            auto* object_type = StructType::get(*context, {header_type, payload_type}, /*isPacked=*/true);
+#else
             auto* header_type = StructType::get(*context, {int8_type, int8_type, Type::getInt16Ty(*context), int32_type});
             auto* header = ConstantStruct::get(header_type, {
                 ConstantInt::get(int8_type, CALLABLE_SUBTYPE_LAMBDA_SEXPR), ConstantInt::get(int8_type, 0),
                 ConstantInt::get(Type::getInt16Ty(*context), 0),
-                ConstantInt::get(int32_type, layout.getTypeAllocSize(payload_type).getFixedValue())});
+                ConstantInt::get(int32_type, payload_bytes)});
             auto* object_type = StructType::get(*context, {header_type, payload_type});
+#endif
             auto linkage = func->hasLocalLinkage() ? GlobalValue::InternalLinkage : GlobalValue::LinkOnceODRLinkage;
             object = new GlobalVariable(*module, object_type, false, linkage,
                                         ConstantStruct::get(object_type, {header, payload}), key);
-            object->setAlignment(Align(8));
+            object->setAlignment(Align(ESHKOL_OBJECT_PAYLOAD_ALIGN));
         }
         return packPtrToTaggedValue(builder->CreateStructGEP(object->getValueType(), object, 1),
                                     ESHKOL_VALUE_CALLABLE);
