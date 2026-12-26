@@ -8,15 +8,6 @@
 //
 
 #include "repl_jit_internal.h"
-#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
 #include <eshkol/eshkol.h>
 #include <eshkol/abi_fingerprint.h>
 #include <eshkol/frontend/ast_strings.h>
@@ -480,72 +471,7 @@ llvm::Error ReplJITContext::loadStdlib() {
         if (auto lib_init = jit_->lookup("__eshkol_lib_init__")) {
             using LibInitFn = void (*)(void*);
             auto fn = reinterpret_cast<LibInitFn>(lib_init->getValue());
-#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
-            static std::vector<std::pair<uintptr_t, std::string>> g_win_arm64_syms;
-            g_win_arm64_syms.clear();
-            auto record_sym = [this](const std::string& name) {
-                if (auto sym = jit_->lookup(name)) {
-                    g_win_arm64_syms.emplace_back(static_cast<uintptr_t>(sym->getValue()), name);
-                } else {
-                    consumeError(sym.takeError());
-                }
-            };
-            record_sym("__eshkol_lib_init__");
-            for (const auto& kv : defined_lambdas_) {
-                record_sym(kv.first);
-            }
-            std::sort(g_win_arm64_syms.begin(), g_win_arm64_syms.end());
-            auto veh = [](PEXCEPTION_POINTERS ep) -> LONG {
-                if (ep && ep->ExceptionRecord && ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
-                    auto* er = ep->ExceptionRecord;
-                    auto* cr = ep->ContextRecord;
-                    uintptr_t pc = reinterpret_cast<uintptr_t>(er->ExceptionAddress);
-                    uintptr_t lr = cr ? static_cast<uintptr_t>(cr->Lr) : 0;
-                    auto fmt_sym = [](uintptr_t addr) -> std::string {
-                        auto it = std::upper_bound(
-                            g_win_arm64_syms.begin(), g_win_arm64_syms.end(),
-                            std::make_pair(addr, std::string("\xff")));
-                        if (it == g_win_arm64_syms.begin()) return "<?>";
-                        --it;
-                        std::ostringstream oss;
-                        oss << it->second << "+0x" << std::hex << (addr - it->first);
-                        return oss.str();
-                    };
-                    std::cerr << "[REPL-WIN-ARM64] AV pc=" << er->ExceptionAddress
-                              << " (" << fmt_sym(pc) << ")"
-                              << " lr=" << reinterpret_cast<void*>(lr)
-                              << " (" << fmt_sym(lr) << ")"
-                              << " sp=" << reinterpret_cast<void*>(cr ? cr->Sp : 0)
-                              << " fp=" << reinterpret_cast<void*>(cr ? cr->Fp : 0)
-                              << " op=" << (er->NumberParameters > 0 ? er->ExceptionInformation[0] : 99)
-                              << " addr=" << reinterpret_cast<void*>(er->NumberParameters > 1 ? er->ExceptionInformation[1] : 0)
-                              << std::endl;
-                    if (cr) {
-                        std::cerr << "[REPL-WIN-ARM64] regs" << std::hex;
-                        for (int r = 0; r <= 10; ++r) {
-                            std::cerr << " x" << std::dec << r << "=0x" << std::hex << cr->X[r];
-                        }
-                        std::cerr << std::dec << std::endl;
-                    }
-                    if (pc >= 16) {
-                        const auto* insns = reinterpret_cast<const uint32_t*>(pc - 8);
-                        std::cerr << "[REPL-WIN-ARM64] insns@pc-8:" << std::hex
-                                  << " " << insns[0] << " " << insns[1]
-                                  << " [" << insns[2] << "] " << insns[3]
-                                  << std::dec << std::endl;
-                    }
-                }
-                return EXCEPTION_CONTINUE_SEARCH;
-            };
-            PVOID veh_handle = AddVectoredExceptionHandler(1, veh);
-            std::cerr << "[REPL-WIN-ARM64] calling __eshkol_lib_init__@" << reinterpret_cast<void*>(fn)
-                      << " arena=" << shared_arena_ << " syms=" << g_win_arm64_syms.size() << std::endl;
             fn(shared_arena_);
-            if (veh_handle) RemoveVectoredExceptionHandler(veh_handle);
-            std::cerr << "[REPL-WIN-ARM64] __eshkol_lib_init__ returned" << std::endl;
-#else
-            fn(shared_arena_);
-#endif
         } else {
             consumeError(lib_init.takeError());
             std::cerr << "[REPL] Warning: stdlib loaded from " << source_path
@@ -645,9 +571,6 @@ llvm::Error ReplJITContext::loadStdlib() {
                     std::error_code ec;
                     bool have_obj = std::filesystem::exists(cache_o, ec);
                     if (!have_obj) {
-#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
-                        std::cerr << "[REPL-WIN-ARM64] emitting cached stdlib object: " << cache_o.string() << std::endl;
-#endif
                         auto emit_ctx = std::make_unique<LLVMContext>();
                         auto emit_mod =
                             parseBitcodeFile((*bc_buf)->getMemBufferRef(), *emit_ctx);
@@ -741,16 +664,10 @@ llvm::Error ReplJITContext::loadStdlib() {
                         }
                         {
                             auto& dylib = jit_->getMainJITDylib();
-#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
-                            std::cerr << "[REPL-WIN-ARM64] addObjectFile (" << (*obj_buf)->getBufferSize() << " B)" << std::endl;
-#endif
                             if (auto err =
                                     jit_->addObjectFile(dylib, std::move(*obj_buf))) {
                                 consumeError(std::move(err));  // fall through to IR path
                             } else {
-#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
-                                std::cerr << "[REPL-WIN-ARM64] registerStdlibSymbols + run_stdlib_initializers" << std::endl;
-#endif
                                 registerStdlibSymbols();
                                 run_stdlib_initializers(cache_o.string());
                                 std::cerr << "[REPL] Loaded stdlib from cached object: "
