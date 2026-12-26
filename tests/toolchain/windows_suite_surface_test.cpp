@@ -55,7 +55,16 @@ int main(int argc, char** argv) {
     }
 
     const fs::path source_root = argv[1];
-    const std::string cmake = read_file(source_root / "CMakeLists.txt");
+    std::string cmake = read_file(source_root / "CMakeLists.txt");
+    const fs::path cmake_dir = source_root / "cmake";
+    if (fs::is_directory(cmake_dir)) {
+        for (const auto& entry : fs::directory_iterator(cmake_dir)) {
+            const std::string fname = entry.path().filename().string();
+            if (fname.rfind("Eshkol", 0) == 0 && entry.path().extension() == ".cmake") {
+                cmake += "\n" + read_file(entry.path());
+            }
+        }
+    }
     const fs::path script_path = source_root / "scripts" / "run_all_tests.ps1";
     if (!fs::exists(script_path)) {
         return fail("run_all_tests.ps1 not found under source root");
@@ -68,12 +77,24 @@ int main(int argc, char** argv) {
         read_file(source_root / "lib" / "core" / "runtime_arena_core.cpp");
     const std::string runtime_regions =
         read_file(source_root / "lib" / "core" / "runtime_regions.cpp");
-    const std::string eshkol_run =
+    std::string eshkol_run =
         read_file(source_root / "exe" / "eshkol-run.cpp");
+    for (const auto& entry : fs::directory_iterator(source_root / "exe")) {
+        const std::string fname = entry.path().filename().string();
+        if (fname.rfind("eshkol_run_", 0) == 0 && entry.path().extension() == ".inc") {
+            eshkol_run += "\n" + read_file(entry.path());
+        }
+    }
     const std::string eshkol_vm_stub =
         read_file(source_root / "lib" / "backend" / "eshkol_vm_stub.c");
-    const std::string llvm_codegen =
+    std::string llvm_codegen =
         read_file(source_root / "lib" / "backend" / "llvm_codegen.cpp");
+    for (const auto& entry : fs::directory_iterator(source_root / "lib" / "backend")) {
+        const std::string fname = entry.path().filename().string();
+        if (fname.rfind("llvm_codegen_", 0) == 0 && entry.path().extension() == ".cpp") {
+            llvm_codegen += "\n" + read_file(entry.path());
+        }
+    }
     const std::string parallel_llvm_codegen =
         read_file(source_root / "lib" / "backend" / "parallel_llvm_codegen.cpp");
     const std::string platform_runtime =

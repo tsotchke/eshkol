@@ -21,7 +21,9 @@ SPEC.loader.exec_module(IMPORTS)
 
 class CudaContractGateTests(unittest.TestCase):
     def test_late_cuda_resolution_enables_ctest_with_tests_off(self):
-        cmake_source = (ROOT / 'CMakeLists.txt').read_text()
+        cmake_source = '\n'.join(
+            p.read_text() for p in [ROOT / 'CMakeLists.txt', *sorted((ROOT / 'cmake').glob('Eshkol*.cmake'))]
+        )
         selection = cmake_source.index('set(ESHKOL_GPU_BACKEND "CUDA" CACHE INTERNAL')
         enable_start = cmake_source.index(
             'if(ESHKOL_GPU_BACKEND STREQUAL "CUDA")\n'

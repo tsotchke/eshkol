@@ -122,6 +122,14 @@ for test_file in "$ROOT_DIR"/tests/stdlib/*.esk; do
             printf "Skipping %-49s (owned by run_blc_stream_native_gate.sh)\n" "$test_name"
             continue
             ;;
+        blc_stream_plan_test.esk|blc_stream_realizers_test.esk|blc_stream_substitution_test.esk)
+            printf "Skipping %-49s (owned by run_blc_stream_plan_gate.sh)\n" "$test_name"
+            continue
+            ;;
+        crc_checkpoint_test.esk)
+            printf "Skipping %-49s (owned by run_crc_checkpoint_gate.sh)\n" "$test_name"
+            continue
+            ;;
     esac
     TEST_FILES+=("$test_file")
     TEST_NAMES+=("$test_name")

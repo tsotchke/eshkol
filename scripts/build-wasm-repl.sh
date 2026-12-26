@@ -76,7 +76,7 @@ if ! python3 "$REPO_ROOT/scripts/generate_wasm_module_pack.py" \
 fi
 
 LOG="$(mktemp "${TMPDIR:-/var/tmp}/eshkol-wasm-repl-emcc.XXXXXX")"
-trap 'rm -f "$LOG"' EXIT
+trap 'rm -f -- "${LOG}"' EXIT
 
 build_variant() {
     local OUT="$1" EXPORT_NAME="$2" variant="$3"

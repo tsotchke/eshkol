@@ -8,3 +8,7 @@
 (display (if (and (null? (cdr (cdr (cdr uz)))) (string=? (car uz) "a") (string=? (cadr uz) "b") (string=? (caddr uz) "c")) 1 -1)) (newline)
 (define empty (string-split "whole" ""))
 (display (if (and (null? (cdr empty)) (string=? (car empty) "whole")) 1 -1)) (newline)
+;; String port output must carry a valid ABI object header (A3 regression guard).
+(define sp (open-output-string))
+(define sp-out (get-output-string sp))
+(display (if (and (string? sp-out) (= (string-length sp-out) 0) (string=? sp-out "")) 1 -1)) (newline)

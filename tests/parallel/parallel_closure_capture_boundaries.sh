@@ -14,7 +14,7 @@ eshkol_evidence_abs_var TRACE_DIR "$ROOT_DIR" || exit $?
 TRACE_FILE="$TRACE_DIR/parallel_closure_capture_boundaries.jsonl"
 
 mkdir -p "$WORK_DIR" "$TRACE_DIR"
-: > "$TRACE_FILE"
+: > "${TRACE_FILE:?}"
 
 python3 "$ROOT_DIR/tests/parallel/generate_closure_capture_boundaries.py" "$WORK_DIR"
 
@@ -52,7 +52,7 @@ for count in 31 32 33 200 4096; do
     done
 
     printf '{"kind":"parallel_closure_capture_boundary","name":"closure_capture_%s","value":"PASS","confidence":0.99}\n' \
-        "$count" >> "$TRACE_FILE"
+        "$count" >> "${TRACE_FILE:?}"
     echo "PASS: ${count} captures native JIT/AOT serial-parallel equality"
 done
 

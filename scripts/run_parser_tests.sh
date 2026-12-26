@@ -83,10 +83,11 @@ for test_file in tests/parser/*.esk; do
             expected_file="${test_file%.esk}.expected"
             eshkol_require_output_file_path "$ESHKOL_TEST_OUT"
             eval_rc=0
+            : "${ESHKOL_TEST_OUT:?}"
             if [ "$test_name" = "eval_input_cap.esk" ]; then
-                ESHKOL_MAX_SOURCE_BYTES=65536 ./$BUILD_DIR/eshkol-run -r "$test_file" > "$ESHKOL_TEST_OUT" 2>/dev/null || eval_rc=$?
+                ESHKOL_MAX_SOURCE_BYTES=65536 ./$BUILD_DIR/eshkol-run -r "$test_file" > "${ESHKOL_TEST_OUT:?}" 2>/dev/null || eval_rc=$?
             else
-                ./$BUILD_DIR/eshkol-run -r "$test_file" > "$ESHKOL_TEST_OUT" 2>/dev/null || eval_rc=$?
+                ./$BUILD_DIR/eshkol-run -r "$test_file" > "${ESHKOL_TEST_OUT:?}" 2>/dev/null || eval_rc=$?
             fi
             if [ "$eval_rc" -eq 0 ] && [ -f "$expected_file" ] && cmp -s "$expected_file" "$ESHKOL_TEST_OUT"; then
                 echo -e "${GREEN}✅ PASS (JIT)${NC}"

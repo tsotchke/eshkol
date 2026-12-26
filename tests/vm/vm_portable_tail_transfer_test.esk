@@ -1,0 +1,93 @@
+;;; vm_portable_tail_transfer_test.esk -- ADR-0000 Stage 4 / v1.4.1 VM portable
+;;; tail-transfer and continuation-chain constant-stack verification.
+;;;
+;;; Exercises >300,000 mutual tail hops (well past VM_MAX_FRAMES = 65536) across:
+;;;   1. Differing arities (1-arg <-> 3-arg <-> 2-arg)
+;;;   2. Control-form spellings (cond / if / when / or / case / letrec)
+;;;   3. Higher-order CPS closure tail transfer
+;;;   4. call/cc escape combined with deep mutual tail recursion
+
+(define pass-count 0)
+(define fail-count 0)
+
+(define (check name actual expected)
+  (if (equal? actual expected)
+      (begin
+        (set! pass-count (+ pass-count 1))
+        (display "PASS: ") (display name) (newline))
+      (begin
+        (set! fail-count (+ fail-count 1))
+        (display "FAIL: ") (display name)
+        (display " expected=") (display expected)
+        (display " actual=") (display actual) (newline))))
+
+;; 1. Differing-arity 3-way mutual tail transfer (300,000 hops > 4.5x frame ceiling)
+(define (ping n)
+  (cond ((= n 0) 'done-ping)
+        (else (pong (- n 1) 10 20))))
+
+(define (pong n a b)
+  (if (= n 0)
+      (+ a b)
+      (pang (- n 1) (+ a 1))))
+
+(define (pang n k)
+  (cond ((= n 0) k)
+        (else (ping (- n 1)))))
+
+(check "mutual-tail-arity-300k-ping" (ping 300000) 'done-ping)
+(check "mutual-tail-arity-300k-pong" (pong 300001 1 2) 11)
+
+;; 2. Spelling independence: cond / or / case / letrec mutual tail calls (200k hops)
+(define (even-form? n)
+  (or (= n 0)
+      (odd-form? (- n 1))))
+
+(define (odd-form? n)
+  (case n
+    ((0) #f)
+    (else (even-form? (- n 1)))))
+
+(check "mutual-tail-forms-200k-even" (even-form? 200000) #t)
+(check "mutual-tail-forms-200k-odd"  (odd-form?  200001) #t)
+
+(define (letrec-mutual n)
+  (letrec ((step-a (lambda (k acc)
+                     (if (= k 0) acc (step-b (- k 1) (+ acc 1) 2))))
+           (step-b (lambda (k acc delta)
+                     (cond ((= k 0) acc)
+                           (else (step-a (- k 1) (+ acc delta)))))))
+    (step-a n 0)))
+
+(check "mutual-tail-letrec-200k" (letrec-mutual 200000) 300000)
+
+;; 3. Higher-order CPS trampoline / continuation-chain tail transfer (100k hops)
+(define (cps-sum n acc k)
+  (if (= n 0)
+      (k acc)
+      (cps-sum (- n 1) (+ acc 1) k)))
+
+(check "cps-tail-chain-100k" (cps-sum 100000 0 (lambda (x) (+ x 7))) 100007)
+
+;; 4. call/cc escape from inside deep mutual tail transfer
+(define (escape-at-depth n target k)
+  (if (= n target)
+      (k (+ n 42))
+      (escape-partner (- n 1) target k)))
+
+(define (escape-partner n target k)
+  (if (= n 0)
+      -1
+      (escape-at-depth (- n 1) target k)))
+
+(check "callcc-inside-mutual-tail-100k"
+       (call/cc (lambda (exit) (escape-at-depth 100000 1000 exit)))
+       1042)
+
+(if (= fail-count 0)
+    (begin
+      (display "vm_portable_tail_transfer: ")
+      (display pass-count) (display "/") (display pass-count)
+      (display " RESULT: PASS") (newline))
+    (begin
+      (display "RESULT: FAIL") (newline)))

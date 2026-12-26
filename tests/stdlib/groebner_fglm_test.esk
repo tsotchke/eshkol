@@ -1,0 +1,127 @@
+;;; groebner_fglm_test.esk -- FGLM order conversion for zero-dimensional ideals (ADR-0040 v1.4.1).
+
+(require core.ring)
+(require core.groebner)
+
+(define passed 0)
+(define failed 0)
+(define (check label ok)
+  (if ok
+      (set! passed (+ passed 1))
+      (begin (set! failed (+ failed 1)) (display "FAIL: ") (display label) (newline))))
+(define (all? p xs) (or (null? xs) (and (p (car xs)) (all? p (cdr xs)))))
+(define (raises? thunk) (guard (e (#t #t)) (thunk) #f))
+(define (same-polys? P A B)
+  (and (= (length A) (length B))
+       (all? (lambda (ab) (r= P (car ab) (cadr ab))) (map list A B))))
+
+;; ---------------------------------------------------------------------------
+;; 1. Twisted cubic intersected with a hyperplane over Q (grevlex -> lex, grlex)
+;; ---------------------------------------------------------------------------
+(define Qgrv (make-polys rationals '(x y z) 'grevlex))
+(define Qlex (make-polys rationals '(x y z) 'lex))
+(define Qgrl (make-polys rationals '(x y z) 'grlex))
+
+(define x (ring-poly-variable Qgrv 'x))
+(define y (ring-poly-variable Qgrv 'y))
+(define z (ring-poly-variable Qgrv 'z))
+(define q-one (ring-admit Qgrv 1))
+
+(define tc-gens
+  (list (r- Qgrv y (r* Qgrv x x))
+        (r- Qgrv z (r* Qgrv x (r* Qgrv x x)))
+        (r- Qgrv (r+ Qgrv (r+ Qgrv x y) z) 2)))
+
+(define tc-fglm-lex (groebner-fglm tc-gens 'lex))
+(define tc-direct-lex (groebner-basis (map (lambda (f) (ring-admit Qlex f)) tc-gens)))
+(check "twisted cubic + plane: FGLM grevlex->lex matches direct lex"
+       (and (groebner-basis? tc-fglm-lex)
+            (groebner-reduced? tc-fglm-lex)
+            (same-polys? Qlex tc-fglm-lex tc-direct-lex)))
+
+(define tc-fglm-grl (groebner-fglm tc-gens Qgrl))
+(define tc-direct-grl (groebner-basis (map (lambda (f) (ring-admit Qgrl f)) tc-gens)))
+(check "twisted cubic + plane: FGLM grevlex->grlex (carrier arg) matches direct grlex"
+       (and (groebner-basis? tc-fglm-grl)
+            (groebner-reduced? tc-fglm-grl)
+            (same-polys? Qgrl tc-fglm-grl tc-direct-grl)))
+
+;; ---------------------------------------------------------------------------
+;; 2. Katsura-3 over Q (grevlex -> lex) + ideal-triangular-form
+;; ---------------------------------------------------------------------------
+(define Kgrv (make-polys rationals '(u0 u1 u2) 'grevlex))
+(define Klex (make-polys rationals '(u0 u1 u2) 'lex))
+(define u0 (ring-poly-variable Kgrv 'u0))
+(define u1 (ring-poly-variable Kgrv 'u1))
+(define u2 (ring-poly-variable Kgrv 'u2))
+
+(define katsura3
+  (list (r- Kgrv (r+ Kgrv u0 (r* Kgrv 2 (r+ Kgrv u1 u2))) 1)
+        (r- Kgrv (r+ Kgrv (r* Kgrv u0 u0) (r* Kgrv 2 (r+ Kgrv (r* Kgrv u1 u1) (r* Kgrv u2 u2)))) u0)
+        (r- Kgrv (r* Kgrv 2 (r+ Kgrv (r* Kgrv u0 u1) (r* Kgrv u1 u2))) u1)))
+
+(define k3-fglm (groebner-fglm katsura3 'lex))
+(define k3-direct (groebner-basis (map (lambda (f) (ring-admit Klex f)) katsura3)))
+(check "Katsura-3 over Q: FGLM grevlex->lex matches direct lex (4 solutions)"
+       (and (groebner-basis? k3-fglm)
+            (groebner-reduced? k3-fglm)
+            (= (ideal-solution-count k3-fglm) 4)
+            (same-polys? Klex k3-fglm k3-direct)))
+
+(define k3-tri (ideal-triangular-form katsura3))
+(check "Katsura-3: ideal-triangular-form via FGLM produces 3 variable groups"
+       (and (= (length k3-tri) 3)
+            (eq? (car (car k3-tri)) 'u2)
+            (pair? (cdr (car k3-tri)))))
+
+;; ---------------------------------------------------------------------------
+;; 3. Finite field F_101: grevlex -> lex and grevlex -> weighted order
+;; ---------------------------------------------------------------------------
+(define F101 (make-zmod 101))
+(define Fgrv (make-polys F101 '(a b c) 'grevlex))
+(define Flex (make-polys F101 '(a b c) 'lex))
+(define Fwgt (make-polys F101 '(a b c) '(weight (5 3 2))))
+(define fa (ring-poly-variable Fgrv 'a))
+(define fb (ring-poly-variable Fgrv 'b))
+(define fc (ring-poly-variable Fgrv 'c))
+
+(define f-gens
+  (list (r- Fgrv (r+ Fgrv (r* Fgrv fa fa) fb) 1)
+        (r- Fgrv (r+ Fgrv (r* Fgrv fb fb) fc) 3)
+        (r- Fgrv (r+ Fgrv (r* Fgrv fc fc) fa) 1)))
+
+(define f-fglm-lex (groebner-fglm f-gens 'lex))
+(define f-direct-lex (groebner-basis (map (lambda (g) (ring-admit Flex g)) f-gens)))
+(check "F_101 zero-dim system: FGLM grevlex->lex matches direct lex"
+       (and (groebner-basis? f-fglm-lex)
+            (groebner-reduced? f-fglm-lex)
+            (= (ideal-solution-count f-fglm-lex) 8)
+            (same-polys? Flex f-fglm-lex f-direct-lex)))
+
+(define f-fglm-wgt (groebner-fglm f-gens '(weight (5 3 2))))
+(define f-direct-wgt (groebner-basis (map (lambda (g) (ring-admit Fwgt g)) f-gens)))
+(check "F_101 zero-dim system: FGLM grevlex->weight(5,3,2) matches direct"
+       (and (groebner-basis? f-fglm-wgt)
+            (groebner-reduced? f-fglm-wgt)
+            (same-polys? Fwgt f-fglm-wgt f-direct-wgt)))
+
+;; ---------------------------------------------------------------------------
+;; 4. Edge cases: unit ideal and refusal on positive-dimensional ideal
+;; ---------------------------------------------------------------------------
+(define unit-fglm (groebner-fglm (list q-one) 'lex))
+(check "unit ideal maps to (1) in target carrier"
+       (and (= (length unit-fglm) 1)
+            (r= Qlex (car unit-fglm) (ring-admit Qlex 1))))
+
+(check "refuses positive-dimensional ideal"
+       (raises? (lambda () (groebner-fglm (list (r- Qgrv y (r* Qgrv x x))) 'lex))))
+
+(display "groebner_fglm_test: ")
+(display passed)
+(display " passed, ")
+(display failed)
+(display " failed")
+(newline)
+(if (= failed 0)
+    (begin (display "PASS: groebner_fglm_test") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: groebner_fglm_test") (newline) (display "RESULT: FAIL") (newline) (exit 1)))

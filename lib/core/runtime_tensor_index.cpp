@@ -68,7 +68,7 @@ int64_t eshkol_unwrap_list_index(const eshkol_tagged_value_t* tv_in) {
     const eshkol_tagged_value_t tv = *tv_in;
     const uint8_t base_type = eshkol_base_type(tv.type);
     if (base_type == ESHKOL_VALUE_HEAP_PTR && tv.data.ptr_val != 0) {
-        const eshkol_object_header_t* header =
+        const eshkol_object_header_active_t* header =
             ESHKOL_GET_HEADER((void*)tv.data.ptr_val);
         if (header->subtype == HEAP_SUBTYPE_CONS) {
             const eshkol_tagged_value_t car =
@@ -111,7 +111,7 @@ int64_t eshkol_tensor_linear_from_index_arg(
     const eshkol_tagged_value_t tv = *tv_in;
     const uint8_t base_type = eshkol_base_type(tv.type);
     if (base_type == ESHKOL_VALUE_HEAP_PTR && tv.data.ptr_val != 0) {
-        const eshkol_object_header_t* header =
+        const eshkol_object_header_active_t* header =
             ESHKOL_GET_HEADER((void*)tv.data.ptr_val);
         if (header->subtype == HEAP_SUBTYPE_CONS) {
             int64_t linear = 0;
@@ -124,7 +124,7 @@ int64_t eshkol_tensor_linear_from_index_arg(
                     current.data.ptr_val == 0) {
                     break;
                 }
-                const eshkol_object_header_t* current_header =
+                const eshkol_object_header_active_t* current_header =
                     ESHKOL_GET_HEADER((void*)current.data.ptr_val);
                 if (current_header->subtype != HEAP_SUBTYPE_CONS) break;
                 if (count >= ndim) break;
@@ -208,7 +208,7 @@ int64_t eshkol_tensor_slice_offset_from_index_arg(
     const eshkol_tagged_value_t tv = *tv_in;
     const uint8_t base_type = eshkol_base_type(tv.type);
     if (base_type == ESHKOL_VALUE_HEAP_PTR && tv.data.ptr_val != 0) {
-        const eshkol_object_header_t* header =
+        const eshkol_object_header_active_t* header =
             ESHKOL_GET_HEADER((void*)tv.data.ptr_val);
         if (header->subtype == HEAP_SUBTYPE_CONS) {
             return eshkol_tensor_linear_from_index_arg(tv_in, dims, ndim);
@@ -252,7 +252,7 @@ int64_t eshkol_vref_unwrap_index(
     const eshkol_tagged_value_t vec = *vec_tv_in;
     const uint8_t base_type = eshkol_base_type(vec.type);
     if (base_type == ESHKOL_VALUE_HEAP_PTR && vec.data.ptr_val != 0) {
-        const eshkol_object_header_t* header =
+        const eshkol_object_header_active_t* header =
             ESHKOL_GET_HEADER((void*)vec.data.ptr_val);
         if (header->subtype == HEAP_SUBTYPE_TENSOR) {
             struct tensor_layout {
@@ -292,7 +292,7 @@ int64_t eshkol_tensor_index_arg_count(const eshkol_tagged_value_t* tv_in) {
     const eshkol_tagged_value_t tv = *tv_in;
     const uint8_t base_type = eshkol_base_type(tv.type);
     if (base_type == ESHKOL_VALUE_HEAP_PTR && tv.data.ptr_val != 0) {
-        const eshkol_object_header_t* header =
+        const eshkol_object_header_active_t* header =
             ESHKOL_GET_HEADER((void*)tv.data.ptr_val);
         if (header->subtype == HEAP_SUBTYPE_CONS) {
             int64_t count = 0;
@@ -303,7 +303,7 @@ int64_t eshkol_tensor_index_arg_count(const eshkol_tagged_value_t* tv_in) {
                     current.data.ptr_val == 0) {
                     break;
                 }
-                const eshkol_object_header_t* current_header =
+                const eshkol_object_header_active_t* current_header =
                     ESHKOL_GET_HEADER((void*)current.data.ptr_val);
                 if (current_header->subtype != HEAP_SUBTYPE_CONS) break;
                 count++;

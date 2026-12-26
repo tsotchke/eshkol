@@ -208,7 +208,7 @@ export WORK_DIR ESHKOL_RUN ESHKOL_VM JIT_TIMEOUT AOT_COMPILE_TIMEOUT \
 # VM_ELIGIBLE and the vm binary exists and vm is in MODES.
 family_of() { echo "$1" | sed -E 's/_.*$//'; }
 
-WORK_LIST="$WORK_DIR/worklist"; : > "$WORK_LIST"
+WORK_LIST="$WORK_DIR/worklist"; : "${WORK_LIST:?WORK_LIST not set}"; : > "$WORK_LIST"
 shopt -s nullglob
 for f in "$GEN_DIR"/*.esk; do
     base=$(basename "$f" .esk); fam=$(family_of "$base")
@@ -221,6 +221,7 @@ for f in "$GEN_DIR"/*.esk; do
             # native modes (jit/aot/aot-O0): skip VM-only families.
             case " $NATIVE_INELIGIBLE " in *" $fam "*) continue;; esac
         fi
+        : "${WORK_LIST:?WORK_LIST not set}"
         printf '%s\n%s\n' "$f" "$mode" >> "$WORK_LIST"
     done
 done
@@ -230,6 +231,7 @@ if [ -x "$ESHKOL_VM" ] && [[ " $MODES " != *" vm "* ]]; then
     for f in "$GEN_DIR"/*.esk; do
         fam=$(family_of "$(basename "$f" .esk)")
         case " $NATIVE_INELIGIBLE " in *" $fam "*)
+            : "${WORK_LIST:?WORK_LIST not set}"
             printf '%s\n%s\n' "$f" vm >> "$WORK_LIST";; esac
     done
 fi
@@ -272,9 +274,11 @@ fi
 # --------------------------------------------------------------------------
 # Aggregate + emit traces
 # --------------------------------------------------------------------------
+: "${TRACE_FILE:?TRACE_FILE not set}"
 : > "$TRACE_FILE"
 emit() {   # name value snippet
     local esc; esc=$(printf '%s' "$3" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+    : "${TRACE_FILE:?TRACE_FILE not set}"
     printf '{"kind":"edge_coverage","name":"%s","value":"%s","snippet":"%s","confidence":0.95}\n' \
         "$1" "$2" "$esc" >> "$TRACE_FILE"
 }

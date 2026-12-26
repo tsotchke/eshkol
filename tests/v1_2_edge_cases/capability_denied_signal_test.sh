@@ -67,7 +67,7 @@ if grep -q "capability denied:" "$ALLOWED_LOG"; then
     fail "allowed absent getenv emitted a denial diagnostic"
 fi
 
-if ! env LC_ALL=C LANG=C ESHKOL_PATH=. "$RUN" -r "$WORK/env_and_file_denied.esk" >"$DENIED_LOG" 2>&1; then
+if ! env LC_ALL=C LANG=C ESHKOL_PATH=. "$RUN" -r "$WORK/env_and_file_denied.esk" >"${DENIED_LOG:?}" 2>&1; then
     sed -n '1,160p' "$DENIED_LOG" >&2
     fail "denied capability probe failed"
 fi

@@ -31,6 +31,19 @@
 #define VM_PROV_TC_ERR_UNAVAILABLE (-1000)
 #define VM_PROV_HEAP_SUBTYPE_BYTEVECTOR 8u
 
+#if defined(ESHKOL_MEMORY_ABI_V2_ENABLED) && (ESHKOL_MEMORY_ABI_V2_ENABLED)
+typedef struct {
+    uint32_t payload_size;
+    uint16_t layout_id;
+    uint8_t  subtype;
+    uint8_t  flags;
+    uint64_t object_id;
+    void*    home;
+    uint64_t aux;
+} VmProvObjHeader;
+_Static_assert(sizeof(VmProvObjHeader) == 32,
+               "native Eshkol ABI v2 object header changed");
+#else
 typedef struct {
     uint8_t  subtype;
     uint8_t  flags;
@@ -39,6 +52,7 @@ typedef struct {
 } VmProvObjHeader;
 _Static_assert(sizeof(VmProvObjHeader) == 8,
                "native Eshkol object header ABI changed");
+#endif
 
 typedef struct {
     void*    alloc;   /* malloc base (starts with VmProvObjHeader) */
@@ -244,10 +258,15 @@ static int vm_prov_bv_bridge_init(VmProvBvBridge* br, const VmBytevector* bv) {
     uint8_t* base = (uint8_t*)malloc(total);
     if (!base) return 0;
     VmProvObjHeader hdr;
+    memset(&hdr, 0, sizeof(hdr));
     hdr.subtype = VM_PROV_HEAP_SUBTYPE_BYTEVECTOR;
     hdr.flags = 0u;
+#if defined(ESHKOL_MEMORY_ABI_V2_ENABLED) && (ESHKOL_MEMORY_ABI_V2_ENABLED)
+    hdr.payload_size = (uint32_t)(sizeof(int64_t) + len);
+#else
     hdr.ref_count = 0u;
     hdr.size = (uint32_t)(sizeof(int64_t) + len);
+#endif
     memcpy(base, &hdr, sizeof(hdr));
     int64_t len64 = (int64_t)len;
     memcpy(base + sizeof(hdr), &len64, sizeof(len64));

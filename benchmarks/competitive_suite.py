@@ -23,6 +23,7 @@ import math
 import os
 import platform
 import resource
+import shutil
 import statistics
 import subprocess
 import sys
@@ -179,6 +180,43 @@ def bench_matmul(eshkol_run, build_dir, lib_dir, work_dir, sizes=(256, 512), ite
         else:
             entry["pytorch_cpu_fp64"] = "UNAVAILABLE"
 
+        # Julia LinearAlgebra FP64 matmul (built-in, zero external packages)
+        julia_bin = shutil.which("julia")
+        if julia_bin:
+            jl_mm = f"""
+using LinearAlgebra
+n = {n}
+A = Float64[((i-1)*n + (j-1)) % 17 / 17.0 for i in 1:n, j in 1:n]
+B = Float64[((i-1)*n + (j-1) + 7) % 17 / 17.0 for i in 1:n, j in 1:n]
+C = A * B  # warm-up
+times = Float64[]
+for _ in 1:{iters}
+    t0 = time_ns()
+    for _ in 1:{inner_iters}
+        C = A * B
+    end
+    push!(times, (time_ns() - t0) / 1e6 / {inner_iters})
+end
+sort!(times)
+p50 = times[clamp(ceil(Int, 0.5 * length(times)), 1, length(times))]
+println("RESULT ", p50)
+"""
+            try:
+                jl = subprocess.run([julia_bin, "-e", jl_mm], capture_output=True, text=True, timeout=120)
+                line = (jl.stdout or "").strip().splitlines()[-1] if jl.stdout else ""
+                if line.startswith("RESULT "):
+                    p50_ms = round(float(line.split()[1]), 4)
+                    entry["julia_cpu_fp64"] = {
+                        "p50_ms": p50_ms,
+                        "gflops_p50": round((flops / (p50_ms * 1e-3)) / 1e9, 2),
+                    }
+                else:
+                    entry["julia_cpu_fp64"] = "UNAVAILABLE"
+            except Exception:
+                entry["julia_cpu_fp64"] = "UNAVAILABLE"
+        else:
+            entry["julia_cpu_fp64"] = "UNAVAILABLE"
+
         results.append(entry)
     return results
 
@@ -252,6 +290,100 @@ def bench_ad(eshkol_run, build_dir, lib_dir, work_dir, iters=10):
     else:
         res["pytorch_autograd_fp64"] = "UNAVAILABLE"
 
+    # JAX higher-order AD (jax.jit + jax.grad(jax.grad(f)) in FP64)
+    try:
+        import jax
+        jax.config.update("jax_enable_x64", True)
+        import jax.numpy as jnp
+
+        def jf(x):
+            return jnp.sin(x * x) + jnp.exp(-0.5 * x) + x * x * x
+
+        jdf = jax.grad(jf)
+        jd2f = jax.grad(jdf)
+
+        @jax.jit
+        def j_loop(x_init):
+            def body(_, carry):
+                return (jdf(x_init), jd2f(x_init))
+            return jax.lax.fori_loop(0, inner_n, body, (0.0, 0.0))
+
+        t0 = time.perf_counter()
+        j_d1, j_d2 = j_loop(jnp.float64(x0))
+        j_d1.block_until_ready()
+        jax_compile_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+
+        jax_times = []
+        for _ in range(iters):
+            t0 = time.perf_counter()
+            j_d1, j_d2 = j_loop(jnp.float64(x0))
+            j_d1.block_until_ready()
+            jax_times.append((time.perf_counter() - t0) * 1000.0)
+        jd1_f, jd2_f = float(j_d1), float(j_d2)
+        res["jax_jit_fp64"] = {
+            "cold_compile_ms": jax_compile_ms,
+            f"total_{inner_n}_evals_p50_ms": percentiles(jax_times)["p50_ms"],
+            "us_per_eval_d1_d2": round((percentiles(jax_times)["p50_ms"] * 1000.0) / inner_n, 4),
+            "d1_rel_err": abs(jd1_f - exact_d1) / abs(exact_d1),
+            "d2_rel_err": abs(jd2_f - exact_d2) / abs(exact_d2),
+        }
+    except Exception:
+        res["jax_jit_fp64"] = "UNAVAILABLE"
+
+    # Julia ForwardDiff.jl higher-order AD
+    julia_bin = shutil.which("julia")
+    if julia_bin:
+        jl_src = f"""
+try
+    using ForwardDiff
+catch
+    println("UNAVAILABLE")
+    exit(0)
+end
+f(x) = sin(x * x) + exp(-0.5 * x) + x * x * x
+df(x) = ForwardDiff.derivative(f, x)
+d2f(x) = ForwardDiff.derivative(df, x)
+function run_n(n, x0)
+    a1 = 0.0; a2 = 0.0
+    for _ in 1:n
+        a1 = df(x0)
+        a2 = d2f(x0)
+    end
+    return (a1, a2)
+end
+t0 = time_ns()
+r1, r2 = run_n({inner_n}, {x0})
+cold_ms = (time_ns() - t0) / 1e6
+times = Float64[]
+for _ in 1:{iters}
+    t1 = time_ns()
+    r1, r2 = run_n({inner_n}, {x0})
+    push!(times, (time_ns() - t1) / 1e6)
+end
+sort!(times)
+p50 = times[clamp(ceil(Int, 0.5 * length(times)), 1, length(times))]
+println("RESULT ", cold_ms, " ", p50, " ", r1, " ", r2)
+"""
+        try:
+            jl = subprocess.run([julia_bin, "-e", jl_src], capture_output=True, text=True, timeout=120)
+            line = (jl.stdout or "").strip().splitlines()[-1] if jl.stdout else ""
+            if line.startswith("RESULT "):
+                _, cold_s, p50_s, r1_s, r2_s = line.split()
+                p50_ms = round(float(p50_s), 4)
+                res["julia_forwarddiff_fp64"] = {
+                    "cold_compile_ms": round(float(cold_s), 3),
+                    f"total_{inner_n}_evals_p50_ms": p50_ms,
+                    "us_per_eval_d1_d2": round((p50_ms * 1000.0) / inner_n, 4),
+                    "d1_rel_err": abs(float(r1_s) - exact_d1) / abs(exact_d1),
+                    "d2_rel_err": abs(float(r2_s) - exact_d2) / abs(exact_d2),
+                }
+            else:
+                res["julia_forwarddiff_fp64"] = "UNAVAILABLE"
+        except Exception:
+            res["julia_forwarddiff_fp64"] = "UNAVAILABLE"
+    else:
+        res["julia_forwarddiff_fp64"] = "UNAVAILABLE"
+
     return res
 
 
@@ -306,6 +438,47 @@ def bench_exact_rational(eshkol_run, build_dir, lib_dir, work_dir, iters=5):
         }
     else:
         res["sympy_rational"] = "UNAVAILABLE"
+
+    # Julia built-in exact Rational{Int128} harmonic sum (zero external packages)
+    julia_bin = shutil.which("julia")
+    if julia_bin:
+        jl_rat = f"""
+function harmonic(n)
+    acc = Rational{{Int128}}(0, 1)
+    for k in 1:n
+        acc += Rational{{Int128}}(1, k)
+    end
+    return acc
+end
+r = harmonic({terms})  # warm-up
+times = Float64[]
+for _ in 1:{iters}
+    t0 = time_ns()
+    for _ in 1:{inner_n}
+        r = harmonic({terms})
+    end
+    push!(times, (time_ns() - t0) / 1e6)
+end
+sort!(times)
+p50 = times[clamp(ceil(Int, 0.5 * length(times)), 1, length(times))]
+println("RESULT ", p50, " ", numerator(r), "/", denominator(r))
+"""
+        try:
+            jl = subprocess.run([julia_bin, "-e", jl_rat], capture_output=True, text=True, timeout=120)
+            line = (jl.stdout or "").strip().splitlines()[-1] if jl.stdout else ""
+            if line.startswith("RESULT "):
+                _, p50_s, val_s = line.split()
+                res["julia_rational"] = {
+                    "p50_ms": round(float(p50_s), 4),
+                    "exact_value": val_s,
+                    "exact_match": (eshkol_val == val_s),
+                }
+            else:
+                res["julia_rational"] = "UNAVAILABLE"
+        except Exception:
+            res["julia_rational"] = "UNAVAILABLE"
+    else:
+        res["julia_rational"] = "UNAVAILABLE"
 
     return res
 

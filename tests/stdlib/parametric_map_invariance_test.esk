@@ -1,0 +1,124 @@
+;;; core.parametric_map_invariance: producer postconditions and failure modes.
+;;; With ESHKOL_PARAMETRIC_INVARIANCE_DOC set, the certificates are written there for the independent checker.
+(require core.parametric_map_invariance)
+(require core.polynomial_map_invariance)
+(require core.certificate)
+
+(define checks 0) (define failures 0)
+(define (expect name ok)
+  (set! checks (+ checks 1))
+  (if (not ok) (begin (set! failures (+ failures 1)) (display "FAIL: ") (display name) (newline))))
+(define (refused? thunk) (guard (e (#t (and (error-object? e) (string? (error-object-message e))
+                                            (error-object-message e))))
+                           (thunk) #f))
+(define (refused-as? message thunk) (equal? (refused? thunk) (string-append "parametric-map-invariance: " message)))
+
+(define radius2 '(+ (expt x 2) (expt y 2)))
+(define rotation-map '((- (* c x) (* s y)) (+ (* s x) (* c y))))
+(define circle-assumption '(- (+ (expt c 2) (expt s 2)) 1))
+
+;; a family and its parent certificate
+(define rotations (make-map-invariance-family '(c s) '(x y) (list circle-assumption) (list radius2) rotation-map
+                                              (list (list radius2)) "rotation"))
+(define p-rotation (map-invariance-family-certificate rotations))
+(expect "test_rotation_family_holds_modulo_the_circle_assumption" (certificate-value p-rotation))
+
+(define gauge-variables '(q00 q01 q10 q11 k00 k01 k10 k11))
+(define gauge-observables
+  '((+ (* q00 k00) (* q01 k01)) (+ (* q00 k10) (* q01 k11)) (+ (* q10 k00) (* q11 k01)) (+ (* q10 k10) (* q11 k11))))
+(define gauge-map '((* a0 q00) (* a1 q01) (* a0 q10) (* a1 q11) (* b0 k00) (* b1 k01) (* b0 k10) (* b1 k11)))
+(define gauge-assumptions '((- (* a0 b0) 1) (- (* a1 b1) 1)))
+(define gauge-cofactors '(((* q00 k00) (* q01 k01)) ((* q00 k10) (* q01 k11)) ((* q10 k00) (* q11 k01)) ((* q10 k10) (* q11 k11))))
+(define gauges (make-map-invariance-family '(a0 a1 b0 b1) gauge-variables gauge-assumptions gauge-observables gauge-map
+                                           gauge-cofactors "gauge"))
+(define p-gauge (map-invariance-family-certificate gauges))
+(expect "test_reciprocal_scaling_family_holds_modulo_inverse_assumptions" (certificate-value p-gauge))
+
+(define shears (make-map-invariance-family '(t) '(x y) '() '(y) '((+ x (* t (expt y 2))) y) '(()) "shear"))
+(expect "test_family_without_assumptions_holds_unconditionally" (certificate-value (map-invariance-family-certificate shears)))
+
+;; instances
+(define i-rotation (certify-map-invariance-instance rotations '(3/5 4/5) "rotation-3-4-5"))
+(expect "test_instance_at_values_satisfying_the_assumption" (certificate-value i-rotation))
+(define i-rotation-b (certify-map-invariance-instance rotations '(5/13 12/13) "rotation-5-12-13"))
+(define i-gauge (certify-map-invariance-instance gauges '(1/3 16/3 3 3/16) "gauge-step"))
+(expect "test_gauge_instance_with_exact_inverses" (certificate-value i-gauge))
+(define i-shear (certify-map-invariance-instance shears '(0) "shear-at-zero"))
+(expect "test_instance_at_parameter_value_zero" (certificate-value i-shear))
+
+;; one subject by two routes
+(define d-rotation (certify-polynomial-map-invariance '(x y) '((- (* 3/5 x) (* 4/5 y)) (+ (* 4/5 x) (* 3/5 y))) (list radius2) "rotation-direct"))
+(expect "test_instance_and_direct_certificate_have_one_subject"
+        (equal? (map-invariance-instance-subject-id i-rotation) (polynomial-map-invariance-subject-id d-rotation)))
+(expect "test_instance_and_direct_certificate_have_two_evidence_ids"
+        (not (equal? (certificate-id i-rotation) (certificate-id d-rotation))))
+(define d-gauge (certify-polynomial-map-invariance gauge-variables
+                  '((* 1/3 q00) (* 16/3 q01) (* 1/3 q10) (* 16/3 q11) (* 3 k00) (* 3/16 k01) (* 3 k10) (* 3/16 k11))
+                  gauge-observables "gauge-direct"))
+(expect "test_gauge_instance_and_direct_certificate_have_one_subject"
+        (equal? (map-invariance-instance-subject-id i-gauge) (polynomial-map-invariance-subject-id d-gauge)))
+(expect "test_two_instances_of_one_family_have_distinct_subjects"
+        (not (equal? (map-invariance-instance-subject-id i-rotation) (map-invariance-instance-subject-id i-rotation-b))))
+(expect "test_parent_subject_differs_from_every_instance_subject"
+        (not (equal? (parametric-map-invariance-subject-id p-rotation) (map-invariance-instance-subject-id i-rotation))))
+
+;; compact instances: the same evidence without the stated proposition
+(define k-rotation (certify-compact-map-invariance-instance rotations '(3/5 4/5) "rotation-3-4-5-compact"))
+(expect "test_compact_instance_at_values_satisfying_the_assumption" (certificate-value k-rotation))
+(define k-gauge (certify-compact-map-invariance-instance gauges '(1/3 16/3 3 3/16) "gauge-step-compact"))
+(expect "test_compact_instance_subject_is_that_of_the_direct_certificate"
+        (equal? (compact-map-invariance-instance-subject-id rotations '(3/5 4/5)) (polynomial-map-invariance-subject-id d-rotation)))
+(expect "test_compact_and_expanded_instances_have_two_evidence_ids"
+        (not (equal? (certificate-id k-rotation) (certificate-id i-rotation))))
+(expect "test_compact_instance_states_no_proposition"
+        (not (string-contains? (certificate->json k-rotation) "proposition")))
+(expect "test_compact_instance_is_smaller_than_the_expanded_one"
+        (< (string-length (certificate->json k-gauge)) (string-length (certificate->json i-gauge))))
+(expect "test_compact_instance_violating_the_assumption_is_refused"
+        (refused-as? "assumption-undischarged" (lambda () (certify-compact-map-invariance-instance rotations '(3/5 3/5)))))
+(expect "test_compact_instance_with_too_few_values_is_refused"
+        (refused? (lambda () (certify-compact-map-invariance-instance rotations '(3/5)))))
+
+;; refused: no claim exists
+(expect "test_family_with_a_false_cofactor_is_refused"
+        (refused-as? "invalid-parametric-certificate"
+          (lambda () (make-map-invariance-family '(c s) '(x y) (list circle-assumption) (list radius2) rotation-map '((x))))))
+(expect "test_family_without_its_assumption_is_refused"
+        (refused-as? "invalid-parametric-certificate"
+          (lambda () (make-map-invariance-family '(c s) '(x y) '() (list radius2) rotation-map '(())))))
+(expect "test_assumption_involving_a_variable_is_refused"
+        (refused-as? "an assumption involves a variable"
+          (lambda () (make-map-invariance-family '(c) '(x y) '((- (* c x) 1)) '(y) '(x y) '((0))))))
+(expect "test_observable_involving_a_parameter_is_refused"
+        (refused-as? "an observable involves a parameter"
+          (lambda () (make-map-invariance-family '(c) '(x y) '() '((* c y)) '(x y) '(())))))
+(expect "test_name_shared_by_parameter_and_variable_is_refused"
+        (refused? (lambda () (make-map-invariance-family '(x) '(x y) '() '(y) '(x y) '(())))))
+(expect "test_instance_violating_the_assumption_is_refused"
+        (refused-as? "assumption-undischarged" (lambda () (certify-map-invariance-instance rotations '(3/5 3/5)))))
+(expect "test_gauge_instance_with_a_wrong_inverse_is_refused"
+        (refused-as? "assumption-undischarged" (lambda () (certify-map-invariance-instance gauges '(1/3 16/3 3001/1000 3/16)))))
+(expect "test_instance_with_too_few_values_is_refused"
+        (refused? (lambda () (certify-map-invariance-instance rotations '(3/5)))))
+(expect "test_instance_with_an_inexact_value_is_refused"
+        (refused? (lambda () (certify-map-invariance-instance rotations '(0.6 0.8)))))
+
+(define doc (get-environment-variable "ESHKOL_PARAMETRIC_INVARIANCE_DOC"))
+(if doc
+    (begin
+      (certificate-write-file doc "parametric-map-invariance-test"
+        (list p-rotation p-gauge (map-invariance-family-certificate shears)
+              i-rotation i-rotation-b i-gauge i-shear d-rotation d-gauge k-rotation k-gauge))
+      (display "SUBJECT rotation ") (display (parametric-map-invariance-subject-id p-rotation)) (newline)
+      (display "SUBJECT rotation-3-4-5 ") (display (map-invariance-instance-subject-id i-rotation)) (newline)
+      (display "SUBJECT rotation-5-12-13 ") (display (map-invariance-instance-subject-id i-rotation-b)) (newline)
+      (display "SUBJECT gauge-step ") (display (map-invariance-instance-subject-id i-gauge)) (newline)
+      (display "SUBJECT rotation-3-4-5-compact ") (display (compact-map-invariance-instance-subject-id rotations '(3/5 4/5))) (newline)
+      (display "SUBJECT gauge-step-compact ") (display (compact-map-invariance-instance-subject-id gauges '(1/3 16/3 3 3/16))) (newline)
+      (display "SUBJECT rotation-direct ") (display (polynomial-map-invariance-subject-id d-rotation)) (newline)
+      (display "SUBJECT gauge-direct ") (display (polynomial-map-invariance-subject-id d-gauge)) (newline)))
+(if (= failures 0)
+    (begin (display "Passed: ") (display checks) (newline)
+           (display "PASS: parametric_map_invariance_test") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "Failed: ") (display failures) (display " of ") (display checks) (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))

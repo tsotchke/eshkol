@@ -26,7 +26,7 @@ TRACE_FILE=${LANGUAGE_COVERAGE_TRACE:-"$TRACE_DIR/language_surface_coverage.json
 # coverage measurement itself.
 PREREQ_TRACE="$TRACE_DIR/language_surface_coverage_prereq.jsonl"
 mkdir -p "$TRACE_DIR"
-: > "$PREREQ_TRACE"
+: > "${PREREQ_TRACE:?}"
 RUNTIME_TRACE_DIRS=${LANGUAGE_COVERAGE_RUNTIME_TRACE_DIRS:-}
 EXTRA_RUNTIME_TRACE_DIRS=${LANGUAGE_COVERAGE_EXTRA_RUNTIME_TRACE_DIRS:-}
 BUILD_DIR=${BUILD_DIR:-build}

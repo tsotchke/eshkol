@@ -29,7 +29,7 @@ ESHKOL_PATH="$CONSUMER_ROOT/lib:$BUILD_DIR/../lib" \
     /usr/bin/time -f 'max_rss_kb=%M' \
     timeout --signal=KILL "${CEILING_S}s" \
     "$ESHKOL_RUN" --emit-object -O 0 -o "$OBJECT" "$SOURCE" \
-    >"$LOG" 2>&1 || COMPILE_EXIT=$?
+    >"${LOG:?}" 2>&1 || COMPILE_EXIT=$?
 ELAPSED_S="$SECONDS"
 
 RSS_KB="$(sed -n 's/^max_rss_kb=//p' "$LOG" | tail -n 1)"

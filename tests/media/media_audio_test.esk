@@ -1,0 +1,83 @@
+;;; media_audio_test.esk -- Verification of lib/media/audio.esk:
+;;;   1. Exact 12-TET MIDI pitch conversion (A4 = 440 Hz, A5 = 880 Hz).
+;;;   2. Differentiable synth rendering & compiler-native AD frequency tuning.
+;;;   3. Built-in zero-dep RIFF/PCM16 WAV encode + decode round-trip fidelity.
+;;;   4. Headless platform.audio (null RT clock) & platform.midi (loopback)
+;;;      end-to-end integration.
+
+(require platform.window)
+(require platform.audio)
+(require platform.midi)
+(require media.audio)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+(platform-select-backend! 'audio "null")
+(platform-select-backend! 'midi "loopback")
+
+;; 1. 12-TET MIDI pitch
+(check "media-audio-midi-A4-A5"
+       (and (< (abs (- (media-midi-note->hz 69) 440.0)) 1e-9)
+            (< (abs (- (media-midi-note->hz 81) 880.0)) 1e-9)))
+
+;; 2. Differentiable synth rendering + ADSR envelope
+(define samples
+  (media-render-synth 44100 64
+    (lambda (t)
+      (* (media-adsr-env t 0.0005 0.0005 0.7 0.0005 0.001)
+         (media-osc-sine 440.0 0.0 t)))))
+(check "media-audio-synth-render-bounded"
+       (and (= (vector-length samples) 64)
+            (<= (abs (vector-ref samples 32)) 1.0)
+            (> (abs (vector-ref samples 16)) 0.0)))
+
+;; 3. Compiler-native AD frequency tuning (start at 410 Hz -> converge to 440 Hz)
+(define tuned-hz (media-synth-optimize-freq! 410.0 440.0 0.0004 20000.0 80))
+(check "media-audio-autodiff-frequency-tuning"
+       (< (abs (- tuned-hz 440.0)) 0.5))
+
+;; 4. RIFF/PCM16 WAV encode + decode exact round-trip (< 1 LSB = 1/32767)
+(define wav-bv (media-wav-encode samples 44100 1))
+(define decoded (media-wav-decode wav-bv))
+(define dec-samples (cdr (assq 'samples decoded)))
+(define max-err
+  (let loop ((i 0) (m 0.0))
+    (if (= i (vector-length samples))
+        m
+        (let ((e (abs (- (vector-ref samples i) (vector-ref dec-samples i)))))
+          (loop (+ i 1) (if (> e m) e m))))))
+(check "media-audio-wav-pcm16-roundtrip"
+       (and (= (bytevector-length wav-bv) (+ 44 (* 64 2)))
+            (= (cdr (assq 'sample-rate decoded)) 44100)
+            (= (cdr (assq 'channels decoded)) 1)
+            (< max-err 0.0001)))
+
+;; 5. Headless linear audio output + MIDI loopback round-trip
+(with-media-audio 44100 1 64
+  (lambda (dev)
+    (audio-start! dev)
+    (let ((written (audio-write-samples! dev samples)))
+      (check "media-audio-null-rt-device-write" (= written 64)))))
+
+(define mout (midi-open-output "loopback"))
+(define min  (midi-open-input "loopback"))
+(midi-note-on! mout 0 69 100)
+(define ev (midi-receive min 50))
+(midi-close! mout)
+(midi-close! min)
+(check "media-audio-midi-loopback-note-on"
+       (equal? ev '(144 69 100)))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

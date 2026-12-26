@@ -1,7 +1,22 @@
-# Eshkol v1.4.0-connection — Release Notes
+# Eshkol v1.4.1-abi — Release Notes
 
 **Status:** PREPARED FOR PUBLICATION.
-**Release date:** Sunday, December 13, 2026.
+**Release date:** Wednesday, December 23, 2026.
+
+The release configuration passes CTest 1,904/1,904 and VM parity differential 520/520 with zero waivers.
+
+### Highlights in `v1.4.1-abi`
+
+- **OALR ABI v2 Default (`ADR-0012` Stages 0–6):** 32-byte / 16-byte-aligned object headers (`ESHKOL_MEMORY_ABI_V2=ON` default, `-DESHKOL_MEMORY_ABI_V2=OFF` rollback verified), thread-safe `layout_registry.c` with startup completeness verification and 100% `evac_kind_for` LEAF cross-check, family-aware callable layout stamping, per-thread object-id block allocation, and cross-ABI ESKB rejection.
+- **Complete Packaged Embedding SDK:** `Eshkol::eshkol` and `Eshkol::ffi` CMake targets + `pkg-config` (`eshkol.pc`, `eshkol-ffi.pc`) with `ESHKOL_MEMORY_ABI_V2_ENABLED=1` propagation, public ABI headers (`eshkol.h`, `memory_abi_v2.h`, `abi_fingerprint.h`), and isolated `cold_embedding_sdk_install_test`.
+- **WASM32 ABI v2 & Browser Runtime:** 32-byte-aligned static string headers on 32-bit `wasm32`, dual-ABI JS runtime (`web/eshkol-repl.js` and `site/static/eshkol-runtime.js`), symbol interning, string ports, and live Node.js runtime guards.
+- **Compiler & VM Performance:** Fixed O(N²) AArch64 `MachineScheduler` blowup in wide apply/variadic dispatchers (`stdlib.o` builds 8.2× faster; heavy math/topos/certificate AOT suites pass in 50–84s), enabled LLVM SLP vectorization and function merging at `-O1+`, removed redundant whole-module `CodeGenOptLevel::None` demotion, and added integer/float fast paths in the bytecode VM arithmetic loop.
+
+---
+
+## Eshkol v1.4.0-connection — Release Notes
+
+**Status:** Archived prior release (`2026-12-13`).
 
 The Linux release configuration passes CTest 1,794/1,794 and VM parity differential 520/520 with zero waivers.
 

@@ -81,7 +81,7 @@ enum { VM_EVAL_DATUM_LIMIT = 131072, VM_EVAL_DEPTH_LIMIT = 256 };
 static Node* vm_eval_datum(VM* vm, Value v, unsigned depth, unsigned* remaining) {
     if (!*remaining || depth == VM_EVAL_DEPTH_LIMIT) return NULL;
     --*remaining;
-    switch (v.type) {
+    switch ((int)v.type) {
     case VAL_INT: return vm_eval_int(v.as.i);
     case VAL_FLOAT: return make_inexact_number_node(v.as.f);
     case VAL_CHAR: {

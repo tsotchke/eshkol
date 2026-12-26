@@ -1,0 +1,143 @@
+;;; blc_coupled_field_test.esk -- Exact verification of:
+;;;   1. Theorem 68 (joint.md): BLC operational beta-contraction cost detects
+;;;      simultaneous finite-field scalar actions (c(P) = 5*rank_2(M[P]) + 2).
+;;;   2. One-Row Parity-Check Separation (one-row.md): C_U vs C_L across all
+;;;      255 nonzero checks (kept=1024, joint-rank 7 vs 6, forced checks 1 vs 3,
+;;;      255 singletons vs 85 F_4-triples) + 2-matrix proportional pair witness
+;;;      (rank 3 vs 4) + pairwise rank-distance identity check.
+;;;   3. Upstream BLC Futamura/Realizer Residual Execution Check: exercises
+;;;      core.blc + core.blc_bytes combinator realizers as executable programs
+;;;      and verifies exact normal-form and byte-stream residual agreement.
+
+(require core.blc)
+(require core.blc_bytes)
+(require core.blc_coupled_field)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+;; ── 1. GF(256) field & subfield axioms ─────────────────────────────────────
+(define sf (cf-gf256-find-subfields))
+(define omega (car sf))
+(define alpha (cdr sf))
+
+(check "gf256-omega-is-F4-generator"
+       (and (not (= omega 0))
+            (not (= omega 1))
+            (= 0 (bitwise-xor (cf-gf256-mul omega omega)
+                              (bitwise-xor omega 1)))))
+
+(check "gf256-alpha-is-F16-generator"
+       (and (= 1 (cf-gf256-pow alpha 15))
+            (not (= 1 (cf-gf256-pow alpha 3)))
+            (not (= 1 (cf-gf256-pow alpha 5)))))
+
+(check "gf256-multiplicative-inverse"
+       (and (= 1 (cf-gf256-mul alpha (cf-gf256-inv alpha)))
+            (= 1 (cf-gf256-mul omega (cf-gf256-inv omega)))
+            (= 1 (cf-gf256-mul 173 (cf-gf256-inv 173)))))
+
+;; ── 2. Theorem 68: BLC Operational Beta-Cost Detects F_4 Action ────────────
+;; Build two 2-request systems M_0, M_1 : GF(2)^6 -> GF(2)^8 from C_U vs C_L
+;; using labels (1,0) and (alpha,0):
+;;   - For C_L (w = omega in F_4), EVERY coupled block matrix M[P] has even rank
+;;     (g = 2 => F_4 action exists), and BLC cost c(P) = 5*w(P) + 2 is always
+;;     2 mod 10!
+;;   - For C_U (w = alpha not in F_4), the 1x2 horizontal coupling [M_0  M_1]
+;;     has odd rank 3 => BLC cost c(P) = 5*3 + 2 = 17, ruling out F_4!
+
+(define (make-map w-gen a b)
+  (let* ((a2 (cf-gf256-mul alpha alpha))
+         (a3 (cf-gf256-mul a2 alpha)))
+    (vector a (cf-gf256-mul a w-gen) b
+            (cf-gf256-mul b alpha) (cf-gf256-mul b a2) (cf-gf256-mul b a3))))
+
+(define mu0 (make-map alpha 1 0))
+(define mu1 (make-map alpha alpha 0))
+(define ml0 (make-map omega 1 0))
+(define ml1 (make-map omega alpha 0))
+
+;; Single-request widths are IDENTICAL (both rank 2, BLC cost 12):
+(check "thm68-individual-rank-indistinguishable"
+       (and (= (cf-coupled-width (list (list mu0)) 6 8) 2)
+            (= (cf-coupled-width (list (list ml0)) 6 8) 2)
+            (= (cf-blc-reader-cost (list (list mu0)) 6 8) 12)
+            (= (cf-blc-reader-cost (list (list ml0)) 6 8) 12)))
+
+;; Coupled 1x2 observation [M_0  M_1] separates C_U (w=3, cost=17) from C_L (w=4, cost=22):
+(check "thm68-coupled-beta-cost-separates-F4-action"
+       (and (= (cf-coupled-width (list (list mu0 mu1)) 6 8) 3)
+            (= (cf-blc-reader-cost (list (list mu0 mu1)) 6 8) 17)
+            (= (cf-blc-literal-cost (list (list mu0 mu1)) 6 8) 6)
+            (= (cf-coupled-width (list (list ml0 ml1)) 6 8) 4)
+            (= (cf-blc-reader-cost (list (list ml0 ml1)) 6 8) 22)
+            (= (cf-blc-literal-cost (list (list ml0 ml1)) 6 8) 8)))
+
+;; 2x2 coupled array P = [[M_0, M_1], [M_1, M_0]] stays even for C_L (g=2):
+(define pu-2x2 (list (list mu0 mu1) (list mu1 mu0)))
+(define pl-2x2 (list (list ml0 ml1) (list ml1 ml0)))
+(define gcd-u (cf-gcd-list (list (cf-coupled-width (list (list mu0)) 6 8)
+                                 (cf-coupled-width (list (list mu0 mu1)) 6 8)
+                                 (cf-coupled-width pu-2x2 6 8))))
+(define gcd-l (cf-gcd-list (list (cf-coupled-width (list (list ml0)) 6 8)
+                                 (cf-coupled-width (list (list ml0 ml1)) 6 8)
+                                 (cf-coupled-width pl-2x2 6 8))))
+
+(check "thm68-gcd-recovers-exact-scalar-field-degree"
+       (and (= gcd-u 1) (= gcd-l 2)))
+
+;; ── 3. Identical Individual Ranks on Sampled Pairwise Codewords ────────────
+;; Verify C_U and C_L have the EXACT same individual rank for every (a,b)
+;; across a representative grid covering all 4 rank strata {0, 2, 4, 6}.
+(define sample-vals (list 0 1 omega alpha (cf-gf256-mul alpha alpha) 7 42 173 255))
+(define ranks-match
+  (let outer ((as sample-vals))
+    (if (null? as)
+        #t
+        (let inner ((bs sample-vals))
+          (cond
+            ((null? bs) (outer (cdr as)))
+            ((= (cf-code-map-rank alpha alpha (car as) (car bs))
+                (cf-code-map-rank omega alpha (car as) (car bs)))
+             (inner (cdr bs)))
+            (else #f))))))
+(check "cu-cl-identical-individual-and-pairwise-ranks" ranks-match)
+
+;; ── 4. Exhaustive 255-Mask One-Row Parity-Check Separation (one-row.md) ────
+(check "one-row-exhaustive-255-mask-separation"
+       (cf-verify-cu-cl-separation))
+
+;; ── 5. Upstream BLC Residual Execution Check (Futamura / Self-Application) ─
+;; Exercise closed BLC combinators through BOTH symbolic normal-form reduction
+;; (core.blc) AND byte-stream execution (core.blc_bytes), checking exact
+;; residual equivalence:
+;;   S K K = I  (4-bit 0010),  Compose(I, I) = I,  Church numeral 2+3 = 5.
+(define blc-SKK (blc-app (blc-app blc-S blc-K) blc-K))
+(define skk-nf (blc-eval blc-SKK))
+
+(check "blc-residual-SKK-normalizes-to-4bit-I"
+       (string=? (blc-encode skk-nf) "0010"))
+
+;; Byte-stream residual equivalence: running I vs (S K K) on arbitrary input
+;; octets produces byte-identical output streams.
+(define test-bytes '(0 1 42 127 128 255))
+(define res-I (blc-run-bytes blc-I test-bytes 100000 4096 64))
+(define res-SKK (blc-run-bytes blc-SKK test-bytes 100000 4096 64))
+(check "blc-residual-stream-byte-parity"
+       (and (eq? (car res-I) 'normal)
+            (eq? (car res-SKK) 'normal)
+            (equal? (cadr res-I) test-bytes)
+            (equal? (cadr res-SKK) (cadr res-I))))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

@@ -97,20 +97,27 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         owner._stackTop = stackEnd; owner._heapFloor = floor; owner._bumpPtr = floor; owner._exactPrepared = true;
         return { staticEnd, stackBegin, stackEnd, heapFloor: floor };
     }
-    const allocate = size => {
+    const allocate = (size, alignment = 8) => {
         if (!owner._exactPrepared) fail('prepare WASM memory layout before allocation', 'ESH_NUMERIC_ABI');
         size = uint(size);
-        const p = owner._bumpPtr, end = p + align(Math.max(size, 1));
+        const mask = Math.max(8, uint(alignment));
+        const p = (owner._bumpPtr + mask - 1) & ~(mask - 1);
+        const end = p + align(Math.max(size, 1));
         ensure(end); owner._bumpPtr = end;
         new Uint8Array(mem().buffer, p, end - p).fill(0);
         return p;
     };
+    // ADR-0012 Stage 6: active object-header geometry (v1=8B default; v2=32B/16B-aligned).
+    const abiGeom = () => (owner._abiVersion === 2
+        ? { hdrSize: 32, subtypeOff: 6, flagsOff: 7, sizeOff: 0, align: 16 }
+        : { hdrSize: 8,  subtypeOff: 0, flagsOff: 1, sizeOff: 4, align: 8 });
     const header = (size, subtype, flags = 0) => {
         size = uint(size);
-        const block = allocate(size + 8), v = view();
-        v.setUint8(block, subtype); v.setUint8(block + 1, flags);
-        v.setUint32(block + 4, size, true);
-        const payload = block + 8;
+        const g = abiGeom();
+        const block = allocate(size + g.hdrSize, g.align), v = view();
+        v.setUint8(block + g.subtypeOff, subtype); v.setUint8(block + g.flagsOff, flags);
+        v.setUint32(block + g.sizeOff, size, true);
+        const payload = block + g.hdrSize;
         if (subtype === 0) {
             const consHeaders = owner._exactConsHeaders || (owner._exactConsHeaders = new Map());
             consHeaders.set(payload, size);
@@ -123,9 +130,10 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         catch (error) { owner._bumpPtr = checkpoint; throw error; }
     };
     const payload = (p, subtype, minimum) => {
-        p = span(p, minimum, 8); span(p - 8, 8);
-        const v = view(), size = v.getUint32(p - 4, true);
-        if (v.getUint8(p - 8) !== subtype || size < minimum)
+        const g = abiGeom();
+        p = span(p, minimum, g.align); span(p - g.hdrSize, g.hdrSize);
+        const v = view(), size = v.getUint32(p - g.hdrSize + g.sizeOff, true);
+        if (v.getUint8(p - g.hdrSize + g.subtypeOff) !== subtype || size < minimum)
             fail('invalid numeric object header', 'ESH_NUMERIC_ABI');
         span(p, size); return size;
     };
@@ -191,7 +199,11 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         if (x > 0xffffffffn) fail('numeric pointer exceeds wasm32', 'ESH_NUMERIC_ABI');
         return Number(x);
     };
-    const subtype = p => { p = span(p, 1, 8); span(p - 8, 8); return view().getUint8(p - 8); };
+    const subtype = p => {
+        const g = abiGeom();
+        p = span(p, 1, g.align); span(p - g.hdrSize, g.hdrSize);
+        return view().getUint8(p - g.hdrSize + g.subtypeOff);
+    };
     const isSubtype = (p, type) => baseType(p) === 8 && subtype(pointer(p)) === type;
     const read = p => {
         const type = baseType(p), v = view();
@@ -389,8 +401,9 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         const buffer = mem().buffer;
         if (pointer > buffer.byteLength) fail('invalid WASM string span', 'ESH_NUMERIC_ABI');
         const v = new DataView(buffer);
-        if (pointer >= 8 && v.getUint8(pointer - 8) === 1) {
-            const size = v.getUint32(pointer - 4, true);
+        const g = abiGeom();
+        if (pointer >= g.hdrSize && v.getUint8(pointer - g.hdrSize + g.subtypeOff) === 1) {
+            const size = v.getUint32(pointer - g.hdrSize + g.sizeOff, true);
             if (size > 0) {
                 if (pointer + size > buffer.byteLength)
                     fail('invalid WASM string span', 'ESH_NUMERIC_ABI');
@@ -1090,17 +1103,20 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
     const consAllocateWithHeader = (_arena) => header(32, 0);
     const consSlot = (cellValue, isCdr) => {
         const cell = wasm32(cellValue);
+        const g = abiGeom();
         if (!cell || cell % 8) fail('invalid WASM cons cell pointer', 'ESH_NUMERIC_ABI');
         span(cell, 32, 8);
         const knownSize = owner._exactConsHeaders && owner._exactConsHeaders.get(cell);
         if (knownSize !== undefined) {
             if (knownSize !== 32) fail('invalid WASM cons header size', 'ESH_NUMERIC_ABI');
             const v = view();
-            if (v.getUint8(cell - 8) !== 0 || v.getUint32(cell - 4, true) !== 32)
+            const hdrBase = cell - g.hdrSize;
+            if (v.getUint8(hdrBase + g.subtypeOff) !== 0 || v.getUint32(hdrBase + g.sizeOff, true) !== 32)
                 fail('invalid WASM cons header', 'ESH_NUMERIC_ABI');
-        } else if (cell >= 8) {
-            span(cell - 8, 8, 8);
-            const v = view(), subtype = v.getUint8(cell - 8), size = v.getUint32(cell - 4, true);
+        } else if (cell >= g.hdrSize) {
+            const hdrBase = cell - g.hdrSize;
+            span(hdrBase, g.hdrSize, 8);
+            const v = view(), subtype = v.getUint8(hdrBase + g.subtypeOff), size = v.getUint32(hdrBase + g.sizeOff, true);
             if (subtype >= 1 && subtype <= 23 && size > 0 && cell + size <= mem().buffer.byteLength) {
                 fail('WASM cons pointer names a non-cons object', 'ESH_NUMERIC_ABI');
             }
@@ -1169,6 +1185,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         let current = new Uint8Array(mem().buffer, span(head, 16, 8), 16).slice();
         const sourceCells = [], cars = [], seen = new Set();
         const memory = mem().buffer, values = new DataView(memory);
+        const g = abiGeom();
         const maximumItems = 1 << 20;
         while (true) {
             const tag = current[0];
@@ -1178,11 +1195,12 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
             if (raw > 0xffffffffn) fail('cons pointer exceeds wasm32', 'ESH_NUMERIC_ABI');
             const cell = Number(raw);
             if (tag === 8) {
-                if (!cell || cell % 8 || cell < 8 || cell > memory.byteLength)
+                if (!cell || cell % 8 || cell < g.hdrSize || cell > memory.byteLength)
                     fail('invalid WASM cons header span', 'ESH_NUMERIC_ABI');
-                const subtype = values.getUint8(cell - 8);
+                const hdrBase = cell - g.hdrSize;
+                const subtype = values.getUint8(hdrBase + g.subtypeOff);
                 if (subtype !== 0) break;
-                if (values.getUint32(cell - 4, true) !== 32)
+                if (values.getUint32(hdrBase + g.sizeOff, true) !== 32)
                     fail('invalid WASM cons header size', 'ESH_NUMERIC_ABI');
             }
             span(cell, 32, 8);
@@ -1190,7 +1208,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
             if (cars.length >= maximumItems)
                 fail('WASM list reverse exceeds the browser item limit', 'ESH_NUMERIC_MEMORY');
             seen.add(cell);
-            sourceCells.push({ start: tag === 8 ? cell - 8 : cell, end: cell + 32 });
+            sourceCells.push({ start: tag === 8 ? cell - g.hdrSize : cell, end: cell + 32 });
             cars.push(new Uint8Array(memory, cell, 16).slice());
             current = new Uint8Array(memory, cell + 16, 16).slice();
         }
@@ -2108,18 +2126,42 @@ class EshkolRuntime {
             taggedValueDataOffset: 8,
             taggedValuePaddingOffset: 4,
         });
+        const wasmAbiGeometryV2 = Object.freeze({
+            abiVersion: 2,
+            pointerWidth: 4,
+            objectHeaderSize: 32,
+            objectHeaderAlign: 16,
+            objectPayloadAlign: 16,
+            objectSubtypeOffset: 6,
+            objectFlagsOffset: 7,
+            objectRefCountOffset: 0xffffffff,
+            objectSizeOffset: 0,
+            objectLayoutIdOffset: 4,
+            objectIdOffset: 8,
+            objectHomeOffset: 16,
+            objectAuxOffset: 24,
+            taggedValueSize: 16,
+            taggedValueAlign: 8,
+            taggedValueTypeOffset: 0,
+            taggedValueFlagsOffset: 1,
+            taggedValueReservedOffset: 2,
+            taggedValueDataOffset: 8,
+            taggedValuePaddingOffset: 4,
+        });
         const checkWasmAbiGeometry = (...actual) => {
-            const fields = Object.keys(wasmAbiGeometry);
+            const expectedMap = Number(actual[0]) === 2 ? wasmAbiGeometryV2 : wasmAbiGeometry;
+            const fields = Object.keys(expectedMap);
             if (actual.length !== fields.length) {
                 throw new Error(`Eshkol WASM object ABI mismatch: expected ${fields.length} geometry values, got ${actual.length}`);
             }
             for (let i = 0; i < fields.length; i++) {
-                const expected = wasmAbiGeometry[fields[i]] >>> 0;
+                const expected = expectedMap[fields[i]] >>> 0;
                 const got = Number(actual[i]) >>> 0;
                 if (got !== expected) {
                     throw new Error(`Eshkol WASM object ABI mismatch: ${fields[i]} expected ${expected}, got ${got}`);
                 }
             }
+            rt._abiVersion = expectedMap.abiVersion;
         };
         if (!rt._importedMemory) {
             rt._importedMemory = new WebAssembly.Memory({ initial: 256, maximum: 1024 });
@@ -2182,7 +2224,7 @@ class EshkolRuntime {
                 arena_allocate_tensor_full: (_arena, ndim, total) => exact.tensorAllocateFull(ndim, total),
                 arena_allocate_ad_node: () => exact.adNodeAllocateRaw(),
                 arena_allocate_ad_node_with_header: () => exact.adNodeAllocateWithHeader(),
-                arena_hash_table_create_with_header: () => rt._bump(32) + 8,
+                arena_hash_table_create_with_header: () => exact.header(24, 5, 0),
                 arena_allocate_string_with_header: (arena, len) => rt._allocString(Number(len)),
                 // (make-string k [char]): the rules of the native runtime's
                 arena_allocate_closure_with_header: (_arena, funcPtr, packedInfo, sexprPtr, returnTypeInfo, namePtr) => {
@@ -2205,8 +2247,8 @@ class EshkolRuntime {
                         dv.setUint8(closure + 32, Number(BigInt(returnTypeInfo) & 0xffn));
                         dv.setUint8(closure + 33, Number((BigInt(returnTypeInfo) >> 8n) & 0xffn));
                         dv.setUint8(closure + 34, ((BigInt(packedInfo) >> 63n) ? 1 : 0) | (BigInt(namePtr) !== 0n ? 2 : 0));
-                        dv.setUint8(closure + 35, 0);
-                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 16n) & 0xffffffffn), true);
+                        dv.setUint8(closure + 35, Number((BigInt(returnTypeInfo) >> 16n) & 0xffn));
+                        dv.setUint32(closure + 36, Number((BigInt(returnTypeInfo) >> 24n) & 0xffffffffn), true);
                         return closure;
                     });
                 },
@@ -2234,10 +2276,9 @@ class EshkolRuntime {
                 // `pending` reads 0 before the first transfer. One record is
                 // correct here where native needs a thread_local, because the
                 // browser lite runtime is single-threaded.
-                eshkol_tail_transfer_slot: (() => {
-                    let slot = 0;
-                    return () => (slot || (slot = rt._bump(16 + 32 * 16)));
-                })(),
+                eshkol_tail_transfer_slot: () => {
+                    return rt._tailTransferSlot || (rt._tailTransferSlot = rt._bump(16 + 32 * 16));
+                },
                 // R7RS parameter-object runtime (make-parameter / parameterize):
                 // opaque no-ops in the browser lite runtime (no arena), matching
                 // the other hosted-runtime imports. Full fidelity on native + VM.
@@ -2357,6 +2398,15 @@ class EshkolRuntime {
                 eshkol_continuation_restore_handlers: () => { throw new Error('continuation handlers unsupported in WASM glue'); },
                 eshkol_i128_binary_tagged: () => { throw new Error('i128 arithmetic unsupported in WASM glue'); },
                 eshkol_i128_compare_tagged: () => { throw new Error('i128 comparison unsupported in WASM glue'); },
+                eshkol_i128_neg_tagged: () => { throw new Error('i128 negation unsupported in WASM glue'); },
+                eshkol_complex_atan: () => { throw new Error('Complex atan unsupported in WASM glue'); },
+                eshkol_complex_cos: () => { throw new Error('Complex cos unsupported in WASM glue'); },
+                eshkol_complex_exp: () => { throw new Error('Complex exp unsupported in WASM glue'); },
+                eshkol_complex_log: () => { throw new Error('Complex log unsupported in WASM glue'); },
+                eshkol_complex_sin: () => { throw new Error('Complex sin unsupported in WASM glue'); },
+                eshkol_complex_tan: () => { throw new Error('Complex tan unsupported in WASM glue'); },
+                eshkol_sequence_slot_store: () => { throw new Error('sequence slot store unsupported in WASM glue'); },
+                eshkol_vector_slot_store: () => { throw new Error('vector slot store unsupported in WASM glue'); },
                 eshkol_is_i128_tagged: (v) => {
                     // Match lib/core/i128_runtime.cpp: a HEAP_PTR (8) with
                     // HEAP_SUBTYPE_I128 (25) in its eight-byte object header.
@@ -2370,7 +2420,9 @@ class EshkolRuntime {
                     if (!dv || !v) return 0;
                     if ((dv.getUint8(Number(v)) & 0x0F) !== 8) return 0;
                     const p = Number(dv.getBigUint64(Number(v) + 8, true) & 0xFFFFFFFFn);
-                    return (p >= 8 && dv.getUint8(p - 8) === 25) ? 1 : 0;
+                    const hdrSize = this._abiVersion === 2 ? 32 : 8;
+                    const subtypeOff = this._abiVersion === 2 ? 6 : 0;
+                    return (p >= hdrSize && dv.getUint8(p - hdrSize + subtypeOff) === 25) ? 1 : 0;
                 },
 
                 // GPU compute (WebGPU). These are the ordinary GPU dispatch
@@ -2501,17 +2553,10 @@ class EshkolRuntime {
                     const name = rt.readString(namePtr);
                     const cached = rt._symbolMap.get(name);
                     if (cached !== undefined) return cached;
-                    const headerSize = 8;
                     const encoded = new TextEncoder().encode(name);
-                    const block = rt._bump(headerSize + encoded.length + 1);
-                    const dataPtr = block + headerSize;
+                    const dataPtr = exact.header(encoded.length + 1, 10, 0); // HEAP_SUBTYPE_SYMBOL
                     const memory = rt._importedMemory || rt.memory;
                     const mem = new Uint8Array(memory.buffer);
-                    const header = new DataView(memory.buffer, block, headerSize);
-                    header.setUint8(0, 10);                         // HEAP_SUBTYPE_SYMBOL
-                    header.setUint8(1, 0);                          // flags
-                    header.setUint16(2, 0, true);                   // ref_count
-                    header.setUint32(4, encoded.length + 1, true);  // size, including NUL
                     mem.set(encoded, dataPtr);
                     mem[dataPtr + encoded.length] = 0;
                     rt._symbolMap.set(name, dataPtr);
@@ -2564,12 +2609,12 @@ class EshkolRuntime {
                 eshkol_get_output_string: (port) => {
                     if (!rt._stringPorts) return 0;
                     const chunks = rt._stringPorts.get(port) || [];
-                    const text = chunks.join('');
-                    const block = rt._bump(8 + text.length + 1);
-                    const dataPtr = block + 8;
-                    const mem = new Uint8Array(rt._importedMemory.buffer);
-                    for (let i = 0; i < text.length; i++) mem[dataPtr + i] = text.charCodeAt(i);
-                    mem[dataPtr + text.length] = 0;
+                    const bytes = new TextEncoder().encode(chunks.join(''));
+                    const dataPtr = exact.header(bytes.length + 1, 1, 0); // HEAP_SUBTYPE_STRING
+                    const memory = rt._importedMemory || rt.memory;
+                    const mem = new Uint8Array(memory.buffer);
+                    mem.set(bytes, dataPtr);
+                    mem[dataPtr + bytes.length] = 0;
                     return dataPtr;
                 },
                 // R7RS `write` to an explicit port: same degraded shape as
@@ -2674,7 +2719,28 @@ class EshkolRuntime {
                 eshkol_taylor_extract_tangent:  () => 0.0,
                 eshkol_taylor_lift_ad_node:     () => {},
                 eshkol_taylor_project_forward_tangent: () => 0,
-                eshkol_taylor_order_tagged:     () => 0,
+                eshkol_tail_transfer_reset: () => {
+                    const slot = rt._tailTransferSlot || 0;
+                    if (!slot) return;
+                    const dv = new DataView((rt.memory || rt._importedMemory).buffer);
+                    dv.setUint32(slot, 0, true);
+                    dv.setUint32(slot + 4, 0, true);
+                    dv.setUint32(slot + 8, 0, true);
+                    dv.setUint32(slot + 12, 0, true);
+                },
+                eshkol_raise_improper_list: () => {
+                    console.error('Eshkol: improper list');
+                    throw new Error('improper list');
+                },
+                eshkol_require_list_argument: (valPtr, _whoPtr) => {
+                    if (!valPtr || !this.memory) return;
+                    const view = new DataView(this.memory.buffer);
+                    const baseType = view.getUint8(valPtr) & 0x7f;
+                    if (baseType === 0 || baseType === 8 || baseType === 32) return;
+                    console.error('Eshkol: iteration argument is not a list');
+                    throw new Error('iteration: argument is not a list');
+                },
+                eshkol_region_resolve_payload: (bits, _tag) => bits,
                 // ADR-0027 nested levels (runtime_taylor.c):
                 //   i64  eshkol_ad_nested_seed(arena*, tagged*, i32, i64, i32, i64, tagged*)
                 //   void eshkol_ad_nested_extract(arena*, tagged*, i64, i32, i32, tagged*)
@@ -2707,8 +2773,6 @@ class EshkolRuntime {
                 eshkol_bignum_to_string: exact.imports.eshkol_bignum_to_string,
                 eshkol_complex_pow: exact.imports.eshkol_complex_pow,
                 eshkol_complex_sqrt: exact.imports.eshkol_complex_sqrt,
-                eshkol_complex_cos: () => { throw new exact.NumericError('Complex cosine is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
-                eshkol_complex_sin: () => { throw new exact.NumericError('Complex sine is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
                 eshkol_display_value: exact.imports.eshkol_display_value,
                 eshkol_display_value_to_port: exact.imports.eshkol_display_value_to_port,
                 eshkol_double_to_exact_tagged: exact.imports.eshkol_double_to_exact_tagged,
@@ -2996,6 +3060,14 @@ class EshkolRuntime {
                     new Uint8Array(buf).copyWithin(o, v, v + 16);
                 },
                 eshkol_region_cell_write_barrier_into: (out, _dst, value) => {
+                    const buf = rt._importedMemory?.buffer || rt.instance?.exports?.memory?.buffer;
+                    if (!buf || !out || !value) return;
+                    const o = Number(out), v = Number(value);
+                    new Uint8Array(buf).copyWithin(o, v, v + 16);
+                },
+                // Slot form (vector-set!, set-car!, set-cdr!): identical here; with no
+                // regions there is nothing to defer.
+                eshkol_region_write_barrier_slot_into: (out, _dst, _slot, value) => {
                     const buf = rt._importedMemory?.buffer || rt.instance?.exports?.memory?.buffer;
                     if (!buf || !out || !value) return;
                     const o = Number(out), v = Number(value);

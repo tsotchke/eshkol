@@ -27,10 +27,12 @@
  * alignment. Those numbers are pasted by the preprocessor into the *name* of a
  * guard symbol, and every participant emits a reference to it:
  *
- *   - every C/C++ translation unit that includes this header, via
- *     ::ESHKOL_ABI_FINGERPRINT_ANCHOR;
+ *   - every C/C++ translation unit that explicitly opts in via
+ *     ::ESHKOL_ABI_FINGERPRINT_ANCHOR (and `lib/core/abi_fingerprint.c` defines
+ *     the runtime anchor);
  *   - every LLVM module the compiler emits, via `MemoryCodegen`, which plants
- *     the same reference in generated code.
+ *     the same reference in generated code, plus the REPL JIT object loader
+ *     (`lib/repl/repl_jit_modules.cpp`).
  *
  * The runtime library defines exactly one such symbol. If any half is built
  * against a different layout, its reference names a symbol that does not exist,

@@ -1,0 +1,78 @@
+;;; examples/eshkol_machine_demo.esk -- Interactive Eshkol Machine Demo
+;;;   (Phases M0 + M1 + M2: Live REPL + Differentiable WGSL/AD Shader +
+;;;    Live S-Expression Inspector + Proof-Carrying QED Pane + Telemetry).
+;;;
+;;; Run interactively on macOS (Cocoa) or Linux (X11):
+;;;   eshkol-run -r examples/eshkol_machine_demo.esk
+;;;
+;;; Run headless in CI / offscreen mode:
+;;;   ESHKOL_PLATFORM_DISPLAY=offscreen eshkol-run -r examples/eshkol_machine_demo.esk
+
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+(require machine.app)
+(require machine.shader)
+(require machine.inspector)
+(require core.fermion_transfer)
+
+(define (run-eshkol-machine-demo)
+  (with-media-window "Eshkol Machine — Live Differentiable & Proof-Carrying Desktop" 640 420 '()
+    (lambda (win)
+      (define bundle (machine-boot-default-world 640 420))
+      (define world (car bundle))
+      (define repl  (cadr bundle))
+      (define sdf   (caddr bundle))
+
+      ;; Add Phase M1 Differentiable WGSL/AD Shader Pane & Phase M2 Proof Pane
+      (define shader-expr
+        '(smooth-union
+           (circle (- x (param 0)) (- y (param 1)) (param 2))
+           (box x y 8.0 8.0)
+           2.5))
+      (define shader-pane
+        (machine-make-shader-pane 'shader "WGSL+AD SHADER"
+                                  (vector 6 240 200 156)
+                                  shader-expr (vector 4.0 -3.0 12.0)))
+      (define insp-pane
+        (machine-make-inspector-pane 'inspector (vector 212 240 206 156) world 'sdf))
+      (define proof-pane
+        (machine-make-proof-pane
+          'proofs
+          (vector 424 240 210 156)
+          (list
+            (machine-make-certificate "EXACT-RAT-SUM"
+              (lambda () (= (+ 1/2 1/6 1/12 1/20) 4/5)))
+            (machine-make-certificate "THM124-FERMION"
+              (lambda ()
+                (let* ((psi (ft-spin-code-state 3 (list (cons 0 (ft-c 1 0))
+                                                        (cons 7 (ft-c 1 0)))))
+                       (spec (ft-transfer-spectrum psi 3)))
+                  (and (= (ft-transfer-degree spec) 2)
+                       (ft-check-thm124-bounds spec 1)))))
+            (machine-make-certificate "AD-SLOPE-X3"
+              (lambda ()
+                (< (abs (- (derivative (lambda (x) (* x x x)) 3.0) 27.0)) 1e-6))))))
+
+      (machine-add-pane! world shader-pane)
+      (machine-add-pane! world insp-pane)
+      (machine-add-pane! world proof-pane)
+
+      (machine-repl-append! repl "ESHKOL MACHINE M0+M1+M2 LIVE")
+      (machine-render-frame! world win)
+
+      (if (string=? (window-backend win) "offscreen")
+          (begin
+            (display "ESHKOL_MACHINE_DEMO_OK: ")
+            (display (list 'panes (length (machine-world-panes world))
+                           'frames (machine-world-frame-count world)
+                           'rollbacks (machine-world-rollback-count world)))
+            (newline))
+          (let loop ()
+            (if (not (window-should-close? win))
+                (begin
+                  (machine-pump-events! win world repl sdf)
+                  (machine-render-frame! world win)
+                  (loop))))))))
+
+(run-eshkol-machine-demo)

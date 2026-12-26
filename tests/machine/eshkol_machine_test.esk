@@ -1,0 +1,94 @@
+;;; eshkol_machine_test.esk -- End-to-End Headless Offscreen Verification of:
+;;;   1. lib/media/graphics.esk (zero-dep 8x8 font rasterizer, alpha blending,
+;;;      lines, circles, RGBA blitting, linear with-media-window scope).
+;;;   2. lib/machine/world.esk (live introspectable panes, embedded REPL pane,
+;;;      differentiable SDF canvas optimized via compiler-native `derivative`,
+;;;      and transactional hot-reload with automatic rollback on pane fault).
+
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+;; Select headless offscreen backend so this runs identically in CI & desktop
+(platform-select-backend! 'display "offscreen")
+
+;; 1. Exact Porter-Duff integer alpha blending
+(check "media-alpha-blend-endpoints-and-midpoint"
+       (and (= (media-blend-rgb (rgb 0 0 0) (rgb 200 100 50) 0) (rgb 0 0 0))
+            (= (media-blend-rgb (rgb 0 0 0) (rgb 200 100 50) 255) (rgb 200 100 50))
+            (= (rgb-red (media-blend-rgb (rgb 0 0 0) (rgb 255 0 0) 128)) 128)))
+
+;; 2. Built-in 8x8 font coverage and metrics
+(check "media-font-metrics-and-glyphs"
+       (and (= (media-text-width "ESHKOL" 1) 48)
+            (= (media-text-width "ESHKOL" 2) 96)
+            (= (media-text-height 2) 16)
+            (> (vector-ref (media-glyph-rows #\E) 0) 0)
+            (= (vector-ref (media-glyph-rows #\space) 0) 0)))
+
+;; 3. Full Eshkol Machine live world + differentiable SDF + transactional hot-reload
+(with-media-window "Eshkol Machine" 320 200 '()
+  (lambda (win)
+    (define world (machine-make-world 320 200))
+    (define repl (machine-make-repl-pane 'repl #(8 8 150 170)
+                                         (list "(+ 1 2) => 3" "(grad f x)")))
+    (define sdf  (machine-make-sdf-pane  'sdf  #(164 8 148 170) 10.0))
+    (machine-add-pane! world repl)
+    (machine-add-pane! world sdf)
+    (machine-repl-append! repl "OK")
+
+    ;; Render frame 1 and verify real presented pixels (pane interior, SDF center, text)
+    (define f1 (machine-render-frame! world win))
+    (check "machine-frame1-presented"
+           (and (= f1 1)
+                (= (window-present-count win) 1)))
+
+    ;; SDF circle center (164 + 74 = 238, 22 + 77 = 99) must be accent-colored!
+    (define accent (cdr (assq 'accent (machine-default-theme))))
+    (check "machine-sdf-canvas-rendered-pixels"
+           (= (window-presented-pixel win 238 99) accent))
+
+    ;; Live compiler-native AD optimization of SDF radius toward target area = pi * 25^2
+    (define target-area (* 3.141592653589793 625.0))
+    (define opt-r (machine-sdf-optimize-radius! sdf target-area 0.00001 400))
+    (check "machine-sdf-live-autodiff-converges-to-radius-25"
+           (< (abs (- opt-r 25.0)) 0.25))
+
+    ;; Transactional hot-reload with a FAULTING closure must roll back automatically!
+    (define prev-src (machine-pane-source repl))
+    (machine-redefine-pane! world 'repl
+      (lambda (w r st th) (error "simulated bad live edit"))
+      '(lambda (w r st th) (error "simulated bad live edit")))
+    (define f2 (machine-render-frame! world win))
+    (check "machine-transactional-hot-reload-rollback-on-fault"
+           (and (= f2 2)
+                (= (machine-world-rollback-count world) 1)
+                (equal? (machine-pane-source repl) prev-src)))
+
+    ;; Valid hot-reload succeeds cleanly without incrementing rollback count
+    (machine-redefine-pane! world 'repl
+      (lambda (w r st th)
+        (media-draw-text! w (+ (vector-ref r 0) 6) (+ (vector-ref r 1) 20)
+                          "LIVE RELOADED!" (cdr (assq 'accent th)) 1))
+      '(lambda (w r st th) (draw-live-reloaded)))
+    (define f3 (machine-render-frame! world win))
+    (check "machine-valid-hot-reload-commits-cleanly"
+           (and (= f3 3)
+                (= (machine-world-rollback-count world) 1)
+                (equal? (machine-pane-source repl) '(lambda (w r st th) (draw-live-reloaded)))))))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

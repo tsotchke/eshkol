@@ -194,20 +194,22 @@ PY
 fi
 
 cleanup_sanitizer_fuzz() {
-    rm -rf "$BIN_DIR" "$TMP_DIR" "$GENERATED_DIR"
-    rm -rf "$WORK_ROOT_ABS/self-test"
-    rm -f "$CORPUS_RAW" "$CORPUS_LIST" "$RUNS_TSV" "$SELF_TSV" "$RETAINED_SIGNATURES" "$AOT_BIN"
+    rm -rf "${BIN_DIR:?}" "${TMP_DIR:?}" "${GENERATED_DIR:?}"
+    rm -rf "${WORK_ROOT_ABS:?}/self-test"
+    rm -f "${CORPUS_RAW:?}" "${CORPUS_LIST:?}" "${RUNS_TSV:?}" "${SELF_TSV:?}" "${RETAINED_SIGNATURES:?}" "${AOT_BIN:?}"
 }
 trap cleanup_sanitizer_fuzz EXIT
 
-rm -rf "$LOG_DIR" "$REPRO_DIR" "$BIN_DIR" "$TMP_DIR" "$GENERATED_DIR"
-rm -f "$CORPUS_RAW" "$AOT_BIN"
+rm -rf "${LOG_DIR:?}" "${REPRO_DIR:?}" "${BIN_DIR:?}" "${TMP_DIR:?}" "${GENERATED_DIR:?}"
+rm -f "${CORPUS_RAW:?}" "${AOT_BIN:?}"
 if ! mkdir -p "$LOG_DIR" "$REPRO_DIR" "$BIN_DIR" "$TMP_DIR" "$GENERATED_DIR" "$(dirname "$TRACE_FILE_ABS")" "$TASK_DIR"; then
     echo "run_sanitizer_fuzz.sh: failed to create sanitizer-fuzz work directories under $WORK_ROOT_ABS" >&2
     exit 2
 fi
+: "${RUNS_TSV:?}" "${SELF_TSV:?}" "${TRACE_FILE_ABS:?}" "${RETAINED_SIGNATURES:?}"
 : > "$RUNS_TSV" || exit 2
 : > "$SELF_TSV" || exit 2
+: "${TRACE_FILE_ABS:?}" "${RETAINED_SIGNATURES:?}"
 : > "$TRACE_FILE_ABS" || exit 2
 : > "$RETAINED_SIGNATURES" || exit 2
 
@@ -264,6 +266,7 @@ run_guarded() { LC_ALL=C LANG=C eshkol_outcome_guarded "$@"; } # seconds cmd...
 
 append_run() {
     local src="$1" axis="$2" phase="$3" rc="$4" out="$5" err="$6"
+    : "${RUNS_TSV:?RUNS_TSV not set}"
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$src" "$axis" "$phase" "$rc" "$out" "$err" >> "$RUNS_TSV"
 }
 
@@ -360,6 +363,7 @@ retain_sanitizer_logs() {
     RETAINED_ERR="$LOG_DIR/${idx}_${axis}_${phase}_${sig_hash}_${src_hash}.err"
     mv "$out" "$RETAINED_OUT"
     mv "$err" "$RETAINED_ERR"
+    : "${RETAINED_SIGNATURES:?RETAINED_SIGNATURES not set}"
     printf '%s\n' "$top" >> "$RETAINED_SIGNATURES"
 
     base="$(basename "$src")"
@@ -410,7 +414,7 @@ C
             printf 'source\t%s\n' "$src"
             printf 'stdout\t%s\n' "$out"
             printf 'stderr\t%s\n' "$err"
-        } > "$SELF_TSV"
+        } > "${SELF_TSV:?SELF_TSV not set}"
         return
     fi
 
@@ -428,7 +432,7 @@ C
             printf 'source\t%s\n' "$src"
             printf 'stdout\t%s\n' "$cout"
             printf 'stderr\t%s\n' "$cerr"
-        } > "$SELF_TSV"
+        } > "${SELF_TSV:?SELF_TSV not set}"
         return
     fi
 
@@ -453,7 +457,7 @@ C
             printf 'source\t%s\n' "$src"
             printf 'stdout\t%s\n' "$out"
             printf 'stderr\t%s\n' "$err"
-        } > "$SELF_TSV"
+        } > "${SELF_TSV:?SELF_TSV not set}"
     else
         {
             printf 'status\tFAIL\n'
@@ -461,17 +465,20 @@ C
             printf 'source\t%s\n' "$src"
             printf 'stdout\t%s\n' "$out"
             printf 'stderr\t%s\n' "$err"
-        } > "$SELF_TSV"
+        } > "${SELF_TSV:?SELF_TSV not set}"
     fi
 }
 
 collect_corpus() {
+    : "${CORPUS_RAW:?CORPUS_RAW not set}"
     : > "$CORPUS_RAW"
     if [ "$NO_GENERATED" -eq 0 ] && [ "$COUNT" -gt 0 ]; then
         python3 scripts/gen_differential.py \
             --seed "$SEED" --count "$COUNT" --emit-only "$GENERATED_DIR" || exit 2
+        : "${CORPUS_RAW:?CORPUS_RAW not set}"
         find "$GENERATED_DIR" -type f -name '*.esk' -print >> "$CORPUS_RAW" || exit 2
     fi
+    : "${CORPUS_RAW:?CORPUS_RAW not set}" "${CORPUS_LIST:?CORPUS_LIST not set}"
     find "$REPO_ROOT/tests" -type f -name '*.esk' -print >> "$CORPUS_RAW" || exit 2
     sort -u "$CORPUS_RAW" > "$CORPUS_LIST" || exit 2
 }

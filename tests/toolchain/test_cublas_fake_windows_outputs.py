@@ -28,7 +28,9 @@ def write_graph_helper(path, tool_log, *, metadata_linker=False):
 
 
 def fake_target_block():
-    cmake = (ROOT / 'CMakeLists.txt').read_text()
+    cmake = '\n'.join(
+        p.read_text() for p in [ROOT / 'CMakeLists.txt', *sorted((ROOT / 'cmake').glob('Eshkol*.cmake'))]
+    )
     start = cmake.index('    foreach(_fake_variant complete incomplete wrong_major')
     end = cmake.index('    endforeach()', start) + len('    endforeach()')
     return cmake[start:end]

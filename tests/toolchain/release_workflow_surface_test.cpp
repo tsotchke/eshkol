@@ -168,7 +168,16 @@ int main(int argc, char** argv) {
 
     const std::string workflow = read_file(workflow_path);
     const std::string ci_workflow = read_file(ci_workflow_path);
-    const std::string cmake = read_file(cmake_path);
+    std::string cmake = read_file(cmake_path);
+    const fs::path cmake_dir = source_root / "cmake";
+    if (fs::is_directory(cmake_dir)) {
+        for (const auto& entry : fs::directory_iterator(cmake_dir)) {
+            const std::string fname = entry.path().filename().string();
+            if (fname.rfind("Eshkol", 0) == 0 && entry.path().extension() == ".cmake") {
+                cmake += "\n" + read_file(entry.path());
+            }
+        }
+    }
     const std::string gpu_backend_verifier =
         read_file(gpu_backend_verifier_path);
     const std::string package_verifier = read_file(package_verifier_path);
@@ -177,7 +186,13 @@ int main(int argc, char** argv) {
     const std::string region_handle_rss_gate = read_file(region_handle_rss_gate_path);
     const std::string icc_smoke =
         read_file(source_root / "scripts" / "run_icc_smoke.sh");
-    const std::string repl_jit = read_file(repl_jit_path);
+    const fs::path repl_jit_symbols_path =
+        source_root / "lib" / "repl" / "repl_jit_symbols.cpp";
+    const fs::path repl_jit_modules_path =
+        source_root / "lib" / "repl" / "repl_jit_modules.cpp";
+    const std::string repl_jit = read_file(repl_jit_path) +
+        (fs::exists(repl_jit_symbols_path) ? ("\n" + read_file(repl_jit_symbols_path)) : std::string()) +
+        (fs::exists(repl_jit_modules_path) ? ("\n" + read_file(repl_jit_modules_path)) : std::string());
     const std::string jit_target_config = read_file(jit_target_config_path);
     const std::string jit_coff_memory_manager =
         read_file(jit_coff_memory_manager_path);
@@ -568,7 +583,7 @@ int main(int argc, char** argv) {
 
     ok = ok &&
          expect_contains(repl_jit,
-                         "static void configure_jit_target_machine_builder(",
+                         "void configure_jit_target_machine_builder(",
                          "LLJIT and cached stdlib emission share one target configuration") &&
          expect_contains(repl_jit,
                          "? llvm::CodeModel::Small\n                             : llvm::CodeModel::Large",

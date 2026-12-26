@@ -50,7 +50,7 @@ static inline void* eshkol_tensor_payload(
     if (base < 8) base &= 0x0F;
     if (base != ESHKOL_VALUE_HEAP_PTR || value.data.ptr_val == 0) return nullptr;
 
-    const eshkol_object_header_t* header = ESHKOL_GET_HEADER((void*)value.data.ptr_val);
+    const eshkol_object_header_active_t* header = ESHKOL_GET_HEADER((void*)value.data.ptr_val);
     if (header->subtype != HEAP_SUBTYPE_TENSOR) return nullptr;
 
     struct fill_tensor_layout {

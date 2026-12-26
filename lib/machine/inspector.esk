@@ -1,0 +1,189 @@
+;;; machine/inspector.esk -- Eshkol Machine Phase M2: Live S-Expression World
+;;;   Inspector, Transactional Time-Travel Snapshots, and Proof-Carrying
+;;;   Exact-Math Verification Panes.
+;;;
+;;; Brings the Lisp Machine (Schevana) and Proof-Carrying Workbench (Lean
+;;; Machine) paradigms together inside Eshkol's deterministic OALR runtime:
+;;;   1. `machine-inspect-pane`: introspects any live pane's ID, title, rect,
+;;;      S-expression source, state summary, and transactional rollback backup.
+;;;   2. `machine-world-snapshot` / `machine-world-restore!`: pure-value
+;;;      checkpointing of the entire live desktop world (pane render closures,
+;;;      sources, states, status, frame/rollback counters) with atomic restore.
+;;;   3. `machine-make-inspector-pane`: live desktop pane displaying real-time
+;;;      structural introspection of a selected target pane.
+;;;   4. `machine-make-proof-pane` / `machine-run-certificates!`: proof-carrying
+;;;      verification pane executing exact-arithmetic / algebraic certificates
+;;;      (guarded against exceptions) and rendering live QED / FAIL badges.
+;;;
+;;; All exported bindings use the `machine-` prefix.
+
+(require stdlib)
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+
+(provide
+  machine-inspect-pane
+  machine-world-snapshot
+  machine-world-restore!
+  machine-make-inspector-pane
+  machine-make-certificate
+  machine-run-certificates!
+  machine-make-proof-pane)
+
+;; ── 1. Live Pane Introspection ─────────────────────────────────────────────
+
+(define (mi-value->short-string v max-len)
+  (let* ((p (open-output-string))
+         (_ (write v p))
+         (s (get-output-string p)))
+    (if (> (string-length s) max-len)
+        (string-append (substring s 0 (- max-len 3)) "...")
+        s)))
+
+(define (machine-inspect-pane world pane-id)
+  ;; Returns an alist describing the live pane, or #f if not found.
+  (let ((p (machine-find-pane world pane-id)))
+    (if (not p)
+        #f
+        (list (cons 'id         (vector-ref p 1))
+              (cons 'title      (vector-ref p 2))
+              (cons 'rect       (vector-ref p 3))
+              (cons 'state      (vector-ref p 4))
+              (cons 'source     (vector-ref p 6))
+              (cons 'has-backup (if (vector-ref p 7) #t #f))))))
+
+;; ── 2. Transactional Time-Travel World Snapshots ───────────────────────────
+
+(define (mi-clone-vector v)
+  (let* ((n (vector-length v))
+         (out (make-vector n #f)))
+    (let loop ((i 0))
+      (if (< i n)
+          (begin
+            (vector-set! out i (vector-ref v i))
+            (loop (+ i 1)))))
+    out))
+
+(define (mi-snapshot-pane p)
+  ;; Capture pane fields and shallow-clone vector state so subsequent mutations
+  ;; to the live pane state do not corrupt the snapshot.
+  (let* ((st (vector-ref p 4))
+         (st-copy (if (vector? st) (mi-clone-vector st) st)))
+    (vector (vector-ref p 1)   ;; 0: id
+            (vector-ref p 2)   ;; 1: title
+            (mi-clone-vector (vector-ref p 3)) ;; 2: rect
+            st-copy            ;; 3: state
+            (vector-ref p 5)   ;; 4: render-fn
+            (vector-ref p 6)   ;; 5: source
+            (vector-ref p 7)   ;; 6: backup-render-fn
+            (vector-ref p 8)))) ;; 7: backup-source
+
+(define (machine-world-snapshot world)
+  ;; Returns an immutable snapshot record of the entire world.
+  (vector 'eshkol-machine-snapshot
+          (vector-ref world 4)  ;; status
+          (vector-ref world 5)  ;; frame-count
+          (vector-ref world 6)  ;; rollback-count
+          (map mi-snapshot-pane (vector-ref world 3))))
+
+(define (machine-world-restore! world snap)
+  ;; Atomically restores world status, counters, and every snapshotted pane's
+  ;; state, render closure, source, and backup fields.
+  (if (not (and (vector? snap) (eq? (vector-ref snap 0) 'eshkol-machine-snapshot)))
+      (error "machine-world-restore!: invalid snapshot" snap))
+  (vector-set! world 4 (vector-ref snap 1))
+  (vector-set! world 5 (vector-ref snap 2))
+  (vector-set! world 6 (vector-ref snap 3))
+  (for-each
+    (lambda (ps)
+      (let ((p (machine-find-pane world (vector-ref ps 0))))
+        (if p
+            (begin
+              (vector-set! p 2 (vector-ref ps 1))
+              (vector-set! p 3 (mi-clone-vector (vector-ref ps 2)))
+              (let ((st (vector-ref ps 3)))
+                (vector-set! p 4 (if (vector? st) (mi-clone-vector st) st)))
+              (vector-set! p 5 (vector-ref ps 4))
+              (vector-set! p 6 (vector-ref ps 5))
+              (vector-set! p 7 (vector-ref ps 6))
+              (vector-set! p 8 (vector-ref ps 7))))))
+    (vector-ref snap 4))
+  world)
+
+;; ── 3. Live S-Expression Inspector Pane ────────────────────────────────────
+
+(define (machine-make-inspector-pane id rect world target-pane-id)
+  (machine-make-pane
+    id
+    "INSPECTOR"
+    rect
+    (vector world target-pane-id)
+    (lambda (win r st theme)
+      (let* ((w   (vector-ref st 0))
+             (tid (vector-ref st 1))
+             (x   (+ (vector-ref r 0) 6))
+             (y   (+ (vector-ref r 1) 18))
+             (fg  (cdr (assq 'fg theme)))
+             (ac  (cdr (assq 'accent theme)))
+             (info (machine-inspect-pane w tid)))
+        (if (not info)
+            (media-draw-text! win x y "TARGET NOT FOUND" ac 1)
+            (begin
+              (media-draw-text! win x y
+                (string-append "ID: " (symbol->string (cdr (assq 'id info)))) ac 1)
+              (media-draw-text! win x (+ y 10)
+                (string-append "BACKUP: " (if (cdr (assq 'has-backup info)) "YES" "NO")) fg 1)
+              (media-draw-text! win x (+ y 20)
+                (string-append "ST: " (mi-value->short-string (cdr (assq 'state info)) 22)) fg 1)
+              (media-draw-text! win x (+ y 30)
+                (string-append "SRC: " (mi-value->short-string (cdr (assq 'source info)) 21)) fg 1)))))
+    '(lambda (win r st theme) (draw-inspector win r st theme))))
+
+;; ── 4. Proof-Carrying Exact-Math Verification Pane ─────────────────────────
+;; Certificate record: #(name thunk status-sym)
+;;   status-sym in { 'pending 'qed 'failed }
+
+(define (machine-make-certificate name thunk)
+  (vector name thunk 'pending))
+
+(define (machine-run-certificates! certs)
+  ;; Execute every certificate thunk safely inside `guard`.
+  ;; Returns `(passed . total)`.
+  (let loop ((cs certs) (ok 0) (tot 0))
+    (if (null? cs)
+        (cons ok tot)
+        (let* ((c (car cs))
+               (res (guard (e (#t #f))
+                      (if ((vector-ref c 1)) #t #f))))
+          (vector-set! c 2 (if res 'qed 'failed))
+          (loop (cdr cs) (if res (+ ok 1) ok) (+ tot 1))))))
+
+(define (machine-make-proof-pane id rect certs)
+  ;; State vector: #(certs last-summary)
+  (machine-make-pane
+    id
+    "PROOFS (QED)"
+    rect
+    (vector certs (cons 0 (length certs)))
+    (lambda (win r st theme)
+      (let* ((cs  (vector-ref st 0))
+             (res (machine-run-certificates! cs))
+             (_   (vector-set! st 1 res))
+             (x   (+ (vector-ref r 0) 6))
+             (y   (+ (vector-ref r 1) 18))
+             (fg  (cdr (assq 'fg theme)))
+             (ac  (cdr (assq 'accent theme)))
+             (er  (cdr (assq 'error theme))))
+        (media-draw-text! win x y
+          (string-append "VERIFIED: " (number->string (car res)) "/" (number->string (cdr res)))
+          (if (= (car res) (cdr res)) ac er) 1)
+        (let loop ((xs cs) (cy (+ y 12)))
+          (if (and (pair? xs) (< cy (+ (vector-ref r 1) (vector-ref r 3) -8)))
+              (let* ((c (car xs))
+                     (st-sym (vector-ref c 2))
+                     (tag (if (eq? st-sym 'qed) "[QED] " "[ERR] ")))
+                (media-draw-text! win x cy (string-append tag (vector-ref c 0))
+                                  (if (eq? st-sym 'qed) fg er) 1)
+                (loop (cdr xs) (+ cy 10)))))))
+    '(lambda (win r st theme) (draw-proof-pane win r st theme))))

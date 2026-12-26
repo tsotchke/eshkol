@@ -1,0 +1,82 @@
+;;; Executable test suite for core.array.apl (APL / J / BQN / Fortran parity)
+(require core.array.apl)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name cond)
+  (if cond
+      (begin (display "PASS: ") (display name) (newline) (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline) (set! failed (+ failed 1)))))
+
+;; 1. apl-iota, apl-reshape, apl-ravel, shape, rank, array-ref
+(define v6 (apl-iota 6))
+(define m23 (apl-reshape '(2 3) v6))
+(check "iota-6" (equal? (array-data v6) #(0 1 2 3 4 5)))
+(check "reshape-2x3-shape" (and (equal? (array-shape m23) '(2 3)) (= (array-rank m23) 2)))
+(check "array-ref-1-2" (= (array-ref m23 '(1 2)) 5))
+(check "ravel-roundtrip" (equal? (array-data (apl-ravel m23)) #(0 1 2 3 4 5)))
+
+;; 2. take, drop, reverse, rotate, transpose
+(check "take-front" (equal? (array-data (apl-take 3 v6)) #(0 1 2)))
+(check "take-back" (equal? (array-data (apl-take -2 v6)) #(4 5)))
+(check "drop-front" (equal? (array-data (apl-drop 4 v6)) #(4 5)))
+(check "reverse-1d" (equal? (array-data (apl-reverse v6)) #(5 4 3 2 1 0)))
+(check "rotate-2" (equal? (array-data (apl-rotate 2 v6)) #(2 3 4 5 0 1)))
+(define mt (apl-transpose m23))
+(check "transpose-3x2" (and (equal? (array-shape mt) '(3 2)) (= (array-ref mt '(2 1)) 5)))
+
+;; 3. reduce, scan, window-reduce
+(check "reduce-sum" (= (apl-reduce + v6) 15))
+(check "scan-prefix-sum" (equal? (array-data (apl-scan + v6)) #(0 1 3 6 10 15)))
+(check "window-reduce-3" (equal? (array-data (apl-window-reduce + 3 v6)) #(3 6 9 12)))
+
+;; 4. outer-product & inner-product (matmul + tropical min.+ shortest-path!)
+(define op (apl-outer-product * (make-array '(2) #(2 3)) (make-array '(3) #(4 5 6))))
+(check "outer-product-2x3" (equal? (array-data op) #(8 10 12 12 15 18)))
+
+(define A (make-array '(2 2) #(1 2 3 4)))
+(define B (make-array '(2 2) #(5 6 7 8)))
+(define AB (apl-inner-product + * A B))
+(check "inner-product-matmul" (equal? (array-data AB) #(19 22 43 50)))
+
+;; Tropical matrix multiplication (min . +) = 2-hop shortest paths!
+(define W (make-array '(3 3) #(0 3 100  100 0 4  100 100 0)))
+(define W2 (apl-inner-product min + W W))
+(check "tropical-inner-product-min-plus" (= (array-ref W2 '(0 2)) 7))
+
+;; 5. Rank conjunction (⍤): 1-cell row sums across a 2x2x3 3D array!
+(define cube (apl-reshape '(2 2 3) (apl-iota 12)))
+(define row-sums (apl-rank-apply (lambda (row) (apl-reduce + row)) 1 cube))
+(check "rank-apply-1-cells-3d"
+       (and (equal? (array-shape row-sums) '(2 2))
+            (equal? (array-data row-sums) #(3 12 21 30))))
+
+;; 6. compress, expand, where, grade-up, grade-down, index-of
+(define mask (make-array '(6) #(1 0 1 0 1 0)))
+(check "compress-mask" (equal? (array-data (apl-compress mask v6)) #(0 2 4)))
+(check "expand-mask" (equal? (array-data (apl-expand mask (make-array '(3) #(7 8 9)))) #(7 0 8 0 9 0)))
+(check "where-mask" (equal? (array-data (apl-where mask)) #(0 2 4)))
+(define unsorted (make-array '(5) #(30 10 50 20 40)))
+(check "grade-up" (equal? (array-data (apl-grade-up unsorted)) #(1 3 0 4 2)))
+(check "grade-down" (equal? (array-data (apl-grade-down unsorted)) #(2 4 0 3 1)))
+(check "index-of" (and (= (apl-index-of unsorted 50) 2) (= (apl-index-of unsorted 99) 5)))
+
+;; 7. 1D discrete Laplacian stencil [1 -2 1] on quadratic x^2 -> constant 2 in interior!
+(define quad (make-array '(5) #(0.0 1.0 4.0 9.0 16.0)))
+(define lap-kern (make-array '(3) #(1.0 -2.0 1.0)))
+(define lap (apl-stencil-1d lap-kern quad))
+(check "stencil-1d-laplacian-interior"
+       (and (< (abs (- (vector-ref (array-data lap) 1) 2.0)) 1e-12)
+            (< (abs (- (vector-ref (array-data lap) 2) 2.0)) 1e-12)
+            (< (abs (- (vector-ref (array-data lap) 3) 2.0)) 1e-12)))
+
+;; 8. einsum-2d
+(check "einsum-matmul" (equal? (array-data (apl-einsum-2d "ij,jk->ik" A B)) #(19 22 43 50)))
+(check "einsum-trace" (= (apl-einsum-2d "ii->" AB) 69))
+(check "einsum-frobenius" (= (apl-einsum-2d "ij,ij->" A B) 70))
+
+(display "Results: ") (display passed) (display " passed, ") (display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline)))

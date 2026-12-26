@@ -1,0 +1,252 @@
+;;; lib/core/dbsp/ring_zset.esk — Ring-weighted DBSP Z-sets over any core.ring
+;;; carrier (ADR-0034 / ADR-0009, v1.4.1).
+;;;
+;;; Generalizes core.dbsp's integer-weighted Z-sets Z[A] to R[A] for any
+;;; commutative core.ring carrier R (integers, rationals, Z/mZ, Taylor jets
+;;; K[e]/e^n, polynomial rings, etc.):
+;;;
+;;;   #(dbsp-rzset-v1 R ((weight row) ...))
+;;;
+;;; Entries are consolidated under (r+ R ...) with zero-weight rows removed
+;;; via (r-zero? R ...) and canonically ordered by (zset-row-key row).
+;;;
+;;; Module discipline: every helper precedes its first use (single-pass VM
+;;; compatible), no stdlib map/for-each.
+
+(require core.dbsp)
+(require core.ring)
+
+(provide rzset?
+         rzset-ring
+         rzset-entries
+         rzset-empty
+         rzset-empty?
+         rzset-singleton
+         rzset-from-weighted
+         rzset-weight
+         rzset-add
+         rzset-negate
+         rzset-sub
+         rzset-scale
+         rzset=?
+         rzset-filter
+         rzset-map
+         rzset-join
+         rzset-stream-D
+         rzset-stream-I
+         rzset-incremental-join)
+
+(define dbsp-rzset-tag 'dbsp-rzset-v1)
+
+(define (rzset? x)
+  (and (vector? x)
+       (= (vector-length x) 3)
+       (eq? (vector-ref x 0) dbsp-rzset-tag)))
+
+(define (rzset-ring zs) (vector-ref zs 1))
+(define (rzset-entries zs) (vector-ref zs 2))
+
+(define (rz-wrap R entries) (vector dbsp-rzset-tag R entries))
+
+(define (rz-check-ring R who)
+  (if (not (ring-carrier? R))
+      (error (string-append who ": expected a core.ring carrier") R)))
+
+(define (rz-same-ring a b who)
+  (let ((ra (rzset-ring a))
+        (rb (rzset-ring b)))
+    (if (not (ring-carrier=? ra rb))
+        (error (string-append who ": operands have different weight rings")
+               (ring-carrier-name ra) (ring-carrier-name rb)))
+    ra))
+
+;; Insert (key weight row) into a key-sorted list, consolidating duplicate rows
+;; using (r+ R ...) and dropping entries that cancel to (r0 R).
+(define (rz-insert-entry R key w row sorted)
+  (if (r-zero? R w)
+      sorted
+      (let loop ((xs sorted))
+        (if (null? xs)
+            (list (list key w row))
+            (let* ((hd (car xs))
+                   (hk (car hd))
+                   (hw (cadr hd))
+                   (hr (caddr hd)))
+              (cond
+                ((string<? key hk)
+                 (cons (list key w row) xs))
+                ((and (string=? key hk) (equal? row hr))
+                 (let ((sum (r+ R hw w)))
+                   (if (r-zero? R sum)
+                       (cdr xs)
+                       (cons (list hk sum hr) (cdr xs)))))
+                (else
+                 (cons hd (loop (cdr xs))))))))))
+
+(define (rz-strip-keys keyed)
+  (let loop ((xs keyed) (acc '()))
+    (if (null? xs)
+        (let rev ((ys acc) (out '()))
+          (if (null? ys) out (rev (cdr ys) (cons (car ys) out))))
+        (let ((hd (car xs)))
+          (loop (cdr xs) (cons (list (cadr hd) (caddr hd)) acc))))))
+
+(define (rz-normalize R raw-entries)
+  (let loop ((xs raw-entries) (acc '()))
+    (if (null? xs)
+        (rz-strip-keys acc)
+        (let* ((e (car xs))
+               (w (car e))
+               (row (cadr e))
+               (k (zset-row-key row)))
+          (loop (cdr xs) (rz-insert-entry R k w row acc))))))
+
+(define (rzset-empty R)
+  (rz-check-ring R "rzset-empty")
+  (rz-wrap R '()))
+
+(define (rzset-empty? zs)
+  (null? (rzset-entries zs)))
+
+(define (rzset-singleton R row weight)
+  (rz-check-ring R "rzset-singleton")
+  (if (r-zero? R weight)
+      (rz-wrap R '())
+      (rz-wrap R (list (list weight row)))))
+
+(define (rzset-from-weighted R entries)
+  (rz-check-ring R "rzset-from-weighted")
+  (rz-wrap R (rz-normalize R entries)))
+
+(define (rzset-weight zs row)
+  (let ((R (rzset-ring zs)))
+    (let loop ((es (rzset-entries zs)))
+      (cond ((null? es) (r0 R))
+            ((equal? (cadr (car es)) row) (car (car es)))
+            (else (loop (cdr es)))))))
+
+(define (rz-append a b)
+  (if (null? a) b (cons (car a) (rz-append (cdr a) b))))
+
+(define (rzset-add a b)
+  (let ((R (rz-same-ring a b "rzset-add")))
+    (rz-wrap R (rz-normalize R (rz-append (rzset-entries a) (rzset-entries b))))))
+
+(define (rzset-negate a)
+  (let ((R (rzset-ring a)))
+    (let loop ((es (rzset-entries a)) (acc '()))
+      (if (null? es)
+          (let rev ((ys acc) (out '()))
+            (if (null? ys) (rz-wrap R out) (rev (cdr ys) (cons (car ys) out))))
+          (let ((e (car es)))
+            (loop (cdr es) (cons (list (r-neg R (car e)) (cadr e)) acc)))))))
+
+(define (rzset-sub a b)
+  (rzset-add a (rzset-negate b)))
+
+(define (rzset-scale k zs)
+  (let ((R (rzset-ring zs)))
+    (if (r-zero? R k)
+        (rz-wrap R '())
+        (let loop ((es (rzset-entries zs)) (acc '()))
+          (if (null? es)
+              (rz-wrap R (rz-normalize R acc))
+              (let* ((e (car es))
+                     (nw (r* R k (car e))))
+                (loop (cdr es) (cons (list nw (cadr e)) acc))))))))
+
+(define (rzset=? a b)
+  (let ((R (rz-same-ring a b "rzset=?")))
+    (let loop ((ea (rzset-entries a)) (eb (rzset-entries b)))
+      (cond
+        ((and (null? ea) (null? eb)) #t)
+        ((or (null? ea) (null? eb)) #f)
+        ((and (equal? (cadr (car ea)) (cadr (car eb)))
+              (r= R (car (car ea)) (car (car eb))))
+         (loop (cdr ea) (cdr eb)))
+        (else #f)))))
+
+(define (rzset-filter pred zs)
+  (let ((R (rzset-ring zs)))
+    (let loop ((es (rzset-entries zs)) (acc '()))
+      (if (null? es)
+          (let rev ((ys acc) (out '()))
+            (if (null? ys) (rz-wrap R out) (rev (cdr ys) (cons (car ys) out))))
+          (let ((e (car es)))
+            (if (pred (cadr e))
+                (loop (cdr es) (cons e acc))
+                (loop (cdr es) acc)))))))
+
+(define (rzset-map f zs)
+  (let ((R (rzset-ring zs)))
+    (let loop ((es (rzset-entries zs)) (acc '()))
+      (if (null? es)
+          (rz-wrap R (rz-normalize R acc))
+          (let ((e (car es)))
+            (loop (cdr es) (cons (list (car e) (f (cadr e))) acc)))))))
+
+;; Bilinear equi-join over R: (w1, r1) join (w2, r2) -> (r* R w1 w2, combine(r1, r2))
+(define (rzset-join a b key-a key-b combine)
+  (let ((R (rz-same-ring a b "rzset-join")))
+    (let outer ((ea (rzset-entries a)) (acc '()))
+      (if (null? ea)
+          (rz-wrap R (rz-normalize R acc))
+          (let* ((entry-a (car ea))
+                 (wa (car entry-a))
+                 (ra (cadr entry-a))
+                 (ka (key-a ra)))
+            (let inner ((eb (rzset-entries b)) (acc2 acc))
+              (if (null? eb)
+                  (outer (cdr ea) acc2)
+                  (let* ((entry-b (car eb))
+                         (wb (car entry-b))
+                         (rb (cadr entry-b)))
+                    (if (equal? ka (key-b rb))
+                        (inner (cdr eb) (cons (list (r* R wa wb) (combine ra rb)) acc2))
+                        (inner (cdr eb) acc2))))))))))
+
+;; Stream differentiation D over R-weighted Z-set streams
+(define (rzset-stream-D s)
+  (if (null? s)
+      '()
+      (let ((R (rzset-ring (car s))))
+        (let loop ((xs s) (prev (rzset-empty R)) (acc '()))
+          (if (null? xs)
+              (let rev ((ys acc) (out '()))
+                (if (null? ys) out (rev (cdr ys) (cons (car ys) out))))
+              (let ((cur (car xs)))
+                (loop (cdr xs) cur (cons (rzset-sub cur prev) acc))))))))
+
+;; Stream integration I over R-weighted Z-set streams
+(define (rzset-stream-I s)
+  (if (null? s)
+      '()
+      (let ((R (rzset-ring (car s))))
+        (let loop ((xs s) (running (rzset-empty R)) (acc '()))
+          (if (null? xs)
+              (let rev ((ys acc) (out '()))
+                (if (null? ys) out (rev (cdr ys) (cons (car ys) out))))
+              (let ((next (rzset-add running (car xs))))
+                (loop (cdr xs) next (cons next acc))))))))
+
+;; Incremental bilinear join over streams of deltas (da, db):
+;;   Delta(A join B)_t = (da_t join I(db)_{t-1}) + (I(da)_{t-1} join db_t) + (da_t join db_t)
+(define (rzset-incremental-join da db key-a key-b combine)
+  (if (or (null? da) (null? db))
+      '()
+      (let ((R (rz-same-ring (car da) (car db) "rzset-incremental-join")))
+        (let loop ((sa da) (sb db)
+                   (ia (rzset-empty R)) (ib (rzset-empty R))
+                   (acc '()))
+          (if (or (null? sa) (null? sb))
+              (let rev ((ys acc) (out '()))
+                (if (null? ys) out (rev (cdr ys) (cons (car ys) out))))
+              (let* ((ca (car sa))
+                     (cb (car sb))
+                     (t1 (rzset-join ca ib key-a key-b combine))
+                     (t2 (rzset-join ia cb key-a key-b combine))
+                     (t3 (rzset-join ca cb key-a key-b combine))
+                     (delta-out (rzset-add (rzset-add t1 t2) t3)))
+                (loop (cdr sa) (cdr sb)
+                      (rzset-add ia ca) (rzset-add ib cb)
+                      (cons delta-out acc))))))))

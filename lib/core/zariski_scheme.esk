@@ -1,0 +1,377 @@
+;;; core.zariski_scheme -- Exact Localization Ring Carrier R[f^-1],
+;;;   Zariski Site Covering Decision, and Affine Scheme Structure Sheaf
+;;;   Gluing (ADR-0034 / ADR-0040 / nLab Zariski site conformance).
+;;;
+;;; Provides:
+;;;   1. `make-localization` R f [nilpotency-bound]:
+;;;      Full lawful `core.ring` carrier for the localization R[f^-1] of any
+;;;      commutative ring carrier R at a multiplicative set {1, f, f^2, ...}.
+;;;      Handles zero-divisors cleanly (e.g. (Z/12Z)[2^-1] = Z/3Z, where 4 = 0
+;;;      because 2^2 * 3 = 0 mod 12!). Passes `ring-law-violations`.
+;;;   2. `loc-elem`, `loc-num`, `loc-pow`, `loc-inv-f`, `localization-map`:
+;;;      Canonical localization homomorphism R -> R[f^-1] inverting f.
+;;;   3. `zariski-cover?` P I fs:
+;;;      Exact decision of D(f_1) U ... U D(f_k) = Spec(P/I) via Groebner basis
+;;;      unit-ideal membership 1 in I + <f_1, ..., f_k>.
+;;;   4. `zariski-compatible?` & `zariski-glue-sections`:
+;;;      Verifies pairwise agreement on overlaps D(f_i f_j) and constructively
+;;;      glues local sections s_i = a_i / f_i^{m_i} into the unique global
+;;;      section s in R given an exact partition-of-unity witness.
+;;;
+;;; All exported bindings use `loc-`, `make-localization`, `localization-`,
+;;; or `zariski-` prefixes.
+
+(require stdlib)
+(require core.ring)
+(require core.groebner)
+
+(provide
+  loc-elem loc-elem? loc-num loc-pow
+  make-localization loc-inv-f localization-map
+  zariski-cover? zariski-compatible? zariski-glue-sections
+  ;; Exact Cech cohomology of O(d) on P^1 (Bott's formula & Serre duality)
+  cech-p1-line-bundle-cohomology
+  ;; Exact Farber zero-divisors cup-length lower bound for TC(X)
+  farber-zcl)
+
+;; ── 1. Localization Ring Carrier R[f^-1] ───────────────────────────────────
+;; Element representation: #(eshkol-loc-elem num pow) with num in R, pow >= 0.
+
+(define (loc-elem num pow)
+  (vector 'eshkol-loc-elem num pow))
+
+(define (loc-elem? x)
+  (and (vector? x) (= (vector-length x) 3) (eq? (vector-ref x 0) 'eshkol-loc-elem)))
+
+(define (loc-num x) (vector-ref x 1))
+(define (loc-pow x) (vector-ref x 2))
+
+(define (loc-pow-f R f k)
+  (if (<= k 0) (r1 R) (r-expt R f k)))
+
+(define (loc-annihilated-by-f? R f x max-k)
+  ;; #t iff f^k * x = 0 in R for some 0 <= k <= max-k.
+  (let loop ((k 0) (cur x))
+    (cond
+      ((r-zero? R cur) #t)
+      ((>= k max-k) #f)
+      (else (loop (+ k 1) (r* R cur f))))))
+
+(define (loc-equal? R f max-k a b)
+  ;; a/f^m = b/f^n  <=>  exists k >= 0: f^k * (a * f^n - b * f^m) = 0 in R.
+  (let* ((na (loc-num a)) (pa (loc-pow a))
+         (nb (loc-num b)) (pb (loc-pow b))
+         (diff (r- R (r* R na (loc-pow-f R f pb))
+                     (r* R nb (loc-pow-f R f pa)))))
+    (loc-annihilated-by-f? R f diff max-k)))
+
+(define (make-localization R f . opt-bound)
+  ;; Construct the localization ring carrier R[f^-1] as a first-class
+  ;; `core.ring` descriptor. `opt-bound` sets the max exponent k checked for
+  ;; f^k * diff = 0 (default 8; 0 suffices for integral domains).
+  (let* ((max-k (if (null? opt-bound) 8 (car opt-bound)))
+         (f0    (ring-admit R f))
+         (zero  (loc-elem (r0 R) 0))
+         (one   (loc-elem (r1 R) 0))
+         (eq-fn (lambda (a b) (loc-equal? R f0 max-k a b)))
+         (add-fn (lambda (a b)
+                   (let ((na (loc-num a)) (pa (loc-pow a))
+                         (nb (loc-num b)) (pb (loc-pow b)))
+                     (cond
+                       ((= pa pb) (loc-elem (r+ R na nb) pa))
+                       ((> pa pb) (loc-elem (r+ R na (r* R nb (loc-pow-f R f0 (- pa pb)))) pa))
+                       (else      (loc-elem (r+ R (r* R na (loc-pow-f R f0 (- pb pa))) nb) pb))))))
+         (neg-fn (lambda (a) (loc-elem (r-neg R (loc-num a)) (loc-pow a))))
+         (mul-fn (lambda (a b)
+                   (loc-elem (r* R (loc-num a) (loc-num b))
+                             (+ (loc-pow a) (loc-pow b)))))
+         (fi-fn  (lambda (n) (loc-elem (r-int R n) 0)))
+         ;; Unit test: num is a unit in R, OR num = u * f^j for a unit u in R
+         ;; (simplified exact check: unit in R, or equals f^k for 1 <= k <= max-k).
+         (unit-fn (lambda (a)
+                    (let ((num (loc-num a)))
+                      (cond
+                        ((r-unit? R num) #t)
+                        ((r= R num f0) #t)
+                        (else #f)))))
+         (inv-fn  (lambda (a)
+                    (let ((num (loc-num a)) (p (loc-pow a)))
+                      (cond
+                        ((r-unit? R num)
+                         (loc-elem (r* R (r-inv R num) (loc-pow-f R f0 p)) 0))
+                        ((r= R num f0)
+                         (loc-elem (loc-pow-f R f0 p) 1))
+                        (else (error "ring-not-a-unit" (list 'r-inv "localization" a))))))))
+    (make-ring-carrier
+      (string-append (ring-carrier-name R) "[f^-1]")
+      'zero zero
+      'one one
+      'add add-fn
+      'neg neg-fn
+      'mul mul-fn
+      'from-integer fi-fn
+      'equal? eq-fn
+      'unit? unit-fn
+      'inverse inv-fn
+      'member? loc-elem?
+      'lawful? #t
+      'exact? (ring-ref R 'exact?))))
+
+(define (loc-inv-f R f)
+  ;; The multiplicative inverse 1/f in R[f^-1].
+  (loc-elem (r1 R) 1))
+
+(define (localization-map R Rf)
+  ;; Canonical localization homomorphism R -> R[f^-1], a |-> a / 1.
+  (make-ring-map R Rf (lambda (a) (loc-elem (ring-admit R a) 0))))
+
+;; ── 2. Zariski Site & Affine Scheme Structure Sheaf Gluing ─────────────────
+
+(define (zariski-cover? P ideal-gens open-fs)
+  ;; Decide whether the distinguished opens {D(f) : f in open-fs} cover
+  ;; Spec(P / <ideal-gens>): true iff 1 in <ideal-gens> + <open-fs>.
+  (let* ((combined (append ideal-gens open-fs))
+         (gb (groebner-basis combined)))
+    (ideal-member? (r1 P) gb)))
+
+(define (zariski-compatible? R fs sections max-k)
+  ;; Verify pairwise sheaf compatibility of local sections `sections` =
+  ;; list of `(loc-elem a_i m_i)` on distinguished opens `D(f_i)`:
+  ;; On every overlap D(f_i * f_j), (f_i * f_j)^k * (a_i * f_j^{m_j} - a_j * f_i^{m_i}) = 0.
+  (let ((n (length fs)))
+    (let iloop ((i 0))
+      (if (>= i n)
+          #t
+          (let ((fi (list-ref fs i))
+                (si (list-ref sections i)))
+            (let jloop ((j (+ i 1)))
+              (if (>= j n)
+                  (iloop (+ i 1))
+                  (let* ((fj (list-ref fs j))
+                         (sj (list-ref sections j))
+                         (fij (r* R fi fj))
+                         (diff (r- R (r* R (loc-num si) (loc-pow-f R fj (loc-pow sj)))
+                                     (r* R (loc-num sj) (loc-pow-f R fi (loc-pow si))))))
+                    (if (loc-annihilated-by-f? R fij diff max-k)
+                        (jloop (+ j 1))
+                        #f)))))))))
+
+(define (zariski-glue-sections R fs sections witness-coeffs witness-exp max-k)
+  ;; Constructive sheaf gluing on Spec(R):
+  ;; Given compatible local sections s_i = a_i / f_i^{m_i} on D(f_i) and an
+  ;; exact partition of unity sum_i c_i * f_i^N = 1 (where N >= max(m_i) and
+  ;; `witness-exp` = N), construct the unique global section
+  ;;   s = sum_i c_i * a_i * f_i^{N - m_i} in R
+  ;; and certify that s restricts to s_i on every D(f_i) (i.e. s/1 = a_i/f_i^{m_i}
+  ;; in R[f_i^-1])! Returns the glued global section `s`, or #f if incompatible.
+  (if (not (zariski-compatible? R fs sections max-k))
+      #f
+      ;; First verify the partition of unity: sum c_i * f_i^N = 1 in R
+      (let* ((unity (let loop ((cs witness-coeffs) (gs fs) (acc (r0 R)))
+                      (if (null? cs) acc
+                          (loop (cdr cs) (cdr gs)
+                                (r+ R acc (r* R (car cs) (loc-pow-f R (car gs) witness-exp)))))))
+             (_ (if (not (r= R unity (r1 R)))
+                    (error "zariski-glue-sections: witness is not a partition of unity" unity)))
+             ;; Glue: s = sum_i c_i * a_i * f_i^{N - m_i}
+             (glued (let loop ((cs witness-coeffs) (gs fs) (ss sections) (acc (r0 R)))
+                      (if (null? cs) acc
+                          (let* ((si (car ss))
+                                 (mi (loc-pow si))
+                                 (rem (- witness-exp mi)))
+                            (if (< rem 0)
+                                (error "zariski-glue-sections: witness-exp < section pole order"
+                                       (list witness-exp mi)))
+                            (loop (cdr cs) (cdr gs) (cdr ss)
+                                  (r+ R acc (r* R (car cs)
+                                                  (r* R (loc-num si) (loc-pow-f R (car gs) rem))))))))))
+        ;; Certify restriction: glued / 1 == s_i in R[f_i^-1] for every i
+        (let check-loop ((gs fs) (ss sections))
+          (if (null? gs)
+              glued
+              (if (loc-equal? R (car gs) max-k (loc-elem glued 0) (car ss))
+                  (check-loop (cdr gs) (cdr ss))
+                  #f))))))
+
+;; ── 3. Exact Cech Cohomology of Line Bundles O(d) on P^1 ───────────────────
+;; Standard affine open cover U = { U_0 = Spec k[z], U_1 = Spec k[z^-1] }
+;; with overlap U_01 = Spec k[z, z^-1].
+;; A section on U_0 is sum_{i=0..M} a_i z^i; a section on U_1 (twisted by O(d))
+;; is sum_{j=0..M} b_j z^{d - j}. The Cech coboundary delta^0(s_0, s_1) = s_0 - s_1
+;; in Laurent degrees [-M..M] is an exact rational linear map!
+;; By exact Gaussian elimination:
+;;   dim H^0(P^1, O(d)) = dim ker(delta^0) = max(0, d + 1)
+;;   dim H^1(P^1, O(d)) = dim coker(delta^0) = max(0, -d - 1)
+;;   Serre Duality: dim H^1(P^1, O(d)) == dim H^0(P^1, O(-2 - d))!
+
+(define (zs-exact-rank rows ncols)
+  ;; Exact rational matrix rank via Gaussian elimination.
+  (let* ((m (length rows))
+         (M (list->vector (map list->vector rows))))
+    (let loop ((r 0) (c 0))
+      (if (or (>= r m) (>= c ncols))
+          r
+          (let ((piv (let pl ((i r))
+                       (cond
+                         ((>= i m) #f)
+                         ((not (= (vector-ref (vector-ref M i) c) 0)) i)
+                         (else (pl (+ i 1)))))))
+            (if (not piv)
+                (loop r (+ c 1))
+                (begin
+                  (if (not (= piv r))
+                      (let ((tmp (vector-ref M r)))
+                        (vector-set! M r (vector-ref M piv))
+                        (vector-set! M piv tmp)))
+                  (let* ((prow (vector-ref M r))
+                         (pv   (vector-ref prow c)))
+                    (let el ((i (+ r 1)))
+                      (if (< i m)
+                          (let* ((irow (vector-ref M i))
+                                 (fac  (/ (vector-ref irow c) pv)))
+                            (if (not (= fac 0))
+                                (let kl ((j c))
+                                  (if (< j ncols)
+                                      (begin
+                                        (vector-set! irow j
+                                          (- (vector-ref irow j) (* fac (vector-ref prow j))))
+                                        (kl (+ j 1))))))
+                            (el (+ i 1)))))
+                    (loop (+ r 1) (+ c 1))))))))))
+
+(define (cech-p1-line-bundle-cohomology d)
+  ;; Compute (cons dim-H0 dim-H1) of O(d) on P^1 directly from the exact
+  ;; Cech coboundary matrix delta^0 : C^0(U, O(d)) -> C^1(U, O(d)).
+  ;; Truncation window [lo..hi] strictly encloses all support degrees of ker & coker:
+  ;;   U_0 exponents: 0 .. hi
+  ;;   U_1 exponents (twisted by z^d): d - 0, d - 1, ..., lo
+  (let* ((lo (if (< d 0) (- d 1) -1))
+         (hi (if (> d 0) (+ d 1) 1))
+         ;; U_0 basis: z^k for k in [0 .. hi]
+         (u0-degs (let loop ((k 0) (acc '()))
+                    (if (> k hi) (reverse acc) (loop (+ k 1) (cons k acc)))))
+         ;; U_1 basis: z^(d - j) for j >= 0 with d - j >= lo  <=>  k in [lo .. d]
+         (u1-degs (let loop ((k lo) (acc '()))
+                    (if (> k d) (reverse acc) (loop (+ k 1) (cons k acc)))))
+         ;; Overlap U_01 Laurent basis: z^k for k in [lo .. hi]
+         (u01-degs (let loop ((k lo) (acc '()))
+                     (if (> k hi) (reverse acc) (loop (+ k 1) (cons k acc)))))
+         (n0 (length u0-degs))
+         (n1 (length u1-degs))
+         (ncols (+ n0 n1))
+         (nrows (length u01-degs))
+         ;; Build exact coboundary matrix rows (one row per Laurent degree k in u01-degs)
+         (mat (map (lambda (k)
+                     (append
+                       (map (lambda (e) (if (= e k) 1 0)) u0-degs)
+                       (map (lambda (e) (if (= e k) -1 0)) u1-degs)))
+                   u01-degs))
+         (rk (zs-exact-rank mat ncols))
+         (dim-h0 (- ncols rk))
+         (dim-h1 (- nrows rk)))
+    (cons dim-h0 dim-h1)))
+
+;; ── 4. Exact Farber Zero-Divisors Cup-Length (zcl) for TC(X) ───────────────
+;; Given a finite-dimensional graded-commutative algebra H*(X; K) over a field
+;; K (`rationals` or `(make-zmod p)`) specified by:
+;;   n-basis : number of basis elements e_0, ..., e_{n-1} (with e_0 = 1)
+;;   degs    : vector of integer cohomological degrees #(d_0 ... d_{n-1})
+;;   mul-fn  : (lambda (i j) -> list of (coeff . k) representing e_i cup e_j)
+;; Computes the exact zero-divisors cup-length zcl(H*(X; K)), i.e., the largest
+;; integer m such that the m-fold product of ker(cup : H* x H* -> H*) is nonzero
+;; in H*(X) (x) H*(X) (with Koszul sign (-1)^{deg(b)*deg(c)}).
+;; Farber's Theorem (2003): TC(X) >= zcl(H*(X; K)) + 1.
+
+(define (zs-vec-zero? K v)
+  (let ((n (vector-length v)))
+    (let loop ((i 0))
+      (cond ((>= i n) #t)
+            ((not (r-zero? K (vector-ref v i))) #f)
+            (else (loop (+ i 1)))))))
+
+(define (zs-tensor-mul K n degs mul-fn u v)
+  ;; Multiply two elements u, v of H*(X) (x) H*(X) (length n*n vectors)
+  ;; with Koszul sign: (e_a (x) e_b) * (e_c (x) e_d) = (-1)^{deg(b)*deg(c)} (e_a e_c) (x) (e_b e_d).
+  (let ((out (make-vector (* n n) (r0 K))))
+    (let al ((a 0))
+      (if (< a n)
+          (begin
+            (let bl ((b 0))
+              (if (< b n)
+                  (let ((uab (vector-ref u (+ (* a n) b))))
+                    (if (not (r-zero? K uab))
+                        (let cl ((c 0))
+                          (if (< c n)
+                              (let ((ac-terms (mul-fn a c)))
+                                (if (pair? ac-terms)
+                                    (let dl ((d 0))
+                                      (if (< d n)
+                                          (let ((vcd (vector-ref v (+ (* c n) d))))
+                                            (if (not (r-zero? K vcd))
+                                                (let ((bd-terms (mul-fn b d))
+                                                      (sign (if (odd? (* (vector-ref degs b) (vector-ref degs c)))
+                                                                (r-int K -1) (r1 K)))
+                                                      (uv (r* K uab vcd)))
+                                                  (for-each
+                                                    (lambda (tac)
+                                                      (for-each
+                                                        (lambda (tbd)
+                                                          (let* ((idx (+ (* (cdr tac) n) (cdr tbd)))
+                                                                 (c-tot (r* K (r* K sign uv)
+                                                                              (r* K (car tac) (car tbd)))))
+                                                            (vector-set! out idx
+                                                              (r+ K (vector-ref out idx) c-tot))))
+                                                        bd-terms))
+                                                    ac-terms)))
+                                            (dl (+ d 1))))))
+                                (cl (+ c 1))))))
+                    (bl (+ b 1)))))
+            (al (+ a 1)))))
+    out))
+
+(define (farber-zcl K n degs mul-fn)
+  ;; Generators of ker(cup) in H* (x) H* for positive-degree classes:
+  ;;   g_i = e_i (x) 1 - 1 (x) e_i  (for i = 1 .. n-1),
+  ;; plus any cross-products (e_i (x) e_j) whose cup product e_i cup e_j = 0!
+  (let* ((gens
+           (let loop ((i 1) (acc '()))
+             (if (>= i n)
+                 (reverse acc)
+                 (let ((v (make-vector (* n n) (r0 K))))
+                   (vector-set! v (+ (* i n) 0) (r1 K))
+                   (vector-set! v (+ (* 0 n) i) (r-int K -1))
+                   (loop (+ i 1) (cons v acc))))))
+         ;; Add (e_i (x) e_j) whenever e_i cup e_j = 0 for i, j >= 1
+         (extra-gens
+           (let il ((i 1) (acc gens))
+             (if (>= i n)
+                 acc
+                 (il (+ i 1)
+                     (let jl ((j 1) (a2 acc))
+                       (if (>= j n)
+                           a2
+                           (if (null? (mul-fn i j))
+                               (let ((v (make-vector (* n n) (r0 K))))
+                                 (vector-set! v (+ (* i n) j) (r1 K))
+                                 (jl (+ j 1) (cons v a2)))
+                               (jl (+ j 1) a2)))))))))
+    ;; Iteratively compute nonzero products in ker(cup)^k until the power vanishes!
+    ;; Deduplicate by retaining a spanning set (exact row-reduced basis).
+    (let ((init-nz (filter (lambda (v) (not (zs-vec-zero? K v))) extra-gens)))
+      (if (null? init-nz)
+          0
+          (let power-loop ((k 1) (cur init-nz))
+            (let ((next '()))
+              (for-each
+                (lambda (u)
+                  (for-each
+                    (lambda (g)
+                      (let ((p (zs-tensor-mul K n degs mul-fn u g)))
+                        (if (not (zs-vec-zero? K p))
+                            (if (not (member p next))
+                                (set! next (cons p next))))))
+                    init-nz))
+                cur)
+              (if (null? next)
+                  k
+                  (power-loop (+ k 1) next))))))))

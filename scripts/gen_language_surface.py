@@ -239,12 +239,18 @@ ALIASES = {
 
 def extract_llvm_dispatch():
     """Extract call-head builtin names dispatched by the LLVM AOT backend
-    (`if (func_name == "name") ...`). This is the AOT intrinsic surface: it
-    overlaps the native/VM id-tables and adds AOT-only intrinsics (the R7RS
-    IO/mutation forms, the NN/optimizer/linalg surface, atomics, etc.)."""
-    with open(LLVM_CPP, encoding="utf-8", errors="replace") as fh:
-        text = _strip_c_comments(fh.read())
-    names = set(re.findall(r'func_name\s*==\s*"([^"]+)"', text))
+    (`if (func_name == "name") ...` and O(1) `k*Dispatch` tables across
+    `llvm_codegen.cpp` and its modular `llvm_codegen_*.cpp` TUs)."""
+    import glob as _glob
+    paths = [LLVM_CPP] + sorted(_glob.glob(os.path.join(REPO, "lib", "backend", "llvm_codegen_*.cpp")))
+    names = set()
+    for p in paths:
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            text = _strip_c_comments(fh.read())
+        names.update(re.findall(r'func_name\s*==\s*"([^"]+)"', text))
+        # Also extract keys from O(1) dispatch tables (`k*Dispatch = { {"name", ...}, ... };`)
+        for tbl_m in re.finditer(r'k[A-Za-z0-9_]*Dispatch\s*=\s*\{(.*?)\};', text, re.S):
+            names.update(re.findall(r'\{\s*"([^"]+)"\s*,', tbl_m.group(1)))
     # a few dispatch strings are internal markers, not user-callable builtins
     NOISE = {"target-intrinsic", "sum-tag", "sum-value",
              "__arena-used"}
@@ -263,8 +269,14 @@ def extract_ast_ops():
 def extract_special_forms():
     """Extract surface-keyword -> eshkol_op_t from the parser dispatch, plus the
     directly-dispatched syntactic forms not routed through get_operator_type."""
+    parser_dir = os.path.dirname(PARSER)
     with open(PARSER, encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
+        parts = [fh.read()]
+    for fname in sorted(os.listdir(parser_dir)):
+        if fname.startswith("parser_") and fname.endswith(".inc"):
+            with open(os.path.join(parser_dir, fname), encoding="utf-8", errors="replace") as fh:
+                parts.append(fh.read())
+    text = "\n".join(parts)
     forms = {}
     # get_operator_type body: `if (op == "kw") return ESHKOL_X_OP;`
     gm = re.search(r"get_operator_type\(const std::string& op\)\s*\{(.*?)\n\}",

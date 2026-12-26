@@ -489,7 +489,12 @@ static int vm_host_kb_write_arg(VM *vm, FILE *file, const VmValue *term) {
 }
 
 static int vm_host_kb_encode(VM *vm, FILE *file, const VmKnowledgeBase *kb) {
-    uint32_t header[] = {UINT32_C(0x45534b42), 2, (uint32_t)kb->n_facts, 0};
+#if defined(ESHKOL_MEMORY_ABI_V2_ENABLED) && (ESHKOL_MEMORY_ABI_V2_ENABLED)
+    const uint32_t kb_abi = 2u;
+#else
+    const uint32_t kb_abi = 1u;
+#endif
+    uint32_t header[] = {UINT32_C(0x45534b42), 2, (uint32_t)kb->n_facts, kb_abi};
     if (!vm_host_kb_write(file, header, sizeof(header))) return 0;
     for (int i = 0; i < kb->n_facts; i++) {
         const VmFact *fact = kb->facts[i];

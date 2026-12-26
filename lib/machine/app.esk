@@ -1,0 +1,176 @@
+;;; machine/app.esk -- Interactive Event Loop, Live Command Evaluator, and
+;;;   Telemetry Pane for the Eshkol Machine (Phase M0.5).
+;;;
+;;; Wires real `platform.window` keyboard & mouse events into `machine.world`:
+;;;   - Printable ASCII keystrokes type into the embedded REPL prompt.
+;;;   - Enter evaluates live Eshkol Machine commands:
+;;;       (radius <r>)        -- live-set the SDF canvas radius
+;;;       (optimize <area>)   -- run compiler-native AD to hit target SDF area
+;;;       (status <text>)     -- update live status bar
+;;;       (panes)             -- list all live introspectable pane IDs
+;;;       (clear)             -- clear REPL transcript
+;;;       (help)              -- print available live commands
+;;;   - Mouse clicks inside the SDF pane interactively steer its radius.
+;;;   - Telemetry pane displays live frame count, rollback count, SDF radius,
+;;;     and active status (ready for tsotchke-chan / ICC live panes).
+;;;
+;;; All exported bindings use the `machine-` prefix.
+
+(require stdlib)
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+
+(provide
+  machine-make-telemetry-pane
+  machine-eval-command!
+  machine-handle-event!
+  machine-boot-default-world
+  machine-pump-events!)
+
+;; ── 1. Live Telemetry / Presence Pane ──────────────────────────────────────
+
+(define (machine-make-telemetry-pane id rect world sdf-pane)
+  (machine-make-pane
+    id
+    "TELEMETRY"
+    rect
+    (vector world sdf-pane)
+    (lambda (win r st theme)
+      (let* ((w  (vector-ref st 0))
+             (sp (vector-ref st 1))
+             (x  (+ (vector-ref r 0) 6))
+             (y  (+ (vector-ref r 1) 18))
+             (fg (cdr (assq 'fg theme)))
+             (ac (cdr (assq 'accent theme)))
+             (rad (vector-ref (machine-pane-state sp) 0)))
+        (media-draw-text! win x y
+          (string-append "FRAMES: " (number->string (machine-world-frame-count w))) fg 1)
+        (media-draw-text! win x (+ y 10)
+          (string-append "ROLLBACKS: " (number->string (machine-world-rollback-count w))) fg 1)
+        (media-draw-text! win x (+ y 20)
+          (string-append "SDF R: " (number->string (inexact->exact (round rad)))) ac 1)
+        (media-draw-text! win x (+ y 30)
+          (string-append "PANES: " (number->string (length (machine-world-panes w)))) fg 1)))
+    '(lambda (win r st theme) (draw-telemetry win r st theme))))
+
+;; ── 2. Live Command Evaluator (Safe In-World Control) ──────────────────────
+
+(define (machine-eval-command! world repl-pane sdf-pane cmd-str)
+  ;; Parse and execute a live Scheme-syntax command against `*world*`.
+  (let ((trimmed cmd-str))
+    (machine-repl-append! repl-pane (string-append "> " trimmed))
+    (guard (e (#t
+               (machine-repl-append! repl-pane "ERR: bad command")
+               #f))
+      (let ((form (read (open-input-string trimmed))))
+        (cond
+          ((not (pair? form))
+           (machine-repl-append! repl-pane "OK")
+           #t)
+          ((eq? (car form) 'radius)
+           (let ((r (exact->inexact (cadr form))))
+             (vector-set! (machine-pane-state sdf-pane) 0 r)
+             (machine-repl-append! repl-pane (string-append "R=" (number->string r)))
+             #t))
+          ((eq? (car form) 'optimize)
+           (let* ((area (exact->inexact (cadr form)))
+                  (opt-r (machine-sdf-optimize-radius! sdf-pane area 0.00001 400)))
+             (machine-repl-append! repl-pane
+               (string-append "OPT R=" (number->string (inexact->exact (round opt-r)))))
+             #t))
+          ((eq? (car form) 'status)
+           (vector-set! world 4 (cadr form))
+           (machine-repl-append! repl-pane "STATUS UPDATED")
+           #t)
+          ((eq? (car form) 'panes)
+           (machine-repl-append! repl-pane
+             (string-append "COUNT=" (number->string (length (machine-world-panes world)))))
+           #t)
+          ((eq? (car form) 'clear)
+           (vector-set! (machine-pane-state repl-pane) 0 '())
+           #t)
+          ((eq? (car form) 'help)
+           (machine-repl-append! repl-pane "radius|optimize|status|panes|clear")
+           #t)
+          (else
+           (machine-repl-append! repl-pane "UNKNOWN CMD")
+           #f))))))
+
+;; ── 3. Interactive Event Dispatcher (Keyboard + Mouse) ─────────────────────
+
+(define (machine-handle-event! world repl-pane sdf-pane ev)
+  ;; Handle one `platform.window` event; returns #t if the world was updated.
+  (cond
+    ((not ev) #f)
+    ((and (key-event? ev) (key-pressed? ev))
+     (let* ((code (key-code ev))
+            (uni  (key-unicode ev))
+            (st   (machine-pane-state repl-pane))
+            (buf  (vector-ref st 1)))
+       (cond
+         ;; Return (code 13 or key-code-of 'return): execute command
+         ((or (= uni 13) (= uni 10) (= code (key-code-of 'return)))
+          (let ((cmd (if (> (string-length buf) 8)
+                         (substring buf 8 (string-length buf))
+                         "")))
+            (vector-set! st 1 "eshkol> ")
+            (if (> (string-length cmd) 0)
+                (machine-eval-command! world repl-pane sdf-pane cmd))
+            #t))
+         ;; Backspace (code 8 or 127)
+         ((or (= uni 8) (= uni 127) (= code (key-code-of 'backspace)))
+          (if (> (string-length buf) 8)
+              (vector-set! st 1 (substring buf 0 (- (string-length buf) 1))))
+          #t)
+         ;; Printable ASCII
+         ((and (>= uni 32) (<= uni 126))
+          (vector-set! st 1 (string-append buf (string (integer->char uni))))
+          #t)
+         (else #f))))
+    ((eq? (event-type ev) 'mouse-down)
+     ;; Clicking inside the SDF pane sets its radius to distance from pane center!
+     (let* ((mx (mouse-x ev))
+            (my (mouse-y ev))
+            (r  (vector-ref sdf-pane 3))
+            (rx (vector-ref r 0)) (ry (+ (vector-ref r 1) 14))
+            (rw (vector-ref r 2)) (rh (- (vector-ref r 3) 16)))
+       (if (and (>= mx rx) (< mx (+ rx rw)) (>= my ry) (< my (+ ry rh)))
+           (let* ((cx (+ rx (quotient rw 2)))
+                  (cy (+ ry (quotient rh 2)))
+                  (dx (- mx cx))
+                  (dy (- my cy))
+                  (dist (sqrt (+ (* dx dx) (* dy dy)))))
+             (vector-set! (machine-pane-state sdf-pane) 0 (if (< dist 4.0) 4.0 dist))
+             #t)
+           #f)))
+    (else #f)))
+
+(define (machine-boot-default-world width height)
+  ;; Construct the standard 3-pane Eshkol Machine layout:
+  ;;   Left:   REPL pane
+  ;;   Top-R:  Differentiable SDF canvas pane
+  ;;   Bot-R:  Live Telemetry pane
+  (let* ((world (machine-make-world width height))
+         (half  (quotient width 2))
+         (repl  (machine-make-repl-pane 'repl (vector 6 6 (- half 10) (- height 26))
+                                        (list "ESHKOL MACHINE v1.4" "TYPE (help) + ENTER")))
+         (sdf   (machine-make-sdf-pane  'sdf  (vector (+ half 2) 6 (- width half 8) (- height 88))
+                                        18.0))
+         (tele  (machine-make-telemetry-pane 'telemetry
+                                             (vector (+ half 2) (- height 78) (- width half 8) 58)
+                                             world sdf)))
+    (machine-add-pane! world repl)
+    (machine-add-pane! world sdf)
+    (machine-add-pane! world tele)
+    (list world repl sdf tele)))
+
+(define (machine-pump-events! win world repl-pane sdf-pane)
+  ;; Drain all queued events on `win`, returning number of handled events.
+  (let loop ((n 0))
+    (let ((ev (window-poll-event win)))
+      (if (not ev)
+          n
+          (begin
+            (machine-handle-event! world repl-pane sdf-pane ev)
+            (loop (+ n 1)))))))

@@ -352,6 +352,156 @@ extern "C" ad_node_t* ad_tensor_rmsnorm(ad_tape_t* tape, ad_node_t* x,
     return node;
 }
 
+extern "C" ad_node_t* ad_tensor_conv2d(ad_tape_t* tape, ad_node_t* input,
+                                       ad_node_t* kernel, int64_t stride_h,
+                                       int64_t stride_w) {
+    if (!has_tensor(input) || !has_tensor(kernel)) {
+        eshkol_error("qllm bridge: ad_tensor_conv2d needs tensor-valued input and kernel");
+        return nullptr;
+    }
+    if (input->ndim != 4 || kernel->ndim != 4) {
+        eshkol_error("qllm bridge: ad_tensor_conv2d expects 4-D NCHW input and OIHW kernel");
+        return nullptr;
+    }
+    if (stride_h <= 0 || stride_w <= 0) {
+        eshkol_error("qllm bridge: ad_tensor_conv2d strides must be positive");
+        return nullptr;
+    }
+    int64_t B = input->shape[0];
+    int64_t C_in = input->shape[1];
+    int64_t H_in = input->shape[2];
+    int64_t W_in = input->shape[3];
+    int64_t C_out = kernel->shape[0];
+    int64_t K_cin = kernel->shape[1];
+    int64_t K_h = kernel->shape[2];
+    int64_t K_w = kernel->shape[3];
+    if (C_in != K_cin || H_in < K_h || W_in < K_w || B <= 0 || C_in <= 0 || C_out <= 0 || K_h <= 0 || K_w <= 0) {
+        eshkol_error("qllm bridge: ad_tensor_conv2d shape mismatch");
+        return nullptr;
+    }
+    int64_t H_out = (H_in - K_h) / stride_h + 1;
+    int64_t W_out = (W_in - K_w) / stride_w + 1;
+
+    const double* X = (const double*)input->tensor_value;
+    const double* K = (const double*)kernel->tensor_value;
+    double* Y = alloc_doubles((size_t)(B * C_out * H_out * W_out));
+    if (!Y) return nullptr;
+
+    for (int64_t b = 0; b < B; ++b) {
+        for (int64_t co = 0; co < C_out; ++co) {
+            for (int64_t oh = 0; oh < H_out; ++oh) {
+                for (int64_t ow = 0; ow < W_out; ++ow) {
+                    double acc = 0.0;
+                    for (int64_t ci = 0; ci < C_in; ++ci) {
+                        for (int64_t kh = 0; kh < K_h; ++kh) {
+                            int64_t ih = oh * stride_h + kh;
+                            for (int64_t kw = 0; kw < K_w; ++kw) {
+                                int64_t iw = ow * stride_w + kw;
+                                size_t x_idx = (size_t)(((b * C_in + ci) * H_in + ih) * W_in + iw);
+                                size_t k_idx = (size_t)(((co * C_in + ci) * K_h + kh) * K_w + kw);
+                                acc += X[x_idx] * K[k_idx];
+                            }
+                        }
+                    }
+                    Y[(size_t)(((b * C_out + co) * H_out + oh) * W_out + ow)] = acc;
+                }
+            }
+        }
+    }
+
+    int64_t out_shape[4] = { B, C_out, H_out, W_out };
+    ad_node_t* node = make_node(tape, AD_NODE_CONV2D, Y, out_shape, 4,
+                                input, kernel, nullptr);
+    if (node) {
+        int64_t* p = (int64_t*)&node->params;
+        p[0] = K_h;
+        p[1] = K_w;
+        p[2] = stride_h;
+        p[3] = stride_w;
+        p[4] = C_in;
+        p[5] = C_out;
+
+        const void** saved = (const void**)arena_allocate_zeroed(get_global_arena(), 2 * sizeof(void*));
+        if (!saved) return nullptr;
+        saved[0] = X;
+        saved[1] = K;
+        node->saved_tensors = (void**)saved;
+        node->num_saved = 2;
+    }
+    return node;
+}
+
+extern "C" ad_node_t* ad_tensor_batchnorm(ad_tape_t* tape, ad_node_t* x,
+                                          ad_node_t* gamma, ad_node_t* beta,
+                                          double eps) {
+    if (!has_tensor(x)) {
+        eshkol_error("qllm bridge: ad_tensor_batchnorm needs a tensor-valued input");
+        return nullptr;
+    }
+    size_t batch_size = 0, feature_size = 0;
+    row_split(x, &batch_size, &feature_size);
+    if (batch_size == 0 || feature_size == 0) {
+        eshkol_error("qllm bridge: ad_tensor_batchnorm got degenerate shape");
+        return nullptr;
+    }
+
+    const double* X = (const double*)x->tensor_value;
+    const double* G_in = has_tensor(gamma) ? (const double*)gamma->tensor_value : nullptr;
+    const double* B_in = has_tensor(beta) ? (const double*)beta->tensor_value : nullptr;
+
+    double* Y = alloc_doubles(batch_size * feature_size);
+    double* mean = alloc_doubles(feature_size);
+    double* inv_std = alloc_doubles(feature_size);
+    double* saved_gamma = alloc_doubles(feature_size);
+    if (!Y || !mean || !inv_std || !saved_gamma) return nullptr;
+
+    for (size_t f = 0; f < feature_size; ++f) {
+        double m = 0.0;
+        for (size_t b = 0; b < batch_size; ++b) m += X[b * feature_size + f];
+        m /= (double)batch_size;
+        mean[f] = m;
+
+        double v = 0.0;
+        for (size_t b = 0; b < batch_size; ++b) {
+            double d = X[b * feature_size + f] - m;
+            v += d * d;
+        }
+        v /= (double)batch_size;
+        double is = 1.0 / std::sqrt(v + eps);
+        inv_std[f] = is;
+
+        double gf = G_in ? G_in[f] : 1.0;
+        double bf = B_in ? B_in[f] : 0.0;
+        saved_gamma[f] = gf;
+        for (size_t b = 0; b < batch_size; ++b) {
+            double xhat = (X[b * feature_size + f] - m) * is;
+            Y[b * feature_size + f] = gf * xhat + bf;
+        }
+    }
+
+    ad_node_t* node = make_node(tape, AD_NODE_BATCHNORM, Y, x->shape, x->ndim,
+                                x, gamma, beta);
+    if (node) {
+        int64_t* p = (int64_t*)&node->params;
+        p[0] = (int64_t)batch_size;
+        p[1] = (int64_t)feature_size;
+        p[2] = 0;
+        p[3] = 0;
+        p[4] = 0;
+        p[5] = 0;
+
+        const void** saved = (const void**)arena_allocate_zeroed(get_global_arena(), 4 * sizeof(void*));
+        if (!saved) return nullptr;
+        saved[0] = X;
+        saved[1] = mean;
+        saved[2] = inv_std;
+        saved[3] = saved_gamma;
+        node->saved_tensors = (void**)saved;
+        node->num_saved = 4;
+    }
+    return node;
+}
+
 extern "C" ad_node_t* ad_tensor_gelu(ad_tape_t* tape, ad_node_t* x) {
     if (!has_tensor(x)) {
         eshkol_error("qllm bridge: ad_tensor_gelu needs a tensor-valued input");

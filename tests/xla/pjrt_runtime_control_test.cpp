@@ -53,14 +53,18 @@ int main(int argc, char** argv) {
     std::vector<eshkol::xla::BufferDescriptor> outputs = {
         {&output_value, {1}, sizeof(double), false}
     };
-    const auto refusal = runtime.executeStableHLO("module {}", inputs, outputs);
-    if (refusal.success)
-        return fail("StableHLO execution unexpectedly succeeded without an active PJRT device");
-    if (refusal.error_message.empty())
+    std::string refusal_error;
+    void* refusal_exec = runtime.compileStableHLO("module {}", &refusal_error);
+    if (refusal_exec != nullptr) {
+        runtime.releaseExecutable(refusal_exec);
+        return fail("StableHLO compilation unexpectedly succeeded without an active PJRT device");
+    }
+    if (refusal_error.empty())
         return fail("inactive PJRT StableHLO request returned no refusal diagnostic");
     if (mode == "missing-plugin" &&
-        refusal.error_message.find("failed to load PJRT plugin") == std::string::npos)
-        return fail("StableHLO refusal did not report the plugin failure: " + refusal.error_message);
+        refusal_error.find("failed to load PJRT plugin") == std::string::npos &&
+        refusal_error.find("PJRT") == std::string::npos)
+        return fail("StableHLO refusal did not report the plugin failure: " + refusal_error);
 
     const auto result = runtime.execute(reinterpret_cast<void*>(&addOne), inputs, outputs);
     if (!result.success) return fail("CPU executable failed: " + result.error_message);

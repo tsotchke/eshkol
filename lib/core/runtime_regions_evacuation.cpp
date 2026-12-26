@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <new>
 #include <unordered_map>
+#include <algorithm>
 #include <vector>
 #include <utility>
 #include <atomic>
@@ -185,8 +186,8 @@ arena_tagged_cons_cell_t* region_escape_tagged_cons_cell(const arena_tagged_cons
 // result and the region write barrier cost the same however much the region
 // allocated. Region arenas are non-thread-safe single-owner arenas
 // (region_create uses arena_create), so no locking is required here.
-static bool arena_contains_ptr(arena_t* a, const void* p) {
-    return a && p && arena_owns_ptr(a, p) != 0;
+static bool arena_contains_ptr(const arena_t* a, const void* p) {
+    return a && p && arena_owns_ptr(const_cast<arena_t*>(a), p) != 0;
 }
 
 // Index (into __region_stack) of the innermost active region whose arena
@@ -324,13 +325,26 @@ static EvacKind evac_kind_for(EvacState& st, const eshkol_tagged_value_t& v, con
                          ((type & ESHKOL_VALUE_HEAP_PTR) == ESHKOL_VALUE_HEAP_PTR);
     if (is_port) { if (st.abort_on_refusal) st.refuse(); return EVAC_LEAF; }
 
-    const auto* h = (const eshkol_object_header_t*)
-        ((const uint8_t*)old_data - sizeof(eshkol_object_header_t));
+    const auto* h = reinterpret_cast<const eshkol_object_header_active_t*>(
+        (const uint8_t*)old_data - ESHKOL_OBJECT_HEADER_SIZE);
     const uint8_t sub = h->subtype;
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    const uint32_t obj_payload_size = h->payload_size;
+    /* ADR-0001 §3: under ABI v2, consult the registered layout descriptor for
+     * leaf objects instead of relying solely on subtype heuristics. */
+    if (!ESHKOL_IS_ANY_CALLABLE_TYPE(type) && h->layout_id != ESHKOL_LAYOUT_ID_INVALID) {
+        const eshkol_layout_desc_t* ldesc = eshkol_layout_lookup(h->layout_id);
+        if (ldesc && (ldesc->flags & ESHKOL_LAYOUT_FLAG_LEAF) != 0u) {
+            return EVAC_LEAF;
+        }
+    }
+#else
+    const uint32_t obj_payload_size = h->size;
+#endif
 
     if (ESHKOL_IS_ANY_CALLABLE_TYPE(type)) {
         const bool zero_capture_closure = sub == CALLABLE_SUBTYPE_LAMBDA_SEXPR &&
-            h->size == sizeof(eshkol_closure_t) &&
+            obj_payload_size == sizeof(eshkol_closure_t) &&
             static_cast<const eshkol_closure_t*>(old_data)->env == nullptr;
         if (st.abort_on_refusal && sub != CALLABLE_SUBTYPE_CLOSURE && !zero_capture_closure) {
             st.refuse();
@@ -519,9 +533,10 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
     if (st.failed) return old_data;
     if (void* fwd = st.lookup(old_data)) return fwd;
 
-    auto* h = (eshkol_object_header_t*)((uint8_t*)old_data - sizeof(eshkol_object_header_t));
-    const size_t total = sizeof(eshkol_object_header_t) + h->size;
-    if (h->size == 0) { if (st.abort_on_refusal) st.refuse(); return old_data; }
+    auto* h = ESHKOL_GET_HEADER_ACTIVE(old_data);
+    const uint32_t obj_size = ESHKOL_GET_OBJ_SIZE(old_data);
+    const size_t total = ESHKOL_OBJECT_HEADER_SIZE + obj_size;
+    if (obj_size == 0) { if (st.abort_on_refusal) st.refuse(); return old_data; }
     // Plausibility guard: every live producer of tagged heap values allocates
     // through the *_with_header paths, but a handful of legacy helpers
     // (arena_allocate_tagged_cons_cell, arena_create_*_cons) emit HEADERLESS
@@ -529,11 +544,11 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
     // are arbitrary. A garbage size would make the memcpy below read/allocate
     // wildly; cap it at the region's own footprint upper bound. Skipping the
     // copy degrades to the pre-ESH-0214c shallow behavior for that node only.
-    if (h->size > (uint32_t)0x10000000u) {  // 256MB: far above any real object
+    if (obj_size > (uint32_t)0x10000000u) {  // 256MB: far above any real object
         st.refuse();
         eshkol_warn("region evacuate: implausible object size %u at %p; "
                     "leaving in place (headerless allocation?)",
-                    (unsigned)h->size, old_data);
+                    (unsigned)obj_size, old_data);
         return old_data;
     }
 
@@ -544,7 +559,7 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
         return old_data;
     }
     std::memcpy(raw, h, total);
-    void* new_data = (uint8_t*)raw + sizeof(eshkol_object_header_t);
+    void* new_data = (uint8_t*)raw + ESHKOL_OBJECT_HEADER_SIZE;
     st.record(old_data, new_data);
     st.copies++;
 
@@ -561,8 +576,7 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
     // EVAC_LEAF (see EVAC_TAYLOR above), so this branch is structurally
     // unreachable for it now.
     if (k == EVAC_LEAF) {
-        const auto* dh = (const eshkol_object_header_t*)
-            ((const uint8_t*)new_data - sizeof(eshkol_object_header_t));
+        const auto* dh = ESHKOL_GET_HEADER_ACTIVE(new_data);
         // No default: the watchlist is a decision about every subtype, so a
         // NEW subtype must be placed on it or off it explicitly. A default
         // would put every future subtype silently in the "not watched" half —
@@ -1746,6 +1760,264 @@ extern "C" void eshkol_region_write_barrier_range(const void* dst,
 }
 
 // ───────────────────────────────────────────────────────────────────────────
+// DEFERRED STORE PROMOTION (store identity across a live region)
+//
+// eshkol_region_write_barrier_into promotes at the store: the slot receives a
+// copy while every reference the program already holds still names the
+// original, so until the region exits the two are distinct mutable objects
+// (eq? is #f, updates through one are not seen through the other, an update
+// after the store is lost at exit). The bytecode VM marks from roots without
+// moving anything and has no such interval.
+//
+// The slot form below moves the promotion to the point where the memory is
+// about to be released. A store whose exact slot is known, into a container
+// proven to live in an arena, records the slot in the remembered list of the
+// region that owns the stored value and stores the value itself. The record
+// is discharged by region_flush_remembered when that region's memory is about
+// to be released (region_pop, nursery recycle): every recorded slot that still
+// points into the region is promoted through the region's persistent
+// forwarding relation -- the one the with-region result uses -- in one
+// transaction, so the result and the stored values keep sharing. A record
+// whose container is older than the parent moves to the parent.
+//
+// Invariants (see SPEC, region-store-identity):
+//   I1 a slot outside region j holding a pointer into j is recorded in j's
+//      list or holds an eager copy;
+//   I2 memory holding the target of a record is not released while the record
+//      exists: region_pop and recycle flush first, arena_pop_scope degrades to
+//      a commit (eshkol_region_remembered_in_span);
+//   I3 after a successful flush no record of j points into j.
+// Degradation is toward retention: a flush that cannot promote pins the
+// region (its arena is adopted by the parent, as for a captured continuation)
+// and its records move to the parent.
+// ───────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+struct RememberedSlot {
+    eshkol_tagged_value_t* slot;   // exact 16-byte slot inside the container
+    int dst_idx;                   // region index owning the container, -1 = global
+};
+using RememberedList = std::vector<RememberedSlot>;
+
+thread_local uint64_t t_remembered_live = 0;
+thread_local uint64_t t_remembered_fallbacks = 0;
+
+RememberedList* remembered_list(eshkol_region_t* r, bool create) {
+    if (!r) return nullptr;
+    if (!r->remembered && create) r->remembered = new (std::nothrow) RememberedList();
+    return (RememberedList*)r->remembered;
+}
+
+bool remember_slot(eshkol_region_t* r, eshkol_tagged_value_t* slot, int dst_idx) {
+    RememberedList* list = remembered_list(r, true);
+    if (!list) return false;
+    // A loop storing into one slot repeatedly records it once.
+    if (!list->empty() && list->back().slot == slot) return true;
+    try {
+        list->push_back({slot, dst_idx});
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
+    ++t_remembered_live;
+    return true;
+}
+
+void drop_remembered(eshkol_region_t* r) {
+    RememberedList* list = remembered_list(r, false);
+    if (!list) return;
+    t_remembered_live -= list->size();
+    list->clear();
+}
+
+// The container must stay at its address until the record is discharged.
+// Region arenas and the true process arena satisfy that; a stack slot or a
+// read-only literal is not proven to, so such stores keep the eager copy.
+bool container_is_arena_resident(const void* dst, int dst_idx) {
+    if (dst_idx >= 0) return true;
+    if (!dst || __region_stack_depth == 0 || !__region_stack[0]) return false;
+    const arena_t* global = __region_stack[0]->escape_base;
+    return global && arena_contains_ptr(global, dst);
+}
+
+// Move the records of the innermost region `r` whose container is older than
+// its parent onto the parent's list, then empty r's list. If a record cannot
+// be moved, pin every region between the container and r, so the target is
+// retained for as long as the container can reach it.
+void forward_remembered(eshkol_region_t* r) {
+    RememberedList* list = remembered_list(r, false);
+    if (!list) return;
+    const int top = (int)__region_stack_depth - 1;          // r's index
+    eshkol_region_t* parent = top >= 1 ? __region_stack[top - 1] : nullptr;
+    for (const RememberedSlot& rec : *list) {
+        if (rec.dst_idx >= top - 1) continue;                // container in the parent
+        if (parent && remember_slot(parent, rec.slot, rec.dst_idx)) continue;
+        for (int k = rec.dst_idx + 1; k < top; ++k) {
+            if (__region_stack[k]) __region_stack[k]->pinned = 1;
+        }
+    }
+    drop_remembered(r);
+}
+
+} // namespace
+
+/**
+ * @brief Slot form of the region write barrier: defer promotion of a stored
+ *        region object until its region's memory is released.
+ *
+ * @param out   Receives the value the caller must store into @p slot.
+ * @param dst   Data pointer of the container (locates its owning region).
+ * @param slot  Exact address of the tagged slot inside @p dst that the caller
+ *              writes with *out immediately after this call.
+ * @param value The value being stored.
+ *
+ * When @p value points into an active region younger than @p dst and @p dst is
+ * arena-resident, *out = *value and @p slot is recorded for
+ * region_flush_remembered. Otherwise the behaviour is that of
+ * eshkol_region_write_barrier_into. A record that cannot be allocated falls
+ * back to the eager copy and is counted (eshkol_region_remembered_fallbacks).
+ */
+extern "C" void eshkol_region_write_barrier_slot_into(eshkol_tagged_value_t* out,
+                                                      const void* dst,
+                                                      eshkol_tagged_value_t* slot,
+                                                      const eshkol_tagged_value_t* value) {
+    if (!out) return;
+    if (!value) {
+        std::memset(out, 0, sizeof(*out));
+        return;
+    }
+    eshkol_tagged_value_t v = *value;
+    if (__region_stack_depth == 0 || !region_value_carries_pointer(v.type) ||
+        v.data.ptr_val == 0) {
+        *out = v;
+        return;
+    }
+    const int owner = region_index_owning((const void*)(uintptr_t)v.data.ptr_val);
+    if (owner < 0) {
+        *out = v;
+        return;
+    }
+    const int dst_idx = region_index_owning(dst);
+    if (owner <= dst_idx) {
+        *out = v;
+        return;
+    }
+    if (slot && container_is_arena_resident(dst, dst_idx)) {
+        if (remember_slot(__region_stack[owner], slot, dst_idx)) {
+            *out = v;
+            return;
+        }
+        ++t_remembered_fallbacks;
+    }
+    if (!region_promote_for_store(dst, &v, 1)) region_raise_promotion_failure();
+    *out = v;
+}
+
+extern "C" uint64_t eshkol_region_remembered_fallbacks(void) {
+    return t_remembered_fallbacks;
+}
+
+/**
+ * @brief Discharge the remembered slots of @p region before its memory is
+ *        released.
+ *
+ * Precondition: @p region is the innermost active region.
+ * Before: recorded slots may point into region's arena.
+ * After (returns 1): no recorded slot points into region's arena; their targets
+ *        were promoted into region_escape_target(region) in one transaction
+ *        with the region's persistent forwarding relation; records whose
+ *        container is older than the parent are on the parent's list; region's
+ *        list is empty.
+ * Returns 0, with region's list and every slot unchanged, when the promotion
+ * could not be completed. A pinned region is not promoted (its arena is
+ * adopted, so the originals survive); its records are forwarded and 1 is
+ * returned.
+ */
+extern "C" int region_flush_remembered(eshkol_region_t* region) {
+    RememberedList* list = remembered_list(region, false);
+    if (!list || list->empty()) return 1;
+    if (region_current() != region) {
+        // Programming fault in the caller: never promote from a region that is
+        // not innermost. Retain instead.
+        eshkol_error("region_flush_remembered: region is not the innermost active region");
+        region->pinned = 1;
+        return 0;
+    }
+    if (!region->pinned) {
+        // Distinct slots that still point into this region. Sorting by address
+        // keeps the flush O(n log n) in the number of records.
+        std::vector<eshkol_tagged_value_t*> slots;
+        std::vector<eshkol_tagged_value_t> values;
+        try {
+            // The region is innermost, so "owned by it" is "inside its arena".
+            // One sorted table of its block ranges replaces a block walk per
+            // record.
+            std::vector<std::pair<const uint8_t*, const uint8_t*>> blocks;
+            for (const arena_block_t* b = region->arena ? region->arena->current_block : nullptr;
+                 b; b = b->next) {
+                blocks.emplace_back(b->memory, b->memory + b->used);
+            }
+            std::sort(blocks.begin(), blocks.end());
+            auto in_region = [&blocks](const void* p) {
+                const auto* q = static_cast<const uint8_t*>(p);
+                auto it = std::upper_bound(blocks.begin(), blocks.end(),
+                                           std::make_pair(q, (const uint8_t*)UINTPTR_MAX));
+                if (it == blocks.begin()) return false;
+                --it;
+                return q >= it->first && q < it->second;
+            };
+            slots.reserve(list->size());
+            for (const RememberedSlot& rec : *list) {
+                const eshkol_tagged_value_t cur = *rec.slot;
+                if (!region_value_carries_pointer(cur.type) || cur.data.ptr_val == 0) continue;
+                if (!in_region((const void*)(uintptr_t)cur.data.ptr_val)) continue;
+                slots.push_back(rec.slot);
+            }
+            std::sort(slots.begin(), slots.end());
+            slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
+            values.reserve(slots.size());
+            for (eshkol_tagged_value_t* slot : slots) values.push_back(*slot);
+        } catch (const std::bad_alloc&) {
+            return 0;
+        }
+        if (!values.empty()) {
+            if (!region_escape_values_in_place(values.data(), values.size())) return 0;
+            for (size_t i = 0; i < slots.size(); ++i) *slots[i] = values[i];
+        }
+    }
+    forward_remembered(region);
+    return 1;
+}
+
+extern "C" void region_free_remembered(eshkol_region_t* region) {
+    if (!region || !region->remembered) return;
+    drop_remembered(region);
+    delete (RememberedList*)region->remembered;
+    region->remembered = nullptr;
+}
+
+/** @brief Non-zero when a remembered slot points into the span arena_pop_scope(@p arena) would rewind. */
+extern "C" int eshkol_region_remembered_in_span(const arena_t* arena,
+                                                const arena_scope_t* scope) {
+    if (t_remembered_live == 0 || !arena || !scope) return 0;
+    // A record in region r's list keeps a value in r's arena alive; a slot
+    // pointing into another region's arena is recorded there or was never
+    // deferred. So only the lists of regions allocating from @p arena matter.
+    for (uint64_t i = 0; i < __region_stack_depth; ++i) {
+        if (!__region_stack[i] || __region_stack[i]->arena != arena) continue;
+        RememberedList* list = remembered_list(__region_stack[i], false);
+        if (!list) continue;
+        for (const RememberedSlot& rec : *list) {
+            const eshkol_tagged_value_t cur = *rec.slot;
+            if (!region_value_carries_pointer(cur.type) || cur.data.ptr_val == 0) continue;
+            if (arena_scope_span_contains(arena, scope, (const void*)(uintptr_t)cur.data.ptr_val))
+                return 1;
+        }
+    }
+    return 0;
+}
+
+// ───────────────────────────────────────────────────────────────────────────
 // ESH-0214e: iter-scope PARTIAL RECLAMATION for mutating tick-loops.
 //
 // ESH-0214b's automatic per-iteration reclamation (arena_push_scope /
@@ -1835,6 +2107,11 @@ extern "C" void eshkol_iter_nursery_recycle(eshkol_region_t* region,
     //    nursery region like any other region a raise crosses (#713).
     if (vals && !region_escape_values_in_place(vals, n)) region_raise_promotion_failure();
 
+    // Deferred store promotion: stored nursery objects are promoted now, with
+    // the out-values' forwarding relation. If that cannot be completed, retain
+    // this iteration (the records stay; the next back edge retries).
+    if (!region_flush_remembered(region)) return;
+
     // 2. Under the poison allocator, stamp the bytes about to be recycled with
     //    0xCB so any interior pointer we FAILED to promote out (a missed escape
     //    root) dereferences an obvious 0xCB.. address and crashes loudly instead
@@ -1857,4 +2134,40 @@ extern "C" void eshkol_iter_nursery_recycle(eshkol_region_t* region,
     //    MUST NOT alias a fresh object that reuses the same address next
     //    iteration. It is lazily recreated on the next escape/barrier promotion.
     region_free_fwd_map(region);
+}
+
+// Cross-check: verify that layout_registry.c's ESHKOL_LAYOUT_FLAG_LEAF bit
+// agrees 100% with evac_kind_for's exhaustive heap_subtype_t switch for every
+// declared subtype (preventing any RATIONAL-class leaf/non-leaf table drift).
+extern "C" int eshkol_evac_verify_layout_leaf_agreement(void) {
+    if (eshkol_layout_init_builtins() != 0) return -1;
+    EvacState dummy{};
+    for (uint16_t st = 0; st <= 255; ++st) {
+        if (!eshkol_heap_subtype_is_declared(static_cast<uint8_t>(st))) continue;
+        uint16_t lid = eshkol_layout_id_for_heap_subtype(static_cast<uint8_t>(st));
+        const eshkol_layout_desc_t* desc = eshkol_layout_lookup(lid);
+        if (!desc) return -(int)(1000 + st);
+        const bool reg_is_leaf = (desc->flags & ESHKOL_LAYOUT_FLAG_LEAF) != 0u;
+
+        alignas(32) uint8_t buf[64] = {};
+        void* payload = buf + sizeof(eshkol_object_header_active_t);
+        auto* hdr = ESHKOL_GET_HEADER(payload);
+        hdr->subtype = static_cast<uint8_t>(st);
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+        // Temporarily clear layout_id so evac_kind_for runs the subtype switch
+        // directly instead of taking the layout_registry early-out.
+        hdr->layout_id = ESHKOL_LAYOUT_ID_INVALID;
+        hdr->payload_size = 32;
+#else
+        hdr->size = 32;
+#endif
+        eshkol_tagged_value_t tv{};
+        tv.type = ESHKOL_VALUE_HEAP_PTR;
+        const bool evac_is_leaf =
+            (evac_kind_for(dummy, tv, payload) == EVAC_LEAF);
+        if (reg_is_leaf != evac_is_leaf) {
+            return -(int)(2000 + st);
+        }
+    }
+    return 0;
 }

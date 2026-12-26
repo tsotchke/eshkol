@@ -1,7 +1,7 @@
 ;; Exact packed multiplication over Q[cuberoot(2)].
 (require stdlib)
 (require core.algebraic_batch)
-(define (main)
+(define (run-algebraic-batch)
   (let* ((field (make-algebraic-field '(-2 0 0 1) 7 0))
          (alpha (algebraic-generator field))
          (plan (make-algebraic-multiplication-plan field))
@@ -11,4 +11,4 @@
     (if (not (algebraic-equal? product reference))
         (error "Packed alpha squared differs from scalar exact product"))
     (display "Packed exact product: alpha squared = 2\nRESULT: PASS\n")))
-(main)
+(run-algebraic-batch)

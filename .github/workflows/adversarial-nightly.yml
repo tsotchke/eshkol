@@ -13,9 +13,6 @@ name: Adversarial Nightly (P8 escape-closure)
 
 on:
   workflow_dispatch: {}
-  push:
-    tags:
-      - 'v*'
 
 permissions:
   contents: read

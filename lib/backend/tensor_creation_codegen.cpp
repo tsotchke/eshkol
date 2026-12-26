@@ -619,7 +619,7 @@ llvm::Value* TensorCodegen::makeTensorImpl(const eshkol_operations_t* op,
     llvm::Value* shape_ptr_int = tagged_.unpackInt64(shape_arg);
     llvm::Value* shape_ptr = builder.CreateIntToPtr(shape_ptr_int, ctx_.ptrType());
     llvm::Value* shape_header_ptr = builder.CreateGEP(
-        ctx_.int8Type(), shape_ptr, llvm::ConstantInt::get(ctx_.int64Type(), -8));
+        ctx_.int8Type(), shape_ptr, llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     llvm::Value* shape_subtype = builder.CreateLoad(ctx_.int8Type(), shape_header_ptr);
     llvm::Value* is_vector_shape = builder.CreateICmpEQ(
         shape_subtype,

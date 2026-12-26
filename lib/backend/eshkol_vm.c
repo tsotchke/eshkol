@@ -274,7 +274,10 @@ static int vm_coroutine_continuation_gate(VM* vm, VmContinuation* cont);
 static int vm_eval_env_ext_dispatch(VM* vm, int fid);
 static void vm_exec_set_car(VM* vm);
 static void vm_exec_set_cdr(VM* vm);
+#include "vm_native_helpers.c"
+#include "vm_native_ad_io.c"
 #include "vm_native.c"
+#include "vm_native_dispatch_ext.c"
 #include "../core/kernels/kernels_tensor_linalg.c"
 #include "vm_tensor_linalg_ext.c"
 #include "vm_provider_ext.c"
@@ -327,6 +330,7 @@ static int vm_eval_ad_lower(FuncChunk* c, Node* node);
 static int vm_eval_allow_head(FuncChunk* c, Node* head);
 static int vm_eval_unbound(const char* name);
 #include "vm_compiler.c"
+#include "vm_compiler_forms.c"
 #include "vm_eval_env_ext.c"
 #include "vm_match.c"
 
@@ -396,6 +400,10 @@ static int run_compiled_chunk(FuncChunk* chunk) {
     vm->n_constants = chunk->n_constants;
 
     vm->eval_chunk = chunk;
+    {
+        int ec_slot = resolve_local(chunk, "__eshkol-effect-context");
+        vm->effect_context_slot_plus1 = (ec_slot >= 0) ? (ec_slot + 1) : 0;
+    }
     vm_run(vm);
     vm_run_exit_handlers(vm);
     int failed = vm_report_fatal(vm);
@@ -540,6 +548,10 @@ static int vm_load_prelude_cache(FuncChunk* chunk) {
 #define ESHKOL_BUILTIN_MIN_ZERO     (-2)
 typedef struct { const char* name; int native_id; int arity; int min_arity; int variadic; } BuiltinDef;
 
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
 static const BuiltinDef BUILTINS[] = {
     /* ═══════════════════════════════════════════════════════════════
      * Math (1 arg) — IDs 20-31, 35
@@ -1418,6 +1430,9 @@ static const BuiltinDef BUILTINS[] = {
     {"target-intrinsic", 2930, 3},
     {NULL, 0, 0}
 };
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 /* The caller obligation carried by ONE BuiltinDef row, in one place.
  *
@@ -2258,7 +2273,6 @@ static int compile_program_unit(const char* source, FuncChunk* main_chunk) {
              * IS_GROUPABLE_FUNC_DEFINE and vm_redefinition_target_slot). */
             g_vm_predeclared_group_depth++;
             for (int gi = 0; gi < group_size; gi++) {
-                int locals_before = main_chunk->n_locals;
                 compile_expr(main_chunk, top_exprs[group_start + gi], 0);
                 /* compile_form_define pushed closure and added a new local.
                  * Copy the closure to the pre-registered slot, then pop the extra. */
@@ -2865,6 +2879,10 @@ static ReplSession* repl_session_create_in_section(void) {
     rs->vm = vm_create();
     if (!rs->vm) { free(rs); return NULL; }
     rs->vm->eval_chunk = &rs->chunk;
+    {
+        int ec_slot = resolve_local(&rs->chunk, "__eshkol-effect-context");
+        rs->vm->effect_context_slot_plus1 = (ec_slot >= 0) ? (ec_slot + 1) : 0;
+    }
 
     free(rs->vm->code);
     rs->vm->code = (Instr*)calloc(rs->chunk.code_len, sizeof(Instr));
@@ -2922,6 +2940,10 @@ static int repl_session_eval(ReplSession* rs, const char* source, int auto_print
     /* Compiling the input is one compiler section; running it is not. */
     vm_compile_section_enter();
     rs->vm->eval_chunk = &rs->chunk;
+    {
+        int ec_slot = resolve_local(&rs->chunk, "__eshkol-effect-context");
+        rs->vm->effect_context_slot_plus1 = (ec_slot >= 0) ? (ec_slot + 1) : 0;
+    }
 
     vm_clear_compile_failure();
     vm_set_user_locals_base(rs->user_locals_base);
@@ -3416,6 +3438,10 @@ static FuncChunk* eshkol_vm_make_eval_chunk(VM* vm, const EskbModule* mod) {
     }
     c->stack_depth = c->n_locals;
     vm->eval_chunk = c;
+    {
+        int ec_slot = resolve_local(c, "__eshkol-effect-context");
+        vm->effect_context_slot_plus1 = (ec_slot >= 0) ? (ec_slot + 1) : 0;
+    }
     return c;
 }
 

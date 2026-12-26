@@ -78,7 +78,7 @@ FORCE_FAST=(
 )
 
 OUT_F="$(mktemp)"; ERR_F="$(mktemp)"
-env "${FORCE_FAST[@]}" "$BIN" -r "$TEST_ESK" >"$OUT_F" 2>"$ERR_F"
+env "${FORCE_FAST[@]}" "$BIN" -r "$TEST_ESK" >"${OUT_F:?}" 2>"${ERR_F:?}"
 OUT="$(cat "$OUT_F")"
 printf '%s\n' "$OUT"
 
@@ -129,7 +129,7 @@ fi
 
 FAST_MODULI="$(grep -E "${FAST_DISPATCH_PATTERN}[0-9]+" "$ERR_F" | head -n 1 | tr ' ' '\n' | grep -m1 '^n_mod=' | cut -d= -f2)"
 SNIP="$(printf '%s\n' "$OUT" | grep -E 'REGIME=|SUMMARY' | head -20)"
-rm -f "$OUT_F" "$ERR_F"
+rm -f -- "${OUT_F}" "$ERR_F"
 
 if [ "$overall" -eq 0 ]; then
     pass "Ozaki-II fast tier (${FAST_MODULI:-fast}) within 1e-7 across integer/fractional/pi_e/wide at K<=4096; GPU split + df32 CRT reconstruction engaged"

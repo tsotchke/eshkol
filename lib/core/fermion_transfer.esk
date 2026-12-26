@@ -1,0 +1,315 @@
+;;; core.fermion_transfer -- Exact Fermionic Two-Copy Transfer Order,
+;;;   Angular-Sector Spin Decomposition, and Quantum Error-Correcting Distance
+;;;   (Theorems 124-125 & Corollary 126 of transfer.md, plus Approximate QEC
+;;;   Knill-Laflamme violation norms).
+;;;
+;;; Works over exact Gaussian rationals (pairs `(re . im)` of exact rationals)
+;;; with zero floating-point approximation:
+;;;   1. Exact exterior-algebra Fock basis for Lambda^N(C^M) as bitmasks.
+;;;   2. Exact two-copy transfer operator T_j = E^j / j! and squared norm
+;;;      w_j(psi) = ||T_j(psi (x) psi)||^2.
+;;;   3. Exact rational upper-triangular inversion of
+;;;        w_j = sum_{l even >= j} p_l * C(l, j) * C(l+j, j)
+;;;      recovering the exact SU(2) spin-l sector probabilities p_l >= 0.
+;;;   4. Exact verification of Theorem 124 (consecutive Plucker norm ratio
+;;;      bounds + sharpness witness) and Theorem 125 (D(W) + d = N and the
+;;;      exact 6-Pauli-eigenstate spherical 2-design average E_W[w_{N-s}]).
+;;;   5. Exact approximate-QEC Knill-Laflamme violation squared norm:
+;;;        KL_err^2(W, s) = 3 * E_W[w_{N-s}].
+;;;
+;;; All exported bindings use the `ft-` prefix.
+
+(provide
+  ;; Exact Gaussian rational arithmetic (re . im)
+  ft-c ft-c-zero ft-c-one ft-c-i ft-c-add ft-c-sub ft-c-mul ft-c-conj ft-c-norm2 ft-c-zero?
+  ;; Combinatorics & fermion signs
+  ft-binom ft-popcount ft-fermion-sign
+  ;; State normalization & two-copy transfer spectrum
+  ft-state-norm2
+  ft-transfer-order-norm2
+  ft-transfer-spectrum
+  ft-transfer-degree
+  ft-invert-spin-sectors
+  ;; Theorem 124 bounds & QEC spin-code embedding
+  ft-check-thm124-bounds
+  ft-qubit-basis->fermion-mask
+  ft-spin-code-state
+  ft-state-lincomb
+  ft-six-pauli-eigenstates
+  ft-code-expected-transfer
+  ft-code-kl-violation-norm2
+  ft-independent-top-transfer)
+
+;; ── 1. Exact Gaussian Rationals (re . im) ──────────────────────────────────
+
+(define (ft-c re im) (cons re im))
+(define ft-c-zero (cons 0 0))
+(define ft-c-one  (cons 1 0))
+(define ft-c-i    (cons 0 1))
+
+(define (ft-c-add a b)
+  (cons (+ (car a) (car b)) (+ (cdr a) (cdr b))))
+
+(define (ft-c-sub a b)
+  (cons (- (car a) (car b)) (- (cdr a) (cdr b))))
+
+(define (ft-c-mul a b)
+  (cons (- (* (car a) (car b)) (* (cdr a) (cdr b)))
+        (+ (* (car a) (cdr b)) (* (cdr a) (car b)))))
+
+(define (ft-c-scale s a)
+  (cons (* s (car a)) (* s (cdr a))))
+
+(define (ft-c-conj a)
+  (cons (car a) (- (cdr a))))
+
+(define (ft-c-norm2 a)
+  (+ (* (car a) (car a)) (* (cdr a) (cdr a))))
+
+(define (ft-c-zero? a)
+  (and (= (car a) 0) (= (cdr a) 0)))
+
+;; ── 2. Exact Combinatorics & Fermionic Sign Algebra ────────────────────────
+
+(define (ft-binom n k)
+  (cond
+    ((or (< k 0) (> k n)) 0)
+    ((or (= k 0) (= k n)) 1)
+    (else
+     (let ((k2 (if (< k (- n k)) k (- n k))))
+       (let loop ((i 1) (acc 1))
+         (if (> i k2)
+             acc
+             (loop (+ i 1) (/ (* acc (+ (- n k2) i)) i))))))))
+
+(define (ft-popcount x)
+  (let loop ((v x) (c 0))
+    (if (= v 0) c (loop (bitwise-and v (- v 1)) (+ c 1)))))
+
+(define (ft-fermion-sign base-mask moved-mask)
+  ;; Exact sign (-1)^{#{(p,q) : p in base-mask, q in moved-mask, p > q}}
+  ;; when moving orbitals `moved-mask` past `base-mask` in increasing order.
+  (let loop ((m moved-mask) (bit 0) (inv 0))
+    (if (= m 0)
+        (if (= 0 (modulo inv 2)) 1 -1)
+        (if (= 1 (bitwise-and m 1))
+            ;; Count bits in base-mask strictly above `bit`
+            (let ((above (arithmetic-shift base-mask (- (+ bit 1)))))
+              (loop (arithmetic-shift m -1) (+ bit 1) (+ inv (ft-popcount above))))
+            (loop (arithmetic-shift m -1) (+ bit 1) inv)))))
+
+(define (ft-subsets-of-size mask j)
+  ;; List all submasks of `mask` with exact popcount `j`.
+  (cond
+    ((= j 0) (list 0))
+    ((= mask 0) '())
+    ((< (ft-popcount mask) j) '())
+    (else
+     (let* ((lsb (bitwise-and mask (- mask)))
+            (rest (bitwise-xor mask lsb))
+            (with-lsb (map (lambda (s) (bitwise-or s lsb))
+                           (ft-subsets-of-size rest (- j 1))))
+            (without-lsb (ft-subsets-of-size rest j)))
+       (append with-lsb without-lsb)))))
+
+;; ── 3. Two-Copy Transfer Operator T_j = E^j / j! ───────────────────────────
+;;
+;; State `psi` is a list of `(mask . c-amp)` pairs (not necessarily normalized;
+;; `ft-transfer-order-norm2` divides by ||psi||^4 so all results are exact
+;; rationals even when ||psi|| = sqrt(k) is irrational!).
+
+(define (ft-state-norm2 psi)
+  (let loop ((xs psi) (acc 0))
+    (if (null? xs) acc (loop (cdr xs) (+ acc (ft-c-norm2 (cdr (car xs))))))))
+
+(define (ft-table-add! tbl key val)
+  ;; Association-table accumulation keyed by integer pair-code `(A' << 20) | B'`.
+  (let ((cell (assv key tbl)))
+    (if cell
+        (begin (set-cdr! cell (ft-c-add (cdr cell) val)) tbl)
+        (cons (cons key val) tbl))))
+
+(define (ft-transfer-order-norm2 psi j)
+  ;; Exact rational w_j(psi) = ||T_j(psi (x) psi)||^2 / ||psi||^4.
+  (let ((n2 (ft-state-norm2 psi)))
+    (if (= n2 0)
+        0
+        (let ((accum
+               (let outer ((as psi) (tbl '()))
+                 (if (null? as)
+                     tbl
+                     (let* ((a-mask (car (car as)))
+                            (a-amp  (cdr (car as))))
+                       (let inner ((bs psi) (t tbl))
+                         (if (null? bs)
+                             (outer (cdr as) t)
+                             (let* ((b-mask (car (car bs)))
+                                    (b-amp  (cdr (car bs)))
+                                    (avail  (bitwise-and b-mask (bitwise-not a-mask)))
+                                    (prod   (ft-c-mul a-amp b-amp)))
+                               (if (or (ft-c-zero? prod) (< (ft-popcount avail) j))
+                                   (inner (cdr bs) t)
+                                   (let sub ((subs (ft-subsets-of-size avail j)) (t2 t))
+                                     (if (null? subs)
+                                         (inner (cdr bs) t2)
+                                         (let* ((s (car subs))
+                                                (a2 (bitwise-or a-mask s))
+                                                (b2 (bitwise-xor b-mask s))
+                                                (sgn (* (ft-fermion-sign a-mask s)
+                                                        (ft-fermion-sign b2 s)))
+                                                (contrib (if (= sgn 1) prod (ft-c-scale -1 prod)))
+                                                (key (+ (arithmetic-shift a2 24) b2)))
+                                           (sub (cdr subs) (ft-table-add! t2 key contrib))))))))))))))
+          (let ((raw-norm2
+                 (let sum-loop ((xs accum) (acc 0))
+                   (if (null? xs) acc (sum-loop (cdr xs) (+ acc (ft-c-norm2 (cdr (car xs)))))))))
+            (/ raw-norm2 (* n2 n2)))))))
+
+(define (ft-transfer-spectrum psi max-j)
+  ;; Return vector #(w_0 w_1 ... w_{max-j}) of exact rationals.
+  (let ((v (make-vector (+ max-j 1) 0)))
+    (let loop ((j 0))
+      (if (> j max-j)
+          v
+          (begin (vector-set! v j (ft-transfer-order-norm2 psi j))
+                 (loop (+ j 1)))))))
+
+(define (ft-transfer-degree spec)
+  ;; Largest j with w_j != 0.
+  (let loop ((j (- (vector-length spec) 1)))
+    (cond
+      ((< j 0) 0)
+      ((not (= (vector-ref spec j) 0)) j)
+      (else (loop (- j 1))))))
+
+;; ── 4. Exact Rational Spin-l Angular Sector Inversion (Theorem 124 Eq. 2) ──
+
+(define (ft-invert-spin-sectors spec)
+  ;; Given spectrum w_0..w_b, solve w_j = sum_{l even >= j} p_l * C(l,j)*C(l+j,j)
+  ;; from top even l down to 0, returning alist `((l . p_l) ...)`.
+  (let* ((max-j (- (vector-length spec) 1))
+         (b (* 2 (quotient max-j 2))))
+    (let loop ((l b) (solved '()))
+      (if (< l 0)
+          solved
+          (let* ((wj (vector-ref spec l))
+                 (higher (let sum-h ((xs solved) (acc 0))
+                           (if (null? xs)
+                               acc
+                               (let* ((lp (car (car xs)))
+                                      (plp (cdr (car xs)))
+                                      (coeff (* (ft-binom lp l) (ft-binom (+ lp l) l))))
+                                 (sum-h (cdr xs) (+ acc (* plp coeff)))))))
+                 (diag (* (ft-binom l l) (ft-binom (+ l l) l)))
+                 (pl (/ (- wj higher) diag)))
+            (loop (- l 2) (cons (cons l pl) solved)))))))
+
+(define (ft-check-thm124-bounds spec b)
+  ;; Check Theorem 124 Eq. (1) for every 2r <= b:
+  ;;   (1/r) * w_{2r-1} <= w_{2r} <= ((b-2r+1)(b+2r)/(2r)^2) * w_{2r-1}.
+  (let loop ((r 1))
+    (let ((j (* 2 r)))
+      (if (> j b)
+          #t
+          (let* ((w-odd  (vector-ref spec (- j 1)))
+                 (w-even (vector-ref spec j))
+                 (lo (/ w-odd r))
+                 (hi (/ (* (- (+ b 1) j) (+ b j) w-odd) (* j j))))
+            (if (and (>= w-even lo) (<= w-even hi))
+                (loop (+ r 1))
+                #f))))))
+
+;; ── 5. N-Qubit Spin-Code Embedding & 6-Pauli-Eigenstate Exact 2-Design ─────
+
+(define (ft-qubit-basis->fermion-mask n-qubits z-bits)
+  ;; Map N-qubit computational basis string `z-bits` (bit k in {0,1}) into
+  ;; Lambda^N(C^{2N}): one fermion in orbital (2k + bit_k) for k = 0..N-1.
+  (let loop ((k 0) (mask 0))
+    (if (= k n-qubits)
+        mask
+        (let ((bit (bitwise-and (arithmetic-shift z-bits (- k)) 1)))
+          (loop (+ k 1) (bitwise-or mask (arithmetic-shift 1 (+ (* 2 k) bit))))))))
+
+(define (ft-spin-code-state n-qubits terms)
+  ;; Convert list of `(z-bits . c-amp)` into fermion-basis state `((mask . c-amp) ...)`.
+  (map (lambda (t) (cons (ft-qubit-basis->fermion-mask n-qubits (car t)) (cdr t)))
+       terms))
+
+(define (ft-state-lincomb a s1 b s2)
+  ;; Exact linear combination a*s1 + b*s2 of fermion states.
+  (let ((t1 (let loop ((xs s1) (tbl '()))
+              (if (null? xs)
+                  tbl
+                  (loop (cdr xs)
+                        (ft-table-add! tbl (car (car xs)) (ft-c-mul a (cdr (car xs)))))))))
+    (let loop2 ((xs s2) (tbl t1))
+      (if (null? xs)
+          (let filter ((ys tbl) (out '()))
+            (if (null? ys)
+                out
+                (if (ft-c-zero? (cdr (car ys)))
+                    (filter (cdr ys) out)
+                    (filter (cdr ys) (cons (car ys) out)))))
+          (loop2 (cdr xs)
+                 (ft-table-add! tbl (car (car xs)) (ft-c-mul b (cdr (car xs)))))))))
+
+(define (ft-six-pauli-eigenstates logical-0 logical-1)
+  ;; Exact 2-design over the Bloch sphere of code plane W = span(|0_L>, |1_L>):
+  ;;   |0_L>, |1_L>, |0_L>+|1_L>, |0_L>-|1_L>, |0_L>+i|1_L>, |0_L>-i|1_L>.
+  (list logical-0
+        logical-1
+        (ft-state-lincomb ft-c-one logical-0 ft-c-one logical-1)
+        (ft-state-lincomb ft-c-one logical-0 (ft-c -1 0) logical-1)
+        (ft-state-lincomb ft-c-one logical-0 ft-c-i logical-1)
+        (ft-state-lincomb ft-c-one logical-0 (ft-c 0 -1) logical-1)))
+
+(define (ft-code-expected-transfer logical-0 logical-1 j)
+  ;; Exact Bloch-sphere uniform average E_W[w_j(psi)] via 6 Pauli eigenstates.
+  (let ((states (ft-six-pauli-eigenstates logical-0 logical-1)))
+    (let loop ((xs states) (acc 0))
+      (if (null? xs)
+          (/ acc 6)
+          (loop (cdr xs) (+ acc (ft-transfer-order-norm2 (car xs) j)))))))
+
+(define (ft-code-kl-violation-norm2 logical-0 logical-1 n-qubits s)
+  ;; Theorem 125 Eq. (4) & Approximate QEC extension:
+  ;;   sum_{|I|=|J|=s} ||C_{IJ} - (1/2)tr(C_{IJ}) Id||_HS^2 = 3 * E_W[w_{N-s}].
+  (* 3 (ft-code-expected-transfer logical-0 logical-1 (- n-qubits s))))
+
+(define (ft-independent-top-transfer logical-0 logical-1 n-qubits)
+  ;; Exact squared top-order transfer w_N(rho_mix (x) rho_mix) for two
+  ;; independently drawn copies from the maximally mixed code (1/2)(|0><0|+|1><1|):
+  ;;   (1/4) * sum_{a,b in {0,1}} ||T_N(|a> (x) |b>)||^2 / (||a||^2 ||b||^2).
+  (let* ((pair-norm2
+          (lambda (s1 s2)
+            (let ((n1 (ft-state-norm2 s1))
+                  (n2 (ft-state-norm2 s2)))
+              (let ((accum
+                     (let outer ((as s1) (tbl '()))
+                       (if (null? as)
+                           tbl
+                           (let ((am (car (car as))) (aa (cdr (car as))))
+                             (let inner ((bs s2) (t tbl))
+                               (if (null? bs)
+                                   (outer (cdr as) t)
+                                   (let* ((bm (car (car bs))) (ba (cdr (car bs)))
+                                          (avail (bitwise-and bm (bitwise-not am)))
+                                          (prod (ft-c-mul aa ba)))
+                                     (if (= (ft-popcount avail) n-qubits)
+                                         (let* ((a2 (bitwise-or am avail))
+                                                (b2 (bitwise-xor bm avail))
+                                                (sgn (* (ft-fermion-sign am avail)
+                                                        (ft-fermion-sign b2 avail)))
+                                                (contrib (if (= sgn 1) prod (ft-c-scale -1 prod)))
+                                                (key (+ (arithmetic-shift a2 24) b2)))
+                                           (inner (cdr bs) (ft-table-add! t key contrib)))
+                                         (inner (cdr bs) t))))))))))
+                (let sum-loop ((xs accum) (acc 0))
+                  (if (null? xs)
+                      (/ acc (* n1 n2))
+                      (sum-loop (cdr xs) (+ acc (ft-c-norm2 (cdr (car xs))))))))))))
+    (/ (+ (pair-norm2 logical-0 logical-0)
+          (pair-norm2 logical-0 logical-1)
+          (pair-norm2 logical-1 logical-0)
+          (pair-norm2 logical-1 logical-1))
+       4)))

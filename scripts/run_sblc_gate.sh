@@ -75,7 +75,7 @@ emit_event() { # name PASS|FAIL snippet
 import json, sys
 print(json.dumps({"kind": "sblc", "name": sys.argv[1], "value": sys.argv[2],
                   "snippet": sys.argv[3], "confidence": 0.95}, ensure_ascii=False))
-' "$1" "$2" "$3" >> "$TRACE_FILE"
+' "$1" "$2" "$3" >> "${TRACE_FILE:?}"
 }
 
 JIT_OUT="$ESHKOL_TEST_TMPDIR/sblc.jit.out"

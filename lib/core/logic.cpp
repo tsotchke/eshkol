@@ -154,7 +154,7 @@ extern "C" bool eshkol_logic_var_id_of(const eshkol_tagged_value_t* tv,
         return true;
     }
     if (tv->type == ESHKOL_VALUE_HEAP_PTR && tv->data.ptr_val) {
-        eshkol_object_header_t* h = ESHKOL_GET_HEADER((void*)tv->data.ptr_val);
+        eshkol_object_header_active_t* h = ESHKOL_GET_HEADER((void*)tv->data.ptr_val);
         if (h && h->subtype == HEAP_SUBTYPE_SYMBOL) {
             const char* s = (const char*)(uintptr_t)tv->data.ptr_val;
             if (s && s[0] == '?' && s[1] != '\0') {
@@ -618,7 +618,7 @@ static eshkol_tagged_value_t walk_deep_impl(arena_t* arena,
 
     /* If it's a fact, recursively walk its arguments */
     if (walked.type == ESHKOL_VALUE_HEAP_PTR && walked.data.ptr_val) {
-        eshkol_object_header_t* header = ESHKOL_GET_HEADER((void*)walked.data.ptr_val);
+        eshkol_object_header_active_t* header = ESHKOL_GET_HEADER((void*)walked.data.ptr_val);
         if (header->subtype == HEAP_SUBTYPE_FACT) {
             eshkol_fact_t* fact = (eshkol_fact_t*)walked.data.ptr_val;
             eshkol_tagged_value_t* args = FACT_ARGS(fact);
@@ -679,7 +679,7 @@ static bool occurs_impl(uint64_t var_id, const eshkol_tagged_value_t* term,
      * checking only facts let it succeed and produce the circular binding
      * the occurs check exists to reject. */
     if (walked.type == ESHKOL_VALUE_HEAP_PTR && walked.data.ptr_val) {
-        eshkol_object_header_t* header = ESHKOL_GET_HEADER((void*)walked.data.ptr_val);
+        eshkol_object_header_active_t* header = ESHKOL_GET_HEADER((void*)walked.data.ptr_val);
         if (header->subtype == HEAP_SUBTYPE_FACT) {
             eshkol_fact_t* fact = (eshkol_fact_t*)walked.data.ptr_val;
             eshkol_tagged_value_t* args = FACT_ARGS(fact);
@@ -776,8 +776,8 @@ extern "C" eshkol_substitution_t* eshkol_unify(arena_t* arena,
     /* Structural unification of facts */
     if (w1.type == ESHKOL_VALUE_HEAP_PTR && w2.type == ESHKOL_VALUE_HEAP_PTR &&
         w1.data.ptr_val && w2.data.ptr_val) {
-        eshkol_object_header_t* h1 = ESHKOL_GET_HEADER((void*)w1.data.ptr_val);
-        eshkol_object_header_t* h2 = ESHKOL_GET_HEADER((void*)w2.data.ptr_val);
+        eshkol_object_header_active_t* h1 = ESHKOL_GET_HEADER((void*)w1.data.ptr_val);
+        eshkol_object_header_active_t* h2 = ESHKOL_GET_HEADER((void*)w2.data.ptr_val);
 
         if (h1->subtype == HEAP_SUBTYPE_FACT && h2->subtype == HEAP_SUBTYPE_FACT) {
             eshkol_fact_t* f1 = (eshkol_fact_t*)w1.data.ptr_val;
@@ -884,7 +884,7 @@ static bool cons_parts(const eshkol_tagged_value_t* tv,
 /** @brief True if @p tv is a HEAP_PTR carrying header subtype @p subtype. */
 static bool heap_subtype_is(const eshkol_tagged_value_t* tv, uint8_t subtype) {
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return false;
-    eshkol_object_header_t* h = ESHKOL_GET_HEADER((void*)tv->data.ptr_val);
+    eshkol_object_header_active_t* h = ESHKOL_GET_HEADER((void*)tv->data.ptr_val);
     return h && h->subtype == subtype;
 }
 
@@ -1698,7 +1698,7 @@ static void eshkol_display_logic_term(const eshkol_tagged_value_t* t, void* file
             break;
         case ESHKOL_VALUE_HEAP_PTR:
             if (t->data.ptr_val) {
-                eshkol_object_header_t* header = ESHKOL_GET_HEADER((void*)t->data.ptr_val);
+                eshkol_object_header_active_t* header = ESHKOL_GET_HEADER((void*)t->data.ptr_val);
                 if (header->subtype == HEAP_SUBTYPE_SYMBOL ||
                     header->subtype == HEAP_SUBTYPE_STRING) {
                     /* `display` semantics: a bound string shows its text, the

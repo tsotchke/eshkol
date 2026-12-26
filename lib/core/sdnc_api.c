@@ -137,7 +137,7 @@ static void sdnc_visit_grads(SdncGrads* g, sdnc_param_visit_cb cb, void* ud) {
 static SdncHandle* sdnc_extract_handle(const eshkol_tagged_value_t* tv) {
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return NULL;
     void* ptr = (void*)(uintptr_t)tv->data.ptr_val;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
     if (hdr->subtype != HEAP_SUBTYPE_SDNC) return NULL;
     return (SdncHandle*)ptr;
 }
@@ -145,7 +145,7 @@ static SdncHandle* sdnc_extract_handle(const eshkol_tagged_value_t* tv) {
 /** True iff `tv` is a heap pointer to a cons cell. */
 static int sdnc_is_cons(const eshkol_tagged_value_t* tv) {
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return 0;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)tv->data.ptr_val);
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)tv->data.ptr_val);
     return hdr->subtype == HEAP_SUBTYPE_CONS;
 }
 
@@ -175,7 +175,7 @@ static int sdnc_read_vector_into(const eshkol_tagged_value_t* tv, float* dst, in
     for (int i = 0; i < want; i++) dst[i] = 0.0f;
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return -1;
     void* ptr = (void*)(uintptr_t)tv->data.ptr_val;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
     if (hdr->subtype == HEAP_SUBTYPE_TENSOR) {
         sdnc_tensor_layout_t* t = (sdnc_tensor_layout_t*)ptr;
         int n = (int)t->total_elements;
@@ -248,7 +248,7 @@ static unsigned long sdnc_name_hash(const eshkol_tagged_value_t* name_tv) {
     unsigned long hsh = 1469598103934665603UL;
     if (name_tv && name_tv->type == ESHKOL_VALUE_HEAP_PTR && name_tv->data.ptr_val) {
         const char* s = (const char*)(uintptr_t)name_tv->data.ptr_val;
-        eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)name_tv->data.ptr_val);
+        eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)name_tv->data.ptr_val);
         if (hdr->subtype == HEAP_SUBTYPE_STRING) {
             for (const char* p = s; *p; p++) { hsh ^= (unsigned char)*p; hsh *= 1099511628211UL; }
         }

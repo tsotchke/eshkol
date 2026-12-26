@@ -7,12 +7,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1-abi] - 2026-12-23
+
+### Added
+
+- **OALR ABI v2 default (`ADR-0012` Stages 0–6, #1025):** Flipped
+  `ESHKOL_MEMORY_ABI_V2=ON` as the default 32-byte / 16-byte-aligned object
+  header (with `-DESHKOL_MEMORY_ABI_V2=OFF` rollback verified), reconciled
+  `VmObjectHeader` with explicit `vm_subtype_to_heap_subtype` /
+  `heap_subtype_to_vm_subtype` boundary mapping, enforced cross-ABI ESKB
+  rejection on load, enabled dual-ABI WASM JS geometry (`wasmAbiGeometry` v1 +
+  `wasmAbiGeometryV2` v2), and fixed `ESHKOL_LAYOUT_RATIONAL` non-leaf
+  evacuation for bignum-backed rationals.
+- **Packaged Embedding SDK (`v1.4.1`):** Shipped `Eshkol::ffi` with generated
+  `EshkolFfiLink.cmake` + `sdk-deps` closure, `Eshkol::eshkol` C++ runtime
+  closure, public SDK headers, `release.yml` POSIX/Windows staging, and
+  `cold_embedding_sdk_install_test` (isolated `cmake --install` →
+  `find_package(Eshkol REQUIRED)`).
+- **VM portable tail transfer & continuation-chain gate:** Added
+  `vm_portable_tail_transfer_vm` (7/7 PASS at 300,000 differing-arity mutual
+  tail hops, CPS chains, and `call/cc`) wired into `v1.4.1-abi-stage`.
+- **`Eshkol-Core` compiler architecture & Fortran/APL parity (`ADR-0066`):**
+  Polarized Quantitative Sequent HIR (`λ̄μ̃μ_Q`), 2LTT (`Exo`/`Fibrant`), QTT
+  `0/1/ω`, cohesive `♭`, representation-preserving `HirEraser`, cut-elimination
+  + FMA/dot/involution fusion, unboxed `noalias`/`readonly` LLVM 21 IR, unified
+  DiLL/CRDC `hir_diff_net` + Danos–Regnier proof-net verification
+  (`--hir-verify`), zero-copy Fortran/DLPack `eshkol_tensor_view_t`,
+  rank-polymorphic `core.array.apl`, `.eski` binary module interface
+  (`--emit-interface` / `--use-interface`) + C11/Fortran `ISO_C_BINDING`
+  emitters (`--emit-c-header` / `--emit-fortran-mod`), `core.logic.sequent`
+  (`LJF`/`LKF`), `core.logic.dill`, live `TypeChecker` wiring for Post-Cubical
+  Directed `2` / Miller `MetaStore` / TCB `witness_reflection`, and machine-
+  checked Lean 4 soundness proofs (`EshkolCoreSoundness.lean`).
+
+### Fixed
+
+- Keep the identity of an object stored from an active region into a
+  longer-lived container on the native engines. `vector-set!`, `set-car!` and
+  `set-cdr!` (also first-class and through `apply`, and the setters built on
+  them) no longer copy the object at the store; the region promotes it when it
+  is released, so `eq?` holds and later updates stay visible. `vector-fill!`,
+  `vector-copy!`, `hash-table-set!`, global `set!` and `parameterize` still copy
+  at the store. A promotion that cannot complete at release now pins the
+  region instead of raising at the store.
+- Inspect work spent on accepted, refused and stopped claims with `certcheck --report-work`. (#1015)
+
 ## [1.4.0-connection] - 2026-12-13
 
-RELEASE CANDIDATE. Planned release date: Sunday, December 13, 2026.
+Archived prior release (`2026-12-13`).
 
 ### Compiler and runtime fixes
 
+- JIT and AOT closures returned from nested named lets now retain their
+  own parameters when an unrelated loop mutates a variable with the same
+  name. Readers also observe later writes to the same global, local or
+  parameter, even when the named let itself only reads that binding.
 - Preserve captured named-let bindings and give each `do` iteration fresh
   locations on every backend (#995, #1002).
 - Read complete tokens and deeply nested values, including data beyond the

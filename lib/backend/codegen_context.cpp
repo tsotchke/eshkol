@@ -68,6 +68,42 @@ llvm::Value* CodegenContext::emitRegionWriteBarrier(llvm::Value* dst_ptr,
     return builder_.CreateLoad(tv_ty, out_slot, "wb_result");
 }
 
+llvm::Value* CodegenContext::emitRegionWriteBarrierSlot(llvm::Value* dst_ptr,
+                                                        llvm::Value* slot_ptr,
+                                                        llvm::Value* tagged_value) {
+    if (!tagged_value || tagged_value->getType() != taggedValueType()) {
+        return tagged_value;
+    }
+    llvm::Type* tv_ty = taggedValueType();
+    llvm::PointerType* ptr_ty = ptrType();
+
+    llvm::Function* fn = builder_.GetInsertBlock()->getParent();
+    llvm::IRBuilderBase::InsertPoint saved_ip = builder_.saveIP();
+    if (fn && !fn->empty()) {
+        llvm::BasicBlock& entry = fn->getEntryBlock();
+        builder_.SetInsertPoint(&entry, entry.begin());
+    }
+    llvm::AllocaInst* val_slot = builder_.CreateAlloca(tv_ty, nullptr, "wbs_val_slot");
+    llvm::AllocaInst* out_slot = builder_.CreateAlloca(tv_ty, nullptr, "wbs_out_slot");
+    builder_.restoreIP(saved_ip);
+
+    builder_.CreateStore(tagged_value, val_slot);
+
+    llvm::Function* wb = module_.getFunction("eshkol_region_write_barrier_slot_into");
+    if (!wb) {
+        llvm::FunctionType* wb_ty = llvm::FunctionType::get(
+            voidType(), {ptr_ty, ptr_ty, ptr_ty, ptr_ty}, false);
+        wb = llvm::Function::Create(wb_ty, llvm::GlobalValue::ExternalLinkage,
+                                    "eshkol_region_write_barrier_slot_into", &module_);
+    }
+    auto as_ptr = [&](llvm::Value* p) -> llvm::Value* {
+        if (!p) return llvm::ConstantPointerNull::get(ptr_ty);
+        return p->getType() == ptr_ty ? p : builder_.CreateBitCast(p, ptr_ty);
+    };
+    builder_.CreateCall(wb, {out_slot, as_ptr(dst_ptr), as_ptr(slot_ptr), val_slot});
+    return builder_.CreateLoad(tv_ty, out_slot, "wbs_result");
+}
+
 // === Container Slot Store Boundary (ADR-0020) ===
 
 llvm::Value* CodegenContext::spillTaggedToEntrySlot(llvm::Value* tagged_value,
@@ -506,22 +542,9 @@ llvm::Value* CodegenContext::internStringWithHeader(const std::string& str, uint
         return result;
     }
 
-    // Create struct type: {i8 subtype, i8 flags, i16 ref_count, i32 size, [N x i8] data}
-    // This matches eshkol_object_header_t followed by string data
     size_t str_len = str.length() + 1;  // Include null terminator
 
     llvm::ArrayType* str_array_type = llvm::ArrayType::get(int8Type(), str_len);
-    llvm::StructType* headered_str_type = llvm::StructType::get(
-        context_,
-        {int8Type(), int8Type(), int16Type(), int32Type(), str_array_type},
-        true  // packed for exact layout
-    );
-
-    // Create header constants
-    llvm::Constant* subtype_const = llvm::ConstantInt::get(int8Type(), subtype);
-    llvm::Constant* flags_const = llvm::ConstantInt::get(int8Type(), 0);
-    llvm::Constant* ref_count_const = llvm::ConstantInt::get(int16Type(), 0);
-    llvm::Constant* size_const = llvm::ConstantInt::get(int32Type(), (uint32_t)str_len);
 
     // Create the payload from explicit bytes.  ConstantDataArray::getString
     // treats an embedded NUL as the end of C-string text on this LLVM path,
@@ -537,11 +560,47 @@ llvm::Value* CodegenContext::internStringWithHeader(const std::string& str, uint
     llvm::Constant* str_data = llvm::ConstantArray::get(
         str_array_type, str_bytes);
 
-    // Create the complete struct initializer
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    // ABI v2 (32-byte header, 16-byte aligned across both 64-bit native and 32-bit wasm32):
+    // {i32 payload_size, i16 layout_id, i8 subtype, i8 flags, i64 object_id, i64 home, i64 aux, [N x i8] data}
+    // Use int64Type() (not ptrType()) for `home` so the packed header is always 32 bytes
+    // even on wasm32 where ptr is 4 bytes (otherwise static string literals shift by -4 bytes).
+    llvm::StructType* headered_str_type = llvm::StructType::get(
+        context_,
+        {int32Type(), int16Type(), int8Type(), int8Type(),
+         int64Type(), int64Type(), int64Type(), str_array_type},
+        true  // packed for exact layout
+    );
+    llvm::Constant* struct_init = llvm::ConstantStruct::get(
+        headered_str_type,
+        {llvm::ConstantInt::get(int32Type(), (uint32_t)str_len),
+         llvm::ConstantInt::get(int16Type(), 0),
+         llvm::ConstantInt::get(int8Type(), subtype),
+         llvm::ConstantInt::get(int8Type(), 0),
+         llvm::ConstantInt::get(int64Type(), 0),
+         llvm::ConstantInt::get(int64Type(), 0),
+         llvm::ConstantInt::get(int64Type(), 0),
+         str_data}
+    );
+    constexpr uint32_t kDataFieldIdx = 7;
+#else
+    // ABI v1 (8-byte header):
+    // {i8 subtype, i8 flags, i16 ref_count, i32 size, [N x i8] data}
+    llvm::StructType* headered_str_type = llvm::StructType::get(
+        context_,
+        {int8Type(), int8Type(), int16Type(), int32Type(), str_array_type},
+        true  // packed for exact layout
+    );
+    llvm::Constant* subtype_const = llvm::ConstantInt::get(int8Type(), subtype);
+    llvm::Constant* flags_const = llvm::ConstantInt::get(int8Type(), 0);
+    llvm::Constant* ref_count_const = llvm::ConstantInt::get(int16Type(), 0);
+    llvm::Constant* size_const = llvm::ConstantInt::get(int32Type(), (uint32_t)str_len);
     llvm::Constant* struct_init = llvm::ConstantStruct::get(
         headered_str_type,
         {subtype_const, flags_const, ref_count_const, size_const, str_data}
     );
+    constexpr uint32_t kDataFieldIdx = 4;
+#endif
 
     // Create global variable
     llvm::GlobalVariable* global_struct = new llvm::GlobalVariable(
@@ -552,11 +611,14 @@ llvm::Value* CodegenContext::internStringWithHeader(const std::string& str, uint
         struct_init,
         ".str_hdr"
     );
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    global_struct->setAlignment(llvm::Align(16));
+#endif
     global_struct->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
 
-    // GEP to get pointer to string data (field index 4, the array)
+    // GEP to get pointer to string data
     llvm::Constant* zero = llvm::ConstantInt::get(int32Type(), 0);
-    llvm::Constant* idx_data = llvm::ConstantInt::get(int32Type(), 4);
+    llvm::Constant* idx_data = llvm::ConstantInt::get(int32Type(), kDataFieldIdx);
     llvm::Constant* indices[] = {zero, idx_data, zero};
     llvm::Constant* str_ptr = llvm::ConstantExpr::getInBoundsGetElementPtr(
         headered_str_type, global_struct, indices

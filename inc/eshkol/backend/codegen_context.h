@@ -259,6 +259,52 @@ public:
     void emitSequenceFill(llvm::Value* sequence_tagged, llvm::Value* tagged_value,
                           const char* who);
 
+    // === Object Header Field Offsets (ADR-0012 Stage 3 Funnel) ===
+    //
+    // Single source of truth for negative byte offsets from a heap payload
+    // pointer back into the preceding object header. Under ABI v1 (8-byte
+    // header), returns -8/-7/-6/-4 (byte-identical IR). Under ABI v2 (32-byte
+    // header), returns the statically pinned offsets from memory_abi_v2.h.
+    enum class ObjectHeaderField {
+        Subtype,
+        Flags,
+        RefCount,
+        Size,
+        LayoutId,
+        ObjectId,
+        Home,
+        Aux
+    };
+
+    static constexpr int64_t headerFieldOffset(ObjectHeaderField field) {
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+        constexpr int64_t hdr_size = static_cast<int64_t>(sizeof(eshkol_object_header_v2_t));
+        switch (field) {
+            case ObjectHeaderField::Size:     return static_cast<int64_t>(offsetof(eshkol_object_header_v2_t, payload_size)) - hdr_size;
+            case ObjectHeaderField::LayoutId: return static_cast<int64_t>(offsetof(eshkol_object_header_v2_t, layout_id)) - hdr_size;
+            case ObjectHeaderField::Subtype:  return static_cast<int64_t>(offsetof(eshkol_object_header_v2_t, subtype)) - hdr_size;
+            case ObjectHeaderField::Flags:    return static_cast<int64_t>(offsetof(eshkol_object_header_v2_t, flags)) - hdr_size;
+            case ObjectHeaderField::ObjectId: return static_cast<int64_t>(offsetof(eshkol_object_header_v2_t, object_id)) - hdr_size;
+            case ObjectHeaderField::Home:     return static_cast<int64_t>(offsetof(eshkol_object_header_v2_t, home)) - hdr_size;
+            case ObjectHeaderField::Aux:      return static_cast<int64_t>(offsetof(eshkol_object_header_v2_t, aux)) - hdr_size;
+            case ObjectHeaderField::RefCount: return static_cast<int64_t>(offsetof(eshkol_object_header_v2_t, aux)) - hdr_size;
+        }
+#else
+        constexpr int64_t hdr_size = static_cast<int64_t>(sizeof(eshkol_object_header_t));
+        switch (field) {
+            case ObjectHeaderField::Subtype:  return static_cast<int64_t>(offsetof(eshkol_object_header_t, subtype)) - hdr_size;
+            case ObjectHeaderField::Flags:    return static_cast<int64_t>(offsetof(eshkol_object_header_t, flags)) - hdr_size;
+            case ObjectHeaderField::RefCount: return static_cast<int64_t>(offsetof(eshkol_object_header_t, ref_count)) - hdr_size;
+            case ObjectHeaderField::Size:     return static_cast<int64_t>(offsetof(eshkol_object_header_t, size)) - hdr_size;
+            case ObjectHeaderField::LayoutId:
+            case ObjectHeaderField::ObjectId:
+            case ObjectHeaderField::Home:
+            case ObjectHeaderField::Aux:      return -hdr_size;
+        }
+#endif
+        return -8;
+    }
+
     // === Region Write Barrier (ESH-0214c) ===
 
     /**
@@ -282,6 +328,22 @@ public:
                                         llvm::Value* tagged_value,
                                         const char* runtime_fn =
                                             "eshkol_region_write_barrier_into");
+
+    /**
+     * Slot form of emitRegionWriteBarrier for a store whose exact destination
+     * slot is known (vector-set! on a Scheme vector, set-car!, set-cdr!).
+     * Calls eshkol_region_write_barrier_slot_into, which defers promotion of a
+     * region object to the release of its region, so the stored object keeps
+     * its identity while the region is live.
+     *
+     * @param dst_ptr      Data pointer of the container.
+     * @param slot_ptr     Address of the tagged slot the result is stored into.
+     * @param tagged_value The value being stored (must be taggedValueType()).
+     * @return             The value to store into @p slot_ptr.
+     */
+    llvm::Value* emitRegionWriteBarrierSlot(llvm::Value* dst_ptr,
+                                            llvm::Value* slot_ptr,
+                                            llvm::Value* tagged_value);
 
     // === Runtime Guard Failure (catchable raise) ===
 

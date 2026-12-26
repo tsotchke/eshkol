@@ -1,0 +1,319 @@
+;;; machine/shader.esk -- Eshkol Machine Phase M1: Live S-Expression
+;;;   Differentiable Shader Compiler (Dual-Target: WGSL + Compiler-Native AD)
+;;;   and Live Shader / Telemetry Panes.
+;;;
+;;; A single S-expression SDF program compiles simultaneously to:
+;;;   1. Valid WebGPU WGSL fragment shader source (`machine-shader->wgsl`),
+;;;      with typed uniform struct and analytic SDF helper functions.
+;;;   2. A live Eshkol evaluator (`machine-shader-eval`) compatible with
+;;;      Eshkol's compiler-native `gradient` and `derivative` operators,
+;;;      enabling live inverse-graphics parameter fitting (`machine-shader-fit!`).
+;;;
+;;; Supported S-expression SDF DSL:
+;;;   Primitives:
+;;;     (circle x y r)          -- signed distance to circle of radius r
+;;;     (box x y hx hy)         -- signed distance to axis-aligned box
+;;;     (ring x y r w)          -- signed distance to ring of radius r, half-width w
+;;;   CSG / Smooth Blending:
+;;;     (union d1 d2)           -- min(d1, d2)
+;;;     (intersect d1 d2)       -- max(d1, d2)
+;;;     (subtract d1 d2)        -- max(d1, -d2)
+;;;     (smooth-union d1 d2 k)  -- smooth polynomial min (differentiable!)
+;;;   Scalar Arithmetic:
+;;;     (+ a b), (- a b), (- a), (* a b), (/ a b), (abs a), (sqrt a), (sin a), (cos a)
+;;;   Bindings:
+;;;     x, y                    -- pixel coordinates (relative to pane center)
+;;;     (param i)               -- i-th differentiable uniform parameter (0-indexed)
+;;;
+;;; All exported bindings use the `machine-` prefix.
+
+(require stdlib)
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+
+(provide
+  machine-shader-wgsl-expr
+  machine-shader->wgsl
+  machine-shader-eval
+  machine-shader-fit!
+  machine-make-shader-pane
+  machine-make-presence-pane)
+
+;; ── 1. S-Expression -> WGSL Expression Compiler ────────────────────────────
+
+(define (ms-num->wgsl n)
+  (let ((s (number->string (exact->inexact n))))
+    s))
+
+(define (machine-shader-wgsl-expr expr)
+  (cond
+    ((number? expr) (ms-num->wgsl expr))
+    ((eq? expr 'x) "p.x")
+    ((eq? expr 'y) "p.y")
+    ((pair? expr)
+     (let ((op (car expr)) (args (cdr expr)))
+       (cond
+         ((eq? op 'param)
+          (string-append "u.p" (number->string (car args))))
+         ((and (eq? op '+) (= (length args) 2))
+          (string-append "(" (machine-shader-wgsl-expr (car args)) " + "
+                         (machine-shader-wgsl-expr (cadr args)) ")"))
+         ((and (eq? op '-) (= (length args) 2))
+          (string-append "(" (machine-shader-wgsl-expr (car args)) " - "
+                         (machine-shader-wgsl-expr (cadr args)) ")"))
+         ((and (eq? op '-) (= (length args) 1))
+          (string-append "(-" (machine-shader-wgsl-expr (car args)) ")"))
+         ((and (eq? op '*) (= (length args) 2))
+          (string-append "(" (machine-shader-wgsl-expr (car args)) " * "
+                         (machine-shader-wgsl-expr (cadr args)) ")"))
+         ((and (eq? op '/) (= (length args) 2))
+          (string-append "(" (machine-shader-wgsl-expr (car args)) " / "
+                         (machine-shader-wgsl-expr (cadr args)) ")"))
+         ((and (eq? op 'abs) (= (length args) 1))
+          (string-append "abs(" (machine-shader-wgsl-expr (car args)) ")"))
+         ((and (eq? op 'sqrt) (= (length args) 1))
+          (string-append "sqrt(" (machine-shader-wgsl-expr (car args)) ")"))
+         ((and (eq? op 'sin) (= (length args) 1))
+          (string-append "sin(" (machine-shader-wgsl-expr (car args)) ")"))
+         ((and (eq? op 'cos) (= (length args) 1))
+          (string-append "cos(" (machine-shader-wgsl-expr (car args)) ")"))
+         ((and (eq? op 'circle) (= (length args) 3))
+          (string-append "sd_circle(vec2<f32>("
+                         (machine-shader-wgsl-expr (car args)) ", "
+                         (machine-shader-wgsl-expr (cadr args)) "), "
+                         (machine-shader-wgsl-expr (caddr args)) ")"))
+         ((and (eq? op 'box) (= (length args) 4))
+          (string-append "sd_box(vec2<f32>("
+                         (machine-shader-wgsl-expr (car args)) ", "
+                         (machine-shader-wgsl-expr (cadr args)) "), vec2<f32>("
+                         (machine-shader-wgsl-expr (caddr args)) ", "
+                         (machine-shader-wgsl-expr (cadddr args)) "))"))
+         ((and (eq? op 'ring) (= (length args) 4))
+          (string-append "sd_ring(vec2<f32>("
+                         (machine-shader-wgsl-expr (car args)) ", "
+                         (machine-shader-wgsl-expr (cadr args)) "), "
+                         (machine-shader-wgsl-expr (caddr args)) ", "
+                         (machine-shader-wgsl-expr (cadddr args)) ")"))
+         ((and (eq? op 'union) (= (length args) 2))
+          (string-append "min(" (machine-shader-wgsl-expr (car args)) ", "
+                         (machine-shader-wgsl-expr (cadr args)) ")"))
+         ((and (eq? op 'intersect) (= (length args) 2))
+          (string-append "max(" (machine-shader-wgsl-expr (car args)) ", "
+                         (machine-shader-wgsl-expr (cadr args)) ")"))
+         ((and (eq? op 'subtract) (= (length args) 2))
+          (string-append "max(" (machine-shader-wgsl-expr (car args)) ", -"
+                         (machine-shader-wgsl-expr (cadr args)) ")"))
+         ((and (eq? op 'smooth-union) (= (length args) 3))
+          (string-append "sd_smin(" (machine-shader-wgsl-expr (car args)) ", "
+                         (machine-shader-wgsl-expr (cadr args)) ", "
+                         (machine-shader-wgsl-expr (caddr args)) ")"))
+         (else (error "machine-shader-wgsl-expr: unknown op" op)))))
+    (else (error "machine-shader-wgsl-expr: invalid expression" expr))))
+
+(define (ms-uniform-fields n)
+  (let loop ((i 0) (acc ""))
+    (if (>= i n)
+        acc
+        (loop (+ i 1)
+              (string-append acc "  p" (number->string i) ": f32,\n")))))
+
+(define (machine-shader->wgsl expr num-params)
+  ;; Compile S-expression SDF into a complete WebGPU WGSL fragment shader.
+  (let ((body (machine-shader-wgsl-expr expr)))
+    (string-append
+      "struct Uniforms {\n"
+      "  resolution: vec2<f32>,\n"
+      (ms-uniform-fields num-params)
+      "};\n"
+      "@group(0) @binding(0) var<uniform> u: Uniforms;\n\n"
+      "fn sd_circle(p: vec2<f32>, r: f32) -> f32 { return length(p) - r; }\n"
+      "fn sd_ring(p: vec2<f32>, r: f32, w: f32) -> f32 { return abs(length(p) - r) - w; }\n"
+      "fn sd_box(p: vec2<f32>, b: vec2<f32>) -> f32 {\n"
+      "  let d = abs(p) - b;\n"
+      "  return length(max(d, vec2<f32>(0.0))) + min(max(d.x, d.y), 0.0);\n"
+      "}\n"
+      "fn sd_smin(a: f32, b: f32, k: f32) -> f32 {\n"
+      "  let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);\n"
+      "  return mix(b, a, h) - k * h * (1.0 - h);\n"
+      "}\n\n"
+      "@fragment\n"
+      "fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n"
+      "  let p = pos.xy - 0.5 * u.resolution;\n"
+      "  let d = " body ";\n"
+      "  let inside = select(0.0, 1.0, d <= 0.0);\n"
+      "  return vec4<f32>(inside * 0.77, inside * 0.36, inside * 0.56, 1.0);\n"
+      "}\n")))
+
+;; ── 2. AD-Compatible Live Evaluator ────────────────────────────────────────
+;; Evaluates the exact same S-expression SDF with any numeric/AD scalar type
+;; (f64, dual numbers, reverse-mode AD tape values).
+
+(define (ms-max a b) (if (> a b) a b))
+(define (ms-min a b) (if (< a b) a b))
+(define (ms-clamp v lo hi) (if (< v lo) lo (if (> v hi) hi v)))
+
+(define (ms-smin a b k)
+  (let* ((h (ms-clamp (+ 0.5 (* 0.5 (/ (- b a) k))) 0.0 1.0)))
+    (- (+ (* b (- 1.0 h)) (* a h)) (* k h (- 1.0 h)))))
+
+(define (ms-box dx dy hx hy)
+  (let* ((qx (- (abs dx) hx))
+         (qy (- (abs dy) hy))
+         (ox (ms-max qx 0.0))
+         (oy (ms-max qy 0.0))
+         (out-d (sqrt (+ (* ox ox) (* oy oy) 1e-12)))
+         (in-d  (ms-min (ms-max qx qy) 0.0)))
+    (+ out-d in-d)))
+
+(define (machine-shader-eval expr x y params)
+  (cond
+    ((number? expr) (exact->inexact expr))
+    ((eq? expr 'x) x)
+    ((eq? expr 'y) y)
+    ((pair? expr)
+     (let ((op (car expr)) (args (cdr expr)))
+       (cond
+         ((eq? op 'param) (vref params (car args)))
+         ((and (eq? op '+) (= (length args) 2))
+          (+ (machine-shader-eval (car args) x y params)
+             (machine-shader-eval (cadr args) x y params)))
+         ((and (eq? op '-) (= (length args) 2))
+          (- (machine-shader-eval (car args) x y params)
+             (machine-shader-eval (cadr args) x y params)))
+         ((and (eq? op '-) (= (length args) 1))
+          (- 0.0 (machine-shader-eval (car args) x y params)))
+         ((and (eq? op '*) (= (length args) 2))
+          (* (machine-shader-eval (car args) x y params)
+             (machine-shader-eval (cadr args) x y params)))
+         ((and (eq? op '/) (= (length args) 2))
+          (/ (machine-shader-eval (car args) x y params)
+             (machine-shader-eval (cadr args) x y params)))
+         ((and (eq? op 'abs) (= (length args) 1))
+          (abs (machine-shader-eval (car args) x y params)))
+         ((and (eq? op 'sqrt) (= (length args) 1))
+          (sqrt (machine-shader-eval (car args) x y params)))
+         ((and (eq? op 'sin) (= (length args) 1))
+          (sin (machine-shader-eval (car args) x y params)))
+         ((and (eq? op 'cos) (= (length args) 1))
+          (cos (machine-shader-eval (car args) x y params)))
+         ((and (eq? op 'circle) (= (length args) 3))
+          (let ((dx (machine-shader-eval (car args) x y params))
+                (dy (machine-shader-eval (cadr args) x y params))
+                (r  (machine-shader-eval (caddr args) x y params)))
+            (- (sqrt (+ (* dx dx) (* dy dy) 1e-12)) r)))
+         ((and (eq? op 'box) (= (length args) 4))
+          (ms-box (machine-shader-eval (car args) x y params)
+                  (machine-shader-eval (cadr args) x y params)
+                  (machine-shader-eval (caddr args) x y params)
+                  (machine-shader-eval (cadddr args) x y params)))
+         ((and (eq? op 'ring) (= (length args) 4))
+          (let ((dx (machine-shader-eval (car args) x y params))
+                (dy (machine-shader-eval (cadr args) x y params))
+                (r  (machine-shader-eval (caddr args) x y params))
+                (w  (machine-shader-eval (cadddr args) x y params)))
+            (- (abs (- (sqrt (+ (* dx dx) (* dy dy) 1e-12)) r)) w)))
+         ((and (eq? op 'union) (= (length args) 2))
+          (ms-min (machine-shader-eval (car args) x y params)
+                  (machine-shader-eval (cadr args) x y params)))
+         ((and (eq? op 'intersect) (= (length args) 2))
+          (ms-max (machine-shader-eval (car args) x y params)
+                  (machine-shader-eval (cadr args) x y params)))
+         ((and (eq? op 'subtract) (= (length args) 2))
+          (ms-max (machine-shader-eval (car args) x y params)
+                  (- 0.0 (machine-shader-eval (cadr args) x y params))))
+         ((and (eq? op 'smooth-union) (= (length args) 3))
+          (ms-smin (machine-shader-eval (car args) x y params)
+                   (machine-shader-eval (cadr args) x y params)
+                   (machine-shader-eval (caddr args) x y params)))
+         (else (error "machine-shader-eval: unknown op" op)))))
+    (else (error "machine-shader-eval: invalid expression" expr))))
+
+;; ── 3. Compiler-Native Inverse-Graphics Parameter Fitting ──────────────────
+;; Fits shader parameter tensor `init-params` to match a list of
+;; `(x y target-sdf)` observation triples using Eshkol's built-in `gradient`.
+
+(define (ms-loss expr samples p)
+  (let loop ((ss samples) (acc 0.0))
+    (if (null? ss)
+        (/ acc (exact->inexact (length samples)))
+        (let* ((s (car ss))
+               (px (car s))
+               (py (cadr s))
+               (td (caddr s))
+               (d  (machine-shader-eval expr px py p))
+               (e  (- d td)))
+          (loop (cdr ss) (+ acc (* e e)))))))
+
+(define (machine-shader-fit! expr init-params samples lr steps)
+  (let ((n (vector-length init-params)))
+    (let loop ((k 0) (p init-params))
+      (if (>= k steps)
+          p
+          (let* ((g (gradient (lambda (v) (ms-loss expr samples v)) p))
+                 (next (make-tensor (list n) 0.0)))
+            (let iloop ((i 0))
+              (if (< i n)
+                  (begin
+                    (tensor-set! next i (- (vref p i) (* lr (vref g i))))
+                    (iloop (+ i 1)))))
+            (loop (+ k 1) next))))))
+
+;; ── 4. Live Differentiable Shader Pane & Presence Telemetry Pane ───────────
+
+(define (machine-make-shader-pane id title rect expr params)
+  ;; State vector: #(expr params wgsl-string)
+  (let* ((wgsl (machine-shader->wgsl expr (vector-length params)))
+         (st (vector expr params wgsl)))
+    (machine-make-pane
+      id
+      title
+      rect
+      st
+      (lambda (win r s theme)
+        (let* ((sh (vector-ref s 0))
+               (ps (vector-ref s 1))
+               (rx (+ (vector-ref r 0) 2))
+               (ry (+ (vector-ref r 1) 14))
+               (rw (- (vector-ref r 2) 4))
+               (rh (- (vector-ref r 3) 16))
+               (cx (/ rw 2.0))
+               (cy (/ rh 2.0))
+               (ac (cdr (assq 'accent theme)))
+               (fg (cdr (assq 'fg theme)))
+               (bg (cdr (assq 'pane-bg theme))))
+          (let yloop ((py 0))
+            (if (< py rh)
+                (begin
+                  (let xloop ((px 0))
+                    (if (< px rw)
+                        (let ((d (machine-shader-eval sh (- px cx) (- py cy) ps)))
+                          (cond
+                            ((<= d -1.5) (window-set-pixel! win (+ rx px) (+ ry py) ac))
+                            ((<= d  1.5) (window-set-pixel! win (+ rx px) (+ ry py) fg))
+                            (else        (window-set-pixel! win (+ rx px) (+ ry py) bg)))
+                          (xloop (+ px 1)))))
+                  (yloop (+ py 1)))))))
+      expr)))
+
+(define (machine-make-presence-pane id rect label status-fn)
+  ;; Live presence / ICC telemetry pane: calls `(status-fn)` safely inside
+  ;; `guard` on every frame so external telemetry never crashes the desktop.
+  (machine-make-pane
+    id
+    label
+    rect
+    (vector status-fn)
+    (lambda (win r s theme)
+      (let* ((fn (vector-ref s 0))
+             (x  (+ (vector-ref r 0) 6))
+             (y  (+ (vector-ref r 1) 18))
+             (fg (cdr (assq 'fg theme)))
+             (lines (guard (e (#t (list "TELEMETRY OFFLINE")))
+                      (fn))))
+        (let loop ((ls lines) (cy y))
+          (if (and (pair? ls) (< cy (+ (vector-ref r 1) (vector-ref r 3) -8)))
+              (begin
+                (media-draw-text! win x cy (car ls) fg 1)
+                (loop (cdr ls) (+ cy 10)))))))
+    '(lambda (win r s theme) (draw-presence-pane win r s theme))))

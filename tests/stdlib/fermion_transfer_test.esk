@@ -1,0 +1,171 @@
+;;; fermion_transfer_test.esk -- Exact Rational Verification of:
+;;;   1. Theorem 124 (transfer.md): Consecutive generalized Plucker norm bounds
+;;;      (1/r)*w_{2r-1} <= w_{2r} <= ((b-2r+1)(b+2r)/(2r)^2)*w_{2r-1}, exact
+;;;      spin-l sector probability inversion (p_l >= 0, sum p_l = 1), and
+;;;      exact saturation of the lower bound 1/r.
+;;;   2. Theorem 125 (D(W) + d = N) & Logical Weight Enumerator Transform on:
+;;;      - 5-qubit Repetition code (N=5, d=1, D(W)=4, L_1=5, E_W[w_4] = 5/3)
+;;;      - 5-qubit Perfect [[5,1,3]] Laflamme code (N=5, d=3, D(W)=2, L_3=15,
+;;;        E_W[w_2] = 5/4, w_3 = w_4 = w_5 = 0!)
+;;;   3. Extensive Preparation Separation: independent copies have w_N = 1/2
+;;;      while bound pure copies have w_N = 0 (and w_j = 0 for all j > N-d).
+;;;   4. Approximate QEC Knill-Laflamme violation norm KL_err^2(W, s) = 3*E_W[w_{N-s}].
+
+(require core.fermion_transfer)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+;; ── 1. Theorem 124 Sharpness Witness (N=4, M=8, r=2, b=4) ──────────────────
+;; Equal superposition of two determinants on disjoint 4-sets: {0,1,2,3} and {4,5,6,7}.
+;; Transfers above 4 are impossible; w_4 / w_3 MUST hit the exact lower bound 1/2!
+(define sharp-psi (list (cons 15 ft-c-one) (cons 240 ft-c-one)))
+(define sharp-spec (ft-transfer-spectrum sharp-psi 4))
+(define sharp-sectors (ft-invert-spin-sectors sharp-spec))
+
+(check "thm124-sharpness-bounds-hold"
+       (ft-check-thm124-bounds sharp-spec 4))
+
+(check "thm124-sharpness-saturates-1-over-r"
+       (and (> (vector-ref sharp-spec 3) 0)
+            (= (vector-ref sharp-spec 4) (/ (vector-ref sharp-spec 3) 2))))
+
+(check "thm124-spin-sectors-nonnegative-and-sum-to-1"
+       (let ((s (let loop ((xs sharp-sectors) (acc 0))
+                  (if (null? xs) acc (loop (cdr xs) (+ acc (cdr (car xs)))))))
+             (all-nonneg (let loop ((xs sharp-sectors))
+                           (cond ((null? xs) #t)
+                                 ((< (cdr (car xs)) 0) #f)
+                                 (else (loop (cdr xs)))))))
+         (and all-nonneg (= s 1))))
+
+;; ── 2. 5-Qubit Repetition Code (N=5, d=1, D(W)=4, L_1=5, E[w_4]=5/3) ──────
+(define rep0 (ft-spin-code-state 5 (list (cons 0 ft-c-one))))
+(define rep1 (ft-spin-code-state 5 (list (cons 31 ft-c-one))))
+(define rep-plus (ft-state-lincomb ft-c-one rep0 ft-c-one rep1))
+
+;; Computational basis states alone have D = 0 (single determinants), while
+;; superposition |0_L> + |1_L> exposes D(W) = 4 (transfer.md §4!).
+(check "rep5-basis-det-vs-superposition-degree"
+       (and (= (ft-transfer-degree (ft-transfer-spectrum rep0 5)) 0)
+            (= (ft-transfer-degree (ft-transfer-spectrum rep-plus 5)) 4)))
+
+(check "rep5-thm125-D-plus-d-equals-N-and-mean-w4"
+       (and (= (ft-code-expected-transfer rep0 rep1 4) (/ 5 3))
+            (= (ft-code-expected-transfer rep0 rep1 5) 0)
+            (= (ft-code-kl-violation-norm2 rep0 rep1 5 1) 5)))
+
+(check "rep5-independent-top-transfer-is-half"
+       (= (ft-independent-top-transfer rep0 rep1 5) (/ 1 2)))
+
+;; ── 3. 5-Qubit Perfect [[5,1,3]] Laflamme Code (N=5, d=3, D(W)=2, L_3=15) ──
+;; Canonical [[5,1,3]] stabilizers: XZZXI, IXZZX, XIXZZ, ZXIXZ.
+;; |0_L> = (1/4)( |00000> + |10010> + |01001> + |10100> + |01010> - |11011>
+;;              - |00110> - |11000> - |11101> - |00011> - |11110> - |01111>
+;;              - |10001> - |01100> - |10111> + |00101> )
+;; |1_L> = X^{otimes 5} |0_L> (bit-flipped masks, exact Hodge partner!).
+(define laflamme-terms-0
+  (list (cons #b00000 ft-c-one)
+        (cons #b10010 ft-c-one)
+        (cons #b01001 ft-c-one)
+        (cons #b10100 ft-c-one)
+        (cons #b01010 ft-c-one)
+        (cons #b11011 (ft-c -1 0))
+        (cons #b00110 (ft-c -1 0))
+        (cons #b11000 (ft-c -1 0))
+        (cons #b11101 (ft-c -1 0))
+        (cons #b00011 (ft-c -1 0))
+        (cons #b11110 (ft-c -1 0))
+        (cons #b01111 (ft-c -1 0))
+        (cons #b10001 (ft-c -1 0))
+        (cons #b01100 (ft-c -1 0))
+        (cons #b10111 (ft-c -1 0))
+        (cons #b00101 ft-c-one)))
+
+(define laflamme-terms-1
+  (map (lambda (t) (cons (bitwise-xor 31 (car t)) (cdr t))) laflamme-terms-0))
+
+(define laf0 (ft-spin-code-state 5 laflamme-terms-0))
+(define laf1 (ft-spin-code-state 5 laflamme-terms-1))
+
+;; Theorem 125 for [[5,1,3]]:
+;;   d = 3  =>  D(W) = N - d = 2!
+;;   All transfer orders j = 3, 4, 5 vanish identically on EVERY pure state in W!
+;;   At s = d = 3, L_3 = 30 (30 weight-3 logical Paulis, 18 weight-5) =>
+;;     E_W[w_{5-3}] = E_W[w_2] = (2^{1-3} / 3) * 30 = (1/12) * 30 = 5/2!
+;;   And KL violation squared norm at s=1, 2 is 0, at s=3 is 3*(5/2) = 15/2!
+(define laf-e2 (ft-code-expected-transfer laf0 laf1 2))
+(define laf-e3 (ft-code-expected-transfer laf0 laf1 3))
+(define laf-e4 (ft-code-expected-transfer laf0 laf1 4))
+(define laf-e5 (ft-code-expected-transfer laf0 laf1 5))
+
+(check "laflamme-513-thm125-forbidden-orders-3-4-5-vanish"
+       (and (= laf-e3 0) (= laf-e4 0) (= laf-e5 0)))
+
+(check "laflamme-513-thm125-exact-L3-30-gives-mean-w2-5-over-2"
+       (= laf-e2 (/ 5 2)))
+
+(check "laflamme-513-approx-qec-kl-violation-norms"
+       (and (= (ft-code-kl-violation-norm2 laf0 laf1 5 1) 0)
+            (= (ft-code-kl-violation-norm2 laf0 laf1 5 2) 0)
+            (= (ft-code-kl-violation-norm2 laf0 laf1 5 3) (/ 15 2))))
+
+(check "laflamme-513-extensive-preparation-gap-independent-half-vs-bound-zero"
+       (and (= (ft-independent-top-transfer laf0 laf1 5) (/ 1 2))
+            (= laf-e5 0)))
+
+;; ── 4. Exact Approximate-QEC Perturbation Curve on [[5,1,3]] ───────────────
+;; Perturb |0_L> -> |0_L> + eps*|11111> (breaking exact QEC distance d=3) for
+;; exact rationals eps = 0, 1/10, 1/5 and verify that the Knill-Laflamme
+;; violation norm KL_err^2(W_eps, s=1) = 3 * E_W[w_4] grows monotonically
+;; from 0 (exact QEC) to strictly positive exact rationals!
+(define err-ket (ft-spin-code-state 5 (list (cons #b11111 ft-c-one))))
+(define laf0-p1 (ft-state-lincomb ft-c-one laf0 (ft-c (/ 1 10) 0) err-ket))
+(define laf0-p2 (ft-state-lincomb ft-c-one laf0 (ft-c (/ 1 5) 0) err-ket))
+(define kl-eps0 (ft-code-kl-violation-norm2 laf0    laf1 5 1))
+(define kl-eps1 (ft-code-kl-violation-norm2 laf0-p1 laf1 5 1))
+(define kl-eps2 (ft-code-kl-violation-norm2 laf0-p2 laf1 5 1))
+
+(check "approx-qec-kl-violation-monotone-in-perturbation"
+       (and (= kl-eps0 0)
+            (> kl-eps1 0)
+            (> kl-eps2 kl-eps1)))
+
+;; ── 5. 7-Qubit Steane [[7,1,3]] CSS Code (N=7, d=3, D(W)=4, L_3=21, E[w_4]=7/4)
+;; Even-weight [7,4,3] Hamming codewords for |0_L> (8 computational basis kets)
+;; and odd-weight bit-complemented codewords for |1_L> (exact Hodge partner!).
+(define steane-0-masks
+  (list #b0000000 #b1010101 #b0110011 #b1100110
+        #b0001111 #b1011010 #b0111100 #b1101001))
+(define steane-1-masks
+  (map (lambda (m) (bitwise-xor 127 m)) steane-0-masks))
+(define steane0 (ft-spin-code-state 7 (map (lambda (m) (cons m ft-c-one)) steane-0-masks)))
+(define steane1 (ft-spin-code-state 7 (map (lambda (m) (cons m ft-c-one)) steane-1-masks)))
+
+;; Verify Theorem 125 (D(W) + d = 7 => D(W) = 4): orders 5, 6, 7 vanish,
+;; order 4 hits exact 7/4 = (2^{1-3}/3)*21 (matching transfer.md §4 table!),
+;; and independent top transfer is 1/2!
+(check "steane-713-thm125-forbidden-orders-5-6-7-vanish"
+       (and (= (ft-code-expected-transfer steane0 steane1 5) 0)
+            (= (ft-code-expected-transfer steane0 steane1 6) 0)
+            (= (ft-code-expected-transfer steane0 steane1 7) 0)))
+
+(check "steane-713-thm125-exact-L3-21-gives-mean-w4-7-over-4"
+       (and (= (ft-code-expected-transfer steane0 steane1 4) (/ 7 4))
+            (= (ft-code-kl-violation-norm2 steane0 steane1 7 3) (/ 21 4))))
+
+(check "steane-713-independent-top-transfer-is-half"
+       (= (ft-independent-top-transfer steane0 steane1 7) (/ 1 2)))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

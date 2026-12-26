@@ -552,7 +552,12 @@ if __name__ == "__main__":
     sys.exit(main(sys.argv[1]))
 PYSRC
 
-"$CC" -O0 -I"$INC_DIR" -I"$BUILD_DIR/generated" "$WORK/abi_harness.c" -o "$WORK/abi_harness" \
+ABI_V2_FLAG=""
+if [ -f "$BUILD_DIR/CMakeCache.txt" ] && grep -q "^ESHKOL_MEMORY_ABI_V2:BOOL=ON" "$BUILD_DIR/CMakeCache.txt"; then
+    ABI_V2_FLAG="-DESHKOL_MEMORY_ABI_V2_ENABLED=1"
+fi
+
+"$CC" -O0 $ABI_V2_FLAG -I"$INC_DIR" -I"$BUILD_DIR/generated" "$WORK/abi_harness.c" -o "$WORK/abi_harness" \
     $( [ "$(uname -s)" = "Darwin" ] || echo -ldl ) \
     > "$WORK/harness_build.log" 2>&1 \
     || { sed -n '1,40p' "$WORK/harness_build.log"; fail "could not build the C ABI harness"; }

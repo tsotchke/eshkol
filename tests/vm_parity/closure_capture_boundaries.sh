@@ -14,10 +14,10 @@ TRACE_DIR="${TRACE_DIR:-$ROOT_DIR/scripts/icc_traces}"
 eshkol_evidence_abs_var TRACE_DIR "$ROOT_DIR" || exit $?
 TRACE_FILE="$TRACE_DIR/closure_capture_boundaries.jsonl"
 mkdir -p "$TRACE_DIR"
-: > "$TRACE_FILE"
+: > "${TRACE_FILE:?}"
 
 emit_trace() {
-    printf '{"kind":"vm_parity","name":"closure_capture_%s","value":"PASS","snippet":"native/vm-src/vm-eskb boundary matched","confidence":0.95}\n' "$1" >> "$TRACE_FILE"
+    printf '{"kind":"vm_parity","name":"closure_capture_%s","value":"PASS","snippet":"native/vm-src/vm-eskb boundary matched","confidence":0.95}\n' "$1" >> "${TRACE_FILE:?}"
 }
 
 python3 "$ROOT_DIR/tests/vm_parity/generate_closure_capture_regressions.py" "$WORK_DIR"

@@ -84,8 +84,34 @@ WASM_ABI_GEOMETRY = {
     "taggedValueDataOffset": 8,
     "taggedValuePaddingOffset": 4,
 }
+WASM_ABI_GEOMETRY_V2 = {
+    "abiVersion": 2,
+    "pointerWidth": 4,
+    "objectHeaderSize": 32,
+    "objectHeaderAlign": 16,
+    "objectPayloadAlign": 16,
+    "objectSubtypeOffset": 6,
+    "objectFlagsOffset": 7,
+    "objectRefCountOffset": 0xFFFFFFFF,
+    "objectSizeOffset": 0,
+    "objectLayoutIdOffset": 4,
+    "objectIdOffset": 8,
+    "objectHomeOffset": 16,
+    "objectAuxOffset": 24,
+    "taggedValueSize": 16,
+    "taggedValueAlign": 8,
+    "taggedValueTypeOffset": 0,
+    "taggedValueFlagsOffset": 1,
+    "taggedValueReservedOffset": 2,
+    "taggedValueDataOffset": 8,
+    "taggedValuePaddingOffset": 4,
+}
 _WASM_ABI_GEOMETRY_RE = re.compile(
     r"const\s+wasmAbiGeometry\s*=\s*Object\.freeze\(\s*\{(?P<body>.*?)\}\s*\)",
+    re.DOTALL,
+)
+_WASM_ABI_GEOMETRY_V2_RE = re.compile(
+    r"const\s+wasmAbiGeometryV2\s*=\s*Object\.freeze\(\s*\{(?P<body>.*?)\}\s*\)",
     re.DOTALL,
 )
 _WASM_ABI_GEOMETRY_FIELD_RE = re.compile(
@@ -93,9 +119,9 @@ _WASM_ABI_GEOMETRY_FIELD_RE = re.compile(
 )
 
 
-def extract_wasm_abi_geometry(js_text: str) -> dict[str, int] | None:
+def extract_wasm_abi_geometry(js_text: str, regex: re.Pattern[str] = _WASM_ABI_GEOMETRY_RE) -> dict[str, int] | None:
     """Extract the literal geometry object used by a JS glue file."""
-    match = _WASM_ABI_GEOMETRY_RE.search(js_text)
+    match = regex.search(js_text)
     if not match:
         return None
     return {
@@ -104,19 +130,35 @@ def extract_wasm_abi_geometry(js_text: str) -> dict[str, int] | None:
     }
 
 
-def validate_wasm_abi_geometry(js_text: str) -> list[str]:
-    """Return contract violations for one JS glue file's ABI geometry."""
-    actual = extract_wasm_abi_geometry(js_text)
+def _check_geometry_table(actual: dict[str, int] | None, expected_table: dict[str, int], label: str) -> list[str]:
     if actual is None:
-        return ["missing const wasmAbiGeometry = Object.freeze({ ... })"]
+        return [f"missing const {label} = Object.freeze({{ ... }})"]
     failures: list[str] = []
-    for name, expected in WASM_ABI_GEOMETRY.items():
+    for name, expected in expected_table.items():
         if name not in actual:
-            failures.append(f"{name}: missing (expected {expected})")
+            failures.append(f"{label}.{name}: missing (expected {expected})")
         elif actual[name] != expected:
-            failures.append(f"{name}: expected {expected}, got {actual[name]}")
-    for name in sorted(set(actual) - set(WASM_ABI_GEOMETRY)):
-        failures.append(f"{name}: unexpected geometry field")
+            failures.append(f"{label}.{name}: expected {expected}, got {actual[name]}")
+    for name in sorted(set(actual) - set(expected_table)):
+        failures.append(f"{label}.{name}: unexpected geometry field")
+    return failures
+
+
+def validate_wasm_abi_geometry(js_text: str) -> list[str]:
+    """Return contract violations for one JS glue file's ABI v1 & v2 geometries."""
+    failures = _check_geometry_table(
+        extract_wasm_abi_geometry(js_text, _WASM_ABI_GEOMETRY_RE),
+        WASM_ABI_GEOMETRY,
+        "wasmAbiGeometry",
+    )
+    if _WASM_ABI_GEOMETRY_V2_RE.search(js_text) is not None:
+        failures.extend(
+            _check_geometry_table(
+                extract_wasm_abi_geometry(js_text, _WASM_ABI_GEOMETRY_V2_RE),
+                WASM_ABI_GEOMETRY_V2,
+                "wasmAbiGeometryV2",
+            )
+        )
     return failures
 
 # Smoke programs — each picks a different runtime surface. Add new programs
@@ -640,11 +682,23 @@ def selftest_geometry() -> list[str]:
     if not validate_wasm_abi_geometry(wrong):
         failures.append("deliberately wrong objectHeaderSize was accepted")
 
+    fields_v2 = "\n".join(f"            {name}: {value},"
+                          for name, value in WASM_ABI_GEOMETRY_V2.items())
+    valid_v2 = valid + f"\nconst wasmAbiGeometryV2 = Object.freeze({{\n{fields_v2}\n        }});"
+    if validate_wasm_abi_geometry(valid_v2):
+        failures.append("valid v2 geometry rejected")
+    wrong_v2 = valid_v2.replace("objectHeaderSize: 32", "objectHeaderSize: 33", 1)
+    if not validate_wasm_abi_geometry(wrong_v2):
+        failures.append("deliberately wrong v2 objectHeaderSize was accepted")
+
     for js in JS_FILES:
         if not js.exists():
             failures.append(f"required JS glue file not found: {js}")
             continue
-        for failure in validate_wasm_abi_geometry(js.read_text()):
+        js_text = js.read_text()
+        if _WASM_ABI_GEOMETRY_V2_RE.search(js_text) is None:
+            failures.append(f"{js.relative_to(REPO_ROOT)}: missing wasmAbiGeometryV2")
+        for failure in validate_wasm_abi_geometry(js_text):
             failures.append(f"{js.relative_to(REPO_ROOT)}: {failure}")
     return failures
 

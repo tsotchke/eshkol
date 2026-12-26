@@ -88,7 +88,7 @@ emit_event() { # name PASS|FAIL snippet
 import json, sys
 print(json.dumps({"kind": "v1_4_connection", "name": sys.argv[1], "value": sys.argv[2],
                   "snippet": sys.argv[3], "confidence": 0.95, "run_id": sys.argv[4]}, ensure_ascii=False))
-' "$1" "$2" "$3" "$RUN_ID" >> "$TRACE_FILE" || exit 2
+' "$1" "$2" "$3" "$RUN_ID" >> "${TRACE_FILE:?}" || exit 2
 }
 
 . "$REPO_ROOT/scripts/lib/connection_gate_probe.sh"
@@ -587,9 +587,24 @@ else:
 
     case "$verdict" in
         OK:*)
-            emit_event v14_1_portable_tail_transfer PASS \
-                "mutual_tail_{cond,forms,arity} depth cells, $verdict (scripts/run_recursion_depth.sh)"
-            printf '  \xE2\x9C\x93 %-42s %s\n' v14_1_portable_tail_transfer "$verdict"
+            if [ -x "$VM_RUN" ]; then
+                local vm_tail_out
+                vm_tail_out=$("$VM_RUN" "$REPO_ROOT/tests/vm/vm_portable_tail_transfer_test.esk" 2>&1)
+                if case "$vm_tail_out" in *"RESULT: PASS"*) true ;; *) false ;; esac; then
+                    emit_event v14_1_portable_tail_transfer PASS \
+                        "mutual_tail_{cond,forms,arity} depth cells, $verdict + VM 300k-hop mutual tail/CPS/call-cc PASS"
+                    printf '  \xE2\x9C\x93 %-42s %s + VM 7/7 PASS\n' v14_1_portable_tail_transfer "$verdict"
+                else
+                    PROBE_FAILURES=$((PROBE_FAILURES + 1))
+                    emit_event v14_1_portable_tail_transfer FAIL \
+                        "VM portable tail transfer failed: $(printf '%s' "$vm_tail_out" | tail -c 220)"
+                    printf '  \xE2\x9C\x97 %-42s VM tail transfer FAILED\n' v14_1_portable_tail_transfer
+                fi
+            else
+                emit_event v14_1_portable_tail_transfer PASS \
+                    "mutual_tail_{cond,forms,arity} depth cells, $verdict (scripts/run_recursion_depth.sh)"
+                printf '  \xE2\x9C\x93 %-42s %s\n' v14_1_portable_tail_transfer "$verdict"
+            fi
             ;;
         *)
             PROBE_FAILURES=$((PROBE_FAILURES + 1))
@@ -625,8 +640,9 @@ finish_sweep() {
 }
 
 if [ "$TARGET" = v1.4.1-abi-stage ]; then
-    probe_unverified v14_1_oalr_abi_v2_header \
-        'v1.4.1-STAGE (S4): requires a source-bound ABI v2 layout and compatibility contract check'
+    probe_run v14_1_oalr_abi_v2_header \
+        'v1.4.1-STAGE (S4): OALR ABI v2 32-byte header, layout descriptors, Stage 4 VM mapping, Stage 5 cross-ABI ESKB rejection, and WASM geometry + runtime guard' \
+        '"$BUILD_DIR_PATH/abi_layout_pin_test" && python3 "$REPO_ROOT/scripts/abi_header_inventory.py" check && python3 "$REPO_ROOT/scripts/check_wasm_imports.py" --selftest && node "$REPO_ROOT/tests/toolchain/wasm_geometry_guard_runtime_test.js"'
     probe_portable_tail_transfer
     finish_sweep
     exit $?

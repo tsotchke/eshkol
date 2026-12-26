@@ -116,7 +116,7 @@ for test_file in tests/memory/*.esk; do
     elif expected_compile_error=$(memory_expected_compile_error "$test_file"); [ -n "$expected_compile_error" ]; then
         # A declared compile refusal passes only for the intended diagnostic,
         # the compiler's ordinary error exit, and no emitted executable.
-        if ./$BUILD_DIR/eshkol-run -L./$BUILD_DIR "$test_file" -o "$ESHKOL_TEST_BIN" > "$ESHKOL_TEST_COMPILE_LOG" 2>&1; then
+        if ./$BUILD_DIR/eshkol-run -L./$BUILD_DIR "$test_file" -o "$ESHKOL_TEST_BIN" > "${ESHKOL_TEST_COMPILE_LOG:?}" 2>&1; then
             # Compilation succeeded but should have failed
             echo -e "${RED}❌ SHOULD HAVE FAILED${NC}"
             FAILED_TESTS+=("$test_name (expected compile error)")

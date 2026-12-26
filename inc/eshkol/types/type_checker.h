@@ -15,6 +15,8 @@
 #include "eshkol/types/hott_types.h"
 #include "eshkol/types/dependent.h"
 #include "eshkol/types/quantum_types.h"
+#include "eshkol/types/post_cubical.h"
+#include "eshkol/types/witness_reflection.h"
 #include "eshkol/eshkol.h"
 #include <eshkol/util/continuation_task.h>
 #include <vector>
@@ -995,6 +997,31 @@ private:
     // Quantum signatures (ADR-0048): core.quantum primitives and every
     // definition whose annotations mention qreg/qidx/qregion.
     quantum::Registry quantum_;
+    // Post-Cubical metavariable store (ADR-0066): Miller pattern unification
+    // with occurs check for implicit arguments & directed interval constraints.
+    post_cubical::MetaStore meta_store_;
+public:
+    post_cubical::MetaStore& metaStore() { return meta_store_; }
+    const post_cubical::MetaStore& metaStore() const { return meta_store_; }
+
+    /** Validate directed interval lifetime ordering r1 ⊑ r2 in monotone lattice 2. */
+    bool checkDirectedOrder(const post_cubical::DirFormula& lhs,
+                            const post_cubical::DirFormula& rhs) const;
+
+    /** TCB witness-checked reflection hooks (ADR-0066 Phase 5): verify an
+     *  external algebraic/LP/interval certificate in O(witness) inside the
+     *  type checker and record a type error if the witness is invalid/forged. */
+    bool verifyGroebnerWitness(const eshkol::types::ExactPoly& target,
+                               const std::vector<eshkol::types::ExactPoly>& generators,
+                               const std::vector<eshkol::types::ExactPoly>& cofactors);
+    bool verifyFarkasWitness(const std::vector<std::vector<eshkol::types::ExactRat>>& A,
+                             const std::vector<eshkol::types::ExactRat>& b,
+                             const std::vector<eshkol::types::ExactRat>& y);
+    bool verifyIntervalWitness(eshkol::types::ExactRat inner_lo,
+                               eshkol::types::ExactRat inner_hi,
+                               eshkol::types::ExactRat outer_lo,
+                               eshkol::types::ExactRat outer_hi);
+private:
     /** Fatal reporter handed to the quantum checks. */
     quantum::ViolationReporter quantumReporter();
     /** A linear value computed and dropped in a sequence is a discard. */

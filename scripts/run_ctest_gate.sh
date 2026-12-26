@@ -191,11 +191,12 @@ else
     eshkol_checked_rm "$JUNIT"
 fi
 
-eshkol_require_output_file_path "$RUN_LOG"
 if [ "$HAVE_JUNIT" -eq 1 ]; then
+    eshkol_require_output_file_path "$RUN_LOG"
     ctest --test-dir "$BUILD_DIR" --output-on-failure --output-junit "$JUNIT" \
         ${EXTRA_ARGS+"${EXTRA_ARGS[@]}"} >"$RUN_LOG" 2>&1
 else
+    eshkol_require_output_file_path "$RUN_LOG"
     ctest --test-dir "$BUILD_DIR" --output-on-failure \
         ${EXTRA_ARGS+"${EXTRA_ARGS[@]}"} >"$RUN_LOG" 2>&1
 fi
@@ -234,7 +235,7 @@ else
                    : "FAIL";
             print "$n\t$ok\t$verdict in ${secs}s\n";
         }
-    ' "$RUN_LOG" > "$RESULTS"
+    ' "$RUN_LOG" > "${RESULTS:?}"
 fi
 
 COUNTS_FILE="$RUN_DIR/ctest-counts.tsv"

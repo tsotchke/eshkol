@@ -132,7 +132,7 @@ emit_event() {
     esc_value=$(json_escape "$value")
     esc_snippet=$(json_escape "$snippet")
     printf '{"kind":"recursion_depth","name":"%s","value":"%s","snippet":"%s","confidence":0.95}\n' \
-        "$esc_name" "$esc_value" "$esc_snippet" >> "$TRACE_FILE"
+        "$esc_name" "$esc_value" "$esc_snippet" >> "${TRACE_FILE:?}"
 }
 
 # raw_verdict rc out -> PASS|WRONG-VALUE|CLEAN-LIMIT|SILENT-CRASH|HANG
@@ -282,7 +282,7 @@ if [ -s "$SAFE_TMP" ]; then
         emit_event "max_safe_${k}" "$d" "$k max safe depth $d"
     done
 fi
-rm -f "$SAFE_TMP"
+rm -f "${SAFE_TMP:?}"
 
 echo
 echo "recursion_depth summary: total=$total pass=$npass clean_limit=$nlimit xknown=$nxknown fail=$nfail"
