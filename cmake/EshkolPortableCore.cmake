@@ -175,7 +175,12 @@ target_compile_definitions(eshkol-portable-core PUBLIC
     ESHKOL_LLVM_FREE_BUILD=1
 )
 if(UNIX AND NOT APPLE)
-    target_link_libraries(eshkol-portable-core PUBLIC m pthread dl)
+    find_package(OpenSSL QUIET)
+    if(OpenSSL_FOUND)
+        target_link_libraries(eshkol-portable-core PUBLIC m pthread dl OpenSSL::Crypto)
+    else()
+        target_link_libraries(eshkol-portable-core PUBLIC m pthread dl crypto)
+    endif()
 elseif(APPLE)
     target_link_libraries(eshkol-portable-core PUBLIC m pthread "-framework Security")
 elseif(WIN32)

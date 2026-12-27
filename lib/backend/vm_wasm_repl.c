@@ -23,9 +23,35 @@ static ReplSession* g_session = NULL;
 static int vm_wasm_linear_check(const char* source, const char* source_name) {
     (void)source_name;
     if (!source) return 0;
-    if (vm_source_carries_linear_annotation(source)) {
-        fprintf(stderr, "ERROR: linear (no-cloning) annotations require the hosted type checker\n");
-        return 1;
+    /* Check only genuine linear/quantum types & forms (allow plain non-linear
+     * `(define-type MyInt integer)` such as 98_zero_waivers_closure.esk). */
+    static const char* const kLinearTypes[] = { "Qubit", "Handle", "Stream", "qreg", "qregion" };
+    static const char* const kQuantumForms[] = {
+        "qalloc", "define-quantum-region", "with-quantum-region", "call-with-quantum-region"
+    };
+    for (const char* p = source; *p; ++p) {
+        const char* code = vm_skip_inert_text(p);
+        if (code != p) {
+            if (!*code) break;
+            p = code - 1;
+            continue;
+        }
+        if (p == source || !vm_word_char(p[-1])) {
+            for (size_t i = 0; i < sizeof(kQuantumForms) / sizeof(kQuantumForms[0]); ++i) {
+                size_t len = strlen(kQuantumForms[i]);
+                if (strncmp(p, kQuantumForms[i], len) == 0 && !vm_word_char(p[len])) {
+                    fprintf(stderr, "ERROR: linear (no-cloning) annotations require the hosted type checker\n");
+                    return 1;
+                }
+            }
+            for (size_t i = 0; i < sizeof(kLinearTypes) / sizeof(kLinearTypes[0]); ++i) {
+                size_t len = strlen(kLinearTypes[i]);
+                if (strncmp(p, kLinearTypes[i], len) == 0 && !vm_word_char(p[len])) {
+                    fprintf(stderr, "ERROR: linear (no-cloning) annotations require the hosted type checker\n");
+                    return 1;
+                }
+            }
+        }
     }
     return 0;
 }
