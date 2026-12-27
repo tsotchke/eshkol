@@ -2306,7 +2306,15 @@ class EshkolRuntime {
                 eshkol_shape_error: () => { throw new Error('Eshkol shape error (WASM stub)'); },
                 eshkol_tensor_result_dtype_binary: (r) => r,
                 eshkol_tensor_result_dtype_unary: (r) => r,
-                eshkol_type_error_with_operand: () => { throw new Error('Eshkol type error (WASM stub)'); },
+                eshkol_type_error_with_operand: (procPtr, expectedPtr, operandPtr) => {
+                    const proc = procPtr ? this.readString(Number(procPtr)) : '?';
+                    const expected = expectedPtr ? this.readString(Number(expectedPtr)) : '?';
+                    const dv = new DataView((this.memory || this._importedMemory).buffer);
+                    const op = Number(operandPtr);
+                    const ty = op ? dv.getUint8(op) : -1;
+                    const data = op ? dv.getBigUint64(op + 8, true) : 0n;
+                    throw new Error(`Eshkol type error in ${proc}: expected ${expected} (ty=${ty} data=0x${data.toString(16)} abi=${this._abiVersion})`);
+                },
                 eshkol_procedure_call_error: () => { throw new Error('Eshkol call error: not a procedure or arity mismatch'); },
                 eshkol_continuation_transfer_check: () => {},
                 eshkol_arity_mismatch_error: () => { throw new Error('Eshkol arity mismatch (WASM stub)'); },

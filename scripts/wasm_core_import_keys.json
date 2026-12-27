@@ -243,6 +243,7 @@
   "eshkol_taylor_binary_tagged",
   "eshkol_taylor_c0",
   "eshkol_taylor_coeffs_list",
+  "eshkol_taylor_order_tagged",
   "eshkol_taylor_extract",
   "eshkol_taylor_extract_tangent",
   "eshkol_taylor_has_tangent",
