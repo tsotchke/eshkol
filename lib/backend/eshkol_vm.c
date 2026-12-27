@@ -1880,7 +1880,7 @@ static int vm_text_has_indexed_vector(const char* begin, const char* end) {
  */
 static int vm_source_carries_dependent_annotation(const char* source) {
     static const char* const kKeywords[] = {
-        "(Pi", "(Sigma", "(\xCE\xA0", "(\xCE\xA3", "(universe"
+        "(Pi", "(Sigma", "(\xCE\xA0", "(\xCE\xA3"
     };
     if (!source) return 0;
     /* Comments, strings and character literals are skipped: only code can
@@ -1898,6 +1898,19 @@ static int vm_source_carries_dependent_annotation(const char* source) {
             const char after = p[len];
             if (after == ' ' || after == '\t' || after == '\n' || after == '\r' || after == '(') {
                 return 1;
+            }
+        }
+        /* Dependent universe syntax is strictly `(universe <non-neg-int>)`,
+         * e.g. `(universe 0)` — never an ordinary local binding `(let ((universe ...)))`
+         * (ICC 22729). */
+        if (strncmp(p, "(universe", 9) == 0 &&
+            (p[9] == ' ' || p[9] == '\t' || p[9] == '\n' || p[9] == '\r')) {
+            const char* q = p + 9;
+            while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') ++q;
+            if (*q >= '0' && *q <= '9') {
+                while (*q >= '0' && *q <= '9') ++q;
+                while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') ++q;
+                if (*q == ')') return 1;
             }
         }
     }

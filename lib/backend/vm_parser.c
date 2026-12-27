@@ -1719,6 +1719,8 @@ static void compile_expr(FuncChunk* c, Node* node, int tail_position);
         }                                                                    \
     } while (0)
 
+static int scan_for_reference_scoped(Node* node, const char* name, int shadowed);
+
 static int scan_for_set_scoped(Node* node, const char* name, int shadowed) {
     VM_SCAN_GUARD(1);
     if (!node) return 0;
@@ -1833,6 +1835,11 @@ static int scan_for_set_scoped(Node* node, const char* name, int shadowed) {
             for (int i = 2; i < node->n_children; i++)
                 if (scan_for_set_scoped(node->children[i], name, body_shadowed)) return 1;
             return 0;
+        }
+        if (head && head->type == N_SYMBOL && !shadowed &&
+            vm_head_is_active_macro(head) &&
+            scan_for_reference_scoped(node, name, shadowed)) {
+            return 1;
         }
         for (int i = 0; i < node->n_children; i++)
             if (scan_for_set_scoped(node->children[i], name, shadowed)) return 1;
@@ -2018,7 +2025,19 @@ static int scan_for_observing_context_scoped(Node* node, const char* name, int s
     Node* head = node->n_children ? node->children[0] : NULL;
     if (head && head->type == N_SYMBOL) {
         const char* spelling = head->symbol;
-        if (strcmp(spelling, "lambda") == 0 && node->n_children >= 3 &&
+        /* Strip syntax-rules hygiene color suffix (if any) so macro-expanded
+         * lambda/define/let/guard/delay forms are recognized identically to
+         * uncolored source forms (ICC 22726 / 22792). */
+        char base_buf[64];
+        const char* base = spelling;
+        const char* sep = strchr(spelling, '\x1f');
+        if (sep && (size_t)(sep - spelling) < sizeof(base_buf)) {
+            size_t blen = (size_t)(sep - spelling);
+            memcpy(base_buf, spelling, blen);
+            base_buf[blen] = '\0';
+            base = base_buf;
+        }
+        if (eshkol_syntax_base_is(spelling, "lambda") && node->n_children >= 3 &&
             node->children[1]->type == N_LIST) {
             int inner = shadowed;
             for (int i = 0; i < node->children[1]->n_children; i++)
@@ -2029,7 +2048,7 @@ static int scan_for_observing_context_scoped(Node* node, const char* name, int s
                 if (scan_for_observing_context_scoped(node->children[i], name, inner)) return 1;
             return 0;
         }
-        if (strcmp(spelling, "define") == 0 && node->n_children >= 3) {
+        if (eshkol_syntax_base_is(spelling, "define") && node->n_children >= 3) {
             int inner = shadowed;
             if (node->children[1]->type == N_SYMBOL &&
                 strcmp(node->children[1]->symbol, name) == 0) inner = 1;
@@ -2042,7 +2061,7 @@ static int scan_for_observing_context_scoped(Node* node, const char* name, int s
                 if (scan_for_observing_context_scoped(node->children[i], name, inner)) return 1;
             return 0;
         }
-        if (strcmp(spelling, "let") == 0 && node->n_children >= 4 &&
+        if (eshkol_syntax_base_is(spelling, "let") && node->n_children >= 4 &&
             node->children[1]->type == N_SYMBOL && node->children[2]->type == N_LIST) {
             int inner = shadowed || strcmp(node->children[1]->symbol, name) == 0;
             for (int i = 0; i < node->children[2]->n_children; i++) {
@@ -2060,7 +2079,7 @@ static int scan_for_observing_context_scoped(Node* node, const char* name, int s
                 if (scan_for_observing_context_scoped(node->children[i], name, inner)) return 1;
             return 0;
         }
-        if (strcmp(spelling, "guard") == 0 && node->n_children >= 3) {
+        if (eshkol_syntax_base_is(spelling, "guard") && node->n_children >= 3) {
             int handler_inner = shadowed;
             Node* spec = node->children[1];
             if (spec && spec->type == N_LIST && spec->n_children > 0 &&
@@ -2073,12 +2092,12 @@ static int scan_for_observing_context_scoped(Node* node, const char* name, int s
             if (spec && scan_for_observing_context_scoped(spec, name, handler_inner)) return 1;
             return 0;
         }
-        if ((strcmp(spelling, "let") == 0 || strcmp(spelling, "let*") == 0 ||
-             strcmp(spelling, "letrec") == 0 || strcmp(spelling, "letrec*") == 0) &&
+        if ((eshkol_syntax_base_is(spelling, "let") || eshkol_syntax_base_is(spelling, "let*") ||
+             eshkol_syntax_base_is(spelling, "letrec") || eshkol_syntax_base_is(spelling, "letrec*")) &&
             node->n_children >= 3 && node->children[1]->type == N_LIST) {
             int current = shadowed;
             int all_shadow = shadowed;
-            if (strcmp(spelling, "letrec") == 0 || strcmp(spelling, "letrec*") == 0) {
+            if (eshkol_syntax_base_is(spelling, "letrec") || eshkol_syntax_base_is(spelling, "letrec*")) {
                 for (int i = 0; i < node->children[1]->n_children; i++) {
                     Node* b = node->children[1]->children[i];
                     if (b->type == N_LIST && b->n_children >= 1 && b->children[0]->type == N_SYMBOL &&
@@ -2087,24 +2106,24 @@ static int scan_for_observing_context_scoped(Node* node, const char* name, int s
             }
             for (int i = 0; i < node->children[1]->n_children; i++) {
                 Node* b = node->children[1]->children[i];
-                int value_shadow = (strcmp(spelling, "letrec") == 0 ||
-                                    strcmp(spelling, "letrec*") == 0)
+                int value_shadow = (eshkol_syntax_base_is(spelling, "letrec") ||
+                                    eshkol_syntax_base_is(spelling, "letrec*"))
                     ? all_shadow : current;
                 if (b->type == N_LIST && b->n_children >= 2 &&
                     scan_for_observing_context_scoped(b->children[1], name, value_shadow)) return 1;
-                if (strcmp(spelling, "let*") == 0 && b->type == N_LIST &&
+                if (eshkol_syntax_base_is(spelling, "let*") && b->type == N_LIST &&
                     b->n_children >= 1 && b->children[0]->type == N_SYMBOL &&
                     strcmp(b->children[0]->symbol, name) == 0) current = 1;
             }
-            int body_shadow = (strcmp(spelling, "letrec") == 0 ||
-                               strcmp(spelling, "letrec*") == 0)
+            int body_shadow = (eshkol_syntax_base_is(spelling, "letrec") ||
+                               eshkol_syntax_base_is(spelling, "letrec*"))
                 ? all_shadow : current;
             for (int i = 2; i < node->n_children; i++)
                 if (scan_for_observing_context_scoped(node->children[i], name, body_shadow)) return 1;
             return 0;
         }
-        if ((strcmp(spelling, "let-values") == 0 ||
-             strcmp(spelling, "let*-values") == 0) && node->n_children >= 3 &&
+        if ((eshkol_syntax_base_is(spelling, "let-values") ||
+             eshkol_syntax_base_is(spelling, "let*-values")) && node->n_children >= 3 &&
             node->children[1]->type == N_LIST) {
             int current = shadowed;
             int all_shadow = shadowed;
@@ -2124,7 +2143,7 @@ static int scan_for_observing_context_scoped(Node* node, const char* name, int s
                 if (scan_for_observing_context_scoped(node->children[i], name, all_shadow)) return 1;
             return 0;
         }
-        if ((eshkol_mutation_head_observes(spelling) || vm_head_is_active_macro(head)) &&
+        if ((eshkol_mutation_head_observes(base) || vm_head_is_active_macro(head)) &&
             !shadowed &&
             scan_for_reference_scoped(node, name, shadowed)) return 1;
     }
