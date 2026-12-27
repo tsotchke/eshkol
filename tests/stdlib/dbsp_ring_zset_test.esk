@@ -1,0 +1,110 @@
+;;; dbsp_ring_zset_test.esk -- ADR-0034 v1.4.1: core.dbsp ring-weighted Z-sets
+;;; (core.dbsp.ring_zset) and core.symbolic coefficient fields from core.ring.
+
+(require core.ring)
+(require core.dbsp)
+(require core.dbsp.ring_zset)
+(require core.symbolic)
+
+(define passed 0)
+(define failed 0)
+(define (check label ok)
+  (if ok
+      (set! passed (+ passed 1))
+      (begin (set! failed (+ failed 1)) (display "FAIL: ") (display label) (newline))))
+
+;; ---------------------------------------------------------------------------
+;; 1. Rational-weighted DBSP Z-sets (Q[A]): exact addition, negation, scaling,
+;;    cancellation to zero, and bilinear equi-join.
+;; ---------------------------------------------------------------------------
+(define qz1 (rzset-from-weighted rationals (list (list 1/2 'a) (list 1/3 'b))))
+(define qz2 (rzset-from-weighted rationals (list (list -1/2 'a) (list 2/3 'b) (list 3/4 'c))))
+(define qsum (rzset-add qz1 qz2))
+(check "Q[A]: exact rational cancellation drops zero-weight row 'a"
+       (and (r= rationals (rzset-weight qsum 'a) 0)
+            (r= rationals (rzset-weight qsum 'b) 1)
+            (r= rationals (rzset-weight qsum 'c) 3/4)))
+
+(define qscaled (rzset-scale 2/3 qz1))
+(check "Q[A]: exact rational scaling 2/3 * (1/2 a + 1/3 b)"
+       (and (r= rationals (rzset-weight qscaled 'a) 1/3)
+            (r= rationals (rzset-weight qscaled 'b) 2/9)))
+
+;; ---------------------------------------------------------------------------
+;; 2. Finite-field DBSP Z-sets (Z/7Z[A]): modular cancellation & bilinear join.
+;; ---------------------------------------------------------------------------
+(define F7 (make-zmod 7))
+(define fz1 (rzset-from-weighted F7 (list (list 4 'x) (list 5 'y))))
+(define fz2 (rzset-from-weighted F7 (list (list 3 'x) (list 4 'y))))
+(define fsum (rzset-add fz1 fz2))
+(check "Z/7Z[A]: 4 + 3 = 0 (mod 7) cancels row 'x; 5 + 4 = 2 (mod 7) on 'y"
+       (and (r= F7 (rzset-weight fsum 'x) 0)
+            (r= F7 (rzset-weight fsum 'y) 2)))
+
+;; ---------------------------------------------------------------------------
+;; 3. Incremental DBSP theorem over Q[A]:
+;;    I(rzset-incremental-join(D(A), D(B))) == lift(join)(A, B)
+;; ---------------------------------------------------------------------------
+(define A0 (rzset-from-weighted rationals (list (list 1/2 (cons 'k1 'u1)))))
+(define A1 (rzset-from-weighted rationals (list (list 1/2 (cons 'k1 'u1)) (list 3/2 (cons 'k2 'u2)))))
+(define A2 (rzset-from-weighted rationals (list (list 3/2 (cons 'k2 'u2)))))
+
+(define B0 (rzset-from-weighted rationals (list (list 2/3 (cons 'k1 'v1)))))
+(define B1 (rzset-from-weighted rationals (list (list 2/3 (cons 'k1 'v1)) (list 4/5 (cons 'k2 'v2)))))
+(define B2 (rzset-from-weighted rationals (list (list 4/5 (cons 'k2 'v2)))))
+
+(define sA (list A0 A1 A2))
+(define sB (list B0 B1 B2))
+(define dA (rzset-stream-D sA))
+(define dB (rzset-stream-D sB))
+(define inc-join (rzset-stream-I (rzset-incremental-join dA dB car car (lambda (ra rb) (list (car ra) (cdr ra) (cdr rb))))))
+(define direct-join
+  (list (rzset-join A0 B0 car car (lambda (ra rb) (list (car ra) (cdr ra) (cdr rb))))
+        (rzset-join A1 B1 car car (lambda (ra rb) (list (car ra) (cdr ra) (cdr rb))))
+        (rzset-join A2 B2 car car (lambda (ra rb) (list (car ra) (cdr ra) (cdr rb))))))
+
+(check "DBSP incremental join over Q[A] matches direct join at every tick"
+       (and (rzset=? (car inc-join) (car direct-join))
+            (rzset=? (cadr inc-join) (cadr direct-join))
+            (rzset=? (caddr inc-join) (caddr direct-join))))
+
+;; ---------------------------------------------------------------------------
+;; 4. Dual-number / jet ring weights (Q[e]/e^2[A]): exact AD through DBSP join!
+;; ---------------------------------------------------------------------------
+(define J2 (make-jets rationals 2))
+(define jA (rzset-singleton J2 (cons 'k 'a) (make-jet J2 '(2 1))))   ; 2 + 1*e
+(define jB (rzset-singleton J2 (cons 'k 'b) (make-jet J2 '(3 5))))   ; 3 + 5*e
+(define jJ (rzset-join jA jB car car (lambda (ra rb) (list (car ra) (cdr ra) (cdr rb)))))
+;; (2 + e)(3 + 5e) = 6 + 13e
+(define jw (rzset-weight jJ '(k a b)))
+(check "Q[e]/e^2[A]: dual-number DBSP join yields exact value 6 and derivative 13"
+       (and (= (jet-coefficient jw 0) 6)
+            (= (jet-coefficient jw 1) 13)))
+
+;; ---------------------------------------------------------------------------
+;; 5. core.symbolic accepting core.ring carriers directly (ADR-0034)
+;; ---------------------------------------------------------------------------
+(define f-q (coefficient-field-from-ring rationals))
+(define f-7 (coefficient-field-from-ring F7))
+(check "coefficient-field-from-ring maps rationals -> char 0 and Z/7Z -> char 7"
+       (and (= (coefficient-field-characteristic f-q) 0)
+            (= (coefficient-field-characteristic f-7) 7)
+            (= (coefficient-field-characteristic rationals) 0)
+            (= (coefficient-field-characteristic F7) 7)))
+
+(define p-q (poly+ (poly-scale (poly-var 'x) 8) (poly-const 15)))
+(define p-7 (poly->field p-q F7))
+;; 8x + 15 == x + 1 (mod 7)
+(check "poly->field accepts core.ring carrier (make-zmod 7) directly"
+       (and (= (poly-coeff p-7 '((x . 1))) 1)
+            (= (poly-coeff p-7 '()) 1)))
+
+(display "dbsp_ring_zset_test: ")
+(display passed)
+(display " passed, ")
+(display failed)
+(display " failed")
+(newline)
+(if (= failed 0)
+    (begin (display "PASS: dbsp_ring_zset_test") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: dbsp_ring_zset_test") (newline) (display "RESULT: FAIL") (newline) (exit 1)))

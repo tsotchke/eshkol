@@ -77,11 +77,13 @@ int main() {
         arena, func_ptr + 1, CLOSURE_ENV_PACK(0, 1, 0), sexpr_ptr + 1,
         scalar_return_info, nullptr);
     if (!header_lambda) return fail("header lambda allocation returned null");
-    eshkol_object_header_t* lambda_header = ESHKOL_GET_HEADER(header_lambda);
+    eshkol_object_header_active_t* lambda_header = ESHKOL_GET_HEADER(header_lambda);
     if (lambda_header->subtype != CALLABLE_SUBTYPE_LAMBDA_SEXPR) {
         return fail("zero-capture header closure did not use lambda-sexpr subtype");
     }
-    if (lambda_header->size != sizeof(eshkol_closure_t)) return fail("header lambda size mismatch");
+    if (ESHKOL_GET_OBJ_SIZE(header_lambda) != sizeof(eshkol_closure_t)) {
+        return fail("header lambda size mismatch");
+    }
     if (header_lambda->env != nullptr) return fail("zero-capture header lambda has env");
     if (header_lambda->flags != 0) return fail("anonymous non-variadic header lambda flags mismatch");
 
@@ -89,7 +91,7 @@ int main() {
         arena, func_ptr + 2, CLOSURE_ENV_PACK(1, 1, 0), sexpr_ptr + 2,
         scalar_return_info, "capturing");
     if (!header_closure) return fail("header closure allocation returned null");
-    eshkol_object_header_t* closure_header = ESHKOL_GET_HEADER(header_closure);
+    eshkol_object_header_active_t* closure_header = ESHKOL_GET_HEADER(header_closure);
     if (closure_header->subtype != CALLABLE_SUBTYPE_CLOSURE) {
         return fail("capturing header closure did not use closure subtype");
     }

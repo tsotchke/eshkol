@@ -830,10 +830,12 @@ bool ml_multi_head_attention(EshkolMlArena arena, EshkolMlTensor *out,
             ml_project(q, query->data + offset, 1, width, wq->data, width, NULL);
             const double *add = mask ? mask->data + (mask->rank == 3 ? batch : row) * nk : NULL;
             for (size_t head = 0; head < width; head += head_width) {
+                const double *q_head = q + head;
                 for (size_t s = 0; s < nk; ++s) {
+                    const double *k_head = k + s * width + head;
                     double score = 0.0;
-                    for (size_t d = head; d < head + head_width; ++d)
-                        score += q[d] * k[s * width + d];
+                    for (size_t d = 0; d < head_width; ++d)
+                        score += q_head[d] * k_head[d];
                     scores[s] = score / scale;
                     if (add) scores[s] += add[s];
                 }
@@ -845,10 +847,13 @@ bool ml_multi_head_attention(EshkolMlArena arena, EshkolMlTensor *out,
                     sum += scores[s];
                 }
                 for (size_t s = 0; s < nk; ++s) scores[s] /= sum;
-                for (size_t d = head; d < head + head_width; ++d) {
-                    double weighted = 0.0;
-                    for (size_t s = 0; s < nk; ++s) weighted += scores[s] * v[s * width + d];
-                    joined[d] = weighted;
+                double *j_head = joined + head;
+                memset(j_head, 0, head_width * sizeof(*j_head));
+                for (size_t s = 0; s < nk; ++s) {
+                    const double w = scores[s];
+                    const double *v_head = v + s * width + head;
+                    for (size_t d = 0; d < head_width; ++d)
+                        j_head[d] += w * v_head[d];
                 }
             }
             ml_project(out->data + offset, joined, 1, width, wo->data, width, NULL);

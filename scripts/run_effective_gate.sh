@@ -73,12 +73,9 @@ PY
 status=0
 summary=""
 
+. "$REPO_ROOT/scripts/lib/ctest_subset_gate.sh"
 ctest_log="$WORK/ctest.log"
-(cd "$BUILD_DIR_PATH" && ctest -R "$TESTS" --output-on-failure -j "${JOBS:-2}") > "$ctest_log" 2>&1
-ctest_status=$?
-ran=$(grep -cE '^ *[0-9]+/[0-9]+ Test +#[0-9]+: ' "$ctest_log" || true)
-passed=$(grep -cE '^ *[0-9]+/[0-9]+ Test +#[0-9]+: .* Passed' "$ctest_log" || true)
-summary="ctest ${passed}/${EXPECTED} passed (ran ${ran}, exit ${ctest_status})"
+eshkol_run_ctest_subset "$BUILD_DIR_PATH" "$TRACE_DIR" "$TESTS" "$EXPECTED" "$ctest_log" "$REPO_ROOT"
 if [ "$ctest_status" -ne 0 ] || [ "$ran" -ne "$EXPECTED" ] || [ "$passed" -ne "$EXPECTED" ]; then
     status=1
 fi

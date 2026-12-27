@@ -59,9 +59,8 @@ static uint8_t sv_subtype(const sv_t* value) {
     if (!value || (value->type & 0x0f) != ESHKOL_VALUE_HEAP_PTR ||
         value->data.ptr_val == 0)
         return UINT8_MAX;
-    const eshkol_object_header_t* header =
-        (const eshkol_object_header_t*)((const uint8_t*)(uintptr_t)value->data.ptr_val -
-                                        sizeof(eshkol_object_header_t));
+    const eshkol_object_header_active_t* header =
+        ESHKOL_GET_HEADER_ACTIVE((void*)(uintptr_t)value->data.ptr_val);
     return header->subtype;
 }
 

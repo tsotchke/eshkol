@@ -58,7 +58,7 @@ static inline void tensor_set(tensor_layout_t* t, uint32_t idx, double val) {
 static tensor_layout_t* extract_tensor(const eshkol_tagged_value_t* tv) {
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return NULL;
     void* ptr = (void*)(uintptr_t)tv->data.ptr_val;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
     if (hdr->subtype != HEAP_SUBTYPE_TENSOR) return NULL;
     return (tensor_layout_t*)ptr;
 }
@@ -71,7 +71,7 @@ static bool extract_doubles_from_vector(const eshkol_tagged_value_t* tv,
                                          uint32_t expected, double* out) {
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return false;
     void* ptr = (void*)(uintptr_t)tv->data.ptr_val;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
     if (hdr->subtype != HEAP_SUBTYPE_VECTOR) return false;
 
     int64_t length = *(int64_t*)ptr;
@@ -104,7 +104,7 @@ static bool extract_doubles_from_vector(const eshkol_tagged_value_t* tv,
 static uint32_t fg_read_numeric(const eshkol_tagged_value_t* tv, double* out, uint32_t max) {
     if (!tv || tv->type != ESHKOL_VALUE_HEAP_PTR || !tv->data.ptr_val) return 0;
     void* ptr = (void*)(uintptr_t)tv->data.ptr_val;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
     if (hdr->subtype == HEAP_SUBTYPE_TENSOR) {
         tensor_layout_t* t = (tensor_layout_t*)ptr;
         uint32_t n = (t->total_elements < (uint64_t)max) ? (uint32_t)t->total_elements : max;
@@ -1251,7 +1251,7 @@ void eshkol_free_energy_tagged(
             }
         } else if (obs_tv->type == ESHKOL_VALUE_HEAP_PTR && obs_tv->data.ptr_val) {
             void* obs_ptr = (void*)(uintptr_t)obs_tv->data.ptr_val;
-            eshkol_object_header_t* obs_hdr = ESHKOL_GET_HEADER(obs_ptr);
+            eshkol_object_header_active_t* obs_hdr = ESHKOL_GET_HEADER(obs_ptr);
             if (obs_hdr->subtype == HEAP_SUBTYPE_VECTOR) {
                 int64_t length = *(int64_t*)obs_ptr;
                 if (length > 0) {
@@ -1299,7 +1299,7 @@ void eshkol_free_energy_bethe_tagged(
             }
         } else if (obs_tv->type == ESHKOL_VALUE_HEAP_PTR && obs_tv->data.ptr_val) {
             void* obs_ptr = (void*)(uintptr_t)obs_tv->data.ptr_val;
-            eshkol_object_header_t* obs_hdr = ESHKOL_GET_HEADER(obs_ptr);
+            eshkol_object_header_active_t* obs_hdr = ESHKOL_GET_HEADER(obs_ptr);
             if (obs_hdr->subtype == HEAP_SUBTYPE_VECTOR) {
                 int64_t length = *(int64_t*)obs_ptr;
                 if (length > 0) {

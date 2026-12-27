@@ -207,6 +207,26 @@ int main() {
     frame_builder.CreateCall(consume, {first_byte});
     frame_builder.CreateRetVoid();
 
+    auto* defined_pair_ty = llvm::StructType::get(context, {i64, i64});
+    auto* defined_pair = new llvm::GlobalVariable(
+        module, defined_pair_ty, false, llvm::GlobalValue::ExternalLinkage,
+        llvm::ConstantAggregateZero::get(defined_pair_ty), "defined_pair");
+    auto* offset_load_fn = llvm::Function::Create(
+        load_type, llvm::GlobalValue::ExternalLinkage, "load_defined_offset", module);
+    llvm::IRBuilder<> offset_builder(
+        llvm::BasicBlock::Create(context, "entry", offset_load_fn));
+    auto* i8 = llvm::Type::getInt8Ty(context);
+    auto* const_gep = llvm::ConstantExpr::getInBoundsGetElementPtr(
+        i8, defined_pair, llvm::ConstantInt::get(i64, 8));
+    offset_builder.CreateRet(offset_builder.CreateLoad(i64, const_gep));
+
+    const std::size_t offset_rewrites =
+        eshkol::prepare_jit_module_for_target(module, windows_arm64);
+    ok &= expect(offset_rewrites == 1,
+                 "non-zero ConstantExpr GEP on defined global is materialized behind barrier");
+    ok &= expect(eshkol::prepare_jit_module_for_target(module, windows_arm64) == 0,
+                 "non-zero global offset barrier preparation is idempotent");
+
     auto target_machine = make_windows_arm64_target_machine(windows_arm64);
     ok &= expect(static_cast<bool>(target_machine),
                  "Windows ARM64 Small target machine is available");
@@ -223,6 +243,8 @@ int main() {
             const std::string assembly(assembly_buffer.begin(), assembly_buffer.end());
             ok &= expect(assembly.find("__imp_external_data") != std::string::npos,
                          "external data is emitted through a COFF import cell");
+            ok &= expect(assembly.find("defined_pair+8") == std::string::npos,
+                         "non-zero global offset must not fold into COFF PAGEOFFSET_12L addend");
             ok &= expect(assembly.find("__chkstk") != std::string::npos,
                          "large frames retain Windows stack probing");
             ok &= expect(assembly.find(".seh_endprologue") != std::string::npos,

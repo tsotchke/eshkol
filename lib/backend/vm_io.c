@@ -90,9 +90,9 @@ typedef struct {
 
 /* ── Standard Ports (static, never freed) ── */
 
-static VmPort vm_stdin_port  = { VM_PORT_FILE, VM_PORT_INPUT,  1, { .file = NULL } };
-static VmPort vm_stdout_port = { VM_PORT_FILE, VM_PORT_OUTPUT, 1, { .file = NULL } };
-static VmPort vm_stderr_port = { VM_PORT_FILE, VM_PORT_OUTPUT, 1, { .file = NULL } };
+static VmPort vm_stdin_port  = { .kind = VM_PORT_FILE, .dir = VM_PORT_INPUT,  .is_open = 1, .file = NULL };
+static VmPort vm_stdout_port = { .kind = VM_PORT_FILE, .dir = VM_PORT_OUTPUT, .is_open = 1, .file = NULL };
+static VmPort vm_stderr_port = { .kind = VM_PORT_FILE, .dir = VM_PORT_OUTPUT, .is_open = 1, .file = NULL };
 
 /** @brief Bind the static stdin/stdout/stderr VmPort structs to the C
  *         standard streams; must be called once at VM startup. */

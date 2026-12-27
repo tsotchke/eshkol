@@ -63,6 +63,19 @@ int eshkol_kernel_length(const EshkolKernelTensor *, int64_t *);
 int eshkol_kernel_token_estimate(const EshkolKernelTensor *, int64_t *);
 int eshkol_kernel_set(EshkolKernelTensor *, const int64_t *, size_t, double);
 int eshkol_kernel_vector(EshkolKernelArena, const EshkolKernelTensor *, EshkolKernelTensor *);
+
+/* Direct flat-buffer pure-C11 ML/linalg fast-path kernels (zero heap alloc) */
+void eshkol_kernel_relu_f64(const double* in, double* out, size_t n);
+void eshkol_kernel_sigmoid_f64(const double* in, double* out, size_t n);
+void eshkol_kernel_gelu_f64(const double* in, double* out, size_t n);
+void eshkol_kernel_silu_f64(const double* in, double* out, size_t n);
+int eshkol_kernel_softmax_f64(const double* in, double* out, size_t n);
+int eshkol_kernel_log_softmax_f64(const double* in, double* out, size_t n);
+int eshkol_kernel_layer_norm_f64(const double* in, const double* gamma, const double* beta, double* out, size_t n, double eps);
+int eshkol_kernel_rms_norm_f64(const double* in, const double* weight, double* out, size_t n, double eps);
+int eshkol_kernel_cross_entropy_f64(const double* logits, const double* targets, size_t n, double* loss_out);
+double eshkol_kernel_dot_f64(const double* a, const double* b, size_t n);
+int eshkol_kernel_matmul_f64(const double* a, const double* b, double* c, size_t m, size_t k, size_t n);
 #ifdef __cplusplus
 }
 #endif

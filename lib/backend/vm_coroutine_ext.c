@@ -24,6 +24,7 @@ typedef struct VmCoroutine {
     int64_t handle;
     int32_t thunk;
     int state, started, released;
+    Value saved_effect_context;
 } VmCoroutine;
 
 typedef struct VmCoroutineRuntime {
@@ -156,8 +157,45 @@ static int vm_coroutine_promote(VM* vm) {
     return 1;
 }
 
+static Value vm_co_get_effect_context(VM* vm) {
+    if (!vm || vm->effect_context_slot_plus1 <= 0) return NIL_VAL;
+    int slot = vm->effect_context_slot_plus1 - 1;
+    if (slot >= vm->sp) return NIL_VAL;
+    Value v = vm->stack[slot];
+    if (v.type == VAL_VECTOR && v.as.ptr >= 0 && v.as.ptr < vm->heap.next_free) {
+        HeapObject* obj = vm->heap.objects[v.as.ptr];
+        if (obj && obj->type == HEAP_VECTOR && obj->opaque.ptr) {
+            VmVector* vec = (VmVector*)obj->opaque.ptr;
+            if (vec->len == 1 && vec->items) return vec->items[0];
+        }
+    }
+    return v;
+}
+
+static void vm_co_set_effect_context(VM* vm, Value val) {
+    if (!vm || vm->effect_context_slot_plus1 <= 0) return;
+    int slot = vm->effect_context_slot_plus1 - 1;
+    if (slot >= vm->sp) return;
+    Value v = vm->stack[slot];
+    if (v.type == VAL_VECTOR && v.as.ptr >= 0 && v.as.ptr < vm->heap.next_free) {
+        HeapObject* obj = vm->heap.objects[v.as.ptr];
+        if (obj && obj->type == HEAP_VECTOR && obj->opaque.ptr) {
+            VmVector* vec = (VmVector*)obj->opaque.ptr;
+            if (vec->len == 1 && vec->items) {
+                vec->items[0] = val;
+                return;
+            }
+        }
+    }
+    vm->stack[slot] = val;
+}
+
 static int vm_coroutine_save(VM* vm, VmCoroutine* co) {
     if (!vm_coroutine_promote(vm)) return 0;
+    /* Close open upvalues pointing into the outgoing coroutine's control stack
+     * (slots >= vm->global_top) before another coroutine reuses those stack
+     * slots. Bindings below vm->global_top remain open and shared. */
+    vm_close_frame_upvalues(vm, vm->global_top);
     if (!vm_co_reserve(co, vm_continuation_allocation_size(vm))) {
         vm->error = 1; return 0;
     }
@@ -168,6 +206,7 @@ static int vm_coroutine_save(VM* vm, VmCoroutine* co) {
     c->n_handlers = vm->n_handlers;
     c->promise_mark = vm->promise_eval_head;
     c->coroutine_owner = vm_coroutine_current(vm);
+    co->saved_effect_context = vm_co_get_effect_context(vm);
     vm_capture_continuation_stack(vm, c);
     if (!vm_capture_continuation_dynamic_state(vm, c)) return 0;
     /* Lift parameter bindings without running the surrounding winds. */
@@ -178,6 +217,7 @@ static int vm_coroutine_save(VM* vm, VmCoroutine* co) {
     vm->n_winds = 0;
     vm->n_region_brackets = 0;
     vm->promise_eval_head = NIL_VAL;
+    vm_co_set_effect_context(vm, NIL_VAL);
     return 1;
 }
 
@@ -186,6 +226,11 @@ static int vm_coroutine_restore(VM* vm, VmCoroutine* co) {
     /* Top-level definitions may grow the store while a coroutine is parked.
      * Only the saved control slice moves; shared bindings are never copied. */
     if (!c || !vm_continuation_rebase(vm, c)) return 0;
+    {
+        int restore_base = vm->global_top;
+        if (restore_base < c->stack_base) restore_base = c->stack_base;
+        vm_close_frame_upvalues(vm, restore_base);
+    }
     if (!vm_restore_continuation_stack(vm, c)) return 0;
     vm_restore_continuation_handlers(vm, c);
     if (vm->error) return 0;
@@ -217,6 +262,7 @@ static int vm_coroutine_restore(VM* vm, VmCoroutine* co) {
     vm->handler_call_pending = 0;
     vm->handler_region_bracket_mark = -1;
     vm->halted = 0;
+    vm_co_set_effect_context(vm, co->saved_effect_context);
     return 1;
 }
 

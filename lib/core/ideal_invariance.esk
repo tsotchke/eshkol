@@ -1,0 +1,204 @@
+;;; core.ideal_invariance -- producer of ideal_invariance certificates.
+;;;
+;;; Purpose: state, for a polynomial vector field X and generators f_1..f_s
+;;; over Q, that X(f_i) = sum_j C_ij f_j, as a claim the independent checker
+;;; (tools/certcheck/eshkol_certcheck.py, kind ideal_invariance) can replay.
+;;; Hidden decision: how polynomial expressions become the canonical term
+;;; lists of the claim. All arithmetic is core.ring; there is no polynomial
+;;; representation of this module's own.
+;;; Invariant: a claim is written only for cofactors this module has itself
+;;; verified; a search that finds none returns degree-bound-exhausted, which
+;;; is not a statement about invariance.
+;;;
+;;; A polynomial expression is an exact rational, a variable symbol, or
+;;; (+ e ...), (- e ...), (* e ...), (expt e k) with k a non-negative integer.
+;;;
+;;; (certify-ideal-invariance variables field generators cofactors [label])
+;;;   variables: distinct symbols; field: one expression per variable;
+;;;   generators: s expressions; cofactors: s lists of s expressions.
+;;;   Returns a certificate whose value is #t.
+;;;   Failure: "ideal-invariance: invalid-invariance-certificate" with the
+;;;   generator index and the number of remaining terms; no claim exists.
+;;; (discover-invariance-cofactors variables field generators degree-bound)
+;;;   Returns cofactors of total degree <= degree-bound, or the symbol
+;;;   degree-bound-exhausted.
+;;; (ideal-invariance-subject-id certificate)
+;;;   The identifier of the proposition (ring, ordered variables, generators,
+;;;   field), independent of label and cofactors; the checker's
+;;;   --expect-subject takes it.
+
+(require stdlib)
+(require core.json)
+(require core.list.sort)
+(require core.transcript)
+(require agent.crypto)
+(require core.ring)
+(require core.exact_linalg)
+(require core.certificate)
+
+(provide certify-ideal-invariance discover-invariance-cofactors ideal-invariance-subject-id)
+
+(define ii-schema "ideal_invariance.v1")
+(define ii-subject-domain "eshkol.certificate.subject.v1:")
+
+(define (ii-fail what . irritants) (apply error (cons (string-append "ideal-invariance: " what) irritants)))
+
+(define (ii-distinct? xs)
+  (or (null? xs) (and (not (memq (car xs) (cdr xs))) (ii-distinct? (cdr xs)))))
+
+(define (ii-variables! variables)
+  (if (not (and (list? variables) (pair? variables) (ii-distinct? variables)))
+      (ii-fail "variables must be a non-empty list of distinct symbols" variables))
+  (for-each (lambda (v) (if (not (symbol? v)) (ii-fail "a variable is not a symbol" v))) variables))
+
+(define (ii-element P e)
+  (cond ((number? e)
+         (if (not (and (exact? e) (rational? e))) (ii-fail "a coefficient is not an exact rational" e))
+         (ring-admit P e))
+        ((symbol? e) (ring-poly-variable P e))
+        ((not (pair? e)) (ii-fail "not a polynomial expression" e))
+        ((eq? (car e) '+) (fold-left (lambda (a b) (r+ P a b)) (r0 P) (map (lambda (x) (ii-element P x)) (cdr e))))
+        ((eq? (car e) '*) (fold-left (lambda (a b) (r* P a b)) (r1 P) (map (lambda (x) (ii-element P x)) (cdr e))))
+        ((eq? (car e) '-)
+         (let ((xs (map (lambda (x) (ii-element P x)) (cdr e))))
+           (cond ((null? xs) (ii-fail "empty difference" e))
+                 ((null? (cdr xs)) (r-neg P (car xs)))
+                 (else (fold-left (lambda (a b) (r- P a b)) (car xs) (cdr xs))))))
+        ((and (eq? (car e) 'expt) (= (length e) 3) (exact? (caddr e)) (integer? (caddr e)) (>= (caddr e) 0))
+         (r-expt P (ii-element P (cadr e)) (caddr e)))
+        (else (ii-fail "not a polynomial expression" e))))
+
+;; Terms as (coefficient e_1 .. e_n).
+(define (ii-derivative P p k)
+  (ring-poly P
+    (let loop ((ts (ring-poly-terms p)) (out '()))
+      (if (null? ts) out
+          (let* ((t (car ts)) (ek (list-ref (cdr t) k)))
+            (loop (cdr ts)
+                  (if (= ek 0) out
+                      (cons (cons (* (car t) ek)
+                                  (let bump ((i 0) (es (cdr t)))
+                                    (if (null? es) '()
+                                        (cons (if (= i k) (- (car es) 1) (car es)) (bump (+ i 1) (cdr es))))))
+                            out))))))))
+
+(define (ii-lie P field f)
+  (let loop ((k 0) (xs field) (acc (r0 P)))
+    (if (null? xs) acc
+        (loop (+ k 1) (cdr xs) (r+ P acc (r* P (car xs) (ii-derivative P f k)))))))
+
+(define (ii-lex-greater? a b)
+  (cond ((null? a) #f)
+        ((> (car a) (car b)) #t)
+        ((< (car a) (car b)) #f)
+        (else (ii-lex-greater? (cdr a) (cdr b)))))
+
+;; The canonical term list of the claim: strictly decreasing lexicographic order.
+(define (ii-encode p)
+  (list->vector
+    (map (lambda (t) (list (cons "e" (list->vector (cdr t))) (cons "c" (tv-rat (car t)))))
+         (sort (ring-poly-terms p) (lambda (a b) (ii-lex-greater? (cdr a) (cdr b)))))))
+
+(define (certify-ideal-invariance variables field generators cofactors . opt)
+  (ii-variables! variables)
+  (let ((n (length variables)) (s (if (list? generators) (length generators) 0))
+        (label (if (null? opt) "ideal_invariance" (car opt))))
+    (if (= s 0) (ii-fail "at least one generator is required"))
+    (if (not (and (list? field) (= (length field) n))) (ii-fail "the field needs one component per variable" n))
+    (if (not (and (list? cofactors) (= (length cofactors) s)))
+        (ii-fail "cofactors must have one row per generator" s))
+    (for-each (lambda (row) (if (not (and (list? row) (= (length row) s)))
+                                (ii-fail "a cofactor row must have one entry per generator" s)))
+              cofactors)
+    (let* ((P (make-polys rationals variables 'lex))
+           (F (map (lambda (e) (ii-element P e)) generators))
+           (X (map (lambda (e) (ii-element P e)) field))
+           (C (map (lambda (row) (map (lambda (e) (ii-element P e)) row)) cofactors)))
+      (let check ((i 0) (fs F) (rows C))
+        (if (pair? fs)
+            (let ((rest (let subtract ((acc (ii-lie P X (car fs))) (cs (car rows)) (gs F))
+                          (if (null? cs) acc (subtract (r- P acc (r* P (car cs) (car gs))) (cdr cs) (cdr gs))))))
+              (if (not (r-zero? P rest))
+                  (ii-fail "invalid-invariance-certificate" i (length (ring-poly-terms rest))))
+              (check (+ i 1) (cdr fs) (cdr rows)))))
+      (make-certificate "ideal_invariance" label
+        (list (cons "schema" ii-schema)
+              (cons "ring" (list (cons "coefficients" "Q")
+                                 (cons "variables" (list->vector (map symbol->string variables)))))
+              (cons "generators" (list->vector (map ii-encode F)))
+              (cons "field" (list->vector (map ii-encode X))))
+        (tv-bool #t)
+        (list (cons "cofactors" (list->vector (map (lambda (row) (list->vector (map ii-encode row))) C))))
+        '() #t))))
+
+(define (ideal-invariance-subject-id certificate)
+  (let ((claim (certificate-claim certificate)))
+    (if (not (equal? (cdr (assoc "kind" claim)) "ideal_invariance"))
+        (ii-fail "not an ideal_invariance certificate" (cdr (assoc "kind" claim))))
+    (string-append "sha256:"
+      (sha256 (string-append ii-subject-domain
+                (json-stringify (list (cons "kind" "ideal_invariance") (assoc "inputs" claim))))))))
+
+;; ---- bounded discovery: one exact affine solve per generator ---------------
+
+(define (ii-monomials n D)
+  (if (= n 0) (list '())
+      (let loop ((k 0) (out '()))
+        (if (> k D) (reverse out)
+            (loop (+ k 1) (append (reverse (map (lambda (m) (cons k m)) (ii-monomials (- n 1) (- D k)))) out))))))
+
+(define (ii-index-of x xs)
+  (let loop ((i 0) (ys xs)) (cond ((null? ys) #f) ((equal? x (car ys)) i) (else (loop (+ i 1) (cdr ys))))))
+
+(define (ii-monomial-expression variables m)
+  (cons '* (cons 1 (map (lambda (v k) (list 'expt v k)) variables m))))
+
+(define (ii-affine-solution A b columns)
+  ;; #f exactly when the system has no solution; every other failure propagates.
+  (guard (e ((and (error-object? e) (equal? (error-object-message e) "exact-affine-solve: inconsistent system")) #f))
+    (car (exact-affine-solve A b columns))))
+
+(define (ii-cofactor-row P variables X F f ms)
+  (let* ((target (ring-poly-terms (ii-lie P X f)))
+         (columns (apply append
+                    (map (lambda (fj) (map (lambda (m) (ring-poly-terms (r* P (ring-poly P (list (cons 1 m))) fj))) ms)) F)))
+         (rows (fold-left (lambda (acc terms)
+                            (fold-left (lambda (a t) (if (ii-index-of (cdr t) a) a (append a (list (cdr t))))) acc terms))
+                          '() (cons target columns)))
+         (nr (length rows)) (nc (length columns))
+         (A (let ((a (make-vector nr #f)))
+              (let fill ((r 0)) (if (< r nr) (begin (vector-set! a r (make-vector nc 0)) (fill (+ r 1))) a))))
+         (b (make-vector nr 0)))
+    (for-each (lambda (t) (vector-set! b (ii-index-of (cdr t) rows) (car t))) target)
+    (let col ((c 0) (cs columns))
+      (if (pair? cs)
+          (begin (for-each (lambda (t) (vector-set! (vector-ref A (ii-index-of (cdr t) rows)) c (car t))) (car cs))
+                 (col (+ c 1) (cdr cs)))))
+    (let ((solution (ii-affine-solution A b nc)) (width (length ms)))
+      (and solution
+           (let per-generator ((j 0) (out '()))
+             (if (= j (length F)) (reverse out)
+                 (per-generator (+ j 1)
+                   (cons (cons '+ (cons 0
+                           (let per-monomial ((k 0) (mm ms) (acc '()))
+                             (if (null? mm) (reverse acc)
+                                 (per-monomial (+ k 1) (cdr mm)
+                                   (let ((c (vector-ref solution (+ (* j width) k))))
+                                     (if (= c 0) acc
+                                         (cons (list '* c (ii-monomial-expression variables (car mm))) acc))))))))
+                         out))))))))
+
+(define (discover-invariance-cofactors variables field generators degree-bound)
+  (ii-variables! variables)
+  (if (not (and (exact? degree-bound) (integer? degree-bound) (>= degree-bound 0)))
+      (ii-fail "the degree bound must be a non-negative integer" degree-bound))
+  (if (not (and (list? field) (= (length field) (length variables))))
+      (ii-fail "the field needs one component per variable" (length variables)))
+  (let* ((P (make-polys rationals variables 'lex))
+         (F (map (lambda (e) (ii-element P e)) generators))
+         (X (map (lambda (e) (ii-element P e)) field))
+         (ms (ii-monomials (length variables) degree-bound)))
+    (let loop ((fs F) (out '()))
+      (if (null? fs) (reverse out)
+          (let ((row (ii-cofactor-row P variables X F (car fs) ms)))
+            (if row (loop (cdr fs) (cons row out)) 'degree-bound-exhausted))))))

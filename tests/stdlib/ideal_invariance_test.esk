@@ -1,0 +1,80 @@
+;;; core.ideal_invariance: producer postconditions and failure modes.
+;;; With ESHKOL_IDEAL_INVARIANCE_DOC set, the certificates are written there for the independent checker.
+(require core.ideal_invariance)
+(require core.certificate)
+
+(define checks 0) (define failures 0)
+(define (expect name ok)
+  (set! checks (+ checks 1))
+  (if (not ok) (begin (set! failures (+ failures 1)) (display "FAIL: ") (display name) (newline))))
+(define (refused? thunk) (guard (e (#t (and (error-object? e) (string? (error-object-message e))
+                                            (error-object-message e))))
+                           (thunk) #f))
+
+(define circle '(- (+ (expt x 2) (expt y 2)) 1))
+(define rotation '((- y) x))
+
+;; accepted certificates
+(define c-circle (certify-ideal-invariance '(x y) rotation (list circle) '((0)) "circle-rotation"))
+(expect "test_rotation_preserves_circle_with_zero_cofactor" (certificate-value c-circle))
+(define c-scale (certify-ideal-invariance '(x y) '((* 2 x) (* 3 y)) '(x y) '((2 0) (0 3)) "axis-scaling"))
+(expect "test_axis_scaling_preserves_axis_ideal" (certificate-value c-scale))
+(define c-rational (certify-ideal-invariance '(x y) '((* 1/2 x) (* -2/3 y)) '((* x y)) '((-1/6)) "rational-coefficients"))
+(expect "test_rational_coefficients_are_admitted" (certificate-value c-rational))
+(define c-redundant-a (certify-ideal-invariance '(x) '(x) '(x (* 2 x)) '((1 0) (0 1)) "redundant-a"))
+(define c-redundant-b (certify-ideal-invariance '(x) '(x) '(x (* 2 x)) '((-1 1) (2 0)) "redundant-b"))
+(expect "test_redundant_generators_admit_two_cofactor_witnesses"
+        (and (certificate-value c-redundant-a) (certificate-value c-redundant-b)))
+(expect "test_subject_id_ignores_label_and_cofactors"
+        (equal? (ideal-invariance-subject-id c-redundant-a) (ideal-invariance-subject-id c-redundant-b)))
+(define c-permuted (certify-ideal-invariance '(y x) '(x (- y)) (list circle) '((0)) "circle-rotation"))
+(expect "test_permuted_variables_are_a_different_subject"
+        (not (equal? (ideal-invariance-subject-id c-circle) (ideal-invariance-subject-id c-permuted))))
+(define c-zero (certify-ideal-invariance '(x y) '(0 0) '(0 (+ x y)) '((0 0) (0 0)) "zero-polynomials"))
+(expect "test_zero_field_and_zero_generator_are_admitted" (certificate-value c-zero))
+
+;; refused certificates
+(expect "test_wrong_cofactor_is_refused_with_named_failure"
+        (equal? (refused? (lambda () (certify-ideal-invariance '(x y) rotation (list circle) '((1)))))
+                "ideal-invariance: invalid-invariance-certificate"))
+(expect "test_non_invariant_ideal_is_refused"
+        (equal? (refused? (lambda () (certify-ideal-invariance '(x) '(1) '((expt x 2)) '((0)))))
+                "ideal-invariance: invalid-invariance-certificate"))
+(expect "test_inexact_coefficient_is_refused"
+        (refused? (lambda () (certify-ideal-invariance '(x) '((* 0.5 x)) '(x) '((0.5))))))
+(expect "test_field_dimension_mismatch_is_refused"
+        (refused? (lambda () (certify-ideal-invariance '(x y) '(x) '(x) '((1))))))
+(expect "test_cofactor_shape_mismatch_is_refused"
+        (refused? (lambda () (certify-ideal-invariance '(x y) rotation (list circle) '((0 0))))))
+(expect "test_duplicate_variable_is_refused"
+        (refused? (lambda () (certify-ideal-invariance '(x x) '(0 0) '(x) '((0))))))
+
+;; discovery
+(define found (discover-invariance-cofactors '(x y) rotation (list circle) 0))
+(expect "test_discovery_finds_circle_cofactor_at_degree_zero" (pair? found))
+(define c-found (certify-ideal-invariance '(x y) rotation (list circle) found "circle-discovered"))
+(expect "test_discovered_cofactors_certify" (certificate-value c-found))
+(define minors '((- (* a e) (* b d)) (- (* a f) (* c d)) (- (* b f) (* c e))))
+(define shear '(0 0 0 a b c))
+(define found-minors (discover-invariance-cofactors '(a b c d e f) shear minors 0))
+(define c-minors (certify-ideal-invariance '(a b c d e f) shear minors found-minors "minors-row-shear"))
+(expect "test_discovery_certifies_minors_under_row_shear" (certificate-value c-minors))
+(expect "test_discovery_reports_degree_bound_exhausted_for_non_invariant_ideal"
+        (eq? (discover-invariance-cofactors '(x) '(1) '((expt x 2)) 3) 'degree-bound-exhausted))
+(expect "test_discovery_exhaustion_depends_on_the_bound"
+        (and (eq? (discover-invariance-cofactors '(x y) '((* x y) 0) '(x) 0) 'degree-bound-exhausted)
+             (pair? (discover-invariance-cofactors '(x y) '((* x y) 0) '(x) 1))))
+
+(define doc (get-environment-variable "ESHKOL_IDEAL_INVARIANCE_DOC"))
+(if doc
+    (begin
+      (certificate-write-file doc "ideal-invariance-test"
+        (list c-circle c-scale c-rational c-redundant-a c-redundant-b c-permuted c-zero c-found c-minors))
+      (display "SUBJECT circle-rotation ") (display (ideal-invariance-subject-id c-circle)) (newline)
+      (display "SUBJECT circle-permuted ") (display (ideal-invariance-subject-id c-permuted)) (newline)
+      (display "SUBJECT redundant ") (display (ideal-invariance-subject-id c-redundant-a)) (newline)))
+(if (= failures 0)
+    (begin (display "Passed: ") (display checks) (newline)
+           (display "PASS: ideal_invariance_test") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "Failed: ") (display failures) (display " of ") (display checks) (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))

@@ -73,6 +73,7 @@
          zx-local-complement zx-pivot
          zx-to-graph-like zx-simplify zx-graph-like?
          circuit-qubits circuit->zx circuit->unitary circuit-apply circuit-state circuit-gate-count
+         zx-cup zx-cap zx-extract-circuit
          pauli-expectation circuit-pauli-expectation)
 
 (define (zx-range n) (let loop ((i (- n 1)) (acc '())) (if (< i 0) acc (loop (- i 1) (cons i acc)))))
@@ -591,3 +592,97 @@
          (phi (circuit-state S n gates psi)))
     (scalars-sum S (map (lambda (i) (scalars-mul S (scalars-conj S (vector-ref psi i)) (vector-ref phi i))) (zx-range (vector-length psi))))))
 (define (circuit-pauli-expectation S n gates paulis) (pauli-expectation S n (circuit-state S n gates) paulis))
+
+;; ---------------------------------------------------------------------------
+;; Self-dual compact structure (cup/cap) and circuit extraction (ADR-0041 v1.4.1)
+;; ---------------------------------------------------------------------------
+
+;; Self-dual compact unit eta: I -> Q (x) Q (Bell state |00> + |11>)
+(define (zx-cup)
+  (zx-graph-from
+    '((0 Z 0) (1 B 0) (2 B 0))
+    '((0 1) (0 2))
+    '()
+    '(1 2)))
+
+;; Self-dual compact counit eps: Q (x) Q -> I (Bell effect <00| + <11|)
+(define (zx-cap)
+  (zx-graph-from
+    '((0 Z 0) (1 B 0) (2 B 0))
+    '((1 0) (2 0))
+    '(1 2)
+    '()))
+
+;; Extract a Clifford+T gate list from a layered / simplified ZX diagram with
+;; equal input and output arity. Walks each qubit wire from its input boundary
+;; through interior spiders/H-boxes to its output boundary, emitting H, ZP, XP,
+;; and cross-wire CZ gates.
+(define (zx-extract-circuit g)
+  (let* ((ins (zx-inputs g))
+         (outs (zx-outputs g))
+         (n (length ins)))
+    (if (not (= n (length outs)))
+        (error "zx-extract-circuit: requires equal input and output qubit counts" n (length outs)))
+    (let ((gates '())
+          (visited-cz '())
+          (in-vec (list->vector ins))
+          (out-vec (list->vector outs))
+          (node->wire (make-hash-table)))
+      (define (emit! gate) (set! gates (cons gate gates)))
+      (define (other-end e u)
+        (if (= (vector-ref e 1) u) (vector-ref e 2) (vector-ref e 1)))
+      (define (edge-hadamard? e) (eq? (vector-ref e 3) 'hadamard))
+      (define (out-index id)
+        (let loop ((i 0))
+          (cond ((>= i n) #f)
+                ((= (vector-ref out-vec i) id) i)
+                (else (loop (+ i 1))))))
+      ;; First pass: assign each interior spider along wire q to its wire index
+      (let loop-q ((q 0))
+        (if (< q n)
+            (let ((b-in (vector-ref in-vec q)))
+              (let ((inc (zx-incident g b-in)))
+                (if (pair? inc)
+                    (let ((first-e (car inc)))
+                      (if (edge-hadamard? first-e) (emit! (list 'H q)))
+                      (let walk ((cur (other-end first-e b-in)) (prev b-in) (steps 0))
+                        (if (and (not (out-index cur)) (< steps 64))
+                            (let ((kind (zx-node-kind g cur))
+                                  (phase (zx-node-phase g cur)))
+                              (hash-table-set! node->wire cur q)
+                              (cond
+                                ((eq? kind 'H) (emit! (list 'H q)))
+                                ((and (eq? kind 'Z) (not (= phase 0)))
+                                 (emit! (list 'P q phase)))
+                                ((and (eq? kind 'X) (not (= phase 0)))
+                                 (emit! (list 'XP q phase))))
+                              ;; Follow forward edge (preferring plain or direct output edge)
+                              (let* ((es (filter (lambda (e) (not (= (other-end e cur) prev)))
+                                                 (zx-incident g cur)))
+                                     (direct-out (filter (lambda (e) (out-index (other-end e cur))) es))
+                                     (plain-next (filter (lambda (e) (not (edge-hadamard? e))) es))
+                                     (chosen (cond ((pair? direct-out) (car direct-out))
+                                                   ((pair? plain-next) (car plain-next))
+                                                   ((pair? es) (car es))
+                                                   (else #f))))
+                                (if chosen
+                                    (begin
+                                      (if (edge-hadamard? chosen) (emit! (list 'H q)))
+                                      (walk (other-end chosen cur) cur (+ steps 1))))))))))
+              (loop-q (+ q 1))))))
+      ;; Second pass: emit CZ for any Hadamard edge connecting two distinct wires
+      (for-each
+        (lambda (e)
+          (if (edge-hadamard? e)
+              (let* ((u (vector-ref e 1))
+                     (v (vector-ref e 2))
+                     (wu (hash-table-ref/default node->wire u #f))
+                     (wv (hash-table-ref/default node->wire v #f)))
+                (if (and wu wv (not (= wu wv)))
+                    (let ((key (if (< wu wv) (cons wu wv) (cons wv wu))))
+                      (if (not (member key visited-cz))
+                          (begin
+                            (set! visited-cz (cons key visited-cz))
+                            (emit! (list 'CZ (car key) (cdr key))))))))))
+        (zx-edges g))
+      (reverse gates))))

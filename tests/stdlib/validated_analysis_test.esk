@@ -1,0 +1,119 @@
+;;; tests/stdlib/validated_analysis_test.esk -- ADR-0050 Verification of
+;;;   Exact-Rational Intervals, Makino-Berz Taylor Models, Validated
+;;;   Picard-Lindelof ODE Integration, and Verified Global Optimization.
+
+(require core.validated_analysis)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+;; 1. Exact rational interval enclosure of p(x) = x^2 - 2x + 2 on [0, 2]
+(define p-iv (iv-eval-poly (list 2 -2 1) (iv-make 0 2)))
+(check "interval-exact-rational-enclosure"
+       (and (exact? (iv-lo p-iv))
+            (exact? (iv-hi p-iv))
+            (iv-contains? p-iv 1)
+            (iv-contains? p-iv 2)))
+
+;; 2. Validated ODE #1: y' = y, y(0) = 1 on [0, 1] in 4 steps of h=1/4, order=4
+;;    True value y(1) = e = 2.718281828459045...
+;;    Certified enclosure must strictly contain e with width < 1/1000!
+(define exp-traj
+  (validated-ode-integrate
+    (lambda (y-iv) y-iv)
+    (lambda (tm ord) tm)
+    (iv-point 1)
+    1/4 4 4))
+(define y-at-1 (cdr (car (reverse exp-traj))))
+(check "validated-ode-exp-encloses-e-tightly"
+       (and (exact? (iv-lo y-at-1))
+            (exact? (iv-hi y-at-1))
+            (< (iv-lo y-at-1) 2718281828/1000000000)
+            (> (iv-hi y-at-1) 2718281829/1000000000)
+            (< (iv-width y-at-1) 1/1000)))
+
+;; 3. Validated Nonlinear ODE #2: y' = -y^2, y(0) = 1 on [0, 1/2] in 4 steps of h=1/8
+;;    Exact analytic solution: y(t) = 1 / (1 + t), so y(1/2) = 2/3!
+(define nonlin-traj
+  (validated-ode-integrate
+    (lambda (y-iv) (iv-neg (iv-mul y-iv y-iv)))
+    (lambda (tm ord) (tm-scale (tm-mul tm tm ord) -1))
+    (iv-point 1)
+    1/8 4 4))
+(define y-half (cdr (car (reverse nonlin-traj))))
+(check "validated-nonlinear-ode-encloses-exact-2-thirds"
+       (and (iv-contains? y-half 2/3)
+            (< (iv-width y-half) 1/100)))
+
+;; 4. Verified Branch-and-Bound Global Minimization:
+;;    f(x) = x^4 - 4x^2 + 3 on [-3, 3]
+;;    True global minimum is f(+-sqrt(2)) = -1!
+(define f-quartic-iv
+  (lambda (x-iv)
+    (iv-add (iv-sub (iv-pow x-iv 4) (iv-mul (iv-point 4) (iv-pow x-iv 2)))
+            (iv-point 3))))
+(define min-encl (validated-global-min f-quartic-iv (iv-make -3 3) 1/20 200))
+(check "validated-global-min-proves-quartic-minimum"
+       (and (exact? (iv-lo min-encl))
+            (exact? (iv-hi min-encl))
+            (iv-contains? min-encl -1)
+            (<= (iv-width min-encl) 1/20)))
+
+;; 5. Coupled 2D Validated Harmonic Oscillator:
+;;      x' = y,  y' = -x,  x(0) = 1, y(0) = 0  on [0, 1/2] (h=1/8, 4 steps, order=4)
+;;    Exact solution: x(1/2) = cos(1/2) = 0.87758256..., y(1/2) = -sin(1/2) = -0.47942553...
+;;    Conservation law: x(t)^2 + y(t)^2 = 1!
+(define osc-traj
+  (validated-ode-system-integrate
+    (lambda (box) (list (cadr box) (iv-neg (car box))))
+    (lambda (tms ord) (list (cadr tms) (tm-scale (car tms) -1)))
+    (list (iv-point 1) (iv-point 0))
+    1/8 4 4))
+(define osc-end (cdr (car (reverse osc-traj))))
+(define x-end (car osc-end))
+(define y-end (cadr osc-end))
+(define energy-end (iv-add (iv-pow x-end 2) (iv-pow y-end 2)))
+(check "validated-2d-oscillator-encloses-cos-sin-and-energy"
+       (and (iv-contains? x-end 87758256/100000000)
+            (iv-contains? y-end -47942554/100000000)
+            (iv-contains? energy-end 1)
+            (< (iv-width x-end) 1/10000)
+            (< (iv-width y-end) 1/10000)))
+
+;; 6. 2D Krawczyk Interval-Newton Existence & Uniqueness Certification:
+;;      F(x, y) = (x^2 + y^2 - 5, x*y - 2) = (0, 0)
+;;    Exact root at (2, 1). Starting from box [19/10, 21/10] x [9/10, 11/10],
+;;    Krawczyk PROVES existence & uniqueness and contracts width to < 1/1000000!
+(define f-2d (lambda (p)
+               (let ((x (car p)) (y (cadr p)))
+                 (list (- (+ (* x x) (* y y)) 5) (- (* x y) 2)))))
+(define j-2d (lambda (p)
+               (let ((x (car p)) (y (cadr p)))
+                 (list (list (* 2 x) (* 2 y))
+                       (list y x)))))
+(define j-2d-iv (lambda (b)
+                  (let ((x (car b)) (y (cadr b)))
+                    (list (list (iv-mul (iv-point 2) x) (iv-mul (iv-point 2) y))
+                          (list y x)))))
+(define kraw (validated-krawczyk-certify f-2d j-2d j-2d-iv
+                                         (list (iv-make 19/10 21/10) (iv-make 9/10 11/10))
+                                         4))
+(check "validated-2d-krawczyk-certifies-unique-root"
+       (and (car kraw)
+            (iv-contains? (car (cdr kraw)) 2)
+            (iv-contains? (cadr (cdr kraw)) 1)
+            (< (iv-width (car (cdr kraw))) 1/1000000)
+            (< (iv-width (cadr (cdr kraw))) 1/1000000)))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

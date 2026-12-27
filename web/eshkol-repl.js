@@ -96,20 +96,27 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         owner._stackTop = stackEnd; owner._heapFloor = floor; owner._bumpPtr = floor; owner._exactPrepared = true;
         return { staticEnd, stackBegin, stackEnd, heapFloor: floor };
     }
-    const allocate = size => {
+    const allocate = (size, alignment = 8) => {
         if (!owner._exactPrepared) fail('prepare WASM memory layout before allocation', 'ESH_NUMERIC_ABI');
         size = uint(size);
-        const p = owner._bumpPtr, end = p + align(Math.max(size, 1));
+        const mask = Math.max(8, uint(alignment));
+        const p = (owner._bumpPtr + mask - 1) & ~(mask - 1);
+        const end = p + align(Math.max(size, 1));
         ensure(end); owner._bumpPtr = end;
         new Uint8Array(mem().buffer, p, end - p).fill(0);
         return p;
     };
+    // ADR-0012 Stage 6: active object-header geometry (v1=8B default; v2=32B/16B-aligned).
+    const abiGeom = () => (owner._abiVersion === 2
+        ? { hdrSize: 32, subtypeOff: 6, flagsOff: 7, sizeOff: 0, align: 16 }
+        : { hdrSize: 8,  subtypeOff: 0, flagsOff: 1, sizeOff: 4, align: 8 });
     const header = (size, subtype, flags = 0) => {
         size = uint(size);
-        const block = allocate(size + 8), v = view();
-        v.setUint8(block, subtype); v.setUint8(block + 1, flags);
-        v.setUint32(block + 4, size, true);
-        const payload = block + 8;
+        const g = abiGeom();
+        const block = allocate(size + g.hdrSize, g.align), v = view();
+        v.setUint8(block + g.subtypeOff, subtype); v.setUint8(block + g.flagsOff, flags);
+        v.setUint32(block + g.sizeOff, size, true);
+        const payload = block + g.hdrSize;
         if (subtype === 0) {
             const consHeaders = owner._exactConsHeaders || (owner._exactConsHeaders = new Map());
             consHeaders.set(payload, size);
@@ -122,9 +129,10 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         catch (error) { owner._bumpPtr = checkpoint; throw error; }
     };
     const payload = (p, subtype, minimum) => {
-        p = span(p, minimum, 8); span(p - 8, 8);
-        const v = view(), size = v.getUint32(p - 4, true);
-        if (v.getUint8(p - 8) !== subtype || size < minimum)
+        const g = abiGeom();
+        p = span(p, minimum, g.align); span(p - g.hdrSize, g.hdrSize);
+        const v = view(), size = v.getUint32(p - g.hdrSize + g.sizeOff, true);
+        if (v.getUint8(p - g.hdrSize + g.subtypeOff) !== subtype || size < minimum)
             fail('invalid numeric object header', 'ESH_NUMERIC_ABI');
         span(p, size); return size;
     };
@@ -190,7 +198,11 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         if (x > 0xffffffffn) fail('numeric pointer exceeds wasm32', 'ESH_NUMERIC_ABI');
         return Number(x);
     };
-    const subtype = p => { p = span(p, 1, 8); span(p - 8, 8); return view().getUint8(p - 8); };
+    const subtype = p => {
+        const g = abiGeom();
+        p = span(p, 1, g.align); span(p - g.hdrSize, g.hdrSize);
+        return view().getUint8(p - g.hdrSize + g.subtypeOff);
+    };
     const isSubtype = (p, type) => baseType(p) === 8 && subtype(pointer(p)) === type;
     const read = p => {
         const type = baseType(p), v = view();
@@ -388,8 +400,9 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         const buffer = mem().buffer;
         if (pointer > buffer.byteLength) fail('invalid WASM string span', 'ESH_NUMERIC_ABI');
         const v = new DataView(buffer);
-        if (pointer >= 8 && v.getUint8(pointer - 8) === 1) {
-            const size = v.getUint32(pointer - 4, true);
+        const g = abiGeom();
+        if (pointer >= g.hdrSize && v.getUint8(pointer - g.hdrSize + g.subtypeOff) === 1) {
+            const size = v.getUint32(pointer - g.hdrSize + g.sizeOff, true);
             if (size > 0) {
                 if (pointer + size > buffer.byteLength)
                     fail('invalid WASM string span', 'ESH_NUMERIC_ABI');
@@ -1089,17 +1102,20 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
     const consAllocateWithHeader = (_arena) => header(32, 0);
     const consSlot = (cellValue, isCdr) => {
         const cell = wasm32(cellValue);
+        const g = abiGeom();
         if (!cell || cell % 8) fail('invalid WASM cons cell pointer', 'ESH_NUMERIC_ABI');
         span(cell, 32, 8);
         const knownSize = owner._exactConsHeaders && owner._exactConsHeaders.get(cell);
         if (knownSize !== undefined) {
             if (knownSize !== 32) fail('invalid WASM cons header size', 'ESH_NUMERIC_ABI');
             const v = view();
-            if (v.getUint8(cell - 8) !== 0 || v.getUint32(cell - 4, true) !== 32)
+            const hdrBase = cell - g.hdrSize;
+            if (v.getUint8(hdrBase + g.subtypeOff) !== 0 || v.getUint32(hdrBase + g.sizeOff, true) !== 32)
                 fail('invalid WASM cons header', 'ESH_NUMERIC_ABI');
-        } else if (cell >= 8) {
-            span(cell - 8, 8, 8);
-            const v = view(), subtype = v.getUint8(cell - 8), size = v.getUint32(cell - 4, true);
+        } else if (cell >= g.hdrSize) {
+            const hdrBase = cell - g.hdrSize;
+            span(hdrBase, g.hdrSize, 8);
+            const v = view(), subtype = v.getUint8(hdrBase + g.subtypeOff), size = v.getUint32(hdrBase + g.sizeOff, true);
             if (subtype >= 1 && subtype <= 23 && size > 0 && cell + size <= mem().buffer.byteLength) {
                 fail('WASM cons pointer names a non-cons object', 'ESH_NUMERIC_ABI');
             }
@@ -1168,6 +1184,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         let current = new Uint8Array(mem().buffer, span(head, 16, 8), 16).slice();
         const sourceCells = [], cars = [], seen = new Set();
         const memory = mem().buffer, values = new DataView(memory);
+        const g = abiGeom();
         const maximumItems = 1 << 20;
         while (true) {
             const tag = current[0];
@@ -1177,11 +1194,12 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
             if (raw > 0xffffffffn) fail('cons pointer exceeds wasm32', 'ESH_NUMERIC_ABI');
             const cell = Number(raw);
             if (tag === 8) {
-                if (!cell || cell % 8 || cell < 8 || cell > memory.byteLength)
+                if (!cell || cell % 8 || cell < g.hdrSize || cell > memory.byteLength)
                     fail('invalid WASM cons header span', 'ESH_NUMERIC_ABI');
-                const subtype = values.getUint8(cell - 8);
+                const hdrBase = cell - g.hdrSize;
+                const subtype = values.getUint8(hdrBase + g.subtypeOff);
                 if (subtype !== 0) break;
-                if (values.getUint32(cell - 4, true) !== 32)
+                if (values.getUint32(hdrBase + g.sizeOff, true) !== 32)
                     fail('invalid WASM cons header size', 'ESH_NUMERIC_ABI');
             }
             span(cell, 32, 8);
@@ -1189,7 +1207,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
             if (cars.length >= maximumItems)
                 fail('WASM list reverse exceeds the browser item limit', 'ESH_NUMERIC_MEMORY');
             seen.add(cell);
-            sourceCells.push({ start: tag === 8 ? cell - 8 : cell, end: cell + 32 });
+            sourceCells.push({ start: tag === 8 ? cell - g.hdrSize : cell, end: cell + 32 });
             cars.push(new Uint8Array(memory, cell, 16).slice());
             current = new Uint8Array(memory, cell + 16, 16).slice();
         }
@@ -1889,19 +1907,43 @@ class EshkolRepl {
             taggedValueDataOffset: 8,
             taggedValuePaddingOffset: 4,
         });
+        const wasmAbiGeometryV2 = Object.freeze({
+            abiVersion: 2,
+            pointerWidth: 4,
+            objectHeaderSize: 32,
+            objectHeaderAlign: 16,
+            objectPayloadAlign: 16,
+            objectSubtypeOffset: 6,
+            objectFlagsOffset: 7,
+            objectRefCountOffset: 0xffffffff,
+            objectSizeOffset: 0,
+            objectLayoutIdOffset: 4,
+            objectIdOffset: 8,
+            objectHomeOffset: 16,
+            objectAuxOffset: 24,
+            taggedValueSize: 16,
+            taggedValueAlign: 8,
+            taggedValueTypeOffset: 0,
+            taggedValueFlagsOffset: 1,
+            taggedValueReservedOffset: 2,
+            taggedValueDataOffset: 8,
+            taggedValuePaddingOffset: 4,
+        });
 
         const checkWasmAbiGeometry = (...actual) => {
-            const fields = Object.keys(wasmAbiGeometry);
+            const expectedMap = Number(actual[0]) === 2 ? wasmAbiGeometryV2 : wasmAbiGeometry;
+            const fields = Object.keys(expectedMap);
             if (actual.length !== fields.length) {
                 throw new Error(`Eshkol WASM object ABI mismatch: expected ${fields.length} geometry values, got ${actual.length}`);
             }
             for (let i = 0; i < fields.length; i++) {
-                const expected = wasmAbiGeometry[fields[i]] >>> 0;
+                const expected = expectedMap[fields[i]] >>> 0;
                 const got = Number(actual[i]) >>> 0;
                 if (got !== expected) {
                     throw new Error(`Eshkol WASM object ABI mismatch: ${fields[i]} expected ${expected}, got ${got}`);
                 }
             }
+            this._abiVersion = expectedMap.abiVersion;
         };
 
         return {
@@ -2161,6 +2203,15 @@ class EshkolRepl {
                 eshkol_continuation_restore_handlers: () => { throw new Error('continuation handlers unsupported in WASM glue'); },
                 eshkol_i128_binary_tagged: () => { throw new Error('i128 arithmetic unsupported in WASM glue'); },
                 eshkol_i128_compare_tagged: () => { throw new Error('i128 comparison unsupported in WASM glue'); },
+                eshkol_i128_neg_tagged: () => { throw new Error('i128 negation unsupported in WASM glue'); },
+                eshkol_complex_atan: () => { throw new Error('Complex atan unsupported in WASM glue'); },
+                eshkol_complex_cos: () => { throw new Error('Complex cos unsupported in WASM glue'); },
+                eshkol_complex_exp: () => { throw new Error('Complex exp unsupported in WASM glue'); },
+                eshkol_complex_log: () => { throw new Error('Complex log unsupported in WASM glue'); },
+                eshkol_complex_sin: () => { throw new Error('Complex sin unsupported in WASM glue'); },
+                eshkol_complex_tan: () => { throw new Error('Complex tan unsupported in WASM glue'); },
+                eshkol_sequence_slot_store: () => { throw new Error('sequence slot store unsupported in WASM glue'); },
+                eshkol_vector_slot_store: () => { throw new Error('vector slot store unsupported in WASM glue'); },
                 eshkol_is_i128_tagged: (v) => {
                     // Match lib/core/i128_runtime.cpp: a HEAP_PTR (8) with
                     // HEAP_SUBTYPE_I128 (25) in its eight-byte object header.
@@ -2175,7 +2226,9 @@ class EshkolRepl {
                     if (!dv || !v) return 0;
                     if ((dv.getUint8(Number(v)) & 0x0F) !== 8) return 0;
                     const p = Number(dv.getBigUint64(Number(v) + 8, true) & 0xFFFFFFFFn);
-                    return (p >= 8 && dv.getUint8(p - 8) === 25) ? 1 : 0;
+                    const hdrSize = this._abiVersion === 2 ? 32 : 8;
+                    const subtypeOff = this._abiVersion === 2 ? 6 : 0;
+                    return (p >= hdrSize && dv.getUint8(p - hdrSize + subtypeOff) === 25) ? 1 : 0;
                 },
 
                 // GPU compute (WebGPU). These are the ordinary GPU dispatch
@@ -2331,17 +2384,9 @@ class EshkolRepl {
                     const name = this.readString(namePtr);
                     const cached = this._symbolMap.get(name);
                     if (cached !== undefined) return cached;
-                    const headerSize = 8;
                     const encoded = new TextEncoder().encode(name);
-                    const totalSize = ((headerSize + encoded.length + 1) + 7) & ~7;
-                    const block = this._bump(totalSize);
-                    const dataPtr = block + headerSize;
+                    const dataPtr = exact.header(encoded.length + 1, 10, 0); // HEAP_SUBTYPE_SYMBOL
                     const mem = new Uint8Array(this.memory.buffer);
-                    const header = new DataView(this.memory.buffer, block, headerSize);
-                    header.setUint8(0, 10);                         // HEAP_SUBTYPE_SYMBOL
-                    header.setUint8(1, 0);                          // flags
-                    header.setUint16(2, 0, true);                   // ref_count
-                    header.setUint32(4, encoded.length + 1, true);  // size, including NUL
                     mem.set(encoded, dataPtr);
                     mem[dataPtr + encoded.length] = 0;
                     this._symbolMap.set(name, dataPtr);
@@ -2381,13 +2426,11 @@ class EshkolRepl {
                 eshkol_get_output_string: (port) => {
                     if (!this._stringPorts) return 0;
                     const chunks = this._stringPorts.get(port) || [];
-                    const text = chunks.join('');
-                    const totalSize = ((8 + text.length + 1) + 7) & ~7;
-                    const block = this._bump(totalSize);
-                    const dataPtr = block + 8;
+                    const bytes = new TextEncoder().encode(chunks.join(''));
+                    const dataPtr = exact.header(bytes.length + 1, 1, 0); // HEAP_SUBTYPE_STRING
                     const mem = new Uint8Array(this.memory.buffer);
-                    for (let i = 0; i < text.length; i++) mem[dataPtr + i] = text.charCodeAt(i);
-                    mem[dataPtr + text.length] = 0;
+                    mem.set(bytes, dataPtr);
+                    mem[dataPtr + bytes.length] = 0;
                     return dataPtr;
                 },
                 // R7RS `write` to an explicit port: same degraded shape as
@@ -2825,6 +2868,13 @@ class EshkolRepl {
                 // Assignment-cell form (set! of a captured or assigned local):
                 // same ABI, same shallow copy.
                 eshkol_region_cell_write_barrier_into: (out, _dst, value) => {
+                    if (!this.memory || !out || !value) return;
+                    const o = Number(out), v = Number(value);
+                    new Uint8Array(this.memory.buffer).copyWithin(o, v, v + 16);
+                },
+                // Slot form (vector-set!, set-car!, set-cdr!): identical here; with no
+                // regions there is nothing to defer.
+                eshkol_region_write_barrier_slot_into: (out, _dst, _slot, value) => {
                     if (!this.memory || !out || !value) return;
                     const o = Number(out), v = Number(value);
                     new Uint8Array(this.memory.buffer).copyWithin(o, v, v + 16);

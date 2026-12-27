@@ -101,7 +101,7 @@ bool deep_equal_step(const eshkol_tagged_value_t* val1,
     auto is_cons = [](uint8_t type, const eshkol_tagged_value_t* val) -> bool {
         if (type == ESHKOL_VALUE_CONS_PTR) return true;
         if (type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
+            eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
             return hdr->subtype == HEAP_SUBTYPE_CONS;
         }
         return false;
@@ -117,7 +117,7 @@ bool deep_equal_step(const eshkol_tagged_value_t* val1,
     auto is_string = [](uint8_t type, const eshkol_tagged_value_t* val) -> bool {
         if (type == ESHKOL_VALUE_STRING_PTR) return true;
         if (type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
+            eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
             return hdr->subtype == HEAP_SUBTYPE_STRING;
         }
         return false;
@@ -125,7 +125,7 @@ bool deep_equal_step(const eshkol_tagged_value_t* val1,
 
     auto is_symbol = [](uint8_t type, const eshkol_tagged_value_t* val) -> bool {
         if (type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
+            eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
             return hdr->subtype == HEAP_SUBTYPE_SYMBOL;
         }
         return false;
@@ -179,7 +179,7 @@ bool deep_equal_step(const eshkol_tagged_value_t* val1,
 
     auto is_bignum = [](uint8_t type, const eshkol_tagged_value_t* val) -> bool {
         if (type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
+            eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
             return hdr->subtype == HEAP_SUBTYPE_BIGNUM;
         }
         return false;
@@ -201,14 +201,14 @@ bool deep_equal_step(const eshkol_tagged_value_t* val1,
 
     auto is_vector = [](uint8_t type, const eshkol_tagged_value_t* val) -> bool {
         if (type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
+            eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
             return hdr->subtype == HEAP_SUBTYPE_VECTOR;
         }
         return false;
     };
     auto is_tensor = [](uint8_t type, const eshkol_tagged_value_t* val) -> bool {
         if (type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
+            eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)val->data.ptr_val);
             return hdr->subtype == HEAP_SUBTYPE_TENSOR;
         }
         return false;

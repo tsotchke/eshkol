@@ -22,11 +22,15 @@ bool is_null_tagged(const eshkol_tagged_value_t& value) {
 int require_header(void* data, uint8_t subtype, uint8_t flags, uint32_t size) {
     if (!data) return fail("allocation returned null");
 
-    eshkol_object_header_t* header = ESHKOL_GET_HEADER(data);
+    eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(data);
     if (header->subtype != subtype) return fail("header subtype mismatch");
     if (header->flags != flags) return fail("header flags mismatch");
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    if (header->aux != 0) return fail("header aux was not initialized");
+#else
     if (header->ref_count != 0) return fail("header ref_count was not initialized");
-    if (header->size != size) return fail("header size mismatch");
+#endif
+    if (ESHKOL_GET_OBJ_SIZE(data) != size) return fail("header size mismatch");
     return 0;
 }
 

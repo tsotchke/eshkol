@@ -24,7 +24,8 @@ extern int eshkol_capability_require(const char *name);
 #include "eshkol/core/onnx_export.h"
 
 static const VmHostPolicy vm_host_hosted_policy = {
-    VM_HOST_FILE_READ | VM_HOST_FILE_WRITE
+    .ceiling = VM_HOST_FILE_READ | VM_HOST_FILE_WRITE,
+    .opaque = NULL
 };
 
 int vm_guest_filesystem_init(VmHostPolicy *policy, VmGuestFilesystem *workspace) {

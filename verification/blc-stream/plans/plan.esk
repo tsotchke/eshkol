@@ -1,0 +1,2 @@
+(define (plan compose identity a b)
+  (compose (compose a a) b))

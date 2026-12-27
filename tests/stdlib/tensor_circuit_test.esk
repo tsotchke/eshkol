@@ -10,6 +10,20 @@
 (define a (filled '(2 2) 1)) (define b (filled '(2 2) 5))
 (define initial (make-tensor-circuit (list (list 'a '(i k) a) (list 'b '(k j) b)) '(contract a b (k))))
 (check "initial contraction" (and (= (tensor-circuit-ref initial '(0 0)) 19) (= (tensor-circuit-ref initial '(1 1)) 50)))
+;; Both left edits match the same two right edits. Count all four cross
+;; products as well as four left and six right linear products.
+(define left-edits (tensor-delta '(2 2) '(((0 0) 1) ((1 0) 2))))
+(define right-edits (tensor-delta '(2 2) '(((0 0) 3) ((0 1) -1) ((1 1) 2))))
+(define simultaneous (tensor-circuit-step initial
+  (list (list 'a left-edits) (list 'b right-edits)) 'incremental))
+(check "repeated matches keep their multiplicity"
+  (and (= 14 (vector-ref (vector-ref simultaneous 2) 1))
+       (= 30 (tensor-circuit-ref (vector-ref simultaneous 0) '(0 0)))
+       (= 65 (tensor-circuit-ref (vector-ref simultaneous 0) '(1 1)))))
+(check "one-sided contractions count only linear products"
+  (and (= 4 (vector-ref (vector-ref (tensor-circuit-step initial (list (list 'a left-edits))) 2) 1))
+       (= 6 (vector-ref (vector-ref (tensor-circuit-step initial (list (list 'b right-edits))) 2) 1))
+       (= 19 (tensor-circuit-ref initial '(0 0)))))
 (define state initial)
 (define aa a) (define bb b)
 (let ticks ((t 0)) (if (< t 12)

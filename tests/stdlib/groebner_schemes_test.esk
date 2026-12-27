@@ -1,0 +1,112 @@
+;;; groebner_schemes_test.esk -- Syzygies (Schreyer) and finitely presented infinite affine schemes (ADR-0040 v1.4.1).
+
+(require core.ring)
+(require core.groebner)
+
+(define passed 0)
+(define failed 0)
+(define (check label ok)
+  (if ok
+      (set! passed (+ passed 1))
+      (begin (set! failed (+ failed 1)) (display "FAIL: ") (display label) (newline))))
+(define (all? p xs) (or (null? xs) (and (p (car xs)) (all? p (cdr xs)))))
+
+(define (syzygy-holds? P G s)
+  (let loop ((gs G) (ss s) (acc (ring-admit P 0)))
+    (if (null? gs)
+        (r-zero? P acc)
+        (loop (cdr gs) (cdr ss) (r+ P acc (r* P (car ss) (car gs)))))))
+
+;; ---------------------------------------------------------------------------
+;; 1. Schreyer syzygies on the twisted cubic ideal I = <y - x^2, z - x^3>
+;; ---------------------------------------------------------------------------
+(define Q3 (make-polys rationals '(x y z) 'grevlex))
+(define x (ring-poly-variable Q3 'x))
+(define y (ring-poly-variable Q3 'y))
+(define z (ring-poly-variable Q3 'z))
+
+(define tc-G (groebner-basis (list (r- Q3 y (r* Q3 x x))
+                                   (r- Q3 z (r* Q3 x (r* Q3 x x))))))
+(define tc-syz (ideal-syzygies tc-G))
+(check "twisted cubic syzygies: non-empty generating set and every syzygy sums to 0"
+       (and (pair? tc-syz)
+            (all? (lambda (s) (= (length s) (length tc-G))) tc-syz)
+            (all? (lambda (s) (syzygy-holds? Q3 tc-G s)) tc-syz)))
+
+;; ---------------------------------------------------------------------------
+;; 2. Infinite affine schemes: twisted cubic (dim 1), surface (dim 2), A^3 (dim 3)
+;; ---------------------------------------------------------------------------
+(define A3 (make-affine-scheme Q3 '()))
+(define C-cubic (make-affine-scheme Q3 (list (r- Q3 y (r* Q3 x x))
+                                             (r- Q3 z (r* Q3 x (r* Q3 x x))))))
+(define S-cyl (make-affine-scheme Q3 (list (r- Q3 y (r* Q3 x x)))))
+(define H-plane (make-affine-scheme Q3 (list (r- Q3 z 8))))
+(define Empty (make-affine-scheme Q3 (list (ring-admit Q3 1))))
+
+(check "Krull dimensions: A^3 = 3, cylinder surface = 2, twisted cubic = 1"
+       (and (= (affine-scheme-dimension A3) 3)
+            (= (affine-scheme-dimension S-cyl) 2)
+            (= (affine-scheme-dimension C-cubic) 1)))
+
+(check "Nullstellensatz emptiness check"
+       (and (affine-scheme-empty? Empty)
+            (not (affine-scheme-empty? C-cubic))
+            (not (affine-scheme-empty? A3))))
+
+(check "Closed subscheme inclusion: C-cubic <= S-cyl <= A^3, not S-cyl <= C-cubic"
+       (and (affine-scheme-subset? C-cubic S-cyl)
+            (affine-scheme-subset? S-cyl A3)
+            (not (affine-scheme-subset? S-cyl C-cubic))))
+
+(check "Rational point membership on infinite twisted cubic: (2,4,8) in C, (2,4,9) not in C"
+       (and (affine-scheme-contains-point? C-cubic '(2 4 8))
+            (affine-scheme-contains-point? C-cubic '(-3 9 -27))
+            (not (affine-scheme-contains-point? C-cubic '(2 4 9)))))
+
+;; ---------------------------------------------------------------------------
+;; 3. Scheme-theoretic intersection and union
+;; ---------------------------------------------------------------------------
+(define C-cap-H (affine-scheme-intersect C-cubic H-plane))
+(check "Intersection of twisted cubic with z=8 is 0-dimensional and contains (2,4,8)"
+       (and (= (affine-scheme-dimension C-cap-H) 0)
+            (affine-scheme-contains-point? C-cap-H '(2 4 8))
+            (not (affine-scheme-contains-point? C-cap-H '(1 1 1)))))
+
+(define L-x (make-affine-scheme Q3 (list y z)))
+(define L-y (make-affine-scheme Q3 (list x z)))
+(define Axes (affine-scheme-union L-x L-y))
+(check "Union of x-axis and y-axis is 1-dimensional and contains both axes"
+       (and (= (affine-scheme-dimension Axes) 1)
+            (affine-scheme-subset? L-x Axes)
+            (affine-scheme-subset? L-y Axes)
+            (affine-scheme-contains-point? Axes '(5 0 0))
+            (affine-scheme-contains-point? Axes '(0 7 0))
+            (not (affine-scheme-contains-point? Axes '(1 1 0)))))
+
+;; ---------------------------------------------------------------------------
+;; 4. Morphism of infinite affine schemes: phi: A^1 -> C-cubic, t |-> (t, t^2, t^3)
+;; ---------------------------------------------------------------------------
+(define Q1 (make-polys rationals '(t) 'grevlex))
+(define t (ring-poly-variable Q1 't))
+(define A1 (make-affine-scheme Q1 '()))
+
+(define phi-good (make-scheme-morphism A1 C-cubic (list t (r* Q1 t t) (r* Q1 t (r* Q1 t t)))))
+(define phi-bad  (make-scheme-morphism A1 C-cubic (list t (r* Q1 t t) (r+ Q1 (r* Q1 t (r* Q1 t t)) 1))))
+
+(check "Parametrization A^1 -> twisted cubic is a valid morphism; perturbed map is rejected"
+       (and (scheme-morphism-valid? phi-good)
+            (not (scheme-morphism-valid? phi-bad))))
+
+(define pb (scheme-morphism-pullback phi-good (r+ Q3 (r* Q3 2 y) z)))
+(check "Pullback of (2y + z) along t |-> (t, t^2, t^3) is (2t^2 + t^3)"
+       (r= Q1 pb (r+ Q1 (r* Q1 2 (r* Q1 t t)) (r* Q1 t (r* Q1 t t)))))
+
+(display "groebner_schemes_test: ")
+(display passed)
+(display " passed, ")
+(display failed)
+(display " failed")
+(newline)
+(if (= failed 0)
+    (begin (display "PASS: groebner_schemes_test") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: groebner_schemes_test") (newline) (display "RESULT: FAIL") (newline) (exit 1)))

@@ -231,21 +231,18 @@ bool eshkol_parse_size(const char* str, size_t* out_bytes);
 // ============================================================================
 
 /**
- * @brief Register a heap allocation of `bytes` against the tracked usage
- * total (call from the arena allocator before/as it allocates).
+ * @brief Request a charge against the numeric heap ceiling.
  *
- * Thread-safe (lock-free CAS loop). If the new total would exceed
- * `max_heap_bytes` (when non-zero) or overflow accounting, records
- * ESHKOL_LIMIT_HEAP_HARD as the last limit error; if
- * `enforce_hard_limits` is set this additionally logs an error and
- * requests a runtime interrupt with ESHKOL_SHUTDOWN_MEMORY, and the call
- * returns false. Also updates peak usage and, once usage crosses the
- * soft-limit threshold, logs a one-time warning (if `enable_warnings`
- * is set) and records ESHKOL_LIMIT_HEAP_SOFT.
+ * This direct check always honors a nonzero `max_heap_bytes`. A charge
+ * exceeding it or overflowing the counter returns false and records
+ * ESHKOL_LIMIT_HEAP_HARD without changing usage or terminating the caller.
+ * Successful charges update peak usage and can trigger a one-time soft
+ * warning for an active ceiling. Release each successful charge once.
+ * The arena separately accounts all capacity it accepts, even above an
+ * inactive reference or an advisory limit.
  *
  * @param bytes Number of bytes being allocated (0 is always allowed).
- * @return true if the allocation is allowed to proceed, false if it
- *         would exceed the hard limit.
+ * @return true if the charge succeeded, false on refusal or overflow.
  */
 bool eshkol_track_allocation(size_t bytes);
 
@@ -263,8 +260,7 @@ void eshkol_track_deallocation(size_t bytes);
 /**
  * @brief Get the current tracked heap usage.
  *
- * @return Current heap usage in bytes, as tracked by
- *         eshkol_track_allocation() / eshkol_track_deallocation().
+ * @return Outstanding arena reservations and direct charges in bytes.
  */
 size_t eshkol_get_heap_usage(void);
 

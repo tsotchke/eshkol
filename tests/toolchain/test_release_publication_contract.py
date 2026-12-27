@@ -24,7 +24,7 @@ SPEC.loader.exec_module(contract)
 def record(**changes):
     value = {
         "schema": "eshkol.release-record.v1",
-        "tag": "v1.4.0-connection",
+        "tag": "v1.4.1-abi",
         "previous_tag": "v1.3.4-evolve",
         "release_date": "2026-10-05",
         "status": "PREPARED FOR PUBLICATION",
@@ -37,7 +37,7 @@ def record(**changes):
 
 def notes(status="PREPARED FOR PUBLICATION", extra=""):
     return (
-        "# Eshkol v1.4.0-connection — Release Notes\n\n"
+        "# Eshkol v1.4.1-abi — Release Notes\n\n"
         f"**Status:** {status}.\n"
         "**Planned release date:** Monday, October 5, 2026.\n\n"
         "CTest 240/240 and VM parity 390/390.\n"
@@ -93,10 +93,10 @@ class PublicationContractTests(unittest.TestCase):
         section = contract.validate_notes(
             notes(status="RELEASE CANDIDATE", extra=contract._PENDING_MARKER),
             value, value["tag"], "preparation")
-        self.assertTrue(section.startswith("# Eshkol v1.4.0-connection"))
-        for bad_text, bad_tag in ((notes().replace("v1.4.0-connection", "v1.3.5-evolve", 1), "v1.4.0-connection"),
-                                  (notes().replace("October 5, 2026", "October 6, 2026"), "v1.4.0-connection"),
-                                  (notes().replace("Monday, October", "Tuesday, October"), "v1.4.0-connection")):
+        self.assertTrue(section.startswith("# Eshkol v1.4.1-abi"))
+        for bad_text, bad_tag in ((notes().replace("v1.4.1-abi", "v1.3.5-evolve", 1), "v1.4.1-abi"),
+                                  (notes().replace("October 5, 2026", "October 6, 2026"), "v1.4.1-abi"),
+                                  (notes().replace("Monday, October", "Tuesday, October"), "v1.4.1-abi")):
             with self.subTest(bad_tag=bad_tag), self.assertRaises(contract.ContractError):
                 contract.validate_notes(bad_text, record(), bad_tag)
 

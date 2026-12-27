@@ -1,0 +1,162 @@
+;;; core.logic.dill -- Differential Linear Logic (DiLL) Proof Nets & Resource Calculus
+;;;
+;;; Implements Ehrhard-Regnier Differential Linear Logic proof nets in Eshkol:
+;;;   - Proof-net nodes: (node id kind premises)
+;;;       kinds: 'axiom, 'cut, 'tensor, 'par, 'of-course, 'why-not,
+;;;              'co-derelict, 'co-contract, 'co-weaken
+;;;   - dill-danos-regnier?: exact switching-graph acyclicity & connectedness check
+;;;   - Differential term/proof differentiation (Leibniz, chain, zero rules) over
+;;;     formal linear combinations of resource-bounded proof terms:
+;;;       (dill-var x), (dill-const c), (dill-add a b), (dill-mul a b), (dill-zero)
+;;;   - dill-differentiate: formal co-dereliction D_x(t)
+;;;   - dill-taylor-coeff: exact n-th Taylor coefficient D^n_x(t)(0) / n!
+;;;
+;;; Copyright (C) tsotchke
+;;; SPDX-License-Identifier: MIT
+
+(provide dill-node dill-danos-regnier? dill-differentiate dill-eval dill-taylor-coeff)
+
+(define (dill-node id kind premises) (list id kind premises))
+(define (dn-id n) (car n))
+(define (dn-kind n) (cadr n))
+(define (dn-premises n) (caddr n))
+
+(define (dill-switching-kind? k)
+  (or (eq? k 'par) (eq? k 'co-contract)))
+
+(define (dill-assoc-node id nodes)
+  (cond ((null? nodes) #f)
+        ((= (dn-id (car nodes)) id) (car nodes))
+        (else (dill-assoc-node id (cdr nodes)))))
+
+(define (dill-all-switchings sw-ids)
+  (if (null? sw-ids)
+      '(())
+      (let ((rest (dill-all-switchings (cdr sw-ids)))
+            (id (car sw-ids)))
+        (append (map (lambda (m) (cons (cons id 0) m)) rest)
+                (map (lambda (m) (cons (cons id 1) m)) rest)))))
+
+(define (dill-switch-choice id sw-map)
+  (cond ((null? sw-map) 0)
+        ((= (caar sw-map) id) (cdar sw-map))
+        (else (dill-switch-choice id (cdr sw-map)))))
+
+(define (dill-build-edges nodes sw-map)
+  (let loop ((xs nodes) (edges '()))
+    (if (null? xs)
+        edges
+        (let* ((nd (car xs))
+               (id (dn-id nd))
+               (k (dn-kind nd))
+               (ps (dn-premises nd)))
+          (if (and (dill-switching-kind? k) (= (length ps) 2))
+              (let ((chosen (if (= (dill-switch-choice id sw-map) 0) (car ps) (cadr ps))))
+                (loop (cdr xs) (cons (cons id chosen) edges)))
+              (let inner ((p ps) (acc edges))
+                (if (null? p)
+                    (loop (cdr xs) acc)
+                    (inner (cdr p) (cons (cons id (car p)) acc)))))))))
+
+(define (dill-neighbors u edges)
+  (let loop ((es edges) (acc '()))
+    (if (null? es)
+        acc
+        (let ((a (caar es)) (b (cdar es)))
+          (cond ((= a u) (loop (cdr es) (cons b acc)))
+                ((= b u) (loop (cdr es) (cons a acc)))
+                (else (loop (cdr es) acc)))))))
+
+(define (dill-mem-int x xs)
+  (cond ((null? xs) #f)
+        ((= x (car xs)) #t)
+        (else (dill-mem-int x (cdr xs)))))
+
+(define (dill-connected-count start edges)
+  (let loop ((queue (list start)) (visited (list start)))
+    (if (null? queue)
+        (length visited)
+        (let* ((u (car queue))
+               (nbrs (dill-neighbors u edges)))
+          (let add ((ns nbrs) (q (cdr queue)) (v visited))
+            (if (null? ns)
+                (loop q v)
+                (if (dill-mem-int (car ns) v)
+                    (add (cdr ns) q v)
+                    (add (cdr ns) (cons (car ns) q) (cons (car ns) v)))))))))
+
+;; Exact Danos-Regnier correctness criterion: every switching is a tree
+;; (connected AND |E| == |V| - 1).
+(define (dill-danos-regnier? nodes)
+  (if (null? nodes)
+      #f
+      (let* ((n (length nodes))
+             (sw-ids (let loop ((xs nodes) (acc '()))
+                       (if (null? xs)
+                           (reverse acc)
+                           (if (and (dill-switching-kind? (dn-kind (car xs)))
+                                    (= (length (dn-premises (car xs))) 2))
+                               (loop (cdr xs) (cons (dn-id (car xs)) acc))
+                               (loop (cdr xs) acc)))))
+             (switchings (dill-all-switchings sw-ids))
+             (root-id (dn-id (car nodes))))
+        (let check-all ((sws switchings))
+          (if (null? sws)
+              #t
+              (let ((edges (dill-build-edges nodes (car sws))))
+                (if (and (= (length edges) (- n 1))
+                         (= (dill-connected-count root-id edges) n))
+                    (check-all (cdr sws))
+                    #f)))))))
+
+;; ── Formal DiLL Proof/Term Differentiation (Resource Calculus) ──
+
+(define (dill-zero? t) (and (pair? t) (eq? (car t) 'const) (= (cadr t) 0)))
+(define (dill-one? t) (and (pair? t) (eq? (car t) 'const) (= (cadr t) 1)))
+
+(define (dill-mk-add a b)
+  (cond ((dill-zero? a) b)
+        ((dill-zero? b) a)
+        (else (list 'add a b))))
+
+(define (dill-mk-mul a b)
+  (cond ((or (dill-zero? a) (dill-zero? b)) '(const 0))
+        ((dill-one? a) b)
+        ((dill-one? b) a)
+        (else (list 'mul a b))))
+
+;; Co-dereliction D_x(t): cut elimination turns contraction into Leibniz rule!
+(define (dill-differentiate t var)
+  (let ((tag (car t)))
+    (cond
+      ((eq? tag 'const) '(const 0))
+      ((eq? tag 'var) (if (eq? (cadr t) var) '(const 1) '(const 0)))
+      ((eq? tag 'add)
+       (dill-mk-add (dill-differentiate (cadr t) var)
+                    (dill-differentiate (caddr t) var)))
+      ((eq? tag 'mul)
+       (dill-mk-add (dill-mk-mul (dill-differentiate (cadr t) var) (caddr t))
+                    (dill-mk-mul (cadr t) (dill-differentiate (caddr t) var))))
+      (else '(const 0)))))
+
+(define (dill-eval t env)
+  (let ((tag (car t)))
+    (cond
+      ((eq? tag 'const) (cadr t))
+      ((eq? tag 'var)
+       (let ((p (assq (cadr t) env)))
+         (if p (cdr p) 0)))
+      ((eq? tag 'add) (+ (dill-eval (cadr t) env) (dill-eval (caddr t) env)))
+      ((eq? tag 'mul) (* (dill-eval (cadr t) env) (dill-eval (caddr t) env)))
+      (else 0))))
+
+(define (dill-fact n)
+  (let loop ((k n) (acc 1))
+    (if (<= k 1) acc (loop (- k 1) (* acc k)))))
+
+;; Exact n-th Taylor coefficient: (D^n_var t)(0) / n!
+(define (dill-taylor-coeff t var n)
+  (let loop ((k n) (cur t))
+    (if (<= k 0)
+        (/ (dill-eval cur (list (cons var 0))) (dill-fact n))
+        (loop (- k 1) (dill-differentiate cur var)))))

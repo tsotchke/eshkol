@@ -30,7 +30,7 @@ while read -r degree dim rest; do
     wall=$(( $(date +%s) - start ))
     case "$line" in '{'*) ;; *) line="{\"schema\":\"eshkol.math.fermat_hodge_classes.v1\",\"degree\":$degree,\"dim\":$dim,\"verdict\":\"FAIL\",\"error\":\"no receipt\"}"; status=1 ;; esac
     case "$line" in *'"verdict":"PASS"'*) ;; *) status=1 ;; esac
-    printf '{"host":"%s","commit":"%s","wall_s":%s,"receipt":%s}\n' "$HOST" "$SHA" "$wall" "$line" >> "$OUT"
+    printf '{"host":"%s","commit":"%s","wall_s":%s,"receipt":%s}\n' "$HOST" "$SHA" "$wall" "$line" >> "${OUT:?}"
 done < "$GRID"
 echo "run_fermat_sweep.sh: $runs runs, receipts in $OUT, status $status"
 exit $status

@@ -12,7 +12,7 @@ TRACE_DIR="${TRACE_DIR:-$REPO_ROOT/scripts/icc_traces}"
 eshkol_evidence_abs_var TRACE_DIR "$REPO_ROOT" || exit $?
 mkdir -p "$TRACE_DIR"
 TRACE_FILE="$TRACE_DIR/release_invariant_probes.jsonl"
-: > "$TRACE_FILE"
+: > "${TRACE_FILE:?}"
 if [ ! -x "$ESHKOL_RUN" ]; then
     echo "Release invariant probes require a built compiler: $ESHKOL_RUN" >&2
     exit 2

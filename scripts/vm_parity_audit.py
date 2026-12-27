@@ -48,6 +48,7 @@ Usage:
   scripts/vm_parity_audit.py --seed          # print a fresh TSV skeleton
 """
 
+import glob
 import os
 import re
 import sys
@@ -56,9 +57,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(REPO, "tests", "vm_parity", "PARITY.tsv")
 
 CODEGEN_CPP = os.path.join(REPO, "lib", "backend", "llvm_codegen.cpp")
+CODEGEN_GLOB = os.path.join(REPO, "lib", "backend", "llvm_codegen*.cpp")
 AST_HEADER = os.path.join(REPO, "inc", "eshkol", "eshkol.h")
 VM_DRIVER = os.path.join(REPO, "lib", "backend", "eshkol_vm.c")
 VM_COMPILER = os.path.join(REPO, "lib", "backend", "vm_compiler.c")
+VM_COMPILER_FORMS = os.path.join(REPO, "lib", "backend", "vm_compiler_forms.c")
 VM_PARSER = os.path.join(REPO, "lib", "backend", "vm_parser.c")
 VM_PRELUDE = os.path.join(REPO, "lib", "backend", "vm_prelude_source.h")
 
@@ -123,12 +126,21 @@ def extract_op_enum():
 
 
 def extract_codegen_builtins():
-    """Builtin names the LLVM backend dispatches on."""
-    src = read(CODEGEN_CPP)
+    """Builtin names the LLVM backend dispatches on across all llvm_codegen*.cpp TUs."""
+    codegen_paths = sorted(glob.glob(CODEGEN_GLOB))
+    if not codegen_paths:
+        codegen_paths = [CODEGEN_CPP]
+    src = "\n".join(read(p) for p in codegen_paths)
     names = set()
 
     # 1. direct call dispatch:  func_name == "car"
     names.update(re.findall(r'func_name\s*==\s*"([^"]+)"', src))
+
+    # 1b. O(1) hash-table dispatch maps: k*Dispatch = { {"name", ...}, ... };
+    for body in re.findall(
+            r"static\s+const\s+std::unordered_map<std::string_view,[^>]+>\s+k\w*Dispatch\s*=\s*\{(.*?)\n\s*\};",
+            src, re.S):
+        names.update(re.findall(r'\{\s*"([^"]+)"\s*,', body))
 
     # 2. return-type registry:  function_return_types["car"] = ...
     names.update(re.findall(r'function_return_types\["([^"]+)"\]', src))
@@ -176,7 +188,9 @@ def extract_vm_builtins_table():
 def extract_vm_compiler_dispatch():
     """Special forms / inline builtins the VM compiler matches by name."""
     names = set()
-    for path in (VM_COMPILER, VM_PARSER):
+    for path in (VM_COMPILER, VM_COMPILER_FORMS, VM_PARSER):
+        if not os.path.exists(path):
+            continue
         src = read(path)
         names.update(re.findall(r'is_sym\([^,()]*,\s*"([^"]+)"\s*\)', src))
         names.update(re.findall(

@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import release_publication_contract as contract
 
 SHA = "a" * 40
-TAG = "v1.4.0-connection"
-TARGET = "v1.4-connection"
+TAG = "v1.4.1-abi"
+TARGET = "v1.4-abi"
 
 
 def dump(path, value):

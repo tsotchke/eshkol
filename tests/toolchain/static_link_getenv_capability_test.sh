@@ -78,7 +78,7 @@ trap cleanup EXIT
 RESOLVED_LINK_ARGS_FILE=""
 if [ -n "$LINK_ARGS_RESOLVER" ]; then
     RESOLVED_LINK_ARGS_FILE="$WORK_TMP/host-runtime-link-args"
-    if ! "$LINK_ARGS_RESOLVER" --print-host-runtime-link-args > "$RESOLVED_LINK_ARGS_FILE"; then
+    if ! "$LINK_ARGS_RESOLVER" --print-host-runtime-link-args > "${RESOLVED_LINK_ARGS_FILE:?}"; then
         fail "host link-argument resolver failed"
     fi
 fi

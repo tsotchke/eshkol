@@ -123,10 +123,12 @@ int main() {
           "zero-capture closure source graph survives owner destruction");
     // LLVM can emit canonical mutable literals outside every arena. They must
     // still acquire writable, independently owned storage at the boundary.
-    static const struct alignas(8) {
-        eshkol_object_header_t header;
+    static struct alignas(16) {
+        eshkol_object_header_active_t header;
         char text[8];
-    } literal{{HEAP_SUBTYPE_STRING, 0, 0, 4}, "abc"};
+    } literal{};
+    eshkol_stamp_object_header(&literal.header, HEAP_SUBTYPE_STRING, 0, 4);
+    std::memcpy(literal.text, "abc", 4);
     const int64_t literal_owner = eshkol_resident_open(65536);
     holder.car = heap(const_cast<char*>(literal.text));
     const int64_t literal_root = eshkol_resident_hold(literal_owner, &holder);

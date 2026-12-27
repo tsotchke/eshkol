@@ -14,7 +14,7 @@ ESHKOL_RUN="${ESHKOL_RUN:-$BUILD_DIR/eshkol-run}"
 TRACE_FILE="$TRACE_DIR/symbolic_fields_gate.jsonl"
 WORK="$BUILD_DIR/symbolic-fields-gate"
 mkdir -p "$TRACE_DIR" "$WORK"
-: > "$TRACE_FILE"
+: > "${TRACE_FILE:?}"
 export ESHKOL_PATH="${ESHKOL_PATH:-$REPO_ROOT/lib}" ESHKOL_LIB_DIR="${ESHKOL_LIB_DIR:-$BUILD_DIR}" ESHKOL_JIT_CACHE=0
 
 emit() {

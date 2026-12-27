@@ -238,7 +238,7 @@ inline bool is_pair(eshkol_tagged_value_t value) {
 inline bool is_symbol(eshkol_tagged_value_t value) {
     if (value.type == ESHKOL_VALUE_SYMBOL) return true;
     if (value.type == ESHKOL_VALUE_HEAP_PTR && value.data.ptr_val) {
-        eshkol_object_header_t* hdr =
+        eshkol_object_header_active_t* hdr =
             ESHKOL_GET_HEADER(reinterpret_cast<void*>(value.data.ptr_val));
         return hdr && hdr->subtype == HEAP_SUBTYPE_SYMBOL;
     }
@@ -309,7 +309,7 @@ bool is_primitive(eshkol_tagged_value_t value) {
     if (base_type == ESHKOL_VALUE_CALLABLE) {
         uint64_t ptr = value.data.ptr_val;
         if (!ptr) return false;
-        eshkol_object_header_t* header = ESHKOL_GET_HEADER(reinterpret_cast<void*>(ptr));
+        eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(reinterpret_cast<void*>(ptr));
         return header && header->subtype == CALLABLE_SUBTYPE_PRIMITIVE;
     }
 
@@ -388,7 +388,7 @@ int eshkol_procedure_arity(eshkol_tagged_value_t value) {
     // For continuations, arity is always 1 (they accept one value)
     void* ptr = get_ptr(value);
     if (ptr) {
-        eshkol_object_header_t* header = ESHKOL_GET_HEADER(ptr);
+        eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(ptr);
         if (header && header->subtype == CALLABLE_SUBTYPE_CONTINUATION) {
             return 1;
         }
@@ -692,7 +692,7 @@ eshkol_tagged_value_t eshkol_procedure_to_sexp(eshkol_tagged_value_t proc, void*
     if (ESHKOL_IS_CALLABLE_TYPE(proc.type)) {
         void* ptr = get_ptr(proc);
         if (ptr) {
-            eshkol_object_header_t* header = ESHKOL_GET_HEADER(ptr);
+            eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(ptr);
             if (header && header->subtype == CALLABLE_SUBTYPE_PRIMITIVE) {
                 // For primitives, return (primitive <name>)
                 if (!arena) {

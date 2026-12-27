@@ -52,7 +52,7 @@ extern "C" void* eshkol_ad_dense_node_elements(void* dense_node);
 static void* dense_ad_node_as_tensor(const eshkol_tagged_value_t* val) {
     if (!val || (val->type & 0x0F) != ESHKOL_VALUE_CALLABLE || !val->data.ptr_val) return nullptr;
     void* ptr = (void*)(uintptr_t)val->data.ptr_val;
-    const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
     if (!hdr || hdr->subtype != CALLABLE_SUBTYPE_AD_NODE) return nullptr;
     const ad_node_t* node = (const ad_node_t*)ptr;
     if (!node->tensor_value) return nullptr;
@@ -153,7 +153,7 @@ static void* tensor_operand_checked_core(const eshkol_tagged_value_t* val,
         /* Consolidated HEAP_PTR form: dispatch on the object-header subtype. */
         if (val->type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
             void* ptr = (void*)(uintptr_t)val->data.ptr_val;
-            const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+            const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
             if (hdr) {
                 if (hdr->subtype == HEAP_SUBTYPE_TENSOR) {
                     const auto* t = static_cast<const eshkol_tensor_t*>(ptr);
@@ -356,7 +356,7 @@ extern "C" void* eshkol_tensor_destination_policy_checked(const eshkol_tagged_va
     if (val) {
         if (val->type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
             void* ptr = (void*)(uintptr_t)val->data.ptr_val;
-            const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+            const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
             if (hdr && hdr->subtype == HEAP_SUBTYPE_TENSOR) {
                 /* ADR-0020: a promoted (boxed) carrier is not a numeric tensor. */
                 if (static_cast<const eshkol_tensor_t*>(ptr)->dtype ==
@@ -429,7 +429,7 @@ void* eshkol_tensor_matrix_operand_checked(const eshkol_tagged_value_t* val,
         else
         if (val->type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
             void* ptr = (void*)(uintptr_t)val->data.ptr_val;
-            const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+            const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
             if (hdr && hdr->subtype == HEAP_SUBTYPE_TENSOR) {
                 /* ADR-0020: a promoted (boxed) carrier is not a numeric tensor. */
                 if (static_cast<const eshkol_tensor_t*>(ptr)->dtype ==
@@ -487,7 +487,7 @@ void eshkol_tensor_counts_checked(const eshkol_tagged_value_t* val,
 
     if (val && val->type == ESHKOL_VALUE_HEAP_PTR && val->data.ptr_val) {
         void* ptr = (void*)(uintptr_t)val->data.ptr_val;
-        const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+        const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
         if (hdr && hdr->subtype == HEAP_SUBTYPE_VECTOR) {
             char* v = (char*)ptr;
             int64_t len = *(int64_t*)v;
@@ -605,7 +605,7 @@ eshkol_tensor_t* arena_allocate_tensor_with_header(arena_t* arena) {
     }
 
     const size_t data_size = sizeof(eshkol_tensor_t);
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
+    size_t total = ESHKOL_OBJECT_HEADER_SIZE + data_size;
     total = (total + 63) & ~((size_t)63);
 
     uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, 64);
@@ -614,14 +614,10 @@ eshkol_tensor_t* arena_allocate_tensor_with_header(arena_t* arena) {
         return nullptr;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = HEAP_SUBTYPE_TENSOR;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    eshkol_stamp_object_header(mem, HEAP_SUBTYPE_TENSOR, 0, (uint32_t)data_size);
 
     eshkol_tensor_t* tensor =
-        (eshkol_tensor_t*)(mem + sizeof(eshkol_object_header_t));
+        (eshkol_tensor_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
     tensor->dimensions = nullptr;
     tensor->num_dimensions = 0;
     tensor->elements = nullptr;

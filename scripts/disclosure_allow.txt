@@ -46,3 +46,28 @@ variance compared to Xavier
 # The public GPU generation sm_72 targets, named in the release notes' CUDA architecture list (see Jetson Xavier above).
 code keeps Xavier and current RTX
 code preserves Xavier through current RTX
+
+# Differential geometry chart-gluing terminology (public stdlib module core.manifold.atlas).
+core.manifold.atlas
+core/manifold/atlas.esk
+manifold_atlas
+make-atlas
+atlas?
+atlas-
+atlases
+An atlas
+an exact atlas
+the atlas
+piecewise-linear atlas
+sphere atlas
+sphere-atlas
+space-form-atlas
+simplicial-surface-atlas
+(atlas dim
+'atlas dim
+'atlas)
+per atlas
+"atlas:
+in atlas order
+on atlas points
+new atlas

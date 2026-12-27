@@ -234,10 +234,11 @@ void* eshkol_runtime_copy_string(void* arena, const char* source) {
 int64_t eshkol_string_byte_length(const char* s) {
     if (!s) return 0;
 
-    const eshkol_object_header_t* hdr =
-        (const eshkol_object_header_t*)((const uint8_t*)s - sizeof(eshkol_object_header_t));
-    if (hdr->subtype == HEAP_SUBTYPE_STRING && hdr->size > 0) {
-        return (int64_t)hdr->size - 1;
+    const eshkol_object_header_active_t* hdr =
+        (const eshkol_object_header_active_t*)((const uint8_t*)s - ESHKOL_OBJECT_HEADER_SIZE);
+    uint32_t raw_size = ESHKOL_GET_OBJ_SIZE(s);
+    if (hdr->subtype == HEAP_SUBTYPE_STRING && raw_size > 0) {
+        return (int64_t)raw_size - 1;
     }
 
     return (int64_t)std::strlen(s);

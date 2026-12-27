@@ -182,7 +182,18 @@ def read_source(path: str) -> str:
     if not os.path.isfile(path):
         raise GateError(f"declared AD source file is missing: {path}")
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
-        return handle.read()
+        text = handle.read()
+    # vm_native.c was modularized into vm_native.c + vm_native_ad_io.c (AD helpers)
+    # + vm_native_dispatch_ext.c (extended switch cases 750-758), all included
+    # into the eshkol_vm.c translation unit.
+    if os.path.basename(path) == "vm_native.c":
+        base_dir = os.path.dirname(os.path.abspath(path))
+        for sibling in ("vm_native_ad_io.c", "vm_native_dispatch_ext.c"):
+            sib_path = os.path.join(base_dir, sibling)
+            if os.path.isfile(sib_path):
+                with open(sib_path, "r", encoding="utf-8", errors="replace") as sh:
+                    text += "\n" + sh.read()
+    return text
 
 
 def extract_case_block(text: str, case_id: int) -> str:

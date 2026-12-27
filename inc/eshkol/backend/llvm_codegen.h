@@ -208,10 +208,26 @@ std::unordered_map<std::string, std::vector<std::string>>& replLambdaCaptures();
 std::unordered_map<std::string, uint64_t>& replSymbolAddresses();
 std::unordered_map<std::string, std::pair<size_t, bool>>& replVariadicFunctions();
 std::unordered_set<std::string>& replUserVariableNames();
+std::unordered_set<std::string>& replUserFunctionNames();
+std::string replGlobalStorageSymbolNameLocked(const std::string& var_name);
 std::string& sourceFilepath();
 std::string& sourceText();
 std::string& lastGeneratedLambdaName();
 std::vector<LambdaSExprMetadata>& pendingLambdaSExprs();
+std::unordered_map<llvm::Function*, std::string>& lambdaSExprMap();
+std::unordered_map<const eshkol_operations_t*, std::string>& lambdaAstToName();
+bool& outliningMetadataCons();
+uint32_t& sourceFileIdActive();
+bool& usesStdlib();
+bool& emitDebugInfo();
+llvm::GlobalValue::LinkageTypes sexprGlobalLinkage(
+    bool library_mode,
+    llvm::GlobalValue::LinkageTypes local_non_windows = llvm::GlobalValue::LinkOnceODRLinkage);
+llvm::Value* resolveRegionAlias(llvm::IRBuilder<>& b,
+                                llvm::Module& module,
+                                llvm::Type* tagged,
+                                llvm::Value* value);
+void codegenErrorAt(const eshkol_ast_t* ast, const char* msg, ...);
 }
 
 class EshkolLLVMCodeGen {

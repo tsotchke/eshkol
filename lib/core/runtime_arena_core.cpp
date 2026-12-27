@@ -31,6 +31,7 @@ void eshkol_arena_block_pool_lock(void);
 void eshkol_arena_block_pool_unlock(void);
 
 extern "C" int eshkol_arena_poison_enabled(void);
+extern "C" bool eshkol_track_arena_allocation(size_t bytes, bool* breach);
 extern "C" size_t eshkol_arena_block_pool_cap(void);
 
 // AddressSanitizer builds mark a pooled block's memory as unaddressable for as
@@ -471,6 +472,23 @@ extern "C" void eshkol_os_oalr_reset_stats(void) {
     g_os_oalr_stats.contract_violations.store(0, std::memory_order_relaxed);
 }
 
+static bool reserve_arena_bytes(size_t bytes, const char* detail) {
+    bool breach;
+    const bool reserved = eshkol_track_arena_allocation(bytes, &breach);
+    if (breach) eshkol_limit_enforce(ESHKOL_LIMIT_HEAP_HARD, detail);
+    return reserved;
+}
+
+static void release_hosted_block(arena_block_t* block) {
+    if (block_pool_put(block)) return;
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2 && defined(_WIN32)
+    _aligned_free(block->memory);
+#else
+    free(block->memory);
+#endif
+    free(block);
+}
+
 static arena_block_t* create_arena_block(size_t size) {
     if (eshkol_alloc_failpoint_fire(ESHKOL_ALLOC_FAILPOINT_ARENA_BLOCK)) {
         eshkol_error("Failed to allocate arena block memory of size %zu", size);
@@ -484,18 +502,8 @@ static arena_block_t* create_arena_block(size_t size) {
     // bump-pointer fast path in arena_allocate_aligned() byte-for-byte as it
     // was. It cannot perturb any computation: it either admits the block or
     // ends the process.
-    // The heap ceiling only binds a run that asked for one (ESHKOL_MAX_HEAP).
-    // eshkol_track_allocation() still accounts every block either way, so
-    // eshkol_get_heap_usage()/peak stay accurate for diagnostics.
-    if (!eshkol_track_allocation(size) &&
-        eshkol_limit_is_active(ESHKOL_LIMIT_ACTIVE_HEAP)) {
-        // Terminates under ESHKOL_ENFORCE_LIMITS=true. If it returns, limits
-        // are advisory: record the breach and hand the block over anyway. The
-        // arena's callers treat a null block as a fatal allocation failure, so
-        // refusing here would make "limits are not enforced" the more violent
-        // of the two settings.
-        eshkol_limit_enforce(ESHKOL_LIMIT_HEAP_HARD, "arena block");
-    }
+    // An advisory breach still reserves the bytes. A counter overflow cannot.
+    if (!reserve_arena_bytes(size, "arena block")) return nullptr;
 
     // Eshkol OS Phase U3: when OS page hooks are installed, allocate strictly
     // from zeroed OS pages with zero block-pool retention and zero malloc
@@ -519,9 +527,10 @@ static arena_block_t* create_arena_block(size_t size) {
         }
         const size_t usable_size = num_pages * active_page_size - header_bytes;
         if (usable_size > size &&
-            !eshkol_track_allocation(usable_size - size) &&
-            eshkol_limit_is_active(ESHKOL_LIMIT_ACTIVE_HEAP)) {
-            eshkol_limit_enforce(ESHKOL_LIMIT_HEAP_HARD, "os page arena block");
+            !reserve_arena_bytes(usable_size - size, "os page arena block")) {
+            os_free_pages_checked(base, num_pages);
+            eshkol_track_deallocation(size);
+            return nullptr;
         }
         arena_block_t* block = static_cast<arena_block_t*>(base);
         block->memory = static_cast<uint8_t*>(base) + header_bytes;
@@ -540,9 +549,10 @@ static arena_block_t* create_arena_block(size_t size) {
         // the tracker sees the block's true size (and the matching
         // deallocation in free_arena_block balances).
         if (pooled->size > size &&
-            !eshkol_track_allocation(pooled->size - size) &&
-            eshkol_limit_is_active(ESHKOL_LIMIT_ACTIVE_HEAP)) {
-            eshkol_limit_enforce(ESHKOL_LIMIT_HEAP_HARD, "pooled arena block");
+            !reserve_arena_bytes(pooled->size - size, "pooled arena block")) {
+            release_hosted_block(pooled);
+            eshkol_track_deallocation(size);
+            return nullptr;
         }
         return pooled;
     }
@@ -554,7 +564,17 @@ static arena_block_t* create_arena_block(size_t size) {
         return nullptr;
     }
 
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    void* aligned_mem = nullptr;
+#ifdef _WIN32
+    aligned_mem = _aligned_malloc(size, 16);
+#else
+    if (posix_memalign(&aligned_mem, 16, size) != 0) aligned_mem = nullptr;
+#endif
+    block->memory = static_cast<uint8_t*>(aligned_mem);
+#else
     block->memory = (uint8_t*)malloc(size);
+#endif
     if (!block->memory) {
         eshkol_error("Failed to allocate arena block memory of size %zu", size);
         free(block);
@@ -587,9 +607,7 @@ static void free_arena_block(arena_block_t* block) {
             os_free_pages_checked(base, pages);
             return;
         }
-        if (block_pool_put(block)) return;
-        free(block->memory);
-        free(block);
+        release_hosted_block(block);
     }
 }
 
@@ -1002,6 +1020,14 @@ void arena_pop_scope(arena_t* arena) {
         return;  // Graceful: skip the pop rather than kill the process
     }
 
+    // Deferred store promotion: a slot outside this span still points into it
+    // (its region has not yet discharged the record). Rewinding would leave the
+    // slot dangling; retain the span instead.
+    if (eshkol_region_remembered_in_span(arena, arena->current_scope)) {
+        arena_commit_scope(arena);
+        return;
+    }
+
     arena_scope_t* scope = arena->current_scope;
 
     /* A worker allocation landed in this scope's span. Retain the whole span
@@ -1207,7 +1233,7 @@ int arena_scope_end_retaining(arena_t* arena, void** objects, size_t n) {
         void* staged_payload = ESHKOL_GET_DATA_PTR(staged);
         const size_t total = ESHKOL_GET_OBJECT_TOTAL_SIZE(staged_payload);
 
-        void* raw = arena_allocate_aligned(arena, total, 8);
+        void* raw = arena_allocate_aligned(arena, total, ESHKOL_OBJECT_PAYLOAD_ALIGN);
         if (!raw) {
             // Out of memory mid-restore. The survivor cannot be reconstructed
             // and its old address is gone, so say so loudly rather than hand

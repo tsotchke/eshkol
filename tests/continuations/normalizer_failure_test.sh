@@ -50,7 +50,7 @@ if [ -f "$ESHKOL_CONT_NORMALIZER_COUNT" ]; then
     count=$(cat "$ESHKOL_CONT_NORMALIZER_COUNT")
 fi
 count=$((count + 1))
-printf '%s\n' "$count" > "$ESHKOL_CONT_NORMALIZER_COUNT"
+printf '%s\n' "$count" > "${ESHKOL_CONT_NORMALIZER_COUNT:?}"
 if [ "${ESHKOL_CONT_NORMALIZER_FAIL_CALL:-all}" = all ] ||
    [ "$count" -eq "$ESHKOL_CONT_NORMALIZER_FAIL_CALL" ]; then
     # Preserve a transcript that would compare equal if the caller ignored

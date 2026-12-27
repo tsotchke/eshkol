@@ -109,8 +109,8 @@ ESK
 find_nm() {
     local candidate
     for candidate in "${LLVM_NM:-}" llvm-nm nm; do
-        [ -n "$candidate" ] && command -v "$candidate" >/dev/null 2>&1 && {
-            command -v "$candidate"
+        [ -n "$candidate" ] && command -v -- "$candidate" >/dev/null 2>&1 && {
+            command -v -- "$candidate"
             return 0
         }
     done

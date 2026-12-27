@@ -1,0 +1,37 @@
+;;; First wire octet contains the eight EOF predictions at horizon seven.
+;;; The host admits the suffix against the checkpoint before invoking this entry.
+(provide resume-crc)
+
+(define (bit-not x) (if x (lambda (a b) b) (lambda (a b) a)))
+(define (bit-xor x y) (if x (bit-not y) y))
+
+;;; The wire represents a zero bit by Church true, most significant bit first.
+(define (predictions wire low-first)
+  (if (null? wire) low-first
+      (predictions (cdr wire) (cons (bit-not (car wire)) low-first))))
+
+(define (dot mask wire)
+  (if (null? mask) '()
+      (let ((rest (dot (cdr mask) (cdr wire))))
+        (if (car mask) rest (bit-xor (bit-not (car wire)) rest)))))
+
+;;; Row k selects the byte bits affecting the EOF bit after k further zeros.
+(define masks
+  (lambda (unused)
+    (cons 4 (cons 209 (cons 1 (cons 223 (cons 72 (cons 27 (cons 78 '())))))))))
+
+(define (advance tail rows wire)
+  (if (null? tail) '()
+      (cons (bit-xor (car tail) (dot (car rows) wire))
+            (advance (cdr tail) (cdr rows) wire))))
+
+(define (finish q input)
+  (if (null? input)
+      (cons (if (car q) 1 0) (delay '()))
+      (if (null? (cdr q)) '()
+          (finish (advance (cdr q) (masks '()) (car input))
+                  (force (cdr input))))))
+
+(define (resume-crc input)
+  (if (null? input) '()
+      (finish (predictions (car input) '()) (force (cdr input)))))

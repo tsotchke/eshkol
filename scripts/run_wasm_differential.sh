@@ -143,7 +143,7 @@ json_escape() {
 
 emit_event() { # name value snippet
     printf '{"kind":"wasm_parity","name":"%s","value":"%s","snippet":"%s","confidence":0.95}\n' \
-        "$(json_escape "$1")" "$(json_escape "$2")" "$(json_escape "$3")" >> "$TRACE_FILE"
+        "$(json_escape "$1")" "$(json_escape "$2")" "$(json_escape "$3")" >> "${TRACE_FILE:?}"
 }
 
 pass=0; fail=0; excluded=0; xfail=0

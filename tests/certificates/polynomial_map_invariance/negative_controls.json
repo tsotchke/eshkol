@@ -1,0 +1,106 @@
+{
+ "schema": "negative_controls.v1",
+ "kind": "polynomial_map_invariance",
+ "controls": [
+  {
+   "name": "remainder-ignored",
+   "old": "            if acc:\n                ii_reject(\"invalid.invariance-remainder\"",
+   "new": "            if False:\n                ii_reject(\"invalid.invariance-remainder\""
+  },
+  {
+   "name": "composition-replaced-by-observable",
+   "old": "            acc = ii_compose(g, T, n, budget)",
+   "new": "            acc = dict(g)"
+  },
+  {
+   "name": "only-first-observable-checked",
+   "old": "        for i, g in enumerate(G):\n            acc = ii_compose(g, T, n, budget)",
+   "new": "        for i, g in enumerate(G[:1]):\n            acc = ii_compose(g, T, n, budget)"
+  },
+  {
+   "name": "supplied-witness-tolerated",
+   "old": "        if wit != {}:",
+   "new": "        if False:"
+  },
+  {
+   "name": "composition-degree-unchecked",
+   "old": "    if ii_degree(g) * max(degree, 1) > II_LIMITS[\"composition-degree\"]:",
+   "new": "    if False:"
+  },
+  {
+   "name": "rational-map-not-classified",
+   "old": "        if isinstance(t, dict):\n            ii_reject(\"unsupported.rational-map\", f\"map component {k} is not a polynomial term list\")\n    G = [ii_polynomial(g, n,",
+   "new": "        if False:\n            ii_reject(\"unsupported.rational-map\", f\"map component {k} is not a polynomial term list\")\n    G = [ii_polynomial(g, n,"
+  },
+  {
+   "name": "map-length-unchecked",
+   "old": "        ii_stop(\"generators\", f\"{len(obs)} observables\")\n    if not (isinstance(tmap, list) and len(tmap) == n):",
+   "new": "        ii_stop(\"generators\", f\"{len(obs)} observables\")\n    if not (isinstance(tmap, list) and len(tmap) >= n):"
+  },
+  {
+   "name": "exponent-ignored-in-powers",
+   "old": "ii_addmul(product, term, power(k, e[k]), 1, n, budget)",
+   "new": "ii_addmul(product, term, power(k, 1), 1, n, budget)"
+  },
+  {
+   "name": "map-components-reversed",
+   "old": "for k, t in enumerate(tmap)]\n    return names, G, T",
+   "new": "for k, t in enumerate(tmap)][::-1]\n    return names, G, T"
+  },
+  {
+   "name": "subject-omits-map",
+   "old": "    return ii_subject_id(claim[\"kind\"], claim[\"inputs\"])",
+   "new": "    return ii_subject_id(claim[\"kind\"], {k: v for k, v in claim[\"inputs\"].items() if k != \"map\"})"
+  },
+  {
+   "name": "subject-omits-kind",
+   "old": "    return ii_subject_id(claim[\"kind\"], claim[\"inputs\"])",
+   "new": "    return ii_subject_id(\"x\", claim[\"inputs\"])"
+  },
+  {
+   "name": "admission-limited-to-ideal-invariance",
+   "old": "        elif expect_subject is not None and kind in SUBJECT_KINDS and verdict == \"ACCEPTED\":",
+   "new": "        elif expect_subject is not None and kind == \"ideal_invariance\" and verdict == \"ACCEPTED\":"
+  },
+  {
+   "name": "output-unchecked",
+   "old": "        if out != {\"t\": \"bool\", \"v\": True}:\n            ii_reject(\"invalid.output\", \"the output of an invariance claim is the constant true\")\n        names, G, T = pmi_inputs(inp, budget)",
+   "new": "        names, G, T = pmi_inputs(inp, budget)"
+  },
+  {
+   "name": "schema-unchecked",
+   "old": "    if inp[\"schema\"] != PMI_SCHEMA:",
+   "new": "    if False:"
+  },
+  {
+   "name": "input-key-order-unchecked",
+   "old": "list(inp.keys()) == [\"schema\", \"ring\", \"observables\", \"map\"]",
+   "new": "set(inp.keys()) >= {\"schema\", \"ring\", \"observables\", \"map\"}"
+  },
+  {
+   "name": "power-residence-released-early",
+   "old": "            powers[(k, m)] = acc       # its residence",
+   "new": "            budget.release(ii_poly_bytes(acc, n)); powers[(k, m)] = acc       # its residence"
+  },
+  {
+   "name": "mismatch-counted-as-accepted",
+   "old": "    for name, kind, label, subject, evidence in tally.get(\"pending\", []):\n        if evidence not in necessary:",
+   "new": "    for name, kind, label, subject, evidence in tally.get(\"pending\", []):\n        if False:"
+  },
+  {
+   "name": "exhaustion-reported-as-rejection",
+   "old": "        return (\"INCONCLUSIVE\", str(e))",
+   "new": "        return (\"REJECTED\", str(e))"
+  },
+  {
+   "name": "document-work-unchecked",
+   "old": "            if self.document.work > DOCUMENT_LIMITS[\"document-work\"]:",
+   "new": "            if False:"
+  },
+  {
+   "name": "map-term-order-unchecked",
+   "old": "        if previous is not None and not previous > e:",
+   "new": "        if False:"
+  }
+ ]
+}

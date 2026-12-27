@@ -677,7 +677,7 @@ extern "C" void* eshkol_make_continuation_closure(void* arena_void, void* state_
 
     // Override the header subtype to CALLABLE_SUBTYPE_CONTINUATION
     uint8_t* closure_bytes = (uint8_t*)closure;
-    eshkol_object_header_t* header = (eshkol_object_header_t*)(closure_bytes - sizeof(eshkol_object_header_t));
+    eshkol_object_header_active_t* header = (eshkol_object_header_active_t*)(closure_bytes - ESHKOL_OBJECT_HEADER_SIZE);
     header->subtype = CALLABLE_SUBTYPE_CONTINUATION;
 
     // Store state pointer as a tagged value in captures[0]

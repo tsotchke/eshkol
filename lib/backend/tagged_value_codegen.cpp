@@ -940,7 +940,7 @@ llvm::Value* TaggedValueCodegen::getSubtypeFromHeader(llvm::Value* ptr_val) {
     llvm::Value* header_ptr = ctx_.builder().CreateGEP(
         ctx_.int8Type(),
         data_ptr,
-        llvm::ConstantInt::get(ctx_.int64Type(), -8),
+        llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)),
         "header_ptr");
 
     // Load subtype byte from offset 0 of header

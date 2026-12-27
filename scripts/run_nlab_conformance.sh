@@ -52,7 +52,7 @@ TESTS='^(nlab_(topos|space|ring|category|simplicial|category_effective)_(jit|aot
 EXPECTED=14
 
 ctest_log="$WORK/ctest.log"
-(cd "$BUILD_DIR_PATH" && ctest -R "$TESTS" -V -j "${JOBS:-2}") > "$ctest_log" 2>&1
+(cd "$BUILD_DIR_PATH" && ctest -R "$TESTS" -V -j "${JOBS:-${CTEST_PARALLEL_LEVEL:-4}}") > "$ctest_log" 2>&1
 ctest_status=$?
 
 python3 - "$ctest_log" "$REPO_ROOT/tests/nlab/claims.tsv" "$REPO_ROOT/docs/reports/NLAB_CONFORMANCE.md" \

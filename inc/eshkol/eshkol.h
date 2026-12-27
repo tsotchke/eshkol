@@ -1010,29 +1010,33 @@ typedef enum {
 // Memory layout: [header (8 bytes)][object data (variable)]
 // ───────────────────────────────────────────────────────────────────────────
 
-// Get header pointer from data pointer (subtracts header size)
-#define ESHKOL_GET_HEADER(data_ptr) \
-    ((eshkol_object_header_t*)((uint8_t*)(data_ptr) - sizeof(eshkol_object_header_t)))
+// Get active ABI header pointer from data pointer (8B in v1, 32B in v2)
+#define ESHKOL_GET_HEADER_ACTIVE(data_ptr) \
+    ((eshkol_object_header_active_t*)((uint8_t*)(data_ptr) - ESHKOL_OBJECT_HEADER_SIZE))
 
-// Get data pointer from header pointer (adds header size)
+// Get header pointer from data pointer (legacy v1 alias; active-aware)
+#define ESHKOL_GET_HEADER(data_ptr) \
+    ESHKOL_GET_HEADER_ACTIVE(data_ptr)
+
+// Get data pointer from header pointer (adds active header size)
 #define ESHKOL_GET_DATA_PTR(header_ptr) \
-    ((void*)((uint8_t*)(header_ptr) + sizeof(eshkol_object_header_t)))
+    ((void*)((uint8_t*)(header_ptr) + ESHKOL_OBJECT_HEADER_SIZE))
 
 // Get subtype from data pointer
 #define ESHKOL_GET_SUBTYPE(data_ptr) \
-    (ESHKOL_GET_HEADER(data_ptr)->subtype)
+    (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->subtype)
 
 // Get flags from data pointer
 #define ESHKOL_GET_FLAGS(data_ptr) \
-    (ESHKOL_GET_HEADER(data_ptr)->flags)
+    (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->flags)
 
 // Set subtype on data pointer
 #define ESHKOL_SET_SUBTYPE(data_ptr, st) \
-    (ESHKOL_GET_HEADER(data_ptr)->subtype = (st))
+    (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->subtype = (st))
 
 // Set flags on data pointer
 #define ESHKOL_SET_FLAGS(data_ptr, fl) \
-    (ESHKOL_GET_HEADER(data_ptr)->flags = (fl))
+    (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->flags = (fl))
 
 // Check if object has specific flag
 #define ESHKOL_HAS_FLAG(data_ptr, flag) \
@@ -1040,15 +1044,67 @@ typedef enum {
 
 // Set a specific flag
 #define ESHKOL_ADD_FLAG(data_ptr, flag) \
-    (ESHKOL_GET_HEADER(data_ptr)->flags |= (flag))
+    (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->flags |= (flag))
 
 // Clear a specific flag
 #define ESHKOL_CLEAR_FLAG(data_ptr, flag) \
-    (ESHKOL_GET_HEADER(data_ptr)->flags &= ~(flag))
+    (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->flags &= ~(flag))
 
-// Get object size from data pointer
+// Get object payload size from data pointer (v1: size, v2: payload_size)
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
 #define ESHKOL_GET_OBJ_SIZE(data_ptr) \
-    (ESHKOL_GET_HEADER(data_ptr)->size)
+    (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->payload_size)
+#else
+#define ESHKOL_GET_OBJ_SIZE(data_ptr) \
+    (ESHKOL_GET_HEADER_ACTIVE(data_ptr)->size)
+#endif
+
+// Stamp an active-ABI heap object header (8B v1 or 32B v2) at @p mem.
+static inline void eshkol_stamp_object_header(void* mem,
+                                              uint8_t subtype,
+                                              uint8_t flags,
+                                              uint32_t payload_size) {
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    eshkol_object_header_v2_t* hdr = (eshkol_object_header_v2_t*)mem;
+    hdr->payload_size = payload_size;
+    hdr->layout_id = eshkol_layout_id_for_heap_subtype_inline(subtype);
+    hdr->subtype = subtype;
+    hdr->flags = flags;
+    hdr->object_id = (uint64_t)(uintptr_t)((uint8_t*)mem + ESHKOL_OBJECT_HEADER_SIZE);
+    hdr->home = NULL;
+    hdr->aux = 0;
+#else
+    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
+    hdr->subtype = subtype;
+    hdr->flags = flags;
+    hdr->ref_count = 0;
+    hdr->size = payload_size;
+#endif
+}
+
+// Stamp an active-ABI callable object header (8B v1 or 32B v2) at @p mem
+// using the callable subtype namespace (not heap_subtype_t, which aliases 0..4).
+static inline void eshkol_stamp_callable_header(void* mem,
+                                                uint8_t callable_subtype,
+                                                uint8_t flags,
+                                                uint32_t payload_size) {
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2
+    eshkol_object_header_v2_t* hdr = (eshkol_object_header_v2_t*)mem;
+    hdr->payload_size = payload_size;
+    hdr->layout_id = eshkol_layout_id_for_callable_subtype_inline(callable_subtype);
+    hdr->subtype = callable_subtype;
+    hdr->flags = flags;
+    hdr->object_id = (uint64_t)(uintptr_t)((uint8_t*)mem + ESHKOL_OBJECT_HEADER_SIZE);
+    hdr->home = NULL;
+    hdr->aux = 0;
+#else
+    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
+    hdr->subtype = callable_subtype;
+    hdr->flags = flags;
+    hdr->ref_count = 0;
+    hdr->size = payload_size;
+#endif
+}
 
 // Base address of the whole allocation (header first) for a payload pointer.
 // The inverse of ESHKOL_GET_DATA_PTR.
@@ -1061,10 +1117,12 @@ typedef enum {
 // (arena_scope_end_retaining) does — asks here instead of recomputing the
 // layout, so the header change this family exists to absorb reaches it too.
 #define ESHKOL_GET_OBJECT_TOTAL_SIZE(data_ptr) \
-    ((size_t)((sizeof(eshkol_object_header_t) + \
-               (size_t)ESHKOL_GET_OBJ_SIZE(data_ptr) + 7u) & ~(size_t)7u))
+    ((size_t)((ESHKOL_OBJECT_HEADER_SIZE + \
+               (size_t)ESHKOL_GET_OBJ_SIZE(data_ptr) + \
+               (ESHKOL_OBJECT_PAYLOAD_ALIGN - 1u)) & ~(size_t)(ESHKOL_OBJECT_PAYLOAD_ALIGN - 1u)))
 
-// Get reference count from data pointer
+#if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V1
+// Get reference count from data pointer (ABI v1 only; v2 uses OALR regions)
 #define ESHKOL_GET_REF_COUNT(data_ptr) \
     (ESHKOL_GET_HEADER(data_ptr)->ref_count)
 
@@ -1075,6 +1133,7 @@ typedef enum {
 // Decrement reference count (returns new count)
 #define ESHKOL_DEC_REF(data_ptr) \
     (--(ESHKOL_GET_HEADER(data_ptr)->ref_count))
+#endif
 
 // ───────────────────────────────────────────────────────────────────────────
 // COMPATIBILITY MACROS FOR TYPE CHECKING (Display System Use)
@@ -1579,6 +1638,7 @@ ESHKOL_STATIC_ASSERT(sizeof(eshkol_closure_t) == 40,
 // object HEADER, which every object shares; a single object's field order is
 // pinned here, and a stale artifact is refused by the stdlib identity digest
 // and the JIT object-cache key, both derived from this header's contents.
+#if UINTPTR_MAX == UINT64_MAX
 ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, return_type) == 32,
                      "closure return_type must stay at offset 32");
 ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity) == 33,
@@ -1589,6 +1649,20 @@ ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity_high) == 35,
                      "closure arity high byte must stay at offset 35");
 ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, hott_type_id) == 36,
                      "closure HoTT type id must stay at offset 36");
+#else
+/* 32-bit targets (e.g. wasm32): env (4B+4B pad) + name (4B) place trailing
+ * metadata at offsets 28..32 while keeping sizeof(eshkol_closure_t) == 40. */
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, return_type) == 28,
+                     "32-bit closure return_type must stay at offset 28");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity) == 29,
+                     "32-bit closure arity low byte must stay at offset 29");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, flags) == 30,
+                     "32-bit closure flags must stay at offset 30");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, input_arity_high) == 31,
+                     "32-bit closure arity high byte must stay at offset 31");
+ESHKOL_STATIC_ASSERT(offsetof(eshkol_closure_t, hott_type_id) == 32,
+                     "32-bit closure HoTT type id must stay at offset 32");
+#endif
 ESHKOL_STATIC_ASSERT(ESHKOL_MAX_PARAMETERS <= 0xFFFF,
                      "a procedure's arity must fit the two bytes the closure records it in");
 
@@ -1618,7 +1692,7 @@ static inline uint8_t eshkol_closure_get_return_type(eshkol_tagged_value_t tagge
         uint64_t ptr = tagged.data.ptr_val;
         if (!ptr) return CLOSURE_RETURN_UNKNOWN;
         // For CALLABLE, verify subtype is closure before reading
-        eshkol_object_header_t* header = ESHKOL_GET_HEADER((void*)ptr);
+        eshkol_object_header_active_t* header = ESHKOL_GET_HEADER_ACTIVE((void*)ptr);
         if (header->subtype != CALLABLE_SUBTYPE_CLOSURE) {
             return CLOSURE_RETURN_UNKNOWN;
         }

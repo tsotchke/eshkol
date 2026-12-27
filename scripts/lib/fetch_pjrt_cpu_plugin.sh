@@ -43,7 +43,7 @@ if [ ! -f "$PLUGIN_PATH" ]; then
         ACTUAL_SHA="$(shasum -a 256 "$TMP_TAR" | awk '{print $1}')"
     fi
     if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-        rm -f "$TMP_TAR"
+        rm -f -- "${TMP_TAR}"
         echo "SHA-256 mismatch for $ASSET: got $ACTUAL_SHA, expected $EXPECTED_SHA" >&2
         exit 1
     fi

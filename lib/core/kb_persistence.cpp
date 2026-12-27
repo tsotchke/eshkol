@@ -90,8 +90,7 @@ static bool write_arg(FILE* f, const eshkol_tagged_value_t* arg) {
                 /* Null heap pointer encoded as subtype=0 with empty content */
                 return write_u8(f, 0xFF) && write_u32(f, 0);
             }
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
-            uint8_t subtype = hdr->subtype;
+            uint8_t subtype = ESHKOL_GET_SUBTYPE(ptr);
             if (!write_u8(f, subtype)) return false;
 
             switch (subtype) {
@@ -259,10 +258,10 @@ void eshkol_kb_save_tagged(arena_t* arena,
         fail(); return;
     }
     void* path_ptr = (void*)(uintptr_t)path_tv->data.ptr_val;
-    eshkol_object_header_t* path_hdr = ESHKOL_GET_HEADER(path_ptr);
-    if (path_hdr->subtype != HEAP_SUBTYPE_STRING) {
+    uint8_t path_subtype = ESHKOL_GET_SUBTYPE(path_ptr);
+    if (path_subtype != HEAP_SUBTYPE_STRING) {
         eshkol_error("kb-save: first argument is not a string path (subtype=%u)",
-            (unsigned)path_hdr->subtype);
+            (unsigned)path_subtype);
         fail(); return;
     }
     const char* path = (const char*)path_ptr;
@@ -273,10 +272,10 @@ void eshkol_kb_save_tagged(arena_t* arena,
         fail(); return;
     }
     void* kb_ptr = (void*)(uintptr_t)kb_tv->data.ptr_val;
-    eshkol_object_header_t* kb_hdr = ESHKOL_GET_HEADER(kb_ptr);
-    if (kb_hdr->subtype != HEAP_SUBTYPE_KNOWLEDGE_BASE) {
+    uint8_t kb_subtype = ESHKOL_GET_SUBTYPE(kb_ptr);
+    if (kb_subtype != HEAP_SUBTYPE_KNOWLEDGE_BASE) {
         eshkol_error("kb-save: second argument is not a knowledge base (subtype=%u)",
-            (unsigned)kb_hdr->subtype);
+            (unsigned)kb_subtype);
         fail(); return;
     }
     eshkol_knowledge_base_t* kb = (eshkol_knowledge_base_t*)kb_ptr;
@@ -284,11 +283,11 @@ void eshkol_kb_save_tagged(arena_t* arena,
     FILE* f = fopen(path, "wb");
     if (!f) { fail(); return; }
 
-    /* Header */
+    /* Header (ADR-0012 Stage 5: field 4 declares active object-ABI version) */
     if (!write_u32(f, ESKB_MAGIC) ||
         !write_u32(f, ESKB_VERSION) ||
         !write_u32(f, kb->num_facts) ||
-        !write_u32(f, 0 /* reserved */)) {
+        !write_u32(f, (uint32_t)ESHKOL_MEMORY_ABI_ACTIVE)) {
         fclose(f); fail(); return;
     }
 
@@ -353,7 +352,7 @@ void eshkol_kb_load_tagged(arena_t* arena,
         return;
     }
     void* path_ptr = (void*)(uintptr_t)path_tv->data.ptr_val;
-    eshkol_object_header_t* path_hdr = ESHKOL_GET_HEADER(path_ptr);
+    eshkol_object_header_active_t* path_hdr = ESHKOL_GET_HEADER(path_ptr);
     if (path_hdr->subtype != HEAP_SUBTYPE_STRING) {
         eshkol_error("kb-load: first argument is not a string path (subtype=%u)",
             (unsigned)path_hdr->subtype);
@@ -388,6 +387,20 @@ void eshkol_kb_load_tagged(arena_t* arena,
             "kb-load: unsupported ESKB version %u (expected %u). "
             "v1 files are unsound and cannot be loaded — regenerate with kb-save.",
             (unsigned)version, (unsigned)ESKB_VERSION);
+        fclose(f); return;
+    }
+
+    /* ADR-0012 Stage 5: validate declared object ABI. Legacy files written
+     * with reserved==0 carry portable fact payloads without raw heap pointers,
+     * so warn and accept; explicit cross-ABI declarations still fail closed. */
+    if (reserved == 0u) {
+        eshkol_warn("kb-load: '%s' has legacy ABI header 0 (unknown provenance); "
+                    "re-save with kb-save to stamp ABI v%u",
+                    path, (unsigned)ESHKOL_MEMORY_ABI_ACTIVE);
+    } else if (reserved != (uint32_t)ESHKOL_MEMORY_ABI_ACTIVE) {
+        eshkol_error(
+            "kb-load: object-ABI mismatch in '%s' (file declares ABI v%u, runtime is ABI v%u)",
+            path, (unsigned)reserved, (unsigned)ESHKOL_MEMORY_ABI_ACTIVE);
         fclose(f); return;
     }
 

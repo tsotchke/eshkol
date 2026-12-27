@@ -112,7 +112,7 @@ static eshkol_type_name_id_t eshkol_value_type_name_id(eshkol_tagged_value_t val
             // Need to check subtype from header
             void* ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(value.data.ptr_val));
             if (ptr) {
-                eshkol_object_header_t* header = ESHKOL_GET_HEADER(ptr);
+                eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(ptr);
                 if (header && !eshkol_heap_subtype_is_declared(header->subtype)) {
                     // Open-set half: the subtype byte is not a declared member
                     // at all. Loud, and named, because it means the header is
@@ -220,7 +220,7 @@ static eshkol_type_name_id_t eshkol_value_type_name_id(eshkol_tagged_value_t val
             // Need to check subtype from header
             void* ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(value.data.ptr_val));
             if (ptr) {
-                eshkol_object_header_t* header = ESHKOL_GET_HEADER(ptr);
+                eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(ptr);
                 if (header && !eshkol_callable_subtype_is_declared(header->subtype)) {
                     eshkol_warn("undeclared callable subtype: %d", header->subtype);
                     type_name = ESHKOL_TYPE_NAME_PROCEDURE;

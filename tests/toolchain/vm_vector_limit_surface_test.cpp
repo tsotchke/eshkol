@@ -38,8 +38,11 @@ int main(int argc, char** argv) {
         return fail("shared vector limit predicate boundary is incorrect");
     }
 
+    const fs::path vm_dispatch_ext =
+        fs::path(argv[1]) / "lib" / "backend" / "vm_native_dispatch_ext.c";
     const std::string source = read_file(
-        fs::path(argv[1]) / "lib" / "backend" / "vm_native.c");
+        fs::path(argv[1]) / "lib" / "backend" / "vm_native.c") +
+        (fs::exists(vm_dispatch_ext) ? ("\n" + read_file(vm_dispatch_ext)) : std::string());
     if (!contains(source, "requested_size >= (double)ESHKOL_MAX_VECTOR_CAPACITY")) {
         return fail("VM make-vector does not enforce the shared vector capacity limit");
     }

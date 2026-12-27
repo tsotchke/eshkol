@@ -10,7 +10,6 @@
 #ifndef ESHKOL_XLA_RUNTIME_H
 #define ESHKOL_XLA_RUNTIME_H
 
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -23,6 +22,36 @@ namespace xla {
 enum class Target;
 
 /**
+ * Element type of the bytes a BufferDescriptor points at.
+ *
+ * This exists because `element_size` alone cannot tell a device what it is
+ * being handed. PJRT's bufferFromHost takes a TYPE, not a width, and the
+ * execute() path below used to pass kF64 unconditionally — so an f32 buffer
+ * would have been described to the plugin as f64, which is not a rejected
+ * transfer but a silently misread one (see XLARuntime::execute).
+ *
+ * F64 is the default so that every buffer built before this enum existed keeps
+ * exactly the meaning it had.
+ */
+enum class BufferElementType {
+    F64,   // 64-bit float — every Eshkol tensor
+    F32,   // 32-bit float — the device element type where f64 is unavailable (TPU)
+    BF16,  // bfloat16, staged as raw 16-bit words (the top half of an f32) —
+           // the TPU-native device element type; see device_lowering.cpp for
+           // the f64<->bf16 staging conversion (round-to-nearest-even).
+
+    // Integer and boolean staging, for the comparison, bitwise and
+    // integer-division surface. Eshkol's integers are 64-bit, so S64 is the
+    // natural staging type; S32 is here because a plugin may reject i64 for
+    // some ops and the narrower type is then the only way through. PRED is
+    // what every stablehlo.compare produces, and is one byte per element on
+    // the wire, not one bit.
+    S32,
+    S64,
+    PRED
+};
+
+/**
  * Buffer descriptor for XLA execution
  */
 struct BufferDescriptor {
@@ -30,18 +59,7 @@ struct BufferDescriptor {
     std::vector<int64_t> shape;          // Tensor shape
     size_t element_size;                 // Size of each element (e.g., 8 for double)
     bool on_device;                      // True if buffer is on GPU
-};
-
-/** Semantic type for dense host buffers passed to typed PJRT execution. */
-enum class BufferElementType : uint8_t { kF64, kF32, kBF16 };
-
-/** Explicitly typed dense row-major host buffer. Type is never inferred from
- * element_size, so same-width integer buffers cannot be mistaken for floats. */
-struct TypedBufferDescriptor {
-    void* data;
-    std::vector<int64_t> shape;
-    BufferElementType element_type;
-    bool on_device;
+    BufferElementType elem = BufferElementType::F64;  // Type of the bytes at `data`
 };
 
 /**
@@ -82,7 +100,7 @@ public:
      *
      * Independently of `target`, if the environment variable ESHKOL_XLA_PJRT
      * is set to "1" (and this build has the optional PJRT client compiled
-     * in), also attempts to select a PJRT device for executeStableHLO() — see
+     * in), also attempts to select real device execution via PJRT — see
      * pjrt_client.h and ESHKOL_PJRT_PLUGIN_PATH. This never changes what this
      * function returns; whether PJRT ended up active is reported through
      * getDescription(), not through the return value.
@@ -109,9 +127,12 @@ public:
     /**
      * Execute a compiled computation.
      *
-     * `executable` is a raw `void(const void* const*, void* const*)` function
-     * pointer produced by the LLVM-direct compiler. This entry point always
-     * keeps that contract, regardless of PJRT environment settings.
+     * What `executable` must be depends on how this runtime was initialized:
+     * a raw `void(const void* const*, void* const*)` function pointer on the
+     * LLVM-direct path (the default), or a `PJRT_LoadedExecutable*` from
+     * PjrtClient::compile() when PJRT device execution is active (see
+     * initialize()). There is no runtime tag distinguishing the two — pass
+     * whichever this runtime was initialized for.
      *
      * @param executable Compiled executable
      * @param inputs Input buffers
@@ -123,44 +144,81 @@ public:
                             std::vector<BufferDescriptor>& outputs);
 
     /**
-     * Compile and execute StableHLO on the active PJRT device. Input and
-     * output descriptors must name host-resident, dense row-major f64 buffers
-     * (`on_device == false`, `element_size == sizeof(double)`). The PJRT
-     * executable stays inside this call, so it cannot be confused with the
-     * raw function pointer accepted by execute(). Returns a diagnostic and
-     * performs no host fallback when PJRT is inactive or compilation fails.
-     * Use the typed overload below for f32 and bf16 buffers.
+     * Compile a StableHLO module for the active PJRT device.
+     *
+     * This is the entry point the device lowering path uses (see
+     * device_lowering.h): StableHLOEmitter builds the module text, this
+     * compiles it, and execute() above runs the result. It exists here rather
+     * than on PjrtClient's caller because the plugin, the client and the
+     * chosen device already live inside this runtime, and duplicating that
+     * selection elsewhere would make it possible for two parts of the process
+     * to disagree about which device they are on.
+     *
+     * @param module_text StableHLO in textual (MLIR) form
+     * @param error Set to a diagnostic when this returns nullptr
+     * @return A `PJRT_LoadedExecutable*` as an opaque handle, suitable as
+     *         execute()'s `executable`, or nullptr on failure — including
+     *         when PJRT device execution is not active, which is reported
+     *         rather than silently substituting the LLVM-direct path
      */
-    ExecutionResult executeStableHLO(const std::string& module_text,
-                                     const std::vector<BufferDescriptor>& inputs,
-                                     std::vector<BufferDescriptor>& outputs);
+    void* compileStableHLO(const std::string& module_text, std::string* error);
 
-    /** Typed host-buffer overload; currently supports f64, f32 and bf16. */
-    ExecutionResult executeStableHLO(const std::string& module_text,
-                                     const std::vector<TypedBufferDescriptor>& inputs,
-                                     std::vector<TypedBufferDescriptor>& outputs);
+    /**
+     * Compile a StableHLO module for `num_replicas` replicas on the active
+     * PJRT client. The same program is loaded once and runs on the first
+     * `num_replicas` addressable devices; see PjrtClient::compile's
+     * replicated overload. `num_replicas` = 1 is compileStableHLO().
+     *
+     * @return An opaque `PJRT_LoadedExecutable*`, for executeReplicated(),
+     *         or nullptr with `error` set (including when PJRT is not active
+     *         or the device count is insufficient — the plugin reports the
+     *         latter at compile time).
+     */
+    void* compileStableHLOReplicated(const std::string& module_text,
+                                     int num_replicas,
+                                     std::string* error);
 
-    /** Compile one explicitly reusable StableHLO program for this runtime's
-     * active PJRT session. On failure returns nullptr and stores a diagnostic.
-     * The program retains its session's client and plugin after this runtime
-     * is destroyed, until the program itself is released. Calls that overlap
-     * initialize(), or concurrent use of one runtime/program, require caller
-     * serialization. */
-    std::unique_ptr<class StableHLOProgram> compileStableHLO(
-        const std::string& module_text, std::string* diagnostic = nullptr);
+    /**
+     * Execute a replicated executable from compileStableHLOReplicated().
+     *
+     * `inputs[i]` is replica i's argument list, staged onto the i-th device
+     * the executable reports; `outputs[i]` is replica i's pre-allocated host
+     * result buffers, filled on success. Every row must have the same length.
+     * Only meaningful when PJRT device execution is active; the LLVM-direct
+     * path has one device and refuses this call rather than running replica
+     * 0 alone and calling that a replicated result.
+     */
+    ExecutionResult executeReplicated(void* executable,
+                                      const std::vector<std::vector<BufferDescriptor>>& inputs,
+                                      std::vector<std::vector<BufferDescriptor>>& outputs);
 
-    /** Execute a compiled program only through the exact session that compiled
-     * it. Calls overlapping initialize() require caller serialization. */
-    ExecutionResult executeCompiledStableHLO(
-        const class StableHLOProgram& program,
-        const std::vector<BufferDescriptor>& inputs,
-        std::vector<BufferDescriptor>& outputs);
+    /**
+     * Release an executable returned by compileStableHLO().
+     * Safe to call with nullptr, and a no-op when PJRT is not active.
+     */
+    void releaseExecutable(void* executable);
 
-    /** Typed host-buffer overload preserving the same program/session rules. */
-    ExecutionResult executeCompiledStableHLO(
-        const class StableHLOProgram& program,
-        const std::vector<TypedBufferDescriptor>& inputs,
-        std::vector<TypedBufferDescriptor>& outputs);
+    /**
+     * Whether execute() will actually run on a PJRT device.
+     *
+     * getDescription() has always carried this information in prose; this is
+     * the same fact as a predicate, so a caller can branch on it without
+     * parsing a human-readable string.
+     */
+    bool isDeviceExecutionActive() const;
+
+    /**
+     * The PJRT status line: why the device is or is not active.
+     * Empty when device execution was never requested.
+     */
+    std::string deviceStatus() const;
+
+    /**
+     * How many devices the active PJRT client can place work on; 0 when
+     * PJRT device execution is not active. The upper bound on the replica
+     * count compileStableHLOReplicated() accepts.
+     */
+    int addressableDeviceCount() const;
 
     /**
      * Execute asynchronously.
@@ -233,8 +291,12 @@ public:
     void getMemoryStats(size_t& allocated_bytes, size_t& peak_bytes);
 
     /**
-     * Get runtime description, including whether executeStableHLO() has an
-     * active PJRT device and its reported platform.
+     * Get runtime description.
+     *
+     * This is how to tell whether execution is actually happening on a PJRT
+     * device or still on the LLVM-direct CPU path: when PJRT is active the
+     * string names the live platform and addressable device count instead of
+     * just the compile target.
      *
      * @return Human-readable description
      */
@@ -242,28 +304,7 @@ public:
 
 private:
     class Impl;
-    ExecutionResult executePjrt(void* executable, const void* session,
-                                const std::vector<BufferDescriptor>& inputs,
-                                std::vector<BufferDescriptor>& outputs);
-    ExecutionResult executePjrt(void* executable, const void* session,
-                                const std::vector<TypedBufferDescriptor>& inputs,
-                                std::vector<TypedBufferDescriptor>& outputs);
     std::unique_ptr<Impl> impl_;
-};
-
-/** Opaque, noncopyable owner of one PJRT executable and its originating session. */
-class StableHLOProgram {
-public:
-    ~StableHLOProgram();
-    StableHLOProgram(const StableHLOProgram&) = delete;
-    StableHLOProgram& operator=(const StableHLOProgram&) = delete;
-    StableHLOProgram(StableHLOProgram&&) noexcept;
-    StableHLOProgram& operator=(StableHLOProgram&&) noexcept;
-private:
-    class Impl;
-    explicit StableHLOProgram(std::unique_ptr<Impl> impl);
-    std::unique_ptr<Impl> impl_;
-    friend class XLARuntime;
 };
 
 /**

@@ -1,0 +1,29 @@
+;;; Unboxed Tensor DAXPY + Sum Eshkol benchmark (ADR-0066 Phase 3)
+;;; Matches benchmarks/fortran_vs_eshkol/daxpy.f90 (N=1,000,000, ITERS=50).
+
+(define N 1000000)
+(define ITERS 50)
+(define alpha 2.5)
+
+(define (make-init-tensor n modv scale)
+  (let ((t (zeros n)))
+    (let loop ((i 0))
+      (when (< i n)
+        (tensor-set! t i (* (exact->inexact (modulo (+ i 1) modv)) scale))
+        (loop (+ i 1))))
+    t))
+
+(define (daxpy-bench)
+  (let ((x (make-init-tensor N 97 0.01))
+        (y (make-init-tensor N 89 0.02)))
+    (let ((t0 (current-time-ms))
+          (ax (tensor-scale x alpha)))
+      (let iter ((it 0) (cur y))
+        (if (< it ITERS)
+            (iter (+ it 1) (tensor-add ax cur))
+            (let ((cs (tensor-sum cur))
+                  (t1 (current-time-ms)))
+              (display "eshkol_tensor_ms=") (display (- t1 t0))
+              (display " checksum=") (display cs) (newline)))))))
+
+(daxpy-bench)

@@ -79,8 +79,18 @@ def inventory(root):
     return paths
 
 
+def _read_cmake_in_order(root):
+    root_cmake = root / "CMakeLists.txt"
+    text = root_cmake.read_text(encoding="utf-8")
+    chunks = [text]
+    for m in re.finditer(r"include\(\$\{CMAKE_CURRENT_LIST_DIR\}/(cmake/[^)]+)\)", text):
+        inc = root / m.group(1)
+        if inc.is_file():
+            chunks.append(inc.read_text(encoding="utf-8"))
+    return "\n".join(chunks)
+
 def registration_matrix(root, paths):
-    text = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+    text = _read_cmake_in_order(root)
     groups = {}
     for family in FAMILIES:
         matches = list(re.finditer(rf"\bset\({family}\s+([^)]*)\)", text))

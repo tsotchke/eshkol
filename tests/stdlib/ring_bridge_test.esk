@@ -1,0 +1,99 @@
+;;; tests/stdlib/ring_bridge_test.esk -- Verification of ADR-0034 Ring-Carrier
+;;;   Generalization of `core.dbsp` and `core.symbolic` (`core.ring_bridge`):
+;;;   1. R-weighted DBSP multisets R[A] over Z/7Z (modular field) and Q (rationals).
+;;;   2. Fundamental Theorem of DBSP (D . I = id) and incremental bilinear join
+;;;      over Z/7Z and over the dual-number jet ring Q[e]/e^2!
+;;;   3. Functor-of-points evaluation of `core.symbolic` multivariate polynomials
+;;;      over Z/7Z and over Q[e]/e^2 (exact symbolic derivative via jet-ring evaluation!).
+;;;   4. Univariate `core.symbolic` -> `core.ring` `(make-polys R)` conversion.
+
+(require core.ring)
+(require core.dbsp)
+(require core.symbolic)
+(require core.ring_bridge)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+;; 1. R-weighted DBSP multisets over Z/7Z (mod 7 cancellation: 4 + 3 = 0!)
+(define F7 (make-zmod 7))
+(define s1 (rset-from-weighted F7 (list (list 4 'a) (list 2 'b))))
+(define s2 (rset-from-weighted F7 (list (list 3 'a) (list 5 'b))))
+(define s12 (rset-add s1 s2))
+(check "rset-mod7-cancellation"
+       (and (rset-empty? s12)
+            (r= F7 (rset-weight s12 'a) 0)
+            (r= F7 (rset-weight s12 'b) 0)))
+
+;; 2. Fundamental Theorem of DBSP (D . I = id) over Q (rational weights)
+(define d-stream
+  (list (rset-from-weighted rationals (list (list 1/2 'x) (list 1/3 'y)))
+        (rset-from-weighted rationals (list (list -1/4 'x) (list 2/3 'y)))
+        (rset-from-weighted rationals (list (list 3/4 'x) (list -1 'y)))))
+(define roundtrip (rstream-D rationals (rstream-I rationals d-stream)))
+(check "dbsp-D-of-I-identity-over-Q"
+       (and (rset=? (car roundtrip) (car d-stream))
+            (rset=? (cadr roundtrip) (cadr d-stream))
+            (rset=? (caddr roundtrip) (caddr d-stream))))
+
+;; 3. Incremental bilinear join over Dual-Number Jet Ring Q[e]/e^2!
+(define J2 (make-jets rationals 2))
+(define eps (jet-seed J2 0))
+(define one+eps (r+ J2 (r1 J2) eps))
+(define two+3eps (r+ J2 (r-int J2 2) (r* J2 (r-int J2 3) eps)))
+(define ra (rset-singleton J2 (list 'k 10) one+eps))
+(define rb (rset-singleton J2 (list 'k 20) two+3eps))
+(define rab (rset-join car car (lambda (a b) (list (car a) (cadr a) (cadr b))) ra rb))
+;; (1 + e) * (2 + 3e) = 2 + 5e in Q[e]/e^2!
+(define w-ab (rset-weight rab (list 'k 10 20)))
+(check "rset-bilinear-join-over-jet-ring"
+       (and (= (jet-coefficient w-ab 0) 2)
+            (= (jet-coefficient w-ab 1) 5)))
+
+;; 4. Incrementalized filter over Z/7Z: Q^Delta(ds) = D(lift(Q)(I(ds)))
+(define q-even (lambda (rs) (rset-filter (lambda (row) (even? row)) rs)))
+(define inc-q (rdbsp-incrementalize F7 q-even))
+(define ds7 (list (rset-from-weighted F7 (list (list 3 2) (list 4 3)))
+                  (rset-from-weighted F7 (list (list 5 2) (list 2 4)))))
+(define out7 (inc-q ds7))
+;; Tick 0: 3*2 -> weight 3. Tick 1: delta 5*2 (total 1 mod 7, delta 5), + 2*4.
+(check "rdbsp-incrementalize-over-F7"
+       (and (r= F7 (rset-weight (car out7) 2) 3)
+            (r= F7 (rset-weight (car out7) 3) 0)
+            (r= F7 (rset-weight (cadr out7) 2) 5)
+            (r= F7 (rset-weight (cadr out7) 4) 2)))
+
+;; 5. Functor-of-points evaluation of `core.symbolic` polynomial over Q[e]/e^2!
+;;    p(x, y) = x^3 + 2*x*y + y^2 at x = 2 + e, y = 3:
+;;    p(2, 3) = 8 + 12 + 9 = 29;  dp/dx(2, 3) = 3*4 + 2*3 = 18!
+(define px (poly-var 'x))
+(define py (poly-var 'y))
+(define pxy (poly+ (poly+ (poly-expt px 3) (poly-scale (poly* px py) 2))
+                   (poly-expt py 2)))
+(define val-j2 (rpoly-eval-over J2 pxy (list (cons 'x (jet-seed J2 2))
+                                             (cons 'y (r-int J2 3)))))
+(check "symbolic-poly-functor-of-points-jet-derivative"
+       (and (= (jet-coefficient val-j2 0) 29)
+            (= (jet-coefficient val-j2 1) 18)))
+
+;; 6. Functor-of-points evaluation over Z/7Z & univariate `make-polys` conversion
+(define val-f7 (rpoly-eval-over F7 pxy (list (cons 'x 2) (cons 'y 3))))
+(define p1 (poly+ (poly-expt px 2) (poly-const 5)))
+(define rp1 (rpoly-from-symbolic F7 p1))
+(check "symbolic-poly-eval-F7-and-make-polys-bridge"
+       (and (r= F7 val-f7 1) ;; 29 mod 7 = 1
+            (= (ring-poly-degree rp1) 2)
+            (r= F7 (ring-poly-eval rp1 3) 0))) ;; 3^2 + 5 = 14 = 0 mod 7
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

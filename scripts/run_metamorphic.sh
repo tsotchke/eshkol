@@ -87,7 +87,7 @@ json_escape() {
 emit_event() {
     local name="$1" value="$2" snippet="$3"
     printf '{"kind":"metamorphic","name":"%s","value":"%s","snippet":"%s","confidence":0.95}\n' \
-        "$(json_escape "$name")" "$(json_escape "$value")" "$(json_escape "$snippet")" >> "$TRACE_FILE"
+        "$(json_escape "$name")" "$(json_escape "$value")" "$(json_escape "$snippet")" >> "${TRACE_FILE:?}"
 }
 
 verdict() {

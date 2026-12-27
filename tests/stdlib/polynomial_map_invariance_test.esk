@@ -1,0 +1,89 @@
+;;; core.polynomial_map_invariance: producer postconditions and failure modes.
+;;; With ESHKOL_MAP_INVARIANCE_DOC set, the certificates are written there for the independent checker.
+(require core.polynomial_map_invariance)
+(require core.certificate)
+
+(define checks 0) (define failures 0)
+(define (expect name ok)
+  (set! checks (+ checks 1))
+  (if (not ok) (begin (set! failures (+ failures 1)) (display "FAIL: ") (display name) (newline))))
+(define (refused? thunk) (guard (e (#t (and (error-object? e) (string? (error-object-message e))
+                                            (error-object-message e))))
+                           (thunk) #f))
+(define (invalid? thunk) (equal? (refused? thunk) "polynomial-map-invariance: invalid-map-invariance-certificate"))
+
+(define radius2 '(+ (expt x 2) (expt y 2)))
+(define rotation '((- (* 3/5 x) (* 4/5 y)) (+ (* 4/5 x) (* 3/5 y))))
+(define euler '((- x (* 1/10 y)) (+ y (* 1/10 x))))
+
+;; accepted certificates
+(define c-identity (certify-polynomial-map-invariance '(x y) '(x y) (list radius2 '(* x y) 7) "identity-map"))
+(expect "test_identity_map_preserves_every_observable" (certificate-value c-identity))
+(define c-rotation (certify-polynomial-map-invariance '(x y) rotation (list radius2) "rational-rotation"))
+(expect "test_rational_rotation_preserves_squared_radius" (certificate-value c-rotation))
+(define c-twice (certify-polynomial-map-invariance '(x y)
+                  '((- (* -7/25 x) (* 24/25 y)) (+ (* 24/25 x) (* -7/25 y))) (list radius2) "rotation-composed-with-itself"))
+(expect "test_composition_of_invariant_maps_is_certified_as_its_own_claim" (certificate-value c-twice))
+(define c-constant (certify-polynomial-map-invariance '(x y) euler '(5 0) "constant-and-zero-observables"))
+(expect "test_constant_and_zero_observables_are_invariant_under_any_map" (certificate-value c-constant))
+(define c-shear (certify-polynomial-map-invariance '(x y) '((+ x (expt y 3)) y) '(y (- (* x y) (* x y))) "shear"))
+(expect "test_shear_preserves_the_coordinate_it_does_not_move" (certificate-value c-shear))
+(define gauge-observables
+  '((+ (* q00 k00) (* q01 k01)) (+ (* q00 k10) (* q01 k11)) (+ (* q10 k00) (* q11 k01)) (+ (* q10 k10) (* q11 k11))))
+(define gauge-variables '(q00 q01 q10 q11 k00 k01 k10 k11))
+(define (gauge-map a0 b0 a1 b1)
+  (list (list '* a0 'q00) (list '* a1 'q01) (list '* a0 'q10) (list '* a1 'q11)
+        (list '* b0 'k00) (list '* b1 'k01) (list '* b0 'k10) (list '* b1 'k11)))
+(define c-gauge (certify-polynomial-map-invariance gauge-variables (gauge-map 1/3 3 16/3 3/16) gauge-observables "gauge-scaling"))
+(expect "test_reciprocal_column_scaling_preserves_every_entry_of_the_product" (certificate-value c-gauge))
+
+;; subject identity
+(define c-relabelled (certify-polynomial-map-invariance '(x y) rotation (list radius2) "another-label"))
+(expect "test_subject_id_ignores_the_label"
+        (equal? (polynomial-map-invariance-subject-id c-rotation) (polynomial-map-invariance-subject-id c-relabelled)))
+(expect "test_subject_id_binds_the_map"
+        (not (equal? (polynomial-map-invariance-subject-id c-rotation) (polynomial-map-invariance-subject-id c-twice))))
+(define c-permuted (certify-polynomial-map-invariance '(y x)
+                     '((+ (* 4/5 x) (* 3/5 y)) (- (* 3/5 x) (* 4/5 y))) (list radius2) "rotation-permuted-variables"))
+(expect "test_subject_id_binds_the_variable_order"
+        (not (equal? (polynomial-map-invariance-subject-id c-rotation) (polynomial-map-invariance-subject-id c-permuted))))
+(define c-two (certify-polynomial-map-invariance '(x y) rotation (list radius2 '(expt (+ (expt x 2) (expt y 2)) 2)) "two-observables"))
+(expect "test_subject_id_binds_the_ordered_observables"
+        (not (equal? (polynomial-map-invariance-subject-id c-rotation) (polynomial-map-invariance-subject-id c-two))))
+
+;; refused: no claim exists
+(expect "test_euler_step_changes_the_squared_radius"
+        (invalid? (lambda () (certify-polynomial-map-invariance '(x y) euler (list radius2)))))
+(expect "test_surface_preserving_scaling_changes_an_observable"
+        (invalid? (lambda () (certify-polynomial-map-invariance '(x y) '((* 2 x) (* 2 y)) '((+ x y))))))
+(expect "test_scaling_with_a_wrong_inverse_is_refused"
+        (invalid? (lambda () (certify-polynomial-map-invariance gauge-variables (gauge-map 1/3 3001/1000 16/3 3/16) gauge-observables))))
+(expect "test_second_observable_is_checked"
+        (invalid? (lambda () (certify-polynomial-map-invariance '(x y) rotation (list radius2 'x)))))
+(expect "test_map_with_too_few_components_is_refused"
+        (refused? (lambda () (certify-polynomial-map-invariance '(x y) '(x) (list radius2)))))
+(expect "test_no_observables_is_refused"
+        (refused? (lambda () (certify-polynomial-map-invariance '(x y) '(x y) '()))))
+(expect "test_inexact_coefficient_is_refused"
+        (refused? (lambda () (certify-polynomial-map-invariance '(x y) '((* 0.6 x) y) (list radius2)))))
+(expect "test_quotient_in_the_map_is_refused"
+        (refused? (lambda () (certify-polynomial-map-invariance '(x y) '((/ x y) y) (list radius2)))))
+(expect "test_repeated_variable_is_refused"
+        (refused? (lambda () (certify-polynomial-map-invariance '(x x) '(x x) (list 'x)))))
+
+(expect "test_claim_is_written_with_an_empty_witness_object"
+        (string-contains? (certificate->json c-rotation) "\"witness\":{},"))
+
+(define doc (get-environment-variable "ESHKOL_MAP_INVARIANCE_DOC"))
+(if doc
+    (begin
+      (certificate-write-file doc "polynomial-map-invariance-test"
+        (list c-identity c-rotation c-twice c-constant c-shear c-gauge c-relabelled c-permuted c-two))
+      (display "SUBJECT rational-rotation ") (display (polynomial-map-invariance-subject-id c-rotation)) (newline)
+      (display "SUBJECT rotation-composed-with-itself ") (display (polynomial-map-invariance-subject-id c-twice)) (newline)
+      (display "SUBJECT gauge-scaling ") (display (polynomial-map-invariance-subject-id c-gauge)) (newline)))
+(if (= failures 0)
+    (begin (display "Passed: ") (display checks) (newline)
+           (display "PASS: polynomial_map_invariance_test") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "Failed: ") (display failures) (display " of ") (display checks) (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))

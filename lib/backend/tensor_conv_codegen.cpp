@@ -2036,7 +2036,7 @@ llvm::Value* TensorCodegen::extractAsDouble(llvm::Value* tagged_val) {
     builder.SetInsertPoint(heap_dispatch_bb);
     llvm::Value* heap_ptr = tagged_.unpackPtr(tagged_val);
     llvm::Value* header_ptr = builder.CreateGEP(
-        ctx_.int8Type(), heap_ptr, llvm::ConstantInt::get(ctx_.int64Type(), -8));
+        ctx_.int8Type(), heap_ptr, llvm::ConstantInt::get(ctx_.int64Type(), eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Subtype)));
     llvm::Value* subtype = builder.CreateLoad(ctx_.int8Type(), header_ptr, "ead_t_heap_subtype");
     llvm::Value* is_rational = builder.CreateICmpEQ(subtype,
         llvm::ConstantInt::get(ctx_.int8Type(), HEAP_SUBTYPE_RATIONAL));

@@ -1,0 +1,242 @@
+;;; core.ring_bridge -- ADR-0034 Ring-Carrier Generalization of `core.dbsp`
+;;;   (R-weighted multisets R[A] and incremental streams over any commutative
+;;;    ring carrier R) and `core.symbolic` (functor-of-points polynomial
+;;;    evaluation, base change, and differentiation over arbitrary `core.ring`
+;;;    carriers).
+;;;
+;;; Kept as a clean bridge module above `core.ring`, `core.dbsp`, and
+;;; `core.symbolic` to avoid any circular dependency (`core.ring` already
+;;; depends on `core.dbsp` for `zset-group-ring`).
+;;;
+;;; All exported bindings use `rset-`, `rstream-`, `rdbsp-`, or `rpoly-` prefixes.
+
+(require stdlib)
+(require core.dbsp)
+(require core.ring)
+(require core.symbolic)
+
+(provide
+  ;; R-weighted multisets R[A] over any core.ring carrier R
+  rset-empty rset? rset-ring rset-singleton rset-from-weighted rset-weight
+  rset-add rset-negate rset-sub rset-scale rset-consolidate rset=?
+  rset-entries rset-empty? rset-map rset-filter rset-join
+  ;; DBSP streams & incrementalization over arbitrary commutative rings R
+  rstream-zero rstream-delay rstream-D rstream-I rstream-add rstream-lift
+  rdbsp-incrementalize
+  ;; core.symbolic <-> core.ring functor-of-points bridge
+  rpoly-from-symbolic rpoly-eval-over rpoly-base-change-symbolic)
+
+;; ── 1. R-Weighted Multisets R[A] ───────────────────────────────────────────
+;; Representation: #(dbsp-rset-v1 R ((weight row) ...))
+;; Consolidated: unique rows sorted by `zset-row-key`, zero weights dropped
+;; using `(r-zero? R w)`.
+
+(define (rset-make R entries)
+  (vector 'dbsp-rset-v1 R entries))
+
+(define (rset? x)
+  (and (vector? x) (= (vector-length x) 3) (eq? (vector-ref x 0) 'dbsp-rset-v1)))
+
+(define (rset-ring rs) (vector-ref rs 1))
+(define (rset-entries rs) (vector-ref rs 2))
+(define (rset-empty R) (rset-make R '()))
+(define (rset-empty? rs) (null? (rset-entries rs)))
+
+(define (rset-consolidate R raw-entries)
+  ;; Group by zset-row-key, sum weights in R, drop zeros, sort by key.
+  (let ((keyed (map (lambda (e) (cons (zset-row-key (cadr e)) e)) raw-entries)))
+    (let ((sorted (sort keyed (lambda (a b) (string<? (car a) (car b))))))
+      (let loop ((xs sorted) (acc '()))
+        (if (null? xs)
+            (rset-make R (reverse acc))
+            (let* ((k0 (caar xs))
+                   (e0 (cdar xs))
+                   (row0 (cadr e0)))
+              (let inner ((ys (cdr xs)) (w (ring-admit R (car e0))))
+                (if (and (pair? ys) (string=? (caar ys) k0))
+                    (inner (cdr ys) (r+ R w (ring-admit R (car (cdar ys)))))
+                    (if (r-zero? R w)
+                        (loop ys acc)
+                        (loop ys (cons (list w row0) acc)))))))))))
+
+(define (rset-singleton R row weight)
+  (rset-consolidate R (list (list weight row))))
+
+(define (rset-from-weighted R pairs)
+  ;; pairs: list of (weight row)
+  (rset-consolidate R pairs))
+
+(define (rset-weight rs row)
+  (let ((R (rset-ring rs))
+        (k (zset-row-key row)))
+    (let loop ((es (rset-entries rs)))
+      (cond
+        ((null? es) (r0 R))
+        ((string=? (zset-row-key (cadar es)) k) (caar es))
+        (else (loop (cdr es)))))))
+
+(define (rset-add a b)
+  (let ((R (rset-ring a)))
+    (rset-consolidate R (append (rset-entries a) (rset-entries b)))))
+
+(define (rset-negate a)
+  (let ((R (rset-ring a)))
+    (rset-make R (map (lambda (e) (list (r-neg R (car e)) (cadr e)))
+                      (rset-entries a)))))
+
+(define (rset-sub a b)
+  (rset-add a (rset-negate b)))
+
+(define (rset-scale rs k)
+  (let* ((R (rset-ring rs))
+         (ck (ring-admit R k)))
+    (if (r-zero? R ck)
+        (rset-empty R)
+        (rset-consolidate R
+          (map (lambda (e) (list (r* R ck (car e)) (cadr e)))
+               (rset-entries rs))))))
+
+(define (rset=? a b)
+  (let ((R (rset-ring a))
+        (ea (rset-entries a))
+        (eb (rset-entries b)))
+    (and (ring-carrier=? R (rset-ring b))
+         (= (length ea) (length eb))
+         (let loop ((xs ea) (ys eb))
+           (cond
+             ((null? xs) #t)
+             ((and (equal? (cadar xs) (cadar ys))
+                   (r= R (caar xs) (caar ys)))
+              (loop (cdr xs) (cdr ys)))
+             (else #f))))))
+
+(define (rset-map f rs)
+  (let ((R (rset-ring rs)))
+    (rset-consolidate R
+      (map (lambda (e) (list (car e) (f (cadr e)))) (rset-entries rs)))))
+
+(define (rset-filter pred rs)
+  (let ((R (rset-ring rs)))
+    (rset-make R (filter (lambda (e) (pred (cadr e))) (rset-entries rs)))))
+
+(define (rset-join key-a key-b combine a b)
+  ;; Bilinear join over R: weight(combine(ra, rb)) += wa * wb in R.
+  (let ((R (rset-ring a))
+        (acc '()))
+    (for-each
+      (lambda (ea)
+        (let ((ka (key-a (cadr ea))))
+          (for-each
+            (lambda (eb)
+              (if (equal? ka (key-b (cadr eb)))
+                  (set! acc (cons (list (r* R (car ea) (car eb))
+                                        (combine (cadr ea) (cadr eb)))
+                                  acc))))
+            (rset-entries b))))
+      (rset-entries a))
+    (rset-consolidate R acc)))
+
+;; ── 2. DBSP Streams & Incrementalization Over Arbitrary Rings R ────────────
+
+(define (rstream-zero R n)
+  (let loop ((k n) (acc '()))
+    (if (<= k 0) acc (loop (- k 1) (cons (rset-empty R) acc)))))
+
+(define (rstream-delay R s)
+  (if (null? s)
+      '()
+      (cons (rset-empty R) (let loop ((xs s))
+                             (if (null? (cdr xs)) '() (cons (car xs) (loop (cdr xs))))))))
+
+(define (rstream-add s1 s2)
+  (map rset-add s1 s2))
+
+(define (rstream-D R s)
+  ;; Differentiation operator D(s)[t] = s[t] - s[t-1] over R.
+  (map rset-sub s (rstream-delay R s)))
+
+(define (rstream-I R s)
+  ;; Integration operator I(s)[t] = sum_{i<=t} s[i] over R.
+  (let loop ((xs s) (acc (rset-empty R)) (out '()))
+    (if (null? xs)
+        (reverse out)
+        (let ((next (rset-add acc (car xs))))
+          (loop (cdr xs) next (cons next out))))))
+
+(define (rstream-lift op)
+  (lambda (s) (map op s)))
+
+(define (rdbsp-incrementalize R op)
+  ;; Q^Delta = D . lift(Q) . I over commutative ring carrier R.
+  (lambda (ds)
+    (rstream-D R ((rstream-lift op) (rstream-I R ds)))))
+
+;; ── 3. core.symbolic <-> core.ring Functor-of-Points Evaluation ────────────
+
+(define (rpoly-eval-monomial R expvec env-vals)
+  (let ((n (vector-length expvec)))
+    (let loop ((i 0) (acc (r1 R)))
+      (if (>= i n)
+          acc
+          (let ((e (vector-ref expvec i)))
+            (if (= e 0)
+                (loop (+ i 1) acc)
+                (loop (+ i 1) (r* R acc (r-expt R (list-ref env-vals i) e)))))))))
+
+(define (rpoly-eval-over R p env-alist)
+  ;; Evaluate any `core.symbolic` multivariate polynomial `p` at an R-point
+  ;; `env-alist` = `((var . r-val) ...)` over ANY `core.ring` carrier `R`
+  ;; (e.g. Z/mZ, K[e]/e^n jets, K[x] polynomials, Q, Z).
+  (if (not (poly? p)) (error "rpoly-eval-over: expected core.symbolic poly" p))
+  (let* ((vars (cadr p))
+         (terms (caddr p))
+         (vals (map (lambda (v)
+                      (let ((cell (assq v env-alist)))
+                        (if cell (ring-admit R (cdr cell))
+                            (error "rpoly-eval-over: unbound variable" v))))
+                    vars)))
+    (let loop ((ts terms) (acc (r0 R)))
+      (if (null? ts)
+          acc
+          (let* ((term (car ts))
+                 (ev   (car term))
+                 (c    (ring-admit R (cdr term)))
+                 (m    (rpoly-eval-monomial R ev vals)))
+            (loop (cdr ts) (r+ R acc (r* R c m))))))))
+
+(define (rpoly-from-symbolic R p)
+  ;; Convert a univariate `core.symbolic` polynomial over Q/Z into a
+  ;; `core.ring` `(make-polys R)` polynomial element.
+  (if (not (poly? p)) (error "rpoly-from-symbolic: expected core.symbolic poly" p))
+  (let* ((vars (cadr p))
+         (PR   (make-polys R)))
+    (cond
+      ((null? vars)
+       (let ((ts (caddr p)))
+         (if (null? ts) (r0 PR) (ring-poly PR (list (ring-admit R (cdar ts)))))))
+      ((= (length vars) 1)
+       (let* ((ts (caddr p))
+              (max-d (let loop ((xs ts) (m 0))
+                       (if (null? xs) m
+                           (let ((e (vector-ref (caar xs) 0)))
+                             (loop (cdr xs) (if (> e m) e m))))))
+              (coeffs (make-vector (+ max-d 1) (r0 R))))
+         (for-each
+           (lambda (t)
+             (vector-set! coeffs (vector-ref (car t) 0) (ring-admit R (cdr t))))
+           ts)
+         (ring-poly PR (vector->list coeffs))))
+      (else
+       (error "rpoly-from-symbolic: expected univariate polynomial" vars)))))
+
+(define (rpoly-base-change-symbolic R p)
+  ;; Reduce/admit every coefficient of a `core.symbolic` polynomial `p` into
+  ;; ring carrier `R`, returning an alist of `(expvec . r-coeff)` with R-zeros dropped.
+  (if (not (poly? p)) (error "rpoly-base-change-symbolic: expected core.symbolic poly" p))
+  (let loop ((ts (caddr p)) (acc '()))
+    (if (null? ts)
+        (reverse acc)
+        (let ((c (ring-admit R (cdar ts))))
+          (if (r-zero? R c)
+              (loop (cdr ts) acc)
+              (loop (cdr ts) (cons (cons (caar ts) c) acc)))))))

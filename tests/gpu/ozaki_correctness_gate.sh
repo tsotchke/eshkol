@@ -89,7 +89,7 @@ FORCE_GPU=(
 OUT_F="$(mktemp)"
 ERR_F="$(mktemp)"
 run_case() {  # run_case <extra-env...>; stdout -> $OUT_F, stderr -> $ERR_F (parent-scoped)
-    env "${FORCE_GPU[@]}" "$@" "$BIN" -r "$TEST_ESK" >"$OUT_F" 2>"$ERR_F"
+    env "${FORCE_GPU[@]}" "$@" "$BIN" -r "$TEST_ESK" >"${OUT_F:?}" 2>"${ERR_F:?}"
 }
 
 ALL_OUT=""
@@ -166,7 +166,7 @@ printf '%s\n' "$OUT3" | grep -q "SUMMARY total_fail=0" || { overall=1; log "  ->
 
 # ── verdict ─────────────────────────────────────────────────────────────────
 SNIP="$(printf '%s\n' "$ALL_OUT" | grep -E 'REGIME=|SUMMARY' | head -20)"
-rm -f "$OUT_F" "$ERR_F"
+rm -f -- "${OUT_F}" "$ERR_F"
 if [ "$overall" -eq 0 ]; then
     pass "Ozaki-II fixed-N=16 bit-exact across integer/fractional/pi_e/wide regimes at K<=4096; out-of-range clamps loudly; adaptive no gross error"
 else

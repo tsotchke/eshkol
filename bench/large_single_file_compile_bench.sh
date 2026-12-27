@@ -80,17 +80,19 @@ SECONDS=0
 # every path below sends SIGKILL on timeout, never TERM — a ceiling that can
 # be ignored is not a ceiling. GNU `timeout`'s default signal is TERM, hence
 # `--signal=KILL` rather than a bare `timeout Ns`.
+: "${PHASE_LOG:?}"
 COMPILE_EXIT=0
 if command -v timeout >/dev/null 2>&1; then
     ESHKOL_PHASE_TIME=1 timeout --signal=KILL "${CEILING_S}s" "$ESHKOL_RUN" --emit-object -o "$OBJ" "$SRC" \
-        > "$PHASE_LOG" 2>&1 || COMPILE_EXIT=$?
+        > "${PHASE_LOG:?}" 2>&1 || COMPILE_EXIT=$?
 elif command -v gtimeout >/dev/null 2>&1; then
     ESHKOL_PHASE_TIME=1 gtimeout --signal=KILL "${CEILING_S}s" "$ESHKOL_RUN" --emit-object -o "$OBJ" "$SRC" \
-        > "$PHASE_LOG" 2>&1 || COMPILE_EXIT=$?
+        > "${PHASE_LOG:?}" 2>&1 || COMPILE_EXIT=$?
 else
     # No timeout(1) available (e.g. plain macOS without coreutils): fall back
     # to a background job + watchdog. Correctness over elegance — this path
     # only exists so the gate still fails closed rather than hanging forever.
+    : "${PHASE_LOG:?}"
     ESHKOL_PHASE_TIME=1 "$ESHKOL_RUN" --emit-object -o "$OBJ" "$SRC" > "$PHASE_LOG" 2>&1 &
     COMPILE_PID=$!
     (sleep "$CEILING_S" && kill -KILL "$COMPILE_PID" 2>/dev/null) &

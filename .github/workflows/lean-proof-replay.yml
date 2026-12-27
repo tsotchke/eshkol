@@ -4,6 +4,10 @@ on:
     paths:
       - "verification/**"
       - "tests/fixtures/blc/stream-rows.txt"
+      - "tests/fixtures/blc/realizer-rows.txt"
+      - "tests/fixtures/blc/plan-rows.txt"
+      - "tests/fixtures/blc/crc-rows.txt"
+      - "tests/fixtures/blc/crc-residual.txt"
       - "lib/core/blc.esk"
       - "lib/core/streams.esk"
       - "lib/core/list/transform.esk"
@@ -15,6 +19,10 @@ on:
     paths:
       - "verification/**"
       - "tests/fixtures/blc/stream-rows.txt"
+      - "tests/fixtures/blc/realizer-rows.txt"
+      - "tests/fixtures/blc/plan-rows.txt"
+      - "tests/fixtures/blc/crc-rows.txt"
+      - "tests/fixtures/blc/crc-residual.txt"
       - "lib/core/blc.esk"
       - "lib/core/streams.esk"
       - "lib/core/list/transform.esk"
@@ -59,3 +67,11 @@ jobs:
         run: python3 verification/blc-link/replay.py
       - name: Replay BLC stream correspondence proofs
         run: python3 verification/blc-stream/replay.py
+      - name: Replay CRC checkpoint observability proofs
+        run: python3 verification/crc-checkpoint/replay.py
+      - name: Check Eshkol-Core soundness kernel (zero sorry / standard axioms)
+        shell: bash
+        run: |
+          set -eu
+          lean verification/lean-kernel/EshkolCoreSoundness.lean
+          ! grep -nE '\b(sorry|admit)\b' verification/lean-kernel/EshkolCoreSoundness.lean

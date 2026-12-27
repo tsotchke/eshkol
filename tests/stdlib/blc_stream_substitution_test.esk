@@ -1,0 +1,87 @@
+;;; Word substitution by one packed BLC combinator, checked on three routes
+;;; against the rows the Lean model computes: Scheme string replacement, the
+;;; normal form of the combinator application under core.blc, and the bytes
+;;; the unnormalized application spells through the stream evaluator.
+(require core.blc)
+(require core.blc_bytes)
+(define checks 0)
+(define (check name value)
+  (set! checks (+ checks 1))
+  (if (not value) (begin (display "FAIL: ") (display name) (newline) (exit 1))))
+
+(define (read-rows port rows)
+  (let ((row (read port)))
+    (if (eof-object? row) (reverse rows) (read-rows port (cons row rows)))))
+(define (keep ok? xs)
+  (cond ((null? xs) '()) ((ok? (car xs)) (cons (car xs) (keep ok? (cdr xs)))) (else (keep ok? (cdr xs)))))
+(define (rows-of variable)
+  (call-with-input-file (get-environment-variable variable)
+    (lambda (port) (read-rows port '()))))
+(define realizer-rows (rows-of "ESHKOL_BLC_REALIZER_ROWS"))
+(define plan-rows (rows-of "ESHKOL_BLC_PLAN_ROWS"))
+(define sub-rows (rows-of "ESHKOL_BLC_SUBSTITUTION_ROWS"))
+(define (row-term rows name) (blc-decode (cadr (assq name rows))))
+(define identity (row-term realizer-rows 'identity))
+(define push-a (row-term plan-rows 'push-a))
+(define push-b (row-term plan-rows 'push-b))
+(define Subst (row-term sub-rows 'sub))
+(define nodes (keep (lambda (row) (eq? (car row) 'node)) sub-rows))
+(check 'row-count (= (length nodes) 12))
+
+;; Leaf words, as the Lean replay names them.
+(define leaves '((word-a . "a") (word-b . "b") (word-ab . "ab") (word-ba . "ba")
+                 (empty . "") (aab . "aab")))
+
+;; Church word in Lean's wire: three binders, then the letters applied to x
+;; with the last letter outermost; a is variable 2, b variable 1, x variable 0.
+(define (church-bits spelling)
+  (let loop ((letters (string->list spelling)) (body "10"))
+    (if (null? letters)
+        (string-append "000000" body)
+        (loop (cdr letters)
+              (string-append "01" (if (char=? (car letters) #\a) "1110" "110") body)))))
+(define (church spelling) (blc-decode (church-bits spelling)))
+
+;; Route 1: string replacement.
+(define (replace word image-a image-b)
+  (let loop ((letters (string->list word)) (out ""))
+    (if (null? letters) out
+        (loop (cdr letters) (string-append out (if (char=? (car letters) #\a) image-a image-b))))))
+
+(define (node-row name) (let ((r (keep (lambda (row) (eq? (cadr row) name)) nodes))) (and (pair? r) (car r))))
+(define (spelling-of name)
+  (let ((leaf (assq name leaves)))
+    (if leaf (cdr leaf)
+        (let ((r (node-row name)))
+          (replace (spelling-of (list-ref r 2)) (spelling-of (list-ref r 3)) (spelling-of (list-ref r 4)))))))
+(define (term-of name)
+  (let ((leaf (assq name leaves)))
+    (if leaf (church (cdr leaf))
+        (let ((r (node-row name)))
+          (blc-app (blc-app (blc-app Subst (term-of (list-ref r 2))) (term-of (list-ref r 3)))
+                   (term-of (list-ref r 4)))))))
+
+(define (bytes-of spelling)
+  (let loop ((letters (reverse (string->list spelling))) (out '()))
+    (if (null? letters) out (loop (cdr letters) (cons (char->integer (car letters)) out)))))
+(define (spells term spelling)
+  (let ((result (blc-run-bytes (blc-app (blc-app (blc-app term push-a) push-b) identity)
+                               '() 60000000 65536 64)))
+    (and (eq? (car result) 'normal) (equal? (cadr result) (bytes-of spelling)))))
+
+(define (check-node row)
+  (let* ((name (cadr row)) (expected (list-ref row 5)) (term (term-of name)))
+    (check (list name 'string-route) (string=? (spelling-of name) expected))
+    (check (list name 'normal-form) (equal? (blc-encode (blc-eval term)) (church-bits expected)))
+    (check (list name 'stream-route) (spells term expected))
+    (display name) (display " ") (display expected) (newline)))
+(let each ((rest nodes)) (if (pair? rest) (begin (check-node (car rest)) (each (cdr rest)))))
+
+;; The composition law on this instance, and order and erasure controls.
+(check 'composition-law (string=? (spelling-of 'lhs) (spelling-of 'rhs)))
+(check 'order-differs (not (string=? (spelling-of 'order) (spelling-of 'swapped))))
+(check 'erased-is-empty (equal? (blc-encode (blc-eval (term-of 'erased))) (church-bits "")))
+(check 'thue-morse-length (= (string-length (spelling-of 'tm4)) 16))
+
+(display "BLC-STREAM-SUBSTITUTION checks: ") (display checks) (newline)
+(display "BLC-STREAM-SUBSTITUTION RESULT: PASS") (newline)

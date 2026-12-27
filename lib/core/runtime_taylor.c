@@ -124,11 +124,11 @@ esh_taylor_t* eshkol_taylor_alloc(arena_t* arena, uint32_t order_k, uint32_t fla
         eshkol_error("Taylor payload exceeds uint32_t header limit");
         return NULL;
     }
-    if (data_size > SIZE_MAX - sizeof(eshkol_object_header_t) - 15) {
+    if (data_size > SIZE_MAX - ESHKOL_OBJECT_HEADER_SIZE - 15) {
         eshkol_error("Taylor allocation size overflow");
         return NULL;
     }
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
+    size_t total = ESHKOL_OBJECT_HEADER_SIZE + data_size;
     total = (total + 15) & ~((size_t)15);
 
     uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, 16);
@@ -137,13 +137,9 @@ esh_taylor_t* eshkol_taylor_alloc(arena_t* arena, uint32_t order_k, uint32_t fla
         return NULL;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = HEAP_SUBTYPE_TAYLOR;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    eshkol_stamp_object_header(mem, HEAP_SUBTYPE_TAYLOR, 0, (uint32_t)data_size);
 
-    esh_taylor_t* t = (esh_taylor_t*)(mem + sizeof(eshkol_object_header_t));
+    esh_taylor_t* t = (esh_taylor_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
     t->order_k = order_k;
     t->flags = flags;
     t->epoch = epoch;
@@ -201,11 +197,11 @@ esh_taylor_t* eshkol_taylor_alloc_exact(arena_t* arena, uint32_t order_k, uint64
         eshkol_error("Exact Taylor payload exceeds uint32_t header limit");
         return NULL;
     }
-    if (data_size > SIZE_MAX - sizeof(eshkol_object_header_t) - 15) {
+    if (data_size > SIZE_MAX - ESHKOL_OBJECT_HEADER_SIZE - 15) {
         eshkol_error("Exact Taylor allocation size overflow");
         return NULL;
     }
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
+    size_t total = ESHKOL_OBJECT_HEADER_SIZE + data_size;
     total = (total + 15) & ~((size_t)15);
 
     uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, 16);
@@ -214,13 +210,9 @@ esh_taylor_t* eshkol_taylor_alloc_exact(arena_t* arena, uint32_t order_k, uint64
         return NULL;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = HEAP_SUBTYPE_TAYLOR;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    eshkol_stamp_object_header(mem, HEAP_SUBTYPE_TAYLOR, 0, (uint32_t)data_size);
 
-    esh_taylor_t* t = (esh_taylor_t*)(mem + sizeof(eshkol_object_header_t));
+    esh_taylor_t* t = (esh_taylor_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
     t->order_k = order_k;
     t->flags = ESH_TAYLOR_MK_FLAGS(ESH_TAYLOR_COEFF_RATIONAL);
     t->epoch = epoch;
@@ -256,7 +248,7 @@ static int tagged_is_exact_number(const eshkol_tagged_value_t* v) {
     uint8_t bt = (uint8_t)(v->type & 0x0F);
     if (bt == ESHKOL_VALUE_INT64) return 1;
     if (bt == ESHKOL_VALUE_HEAP_PTR && v->data.ptr_val != 0) {
-        const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
+        const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
         return hdr != NULL && (hdr->subtype == HEAP_SUBTYPE_BIGNUM || hdr->subtype == HEAP_SUBTYPE_RATIONAL);
     }
     return 0;
@@ -265,19 +257,19 @@ static int tagged_is_exact_number(const eshkol_tagged_value_t* v) {
 static inline int tagged_is_bignum(const eshkol_tagged_value_t* v) {
     uint8_t bt = (uint8_t)(v->type & 0x0F);
     if (bt != ESHKOL_VALUE_HEAP_PTR || v->data.ptr_val == 0) return 0;
-    const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
+    const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
     return hdr != NULL && hdr->subtype == HEAP_SUBTYPE_BIGNUM;
 }
 /** @brief True iff tagged value `v` is a heap pointer to a rational object. */
 static inline int tagged_is_rational(const eshkol_tagged_value_t* v) {
     uint8_t bt = (uint8_t)(v->type & 0x0F);
     if (bt != ESHKOL_VALUE_HEAP_PTR || v->data.ptr_val == 0) return 0;
-    const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
+    const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
     return hdr != NULL && hdr->subtype == HEAP_SUBTYPE_RATIONAL;
 }
 static inline int num_is_ad_node(const eshkol_tagged_value_t* v) {
     if ((uint8_t)(v->type & 0x0F) != ESHKOL_VALUE_CALLABLE || !v->data.ptr_val) return 0;
-    const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
+    const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
     return hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE;
 }
 /**
@@ -425,7 +417,7 @@ static inline esh_taylor_t* tagged_as_taylor(const eshkol_tagged_value_t* tv) {
     if ((tv->type & 0x0F) != ESHKOL_VALUE_HEAP_PTR) return NULL;
     if (tv->data.ptr_val == 0) return NULL;
     void* ptr = (void*)(uintptr_t)tv->data.ptr_val;
-    const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(ptr);
+    const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(ptr);
     if (!hdr || hdr->subtype != HEAP_SUBTYPE_TAYLOR) return NULL;
     return (esh_taylor_t*)ptr;
 }
@@ -639,7 +631,7 @@ double eshkol_ad_seed_to_double(const eshkol_tagged_value_t* v, int32_t* ok) {
 
     /* Heap numerics: exact rational / bignum, or a Taylor tower's c[0]. */
     if (bt == ESHKOL_VALUE_HEAP_PTR && v->data.ptr_val != 0) {
-        const eshkol_object_header_t* hdr =
+        const eshkol_object_header_active_t* hdr =
             ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
         if (hdr) {
             switch (hdr->subtype) {
@@ -685,7 +677,7 @@ int32_t eshkol_ad_point_is_scalar(const eshkol_tagged_value_t* v) {
         bt == ESHKOL_VALUE_CHAR)
         return 1;
     if (bt == ESHKOL_VALUE_HEAP_PTR && v->data.ptr_val != 0) {
-        const eshkol_object_header_t* hdr =
+        const eshkol_object_header_active_t* hdr =
             ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
         if (hdr && (hdr->subtype == HEAP_SUBTYPE_RATIONAL ||
                     hdr->subtype == HEAP_SUBTYPE_BIGNUM  ||
@@ -714,7 +706,7 @@ int32_t eshkol_ad_point_is_exact_scalar(const eshkol_tagged_value_t* v) {
     if (!v) return 0;
     if ((uint8_t)(v->type & 0x0F) != ESHKOL_VALUE_HEAP_PTR || v->data.ptr_val == 0)
         return 0;
-    const eshkol_object_header_t* hdr =
+    const eshkol_object_header_active_t* hdr =
         ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
     return (hdr && (hdr->subtype == HEAP_SUBTYPE_RATIONAL ||
                     hdr->subtype == HEAP_SUBTYPE_BIGNUM)) ? 1 : 0;
@@ -1591,7 +1583,7 @@ static int operand_has_tangent(const eshkol_tagged_value_t* tv) {
     uint8_t bt = (uint8_t)(tv->type & 0x0F);
     if (bt == ESHKOL_VALUE_DUAL_NUMBER) return 1;
     if (bt == ESHKOL_VALUE_CALLABLE && tv->data.ptr_val) {
-        const eshkol_object_header_t* hdr =
+        const eshkol_object_header_active_t* hdr =
             ESHKOL_GET_HEADER((void*)(uintptr_t)tv->data.ptr_val);
         return hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE;
     }
@@ -1645,7 +1637,7 @@ static void normalise_operand_dual(const eshkol_tagged_value_t* tv, uint64_t act
         /* reverse-tape AD node: value is node->value, tangent c[0] is 1.0 iff
          * this IS the active seed (frozen local linearisation, §8). */
         void* node = (void*)(uintptr_t)tv->data.ptr_val;
-        const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(node);
+        const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(node);
         if (hdr && hdr->subtype == CALLABLE_SUBTYPE_AD_NODE) {
             vbuf[0] = ((const ad_node_t*)node)->value;
             tbuf[0] = eshkol_ad_seed_flag(node);
@@ -3516,7 +3508,7 @@ void eshkol_taylor_extract_tagged(arena_t* arena, const eshkol_tagged_value_t* t
 
 static int tagged_is_heap_subtype(const eshkol_tagged_value_t* v, uint8_t subtype) {
     if (!v || (uint8_t)(v->type & 0x0F) != ESHKOL_VALUE_HEAP_PTR || !v->data.ptr_val) return 0;
-    const eshkol_object_header_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
+    const eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER((void*)(uintptr_t)v->data.ptr_val);
     return hdr && hdr->subtype == subtype;
 }
 

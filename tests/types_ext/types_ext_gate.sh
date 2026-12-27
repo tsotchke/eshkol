@@ -50,7 +50,7 @@ start_peer() {   # fixture -> sets PEER_PID, exports TYPES_EXT_PORT_FILE
             { fail "$(basename "$1"): peer $peer did not compile: $(grep -m2 -i error "$WORK/peer.cerr")"; return 1; }
     fi
     export TYPES_EXT_PORT_FILE="$WORK/$(basename "$1" .esk).port"
-    rm -f "$TYPES_EXT_PORT_FILE"
+    rm -f -- "${TYPES_EXT_PORT_FILE}"
     eshkol_outcome_guarded 120 "$pbin" > "$WORK/peer.out" 2> "$WORK/peer.err" &
     PEER_PID=$!
     for _ in $(seq 1 300); do

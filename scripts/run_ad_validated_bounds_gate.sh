@@ -126,7 +126,7 @@ fi
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 snip="$(json_escape "P8 Taylor-model soundness+tightening+hard-case gate; $detail; $ts")"
 printf '{"kind":"ad_validated_bounds","name":"ad_taylor_p8_taylor_models","value":"%s","snippet":"%s","confidence":0.95}\n' \
-    "$overall" "$snip" >> "$TRACE_FILE"
+    "$overall" "$snip" >> "${TRACE_FILE:?}"
 
 echo "scripts/icc_traces/ad_validated_bounds.jsonl written (value=$overall)."
 [ "$overall" = "PASS" ] && exit 0 || exit 1

@@ -360,8 +360,8 @@ static const char* rh_label_of(const eshkol_tagged_value_t* v) {
         return (const char*)(uintptr_t)v->data.ptr_val;
     }
     if (t == ESHKOL_VALUE_HEAP_PTR && v->data.ptr_val) {
-        const auto* hdr = (const eshkol_object_header_t*)
-            ((const uint8_t*)(uintptr_t)v->data.ptr_val - sizeof(eshkol_object_header_t));
+        const auto* hdr = (const eshkol_object_header_active_t*)
+            ((const uint8_t*)(uintptr_t)v->data.ptr_val - ESHKOL_OBJECT_HEADER_SIZE);
         if (hdr->subtype == HEAP_SUBTYPE_STRING) {
             return (const char*)(uintptr_t)v->data.ptr_val;
         }

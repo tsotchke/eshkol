@@ -454,6 +454,7 @@ eshkol_region_t* region_create(const char* name, size_t size_hint) {
     region->entry_saved_arena = REGION_NO_HIJACK;
     region->pinned = 0;  // SW-59: set only by eshkol_region_pin_all()
     region->handle_owned = 0;  // SW-74: set by eshkol_region_handle_open()
+    region->remembered = nullptr;  // deferred store promotion records
 
     eshkol_debug("Created region '%s' with size hint %zu",
                  name ? name : "(anonymous)", size_hint);
@@ -561,6 +562,7 @@ void region_destroy(eshkol_region_t* region) {
         }
     }
     region->arena = nullptr;
+    region_free_remembered(region);
 
     // ESH-0214c: the deep-escape forwarding map's keys reference this region's
     // (now freed) arena; drop it with the region.
@@ -654,6 +656,18 @@ void region_pop(void) {
     if (__region_stack_depth == 0) {
         eshkol_warn("Attempted to pop from empty region stack");
         return;
+    }
+
+    // Deferred store promotion: discharge the slots that point into this
+    // region while it is still innermost (after any result promotion, so the
+    // two share one forwarding relation). On failure, retain: pin the region so
+    // region_destroy adopts its arena, and forward its records to the parent.
+    {
+        eshkol_region_t* top = __region_stack[__region_stack_depth - 1];
+        if (top && !region_flush_remembered(top)) {
+            top->pinned = 1;
+            region_flush_remembered(top);
+        }
     }
 
     eshkol_region_t* region = __region_stack[--__region_stack_depth];

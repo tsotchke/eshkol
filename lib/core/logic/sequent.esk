@@ -1,0 +1,197 @@
+;;; core.logic.sequent -- Focused Polarized Sequent Calculus (LJF / LKF)
+;;;
+;;; Implements Andreoli-style focusing and proof search for propositional
+;;; intuitionistic/polarized sequent calculus:
+;;;   Formulas: (atom p), (top), (bot), (neg A), (and A B), (or A B), (imp A B)
+;;;   Polarity: positive (atom+, top, bot, or) vs negative (and, imp, neg)
+;;;   Proof objects: (ax A), (top-r), (bot-l), (and-r p1 p2), (and-l1 p),
+;;;                  (and-l2 p), (imp-r p), (imp-l p1 p2), (or-r1 p), (or-r2 p),
+;;;                  (or-l p1 p2), (cut A p1 p2)
+;;;
+;;; Provides:
+;;;   - formula-polarity: 'positive or 'negative
+;;;   - sequent-prove: focused proof search returning a proof tree or #f
+;;;   - sequent-verify: independent fail-closed proof-tree checker
+;;;   - sequent-cut-free?: checks whether a proof tree contains zero Cut nodes
+;;;
+;;; Copyright (C) tsotchke
+;;; SPDX-License-Identifier: MIT
+
+(provide formula-polarity sequent-prove sequent-verify sequent-cut-free?
+         sequent-member? sequent-remove)
+
+(define (formula-polarity f)
+  (if (not (pair? f))
+      'positive
+      (let ((op (car f)))
+        (cond ((or (eq? op 'and) (eq? op 'imp) (eq? op 'neg)) 'negative)
+              (else 'positive)))))
+
+(define (sequent-member? x xs)
+  (cond ((null? xs) #f)
+        ((equal? x (car xs)) #t)
+        (else (sequent-member? x (cdr xs)))))
+
+(define (sequent-remove x xs)
+  (cond ((null? xs) '())
+        ((equal? x (car xs)) (cdr xs))
+        (else (cons (car xs) (sequent-remove x (cdr xs))))))
+
+;; Focused backward proof search for Γ ⊢ G with depth bound
+(define (seq-prove-bounded gamma goal depth)
+  (cond
+    ;; Axiom: G ∈ Γ
+    ((sequent-member? goal gamma) (list 'ax goal))
+    ;; Bot-L: (bot) ∈ Γ
+    ((sequent-member? '(bot) gamma) '(bot-l))
+    ;; Top-R: G = (top)
+    ((equal? goal '(top)) '(top-r))
+    ((<= depth 0) #f)
+    ;; Asynchronous (invertible) right rules first (Focusing phase!)
+    ((and (pair? goal) (eq? (car goal) 'and))
+     (let ((p1 (seq-prove-bounded gamma (cadr goal) (- depth 1))))
+       (if p1
+           (let ((p2 (seq-prove-bounded gamma (caddr goal) (- depth 1))))
+             (if p2 (list 'and-r p1 p2) #f))
+           #f)))
+    ((and (pair? goal) (eq? (car goal) 'imp))
+     (let ((p (seq-prove-bounded (cons (cadr goal) gamma) (caddr goal) (- depth 1))))
+       (if p (list 'imp-r p) #f)))
+    ((and (pair? goal) (eq? (car goal) 'neg))
+     (let ((p (seq-prove-bounded (cons (cadr goal) gamma) '(bot) (- depth 1))))
+       (if p (list 'neg-r p) #f)))
+    ;; Asynchronous left rules: decompose (and A B) and (or A B) in Γ
+    (else
+     (let ((left-decomp (seq-try-async-left gamma goal depth)))
+       (if left-decomp
+           left-decomp
+           ;; Synchronous phase: right disjunction or left implication focus
+           (let ((sync-r (seq-try-sync-right gamma goal depth)))
+             (if sync-r
+                 sync-r
+                 (seq-try-left-imp gamma gamma goal depth))))))))
+
+(define (seq-try-async-left gamma goal depth)
+  (let loop ((xs gamma))
+    (cond
+      ((null? xs) #f)
+      ((and (pair? (car xs)) (eq? (caar xs) 'and))
+       (let* ((f (car xs))
+              (rest (sequent-remove f gamma))
+              (p (seq-prove-bounded (cons (cadr f) (cons (caddr f) rest)) goal (- depth 1))))
+         (if p (list 'and-l f p) #f)))
+      ((and (pair? (car xs)) (eq? (caar xs) 'or))
+       (let* ((f (car xs))
+              (rest (sequent-remove f gamma))
+              (p1 (seq-prove-bounded (cons (cadr f) rest) goal (- depth 1))))
+         (if p1
+             (let ((p2 (seq-prove-bounded (cons (caddr f) rest) goal (- depth 1))))
+               (if p2 (list 'or-l f p1 p2) #f))
+             #f)))
+      (else (loop (cdr xs))))))
+
+(define (seq-try-sync-right gamma goal depth)
+  (if (and (pair? goal) (eq? (car goal) 'or))
+      (let ((p1 (seq-prove-bounded gamma (cadr goal) (- depth 1))))
+        (if p1
+            (list 'or-r1 p1)
+            (let ((p2 (seq-prove-bounded gamma (caddr goal) (- depth 1))))
+              (if p2 (list 'or-r2 p2) #f))))
+      #f))
+
+(define (seq-try-left-imp xs gamma goal depth)
+  (cond
+    ((null? xs) #f)
+    ((and (pair? (car xs)) (eq? (caar xs) 'imp))
+     (let* ((f (car xs))
+            (a (cadr f))
+            (b (caddr f))
+            (rest (sequent-remove f gamma))
+            (pa (seq-prove-bounded rest a (- depth 1))))
+       (if pa
+           (let ((pb (seq-prove-bounded (cons b rest) goal (- depth 1))))
+             (if pb (list 'imp-l f pa pb) (seq-try-left-imp (cdr xs) gamma goal depth)))
+           (seq-try-left-imp (cdr xs) gamma goal depth))))
+    ((and (pair? (car xs)) (eq? (caar xs) 'neg))
+     (let* ((f (car xs))
+            (a (cadr f))
+            (rest (sequent-remove f gamma))
+            (pa (seq-prove-bounded rest a (- depth 1))))
+       (if pa
+           (list 'neg-l f pa)
+           (seq-try-left-imp (cdr xs) gamma goal depth))))
+    (else (seq-try-left-imp (cdr xs) gamma goal depth))))
+
+(define (sequent-prove gamma goal . max-depth-opt)
+  (let ((d (if (null? max-depth-opt) 12 (car max-depth-opt))))
+    (seq-prove-bounded gamma goal d)))
+
+;; Independent fail-closed proof checker for Γ ⊢ G
+(define (sequent-verify gamma goal proof)
+  (if (not (pair? proof))
+      #f
+      (let ((tag (car proof)))
+        (cond
+          ((eq? tag 'ax)
+           (and (= (length proof) 2)
+                (equal? (cadr proof) goal)
+                (sequent-member? goal gamma)))
+          ((eq? tag 'top-r)
+           (equal? goal '(top)))
+          ((eq? tag 'bot-l)
+           (sequent-member? '(bot) gamma))
+          ((eq? tag 'and-r)
+           (and (pair? goal) (eq? (car goal) 'and) (= (length proof) 3)
+                (sequent-verify gamma (cadr goal) (cadr proof))
+                (sequent-verify gamma (caddr goal) (caddr proof))))
+          ((eq? tag 'and-l)
+           (and (= (length proof) 3)
+                (let ((f (cadr proof)))
+                  (and (pair? f) (eq? (car f) 'and) (sequent-member? f gamma)
+                       (sequent-verify (cons (cadr f) (cons (caddr f) (sequent-remove f gamma)))
+                                       goal (caddr proof))))))
+          ((eq? tag 'imp-r)
+           (and (pair? goal) (eq? (car goal) 'imp) (= (length proof) 2)
+                (sequent-verify (cons (cadr goal) gamma) (caddr goal) (cadr proof))))
+          ((eq? tag 'imp-l)
+           (and (= (length proof) 4)
+                (let ((f (cadr proof)))
+                  (and (pair? f) (eq? (car f) 'imp) (sequent-member? f gamma)
+                       (sequent-verify gamma (cadr f) (caddr proof))
+                       (sequent-verify (cons (caddr f) gamma) goal (cadddr proof))))))
+          ((eq? tag 'neg-r)
+           (and (pair? goal) (eq? (car goal) 'neg) (= (length proof) 2)
+                (sequent-verify (cons (cadr goal) gamma) '(bot) (cadr proof))))
+          ((eq? tag 'neg-l)
+           (and (= (length proof) 3)
+                (let ((f (cadr proof)))
+                  (and (pair? f) (eq? (car f) 'neg) (sequent-member? f gamma)
+                       (sequent-verify gamma (cadr f) (caddr proof))))))
+          ((eq? tag 'or-r1)
+           (and (pair? goal) (eq? (car goal) 'or) (= (length proof) 2)
+                (sequent-verify gamma (cadr goal) (cadr proof))))
+          ((eq? tag 'or-r2)
+           (and (pair? goal) (eq? (car goal) 'or) (= (length proof) 2)
+                (sequent-verify gamma (caddr goal) (cadr proof))))
+          ((eq? tag 'or-l)
+           (and (= (length proof) 4)
+                (let ((f (cadr proof)))
+                  (and (pair? f) (eq? (car f) 'or) (sequent-member? f gamma)
+                       (sequent-verify (cons (cadr f) (sequent-remove f gamma)) goal (caddr proof))
+                       (sequent-verify (cons (caddr f) (sequent-remove f gamma)) goal (cadddr proof))))))
+          ((eq? tag 'cut)
+           (and (= (length proof) 4)
+                (let ((a (cadr proof)))
+                  (and (sequent-verify gamma a (caddr proof))
+                       (sequent-verify (cons a gamma) goal (cadddr proof))))))
+          (else #f)))))
+
+(define (sequent-cut-free? proof)
+  (cond ((not (pair? proof)) #t)
+        ((eq? (car proof) 'cut) #f)
+        (else (let loop ((xs (cdr proof)))
+                (if (null? xs)
+                    #t
+                    (if (sequent-cut-free? (car xs))
+                        (loop (cdr xs))
+                        #f))))))

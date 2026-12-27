@@ -20,8 +20,11 @@
 
 extern "C" {
 
-/* Process-wide byte accounting: tally only. True == "within budget". */
-bool eshkol_track_allocation(size_t /*bytes*/)   { return true; }
+/* All arena reservations succeed without a ceiling in this harness. */
+bool eshkol_track_arena_allocation(size_t /*bytes*/, bool* breach) {
+    *breach = false;
+    return true;
+}
 void eshkol_track_deallocation(size_t /*bytes*/) {}
 
 /* No limit is configured in the harness, so nothing is ever enforced. */

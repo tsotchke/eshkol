@@ -86,20 +86,60 @@ static inline void vm_arena_poison_range(void* p, size_t len) {
     if (p && len && vm_arena_poison_enabled()) memset(p, VM_ARENA_POISON_BYTE, len);
 }
 
-/* ── Object Header (8 bytes, matches Eshkol's eshkol_object_header) ── */
+/* ── VM-Private Object Header (8 bytes; intentionally independent of native
+ *    eshkol_object_header_active_t per ADR-0012 Stage 4) ──
+ *
+ * The bytecode VM manages its own region-allocated heap objects and NEVER
+ * exchanges raw VmObjectHeader pointers with the native LLVM runtime arena.
+ * Native/VM boundaries always serialize or copy through explicit bridge
+ * helpers (e.g., vm_subtype_to_heap_subtype / heap_subtype_to_vm_subtype
+ * below and VmSqliteStringHeader in vm_native_ad_io.c). */
 typedef struct {
-    uint8_t  subtype;     /* Type identifier (0=cons, 1=closure, 2=string, 3=vector, etc.) */
+    uint8_t  subtype;     /* VM-private subtype tag (see VM_SUBTYPE_* below) */
     uint8_t  flags;       /* LINEAR, BORROWED, SHARED, etc. */
     uint16_t ref_count;   /* Reference count (0 = not ref-counted) */
     uint32_t size;        /* Object size in bytes (excluding header) */
 } VmObjectHeader;
 
-/* Subtypes matching Eshkol's heap subtypes */
+#if defined(__cplusplus)
+static_assert(sizeof(VmObjectHeader) == 8, "VmObjectHeader must remain 8 bytes (VM-private ABI)");
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+_Static_assert(sizeof(VmObjectHeader) == 8, "VmObjectHeader must remain 8 bytes (VM-private ABI)");
+#endif
+
+/* VM-private subtype tags (intentionally independent of HEAP_SUBTYPE_* in
+ * inc/eshkol/eshkol.h — e.g. VM_SUBTYPE_STRING is 2 while HEAP_SUBTYPE_STRING
+ * is 1; use vm_subtype_to_heap_subtype / heap_subtype_to_vm_subtype at any
+ * native/VM boundary). */
 #define VM_SUBTYPE_CONS     0
 #define VM_SUBTYPE_CLOSURE  1
 #define VM_SUBTYPE_STRING   2
 #define VM_SUBTYPE_VECTOR   3
 #define VM_SUBTYPE_CONT     4
+
+/* Explicit boundary mapping between VM-private subtypes and canonical native
+ * HEAP_SUBTYPE_* tags (ADR-0012 Stage 4). Returns 0xFF when a VM subtype has
+ * no 1:1 native HEAP_SUBTYPE_* counterpart (e.g. VM_SUBTYPE_CLOSURE maps to
+ * CALLABLE_SUBTYPE_CLOSURE on the native side). */
+static inline uint8_t vm_subtype_to_heap_subtype(uint8_t vm_subtype) {
+    switch (vm_subtype) {
+        case VM_SUBTYPE_CONS:   return 0u; /* HEAP_SUBTYPE_CONS */
+        case VM_SUBTYPE_STRING: return 1u; /* HEAP_SUBTYPE_STRING */
+        case VM_SUBTYPE_VECTOR: return 2u; /* HEAP_SUBTYPE_VECTOR */
+        case VM_SUBTYPE_CONT:   return 4u; /* HEAP_SUBTYPE_MULTI_VALUE */
+        default:                return 0xFFu;
+    }
+}
+
+static inline uint8_t heap_subtype_to_vm_subtype(uint8_t heap_subtype) {
+    switch (heap_subtype) {
+        case 0u: return VM_SUBTYPE_CONS;   /* HEAP_SUBTYPE_CONS */
+        case 1u: return VM_SUBTYPE_STRING; /* HEAP_SUBTYPE_STRING */
+        case 2u: return VM_SUBTYPE_VECTOR; /* HEAP_SUBTYPE_VECTOR */
+        case 4u: return VM_SUBTYPE_CONT;   /* HEAP_SUBTYPE_MULTI_VALUE */
+        default: return 0xFFu;
+    }
+}
 
 /* Flags */
 #define VM_FLAG_LINEAR   0x01

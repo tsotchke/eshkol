@@ -35,7 +35,7 @@ export LC_CTYPE=C
 GEN_DIR="$REPO_ROOT/tests/ad_depth/generated"
 RAW_LOG="$(mktemp "${TMPDIR:-/tmp}/ad_depth_raw.XXXXXX")"
 : "${RAW_LOG:?RAW_LOG not set}"
-trap 'rm -f "$RAW_LOG"' EXIT
+trap 'rm -f -- "${RAW_LOG}"' EXIT
 
 : "${ESHKOL_JIT_CACHE_DIR:=${TMPDIR:-/tmp}/eshkol-ad-depth-jit-cache}"
 export ESHKOL_JIT_CACHE_DIR
@@ -100,8 +100,10 @@ run_guarded() { eshkol_outcome_guarded "$@"; }
 # record RESULT/FDCHK lines from a run into the raw log, tagged by mode+file.
 record() {
     local mode="$1" file="$2" rc="$3" crashed="$4" out="$5"
+    : "${RAW_LOG:?RAW_LOG not set}"
     printf 'RUN\t%s\t%s\t%s\t%s\n' "$mode" "$file" "$rc" "$crashed" >> "$RAW_LOG"
     printf '%s\n' "$out" | grep -E '^(RESULT|FDCHK) ' | while IFS= read -r ln; do
+        : "${RAW_LOG:?RAW_LOG not set}"
         printf 'OUT\t%s\t%s\t%s\n' "$mode" "$file" "$ln" >> "$RAW_LOG"
     done
 }

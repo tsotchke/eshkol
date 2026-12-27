@@ -48,7 +48,7 @@ fi
 # pass — and run_all_tests.sh scraped that fabricated summary into the
 # aggregate count. Derive the verdict from what the program actually printed.
 set +e
-"$TEST_BIN" > "$RUN_OUT" 2>&1
+"$TEST_BIN" > "${RUN_OUT:?}" 2>&1
 run_rc=$?
 set -e
 cat "$RUN_OUT"

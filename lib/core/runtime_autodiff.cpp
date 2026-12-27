@@ -267,7 +267,7 @@ static bool ad_exact_number(const eshkol_tagged_value_t* value) {
     const uint8_t type = (uint8_t)(value->type & 0x0F);
     if (type == ESHKOL_VALUE_INT64) return true;
     if (type != ESHKOL_VALUE_HEAP_PTR || value->data.ptr_val == 0) return false;
-    const eshkol_object_header_t* header = ESHKOL_GET_HEADER(
+    const eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(
         (void*)(uintptr_t)value->data.ptr_val);
     return header && (header->subtype == HEAP_SUBTYPE_BIGNUM ||
                       header->subtype == HEAP_SUBTYPE_RATIONAL);
@@ -279,7 +279,7 @@ static double ad_number_to_double(const eshkol_tagged_value_t* value) {
     if (type == ESHKOL_VALUE_DOUBLE) return value->data.double_val;
     if (type == ESHKOL_VALUE_INT64) return (double)value->data.int_val;
     if (type == ESHKOL_VALUE_HEAP_PTR && value->data.ptr_val) {
-        const eshkol_object_header_t* header = ESHKOL_GET_HEADER(
+        const eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(
             (void*)(uintptr_t)value->data.ptr_val);
         if (header && header->subtype == HEAP_SUBTYPE_RATIONAL)
             return eshkol_rational_to_double((void*)(uintptr_t)value->data.ptr_val);
@@ -1021,22 +1021,18 @@ ad_node_t* arena_allocate_ad_node_with_header(arena_t* arena) {
     }
 
     size_t data_size = sizeof(ad_node_t);
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
-    total = (total + 7) & ~7;
+    size_t total = ESHKOL_OBJECT_HEADER_SIZE + data_size;
+    total = (total + ESHKOL_OBJECT_PAYLOAD_ALIGN - 1) & ~((size_t)ESHKOL_OBJECT_PAYLOAD_ALIGN - 1);
 
-    uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, 8);
+    uint8_t* mem = (uint8_t*)arena_allocate_aligned(arena, total, ESHKOL_OBJECT_PAYLOAD_ALIGN);
     if (!mem) {
         eshkol_error("Failed to allocate AD node with header");
         return nullptr;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = CALLABLE_SUBTYPE_AD_NODE;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    eshkol_stamp_object_header(mem, CALLABLE_SUBTYPE_AD_NODE, 0, (uint32_t)data_size);
 
-    ad_node_t* node = (ad_node_t*)(mem + sizeof(eshkol_object_header_t));
+    ad_node_t* node = (ad_node_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
     node->type = AD_NODE_CONSTANT;
     node->value = 0.0;
     node->gradient = 0.0;

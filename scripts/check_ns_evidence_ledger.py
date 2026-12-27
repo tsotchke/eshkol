@@ -500,6 +500,12 @@ def main(argv: list[str] | None = None) -> int:
         ledger_data = _load_yaml_text(_read(args.ledger, "ledger"), "ledger")
         doc_text = _read(args.doc, "mechanization doc")
         cmake_text = _read(args.cmake, "CMakeLists.txt")
+        if os.path.abspath(args.cmake) == os.path.abspath(DEFAULT_CMAKE):
+            cmake_dir = os.path.join(os.path.dirname(os.path.abspath(args.cmake)), "cmake")
+            if os.path.isdir(cmake_dir):
+                for fname in sorted(os.listdir(cmake_dir)):
+                    if fname.endswith(".cmake"):
+                        cmake_text += "\n" + _read(os.path.join(cmake_dir, fname), fname)
         oracles_data = _load_yaml_text(_read(args.oracles, "completion-oracles.yaml"), "completion-oracles.yaml")
         result = check(ledger_data, doc_text, cmake_text, oracles_data, args.examples_dir)
     except LedgerError as exc:

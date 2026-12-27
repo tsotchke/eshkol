@@ -1,0 +1,65 @@
+;;; benchmarks/pgo_workload.esk -- Canonical PGO Training Workload (ROADMAP v1.4.1)
+;;;
+;;; Exercises the hot runtime and compiler paths representative of real Eshkol
+;;; workloads for LLVM Profile-Guided Optimization (`-fprofile-instr-generate`
+;;; -> `llvm-profdata merge` -> `-fprofile-instr-use`):
+;;;   1. Recursive & tail-recursive integer/float arithmetic
+;;;   2. Forward-mode (`derivative`) and reverse-mode (`gradient`) AD
+;;;   3. Exact rational arithmetic & bignum tower
+;;;   4. Dense tensor matmul, reductions, and SVD
+;;;   5. Higher-order closures, lists, vectors, and OALR lexical regions
+
+(define (fib-iter n)
+  (let loop ((i n) (a 0) (b 1))
+    (if (= i 0) a (loop (- i 1) b (+ a b)))))
+
+(define (poly-f x)
+  (+ (* x x x x) (* -3.0 x x x) (* 2.0 x x) (* -5.0 x) 7.0))
+
+(define (ad-workload iters)
+  (let loop ((i 0) (acc 0.0))
+    (if (= i iters)
+        acc
+        (let* ((x (* 0.01 (+ i 1)))
+               (d1 (derivative poly-f x))
+               (g  (gradient (lambda (v)
+                               (let ((a (tensor-ref v 0))
+                                     (b (tensor-ref v 1)))
+                                 (+ (* a a b) (sin (* a b)))))
+                             (tensor x (* 0.5 x)))))
+          (loop (+ i 1) (+ acc d1 (tensor-ref g 0) (tensor-ref g 1)))))))
+
+(define (rational-workload n)
+  (let loop ((i 1) (acc 0))
+    (if (> i n)
+        acc
+        (loop (+ i 1) (+ acc (/ 1 (* i (+ i 1))))))))
+
+(define (tensor-workload iters)
+  (let* ((A (reshape (tensor 3.0 1.0 1.0 -1.0 3.0 1.0) (list 2 3)))
+         (B (reshape (tensor 1.0 2.0 3.0 4.0 5.0 6.0) (list 3 2))))
+    (let loop ((i 0) (acc 0.0))
+      (if (= i iters)
+          acc
+          (let* ((C (matmul A B))
+                 (s (cadr (tensor-svd A))))
+            (loop (+ i 1) (+ acc (tensor-ref C 0 0) (tensor-ref s 0))))))))
+
+(define (region-workload iters)
+  (let loop ((i 0) (acc 0))
+    (if (= i iters)
+        acc
+        (let ((v (with-region
+                   (let ((xs (list i (+ i 1) (+ i 2) (+ i 3))))
+                     (+ (car xs) (cadr xs))))))
+          (loop (+ i 1) (+ acc v))))))
+
+(define r1 (fib-iter 60))
+(define r2 (ad-workload 500))
+(define r3 (rational-workload 80))
+(define r4 (tensor-workload 100))
+(define r5 (region-workload 2000))
+
+(display "PGO_WORKLOAD_OK: ")
+(display (list r1 (inexact->exact (round r2)) r3 (inexact->exact (round r4)) r5))
+(newline)

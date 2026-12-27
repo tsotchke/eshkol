@@ -1,0 +1,275 @@
+;;; math.validated_ode -- Validated Taylor-series ODE integration and
+;;; rigorous global optimization over continuous domains (ADR-0050 v1.4.1).
+;;;
+;;; Built directly on core.ad.rigorous_interval (outward-rounded IEEE-754
+;;; directed rounding) and core.ad.interval_jet (exact interval Taylor jets
+;;; and interval gradients). Every returned enclosure is mathematically
+;;; guaranteed to contain the true analytical solution / global optimum:
+;;;
+;;;   1. Picard-Lindelof a priori enclosure: finds a box B >= Y0 such that
+;;;      Y0 + [0, h] * f(B) <= B (Banach fixed-point existence & containment).
+;;;   2. Order-K validated Taylor step: computes exact interval Taylor
+;;;      coefficients c_0..c_{K-1} by jet propagation of y' = f(y) from Y0,
+;;;      and bounds the K-th remainder term on the certified a priori box B.
+;;;   3. Moore-Skelboe validated global minimization on [a, b] with
+;;;      interval-gradient monotonicity pruning.
+;;;
+;;; Module discipline: every helper precedes its first use (single-pass VM
+;;; compatible), no stdlib map/for-each.
+
+(require core.ad.rigorous_interval)
+(require core.ad.interval_jet)
+
+(provide validated-ode-apriori
+         validated-ode-step
+         validated-ode-solve
+         validated-ode-enclosure-contains?
+         validated-global-min)
+
+;; ── Box / interval utilities ──────────────────────────────────────────────
+
+(define (vo-iv? x) (and (pair? x) (number? (car x)) (number? (cdr x))))
+
+(define (vo-outward-f64 iv)
+  ;; Mixed op with 0.0 triggers ia-to-double-down / ia-to-double-up in
+  ;; core.ad.rigorous_interval, yielding a certified outward-rounded binary64
+  ;; enclosure and preventing exact-rational denominator explosion across steps.
+  (ia+ iv (interval-of 0.0 0.0)))
+
+(define (vo-ensure-iv x)
+  (vo-outward-f64 (if (vo-iv? x) x (interval-of x x))))
+
+(define (vo-box-dim box) (vector-length box))
+
+(define (vo-box-normalize box)
+  (let* ((d (vector-length box))
+         (out (make-vector d (interval-of 0 0))))
+    (let loop ((i 0))
+      (if (< i d)
+          (begin
+            (vector-set! out i (vo-ensure-iv (vector-ref box i)))
+            (loop (+ i 1)))
+          out))))
+
+(define (vo-iv-subset? a b)
+  (and (>= (interval-lo a) (interval-lo b))
+       (<= (interval-hi a) (interval-hi b))))
+
+(define (vo-box-subset? a b)
+  (let ((d (vector-length a)))
+    (let loop ((i 0))
+      (cond ((= i d) #t)
+            ((not (vo-iv-subset? (vector-ref a i) (vector-ref b i))) #f)
+            (else (loop (+ i 1)))))))
+
+(define (vo-iv-inflate iv eps)
+  (ia+ iv (interval-of (- eps) eps)))
+
+(define (vo-box-inflate box scale)
+  (let* ((d (vector-length box))
+         (out (make-vector d (interval-of 0 0))))
+    (let loop ((i 0))
+      (if (< i d)
+          (let* ((iv (vector-ref box i))
+                 (w (- (interval-hi iv) (interval-lo iv)))
+                 (pad (if (> w 0) (* w scale) scale)))
+            (vector-set! out i (vo-iv-inflate iv pad))
+            (loop (+ i 1)))
+          out))))
+
+(define (vo-box-add-scaled y0 h-iv fy)
+  (let* ((d (vector-length y0))
+         (out (make-vector d (interval-of 0 0))))
+    (let loop ((i 0))
+      (if (< i d)
+          (begin
+            (vector-set! out i (ia+ (vector-ref y0 i) (ia* h-iv (vector-ref fy i))))
+            (loop (+ i 1)))
+          out))))
+
+(define (vo-iv-hull a b)
+  (interval-of (if (<= (interval-lo a) (interval-lo b)) (interval-lo a) (interval-lo b))
+               (if (>= (interval-hi a) (interval-hi b)) (interval-hi a) (interval-hi b))))
+
+(define (vo-box-hull a b)
+  (let* ((d (vector-length a))
+         (out (make-vector d (interval-of 0 0))))
+    (let loop ((i 0))
+      (if (< i d)
+          (begin
+            (vector-set! out i (vo-iv-hull (vector-ref a i) (vector-ref b i)))
+            (loop (+ i 1)))
+          out))))
+
+;; ── 1. Certified Picard-Lindelof a priori enclosure ──────────────────────
+;;
+;; Given f : #(iv_0 ... iv_{d-1}) -> #(iv_0 ... iv_{d-1}), initial box Y0,
+;; step size h > 0, find B >= Y0 such that Y0 + [0, h] * f(B) <= B.
+(define (validated-ode-apriori f y0 h)
+  (let* ((y0-box (vo-box-normalize y0))
+         (h-iv (vo-outward-f64 (interval-of 0 h)))
+         (f0 (f y0-box))
+         (b0 (vo-box-inflate (vo-box-hull y0-box (vo-box-add-scaled y0-box h-iv f0)) 1/16)))
+    (let loop ((b b0) (iter 0))
+      (let* ((fb (f b))
+             (cand (vo-box-add-scaled y0-box h-iv fb)))
+        (if (vo-box-subset? cand b)
+            b
+            (if (>= iter 24)
+                (error "validated-ode-apriori: step size too large for Picard-Lindelof enclosure" h)
+                (loop (vo-box-inflate (vo-box-hull b cand) 1/4) (+ iter 1))))))))
+
+;; ── 2. Order-K interval Taylor jet recursion for y' = f(y) ───────────────
+;;
+;; Builds d interval Taylor jets of order order-k representing the Taylor
+;; expansion of y(t_0 + s) = sum_{j=0}^{order-k} c_j s^j with initial box
+;; c_0 = init-box.
+(define (vo-make-jet-state d order-k init-box)
+  (let ((jets (make-vector d #f)))
+    (let loop ((i 0))
+      (if (< i d)
+          (let ((cs (make-vector (+ order-k 1) (interval-of 0 0))))
+            (vector-set! cs 0 (vector-ref init-box i))
+            (vector-set! jets i (vector 'interval-jet order-k cs))
+            (loop (+ i 1)))
+          jets))))
+
+(define (vo-extend-jets! f jets d order-k)
+  ;; At stage m (0 <= m < order-k), evaluate f(jets) and set coeff_{m+1} = f_m / (m+1).
+  (let stage ((m 0))
+    (if (< m order-k)
+        (let ((fj (f jets))
+              (inv-m1 (interval-of (/ 1 (+ m 1)) (/ 1 (+ m 1)))))
+          (let comp ((i 0))
+            (if (< i d)
+                (let* ((fi (vector-ref fj i))
+                       (c-m (if (ijet? fi) (ijet-coeff fi m)
+                                (if (= m 0) (vo-ensure-iv fi) (interval-of 0 0))))
+                       (ji (vector-ref jets i))
+                       (cs (vector-ref ji 2)))
+                  (vector-set! cs (+ m 1) (ia* c-m inv-m1))
+                  (comp (+ i 1)))))
+          (stage (+ m 1)))
+        jets)))
+
+(define (vo-eval-jet-at-h jet h)
+  ;; Horner evaluation of sum_{j=0}^{k} c_j h^j using rigorous ia+/ia*.
+  (let* ((k (ijet-order jet))
+         (h-iv (vo-outward-f64 (interval-of h h))))
+    (let loop ((j k) (acc (interval-of 0 0)))
+      (if (< j 0)
+          acc
+          (loop (- j 1) (ia+ (ijet-coeff jet j) (ia* acc h-iv)))))))
+
+(define (vo-ipow-iv iv k)
+  (let loop ((n k) (acc (interval-of 1 1)))
+    (if (<= n 0) acc (loop (- n 1) (ia* acc iv)))))
+
+;; One validated order-K Taylor step from initial state box y0 over step h > 0.
+;; Returns a certified interval vector enclosing y(t_0 + h).
+(define (validated-ode-step f y0 h order-k)
+  (let* ((y0-box (vo-box-normalize y0))
+         (d (vo-box-dim y0-box))
+         ;; Step 1: certified a priori box B on [t_0, t_0 + h]
+         (b-box (validated-ode-apriori f y0-box h))
+         ;; Step 2: exact interval Taylor coefficients c_0..c_{K-1} from y0
+         (jets-y0 (vo-extend-jets! f (vo-make-jet-state d (- order-k 1) y0-box) d (- order-k 1)))
+         ;; Step 3: remainder coefficient c_K(B) over the a priori box B
+         (jets-b  (vo-extend-jets! f (vo-make-jet-state d order-k b-box) d order-k))
+         (h-pow-k (vo-ipow-iv (vo-outward-f64 (interval-of 0 h)) order-k))
+         (out (make-vector d (interval-of 0 0))))
+    (let loop ((i 0))
+      (if (< i d)
+          (let* ((poly-part (vo-eval-jet-at-h (vector-ref jets-y0 i) h))
+                 (rem-coeff (ijet-coeff (vector-ref jets-b i) order-k))
+                 (rem-part  (ia* rem-coeff h-pow-k)))
+            (vector-set! out i (ia+ poly-part rem-part))
+            (loop (+ i 1)))
+          out))))
+
+;; Multi-step validated ODE solver: marches n-steps of size h = (t1 - t0)/n-steps
+;; from y0 with Taylor order order-k.
+;; Returns a list of (t . certified-box) pairs in chronological order.
+(define (validated-ode-solve f y0 t0 t1 n-steps order-k)
+  (let ((h (/ (- t1 t0) n-steps))
+        (y-init (vo-box-normalize y0)))
+    (let loop ((step 0) (t t0) (y y-init) (acc (list (cons t0 y-init))))
+      (if (>= step n-steps)
+          (let rev ((xs acc) (out '()))
+            (if (null? xs) out (rev (cdr xs) (cons (car xs) out))))
+          (let* ((y-next (validated-ode-step f y h order-k))
+                 (t-next (+ t h)))
+            (loop (+ step 1) t-next y-next (cons (cons t-next y-next) acc)))))))
+
+;; Does a certified state box contain a reference numeric vector pt?
+(define (validated-ode-enclosure-contains? box pt)
+  (let ((d (vector-length box)))
+    (let loop ((i 0))
+      (cond ((= i d) #t)
+            (else
+             (let ((iv (vector-ref box i))
+                   (v (vector-ref pt i)))
+               (if (and (<= (interval-lo iv) v) (<= v (interval-hi iv)))
+                   (loop (+ i 1))
+                   #f)))))))
+
+;; ── 3. Validated Global Minimization (Moore-Skelboe + Monotonicity Pruning) ─
+;;
+;; Minimizes f : scalar -> scalar (written with rn+ / rn* / rn-sin / etc.)
+;; over compact interval [a, b] to tolerance tol > 0 within max-boxes.
+;; Returns #(validated-min-v1 x-enclosure f-enclosure boxes-evaluated)
+;; where f-enclosure is mathematically guaranteed to contain min_{x in [a,b]} f(x).
+
+(define (vo-insert-box entry queue)
+  ;; Keep priority queue sorted by ascending lower bound of f(box).
+  (cond ((null? queue) (list entry))
+        ((<= (car entry) (car (car queue))) (cons entry queue))
+        (else (cons (car queue) (vo-insert-box entry (cdr queue))))))
+
+(define (validated-global-min f a b tol max-boxes)
+  (let* ((iv0 (vo-outward-f64 (interval-of a b)))
+         (f0 (interval-eval f iv0))
+         (mid0 (/ (+ a b) 2.0))
+         (fmid0 (interval-hi (interval-eval f (interval-of mid0 mid0))))
+         (fa (interval-hi (interval-eval f (vo-outward-f64 (interval-of a a)))))
+         (fb (interval-hi (interval-eval f (vo-outward-f64 (interval-of b b)))))
+         (ub0 (if (<= fa fb) (if (<= fa fmid0) fa fmid0) (if (<= fb fmid0) fb fmid0))))
+    (let loop ((queue (list (list (interval-lo f0) iv0 f0)))
+               (best-ub ub0)
+               (best-x (interval-of mid0 mid0))
+               (evals 1))
+      (if (or (null? queue) (>= evals max-boxes))
+          (let ((lb (if (null? queue) best-ub (car (car queue)))))
+            (vector 'validated-min-v1 best-x (interval-of lb best-ub) evals))
+          (let* ((top (car queue))
+                 (rest (cdr queue))
+                 (box-lb (car top))
+                 (box (cadr top))
+                 (lo (interval-lo box))
+                 (hi (interval-hi box))
+                 (w (- hi lo)))
+            (if (or (> box-lb best-ub) (<= (- best-ub box-lb) tol) (<= w tol))
+                (vector 'validated-min-v1 box (interval-of box-lb best-ub) evals)
+                ;; Monotonicity test on strictly interior boxes: if 0 not in f'(box), discard!
+                (let* ((interior? (and (> lo a) (< hi b)))
+                       (df-iv (if interior?
+                                  (vector-ref (cdr (interval-gradient (lambda (v) (f (vector-ref v 0))) (vector box))) 0)
+                                  (interval-of -1 1)))
+                       (monotone? (and interior? (or (> (interval-lo df-iv) 0) (< (interval-hi df-iv) 0)))))
+                  (if monotone?
+                      (loop rest best-ub best-x (+ evals 1))
+                      (let* ((m (/ (+ lo hi) 2.0))
+                             (left (interval-of lo m))
+                             (right (interval-of m hi))
+                             (fl (interval-eval f left))
+                             (fr (interval-eval f right))
+                             (fm-hi (interval-hi (interval-eval f (interval-of m m))))
+                             (new-ub (if (< fm-hi best-ub) fm-hi best-ub))
+                             (new-bx (if (< fm-hi best-ub) (interval-of m m) best-x))
+                             (q1 (if (<= (interval-lo fl) new-ub)
+                                     (vo-insert-box (list (interval-lo fl) left fl) rest)
+                                     rest))
+                             (q2 (if (<= (interval-lo fr) new-ub)
+                                     (vo-insert-box (list (interval-lo fr) right fr) q1)
+                                     q1)))
+                        (loop q2 new-ub new-bx (+ evals 2)))))))))))

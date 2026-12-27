@@ -112,6 +112,7 @@ EOF
 bench_disk_cap_check "$WORK_DIR"
 
 NATIVE_ROWS_FILE="$WORK_DIR/native_rows.jsonl"
+: "${NATIVE_ROWS_FILE:?}"
 : > "$NATIVE_ROWS_FILE"
 for ticks in $NATIVE_TICKS; do
     src="$(emit_native_fixture "$ticks")"
@@ -125,6 +126,7 @@ for ticks in $NATIVE_TICKS; do
     bench_run_rss "$bin" "$out" "$timelog" "$TIMEOUT_S"
     ok=0
     grep -q "^PASS" "$out" 2>/dev/null && [ "$BENCH_RUN_RC" -eq 0 ] && ok=1
+    : "${NATIVE_ROWS_FILE:?}"
     printf '{"ticks": %s, "peak_rss_mb": %s, "run_rc": %s, "ok": %s}\n' \
         "$ticks" "$BENCH_RSS_MB" "$BENCH_RUN_RC" "$( [ $ok -eq 1 ] && echo true || echo false )" >> "$NATIVE_ROWS_FILE"
     rm -f "$bin" "$src"
@@ -132,6 +134,7 @@ for ticks in $NATIVE_TICKS; do
 done
 
 VM_ROWS_FILE="$WORK_DIR/vm_rows.jsonl"
+: "${VM_ROWS_FILE:?}"
 : > "$VM_ROWS_FILE"
 VM_AVAILABLE=0
 if [ -x "$VM_BIN" ]; then
@@ -159,9 +162,10 @@ if [ -x "$VM_BIN" ]; then
             [ "$BENCH_RUN_RC" -eq 0 ] && ok=1
         fi
         unset ESHKOL_VM_NO_DISASM ESHKOL_VM_HEAP_BUDGET_MB ESHKOL_VM_REGION_QUIET
+        : "${VM_ROWS_FILE:?}"
         printf '{"n": %s, "peak_rss_mb": %s, "run_rc": %s, "ok": %s, "evac_off_peak_rss_mb": %s}\n' \
             "$n" "$BENCH_RSS_MB" "$BENCH_RUN_RC" "$( [ $ok -eq 1 ] && echo true || echo false )" \
-            "${off_rss:-null}" >> "$VM_ROWS_FILE"
+            "${off_rss:-null}" >> "${VM_ROWS_FILE:?}"
         rm -f "$src"
         bench_disk_cap_check "$WORK_DIR"
     done

@@ -171,7 +171,7 @@ void eshkol_ws_register_tagged(arena_t* arena,
     const char* name = NULL;
     if (name_tv->type == ESHKOL_VALUE_HEAP_PTR && name_tv->data.ptr_val) {
         /* Check if it's a string (HEAP_SUBTYPE_STRING) or symbol (HEAP_SUBTYPE_SYMBOL) */
-        eshkol_object_header_t* header = ESHKOL_GET_HEADER((void*)name_tv->data.ptr_val);
+        eshkol_object_header_active_t* header = ESHKOL_GET_HEADER((void*)name_tv->data.ptr_val);
         if (header->subtype == HEAP_SUBTYPE_STRING || header->subtype == HEAP_SUBTYPE_SYMBOL) {
             name = (const char*)name_tv->data.ptr_val;
         }

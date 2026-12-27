@@ -1,0 +1,3 @@
+# Oracle of run_ideal_invariance_qualification.py only. Neither the checker nor the producer imports these.
+sympy==1.14.0
+mpmath==1.3.0

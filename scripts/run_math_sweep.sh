@@ -35,7 +35,7 @@ while read -r group degree rest; do
     t1=$(python3 -c 'import time;print(time.time())')
     wall=$(python3 -c "print(round($t1-$t0,2))")
     [ -n "$line" ] || { line="{\"group\":\"$group\",\"degree\":\"${degree:-3}\",\"verdict\":\"FAIL\",\"error\":\"no receipt\"}"; rc=1; }
-    printf '{"host":"%s","commit":"%s","wall_s":%s,"exit":%s,"receipt":%s}\n' "$HOST" "$SHA" "$wall" "$rc" "$line" >> "$OUT"
+    printf '{"host":"%s","commit":"%s","wall_s":%s,"exit":%s,"receipt":%s}\n' "$HOST" "$SHA" "$wall" "$rc" "$line" >> "${OUT:?}"
     case "$line" in *'"verdict":"PASS"'*) echo "PASS $group degree ${degree:-3} ${wall}s" ;; *) echo "FAIL $group degree ${degree:-3}"; status=1 ;; esac
 done < "$GRID"
 echo "runs=$runs receipts=$OUT"

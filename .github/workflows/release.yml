@@ -9,7 +9,7 @@ on:
       candidate_tag:
         description: Candidate tag label used only for dry-run asset names
         required: true
-        default: v1.4.0-connection
+        default: v1.4.1-abi
         type: string
       strict_readiness:
         description: Fail the dry run unless ICC certifies this exact commit ready/100
@@ -43,7 +43,7 @@ env:
   # A manual dispatch is always non-publishing. Its explicit candidate label
   # lets the dry-run archives use the exact names the later tag run will use.
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_tag || github.ref_name }}
-  RELEASE_TARGET: v1.4-connection
+  RELEASE_TARGET: v1.4-abi
   STRICT_READINESS: ${{ github.event_name == 'workflow_dispatch' && inputs.strict_readiness || false }}
   MEMORY_DIAGNOSTICS: ${{ github.event_name == 'workflow_dispatch' && inputs.memory_diagnostics || false }}
   MEASUREMENT_PREPARATION: ${{ github.event_name == 'workflow_dispatch' && inputs.measurement_preparation || false }}
@@ -501,6 +501,43 @@ jobs:
           mkdir -p "$pkg_dir/share/eshkol/cmake"
           cp "cmake/FindEshkol.cmake" "$pkg_dir/share/eshkol/cmake/"
           cp "cmake/EshkolCompile.cmake" "$pkg_dir/share/eshkol/cmake/"
+          for gen_cmake in EshkolFfiLink.cmake EshkolVmLink.cmake; do
+            if [[ -f "${{ matrix.build_dir }}/$gen_cmake" ]]; then
+              cp "${{ matrix.build_dir }}/$gen_cmake" "$pkg_dir/share/eshkol/cmake/"
+            fi
+          done
+
+          # v1.4.1 Packaged Embedding SDK public headers, sdk-deps closure, & pkg-config descriptor
+          mkdir -p "$pkg_dir/include/eshkol/core" \
+                   "$pkg_dir/include/eshkol/frontend" \
+                   "$pkg_dir/include/eshkol/types" \
+                   "$pkg_dir/include/eshkol/backend" \
+                   "$pkg_dir/lib/eshkol/sdk-deps"
+          cp "inc/eshkol/eshkol_ffi.h" \
+             "inc/eshkol/eshkol.h" \
+             "inc/eshkol/memory_abi_v2.h" \
+             "inc/eshkol/abi_fingerprint.h" "$pkg_dir/include/eshkol/"
+          for vm_art in libeshkol-vm.a libeshkol-vm-embed.a libeshkol-vm-embed.dylib libeshkol-vm-embed.so; do
+            if [[ -f "${{ matrix.build_dir }}/$vm_art" ]]; then
+              cp "${{ matrix.build_dir }}/$vm_art" "$pkg_dir/lib/eshkol/"
+            fi
+          done
+          cp "inc/eshkol/core/tensor_view.h" "$pkg_dir/include/eshkol/core/"
+          cp "inc/eshkol/frontend/module_interface.h" \
+             "inc/eshkol/frontend/interop_emit.h" "$pkg_dir/include/eshkol/frontend/"
+          cp "inc/eshkol/types/witness_reflection.h" \
+             "inc/eshkol/types/post_cubical.h" "$pkg_dir/include/eshkol/types/"
+          cp "inc/eshkol/backend/vm.h" \
+             "inc/eshkol/backend/vm_limits.h" "$pkg_dir/include/eshkol/backend/"
+          for sdk_dep in "$agent_ffi_archive" "$agent_pcre2_archive" "$agent_sqlite_archive" \
+                         "$agent_zlib_archive" "$agent_tree_sitter_grammars_archive" \
+                         "$agent_tree_sitter_archive" "$agent_yoga_archive"; do
+            cp "$sdk_dep" "$pkg_dir/lib/eshkol/sdk-deps/"
+          done
+          if [[ -f "${{ matrix.build_dir }}/eshkol-ffi.pc" ]]; then
+            mkdir -p "$pkg_dir/lib/pkgconfig"
+            cp "${{ matrix.build_dir }}/eshkol-ffi.pc" "$pkg_dir/lib/pkgconfig/"
+          fi
 
           while IFS= read -r -d '' source_file; do
             rel_path="${source_file#lib/}"
@@ -1197,6 +1234,30 @@ jobs:
           New-Item -ItemType Directory -Force -Path $shareCmakeDir | Out-Null
           Copy-Item -LiteralPath 'cmake\FindEshkol.cmake' -Destination $shareCmakeDir
           Copy-Item -LiteralPath 'cmake\EshkolCompile.cmake' -Destination $shareCmakeDir
+          foreach ($genCmake in @('EshkolFfiLink.cmake', 'EshkolVmLink.cmake')) {
+            $genPath = Join-Path '${{ matrix.build_dir }}' $genCmake
+            if (Test-Path $genPath) {
+              Copy-Item -LiteralPath $genPath -Destination $shareCmakeDir
+            }
+          }
+
+          # v1.4.1 Packaged Embedding SDK public headers
+          $includeEshkolDir = Join-Path $pkgDir 'include\eshkol'
+          foreach ($sub in @('', 'core', 'frontend', 'types', 'backend')) {
+            $targetDir = if ($sub) { Join-Path $includeEshkolDir $sub } else { $includeEshkolDir }
+            New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+          }
+          Copy-Item -LiteralPath 'inc\eshkol\eshkol_ffi.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'inc\eshkol\eshkol.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'inc\eshkol\memory_abi_v2.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'inc\eshkol\abi_fingerprint.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'inc\eshkol\core\tensor_view.h' -Destination (Join-Path $includeEshkolDir 'core')
+          Copy-Item -LiteralPath 'inc\eshkol\frontend\module_interface.h' -Destination (Join-Path $includeEshkolDir 'frontend')
+          Copy-Item -LiteralPath 'inc\eshkol\frontend\interop_emit.h' -Destination (Join-Path $includeEshkolDir 'frontend')
+          Copy-Item -LiteralPath 'inc\eshkol\types\witness_reflection.h' -Destination (Join-Path $includeEshkolDir 'types')
+          Copy-Item -LiteralPath 'inc\eshkol\types\post_cubical.h' -Destination (Join-Path $includeEshkolDir 'types')
+          Copy-Item -LiteralPath 'inc\eshkol\backend\vm.h' -Destination (Join-Path $includeEshkolDir 'backend')
+          Copy-Item -LiteralPath 'inc\eshkol\backend\vm_limits.h' -Destination (Join-Path $includeEshkolDir 'backend')
 
           $libRoot = (Resolve-Path 'lib').Path
           Get-ChildItem -Path 'lib' -Recurse -File -Filter '*.esk' | ForEach-Object {
@@ -1316,7 +1377,7 @@ jobs:
       ESHKOL_ALL_TESTS_JOBS: '8'
       ESHKOL_VM_PARITY_JOBS: '8'
       ESHKOL_BUILD_JOBS: '10'
-      ESHKOL_PRODUCER_JOBS: '1'
+      ESHKOL_PRODUCER_JOBS: '5'
       ESHKOL_PARITY_JOBS: '6'
       # Name intentionally distinct from ICC_BIN: the resolved binary path is
       # published to $GITHUB_ENV as ICC_BIN by the resolve step below, and a

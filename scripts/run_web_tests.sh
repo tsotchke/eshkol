@@ -52,7 +52,7 @@ cleanup() {
     fi
     # Scoped to this run only. The old `rm -f /tmp/eshkol_web_test_*.tmp` glob
     # matched every concurrent run's scratch files, not just our own.
-    rm -f "$ESHKOL_TEST_TMPDIR"/*.tmp "$SERVER_LOG_TMP"
+    rm -f -- "${ESHKOL_TEST_TMPDIR}"/*.tmp "$SERVER_LOG_TMP"
     eshkol_test_isolation_cleanup
 }
 

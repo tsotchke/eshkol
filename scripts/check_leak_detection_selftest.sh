@@ -104,12 +104,13 @@ emit_event() {
     local status="$1" snippet="$2"
     if [ "$NO_TRACE" -eq 1 ]; then return; fi
     mkdir -p "$TRACE_DIR"
+    : "${TRACE_FILE:?TRACE_FILE not set}"
     python3 -c '
 import json, sys
 print(json.dumps({"kind": "eshkol_smoke", "name": sys.argv[1],
                   "value": sys.argv[2], "snippet": sys.argv[3],
                   "confidence": 1.0}, ensure_ascii=False))
-' "$PROBE_ID" "$status" "$snippet" >> "$TRACE_FILE"
+' "$PROBE_ID" "$status" "$snippet" >> "${TRACE_FILE:?}"
 }
 
 if [ ! -f "$SUPPRESSIONS" ]; then
@@ -176,6 +177,7 @@ leak:libSystem_initializer
 EOF
     eshkol_install_checked "$DARWIN_NOISE_TMP" "$DARWIN_NOISE" || exit $?
     EFFECTIVE_SUPPRESSIONS="$SCRATCH/merged-suppressions.txt"
+    : "${EFFECTIVE_SUPPRESSIONS:?EFFECTIVE_SUPPRESSIONS not set}"
     cat "$SUPPRESSIONS" "$DARWIN_NOISE" > "$EFFECTIVE_SUPPRESSIONS"
 fi
 

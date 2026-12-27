@@ -25,9 +25,10 @@ int eshkol_sqlite_column_type(int64_t handle, int index);
 #ifndef ESHKOL_SQLITE_TEST_USE_RUNTIME
 int64_t eshkol_string_byte_length(const char* value) {
     if (!value) return 0;
-    const eshkol_object_header_t* header =
-        (const eshkol_object_header_t*)ESHKOL_GET_HEADER((void*)value);
-    if (header->subtype == 1 && header->size > 0) return (int64_t)header->size - 1;
+    const eshkol_object_header_active_t* header =
+        (const eshkol_object_header_active_t*)ESHKOL_GET_HEADER((void*)value);
+    uint32_t sz = ESHKOL_GET_OBJ_SIZE((void*)value);
+    if (header->subtype == 1 && sz > 0) return (int64_t)sz - 1;
     return (int64_t)strlen(value);
 }
 #else
@@ -35,13 +36,10 @@ extern int64_t eshkol_string_byte_length(const char* value);
 #endif
 
 static char* make_string(const char* bytes, size_t length) {
-    eshkol_object_header_t* header =
-        (eshkol_object_header_t*)malloc(sizeof(*header) + length + 1);
+    eshkol_object_header_active_t* header =
+        (eshkol_object_header_active_t*)malloc(sizeof(*header) + length + 1);
     if (!header) return NULL;
-    header->subtype = 1;
-    header->flags = 0;
-    header->ref_count = 0;
-    header->size = (uint32_t)(length + 1);
+    eshkol_stamp_object_header(header, 1, 0, (uint32_t)(length + 1));
     char* value = (char*)(header + 1);
     if (length && bytes) memcpy(value, bytes, length);
     value[length] = '\0';

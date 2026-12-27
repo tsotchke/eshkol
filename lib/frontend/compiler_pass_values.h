@@ -46,10 +46,10 @@ inline std::vector<Value> elements(Value value, size_t bound) {
     if (value.type != ESHKOL_VALUE_HEAP_PTR || !value.data.ptr_val)
         throw std::logic_error("compiler pass refused the graph");
     auto* data = reinterpret_cast<const uint64_t*>(static_cast<uintptr_t>(value.data.ptr_val));
-    const auto* header = reinterpret_cast<const eshkol_object_header_t*>(data) - 1;
+    const auto* header = ESHKOL_GET_HEADER_ACTIVE(data);
     const auto count = *data;
     if (header->subtype != HEAP_SUBTYPE_VECTOR || count > bound ||
-        header->size != 8 + count * sizeof(Value))
+        ESHKOL_GET_OBJ_SIZE(data) != 8 + count * sizeof(Value))
         throw std::logic_error("compiler pass returned an invalid vector");
     auto* begin = reinterpret_cast<const Value*>(data + 1);
     return {begin, begin + count};

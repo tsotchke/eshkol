@@ -64,7 +64,7 @@ bool is_negated_fact(const eshkol_fact_t* goal, const eshkol_fact_t** out_inner)
 
     const eshkol_tagged_value_t* args = FACT_ARGS(goal);
     if (args[0].type != ESHKOL_VALUE_HEAP_PTR || !args[0].data.ptr_val) return false;
-    eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(reinterpret_cast<void*>(args[0].data.ptr_val));
+    eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(reinterpret_cast<void*>(args[0].data.ptr_val));
     if (!hdr || hdr->subtype != HEAP_SUBTYPE_FACT) return false;
     if (out_inner) {
         *out_inner = reinterpret_cast<const eshkol_fact_t*>(args[0].data.ptr_val);
@@ -155,7 +155,7 @@ void encode_term_key(const eshkol_tagged_value_t& tv,
                 out.append("P:0");
                 break;
             }
-            eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(reinterpret_cast<void*>(tv.data.ptr_val));
+            eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(reinterpret_cast<void*>(tv.data.ptr_val));
             if (!hdr) {
                 out.append("P:u");
                 break;
@@ -252,7 +252,7 @@ eshkol_tagged_value_t rename_term(arena_t* arena,
         return make_var_tv(fresh);
     }
     if (tv.type == ESHKOL_VALUE_HEAP_PTR && tv.data.ptr_val) {
-        eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(reinterpret_cast<void*>(tv.data.ptr_val));
+        eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(reinterpret_cast<void*>(tv.data.ptr_val));
         if (hdr && hdr->subtype == HEAP_SUBTYPE_FACT) {
             eshkol_fact_t* rf = rename_fact(
                 arena, reinterpret_cast<const eshkol_fact_t*>(tv.data.ptr_val),

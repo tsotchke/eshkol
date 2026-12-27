@@ -1,0 +1,185 @@
+;;; Identity and update visibility of an object stored from an active region
+;;; into a longer-lived container (vector-set!, set-car!, set-cdr!).
+;;;
+;;; R7RS stores the object itself: after the store, the held reference and the
+;;; stored one are eq?, and an update through either is seen through the other,
+;;; before and after the region exits. Run with ESHKOL_ARENA_POISON=1 so a read
+;;; through a slot left pointing into a released arena is visible.
+
+(require core.ad.tape)
+
+(define failures 0)
+(define (report name observed expected)
+  (display name) (display " ") (display observed)
+  (if (equal? observed expected)
+      (display " ok")
+      (begin (set! failures (+ failures 1))
+             (display " FAIL expected ") (display expected)))
+  (newline))
+
+;; Reuse released region memory between a store and the read that checks it.
+(define (churn)
+  (with-region (let loop ((i 0) (acc '())) (if (= i 200) (length acc) (loop (+ i 1) (cons (make-vector 8 i) acc))))))
+
+;; 1. vector into older vector; update through the young name
+(define old1 (vector 0))
+(report "vector-set!/update-young"
+  (with-region (let ((y (vector 1))) (vector-set! old1 0 y) (vector-set! y 0 2)
+     (list (vector-ref y 0) (vector-ref (vector-ref old1 0) 0) (eq? y (vector-ref old1 0)))))
+  (list 2 2 #t))
+(churn)
+(report "vector-set!/after-exit" (vector-ref (vector-ref old1 0) 0) 2)
+
+;; 2. update through the older container; read through the young name
+(define old2 (vector 0))
+(report "vector-set!/update-old"
+  (with-region (let ((y (vector 1))) (vector-set! old2 0 y) (vector-set! (vector-ref old2 0) 0 2)
+     (vector-ref y 0)))
+  2)
+
+;; 3. two older containers receive the same young object
+(define old3a (vector 0)) (define old3b (vector 0))
+(report "two-stores/same-object"
+  (with-region (let ((y (vector 1))) (vector-set! old3a 0 y) (vector-set! old3b 0 y)
+     (eq? (vector-ref old3a 0) (vector-ref old3b 0))))
+  #t)
+(report "two-stores/after-exit" (eq? (vector-ref old3a 0) (vector-ref old3b 0)) #t)
+
+;; 4. the young object is stored and is also the region's result
+(define old4 (vector 0))
+(define kept4 (with-region (let ((y (vector 1))) (vector-set! old4 0 y) (vector-set! y 0 2) y)))
+(report "stored-and-returned/eq" (eq? kept4 (vector-ref old4 0)) #t)
+(report "stored-and-returned/value" (list (vector-ref kept4 0) (vector-ref (vector-ref old4 0) 0)) (list 2 2))
+
+;; 5. pair into older pair
+(define old5 (cons 0 0))
+(report "set-car!/update-young"
+  (with-region (let ((y (cons 1 1))) (set-car! old5 y) (set-car! y 2)
+     (list (car y) (car (car old5)) (eq? y (car old5)))))
+  (list 2 2 #t))
+(churn)
+(report "set-car!/after-exit" (car (car old5)) 2)
+
+;; 6. young vector reachable from a young structure that is stored
+(define old6 (vector 0))
+(report "interior/update-young"
+  (with-region (let* ((inner (vector 1)) (outer (vector inner))) (vector-set! old6 0 outer) (vector-set! inner 0 2)
+     (list (vector-ref inner 0) (vector-ref (vector-ref (vector-ref old6 0) 0) 0))))
+  (list 2 2))
+(churn)
+(report "interior/after-exit" (vector-ref (vector-ref (vector-ref old6 0) 0) 0) 2)
+
+;; 7. no region: the same sequence
+(define old7 (vector 0))
+(report "no-region"
+  (let ((y (vector 1))) (vector-set! old7 0 y) (vector-set! y 0 2)
+     (list (vector-ref y 0) (vector-ref (vector-ref old7 0) 0) (eq? y (vector-ref old7 0))))
+  (list 2 2 #t))
+
+;; 8. tail-recursive loop (per-loop nursery), three ticks
+(define old8 (vector 0))
+(define (loop8 i acc)
+  (if (= i 3) acc
+      (let ((y (vector i)))
+        (vector-set! old8 0 y)
+        (vector-set! y 0 (+ i 100))
+        (loop8 (+ i 1) (cons (list (vector-ref y 0) (vector-ref (vector-ref old8 0) 0) (eq? y (vector-ref old8 0))) acc)))))
+(report "loop-nursery" (loop8 0 '()) (list (list 102 102 #t) (list 101 101 #t) (list 100 100 #t)))
+(report "loop-nursery/after" (vector-ref (vector-ref old8 0) 0) 102)
+
+;; 9. set-cdr! into an older pair, then updates through the young names
+(define lst9 (list 0))
+(with-region
+  (let ((a (list 1)))
+    (set-cdr! lst9 a)
+    (set-car! a 2)
+    (let ((b (list 3))) (set-cdr! a b) (set-car! b 4))))
+(churn)
+(report "set-cdr!/chain" lst9 (list 0 2 4))
+
+;; 10. nested regions: one young object stored into a container of the
+;; enclosing region and into a global container
+(define g10 (vector 0))
+(report "nested/inner"
+  (with-region
+    (let ((mid (vector 0)))
+      (with-region
+        (let ((y (vector 1)))
+          (vector-set! mid 0 y)
+          (vector-set! g10 0 y)
+          (vector-set! y 0 5)))
+      (let ((first (list (vector-ref (vector-ref mid 0) 0) (eq? (vector-ref mid 0) (vector-ref g10 0)))))
+        (vector-set! (vector-ref mid 0) 0 7)
+        (append first (list (vector-ref (vector-ref g10 0) 0))))))
+  (list 5 #t 7))
+(churn)
+(report "nested/after-exit" (vector-ref (vector-ref g10 0) 0) 7)
+
+;; 11. the slot is overwritten with an immediate before the region exits
+(define old11 (vector 0))
+(with-region (let ((y (vector 1))) (vector-set! old11 0 y) (vector-set! old11 0 3)))
+(report "overwritten-before-exit" (vector-ref old11 0) 3)
+
+;; 12. two aliases, updates through both after the store
+(define old12 (vector 0))
+(report "two-aliases"
+  (with-region
+    (let* ((y (vector 0 0)) (z y))
+      (vector-set! old12 0 y)
+      (vector-set! y 0 1)
+      (vector-set! z 1 2)
+      (list (vector-ref (vector-ref old12 0) 0) (vector-ref (vector-ref old12 0) 1) (eq? z (vector-ref old12 0)))))
+  (list 1 2 #t))
+
+;; 13. the region is left by a raised condition
+(define old13 (vector 0))
+(guard (e (#t #f))
+  (with-region (let ((y (vector 1))) (vector-set! old13 0 y) (vector-set! y 0 9) (raise 'leave))))
+(churn)
+(report "exit-by-raise" (vector-ref (vector-ref old13 0) 0) 9)
+
+;; 14. the region is left by an escape continuation
+(define old14 (vector 0))
+(call/cc (lambda (k)
+  (with-region (let ((y (vector 1))) (vector-set! old14 0 y) (vector-set! y 0 11) (k 0)))))
+(churn)
+(report "exit-by-continuation" (vector-ref (vector-ref old14 0) 0) 11)
+
+;; 15. a nursery loop of 1000 ticks, each storing a fresh object and updating it
+(define old15 (vector 0))
+(define (tick15 i)
+  (if (= i 1000) 'done
+      (let ((y (vector i)))
+        (vector-set! old15 0 y)
+        (vector-set! y 0 (* 2 i))
+        (tick15 (+ i 1)))))
+(tick15 0)
+(churn)
+(report "nursery-1000" (vector-ref (vector-ref old15 0) 0) 1998)
+
+;; 16. with-tape installs the tape in a global binding. Storing the nodes
+;; and op into that tape must preserve the references used by the pullback.
+;; Check inside the region, while the caller still holds x and y.
+(define (square-result tape)
+  (let* ((x (tape-input tape 3.0))
+         (y (tape-square tape x))
+         (nodes (vector-ref tape 1))
+         (op (car (vector-ref tape 0)))
+         (dx (car (tape-gradient tape y (list x)))))
+    (list (node-value y) dx (node-grad x)
+          (eq? x (cadr nodes)) (eq? y (car nodes))
+          (eq? y (car op)) (eq? x (car (cadr op))))))
+
+(define (dynamic-square)
+  (with-tape "square" (lambda () (square-result (current-tape)))))
+
+(define expected-square (list 9.0 6.0 6.0 #t #t #t #t))
+(report "tape/local-in-region" (with-region (square-result (make-tape))) expected-square)
+(report "tape/dynamic" (dynamic-square) expected-square)
+(report "tape/dynamic-in-region" (with-region (dynamic-square)) expected-square)
+
+(newline)
+(if (= failures 0)
+    (display "region store identity: ALL PASS")
+    (begin (display "region store identity: FAILURES ") (display failures)))
+(newline)

@@ -149,6 +149,38 @@ ad_node_t* ad_tensor_rmsnorm(
 );
 
 /**
+ * @brief 2-D convolution (valid / no padding) with full input1 + input2 AD recording.
+ *
+ * Forward:  Y[b, co, oh, ow] = sum_{ci, kh, kw} X[b, ci, oh*sh + kh, ow*sw + kw] * K[co, ci, kh, kw]
+ * Shapes:   input [B, C_in, H_in, W_in], kernel [C_out, C_in, K_h, K_w]
+ * Backward: AD_NODE_CONV2D accumulates dL/dX into input1 and dL/dK into input2.
+ */
+ad_node_t* ad_tensor_conv2d(
+    ad_tape_t* tape,
+    ad_node_t* input,
+    ad_node_t* kernel,
+    int64_t stride_h,
+    int64_t stride_w
+);
+
+/**
+ * @brief Batch normalization over axis 0 with full input1 (x), input2 (gamma),
+ *        and input3 (beta) AD recording.
+ *
+ * Forward:  y[b, f] = gamma[f] * (x[b, f] - mean[f]) / sqrt(var[f] + eps) + beta[f]
+ * Shapes:   input [B, F], gamma [F] (optional), beta [F] (optional)
+ * Backward: AD_NODE_BATCHNORM accumulates dL/dx into input1, dL/dgamma into input2,
+ *           and dL/dbeta into input3.
+ */
+ad_node_t* ad_tensor_batchnorm(
+    ad_tape_t* tape,
+    ad_node_t* x,
+    ad_node_t* gamma,
+    ad_node_t* beta,
+    double eps
+);
+
+/**
  * @brief Multi-head scaled dot-product attention with AD recording.
  *
  * Forward: attn = softmax(Q @ K^T / sqrt(d_k)) @ V

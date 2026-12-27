@@ -1,0 +1,115 @@
+;;; core.map_invariance_composition -- producer of polynomial_map_invariance_composition certificates.
+;;;
+;;; Purpose: from two pieces of evidence that maps T and U leave the same
+;;; observables unchanged, state the same of the composite x -> U(T(x)), as a
+;;; claim the independent checker decides from its own record of the premises.
+;;; Hidden decision: how a piece of evidence is held here (the certificate with
+;;; the ring elements of its proposition) and how the composite is formed (the
+;;; evaluation homomorphism of core.ring).
+;;; Invariant: every evidence value was made by an operation of this module
+;;; that wrote its claim only after the underlying producer certified it; a
+;;; composition is written only for two evidence values over the same ordered
+;;; variables and the same ordered observables.
+;;;
+;;; (direct-map-invariance-evidence variables map observables [label])
+;;;   Evidence by a polynomial_map_invariance claim. Failure modes of
+;;;   certify-polynomial-map-invariance.
+;;; (instance-map-invariance-evidence family values [label])
+;;; (compact-map-invariance-evidence family values [label])
+;;;   Evidence by an expanded or compact instance of a family. Failure modes of
+;;;   certify-map-invariance-instance. The family's parent certificate must
+;;;   precede the evidence in any document.
+;;; (compose-map-invariance-evidence first second [label])
+;;;   Evidence for the map applied as first, then second. Failures, no claim written:
+;;;   "map-invariance-composition: premise-mismatch"  other variables or observables
+;;;   "map-invariance-composition: dependency-depth"  deeper than the checker admits
+;;; (map-invariance-evidence-certificate evidence)   the claim, for a document
+;;; (map-invariance-evidence-subject-id evidence)    the checker's --expect-subject takes it
+;;; A document must list every premise before the composition that names it.
+
+(require stdlib)
+(require core.ring)
+(require core.certificate)
+(require core.transcript)
+(require core.canonical_polynomial)
+(require core.polynomial_map_invariance)
+(require core.parametric_map_invariance)
+
+(provide direct-map-invariance-evidence instance-map-invariance-evidence compact-map-invariance-evidence
+         compose-map-invariance-evidence map-invariance-evidence-certificate map-invariance-evidence-subject-id)
+
+(define mic-who "map-invariance-composition")
+(define (mic-fail what . irritants) (apply error (cons (string-append mic-who ": " what) irritants)))
+(define MAXIMUM-DEPENDENCY-DEPTH 16)
+
+;; evidence: #(tag certificate subject variables ring observables map depth)
+(define (mic-evidence certificate subject variables ring observables images depth)
+  (vector 'map-invariance-evidence certificate subject variables ring observables images depth))
+(define (mic-evidence! e)
+  (if (not (and (vector? e) (= (vector-length e) 8) (eq? (vector-ref e 0) 'map-invariance-evidence)))
+      (mic-fail "not map-invariance evidence" e)))
+(define (map-invariance-evidence-certificate e) (mic-evidence! e) (vector-ref e 1))
+(define (map-invariance-evidence-subject-id e) (mic-evidence! e) (vector-ref e 2))
+
+(define (mic-subject variables images observables)
+  (canonical-subject-id "polynomial_map_invariance"
+                        (cons "inputs" (polynomial-map-invariance-inputs variables images observables))))
+
+(define (mic-elements P expressions)
+  (if (null? expressions) '()
+      (cons (canonical-polynomial-element P (car expressions) mic-who) (mic-elements P (cdr expressions)))))
+
+(define (direct-map-invariance-evidence variables images observables . opt)
+  (let* ((certificate (if (null? opt) (certify-polynomial-map-invariance variables images observables)
+                          (certify-polynomial-map-invariance variables images observables (car opt))))
+         (P (canonical-polynomial-ring variables)))
+    (mic-evidence certificate (polynomial-map-invariance-subject-id certificate) variables P
+                  (mic-elements P observables) (mic-elements P images) 1)))
+
+(define (mic-family-evidence certificate family values)
+  (let* ((at (map-invariance-family-instance-elements family values))
+         (variables (car at)) (G (caddr at)) (T (cadddr at)))
+    (mic-evidence certificate (mic-subject variables T G) variables (cadr at) G T 1)))
+
+(define (instance-map-invariance-evidence family values . opt)
+  (mic-family-evidence (if (null? opt) (certify-map-invariance-instance family values)
+                           (certify-map-invariance-instance family values (car opt)))
+                       family values))
+
+(define (compact-map-invariance-evidence family values . opt)
+  (mic-family-evidence (if (null? opt) (certify-compact-map-invariance-instance family values)
+                           (certify-compact-map-invariance-instance family values (car opt)))
+                       family values))
+
+(define (mic-all-zero? P elements) (or (null? elements) (and (r-zero? P (car elements)) (mic-all-zero? P (cdr elements)))))
+(define (mic-differences P as bs) (if (null? as) '() (cons (r- P (car as) (car bs)) (mic-differences P (cdr as) (cdr bs)))))
+(define (mic-apply hom elements) (if (null? elements) '() (cons (ring-map-apply hom (car elements)) (mic-apply hom (cdr elements)))))
+(define (mic-variables P variables) (if (null? variables) '() (cons (ring-poly-variable P (car variables)) (mic-variables P (cdr variables)))))
+
+(define (mic-reference e)
+  (list (cons "evidence" (cdr (assoc "id" (certificate-claim (vector-ref e 1)))))
+        (cons "subject" (vector-ref e 2))))
+
+(define (compose-map-invariance-evidence first second . opt)
+  (mic-evidence! first) (mic-evidence! second)
+  (let ((variables (vector-ref first 3)) (P (vector-ref first 4)) (G (vector-ref first 5)) (T (vector-ref first 6))
+        (depth (+ 1 (max (vector-ref first 7) (vector-ref second 7)))))
+    (if (not (equal? variables (vector-ref second 3))) (mic-fail "premise-mismatch" "variables"))
+    (if (not (= (length G) (length (vector-ref second 5)))) (mic-fail "premise-mismatch" "observables"))
+    ;; the second premise read in the ring of the first, then its observables compared and its map composed
+    (let* ((same (ring-poly-evaluation (vector-ref second 4) P (mic-variables P variables)))
+           (after (ring-poly-evaluation (vector-ref second 4) P T)))
+      (if (not (mic-all-zero? P (mic-differences P G (mic-apply same (vector-ref second 5)))))
+          (mic-fail "premise-mismatch" "observables"))
+      (if (> depth MAXIMUM-DEPENDENCY-DEPTH) (mic-fail "dependency-depth" depth))
+      (let* ((W (mic-apply after (vector-ref second 6)))
+             (proposition (polynomial-map-invariance-inputs variables W G)))
+        (mic-evidence
+          (make-certificate "polynomial_map_invariance_composition"
+            (if (null? opt) "polynomial_map_invariance_composition" (car opt))
+            (list (cons "schema" "polynomial_map_invariance_composition.v1") (cons "proposition" proposition))
+            (tv-bool #t)
+            (list (cons "first" (mic-reference first)) (cons "second" (mic-reference second)))
+            '() #t)
+          (canonical-subject-id "polynomial_map_invariance" (cons "inputs" proposition))
+          variables P G W depth)))))

@@ -426,7 +426,7 @@ static void display_value_step(const eshkol_tagged_value_t* value,
                 fprintf(get_output(opts), "()");
                 break;
             }
-            eshkol_object_header_t* header = ESHKOL_GET_HEADER(data_ptr);
+            eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(data_ptr);
             if (!eshkol_heap_subtype_is_declared(header->subtype)) {
                 // Open-set half: a subtype byte that is not a declared member
                 // at all (corrupt header, foreign object, headerless
@@ -455,7 +455,8 @@ static void display_value_step(const eshkol_tagged_value_t* value,
                     // binary-port)` truncates at the first 0x00 byte —
                     // blocking P6 PPM raw-output and any other binary
                     // protocol that pipes through `display`.
-                    size_t payload = (header->size > 0) ? (size_t)header->size - 1 : 0;
+                    uint32_t raw_size = ESHKOL_GET_OBJ_SIZE(data_ptr);
+                    size_t payload = (raw_size > 0) ? (size_t)raw_size - 1 : 0;
                     FILE* out = get_output(opts);
                     if (opts->quote_strings) {
                         write_escaped_string(out, (const char*)data_ptr, payload);
@@ -567,7 +568,7 @@ static void display_value_step(const eshkol_tagged_value_t* value,
                 fprintf(get_output(opts), "#<procedure>");
                 break;
             }
-            eshkol_object_header_t* header = ESHKOL_GET_HEADER(data_ptr);
+            eshkol_object_header_active_t* header = ESHKOL_GET_HEADER(data_ptr);
             if (!eshkol_callable_subtype_is_declared(header->subtype)) {
                 fprintf(get_output(opts), "#<callable:%d>", header->subtype);
                 break;
@@ -822,7 +823,7 @@ static void display_drain(eshkol_display_opts_t* opts, DisplayStack* stack) {
                 } else if (cdr_type == ESHKOL_VALUE_HEAP_PTR) {
                     void* cdr_ptr = (void*)cell->cdr.data.ptr_val;
                     if (cdr_ptr) {
-                        eshkol_object_header_t* hdr = ESHKOL_GET_HEADER(cdr_ptr);
+                        eshkol_object_header_active_t* hdr = ESHKOL_GET_HEADER(cdr_ptr);
                         if (hdr->subtype == HEAP_SUBTYPE_CONS) next = cell->cdr.data.ptr_val;
                         else dotted = true;
                     }

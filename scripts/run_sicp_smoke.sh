@@ -91,7 +91,7 @@ emit_event() {
     esc_value=$(json_escape "$value")
     esc_snippet=$(json_escape "$snippet")
     printf '{"kind":"sicp_smoke","name":"%s","value":"%s","snippet":"%s","confidence":0.95}\n' \
-        "$esc_name" "$esc_value" "$esc_snippet" >> "$TRACE_FILE"
+        "$esc_name" "$esc_value" "$esc_snippet" >> "${TRACE_FILE:?}"
 }
 
 json_escape() {

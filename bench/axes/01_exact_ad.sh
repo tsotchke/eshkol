@@ -161,7 +161,7 @@ ORDER_SRC="$WORK_DIR/ad_order_sweep.esk"
 (run-order-sweep '$K_LIST_SCM)
 (display "DONE ad_order_sweep") (newline)
 EOF
-} > "$ORDER_SRC"
+} > "${ORDER_SRC:?}"
 
 DIM_SRC="$WORK_DIR/ad_dim_sweep.esk"
 {
@@ -200,7 +200,7 @@ EOF
     cat <<EOF
 (display "DONE ad_dim_sweep") (newline)
 EOF
-} > "$DIM_SRC"
+} > "${DIM_SRC:?}"
 
 bench_disk_cap_check "$WORK_DIR"
 

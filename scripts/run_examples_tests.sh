@@ -23,6 +23,8 @@ if [ ! -r "$ESHKOL_TEST_LIB" ]; then
 fi
 source "$ESHKOL_TEST_LIB"
 eshkol_test_isolation_init "examples"
+# Run interactive media/window demos headless unless the caller overrides display.
+export ESHKOL_PLATFORM_DISPLAY="${ESHKOL_PLATFORM_DISPLAY:-offscreen}"
 
 # Colors for output
 RED='\033[0;31m'

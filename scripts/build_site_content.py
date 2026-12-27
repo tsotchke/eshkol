@@ -43,7 +43,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES_PATH = ROOT / "site" / "pages.json"
-CONTENT_DIR = ROOT / "site" / "static" / "content"
+STATIC_DIR = ROOT / "site" / "static"
+CONTENT_DIR = STATIC_DIR / "content"
+SITEMAP_PATH = STATIC_DIR / "sitemap.xml"
+RELEASE_RECORD_PATH = ROOT / "tests" / "coverage" / "release_record.json"
+SITE_BASE_URL = "https://eshkol.ai"
+SITE_TOP_ROUTES: tuple[tuple[str, str], ...] = (
+    ("/", "1.0"),
+    ("/downloads", "0.9"),
+    ("/learn", "0.9"),
+    ("/books", "0.9"),
+    ("/tutorials", "0.9"),
+    ("/docs", "0.9"),
+    ("/examples", "0.8"),
+    ("/playground", "0.8"),
+    ("/community", "0.7"),
+    ("/llms.txt", "0.6"),
+    ("/SKILL.md", "0.6"),
+)
 SCHEMA = "eshkol.site-pages.v1"
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 # Names this script generates beside the page fragments.
@@ -238,6 +255,46 @@ def render_index(doc: dict) -> str:
     return json.dumps(index, indent=2, ensure_ascii=False) + "\n"
 
 
+def site_lastmod(root: Path = ROOT) -> str | None:
+    record_path = root / "tests" / "coverage" / "release_record.json"
+    if not record_path.is_file():
+        return None
+    try:
+        data = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    date = data.get("release_date")
+    if isinstance(date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        return date
+    return None
+
+
+def render_sitemap(doc: dict, root: Path = ROOT, base_url: str = SITE_BASE_URL) -> str:
+    base = base_url.rstrip("/")
+    lastmod = site_lastmod(root)
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ]
+
+    def add_url(path: str, priority: str) -> None:
+        loc = f"{base}{path}"
+        lines.append("  <url>")
+        lines.append(f"    <loc>{html.escape(loc)}</loc>")
+        if lastmod:
+            lines.append(f"    <lastmod>{lastmod}</lastmod>")
+        lines.append(f"    <priority>{priority}</priority>")
+        lines.append("  </url>")
+
+    for route, priority in SITE_TOP_ROUTES:
+        add_url(route, priority)
+    for page in doc["published"]:
+        add_url(content_url(page), "0.7")
+
+    lines.append("</urlset>")
+    return "\n".join(lines) + "\n"
+
+
 def expected_outputs(doc: dict) -> dict[str, str | None]:
     """Generated file name -> exact expected text (None: a rendered page)."""
     outputs: dict[str, str | None] = {f"{p['slug']}.html": None for p in doc["published"]}
@@ -296,7 +353,12 @@ def check_fragment_anchors(doc: dict, content_dir: Path = CONTENT_DIR) -> list[s
     return problems
 
 
-def check(doc: dict, content_dir: Path = CONTENT_DIR) -> list[str]:
+def check(
+    doc: dict,
+    content_dir: Path = CONTENT_DIR,
+    sitemap_path: Path | None = SITEMAP_PATH,
+    root: Path = ROOT,
+) -> list[str]:
     """Problems that make the committed content disagree with the page list."""
     problems: list[str] = []
     outputs = expected_outputs(doc)
@@ -321,6 +383,15 @@ def check(doc: dict, content_dir: Path = CONTENT_DIR) -> list[str]:
         if f'data-url="{content_url(page)}"' not in nav:
             problems.append(f"{page['slug']} is published but not in the {page['view']} navigation")
     problems.extend(check_fragment_anchors(doc, content_dir))
+    if sitemap_path is not None:
+        expected_sitemap = render_sitemap(doc, root=root)
+        if not sitemap_path.is_file():
+            problems.append("site/static/sitemap.xml is missing; run scripts/build-site-content.sh")
+        elif sitemap_path.read_text(encoding="utf-8") != expected_sitemap:
+            problems.append(
+                "site/static/sitemap.xml is stale against site/pages.json; "
+                "run scripts/build-site-content.sh"
+            )
     return problems
 
 
@@ -333,7 +404,12 @@ def write_if_changed(path: Path, text: str) -> bool:
     return True
 
 
-def build(doc: dict, content_dir: Path = CONTENT_DIR, root: Path = ROOT) -> int:
+def build(
+    doc: dict,
+    content_dir: Path = CONTENT_DIR,
+    root: Path = ROOT,
+    sitemap_path: Path | None = SITEMAP_PATH,
+) -> int:
     pandoc = shutil.which("pandoc")
     if not pandoc:
         print("build_site_content: pandoc is required to render the pages", file=sys.stderr)
@@ -367,6 +443,10 @@ def build(doc: dict, content_dir: Path = CONTENT_DIR, root: Path = ROOT) -> int:
     for stale in sorted(p for p in content_dir.iterdir() if p.is_file() and p.name not in outputs):
         stale.unlink()
         print(f"  removed {stale.name}: no longer produced by site/pages.json")
+
+    if sitemap_path is not None:
+        sitemap_changed = write_if_changed(sitemap_path, render_sitemap(doc, root=root))
+        print(f"  site/pages.json -> sitemap.xml{'' if sitemap_changed else ' (unchanged)'}")
 
     anchor_problems = check_fragment_anchors(doc, content_dir)
     for problem in anchor_problems:
@@ -426,18 +506,23 @@ def self_test() -> bool:
 
         content = root / "content"
         content.mkdir()
+        sitemap = root / "sitemap.xml"
         if doc is not None:
             for name, text in expected_outputs(doc).items():
                 (content / name).write_text(text if text is not None else "<p>x</p>", encoding="utf-8")
-            expect("check_green", check(doc, content) == [])
+            sitemap.write_text(render_sitemap(doc, root=root), encoding="utf-8")
+            expect("check_green", check(doc, content, sitemap, root) == [])
+            sitemap.unlink()
+            expect("check_missing_sitemap_fails", check(doc, content, sitemap, root) != [])
+            sitemap.write_text(render_sitemap(doc, root=root), encoding="utf-8")
             (content / "stray.html").write_text("x", encoding="utf-8")
-            expect("check_stray_fragment_fails", check(doc, content) != [])
+            expect("check_stray_fragment_fails", check(doc, content, sitemap, root) != [])
             (content / "stray.html").unlink()
             (content / "b.html").unlink()
-            expect("check_missing_fragment_fails", check(doc, content) != [])
+            expect("check_missing_fragment_fails", check(doc, content, sitemap, root) != [])
             (content / "b.html").write_text("<p>x</p>", encoding="utf-8")
             (content / "nav-docs.html").write_text("<!-- stale -->", encoding="utf-8")
-            expect("check_stale_navigation_fails", check(doc, content) != [])
+            expect("check_stale_navigation_fails", check(doc, content, sitemap, root) != [])
             nav = render_nav(doc, "docs")
             expect("pending_page_not_in_navigation", "later" not in nav and 'data-url="/content/b.html"' in nav)
             out, unresolved = rewrite_links(
@@ -451,10 +536,10 @@ def self_test() -> bool:
             (content / "a.html").write_text(
                 '<h1 id="a">A</h1><a href="/docs#page=b&amp;sec-1">ok</a>', encoding="utf-8")
             (content / "b.html").write_text('<h2 id="sec-1">Sec 1</h2>', encoding="utf-8")
-            expect("check_valid_fragment_anchor_passes", check(doc, content) == [])
+            expect("check_valid_fragment_anchor_passes", check(doc, content, sitemap, root) == [])
             (content / "a.html").write_text(
                 '<h1 id="a">A</h1><a href="/docs#page=b&amp;missing-id">bad</a>', encoding="utf-8")
-            expect("check_missing_fragment_anchor_fails", check(doc, content) != [])
+            expect("check_missing_fragment_anchor_fails", check(doc, content, sitemap, root) != [])
 
     ok = all(passed for _, passed in cases)
     print("build_site_content.py self-test:")

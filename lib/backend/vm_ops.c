@@ -124,6 +124,31 @@ static void vm_op_arith(VM* vm, char op) {
     int b_sp = call_sp - 1, a_sp = call_sp - 2;
     int dispatch_pc = vm->pc;
     Value b = vm_pop(vm), a = vm_pop(vm);
+    /* B-9 hot fast paths when no reverse-AD tape is active: handle int/int
+     * (+,-,* without overflow) and float/float (+,-,*,/) directly before the
+     * multi-tower dispatch below. */
+    if (__builtin_expect(!vm->active_tape, 1)) {
+        if (a.type == VAL_INT && b.type == VAL_INT && op != '/') {
+            int64_t r;
+            int overflow = (op == '+') ? __builtin_add_overflow(a.as.i, b.as.i, &r)
+                         : (op == '-') ? __builtin_sub_overflow(a.as.i, b.as.i, &r)
+                         :               __builtin_mul_overflow(a.as.i, b.as.i, &r);
+            if (__builtin_expect(!overflow, 1)) {
+                vm_push(vm, INT_VAL(r));
+                return;
+            }
+            vm_bignum_arith(vm, a, b, op);
+            return;
+        }
+        if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) {
+            double r = (op == '+') ? (a.as.f + b.as.f)
+                     : (op == '-') ? (a.as.f - b.as.f)
+                     : (op == '*') ? (a.as.f * b.as.f)
+                     :               (a.as.f / b.as.f);
+            vm_push(vm, FLOAT_VAL(r));
+            return;
+        }
+    }
     const char* name;
     int i128_id, hyper_id, dual_id, rational_id, complex_id;
     int (*tape_fn)(AdTape*, int, int);

@@ -30,6 +30,12 @@ namespace {
 constexpr std::array<std::uint8_t, 4> kMagic{{'E', 'S', 'K', 'M'}};
 constexpr std::uint32_t kFormatVersion = 1;
 constexpr std::uint8_t kDTypeFloat64 = 0;
+/* ADR-0012 Stage 5: ESKM checkpoints serialize portable tensor metadata and
+ * raw IEEE-754 element bits, independent of in-memory object header size
+ * (8B ABI v1 vs 16B ABI v2). All in-memory allocations use arena_allocate_tensor
+ * and tagged_c_string uses ESHKOL_GET_SUBTYPE() (no raw ptr-8 arithmetic). */
+constexpr std::uint32_t kEskmObjectAbiIndependent = 1;
+static_assert(kEskmObjectAbiIndependent == 1, "ESKM wire format must remain object-ABI independent");
 
 struct TensorRecordView {
     std::string name;
@@ -561,7 +567,7 @@ bool extract_model_entries(const eshkol_tagged_value_t* list_value, std::vector<
         const char* name = tagged_c_string(&name_value);
         if (!name || !tagged_is_tensor(&tensor_value)) return false;
         if (mode == 2) {
-            const auto bytes = ESHKOL_GET_HEADER(name)->size;
+            const auto bytes = ESHKOL_GET_OBJ_SIZE(name);
             if (!bytes || bytes > ESKM_V2_BACKEND_NAME + 1 ||
                 std::memchr(name, 0, bytes) != name + bytes - 1) return false;
         }

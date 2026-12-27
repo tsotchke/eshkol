@@ -1,0 +1,99 @@
+;;; validated_ode_test.esk -- Validated Taylor-series ODE integration and
+;;; Moore-Skelboe global optimization enclosures (ADR-0050 v1.4.1).
+
+(require core.ad.rigorous_interval)
+(require core.ad.interval_jet)
+(require math.validated_ode)
+
+(define passed 0)
+(define failed 0)
+(define (check label ok)
+  (if ok
+      (set! passed (+ passed 1))
+      (begin (set! failed (+ failed 1)) (display "FAIL: ") (display label) (newline))))
+
+(define (last-pair xs)
+  (if (null? (cdr xs)) (car xs) (last-pair (cdr xs))))
+
+;; ---------------------------------------------------------------------------
+;; 1. Exponential growth: y' = y, y(0) = 1 on [0, 1] -> y(1) = e
+;; ---------------------------------------------------------------------------
+(define (exp-rhs y) (vector (vector-ref y 0)))
+(define exp-traj (validated-ode-solve exp-rhs (vector 1) 0 1 10 6))
+(define exp-final (cdr (last-pair exp-traj)))
+(define exp-iv (vector-ref exp-final 0))
+(define e-ref 2.718281828459045)
+(define exp-width (- (interval-hi exp-iv) (interval-lo exp-iv)))
+(check "y' = y on [0,1]: certified enclosure contains e with width < 1e-5"
+       (and (validated-ode-enclosure-contains? exp-final (vector e-ref))
+            (< exp-width 0.00001)))
+
+;; ---------------------------------------------------------------------------
+;; 2. Harmonic oscillator: y0' = y1, y1' = -y0, y(0) = (1, 0) on [0, 1]
+;; ---------------------------------------------------------------------------
+(define (osc-rhs y) (vector (vector-ref y 1) (rn-neg (vector-ref y 0))))
+(define osc-traj (validated-ode-solve osc-rhs (vector 1 0) 0 1 10 6))
+(define osc-final (cdr (last-pair osc-traj)))
+(define c1 (cos 1.0))
+(define ms1 (- (sin 1.0)))
+(check "harmonic oscillator on [0,1]: 2D enclosure contains (cos 1, -sin 1)"
+       (and (validated-ode-enclosure-contains? osc-final (vector c1 ms1))
+            (< (- (interval-hi (vector-ref osc-final 0)) (interval-lo (vector-ref osc-final 0))) 0.0001)
+            (< (- (interval-hi (vector-ref osc-final 1)) (interval-lo (vector-ref osc-final 1))) 0.0001)))
+
+;; Energy conservation: y0(1)^2 + y1(1)^2 must contain 1
+(define osc-energy (ia+ (ia* (vector-ref osc-final 0) (vector-ref osc-final 0))
+                        (ia* (vector-ref osc-final 1) (vector-ref osc-final 1))))
+(check "harmonic oscillator: conserved energy enclosure contains 1"
+       (and (<= (interval-lo osc-energy) 1.0)
+            (<= 1.0 (interval-hi osc-energy))))
+
+;; ---------------------------------------------------------------------------
+;; 3. Nonlinear logistic ODE: y' = y*(1 - y), y(0) = 1/2 on [0, 1]
+;;    Exact solution: y(t) = 1 / (1 + exp(-t)); y(1) = 0.7310585786300049
+;; ---------------------------------------------------------------------------
+(define (log-rhs y)
+  (let ((u (vector-ref y 0)))
+    (vector (rn* u (rn- 1 u)))))
+(define log-traj (validated-ode-solve log-rhs (vector 1/2) 0 1 10 5))
+(define log-final (cdr (last-pair log-traj)))
+(define log-ref (/ 1.0 (+ 1.0 (exp -1.0))))
+(check "nonlinear logistic ODE on [0,1]: enclosure contains 1/(1+e^-1) with width < 1e-4"
+       (and (validated-ode-enclosure-contains? log-final (vector log-ref))
+            (< (- (interval-hi (vector-ref log-final 0)) (interval-lo (vector-ref log-final 0))) 0.0001)))
+
+;; ---------------------------------------------------------------------------
+;; 4. Validated global minimization on [-2, 2]:
+;;    f(x) = (x - 1/3)^2 + 1/2  -> exact global min f(1/3) = 1/2
+;; ---------------------------------------------------------------------------
+(define (quad-fn x) (rn+ (rn-sqr (rn- x 1/3)) 1/2))
+(define qmin (validated-global-min quad-fn -2 2 1/1000 500))
+(define qmin-f (vector-ref qmin 2))
+(check "validated global min of (x - 1/3)^2 + 1/2 on [-2,2] encloses 1/2 within 1e-3"
+       (and (<= (interval-lo qmin-f) 1/2)
+            (<= 1/2 (interval-hi qmin-f))
+            (<= (- (interval-hi qmin-f) (interval-lo qmin-f)) 1/500)))
+
+;; ---------------------------------------------------------------------------
+;; 5. Non-convex global minimization on [-3, 3]:
+;;    g(x) = x^4/4 - x^2/2 + x/5  (two local minima; global min near x = -1.088)
+;; ---------------------------------------------------------------------------
+(define (nonconv-fn x)
+  (rn+ (rn- (rn* 1/4 (rn-expt x 4)) (rn* 1/2 (rn-sqr x))) (rn* 1/5 x)))
+(define gmin (validated-global-min nonconv-fn -3 3 1/500 800))
+(define gmin-f (vector-ref gmin 2))
+;; Reference value at x = -1.08828: g(-1.08828) ~ -0.45907
+(define g-sample (+ (- (* 0.25 (expt -1.08828 4)) (* 0.5 (* -1.08828 -1.08828))) (* 0.2 -1.08828)))
+(check "non-convex quartic global min on [-3,3] tightly encloses global minimum"
+       (and (<= (interval-lo gmin-f) g-sample)
+            (<= (- (interval-hi gmin-f) (interval-lo gmin-f)) 1/250)))
+
+(display "validated_ode_test: ")
+(display passed)
+(display " passed, ")
+(display failed)
+(display " failed")
+(newline)
+(if (= failed 0)
+    (begin (display "PASS: validated_ode_test") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "FAIL: validated_ode_test") (newline) (display "RESULT: FAIL") (newline) (exit 1)))

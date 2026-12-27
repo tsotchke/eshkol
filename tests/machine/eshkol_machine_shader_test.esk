@@ -1,0 +1,101 @@
+;;; eshkol_machine_shader_test.esk -- Verification of Eshkol Machine Phase M1:
+;;;   1. S-expression SDF -> valid WebGPU WGSL compilation (`machine-shader->wgsl`)
+;;;   2. Exact analytic SDF evaluation (`machine-shader-eval`)
+;;;   3. Compiler-native reverse-mode `gradient` inverse-graphics parameter fitting
+;;;      (`machine-shader-fit!`) recovering circle center (cx, cy) and radius r
+;;;      from boundary SDF observations!
+;;;   4. Live shader pane + guarded presence telemetry pane rendering cleanly
+;;;      on offscreen framebuffer.
+
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+(require machine.shader)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+(define (string-contains? hay needle)
+  (let ((hn (string-length hay))
+        (nn (string-length needle)))
+    (let loop ((i 0))
+      (cond
+        ((> (+ i nn) hn) #f)
+        ((string=? (substring hay i (+ i nn)) needle) #t)
+        (else (loop (+ i 1)))))))
+
+;; 1. Dual-target S-expression shader: shifted circle + smooth-union box
+(define my-shader
+  '(smooth-union
+     (circle (- x (param 0)) (- y (param 1)) (param 2))
+     (box x y 6.0 6.0)
+     2.0))
+
+(define wgsl (machine-shader->wgsl my-shader 3))
+(check "wgsl-has-uniform-struct"
+       (and (string-contains? wgsl "struct Uniforms")
+            (string-contains? wgsl "p0: f32")
+            (string-contains? wgsl "p2: f32")))
+(check "wgsl-has-fragment-entry-and-smin"
+       (and (string-contains? wgsl "@fragment")
+            (string-contains? wgsl "fn fs_main")
+            (string-contains? wgsl "sd_smin(sd_circle(")
+            (string-contains? wgsl "sd_box(")))
+
+;; 2. Exact SDF evaluation on circle shader
+(define circle-shader '(circle (- x (param 0)) (- y (param 1)) (param 2)))
+(define p-true (vector 4.0 -3.0 10.0))
+(check "sdf-eval-center-and-boundary"
+       (and (< (abs (+ (machine-shader-eval circle-shader 4.0 -3.0 p-true) 10.0)) 1e-4)
+            (< (abs (machine-shader-eval circle-shader 14.0 -3.0 p-true)) 1e-4)
+            (< (abs (- (machine-shader-eval circle-shader 4.0 12.0 p-true) 5.0)) 1e-4)))
+
+;; 3. Compiler-native AD inverse-graphics fitting!
+;; Ground truth: center (4.0, -3.0), radius 10.0.
+;; Initial guess: center (0.0, 0.0), radius 5.0.
+(define obs
+  (list (list 14.0 -3.0 0.0)
+        (list -6.0 -3.0 0.0)
+        (list  4.0  7.0 0.0)
+        (list  4.0 -13.0 0.0)
+        (list 19.0 -3.0 5.0)))
+
+(define p-init (vector 0.0 0.0 5.0))
+(define p-fit (machine-shader-fit! circle-shader p-init obs 0.25 120))
+(check "autodiff-inverse-graphics-recovers-params"
+       (and (< (abs (- (vref p-fit 0) 4.0)) 0.05)
+            (< (abs (- (vref p-fit 1) -3.0)) 0.05)
+            (< (abs (- (vref p-fit 2) 10.0)) 0.05)))
+
+;; 4. Live Shader Pane + Guarded Presence Telemetry Pane on offscreen window
+(platform-select-backend! 'display "offscreen")
+(with-media-window "Eshkol Shader Machine" 220 120 '()
+  (lambda (win)
+    (define world (machine-make-world 220 120))
+    (define sh-pane (machine-make-shader-pane 'shader "WGSL+AD SHADER"
+                                              (vector 4 4 100 96)
+                                              my-shader p-fit))
+    (define pr-pane (machine-make-presence-pane 'presence
+                                                (vector 108 4 108 96)
+                                                "PRESENCE"
+                                                (lambda () (list "TSOTCHKE: LIVE" "ICC: FRESH"))))
+    (machine-add-pane! world sh-pane)
+    (machine-add-pane! world pr-pane)
+    (machine-render-frame! world win)
+    (check "shader-and-presence-panes-render"
+           (and (= (machine-world-frame-count world) 1)
+                (= (window-present-count win) 1)
+                (= (machine-world-rollback-count world) 0)))))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

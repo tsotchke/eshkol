@@ -17,3 +17,13 @@
 (display "reverse-order-rejected ")
 (display (rejected? (lambda () (sort < '(3 1 2)))))
 (newline)
+
+;; Duplicate numbers hide reversed ties. Track their original positions
+;; across both halves of an odd-length list, with either strict ordering.
+(define tagged '((2 a) (1 b) (2 c) (2 d) (1 e)))
+(display "ascending ties ")
+(write (map cadr (sort tagged (lambda (x y) (< (car x) (car y)))))) ; (b e a c d)
+(newline)
+(display "descending ties ")
+(write (map cadr (sort tagged (lambda (x y) (> (car x) (car y)))))) ; (a c d b e)
+(newline)

@@ -32,7 +32,7 @@ eshkol_install_checked "$SRC_TMP" "$SRC" || exit $?
 if ! env LC_ALL=C LANG=C \
     ESHKOL_AOT_PHASE_TRACE=1 \
     ESHKOL_OBJECT_EMIT_TIMEOUT_SECONDS=30 \
-    "$RUN" --no-stdlib --compile-only --output "$OUT" "$SRC" >"$LOG" 2>&1; then
+    "$RUN" --no-stdlib --compile-only --output "$OUT" "$SRC" >"${LOG:?}" 2>&1; then
     echo "FAIL: compile-only trace probe exited nonzero"
     sed -n '1,160p' "$LOG" | sed 's/^/  /'
     exit 1

@@ -1,0 +1,109 @@
+;;; core.map_invariance_composition: producer postconditions and failure modes.
+;;; With ESHKOL_COMPOSITION_DOC set, the certificates are written there for the independent checker.
+(require core.map_invariance_composition)
+(require core.parametric_map_invariance)
+(require core.polynomial_map_invariance)
+(require core.certificate)
+
+(define checks 0) (define failures 0)
+(define (expect name ok)
+  (set! checks (+ checks 1))
+  (if (not ok) (begin (set! failures (+ failures 1)) (display "FAIL: ") (display name) (newline))))
+(define (refused? thunk) (guard (e (#t (and (error-object? e) (string? (error-object-message e))
+                                            (error-object-message e))))
+                           (thunk) #f))
+(define (refused-as? message thunk) (equal? (refused? thunk) (string-append "map-invariance-composition: " message)))
+(define (value-of e) (certificate-value (map-invariance-evidence-certificate e)))
+(define (subject-of e) (map-invariance-evidence-subject-id e))
+(define (json-of e) (certificate->json (map-invariance-evidence-certificate e)))
+
+(define radius2 '(+ (expt x 2) (expt y 2)))
+(define rot-a '((- (* 3/5 x) (* 4/5 y)) (+ (* 4/5 x) (* 3/5 y))))
+(define rot-b '((- (* 5/13 x) (* 12/13 y)) (+ (* 12/13 x) (* 5/13 y))))
+;; B after A: the rotation by the sum of the two angles
+(define rot-ba '((- (* -33/65 x) (* 56/65 y)) (+ (* 56/65 x) (* -33/65 y))))
+
+(define a (direct-map-invariance-evidence '(x y) rot-a (list radius2) "A-direct"))
+(define b (direct-map-invariance-evidence '(x y) rot-b (list radius2) "B-direct"))
+(define ba (compose-map-invariance-evidence a b "B-after-A"))
+(expect "test_composition_of_two_certified_maps_holds" (value-of ba))
+(define ba-direct (direct-map-invariance-evidence '(x y) rot-ba (list radius2) "BA-direct"))
+(expect "test_composition_subject_is_that_of_the_direct_certificate_about_the_composite"
+        (equal? (subject-of ba) (subject-of ba-direct)))
+(expect "test_composition_and_direct_certificate_have_two_evidence_ids"
+        (not (equal? (certificate-id (map-invariance-evidence-certificate ba))
+                     (certificate-id (map-invariance-evidence-certificate ba-direct)))))
+(expect "test_composition_names_its_premises_and_carries_no_composed_observable"
+        (and (string-contains? (json-of ba) "\"first\"") (string-contains? (json-of ba) "\"second\"")
+             (not (string-contains? (json-of ba) "cofactors"))))
+
+;; order: a shear and a reflection do not commute
+(define shear (direct-map-invariance-evidence '(x y) '((+ x (expt y 2)) y) '(y) "shear"))
+(define flip (direct-map-invariance-evidence '(x y) '((- 0 x) y) '(y) "flip"))
+(define flip-after-shear (compose-map-invariance-evidence shear flip "flip-after-shear"))
+(define shear-after-flip (compose-map-invariance-evidence flip shear "shear-after-flip"))
+(expect "test_exchanged_premises_of_non_commuting_maps_give_another_subject"
+        (not (equal? (subject-of flip-after-shear) (subject-of shear-after-flip))))
+(expect "test_composite_applies_the_first_premise_first"
+        (equal? (subject-of flip-after-shear)
+                (subject-of (direct-map-invariance-evidence '(x y) '((- (- 0 x) (expt y 2)) y) '(y) "flip-after-shear-direct"))))
+
+;; premises by other routes
+(define rotations (make-map-invariance-family '(c s) '(x y) '((- (+ (expt c 2) (expt s 2)) 1)) (list radius2)
+                                              '((- (* c x) (* s y)) (+ (* s x) (* c y))) (list (list radius2)) "rotation"))
+(define a-instance (instance-map-invariance-evidence rotations '(3/5 4/5) "A-instance"))
+(define b-compact (compact-map-invariance-evidence rotations '(5/13 12/13) "B-compact"))
+(define ba-mixed (compose-map-invariance-evidence a-instance b-compact "B-after-A-mixed"))
+(expect "test_instance_and_compact_premises_compose_to_the_same_subject" (equal? (subject-of ba-mixed) (subject-of ba)))
+(expect "test_same_proposition_from_other_premises_is_other_evidence"
+        (not (equal? (certificate-id (map-invariance-evidence-certificate ba-mixed))
+                     (certificate-id (map-invariance-evidence-certificate ba)))))
+(expect "test_instance_evidence_has_the_subject_of_the_direct_evidence" (equal? (subject-of a-instance) (subject-of a)))
+
+;; nesting
+(define aba (compose-map-invariance-evidence ba a "A-after-BA"))
+(define baba (compose-map-invariance-evidence ba ba "BA-after-BA"))
+(expect "test_composition_is_a_premise_of_a_composition" (and (value-of aba) (value-of baba)))
+(expect "test_nested_rotations_commute_to_one_subject"
+        (equal? (subject-of aba) (subject-of (compose-map-invariance-evidence a ba "BA-after-A-unwritten"))))
+
+;; refused: no claim exists
+(expect "test_premises_about_other_observables_are_refused"
+        (refused-as? "premise-mismatch" (lambda () (compose-map-invariance-evidence a shear))))
+(expect "test_premises_about_a_longer_observable_list_are_refused"
+        (refused-as? "premise-mismatch"
+                     (lambda () (compose-map-invariance-evidence
+                                  a (direct-map-invariance-evidence '(x y) rot-b (list radius2 radius2))))))
+(expect "test_premises_over_other_variables_are_refused"
+        (refused-as? "premise-mismatch"
+                     (lambda () (compose-map-invariance-evidence
+                                  a (direct-map-invariance-evidence '(u v) '(u v) '((+ (expt u 2) (expt v 2))))))))
+(expect "test_a_certificate_is_not_evidence"
+        (refused? (lambda () (compose-map-invariance-evidence (map-invariance-evidence-certificate a) b))))
+(expect "test_false_premise_is_refused_by_its_own_producer"
+        (refused? (lambda () (direct-map-invariance-evidence '(x y) '((* 2 x) y) (list radius2)))))
+(define quarter (direct-map-invariance-evidence '(x y) '((- 0 y) x) (list radius2) "quarter"))
+(define (quarter-chain e depth) (if (= depth 1) e (quarter-chain (compose-map-invariance-evidence e quarter) (- depth 1))))
+(expect "test_chain_at_the_depth_limit_holds" (value-of (quarter-chain quarter 16)))
+(expect "test_chain_beyond_the_depth_limit_is_refused"
+        (refused-as? "dependency-depth" (lambda () (quarter-chain quarter 17))))
+
+(define doc (get-environment-variable "ESHKOL_COMPOSITION_DOC"))
+(define (certificates-of es) (if (null? es) '() (cons (map-invariance-evidence-certificate (car es)) (certificates-of (cdr es)))))
+(define (print-subject label e) (display "SUBJECT ") (display label) (display " ") (display (subject-of e)) (newline))
+(if doc
+    (begin
+      (certificate-write-file doc "map-invariance-composition-test"
+        (cons (map-invariance-family-certificate rotations)
+              (certificates-of (list a b ba ba-direct shear flip flip-after-shear shear-after-flip
+                                     a-instance b-compact ba-mixed aba baba))))
+      (print-subject "A-direct" a) (print-subject "B-direct" b) (print-subject "B-after-A" ba)
+      (print-subject "BA-direct" ba-direct) (print-subject "flip-after-shear" flip-after-shear)
+      (print-subject "shear-after-flip" shear-after-flip) (print-subject "A-instance" a-instance)
+      (print-subject "B-compact" b-compact) (print-subject "B-after-A-mixed" ba-mixed)
+      (print-subject "A-after-BA" aba) (print-subject "BA-after-BA" baba)))
+(if (= failures 0)
+    (begin (display "Passed: ") (display checks) (newline)
+           (display "PASS: map_invariance_composition_test") (newline) (display "RESULT: PASS") (newline))
+    (begin (display "Failed: ") (display failures) (display " of ") (display checks) (newline)
+           (display "RESULT: FAIL") (newline) (exit 1)))

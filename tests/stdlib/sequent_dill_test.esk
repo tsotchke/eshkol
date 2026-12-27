@@ -1,0 +1,85 @@
+;;; Executable verification suite for core.logic.sequent & core.logic.dill
+(require core.logic.sequent)
+(require core.logic.dill)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name cond)
+  (if cond
+      (begin (display "PASS: ") (display name) (newline) (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline) (set! failed (+ failed 1)))))
+
+;; 1. Focused Sequent Calculus (LJF/LKF): prove & independently verify tautologies
+(define f-id '(imp (atom A) (atom A)))
+(define p-id (sequent-prove '() f-id))
+(check "seq-prove-identity" (and p-id (sequent-verify '() f-id p-id) (sequent-cut-free? p-id)))
+
+;; Modus ponens: A, A -> B |- B
+(define p-mp (sequent-prove '((atom A) (imp (atom A) (atom B))) '(atom B)))
+(check "seq-prove-modus-ponens"
+       (and p-mp (sequent-verify '((atom A) (imp (atom A) (atom B))) '(atom B) p-mp)))
+
+;; Curry/Uncurry: (A & B -> C) -> (A -> B -> C)
+(define f-curry '(imp (imp (and (atom A) (atom B)) (atom C))
+                      (imp (atom A) (imp (atom B) (atom C)))))
+(define p-curry (sequent-prove '() f-curry 16))
+(check "seq-prove-currying" (and p-curry (sequent-verify '() f-curry p-curry)))
+
+;; Disjunction commutativity: (A | B) -> (B | A)
+(define f-or-comm '(imp (or (atom A) (atom B)) (or (atom B) (atom A))))
+(define p-or-comm (sequent-prove '() f-or-comm 16))
+(check "seq-prove-or-comm" (and p-or-comm (sequent-verify '() f-or-comm p-or-comm)))
+
+;; Negative control 1: Non-theorem A -> B is unprovable
+(check "seq-neg-non-theorem-unprovable" (not (sequent-prove '() '(imp (atom A) (atom B)))))
+
+;; Negative control 2: Tampered proof fails independent sequent-verify
+(check "seq-neg-tampered-proof-rejected"
+       (not (sequent-verify '() '(imp (atom A) (atom B)) '(imp-r (ax (atom B))))))
+
+;; 2. DiLL Danos-Regnier Proof-Net Verifier
+(define valid-net
+  (list (dill-node 1 'axiom '())
+        (dill-node 2 'axiom '())
+        (dill-node 3 'par '(1 2))
+        (dill-node 4 'tensor '(1 2))))
+(check "dill-dr-valid-par-tensor" (dill-danos-regnier? valid-net))
+
+(define valid-cocontract-net
+  (list (dill-node 1 'axiom '())
+        (dill-node 2 'axiom '())
+        (dill-node 3 'co-contract '(1 2))
+        (dill-node 4 'tensor '(1 2))))
+(check "dill-dr-valid-cocontract" (dill-danos-regnier? valid-cocontract-net))
+
+(define cyclic-net
+  (list (dill-node 1 'axiom '())
+        (dill-node 2 'axiom '())
+        (dill-node 3 'tensor '(1 2))
+        (dill-node 4 'tensor '(1 2))))
+(check "dill-dr-neg-cyclic-rejected" (not (dill-danos-regnier? cyclic-net)))
+
+(define disconnected-net
+  (list (dill-node 1 'axiom '())
+        (dill-node 2 'axiom '())
+        (dill-node 3 'par '(1 2))
+        (dill-node 4 'par '(1 2))))
+(check "dill-dr-neg-disconnected-rejected" (not (dill-danos-regnier? disconnected-net)))
+
+;; 3. DiLL Resource-Calculus Taylor Expansion: P(x) = 5 + 3x + 2x^2 + 7x^3
+(define poly
+  '(add (const 5)
+        (add (mul (const 3) (var x))
+             (add (mul (const 2) (mul (var x) (var x)))
+                  (mul (const 7) (mul (var x) (mul (var x) (var x))))))))
+(check "dill-taylor-c0-is-5" (= (dill-taylor-coeff poly 'x 0) 5))
+(check "dill-taylor-c1-is-3" (= (dill-taylor-coeff poly 'x 1) 3))
+(check "dill-taylor-c2-is-2" (= (dill-taylor-coeff poly 'x 2) 2))
+(check "dill-taylor-c3-is-7" (= (dill-taylor-coeff poly 'x 3) 7))
+(check "dill-taylor-c4-is-0" (= (dill-taylor-coeff poly 'x 4) 0))
+
+(display "Results: ") (display passed) (display " passed, ") (display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline)))

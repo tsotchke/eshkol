@@ -126,6 +126,8 @@ eshkol_shutdown_reason_t eshkol_runtime_get_shutdown_reason(void) {
  * @return  0 on success (including "already running"), -1 if called from an
  *          unexpected runtime state.
  */
+extern "C" int eshkol_layout_verify_startup(void);
+
 int eshkol_runtime_init(void) {
     eshkol_runtime_state_t expected = ESHKOL_RUNTIME_INITIALIZING;
     if (!g_runtime_state.compare_exchange_strong(expected, ESHKOL_RUNTIME_RUNNING)) {
@@ -151,6 +153,13 @@ int eshkol_runtime_init(void) {
     }
 
     eshkol_runtime_init_signals();
+
+    // ADR-0001 §3 / ADR-0012 Stage 6: verify every builtin layout descriptor
+    // and every declared heap_subtype_t -> layout_id mapping at runtime startup.
+    if (eshkol_layout_verify_startup() != 0) {
+        eshkol_error("OALR ABI layout registry startup verification failed");
+        return -1;
+    }
 
     eshkol_info("Eshkol runtime initialized");
     return 0;

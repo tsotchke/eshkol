@@ -1,0 +1,33 @@
+;;; matrix_pi_test.esk -- Exact Verification of TheoremDB P2746 & Gap-Vandermonde
+;;;   Matrix Polynomial Identities over Z, F_2, F_3, F_5, and M_4(Z).
+
+(require core.matrix_pi)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+(check "V3-has-6-terms" (= (length mpi-poly-V3) 6))
+(check "V4-has-24-terms" (= (length mpi-poly-V4) 24))
+
+;; Exact trace-factor identity G(V_3(S_3^q - S_3)) = ((tr X)^q - tr X) G(V_3) over Z
+(define X1 (vector 2 1 3  0 -1 2  1 4 5))
+(define Y1 (vector 1 0 -2  3 1 1  0 2 -1))
+(check "trace-factor-law-q2-over-Z" (mpi-verify-trace-factor-identity 2 X1 Y1 0))
+(check "trace-factor-law-q3-over-Z" (mpi-verify-trace-factor-identity 3 X1 Y1 0))
+
+;; Complete P2746 verification + non-vanishing controls (F_2 deg 7, F_3 deg 8,
+;; universal M_3 deg 9 vanishing, M_4 deg 9 non-vanishing!)
+(check "p2746-complete-identity-and-controls" (mpi-verify-p2746-identities))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

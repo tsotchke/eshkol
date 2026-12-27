@@ -406,31 +406,35 @@ bool eshkol_parse_size(const char* str, size_t* out_bytes) {
  * is to keep the counter and the last-error code accurate for that decision
  * and for diagnostics.
  *
- * Atomically adds @p bytes to the global heap usage counter, guarding against
- * counter overflow and against exceeding max_heap_bytes; records
- * ESHKOL_LIMIT_HEAP_HARD and returns false when either would happen. Also
- * updates peak usage and, when a run that ASKED for a ceiling first crosses
- * its soft threshold, logs a one-shot warning.
+ * The direct API checks every numeric ceiling. Arenas pass a breach flag so
+ * the caller can separately decide how to report a requested limit. A block
+ * which the arena will still hand out in advisory mode must stay charged
+ * until its matching release. Never commit an unrepresentable reservation.
  *
  * @param bytes Number of bytes being allocated (0 is a no-op success).
- * @return true if the allocation is within the tracked ceiling, false if it
- *         would exceed it or overflow the counter. */
-bool eshkol_track_allocation(size_t bytes) {
+ * @return true if this call charged the full reservation. */
+static bool track_heap_charge(size_t bytes, bool* arena_breach) {
+    if (arena_breach) *arena_breach = false;
     if (bytes == 0) return true;
 
+    const bool active = (g_limits.active_limits & ESHKOL_LIMIT_ACTIVE_HEAP) != 0;
+    const bool check_ceiling = !arena_breach || active;
+    bool exceeded = false;
     size_t previous = g_heap_usage.load(std::memory_order_relaxed);
     size_t current = 0;
 
     for (;;) {
         if (bytes > SIZE_MAX - previous) {
-            /* SW-165: accounting REPORTS, it does not raise. See the note on
-             * this function's contract below. */
+            if (arena_breach) *arena_breach = active;
             g_last_error.store(ESHKOL_LIMIT_HEAP_HARD, std::memory_order_relaxed);
             return false;
         }
 
         current = previous + bytes;
-        if (g_limits.max_heap_bytes > 0 && current > g_limits.max_heap_bytes) {
+        exceeded = check_ceiling && g_limits.max_heap_bytes > 0 &&
+                   current > g_limits.max_heap_bytes;
+        if (exceeded && (!arena_breach || g_limits.enforce_hard_limits)) {
+            if (arena_breach) *arena_breach = true;
             g_last_error.store(ESHKOL_LIMIT_HEAP_HARD, std::memory_order_relaxed);
             return false;
         }
@@ -442,6 +446,12 @@ bool eshkol_track_allocation(size_t bytes) {
     }
 
     update_peak(current);
+    if (exceeded) {
+        // Only a committed advisory charge reaches this point. The arena
+        // will report the breach once for this charge, with its own context.
+        *arena_breach = true;
+        return true;
+    }
 
     // Check soft limit. SW-165: only a run that ASKED for a heap ceiling gets
     // this warning. The default ceiling is an accounting reference, not a
@@ -461,6 +471,15 @@ bool eshkol_track_allocation(size_t bytes) {
     }
 
     return true;
+}
+
+bool eshkol_track_allocation(size_t bytes) {
+    return track_heap_charge(bytes, nullptr);
+}
+
+// Internal arena interface. A true return requires a matching release.
+bool eshkol_track_arena_allocation(size_t bytes, bool* breach) {
+    return track_heap_charge(bytes, breach);
 }
 
 /** @brief Record a heap deallocation of @p bytes, decrementing tracked usage.

@@ -61,7 +61,7 @@ inline bool tagged_is_heap_ptr(const eshkol_tagged_value_t* v) {
 
 inline bool tagged_is_i128(const eshkol_tagged_value_t* v) {
     if (!tagged_is_heap_ptr(v)) return false;
-    const eshkol_object_header_t* h = ESHKOL_GET_HEADER((void*)v->data.ptr_val);
+    const eshkol_object_header_active_t* h = ESHKOL_GET_HEADER((void*)v->data.ptr_val);
     return h->subtype == HEAP_SUBTYPE_I128;
 }
 
@@ -135,11 +135,11 @@ void eshkol_i128_from_string_tagged(arena_t* arena,
                                     eshkol_tagged_value_t* out) {
     if (!tagged_is_heap_ptr(s))
         raise(ESHKOL_EXCEPTION_TYPE_ERROR, "string->i128: argument must be a string");
-    const eshkol_object_header_t* h = ESHKOL_GET_HEADER((void*)s->data.ptr_val);
+    const eshkol_object_header_active_t* h = ESHKOL_GET_HEADER((void*)s->data.ptr_val);
     if (h->subtype != HEAP_SUBTYPE_STRING)
         raise(ESHKOL_EXCEPTION_TYPE_ERROR, "string->i128: argument must be a string");
     const char* data = (const char*)(void*)s->data.ptr_val;
-    size_t len = (size_t)h->size;
+    size_t len = (size_t)ESHKOL_GET_OBJ_SIZE((void*)s->data.ptr_val);
     /* Strings are stored with a trailing NUL (size excludes it); trim any
      * accidental NUL inside the counted span so strlen-style callers agree. */
     while (len > 0 && data[len - 1] == '\0') len--;

@@ -10,6 +10,11 @@ the workspace is O(n) and the call depth is O(log n) of tail calls — not a
 recursion tree over cons cells. The merge favours the left run on ties (`less?`
 is a strictly-less test), which preserves the input order of equal keys.
 
+The VM prelude uses a recursive list merge with the same stable tie rule.
+The complexity and large-input measurements here cover the native implementation.
+Hosted `.eskb` files include the prelude used at emission. Re-emit older
+programs from source to pick up the fix for reversed ties.
+
 ## Functions
 
 ### `(sort lst less?)`

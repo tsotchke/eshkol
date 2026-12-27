@@ -3,6 +3,7 @@
 #include <iostream>
 #include <regex>
 #include <string>
+#include <algorithm>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -129,13 +130,42 @@ int require_disjoint(const std::vector<std::pair<std::string, std::vector<std::s
 
 }  // namespace
 
+
+static std::string read_cmake_tree(const std::filesystem::path& source_root) {
+    std::string out = read_file(source_root / "CMakeLists.txt");
+    std::vector<std::filesystem::path> mods;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(source_root / "cmake", ec)) {
+        if (!entry.is_regular_file()) continue;
+        auto name = entry.path().filename().string();
+        if (name.rfind("Eshkol", 0) == 0 && entry.path().extension() == ".cmake") {
+            mods.push_back(entry.path());
+        }
+    }
+    std::sort(mods.begin(), mods.end());
+    for (const auto& m : mods) {
+        out.push_back('\n');
+        out += read_file(m);
+    }
+    return out;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) {
         return fail("usage: runtime_core_boundary_test <source-root>");
     }
 
     const std::filesystem::path source_root = argv[1];
-    const std::string cmake_contents = read_file(source_root / "CMakeLists.txt");
+    std::string cmake_contents = read_cmake_tree(source_root);
+    const std::filesystem::path cmake_dir = source_root / "cmake";
+    if (std::filesystem::is_directory(cmake_dir)) {
+        for (const auto& entry : std::filesystem::directory_iterator(cmake_dir)) {
+            const std::string fname = entry.path().filename().string();
+            if (fname.rfind("Eshkol", 0) == 0 && entry.path().extension() == ".cmake") {
+                cmake_contents += "\n" + read_file(entry.path());
+            }
+        }
+    }
     if (cmake_contents.empty()) {
         return fail("failed to read CMakeLists.txt");
     }

@@ -79,25 +79,36 @@ static inline void eshkol_conv2d_kernel(
     const int64_t o_s0  = out_c * oH * oW, o_s1 = oH * oW, o_s2 = oW;
 
     for (int64_t b = 0; b < batch; b++) {
+        const double* in_batch = in + b * in_s0;
+        double* out_batch = out + b * o_s0;
         for (int64_t oc = 0; oc < out_c; oc++) {
+            const double* ker_oc = ker + oc * k_s0;
+            double* out_oc = out_batch + oc * o_s1;
             for (int64_t oh = 0; oh < oH; oh++) {
+                const int64_t ih_base = oh * stride - pad;
+                const int64_t kh_start = ih_base < 0 ? -ih_base : 0;
+                const int64_t kh_end = (ih_base + kH > H) ? (H - ih_base) : kH;
+                double* out_row = out_oc + oh * o_s2;
                 for (int64_t ow = 0; ow < oW; ow++) {
+                    const int64_t iw_base = ow * stride - pad;
+                    const int64_t kw_start = iw_base < 0 ? -iw_base : 0;
+                    const int64_t kw_end = (iw_base + kW > W) ? (W - iw_base) : kW;
                     double sum = 0.0;
                     for (int64_t ic = 0; ic < in_c; ic++) {
-                        const double* in_plane  = in  + b * in_s0 + ic * in_s1;
-                        const double* ker_plane = ker + oc * k_s0 + ic * k_s1;
-                        for (int64_t kh = 0; kh < kH; kh++) {
-                            int64_t ih = oh * stride + kh - pad;
-                            if (ih < 0 || ih >= H) continue;
-                            for (int64_t kw = 0; kw < kW; kw++) {
-                                int64_t iw = ow * stride + kw - pad;
-                                if (iw < 0 || iw >= W) continue;
-                                sum += in_plane[ih * in_s2 + iw] *
-                                       ker_plane[kh * k_s2 + kw];
+                        const double* in_plane  = in_batch + ic * in_s1;
+                        const double* ker_plane = ker_oc   + ic * k_s1;
+                        for (int64_t kh = kh_start; kh < kh_end; kh++) {
+                            const double* in_row  = in_plane  + (ih_base + kh) * in_s2 + iw_base;
+                            const double* ker_row = ker_plane + kh * k_s2;
+#if defined(__clang__)
+#pragma clang loop vectorize(enable)
+#endif
+                            for (int64_t kw = kw_start; kw < kw_end; kw++) {
+                                sum += in_row[kw] * ker_row[kw];
                             }
                         }
                     }
-                    out[b * o_s0 + oc * o_s1 + oh * o_s2 + ow] = sum;
+                    out_row[ow] = sum;
                 }
             }
         }

@@ -553,7 +553,7 @@ probe pgo_pipeline_works 'cmake -DESHKOL_PGO=generate/use supports a profile-gui
      ## v1.3 commits to a PGO build option.  This lightweight smoke
      ## confirms the configure surface is wired without running a full
      ## instrument/merge/use cycle on every ICC probe.
-     if grep -qE "ESHKOL_PGO|fprofile-(generate|use)" CMakeLists.txt 2>/dev/null; then
+     if grep -qE "ESHKOL_PGO|fprofile-(generate|use)" CMakeLists.txt cmake/EshkolOptionsAndSanitizers.cmake 2>/dev/null; then
         exit 0;
      fi;
      exit 1'

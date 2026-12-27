@@ -176,6 +176,7 @@ scripts/icc_traces/
 .swarm/
 node_modules/
 package.json
+!bindings/javascript/package.json
 package-lock.json
 tests/stress/generated/
 tests/metaprog_depth/generated/

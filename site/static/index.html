@@ -6,7 +6,7 @@
   <title>Eshkol — The derivative is a compiler primitive</title>
   <meta name="description" content="Eshkol is a compiled Lisp (R7RS Scheme) with compiler-native automatic differentiation, exact rational and bignum arithmetic, deterministic arena memory, and native LLVM 21, GPU, and WebAssembly execution.">
   <meta property="og:title" content="Eshkol — The derivative is a compiler primitive">
-  <meta property="og:description" content="Compiled R7RS Scheme with first-class automatic differentiation, exact rational/bignum arithmetic, deterministic arena memory, linear networking, and native LLVM 21 / GPU / WebAssembly execution. v1.4.0-connection.">
+  <meta property="og:description" content="Compiled R7RS Scheme with first-class automatic differentiation, exact rational/bignum arithmetic, deterministic arena memory, linear networking, and native LLVM 21 / GPU / WebAssembly execution. v1.4.1-abi.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://eshkol.ai">
   <meta property="og:image" content="https://eshkol.ai/img/og-image.png">
@@ -15,7 +15,7 @@
   <meta property="og:image:alt" content="Eshkol logo — a stylized grape cluster">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Eshkol — The derivative is a compiler primitive">
-  <meta name="twitter:description" content="Compiled R7RS Scheme with compiler-native automatic differentiation, exact arithmetic, deterministic arena memory, and native LLVM 21 / GPU / WebAssembly execution. v1.4.0-connection.">
+  <meta name="twitter:description" content="Compiled R7RS Scheme with compiler-native automatic differentiation, exact arithmetic, deterministic arena memory, and native LLVM 21 / GPU / WebAssembly execution. v1.4.1-abi.">
   <meta name="twitter:image" content="https://eshkol.ai/img/og-image.png">
   <meta name="theme-color" content="#110a0e">
   <link rel="canonical" href="https://eshkol.ai/">
@@ -37,7 +37,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "Eshkol",
-    "softwareVersion": "1.4.0-connection",
+    "softwareVersion": "1.4.1-abi",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows, WebAssembly",
     "downloadUrl": "https://github.com/tsotchke/eshkol/releases",
@@ -433,7 +433,7 @@
           const container = document.getElementById('releases-container');
           const status = document.getElementById('release-status');
           if (!container) return;
-          const expectedTag = 'v1.4.0-connection';
+          const expectedTag = 'v1.4.1-abi';
           const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
           })[ch]);

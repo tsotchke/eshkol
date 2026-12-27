@@ -858,7 +858,7 @@ extern "C" void eshkol_rational_numerator_tagged(
 {
     (void)arena;
     if (v->type == ESHKOL_VALUE_HEAP_PTR && v->data.int_val) {
-        uint8_t subtype = *((uint8_t*)(uintptr_t)v->data.int_val - 8);
+        uint8_t subtype = ESHKOL_GET_SUBTYPE((const void*)(uintptr_t)v->data.int_val);
         if (subtype == HEAP_SUBTYPE_RATIONAL) {
             eshkol_rational_t* r = (eshkol_rational_t*)(uintptr_t)v->data.int_val;
             if (r->is_big) { *result = bignum_to_tagged_int(r->big_num); return; }
@@ -879,7 +879,7 @@ extern "C" void eshkol_rational_denominator_tagged(
     (void)arena;
     memset(result, 0, sizeof(*result));
     if (v->type == ESHKOL_VALUE_HEAP_PTR && v->data.int_val) {
-        uint8_t subtype = *((uint8_t*)(uintptr_t)v->data.int_val - 8);
+        uint8_t subtype = ESHKOL_GET_SUBTYPE((const void*)(uintptr_t)v->data.int_val);
         if (subtype == HEAP_SUBTYPE_RATIONAL) {
             eshkol_rational_t* r = (eshkol_rational_t*)(uintptr_t)v->data.int_val;
             if (r->is_big) { *result = bignum_to_tagged_int(r->big_den); return; }
@@ -895,9 +895,8 @@ extern "C" void eshkol_rational_denominator_tagged(
 
 /* Helper: check if tagged value is a rational (HEAP_PTR with RATIONAL subtype) */
 extern "C" int eshkol_is_rational_tagged(eshkol_tagged_value_t val) {
-    if (val.type != ESHKOL_VALUE_HEAP_PTR) return 0;
-    uint8_t* ptr = (uint8_t*)(uintptr_t)val.data.int_val;
-    uint8_t subtype = *(ptr - 8);  /* header is at ptr-8 */
+    if (val.type != ESHKOL_VALUE_HEAP_PTR || !val.data.int_val) return 0;
+    uint8_t subtype = ESHKOL_GET_SUBTYPE((const void*)(uintptr_t)val.data.int_val);
     return subtype == HEAP_SUBTYPE_RATIONAL;
 }
 
@@ -917,7 +916,7 @@ extern "C" void eshkol_rational_binary_tagged_ptr(
 /* Heap subtype of a HEAP_PTR tagged value (0 if not a heap pointer). */
 static inline uint8_t tagged_heap_subtype(const eshkol_tagged_value_t* v) {
     if (v->type != ESHKOL_VALUE_HEAP_PTR || !v->data.int_val) return 0xFF;
-    return *((uint8_t*)(uintptr_t)v->data.int_val - 8);
+    return ESHKOL_GET_SUBTYPE((const void*)(uintptr_t)v->data.int_val);
 }
 
 /* Coerce an exact tagged operand (INT64, bignum HEAP_PTR, or rational HEAP_PTR)

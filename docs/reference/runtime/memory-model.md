@@ -169,6 +169,22 @@ exactly the number of freed indices.
 runs the shipping release path and compares every remembered-set mark with a
 whole-heap mark, and a mismatch is fatal.
 
+Native preserves identity across a store for the three element stores
+`vector-set!`, `set-car!` and `set-cdr!`, including first-class and `apply`
+calls and the setters built on them (`list-set!`, record field setters). Their
+barrier does not copy at the store. It records the exact slot in the
+*remembered list* of the stored value's region, and the region promotes the
+recorded values when it is released (`region_pop`, a nursery back edge),
+through the same forwarding map as the region's result. Until then the slot,
+every held reference and the region result name one object, and updates through
+any of them are seen through all of them. A slot whose container is older than
+the parent region is handed to the parent's list. The remaining channels still
+promote a copy at the store, so on native they separate the stored value from
+references already held until the region exits: `hash-table-set!`, global
+`set!`, `vector-copy!`, `vector-fill!`, tensor slot stores, and the runtime's
+own stores (parameter bindings, coroutine transfer, condition irritants). The
+VM preserves identity on every channel.
+
 Three Stage-1 limits follow, and none of them can produce a dangling reference —
 each degrades toward retaining memory:
 
@@ -372,8 +388,8 @@ RSS over 200k iterations dropped from ~3153 MB to ~42 MB.
 
 ### Promotion is all-or-nothing
 
-Every promotion — the write barrier of a store into a longer-lived container,
-the result of a `with-region` body, the values a raise carries out of open
+Every promotion — the write barrier of a copying store into a longer-lived
+container, the result of a `with-region` body, the values a raise carries out of open
 regions, a nursery back edge — copies the whole graph a value reaches out of the
 region before anything is stored. When that copy cannot be allocated (a bounded
 destination arena at capacity, or the operating system refusing a new arena
@@ -405,6 +421,16 @@ allocation a promotion depends on (SW-232). A parameter binding is promoted
 before it is published, so a failed `parameterize` leaves the previous binding
 in force.
 
+The deferred element stores (`vector-set!`, `set-car!`, `set-cdr!`) do not
+promote at the store, so the store itself never raises this error: the value is
+stored and its slot recorded. Their promotion runs when the region is released.
+If it cannot complete there, the region is **pinned** — its arena is retained
+by the parent, the stored objects stay where they are, and their records move to
+the parent. That outcome retains memory; it never leaves a slot pointing into
+released memory, and nothing is raised. A record that cannot be allocated at
+the store falls back to the copying barrier, with its all-or-nothing
+behaviour, and is counted by `eshkol_region_remembered_fallbacks()`.
+
 ## Automatic per-iteration reclamation in resident loops (ESH-0214e)
 
 `with-region` is **no longer required** to keep a long-running loop's RSS flat.
@@ -428,10 +454,12 @@ region** instead of being rejected — reusing the same deep-transitive
 escape-promotion path that `with-region` uses, not a second mechanism:
 
 - every iteration allocation lands in the nursery arena;
-- each structural mutation's **existing write barrier** (`vector-set!`,
-  `vector-fill!`, `hash-table-set!`, `set-car!`, `set-cdr!`) promotes any
-  persistent-mutation escapee **out** of the nursery at the store — the write
-  barrier acts as the generational remembered set;
+- each structural mutation's write barrier keeps a persistent-mutation
+  escapee from being reset with the nursery: `vector-set!`, `set-car!` and
+  `set-cdr!` record the slot in the nursery's remembered list, and the back
+  edge promotes what the recorded slots still hold before the reset;
+  `vector-fill!` and `hash-table-set!` promote **out** of the nursery at the
+  store;
 - each tail-call back edge promotes the loop-carried out-values out and then
   **resets** the nursery (a deterministic generational minor collection, no
   tracing pause);
@@ -478,8 +506,8 @@ worth stating precisely rather than leaving to inference:
 Rows three and four are not leaks — they are the no-GC design boundary, and
 they are the cases where a resident loop's memory is not flat. When a tick allocates a
 fresh value and stores it into a persistent slot, that value must outlive the
-tick, so the write barrier promotes it out of the nursery into the enclosing
-arena. The value it *supersedes* — the previous occupant of that slot — is dead
+tick, so it is promoted out of the nursery into the enclosing arena (at the
+store for the copying channels, at the back edge for the recorded ones). The value it *supersedes* — the previous occupant of that slot — is dead
 the instant it is overwritten, but nothing can prove that: reclaiming it needs
 either a tracing collector (which Eshkol does not have, by design) or a
 uniqueness proof that the dead value is unshared. So the published bytes

@@ -129,6 +129,7 @@ json_escape() {
 }
 
 emit_event() { # name value snippet
+    : "${TRACE_FILE:?TRACE_FILE not set}"
     printf '{"kind":"vm_parity","name":"%s","value":"%s","snippet":"%s","confidence":0.95}\n' \
         "$(json_escape "$1")" "$(json_escape "$2")" "$(json_escape "$3")" >> "$TRACE_FILE"
 }
@@ -307,6 +308,7 @@ mkdir -p "$ESHKOL_JIT_CACHE_DIR"
 # residual cold-start timeout as INFRA rather than a parity FAIL.
 WARMUP_TIMEOUT="${VM_PARITY_WARMUP_TIMEOUT:-300}"
 WARM_FILE="$WORK/_warmup.esk"
+: "${WARM_FILE:?WARM_FILE not set}"
 printf '(display 1)\n(newline)\n' > "$WARM_FILE"
 echo "== warm-up: priming \$ESHKOL_JIT_CACHE_DIR (stdlib compile, budget ${WARMUP_TIMEOUT}s) =="
 if eshkol_outcome_guarded "$WARMUP_TIMEOUT" "$ESHKOL_RUN" -r "$WARM_FILE" \
@@ -325,8 +327,10 @@ fi
 # compares byte-equal and would otherwise pass silently. Checked at the end
 # of this script (see the final gate below).
 SELF_VERDICT_MANIFEST="$WORK/self_verdict_manifest.tsv"
+: "${SELF_VERDICT_MANIFEST:?SELF_VERDICT_MANIFEST not set}"
 : > "$SELF_VERDICT_MANIFEST"
 record_self_verdict() { # verdict path label
+    : "${SELF_VERDICT_MANIFEST:?SELF_VERDICT_MANIFEST not set}"
     printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$SELF_VERDICT_MANIFEST"
 }
 
@@ -392,9 +396,11 @@ collect_case_dir() { # dir
         cat "$dir/stdout.log"
     fi
     if [ -s "$dir/events.jsonl" ]; then
+        : "${TRACE_FILE:?TRACE_FILE not set}"
         cat "$dir/events.jsonl" >> "$TRACE_FILE"
     fi
     if [ -s "$dir/self_verdict.tsv" ]; then
+        : "${SELF_VERDICT_MANIFEST:?SELF_VERDICT_MANIFEST not set}"
         cat "$dir/self_verdict.tsv" >> "$SELF_VERDICT_MANIFEST"
     fi
     if [ -s "$dir/outcome" ] \

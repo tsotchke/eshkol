@@ -20,4 +20,4 @@ Description: Eshkol hosted runtime archive and eshkol-run compiler driver
 URL: https://eshkol.ai
 Version: @ESHKOL_RELEASE_VERSION@
 Libs: -L${libdir} -leshkol-runtime ${libdir}/stdlib.o @ESHKOL_PC_EXTRA_LIBS@
-Cflags: -I${includedir}
+Cflags: -I${includedir} @ESHKOL_PC_ABI_CFLAGS@

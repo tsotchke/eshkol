@@ -367,7 +367,10 @@ static void vm_embed_release_instance(EshkolVmInstance* inst) {
     free(inst);
 }
 
-uint32_t eshkol_vm_abi_version(void) { return 1; }
+_Static_assert(sizeof(EshkolVmConfig) >= sizeof(void*) + 2 * sizeof(size_t) + sizeof(int),
+               "EshkolVmConfig layout changed — bump ESHKOL_VM_ABI_VERSION");
+
+uint32_t eshkol_vm_abi_version(void) { return ESHKOL_VM_ABI_VERSION; }
 
 EshkolVmInstance* eshkol_vm_create(const EshkolVmConfig* cfg) {
     if (vm_embed_active) return NULL;

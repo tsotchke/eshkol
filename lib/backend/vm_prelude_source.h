@@ -248,10 +248,12 @@ static const char* const ESHKOL_VM_PRELUDE_SOURCE =
     "    (let loop ((n (- count 1)) (acc (list)))\n"
     "      (if (< n 0) acc (loop (- n 1) (cons (+ start (* n step)) acc))))))\n"
     "(define (reduce f init lst) (fold-left f init lst))\n"
+    /* Match core/list/sort.esk. Take the earlier run on a tie, using
+     * one comparison of the right head against the left. */
     "(define (merge compare a b)\n"
     "  (cond ((null? a) b) ((null? b) a)\n"
-    "    ((compare (car a) (car b)) (cons (car a) (merge compare (cdr a) b)))\n"
-    "    (else (cons (car b) (merge compare a (cdr b))))))\n"
+    "    ((compare (car b) (car a)) (cons (car b) (merge compare a (cdr b))))\n"
+    "    (else (cons (car a) (merge compare (cdr a) b)))))\n"
     "(define (sort lst compare)\n"
     "  (if (not (list? lst)) (error \"sort: first argument must be a list\")\n"
     "    (if (or (null? lst) (null? (cdr lst))) lst\n"

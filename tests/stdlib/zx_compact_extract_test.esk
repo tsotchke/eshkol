@@ -1,0 +1,69 @@
+;;; Tests for ADR-0041 v1.4.1 self-dual compact structure (zx-cup, zx-cap)
+;;; and Clifford+T circuit extraction (zx-extract-circuit).
+
+(require core.monoidal.scalars)
+(require core.monoidal.finvect)
+(require core.monoidal.zx)
+
+(define *pass* 0)
+(define *fail* 0)
+
+(define (check name cond)
+  (if cond
+      (set! *pass* (+ *pass* 1))
+      (begin
+        (set! *fail* (+ *fail* 1))
+        (display "FAIL: ")
+        (display name)
+        (newline))))
+
+(define S (cyclotomic-scalars 8))
+
+;; 1. zx-cup evaluates to Bell state |00> + |11> (0 inputs, 2 outputs)
+(let* ((cup (zx-cup))
+       (m (zx-evaluate cup S)))
+  (check "zx-cup-is-graph" (zx-graph? cup))
+  (check "zx-cup-arity" (and (= (length (zx-inputs cup)) 0)
+                             (= (length (zx-outputs cup)) 2)))
+  (check "zx-cup-bell-entries"
+         (and (scalars-equal? S (linear-map-entry m 0 0) (scalars-one S))
+              (scalars-equal? S (linear-map-entry m 1 0) (scalars-zero S))
+              (scalars-equal? S (linear-map-entry m 2 0) (scalars-zero S))
+              (scalars-equal? S (linear-map-entry m 3 0) (scalars-one S)))))
+
+;; 2. zx-cap evaluates to Bell effect <00| + <11| (2 inputs, 0 outputs)
+(let* ((cap (zx-cap))
+       (m (zx-evaluate cap S)))
+  (check "zx-cap-arity" (and (= (length (zx-inputs cap)) 2)
+                             (= (length (zx-outputs cap)) 0)))
+  (check "zx-cap-bell-entries"
+         (and (scalars-equal? S (linear-map-entry m 0 0) (scalars-one S))
+              (scalars-equal? S (linear-map-entry m 0 1) (scalars-zero S))
+              (scalars-equal? S (linear-map-entry m 0 2) (scalars-zero S))
+              (scalars-equal? S (linear-map-entry m 0 3) (scalars-one S)))))
+
+;; 3. zx-extract-circuit round-trips a 1-qubit H -> T circuit to exact unitary
+(let* ((orig '((H 0) (P 0 1/4)))
+       (g (car (circuit->zx 1 orig)))
+       (extracted (zx-extract-circuit g))
+       (u-orig (circuit->unitary S 1 orig))
+       (u-ext (circuit->unitary S 1 extracted)))
+  (check "zx-extract-1q-nonempty" (pair? extracted))
+  (check "zx-extract-1q-unitary-match" (linear-map-equal? u-orig u-ext)))
+
+;; 4. zx-extract-circuit extracts a 2-qubit CZ diagram with cross-wire Hadamard edge
+(let* ((g-cz (zx-graph-from
+               '((0 B 0) (1 B 0) (2 Z 0) (3 Z 0) (4 B 0) (5 B 0))
+               '((0 2) (1 3) (2 3 hadamard) (2 4) (3 5))
+               '(0 1)
+               '(4 5)))
+       (extracted (zx-extract-circuit g-cz)))
+  (check "zx-extract-2q-has-cz" (pair? (filter (lambda (gt) (eq? (car gt) 'CZ)) extracted))))
+
+(display "PASS: zx_compact_extract_test (passed=")
+(display *pass*)
+(display " failed=")
+(display *fail*)
+(display ")")
+(newline)
+(if (> *fail* 0) (exit 1))

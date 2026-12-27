@@ -75,7 +75,7 @@ SCM_SRC="$WORK_DIR/prog.scm"
 : "${SCM_SRC:?SCM_SRC must be set}"
 
 # ---- cleanup trap ---------------------------------------------------------
-cleanup() { rm -f "$AOT_BIN" "$ESK_SRC" "$SCM_SRC"; rm -rf "$WORK_DIR"; }
+cleanup() { rm -f -- "${AOT_BIN}" "$ESK_SRC" "$SCM_SRC"; rm -rf "$WORK_DIR"; }
 trap cleanup EXIT INT TERM
 
 # ---- reference Scheme discovery -------------------------------------------

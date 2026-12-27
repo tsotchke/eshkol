@@ -1,0 +1,16 @@
+;;; 512x512 DGEMM Eshkol benchmark (ADR-0066 Phase 3)
+;;; Matches benchmarks/fortran_vs_eshkol/dgemm.f90 (N=512, ITERS=5).
+
+(define N 512)
+(define ITERS 5)
+(define a (reshape (ones (* N N)) N N))
+(define b (reshape (ones (* N N)) N N))
+
+(let ((t0 (current-time-ms)))
+  (let loop ((it 0) (c (matmul a b)))
+    (if (< it (- ITERS 1))
+        (loop (+ it 1) (matmul a b))
+        (let ((s (tensor-sum c))
+              (t1 (current-time-ms)))
+          (display "eshkol_dgemm_ms=") (display (- t1 t0))
+          (display " sum=") (display s) (newline)))))

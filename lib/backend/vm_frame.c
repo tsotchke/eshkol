@@ -223,3 +223,106 @@ static void vm_exec_return(VM* vm) {
         vm->ad_node_map[vm->sp] = vm->active_tape ? result_node : -1;
     vm_push(vm, result);
 }
+
+/* These guards are shared by both dispatch loops so platform selection cannot
+ * change which bytecode indices may touch VM-owned state. */
+static int vm_local_slot(VM* vm, int32_t operand, int* slot) {
+    if (!vm || operand < 0 || vm->fp < 0 || vm->fp >= STACK_SIZE ||
+        operand >= STACK_SIZE - vm->fp) {
+        int64_t requested = vm ? (int64_t)vm->fp + operand : operand;
+        fprintf(stderr, "LOCAL: index %lld out of bounds [0, %d)\n",
+                (long long)requested, STACK_SIZE);
+        if (vm) vm->error = 1;
+        return 0;
+    }
+    *slot = vm->fp + operand;
+    if (vm->control_shift != 0) {
+        /* A re-entered top-level form: its control slots lie above the
+         * bindings established since it was captured. */
+        int index = vm_root_local_index(vm, operand);
+        if (index < 0 || index >= STACK_SIZE) {
+            fprintf(stderr, "LOCAL: index %d out of bounds [0, %d)\n",
+                    index, STACK_SIZE);
+            vm->error = 1;
+            return 0;
+        }
+        *slot = vm->fp + index;
+    }
+    return 1;
+}
+
+static int vm_call_stack_args_valid(VM* vm, int argc) {
+    if (!vm || argc < 0 || vm->sp < 0 || vm->sp > STACK_SIZE ||
+        argc >= vm->sp) {
+        fprintf(stderr,
+                "ERROR: CALL stack underflow or invalid depth "
+                "(sp=%d argc=%d stack=%d)\n",
+                vm ? vm->sp : -1, argc, STACK_SIZE);
+        if (vm) vm->error = 1;
+        return 0;
+    }
+    return 1;
+}
+
+/* Shared application contract for both interpreter dispatches and native
+ * higher-order operations. Arguments and callable are already rooted on the
+ * VM stack; positive means enter bytecode, zero means an immediate result. */
+static int vm_enter_call(VM* vm, int argc, int32_t return_pc) {
+    if (!vm_call_stack_args_valid(vm, argc)) return -1;
+    Value func = vm->stack[vm->sp - 1 - argc];
+
+    vm_language_coverage_named_call(vm, func);
+
+    if (func.type == VAL_PARAMETER_OBJ) {
+        Value result = vm_parameter_invoke(vm, func, &vm->stack[vm->sp - argc], argc);
+        vm->sp -= argc + 1;
+        vm_push(vm, result);
+        return 0;
+    }
+
+    /* Continuation invocation carries the complete value frame. */
+    if (func.type == VAL_CONTINUATION) {
+        if (!is_valid_heap_ptr(vm, func.as.ptr) ||
+            vm->heap.objects[func.as.ptr]->type != HEAP_CONTINUATION) {
+            fprintf(stderr, "ERROR: invalid continuation heap reference\n");
+            vm->error = 1; return -1;
+        }
+        Value val;
+        if (!vm_continuation_result(vm, &vm->stack[vm->sp - argc], argc, &val)) {
+            fprintf(stderr, "ERROR: cannot allocate continuation value frame\n");
+            vm->error = 1; return -1;
+        }
+        VmContinuation* cont = (VmContinuation*)vm->heap.objects[func.as.ptr]->opaque.ptr;
+        if (cont) {
+            vm_continuation_resume(vm, cont, val);
+            return 0;
+        }
+    }
+
+    HeapObject* cl = vm_callable_closure(vm, func, argc);
+    if (!cl) return -1;
+    if (cl->closure.func_pc < 0 || cl->closure.func_pc >= vm->code_len) {
+        fprintf(stderr, "ERROR: invalid closure func_pc %d (code_len=%d)\n",
+                cl->closure.func_pc, vm->code_len);
+        vm->error = 1; return -1;
+    }
+
+    if (!vm_ensure_frame_capacity(vm, vm->frame_count + 1)) return -1;
+    vm->frames[vm->frame_count].return_pc = return_pc;
+    vm->frames[vm->frame_count].return_fp = vm->fp;
+    vm->frames[vm->frame_count].func_pc = cl->closure.func_pc;
+    vm->frames[vm->frame_count].generation = vm_new_frame_generation(vm);
+    vm->frames[vm->frame_count].exception_handler_frame =
+        (uint8_t)vm->handler_call_pending;
+    vm->frames[vm->frame_count].handler_region_bracket_mark =
+        vm->handler_region_bracket_mark;
+    vm->frames[vm->frame_count].handler_region_active =
+        (uint8_t)vm->handler_call_pending;
+    vm->handler_call_pending = 0;
+    vm->handler_region_bracket_mark = -1;
+    vm->frame_count++;
+
+    vm->fp = vm->sp - argc;
+    vm->pc = cl->closure.func_pc;
+    return 1;
+}

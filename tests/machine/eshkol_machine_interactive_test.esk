@@ -1,0 +1,84 @@
+;;; eshkol_machine_interactive_test.esk -- End-to-End Interactive Verification
+;;;   of the Eshkol Machine Event Loop (lib/machine/app.esk):
+;;;   1. Boots the 3-pane default world (REPL + Differentiable SDF + Telemetry).
+;;;   2. Feeds synthetic `window-push-event!` keyboard events spelling
+;;;      `(optimize 1963.5)` + Enter directly through the event queue.
+;;;   3. Verifies the live REPL executes compiler-native AD optimization and
+;;;      converges the SDF radius to ~25.0.
+;;;   4. Feeds a synthetic mouse click inside the SDF pane and verifies live
+;;;      interactive radius update + re-rendered presented pixels.
+
+(require platform.window)
+(require media.graphics)
+(require machine.world)
+(require machine.app)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name ok)
+  (if ok
+      (begin (display "PASS: ") (display name) (newline)
+             (set! passed (+ passed 1)))
+      (begin (display "FAIL: ") (display name) (newline)
+             (set! failed (+ failed 1)))))
+
+(platform-select-backend! 'display "offscreen")
+
+(define (push-string-keys! win s)
+  (let ((n (string-length s)))
+    (let loop ((i 0))
+      (if (< i n)
+          (let ((ch (char->integer (string-ref s i))))
+            (window-push-event! win 'key-down ch 0 ch)
+            (loop (+ i 1)))))))
+
+(with-media-window "Eshkol Machine Interactive" 360 220 '()
+  (lambda (win)
+    (define bundle (machine-boot-default-world 360 220))
+    (define world (car bundle))
+    (define repl  (cadr bundle))
+    (define sdf   (caddr bundle))
+
+    ;; Render initial frame
+    (machine-render-frame! world win)
+    (check "interactive-boot-3-panes" (= (length (machine-world-panes world)) 3))
+
+    ;; Drain initial window-open events (e.g. expose/resize) before keystrokes
+    (machine-pump-events! win world repl sdf)
+
+    ;; Type `(radius 12)` + Return via synthetic keyboard events
+    (push-string-keys! win "(radius 12)")
+    (window-push-event! win 'key-down (key-code-of 'return) 0 13)
+    (define n1 (machine-pump-events! win world repl sdf))
+    (check "interactive-keyboard-radius-command"
+           (and (= n1 12)
+                (< (abs (- (vector-ref (machine-pane-state sdf) 0) 12.0)) 1e-6)))
+
+    ;; Type `(optimize 1963.495)` + Return (pi * 25^2) -> live AD convergence!
+    (push-string-keys! win "(optimize 1963.495)")
+    (window-push-event! win 'key-down (key-code-of 'return) 0 13)
+    (machine-pump-events! win world repl sdf)
+    (check "interactive-keyboard-live-autodiff-optimize"
+           (< (abs (- (vector-ref (machine-pane-state sdf) 0) 25.0)) 0.25))
+
+    ;; Synthetic mouse click inside SDF pane at center + (20, 0) -> radius ~20
+    (define sr (vector-ref sdf 3))
+    (define cx (+ (vector-ref sr 0) (quotient (vector-ref sr 2) 2)))
+    (define cy (+ (vector-ref sr 1) 14 (quotient (- (vector-ref sr 3) 16) 2)))
+    (window-push-event! win 'mouse-down (+ cx 20) cy 1)
+    (machine-pump-events! win world repl sdf)
+    (check "interactive-mouse-click-steers-sdf-radius"
+           (< (abs (- (vector-ref (machine-pane-state sdf) 0) 20.0)) 1e-6))
+
+    ;; Render final frame and verify presented pixels + telemetry counter
+    (machine-render-frame! world win)
+    (check "interactive-final-frame-presented"
+           (and (= (machine-world-frame-count world) 2)
+                (= (window-present-count win) 2)))))
+
+(display "Results: ") (display passed) (display " passed, ")
+(display failed) (display " failed") (newline)
+(if (= failed 0)
+    (begin (display "RESULT: PASS") (newline))
+    (begin (display "RESULT: FAIL") (newline) (exit 1)))

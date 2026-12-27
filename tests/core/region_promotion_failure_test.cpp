@@ -499,6 +499,64 @@ void failpoint_matrix_case() {
 
 }  // namespace
 
+// Deferred element stores (vector-set!, set-car!, set-cdr!) record the slot and
+// promote at region_pop. Success: the slot ends at a copy outside the young
+// region that carries an update made after the store. Failure (destination at
+// capacity): region_pop raises nothing, the region is pinned, and the slot
+// still names the original object with the update intact.
+bool pop_raises() {
+    eshkol_push_exception_handler(&g_landing);
+    if (setjmp(g_landing) == 0) {
+        region_pop();
+        eshkol_pop_exception_handler();
+        return false;
+    }
+    eshkol_pop_exception_handler();
+    return true;
+}
+
+void deferred_store_case(bool capacity) {
+    eshkol_region_t* outer = region_create("outer", 1 << 16);
+    region_push(outer);
+    eshkol_tagged_value_t* holder = make_vector(outer->arena, 1);
+    eshkol_region_t* young = region_create("young", 4096);
+    region_push(young);
+    const arena_t* young_arena = young->arena;
+
+    eshkol_tagged_value_t* y = make_vector(young->arena, 1);
+    y[0] = heap_value(make_string(young->arena, "child string"));
+    const eshkol_tagged_value_t value = heap_value(vector_of(y));
+    eshkol_tagged_value_t output = int_value(7);
+    eshkol_region_write_barrier_slot_into(&output, vector_of(holder), &holder[0], &value);
+    check(output.type == value.type && output.data.ptr_val == value.data.ptr_val,
+          "deferred: the store copied instead of recording the slot");
+    holder[0] = output;
+    y[0] = int_value(5);  // update after the store, through the held reference
+
+    bool raised;
+    if (capacity) {
+        raised = pop_raises();
+    } else {
+        CapacityGuard cap(outer->arena, 0);
+        raised = pop_raises();
+    }
+    check(!raised, "deferred: region_pop raised");
+    auto* slots = reinterpret_cast<eshkol_tagged_value_t*>(
+        static_cast<uint8_t*>(reinterpret_cast<void*>(holder[0].data.ptr_val)) + 8);
+    check(slots[0].type == ESHKOL_VALUE_INT64 && slots[0].data.int_val == 5,
+          "deferred: the update made after the store was lost");
+    if (capacity) {
+        check(holder[0].data.ptr_val != value.data.ptr_val &&
+                  arena_holds(outer->arena, reinterpret_cast<void*>(holder[0].data.ptr_val)),
+              "deferred: slot was not promoted into the parent at region_pop");
+    } else {
+        check(holder[0].data.ptr_val == value.data.ptr_val,
+              "deferred: failed flush moved the slot instead of pinning the region");
+    }
+    (void)young_arena;
+    region_pop();
+}
+
 int main() {
     reporter_case();
     partial_graph_case();
@@ -507,6 +565,8 @@ int main() {
     backing_block_case();
     parameter_case();
     failpoint_matrix_case();
+    deferred_store_case(true);
+    deferred_store_case(false);
     if (g_failures) {
         std::fprintf(stderr, "region_promotion_failure_test: %d failure(s)\n", g_failures);
         return 1;

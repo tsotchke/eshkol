@@ -182,25 +182,21 @@ extern "C" eshkol_exception_t* eshkol_make_exception_with_header(eshkol_exceptio
     arena_t* arena = __repl_shared_arena.load();
 
     size_t data_size = sizeof(eshkol_exception_t);
-    size_t total = sizeof(eshkol_object_header_t) + data_size;
-    total = (total + 7) & ~7;
+    size_t total = ESHKOL_OBJECT_HEADER_SIZE + data_size;
+    total = (total + ESHKOL_OBJECT_PAYLOAD_ALIGN - 1) & ~((size_t)ESHKOL_OBJECT_PAYLOAD_ALIGN - 1);
 
     // Before the process arena exists (a failure during startup) the
     // condition comes from the C heap; it is never freed, like any condition.
-    uint8_t* mem = arena ? (uint8_t*)arena_allocate_aligned(arena, total, 8)
+    uint8_t* mem = arena ? (uint8_t*)arena_allocate_aligned(arena, total, ESHKOL_OBJECT_PAYLOAD_ALIGN)
                          : (uint8_t*)std::malloc(total);
     if (!mem) {
         eshkol_error("Failed to allocate exception with header");
         return nullptr;
     }
 
-    eshkol_object_header_t* hdr = (eshkol_object_header_t*)mem;
-    hdr->subtype = HEAP_SUBTYPE_EXCEPTION;
-    hdr->flags = 0;
-    hdr->ref_count = 0;
-    hdr->size = (uint32_t)data_size;
+    eshkol_stamp_object_header(mem, HEAP_SUBTYPE_EXCEPTION, 0, (uint32_t)data_size);
 
-    eshkol_exception_t* exc = (eshkol_exception_t*)(mem + sizeof(eshkol_object_header_t));
+    eshkol_exception_t* exc = (eshkol_exception_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
 
     exc->type = type;
     if (message) {

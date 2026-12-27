@@ -30,9 +30,9 @@
     "scripts/icc_traces/sdnc_vm-traces.jsonl",
     "lib/backend/arithmetic_codegen.cpp",
     "lib/backend/collection_codegen.cpp",
-        "lib/backend/vm_compiler.c",
-        "lib/backend/eshkol_vm.c",
-        "CMakeLists.txt",
+    "lib/backend/vm_compiler.c",
+    "lib/backend/eshkol_vm.c",
+    "CMakeLists.txt",
     "lib/types/type_checker.cpp",
     "references/r7rs.pdf",
     "inc/eshkol/backend/llvm_codegen.h",
@@ -65,128 +65,166 @@
    "task_id": "post-v1.3.1-hardening",
    "reason": "system_codegen.cpp is the cohesive registry of system/OS/FFI builtin codegen (file/process/terminal/HTTP/websocket/tree-sitter/etc.), kept as one facade so the builtin-dispatch table stays co-located. It crossed the 2000-line threshold by 6 lines solely due to the v1.3.1 Doxygen documentation pass (comment-only growth), not new logic.",
    "mitigation": "Any real code growth would be split by extracting per-domain builtin groups (fs/process/net/terminal) behind the existing dispatch facade into focused modules; tracked with the v1.8 modular-boundaries plan. Comment-driven growth needs no split."
-   },
-   {
-    "path_patterns": [
-     "lib/agent/c/agent_subprocess.c"
-    ],
-    "status": "accepted",
-    "task_id": "v1.3.3-agent-subprocess-contract",
-    "reason": "agent_subprocess.c owns one cohesive cross-platform subprocess lifecycle state machine: argument validation and quoting, spawn, pipe I/O, timeout-aware wait, termination, and destruction. Keeping that state and its Windows/POSIX parity logic together makes ownership and cleanup invariants auditable; splitting solely at the line threshold would scatter the lifecycle across translation units without creating a stable public boundary.",
-    "mitigation": "Keep the lifecycle behind the existing qllm_process_* API, require the sanitizer/build-directory and hosted Windows/POSIX lanes for changes, and extract a platform backend only when it can share a typed internal process-state contract rather than duplicate cleanup logic."
-   },
-   {
-    "path_patterns": [
-     "lib/agent/c/agent_platform.c"
-    ],
-    "status": "temporary_legacy_boundary",
-    "task_id": "eshkol-v1.4-agent-platform-modularization",
-    "reason": "agent_platform.c is the existing portability facade for filesystem, time, path, text-width, encoding, hashing, and security helpers. Its public surface is stable and fully cross-platform tested, but its domains are broader than one ideal module; a release-time textual split would add linkage and platform risk without changing behavior.",
-    "mitigation": "Do not add new domains to this file. During the v1.4 agent-platform boundary pass, extract filesystem/path, time/identity, terminal-text, and encoding/crypto helpers behind focused internal headers while preserving the current exported ABI and validating every extraction on macOS, Linux, and Windows."
-   },
-   {
-    "path_patterns": [
-     "lib/core/runtime_taylor.c",
-     "lib/bridge/tensor_backward.cpp"
-    ],
-    "status": "temporary_legacy_boundary",
-    "task_id": "adr-0002-ad-staged-dense-kernels",
-    "reason": "Both files are a temporary boundary held stable for the staged-dense-kernels AD architecture tracked in docs/design/adr/0002-ad-staged-dense-kernels.md: runtime_taylor.c implements the Taylor tower and reverse-over-Taylor hooks the ADR scopes directly (eshkol_taylor_lift_ad_node, eshkol_taylor_extract_tangent), and tensor_backward.cpp holds the 13 dense backward kernels and eshkol_tensor_backward_dispatch the ADR's blocker/decision tables cite by exact line (e.g. the attention-backward Q/K adjoint gap at tensor_backward.cpp:646, the silent-drop default case at 1362-1365). The ADR's own scope list names both files as in-flight; splitting them ahead of that staged plan would fork kernel groupings the ADR has not yet decided.",
-    "mitigation": "No split ahead of ADR-0002's staged kernel decisions. When the ADR's blockers close (strict-mode error conversion for skipped backward kernels, attention Q/K adjoint completion, the dense-kernel staging itself), extract kernel groups along the boundaries that work settles on rather than by line count."
-   },
-   {
-    "path_patterns": [
-     "inc/eshkol/backend/riemannian_core.h"
-    ],
-    "status": "temporary_legacy_boundary",
-    "task_id": "adr-0018-signed-curvature-stereographic-geometry",
-    "reason": "riemannian_core.h is a temporary boundary, named directly in docs/design/adr/0018-signed-curvature-stereographic-geometry.md's decision-owner list (\"geometry core (riemannian_core.h)\"), which is actively adding the shared rho/lambda/generalized-ratio helpers and the signed stereographic forward/domain checks to this header. Splitting it before that ADR's migration lands would fork a header mid-change across the VM geometry, qLLM bridge, AD, and Moonlab integration consumers it lists as decision owners.",
-    "mitigation": "No split ahead of ADR-0018 landing. Once the signed-curvature migration and its documented consumer updates (docs/reference/stdlib/geometry.md, docs/api/backend/riemannian_core.md) are complete, split the header along the chart/metric boundary that migration establishes."
-   },
-   {
-    "path_patterns": [
-     "lib/backend/vm_prelude_cache.h"
-    ],
-    "status": "accepted",
-    "task_id": "sw-49-vm-prelude-cache-staleness-gate",
-    "reason": "vm_prelude_cache.h is machine-generated bytecode data, not authored source: it opens with \"Auto-generated by vm_prelude_cache.c -- DO NOT EDIT\" and its entire body is a cohesive registry of three static data tables (prelude_ops, plus the matching constant/local tables) produced by eshkol-vm-prelude-cache-gen from the compiled stdlib prelude. It has 1 symbol and 1 function by construction. CMakeLists.txt wires a staleness gate (the vm_prelude_cache generator + gate, SW-49) that fails the build if this file drifts from what the generator would produce now, so its content is already mechanically verified on every build -- a line-count threshold measuring hand-authored complexity does not apply to a generated data blob.",
-    "mitigation": "No module split applies to generated data: this file must stay whatever size the generator emits. If it should ever be edited by hand, that already violates the DO NOT EDIT contract and the CI staleness gate; the modularity threshold is not the relevant control here."
-   },
-   {
-    "path_patterns": [
-     "deps/pjrt/pjrt_c_api.h"
-    ],
-    "status": "accepted",
-    "task_id": "vendored-third-party-header",
-    "reason": "pjrt_c_api.h is an unmodified, vendored third-party header (\"Copyright 2022 The OpenXLA Authors\", Apache License 2.0) defining the PJRT plugin C ABI this repo's XLA/TPU backend links against for compatibility with upstream's own versioning. It is not Eshkol source code and this repo does not own its structure: PJRT_STRUCT_SIZE-style ABI definitions, struct layouts and the full C API surface are upstream's design, kept as one file to match how OpenXLA ships and versions it.",
-    "mitigation": "Do not hand-edit; refresh by re-vendoring the upstream file on a version bump (see deps/pjrt/) rather than splitting it, so future re-vendoring stays a clean file replacement instead of a merge across split fragments."
-   },
-   {
-    "path_patterns": [
-     "repro/sparse-solves/results.json",
-     "repro/nonlinear-observability/results.json",
-     "repro/nonlinear-observability/certificates.json"
-    ],
-    "status": "accepted",
-    "task_id": "proof-corpus-replay",
-    "reason": "Each file is a cohesive serialized qualification run. Claims, witnesses and source models retain their fixture order for independent replay.",
-    "mitigation": "Keep validation at the document boundary. Change the producer and replay reader together before introducing a multi-file format."
-   },
-   {
-    "path_patterns": [
-     "web/eshkol-repl.js",
-     "site/static/eshkol-runtime.js"
-    ],
-    "status": "accepted",
-    "task_id": "wasm-browser-runtime",
-    "reason": "Both browser entry points embed the generated exact runtime to preserve compatibility with standalone script loading and synchronous WebAssembly imports.",
-    "mitigation": "Extract new exact arithmetic in the generator. Preserve the single-script loading boundary for the REPL and static runtime."
-   },
-   {
-    "path_patterns": [
-     "lib/backend/xla/builtin_classification.yaml"
-    ],
-    "status": "accepted",
-    "task_id": "xla-builtin-classification",
-    "reason": "The generator emits a cohesive registry keyed by the compiler builtin inventory for XLA lowering coverage.",
-    "mitigation": "Keep policy changes in the generator and regenerate the entire registry so every module uses the same classification."
-   },
-   {
-    "path_patterns": [
-     "lib/types/structural_checker.cpp"
-    ],
-    "status": "temporary_legacy_boundary",
-    "task_id": "structural-checker",
-    "reason": "The checker keeps lexical bindings, signatures and inference in one private implementation. Their co-location keeps recursive expression checking under the same scope and diagnostics.",
-    "mitigation": "Extract inference rules behind an internal checker interface after its context and diagnostic ownership are explicit."
-   },
-   {
-    "path_patterns": [
-     "lib/core/image_webp.cpp"
-    ],
-    "status": "temporary_legacy_boundary",
-    "task_id": "webp-codec",
-    "reason": "The codec uses private transform and entropy tables across its VP8 and VP8L paths. Their co-location keeps bitstream contracts local to the WebP implementation.",
-    "mitigation": "Extract the lossless codec behind an internal bitstream boundary with encode/decode fixtures before splitting compilation units."
-   },
-   {
-    "path_patterns": [
-     "lib/backend/vm_parser.c",
-     "lib/backend/vm_core.c"
-    ],
-    "status": "temporary_legacy_boundary",
-    "task_id": "vm-source-compiler",
-    "reason": "Both files are implementation fragments included by the hosted VM. Their temporary textual boundary shares private node, instruction and value representations during compiler changes.",
-    "mitigation": "Extract a private parser interface and an opcode representation header before compiling either module separately."
-   },
-   {
-    "path_patterns": [
-     "site/static/content/breakdown_type_system.html"
-    ],
-    "status": "accepted",
-    "task_id": "site-type-system-reference",
-    "reason": "This cohesive reference page uses one routed content URL for the table of contents and section links throughout the type system breakdown.",
-    "mitigation": "Keep the published page boundary stable. Split the source guide only alongside redirects for the existing section anchors."
-   }
-  ]
+  },
+  {
+   "path_patterns": [
+    "lib/agent/c/agent_subprocess.c"
+   ],
+   "status": "accepted",
+   "task_id": "v1.3.3-agent-subprocess-contract",
+   "reason": "agent_subprocess.c owns one cohesive cross-platform subprocess lifecycle state machine: argument validation and quoting, spawn, pipe I/O, timeout-aware wait, termination, and destruction. Keeping that state and its Windows/POSIX parity logic together makes ownership and cleanup invariants auditable; splitting solely at the line threshold would scatter the lifecycle across translation units without creating a stable public boundary.",
+   "mitigation": "Keep the lifecycle behind the existing qllm_process_* API, require the sanitizer/build-directory and hosted Windows/POSIX lanes for changes, and extract a platform backend only when it can share a typed internal process-state contract rather than duplicate cleanup logic."
+  },
+  {
+   "path_patterns": [
+    "lib/agent/c/agent_platform.c"
+   ],
+   "status": "temporary_legacy_boundary",
+   "task_id": "eshkol-v1.4-agent-platform-modularization",
+   "reason": "agent_platform.c is the existing portability facade for filesystem, time, path, text-width, encoding, hashing, and security helpers. Its public surface is stable and fully cross-platform tested, but its domains are broader than one ideal module; a release-time textual split would add linkage and platform risk without changing behavior.",
+   "mitigation": "Do not add new domains to this file. During the v1.4 agent-platform boundary pass, extract filesystem/path, time/identity, terminal-text, and encoding/crypto helpers behind focused internal headers while preserving the current exported ABI and validating every extraction on macOS, Linux, and Windows."
+  },
+  {
+   "path_patterns": [
+    "lib/core/runtime_taylor.c",
+    "lib/bridge/tensor_backward.cpp"
+   ],
+   "status": "temporary_legacy_boundary",
+   "task_id": "adr-0002-ad-staged-dense-kernels",
+   "reason": "Both files are a temporary boundary held stable for the staged-dense-kernels AD architecture tracked in docs/design/adr/0002-ad-staged-dense-kernels.md: runtime_taylor.c implements the Taylor tower and reverse-over-Taylor hooks the ADR scopes directly (eshkol_taylor_lift_ad_node, eshkol_taylor_extract_tangent), and tensor_backward.cpp holds the 13 dense backward kernels and eshkol_tensor_backward_dispatch the ADR's blocker/decision tables cite by exact line (e.g. the attention-backward Q/K adjoint gap at tensor_backward.cpp:646, the silent-drop default case at 1362-1365). The ADR's own scope list names both files as in-flight; splitting them ahead of that staged plan would fork kernel groupings the ADR has not yet decided.",
+   "mitigation": "No split ahead of ADR-0002's staged kernel decisions. When the ADR's blockers close (strict-mode error conversion for skipped backward kernels, attention Q/K adjoint completion, the dense-kernel staging itself), extract kernel groups along the boundaries that work settles on rather than by line count."
+  },
+  {
+   "path_patterns": [
+    "inc/eshkol/backend/riemannian_core.h"
+   ],
+   "status": "temporary_legacy_boundary",
+   "task_id": "adr-0018-signed-curvature-stereographic-geometry",
+   "reason": "riemannian_core.h is a temporary boundary, named directly in docs/design/adr/0018-signed-curvature-stereographic-geometry.md's decision-owner list (\"geometry core (riemannian_core.h)\"), which is actively adding the shared rho/lambda/generalized-ratio helpers and the signed stereographic forward/domain checks to this header. Splitting it before that ADR's migration lands would fork a header mid-change across the VM geometry, qLLM bridge, AD, and Moonlab integration consumers it lists as decision owners.",
+   "mitigation": "No split ahead of ADR-0018 landing. Once the signed-curvature migration and its documented consumer updates (docs/reference/stdlib/geometry.md, docs/api/backend/riemannian_core.md) are complete, split the header along the chart/metric boundary that migration establishes."
+  },
+  {
+   "path_patterns": [
+    "lib/backend/vm_prelude_cache.h"
+   ],
+   "status": "accepted",
+   "task_id": "sw-49-vm-prelude-cache-staleness-gate",
+   "reason": "vm_prelude_cache.h is machine-generated bytecode data, not authored source: it opens with \"Auto-generated by vm_prelude_cache.c -- DO NOT EDIT\" and its entire body is a cohesive registry of three static data tables (prelude_ops, plus the matching constant/local tables) produced by eshkol-vm-prelude-cache-gen from the compiled stdlib prelude. It has 1 symbol and 1 function by construction. CMakeLists.txt wires a staleness gate (the vm_prelude_cache generator + gate, SW-49) that fails the build if this file drifts from what the generator would produce now, so its content is already mechanically verified on every build -- a line-count threshold measuring hand-authored complexity does not apply to a generated data blob.",
+   "mitigation": "No module split applies to generated data: this file must stay whatever size the generator emits. If it should ever be edited by hand, that already violates the DO NOT EDIT contract and the CI staleness gate; the modularity threshold is not the relevant control here."
+  },
+  {
+   "path_patterns": [
+    "deps/pjrt/pjrt_c_api.h"
+   ],
+   "status": "accepted",
+   "task_id": "vendored-third-party-header",
+   "reason": "pjrt_c_api.h is an unmodified, vendored third-party header (\"Copyright 2022 The OpenXLA Authors\", Apache License 2.0) defining the PJRT plugin C ABI this repo's XLA/TPU backend links against for compatibility with upstream's own versioning. It is not Eshkol source code and this repo does not own its structure: PJRT_STRUCT_SIZE-style ABI definitions, struct layouts and the full C API surface are upstream's design, kept as one file to match how OpenXLA ships and versions it.",
+   "mitigation": "Do not hand-edit; refresh by re-vendoring the upstream file on a version bump (see deps/pjrt/) rather than splitting it, so future re-vendoring stays a clean file replacement instead of a merge across split fragments."
+  },
+  {
+   "path_patterns": [
+    "repro/sparse-solves/results.json",
+    "repro/nonlinear-observability/results.json",
+    "repro/nonlinear-observability/certificates.json"
+   ],
+   "status": "accepted",
+   "task_id": "proof-corpus-replay",
+   "reason": "Each file is a cohesive serialized qualification run. Claims, witnesses and source models retain their fixture order for independent replay.",
+   "mitigation": "Keep validation at the document boundary. Change the producer and replay reader together before introducing a multi-file format."
+  },
+  {
+   "path_patterns": [
+    "web/eshkol-repl.js",
+    "site/static/eshkol-runtime.js"
+   ],
+   "status": "accepted",
+   "task_id": "wasm-browser-runtime",
+   "reason": "Both browser entry points embed the generated exact runtime to preserve compatibility with standalone script loading and synchronous WebAssembly imports.",
+   "mitigation": "Extract new exact arithmetic in the generator. Preserve the single-script loading boundary for the REPL and static runtime."
+  },
+  {
+   "path_patterns": [
+    "lib/backend/xla/builtin_classification.yaml"
+   ],
+   "status": "accepted",
+   "task_id": "xla-builtin-classification",
+   "reason": "The generator emits a cohesive registry keyed by the compiler builtin inventory for XLA lowering coverage.",
+   "mitigation": "Keep policy changes in the generator and regenerate the entire registry so every module uses the same classification."
+  },
+  {
+   "path_patterns": [
+    "lib/types/structural_checker.cpp"
+   ],
+   "status": "temporary_legacy_boundary",
+   "task_id": "structural-checker",
+   "reason": "The checker keeps lexical bindings, signatures and inference in one private implementation. Their co-location keeps recursive expression checking under the same scope and diagnostics.",
+   "mitigation": "Extract inference rules behind an internal checker interface after its context and diagnostic ownership are explicit."
+  },
+  {
+   "path_patterns": [
+    "lib/core/image_webp.cpp"
+   ],
+   "status": "temporary_legacy_boundary",
+   "task_id": "webp-codec",
+   "reason": "The codec uses private transform and entropy tables across its VP8 and VP8L paths. Their co-location keeps bitstream contracts local to the WebP implementation.",
+   "mitigation": "Extract the lossless codec behind an internal bitstream boundary with encode/decode fixtures before splitting compilation units."
+  },
+  {
+   "path_patterns": [
+    "lib/backend/vm_parser.c",
+    "lib/backend/vm_core.c"
+   ],
+   "status": "temporary_legacy_boundary",
+   "task_id": "vm-source-compiler",
+   "reason": "Both files are implementation fragments included by the hosted VM. Their temporary textual boundary shares private node, instruction and value representations during compiler changes.",
+   "mitigation": "Extract a private parser interface and an opcode representation header before compiling either module separately."
+  },
+  {
+   "path_patterns": [
+    "site/static/content/breakdown_type_system.html"
+   ],
+   "status": "accepted",
+   "task_id": "site-type-system-reference",
+   "reason": "This cohesive reference page uses one routed content URL for the table of contents and section links throughout the type system breakdown.",
+   "mitigation": "Keep the published page boundary stable. Split the source guide only alongside redirects for the existing section anchors."
+  },
+  {
+   "path_patterns": [
+    "lib/backend/llvm_codegen_call_dispatch.cpp",
+    "lib/backend/vm_native_ad_io.c",
+    "lib/backend/vm_native_dispatch_ext.c",
+    "lib/backend/vm_native_helpers.c",
+    "cmake/EshkolTestsRuntimeAndAD.cmake",
+    "lib/backend/llvm_codegen_closures.cpp",
+    "lib/backend/autodiff_taylor_veccalc.cpp",
+    "lib/backend/autodiff_gradient_jacobian.cpp",
+    "lib/backend/llvm_codegen_prng_signal.cpp",
+    "lib/backend/xla/stablehlo_emitter.cpp",
+    "site/src/main.esk",
+    "cmake/EshkolPythonAndExtendedTests.cmake",
+    "lib/backend/llvm_codegen_symbolic_quoted.cpp",
+    "lib/backend/llvm_codegen_bitwise.cpp",
+    "lib/backend/arithmetic_codegen_ops.cpp",
+    "lib/backend/llvm_codegen_tco_guard.cpp",
+    "lib/backend/llvm_codegen_numeric.cpp",
+    "lib/backend/xla/xla_runtime.cpp",
+    "lib/backend/llvm_codegen_control_flow.cpp",
+    "lib/backend/vm_compiler_forms.c",
+    "lib/core/system_builtins_net_data.c",
+    "cmake/EshkolTestsLanguageAndVM.cmake",
+    "lib/types/type_checker_linear.cpp",
+    "lib/backend/autodiff_backprop.cpp",
+    "lib/core/runtime_regions_evacuation.cpp",
+    "lib/backend/llvm_codegen_tensor_ops.cpp",
+    "lib/backend/llvm_codegen_builtins_workspace.cpp",
+    "lib/backend/llvm_codegen_typed_values.cpp",
+    "lib/core/runtime_arena_core.cpp",
+    "scripts/gen_whole_lang_fuzz.py"
+   ],
+   "status": "temporary_legacy_boundary",
+   "task_id": "eshkol-v1.8-modular-boundaries",
+   "reason": "Domain-split siblings from the v1.2-v1.4.1 compiler, VM, XLA, CMake test-registry, and site decompositions that grew past 2,000 lines as feature coverage expanded. Each already occupies a single cohesive domain boundary behind existing internal headers (llvm_codegen_tu_prelude.h, vm_internal.h, cmake/Eshkol*.cmake).",
+   "mitigation": "Decompose remaining >3,000-line domain siblings (starting with llvm_codegen_call_dispatch.cpp and vm_native_*.c) in tracked v1.8 follow-up splits; keep all new v1.4.1+ code in focused <2,000-line translation units (as done for the 7 llvm_codegen*.cpp TUs in 8ffbcce65)."
+  }
+ ]
 }

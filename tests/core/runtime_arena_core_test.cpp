@@ -237,6 +237,38 @@ int run_asan_pool_addressability_process() {
 #endif
 #endif
 
+// Both arenas stay live across the reference. Releasing the larger one
+// must leave the smaller one's reservation intact, even after a warning.
+int check_arena_reservations(bool advisory) {
+    auto limits = eshkol_get_default_limits();
+    limits.max_heap_bytes = 65536;
+    limits.heap_soft_limit_bytes = 0;
+    limits.enable_warnings = false;
+    limits.active_limits = advisory ? ESHKOL_LIMIT_ACTIVE_HEAP : 0;
+    limits.enforce_hard_limits = !advisory;
+    eshkol_set_limits(&limits);
+    eshkol_reset_resource_tracking();
+
+    arena_t* first = arena_create(32768);
+    arena_t* second = arena_create(65536);
+    if (!first || !second) return fail("expected two live arenas");
+    const size_t remaining = arena_get_total_memory(first);
+    const size_t total = remaining + arena_get_total_memory(second);
+    const size_t live = eshkol_get_heap_usage();
+    const auto error = eshkol_get_last_limit_error();
+    arena_destroy(second);
+    const size_t after_release = eshkol_get_heap_usage();
+    arena_destroy(first);
+    if (live != total || after_release != remaining || eshkol_get_heap_usage() != 0 ||
+        eshkol_get_peak_heap_usage() != total) {
+        return fail(advisory ? "advisory reservation drift" : "inactive reservation drift");
+    }
+    if (error != (advisory ? ESHKOL_LIMIT_HEAP_HARD : ESHKOL_LIMIT_OK)) {
+        return fail("unexpected heap breach status");
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -445,6 +477,22 @@ int main() {
         arena_destroy(pooled);
     }
 
+    if (check_arena_reservations(false) != 0) return 1;
+    if (check_arena_reservations(true) != 0) return 1;
+
+    // Accounting overflow must still refuse the block with no active ceiling.
+    auto limits = eshkol_get_default_limits();
+    limits.active_limits = 0;
+    limits.max_heap_bytes = 0;
+    eshkol_set_limits(&limits);
+    eshkol_reset_resource_tracking();
+    const size_t almost_full = std::numeric_limits<size_t>::max() - 512;
+    if (!eshkol_track_allocation(almost_full)) return fail("overflow setup");
+    if (arena_create(1024) != nullptr || eshkol_get_heap_usage() != almost_full ||
+        eshkol_get_last_limit_error() != ESHKOL_LIMIT_HEAP_HARD) {
+        return fail("accepted an unaccountable reservation");
+    }
+    eshkol_track_deallocation(almost_full);
     std::cout << "PASS\n";
     return 0;
 }

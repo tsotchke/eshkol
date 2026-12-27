@@ -18,7 +18,7 @@ emit_trace() { # emit_trace <value> <reason>
         snippet="\"$snippet\""
     fi
     printf '{"kind":"ozaki_certification","name":"ozaki_certification_gate","value":"%s","confidence":0.95,"snippet":%s}\n' \
-        "$value" "$snippet" >> "$TRACE_FILE"
+        "$value" "$snippet" >> "${TRACE_FILE:?}"
 }
 
 log() { printf '%s\n' "$*"; }
@@ -130,7 +130,7 @@ run_case() {  # run_case <label> <env-array-name> <cmd...>
     RUN_OUT="$TMP_DIR/ozaki-certification-run-${RUN_COUNTER}.out"
     RUN_ERR="$TMP_DIR/ozaki-certification-run-${RUN_COUNTER}.err"
 
-    env "${env_cmd[@]}" "$@" >"$RUN_OUT" 2>"$RUN_ERR"
+    env "${env_cmd[@]}" "$@" >"${RUN_OUT:?}" 2>"${RUN_ERR:?}"
     RUN_RC=$?
 
     log "--- $label stdout ---"

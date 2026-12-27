@@ -193,7 +193,6 @@ static VmBignum* bignum_from_string(VmRegionStack* rs, const char* s) {
     r->n_limbs = 0;
 
     /* Process 9 digits at a time (10^9 fits in uint32_t: 1,000,000,000 < 2^32) */
-    const uint32_t CHUNK_BASE = 1000000000U;
     int pos = 0;
 
     while (pos < len) {

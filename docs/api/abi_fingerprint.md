@@ -1,6 +1,6 @@
 # `eshkol/abi_fingerprint.h`
 
-Link-time fingerprint for the heap object ABI. Every heap-allocated Eshkol object is a payload preceded by an ::eshkol_object_header_t, and the pointer that circulates through compiled code, the runtime, and the embedding API points at the *payload*. The header is reached by subtracting its size. The `subtype` field — the only thing that says what kind of object this is — lives inside that header. That arrangement has a consequence worth stating plainly, because it governs how the ABI may be changed: **an object carries no discriminator for its own layout.** Given a payload pointer there is no test that distinguishes an object laid out one way from an object laid out another. You must already know. So two halves of a toolchain that disagree about the layout do not fail to understand each other — they agree confidently and read the wrong bytes. Nothing crashes. The program returns wrong answers. This header removes that failure mode by moving the disagreement to link time, where it is loud. ## Mechanism The layout is described by four numbers that fully determine whether two separately-compiled halves can safely exchange objects: the ABI version, the header size, the offset of `subtype` within the header, and the payload alignment. Those numbers are pasted by the preprocessor into the *name* of a guard symbol, and every participant emits a reference to it: - every C/C++ translation unit that includes this header, via ::ESHKOL_ABI_FINGERPRINT_ANCHOR; - every LLVM module the compiler emits, via `MemoryCodegen`, which plants the same reference in generated code. The runtime library defines exactly one such symbol. If any half is built against a different layout, its reference names a symbol that does not exist, and the link fails with an undefined-symbol error naming the layout it wanted. A stale object file, a stale cached JIT artifact, a stale installed runtime, a `--shared-lib` artifact built by yesterday's compiler: each becomes a link error instead of a wrong answer. The guard is deliberately a *data* symbol rather than a function, so the reference survives any level of optimization and inlining, and costs one pointer-sized word per participating image. ## The two failure directions, and what each looks like | Situation | Before | With the guard | |---|---|---| | Old compiler output, new runtime | links, silent wrong data | undefined symbol at link | | New compiler output, old runtime | links, silent wrong data | undefined symbol at link | | Cached artifact from the other layout | reused, silent wrong data | undefined symbol at link | | Layout changed but the numbers below were not | silent wrong data | compile error (static assert) | The last row matters as much as the others: the static assertions at the bottom of this file bind each number to the real `offsetof`, so the fingerprint cannot drift away from the layout it claims to describe. Change the struct and the build stops; change the numbers and the symbol renames. There is no path that changes the layout quietly. ## Changing the ABI Bump ::ESHKOL_OBJECT_ABI_VERSION and set the other numbers to the new layout. The symbol renames itself, and everything built against the old one refuses to link until it is rebuilt. That is the intended experience. Copyright (C) Tsotchke Corporation. MIT License.
+Link-time fingerprint for the heap object ABI. Every heap-allocated Eshkol object is a payload preceded by an ::eshkol_object_header_t, and the pointer that circulates through compiled code, the runtime, and the embedding API points at the *payload*. The header is reached by subtracting its size. The `subtype` field — the only thing that says what kind of object this is — lives inside that header. That arrangement has a consequence worth stating plainly, because it governs how the ABI may be changed: **an object carries no discriminator for its own layout.** Given a payload pointer there is no test that distinguishes an object laid out one way from an object laid out another. You must already know. So two halves of a toolchain that disagree about the layout do not fail to understand each other — they agree confidently and read the wrong bytes. Nothing crashes. The program returns wrong answers. This header removes that failure mode by moving the disagreement to link time, where it is loud. ## Mechanism The layout is described by four numbers that fully determine whether two separately-compiled halves can safely exchange objects: the ABI version, the header size, the offset of `subtype` within the header, and the payload alignment. Those numbers are pasted by the preprocessor into the *name* of a guard symbol, and every participant emits a reference to it: - every C/C++ translation unit that explicitly opts in via ::ESHKOL_ABI_FINGERPRINT_ANCHOR (and `lib/core/abi_fingerprint.c` defines the runtime anchor); - every LLVM module the compiler emits, via `MemoryCodegen`, which plants the same reference in generated code, plus the REPL JIT object loader (`lib/repl/repl_jit_modules.cpp`). The runtime library defines exactly one such symbol. If any half is built against a different layout, its reference names a symbol that does not exist, and the link fails with an undefined-symbol error naming the layout it wanted. A stale object file, a stale cached JIT artifact, a stale installed runtime, a `--shared-lib` artifact built by yesterday's compiler: each becomes a link error instead of a wrong answer. The guard is deliberately a *data* symbol rather than a function, so the reference survives any level of optimization and inlining, and costs one pointer-sized word per participating image. ## The two failure directions, and what each looks like | Situation | Before | With the guard | |---|---|---| | Old compiler output, new runtime | links, silent wrong data | undefined symbol at link | | New compiler output, old runtime | links, silent wrong data | undefined symbol at link | | Cached artifact from the other layout | reused, silent wrong data | undefined symbol at link | | Layout changed but the numbers below were not | silent wrong data | compile error (static assert) | The last row matters as much as the others: the static assertions at the bottom of this file bind each number to the real `offsetof`, so the fingerprint cannot drift away from the layout it claims to describe. Change the struct and the build stops; change the numbers and the symbol renames. There is no path that changes the layout quietly. ## Changing the ABI Bump ::ESHKOL_OBJECT_ABI_VERSION and set the other numbers to the new layout. The symbol renames itself, and everything built against the old one refuses to link until it is rebuilt. That is the intended experience. Copyright (C) Tsotchke Corporation. MIT License.
 
 46 public symbol(s) — 14 documented, 32 undocumented.
 
@@ -10,7 +10,7 @@ Generated by `scripts/gen_api_docs.py`. Do not edit by hand.
 
 ### `ESHKOL_OBJECT_ABI_VERSION`
 
-*Macro* — line 122
+*Macro* — line 124
 
 ```c
 #define ESHKOL_OBJECT_ABI_VERSION 2
@@ -20,7 +20,7 @@ Object ABI generation. Selected by ESHKOL_MEMORY_ABI_V2_ENABLED.
 
 ### `ESHKOL_OBJECT_ABI_HEADER_SIZE`
 
-*Macro* — line 124
+*Macro* — line 126
 
 ```c
 #define ESHKOL_OBJECT_ABI_HEADER_SIZE 32
@@ -30,7 +30,7 @@ Bytes between the header's first byte and the payload's first byte.
 
 ### `ESHKOL_OBJECT_ABI_SUBTYPE_OFF`
 
-*Macro* — line 126
+*Macro* — line 128
 
 ```c
 #define ESHKOL_OBJECT_ABI_SUBTYPE_OFF 6
@@ -40,7 +40,7 @@ Offset of the subtype byte within the header.
 
 ### `ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN`
 
-*Macro* — line 128
+*Macro* — line 130
 
 ```c
 #define ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN 16
@@ -50,7 +50,7 @@ Alignment guaranteed for the payload pointer.
 
 ### `ESHKOL_OBJECT_ABI_VERSION`
 
-*Macro* — line 141
+*Macro* — line 143
 
 ```c
 #define ESHKOL_OBJECT_ABI_VERSION 1
@@ -60,7 +60,7 @@ Object ABI generation. Selected by ESHKOL_MEMORY_ABI_V2_ENABLED.
 
 ### `ESHKOL_OBJECT_ABI_HEADER_SIZE`
 
-*Macro* — line 143
+*Macro* — line 145
 
 ```c
 #define ESHKOL_OBJECT_ABI_HEADER_SIZE 8
@@ -70,7 +70,7 @@ Bytes between the header's first byte and the payload's first byte.
 
 ### `ESHKOL_OBJECT_ABI_SUBTYPE_OFF`
 
-*Macro* — line 145
+*Macro* — line 147
 
 ```c
 #define ESHKOL_OBJECT_ABI_SUBTYPE_OFF 0
@@ -80,7 +80,7 @@ Offset of the subtype byte within the header.
 
 ### `ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN`
 
-*Macro* — line 147
+*Macro* — line 149
 
 ```c
 #define ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN 8
@@ -90,7 +90,7 @@ Alignment guaranteed for the payload pointer.
 
 ### `ESHKOL_ABI_FINGERPRINT_SYMBOL`
 
-*Macro* — line 182
+*Macro* — line 184
 
 ```c
 #define ESHKOL_ABI_FINGERPRINT_SYMBOL \ ESHKOL_ABI_NAME(ESHKOL_OBJECT_ABI_VERSION, \ ESHKOL_OBJECT_ABI_HEADER_SIZE, \ ESHKOL_OBJECT_ABI_SUBTYPE_OFF, \ ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN)
@@ -100,7 +100,7 @@ The guard symbol's identifier, spelled from the layout numbers. Reads as, for th
 
 ### `ESHKOL_OBJECT_ABI_CACHE_TAG`
 
-*Macro* — line 229
+*Macro* — line 231
 
 ```c
 #define ESHKOL_OBJECT_ABI_CACHE_TAG \ ESHKOL_ABI_TAG(ESHKOL_OBJECT_ABI_VERSION, \ ESHKOL_OBJECT_ABI_HEADER_SIZE, \ ESHKOL_OBJECT_ABI_SUBTYPE_OFF, \ ESHKOL_OBJECT_ABI_PAYLOAD_ALIGN)
@@ -110,7 +110,7 @@ The object ABI as a short string, for persistent cache keys. Reads as, for the c
 
 ### `ESHKOL_ABI_FINGERPRINT_SYMBOL`
 
-*Variable* — line 241
+*Variable* — line 243
 
 ```c
 extern const size_t ESHKOL_ABI_FINGERPRINT_SYMBOL;
@@ -120,7 +120,7 @@ The guard symbol. Defined exactly once, by lib/core/abi_fingerprint.c. Its value
 
 ### `eshkol_abi_fingerprint_name`
 
-*Function* — line 250
+*Function* — line 252
 
 ```c
 const char *eshkol_abi_fingerprint_name(void);
@@ -130,7 +130,7 @@ The guard symbol's name as the runtime library was built to spell it. A consumer
 
 ### `eshkol_abi_runtime_header_size`
 
-*Function* — line 259
+*Function* — line 261
 
 ```c
 size_t eshkol_abi_runtime_header_size(void);
@@ -140,7 +140,7 @@ Header size the runtime library itself was compiled with. Distinct from ::ESHKOL
 
 ### `ESHKOL_ABI_FINGERPRINT_ANCHOR`
 
-*Macro* — line 273
+*Macro* — line 275
 
 ```c
 # define ESHKOL_ABI_FINGERPRINT_ANCHOR \ static const size_t *const ESHKOL_ABI_CAT(eshkol_abi_anchor_, __LINE__) \ __attribute__((used)) = &ESHKOL_ABI_FINGERPRINT_SYMBOL
@@ -152,35 +152,35 @@ Force this translation unit to reference the guard symbol. Place once at file sc
 
 | Symbol | Kind | Line |
 |---|---|---:|
-| `ESHKOL_OBJECT_ABI_HEADER_ALIGN` | Macro | 129 |
-| `ESHKOL_OBJECT_ABI_FLAGS_OFF` | Macro | 130 |
-| `ESHKOL_OBJECT_ABI_REFCOUNT_OFF` | Macro | 131 |
-| `ESHKOL_OBJECT_ABI_SIZE_OFF` | Macro | 132 |
-| `ESHKOL_OBJECT_ABI_LAYOUT_ID_OFF` | Macro | 133 |
-| `ESHKOL_OBJECT_ABI_OBJECT_ID_OFF` | Macro | 134 |
-| `ESHKOL_OBJECT_ABI_HOME_OFF` | Macro | 135 |
-| `ESHKOL_OBJECT_ABI_AUX_OFF` | Macro | 136 |
-| `ESHKOL_OBJECT_ABI_HEADER_ALIGN` | Macro | 148 |
-| `ESHKOL_OBJECT_ABI_FLAGS_OFF` | Macro | 149 |
-| `ESHKOL_OBJECT_ABI_REFCOUNT_OFF` | Macro | 150 |
-| `ESHKOL_OBJECT_ABI_SIZE_OFF` | Macro | 151 |
-| `ESHKOL_OBJECT_ABI_LAYOUT_ID_OFF` | Macro | 152 |
-| `ESHKOL_OBJECT_ABI_OBJECT_ID_OFF` | Macro | 153 |
-| `ESHKOL_OBJECT_ABI_HOME_OFF` | Macro | 154 |
-| `ESHKOL_OBJECT_ABI_AUX_OFF` | Macro | 155 |
-| `ESHKOL_ABI_CAT_` | Macro | 167 |
-| `ESHKOL_ABI_CAT` | Macro | 168 |
-| `ESHKOL_ABI_NAME_` | Macro | 174 |
-| `ESHKOL_ABI_NAME` | Macro | 175 |
-| `ESHKOL_ABI_STR_` | Macro | 194 |
-| `ESHKOL_ABI_STR` | Macro | 195 |
-| `ESHKOL_ABI_FINGERPRINT_NAME` | Macro | 196 |
-| `ESHKOL_ABI_TAG_` | Macro | 219 |
-| `ESHKOL_ABI_TAG` | Macro | 220 |
-| `ESHKOL_ABI_FINGERPRINT_ANCHOR` | Macro | 277 |
-| `ESHKOL_ABI_ASSERT` | Macro | 296 |
+| `ESHKOL_OBJECT_ABI_HEADER_ALIGN` | Macro | 131 |
+| `ESHKOL_OBJECT_ABI_FLAGS_OFF` | Macro | 132 |
+| `ESHKOL_OBJECT_ABI_REFCOUNT_OFF` | Macro | 133 |
+| `ESHKOL_OBJECT_ABI_SIZE_OFF` | Macro | 134 |
+| `ESHKOL_OBJECT_ABI_LAYOUT_ID_OFF` | Macro | 135 |
+| `ESHKOL_OBJECT_ABI_OBJECT_ID_OFF` | Macro | 136 |
+| `ESHKOL_OBJECT_ABI_HOME_OFF` | Macro | 137 |
+| `ESHKOL_OBJECT_ABI_AUX_OFF` | Macro | 138 |
+| `ESHKOL_OBJECT_ABI_HEADER_ALIGN` | Macro | 150 |
+| `ESHKOL_OBJECT_ABI_FLAGS_OFF` | Macro | 151 |
+| `ESHKOL_OBJECT_ABI_REFCOUNT_OFF` | Macro | 152 |
+| `ESHKOL_OBJECT_ABI_SIZE_OFF` | Macro | 153 |
+| `ESHKOL_OBJECT_ABI_LAYOUT_ID_OFF` | Macro | 154 |
+| `ESHKOL_OBJECT_ABI_OBJECT_ID_OFF` | Macro | 155 |
+| `ESHKOL_OBJECT_ABI_HOME_OFF` | Macro | 156 |
+| `ESHKOL_OBJECT_ABI_AUX_OFF` | Macro | 157 |
+| `ESHKOL_ABI_CAT_` | Macro | 169 |
+| `ESHKOL_ABI_CAT` | Macro | 170 |
+| `ESHKOL_ABI_NAME_` | Macro | 176 |
+| `ESHKOL_ABI_NAME` | Macro | 177 |
+| `ESHKOL_ABI_STR_` | Macro | 196 |
+| `ESHKOL_ABI_STR` | Macro | 197 |
+| `ESHKOL_ABI_FINGERPRINT_NAME` | Macro | 198 |
+| `ESHKOL_ABI_TAG_` | Macro | 221 |
+| `ESHKOL_ABI_TAG` | Macro | 222 |
+| `ESHKOL_ABI_FINGERPRINT_ANCHOR` | Macro | 279 |
 | `ESHKOL_ABI_ASSERT` | Macro | 298 |
 | `ESHKOL_ABI_ASSERT` | Macro | 300 |
-| `ESHKOL_ABI_ALIGNOF` | Macro | 304 |
+| `ESHKOL_ABI_ASSERT` | Macro | 302 |
 | `ESHKOL_ABI_ALIGNOF` | Macro | 306 |
 | `ESHKOL_ABI_ALIGNOF` | Macro | 308 |
+| `ESHKOL_ABI_ALIGNOF` | Macro | 310 |

@@ -81,7 +81,7 @@ if [ "$rc" -eq 0 ]; then
     # coverage gate consumes run_all_tests.sh traces; omitting it there silently
     # dropped execution evidence for the deep car/cdr accessor family.
     set +e
-    ESHKOL_VM_NO_DISASM=1 "$VM" "$FIRST_CLASS_TEST" >"$FIRST_CLASS_OUT" 2>&1
+    ESHKOL_VM_NO_DISASM=1 "$VM" "$FIRST_CLASS_TEST" >"${FIRST_CLASS_OUT:?}" 2>&1
     first_class_rc=$?
     set -e
     if [ "$first_class_rc" -ne 0 ] || \

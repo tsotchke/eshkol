@@ -93,8 +93,16 @@
          (reader-b (tensor-reader rs (lambda (i)
            (vector-set! work 1 (+ (vector-ref work 1) 1))
            (tensor-snapshot-ref b (list (quotient i (cadr rs)) (modulo i (cadr rs))))))))
-    (for-each (lambda (x) (for-each (lambda (y)
-      (if (= (cadar x) (caar y)) (vector-set! work 1 (+ (vector-ref work 1) 1)))) (tensor-delta-entries db))) (tensor-delta-entries da))
+    ;; tensor-delta-entries copies its result. Reuse that private view for
+    ;; all left entries. One-sided changes have no cross products to count.
+    (let ((xs (tensor-delta-entries da)))
+      (if (pair? xs)
+          (let ((ys (tensor-delta-entries db)))
+            (if (pair? ys)
+                (for-each (lambda (x)
+                  (for-each (lambda (y)
+                    (if (= (cadar x) (caar y))
+                        (vector-set! work 1 (+ (vector-ref work 1) 1)))) ys)) xs)))))
     (tensor-matmul-delta reader-a reader-b da db)))
 (define (tc-contract-change node left right a b da db work)
   (if (tc-matrix-case? node left right)
