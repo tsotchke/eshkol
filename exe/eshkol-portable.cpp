@@ -172,7 +172,10 @@ int main(int argc, char** argv) {
                 return 1;
             }
             eshkol::mir::MirLowerC11 c11;
-            auto cres = c11.emit(mres.module);
+            eshkol::mir::MirC11EmitOptions c11_opts;
+            c11_opts.emit_main = true;
+            c11_opts.print_entry_result = false;
+            auto cres = c11.emit(mres.module, c11_opts);
             if (!cres.ok) {
                 std::cerr << "eshkol-portable C11 error: " << cres.error << "\n";
                 return 1;
@@ -219,7 +222,10 @@ int main(int argc, char** argv) {
                 return 1;
             }
             eshkol::mir::MirLowerC11 c11;
-            auto cres = c11.emit(mres.module);
+            eshkol::mir::MirC11EmitOptions c11_opts;
+            c11_opts.emit_main = true;
+            c11_opts.print_entry_result = false;
+            auto cres = c11.emit(mres.module, c11_opts);
             if (!cres.ok) {
                 std::cerr << "eshkol-portable C11 error: " << cres.error << "\n";
                 return 1;

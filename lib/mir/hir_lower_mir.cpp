@@ -69,8 +69,9 @@ public:
                         if (pt == MirType::Void) pt = MirType::I64;
                         fn.params.push_back(MirParam{pv, b.name, pt});
                     }
-                    /* Infer return type from lambda body if float/bool, else i64 */
-                    fn.return_type = infer_expr_type(init->children.empty() ? kInvalidHirNode : init->children[0]);
+                    /* Infer return type from lambda body (ignoring self-recursive calls) */
+                    fn.return_type = infer_expr_type(
+                        init->children.empty() ? kInvalidHirNode : init->children[0], fn.name);
                     if (fn.return_type == MirType::Void) fn.return_type = MirType::I64;
 
                     MirFunctionId fid = out_mod.add_function(std::move(fn));
@@ -79,6 +80,12 @@ public:
                     pending_fns.push_back(PendingFn{fid, init->id, rn->place, out_mod.functions[fid].name});
                     continue;
                 }
+                /* Top-level value define -> module global accessible from all functions */
+                MirType gty = infer_expr_type(rn->children[0]);
+                if (gty == MirType::Void) gty = MirType::I64;
+                MirGlobalId gid = out_mod.add_global(rn->text, gty);
+                global_by_place_[rn->place] = gid;
+                global_by_name_[rn->text] = gid;
             }
             main_roots.push_back(rid);
         }
@@ -143,6 +150,8 @@ private:
     MirBlockId cur_bb_{0};
     std::unordered_map<PlaceId, MirFunctionId> fn_by_place_;
     std::unordered_map<std::string, MirFunctionId> fn_by_name_;
+    std::unordered_map<PlaceId, MirGlobalId> global_by_place_;
+    std::unordered_map<std::string, MirGlobalId> global_by_name_;
     std::unordered_map<PlaceId, MirLocalId> place_to_local_;
     std::unordered_map<MirValueId, MirType> val_types_;
     bool ok_{true};
@@ -161,30 +170,44 @@ private:
         return it == val_types_.end() ? MirType::I64 : it->second;
     }
 
-    MirType infer_expr_type(HirNodeId id) const {
+    MirType infer_expr_type(HirNodeId id, const std::string& self_fn = "") const {
         const HirNode* n = hmod_.node(id);
         if (!n) return MirType::I64;
         switch (n->kind) {
-            case HirKind::LiteralFloat: return MirType::F64;
-            case HirKind::LiteralBool:  return MirType::Bool;
-            case HirKind::LiteralInt:   return MirType::I64;
-            case HirKind::Call:
+            case HirKind::LiteralFloat:  return MirType::F64;
+            case HirKind::LiteralBool:   return MirType::Bool;
+            case HirKind::LiteralInt:    return MirType::I64;
+            case HirKind::LiteralString: return MirType::Value;
+            case HirKind::LiteralSymbol: return MirType::Value;
+            case HirKind::Call: {
+                if (!self_fn.empty() && n->text == self_fn) return MirType::Void;
+                auto fit = fn_by_name_.find(n->text);
+                if (fit != fn_by_name_.end() && cur_mod_) {
+                    return cur_mod_->functions[fit->second].return_type;
+                }
+                if (n->text == "vector" || n->text == "make-vector") return MirType::Value;
+                if (n->text == "vector-length" || n->text == "vector-ref") return MirType::I64;
                 if (n->text == "sqrt" || n->text == "sin" || n->text == "cos" ||
                     n->text == "exp" || n->text == "log" || n->text == "/") {
                     return MirType::F64;
                 }
                 if (n->text == "=" || n->text == "<" || n->text == ">" ||
-                    n->text == "<=" || n->text == ">=" || n->text == "not") {
+                    n->text == "<=" || n->text == ">=" || n->text == "not" ||
+                    n->text == "integer?") {
                     return MirType::Bool;
                 }
                 for (HirNodeId cid : n->children) {
-                    if (infer_expr_type(cid) == MirType::F64) return MirType::F64;
+                    if (infer_expr_type(cid, self_fn) == MirType::F64) return MirType::F64;
                 }
                 return MirType::I64;
+            }
             case HirKind::If:
                 if (n->children.size() >= 3) {
-                    MirType tt = infer_expr_type(n->children[1]);
-                    MirType et = infer_expr_type(n->children[2]);
+                    MirType tt = infer_expr_type(n->children[1], self_fn);
+                    MirType et = infer_expr_type(n->children[2], self_fn);
+                    if (tt == MirType::Void) return et;
+                    if (et == MirType::Void) return tt;
+                    if (tt == MirType::Value || et == MirType::Value) return MirType::Value;
                     if (tt == MirType::F64 || et == MirType::F64) return MirType::F64;
                     if (tt == MirType::Bool && et == MirType::Bool) return MirType::Bool;
                 }
@@ -192,7 +215,7 @@ private:
             case HirKind::Let:
             case HirKind::Seq:
             case HirKind::Region:
-                if (!n->children.empty()) return infer_expr_type(n->children.back());
+                if (!n->children.empty()) return infer_expr_type(n->children.back(), self_fn);
                 return MirType::I64;
             default:
                 return map_hir_type(hmod_, n->type);
@@ -300,6 +323,36 @@ private:
         cur_block().instrs.push_back(std::move(ins));
     }
 
+    MirValueId emit_load_global(MirGlobalId slot) {
+        MirType t = cur_mod_->globals[slot].type;
+        MirInstr ins;
+        ins.op = MirOp::LoadGlobal;
+        ins.type = t;
+        ins.global_slot = slot;
+        ins.result = cur_fn_->fresh_value();
+        val_types_[ins.result] = t;
+        cur_block().instrs.push_back(std::move(ins));
+        return cur_block().instrs.back().result;
+    }
+
+    void emit_store_global(MirGlobalId slot, MirValueId val) {
+        MirInstr ins;
+        ins.op = MirOp::StoreGlobal;
+        ins.type = MirType::Void;
+        ins.global_slot = slot;
+        ins.operands = {val};
+        cur_block().instrs.push_back(std::move(ins));
+    }
+
+    MirValueId coerce_to_type(MirValueId v, MirType target) {
+        MirType cur = type_of(v);
+        if (cur == target) return v;
+        if (target == MirType::Value) return emit_instr(MirOp::Box, MirType::Value, {v});
+        if (cur == MirType::Value) return emit_instr(MirOp::Unbox, target, {v});
+        if (target == MirType::Bool) return emit_instr(MirOp::Truthy, MirType::Bool, {v});
+        return v;
+    }
+
     MirValueId lower_expr(HirNodeId id, bool in_tail) {
         const HirNode* n = hmod_.node(id);
         if (!n) {
@@ -344,17 +397,31 @@ private:
 
             case HirKind::Var: {
                 auto it = place_to_local_.find(n->place);
-                if (it == place_to_local_.end()) {
-                    fail("HirLowerMIR: unbound variable '" + n->text + "'");
-                    return kInvalidMirValue;
+                if (it != place_to_local_.end()) {
+                    return emit_load_local(it->second);
                 }
-                return emit_load_local(it->second);
+                auto git = global_by_place_.find(n->place);
+                if (git != global_by_place_.end()) {
+                    return emit_load_global(git->second);
+                }
+                auto gnit = global_by_name_.find(n->text);
+                if (gnit != global_by_name_.end()) {
+                    return emit_load_global(gnit->second);
+                }
+                fail("HirLowerMIR: unbound variable '" + n->text + "'");
+                return kInvalidMirValue;
             }
 
             case HirKind::Define: {
                 if (n->children.empty()) return emit_const_i64(0);
                 MirValueId init_v = lower_expr(n->children[0], false);
                 if (!ok_) return kInvalidMirValue;
+                auto git = global_by_place_.find(n->place);
+                if (git != global_by_place_.end()) {
+                    MirValueId cv = coerce_to_type(init_v, cur_mod_->globals[git->second].type);
+                    emit_store_global(git->second, cv);
+                    return cv;
+                }
                 MirType t = type_of(init_v);
                 MirLocalId slot = cur_fn_->add_local(n->text, t);
                 place_to_local_[n->place] = slot;
@@ -442,9 +509,9 @@ private:
                 if (cur_block().term.kind == MirTermKind::Unreachable) {
                     if (in_tail) {
                         cur_block().term.kind = MirTermKind::Return;
-                        cur_block().term.values = {tv};
+                        cur_block().term.values = {coerce_to_type(tv, cur_fn_->return_type)};
                     } else {
-                        emit_store_local(merge_slot, tv);
+                        emit_store_local(merge_slot, coerce_to_type(tv, merge_ty));
                         cur_block().term.kind = MirTermKind::Jump;
                         cur_block().term.target_then = bb_merge;
                     }
@@ -459,9 +526,9 @@ private:
                 if (cur_block().term.kind == MirTermKind::Unreachable) {
                     if (in_tail) {
                         cur_block().term.kind = MirTermKind::Return;
-                        cur_block().term.values = {ev};
+                        cur_block().term.values = {coerce_to_type(ev, cur_fn_->return_type)};
                     } else {
-                        emit_store_local(merge_slot, ev);
+                        emit_store_local(merge_slot, coerce_to_type(ev, merge_ty));
                         cur_block().term.kind = MirTermKind::Jump;
                         cur_block().term.target_then = bb_merge;
                     }
@@ -609,7 +676,40 @@ private:
                                 : emit_instr(MirOp::Truthy, MirType::Bool, {args[0]});
             return emit_instr(MirOp::Not, MirType::Bool, {tb});
         }
-        if ((op == "display" || op == "print") && args.size() == 1) {
+        if (op == "vector") {
+            return emit_instr(MirOp::VecCreate, MirType::Value, args);
+        }
+        if (op == "make-vector" && (args.size() == 1 || args.size() == 2)) {
+            if (args.size() == 1) args.push_back(emit_const_i64(0));
+            return emit_instr(MirOp::VecMake, MirType::Value, args);
+        }
+        if (op == "vector-length" && args.size() == 1) {
+            return emit_instr(MirOp::VecLen, MirType::I64, args);
+        }
+        if (op == "vector-ref" && args.size() == 2) {
+            return emit_instr(MirOp::VecRef, MirType::I64, args);
+        }
+        if (op == "vector-set!" && args.size() == 3) {
+            emit_instr(MirOp::VecSet, MirType::Void, args);
+            return emit_const_i64(0);
+        }
+        if (op == "integer?" && args.size() == 1) {
+            return emit_instr(MirOp::IsInt, MirType::Bool, args);
+        }
+        if (op == "display" && args.size() == 1) {
+            emit_instr(MirOp::Display, MirType::Void, args);
+            return emit_const_i64(0);
+        }
+        if (op == "newline" && args.empty()) {
+            emit_instr(MirOp::Newline, MirType::Void, {});
+            return emit_const_i64(0);
+        }
+        if (op == "exit" && (args.empty() || args.size() == 1)) {
+            if (args.empty()) args.push_back(emit_const_i64(0));
+            emit_instr(MirOp::Exit, MirType::Void, args);
+            return emit_const_i64(0);
+        }
+        if (op == "print" && args.size() == 1) {
             emit_instr(MirOp::Print, MirType::Void, args);
             return args[0];
         }

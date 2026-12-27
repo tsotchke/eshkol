@@ -41,8 +41,16 @@ const char* mir_op_name(MirOp op) noexcept {
         case MirOp::Copy:         return "copy";
         case MirOp::LoadLocal:    return "load.local";
         case MirOp::StoreLocal:   return "store.local";
+        case MirOp::LoadGlobal:   return "load.global";
+        case MirOp::StoreGlobal:  return "store.global";
         case MirOp::Box:          return "box";
         case MirOp::Unbox:        return "unbox";
+        case MirOp::VecCreate:    return "vec.create";
+        case MirOp::VecMake:      return "vec.make";
+        case MirOp::VecRef:       return "vec.ref";
+        case MirOp::VecSet:       return "vec.set";
+        case MirOp::VecLen:       return "vec.len";
+        case MirOp::IsInt:        return "is.int";
         case MirOp::RegionEnter:  return "region.enter";
         case MirOp::RegionExit:   return "region.exit";
         case MirOp::Alloc:        return "alloc";
@@ -81,6 +89,9 @@ const char* mir_op_name(MirOp op) noexcept {
         case MirOp::Resume:       return "effect.resume";
         case MirOp::Safepoint:    return "safepoint";
         case MirOp::Print:        return "print";
+        case MirOp::Display:      return "display";
+        case MirOp::Newline:      return "newline";
+        case MirOp::Exit:         return "exit";
     }
     return "unknown";
 }
@@ -150,6 +161,13 @@ MirVerifyResult MirVerifier::verify(const MirModule& mod) const {
                     if (ins.local_slot >= fn.locals.size()) {
                         fail(fn.id, blk.id,
                              "local slot #" + std::to_string(ins.local_slot) +
+                                 " out of range");
+                    }
+                }
+                if (ins.op == MirOp::LoadGlobal || ins.op == MirOp::StoreGlobal) {
+                    if (ins.global_slot >= mod.globals.size()) {
+                        fail(fn.id, blk.id,
+                             "global slot #" + std::to_string(ins.global_slot) +
                                  " out of range");
                     }
                 }

@@ -180,6 +180,24 @@ HirNodeId HirElaborator::elaborate_expr(HirModule& mod,
         }
         case ESHKOL_OP: {
             const auto& op = ast->operation;
+            if (op.op == ESHKOL_TENSOR_OP) {
+                result = mod.alloc_node(HirKind::Call, src);
+                std::vector<HirNodeId> elems;
+                elems.reserve(op.tensor_op.total_elements);
+                uint32_t eff = EFFECT_PURE;
+                for (uint64_t i = 0; i < op.tensor_op.total_elements; ++i) {
+                    HirNodeId eid = elaborate_expr(mod, &op.tensor_op.elements[i], env, current_region, scope_depth);
+                    elems.push_back(eid);
+                    if (const HirNode* en = mod.node(eid)) eff |= en->effects;
+                }
+                HirNode* n = mod.node(result);
+                n->text = "vector";
+                n->type = mod.types().dyn_type();
+                n->effects = eff;
+                n->region = current_region;
+                n->children = std::move(elems);
+                break;
+            }
             if (op.op == ESHKOL_DEFINE_OP) {
                 const std::string name = op.define_op.name ? op.define_op.name : "";
                 PlaceId pid = mod.fresh_place();

@@ -24,6 +24,7 @@ using MirValueId = uint32_t;
 using MirBlockId = uint32_t;
 using MirFunctionId = uint32_t;
 using MirLocalId = uint32_t;
+using MirGlobalId = uint32_t;
 
 static constexpr MirValueId kInvalidMirValue = 0u;
 static constexpr MirBlockId kInvalidMirBlock = UINT32_MAX;
@@ -60,12 +61,21 @@ enum class MirOp : uint8_t {
     ConstF64,
     ConstString,
     ConstSymbol,
-    /* Locals & representation conversions */
+    /* Locals, globals & representation conversions */
     Copy,
     LoadLocal,
     StoreLocal,
+    LoadGlobal,
+    StoreGlobal,
     Box,
     Unbox,
+    /* Vectors */
+    VecCreate,
+    VecMake,
+    VecRef,
+    VecSet,
+    VecLen,
+    IsInt,
     /* OALR / Hybrid allocation domains */
     RegionEnter,
     RegionExit,
@@ -109,7 +119,10 @@ enum class MirOp : uint8_t {
     Resume,
     /* Safepoints & I/O */
     Safepoint,
-    Print
+    Print,
+    Display,
+    Newline,
+    Exit
 };
 
 enum class MirTermKind : uint8_t {
@@ -134,6 +147,7 @@ struct MirInstr {
     double imm_f64{0.0};
     bool imm_bool{false};
     MirLocalId local_slot{0};
+    MirGlobalId global_slot{0};
     MirFunctionId callee_fn{kInvalidMirFunction};
     std::string symbol; /**< String/symbol literal or runtime/tensor op name */
 
@@ -204,10 +218,23 @@ struct MirFunction {
     }
 };
 
+struct MirGlobal {
+    MirGlobalId id{0};
+    std::string name;
+    MirType type{MirType::Value};
+};
+
 struct MirModule {
     uint32_t abi_version{ESHKOL_MIR_ABI_VERSION};
     MirFunctionId entry_function{kInvalidMirFunction};
+    std::vector<MirGlobal> globals;
     std::vector<MirFunction> functions;
+
+    MirGlobalId add_global(const std::string& gname, MirType t) {
+        MirGlobalId gid = static_cast<MirGlobalId>(globals.size());
+        globals.push_back(MirGlobal{gid, gname, t});
+        return gid;
+    }
 
     MirFunctionId add_function(MirFunction fn) {
         MirFunctionId fid = static_cast<MirFunctionId>(functions.size());

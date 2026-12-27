@@ -42,6 +42,7 @@ std::string c_escape_string(const std::string& s) {
     out.reserve(s.size() + 2);
     out.push_back('"');
     for (unsigned char c : s) {
+        if (c == '\0') continue;
         switch (c) {
             case '\\': out += "\\\\"; break;
             case '"':  out += "\\\""; break;
@@ -121,17 +122,27 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
        << "#include <math.h>\n"
        << "#include <eshkol/mir/mir_abi.h>\n\n";
 
-    os << "static void esh_default_print(eshkol_mir_ctx_t* ctx, eshkol_mir_val_t v) {\n"
+    os << "static inline void esh_default_display(eshkol_mir_ctx_t* ctx, eshkol_mir_val_t v) {\n"
        << "    (void)ctx;\n"
        << "    switch (v.tag) {\n"
-       << "        case ESHKOL_MIR_TAG_INT64:   printf(\"%lld\\n\", (long long)v.as.i64); break;\n"
-       << "        case ESHKOL_MIR_TAG_FLOAT64: printf(\"%.15g\\n\", v.as.f64); break;\n"
-       << "        case ESHKOL_MIR_TAG_BOOL:    printf(\"%s\\n\", v.as.b ? \"#t\" : \"#f\"); break;\n"
-       << "        case ESHKOL_MIR_TAG_STRING:  printf(\"%s\\n\", v.as.str ? v.as.str : \"\"); break;\n"
-       << "        case ESHKOL_MIR_TAG_SYMBOL:  printf(\"%s\\n\", v.as.str ? v.as.str : \"\"); break;\n"
-       << "        default:                     printf(\"#unit\\n\"); break;\n"
+       << "        case ESHKOL_MIR_TAG_INT64:   printf(\"%lld\", (long long)v.as.i64); break;\n"
+       << "        case ESHKOL_MIR_TAG_FLOAT64: printf(\"%.15g\", v.as.f64); break;\n"
+       << "        case ESHKOL_MIR_TAG_BOOL:    printf(\"%s\", v.as.b ? \"#t\" : \"#f\"); break;\n"
+       << "        case ESHKOL_MIR_TAG_STRING:  printf(\"%s\", v.as.str ? v.as.str : \"\"); break;\n"
+       << "        case ESHKOL_MIR_TAG_SYMBOL:  printf(\"%s\", v.as.str ? v.as.str : \"\"); break;\n"
+       << "        default:                     printf(\"#unit\"); break;\n"
        << "    }\n"
+       << "}\n\n"
+       << "static void esh_default_print(eshkol_mir_ctx_t* ctx, eshkol_mir_val_t v) {\n"
+       << "    esh_default_display(ctx, v);\n"
+       << "    putchar('\\n');\n"
        << "}\n\n";
+
+    /* Module globals */
+    for (const MirGlobal& g : mod.globals) {
+        os << "static " << c_type_for(g.type) << " esh_glob_" << g.id << "; /* " << g.name << " */\n";
+    }
+    if (!mod.globals.empty()) os << "\n";
 
     /* Forward declarations for specialized workers & packed entrypoints */
     for (const MirFunction& fn : mod.functions) {
@@ -177,7 +188,7 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
         for (const MirBlock& blk : fn.blocks) {
             for (const MirInstr& ins : blk.instrs) {
                 if (ins.result != kInvalidMirValue) {
-                    os << "    " << c_type_for(ins.type) << " " << val_name(ins.result) << ";\n";
+                    os << "    " << c_type_for(ins.type) << " " << val_name(ins.result) << "; (void)" << val_name(ins.result) << ";\n";
                 }
             }
         }
@@ -245,6 +256,48 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                     case MirOp::StoreLocal:
                         os << "    " << local_name(ins.local_slot) << " = " << op_str(0) << ";\n";
                         break;
+                    case MirOp::LoadGlobal:
+                        os << "    " << val_name(ins.result) << " = esh_glob_" << ins.global_slot << ";\n";
+                        break;
+                    case MirOp::StoreGlobal:
+                        os << "    esh_glob_" << ins.global_slot << " = " << op_str(0) << ";\n";
+                        break;
+                    case MirOp::VecCreate: {
+                        os << "    {\n"
+                           << "        eshkol_mir_val_t __v = eshkol_mir_vec_alloc(" << ins.operands.size() << "u, eshkol_mir_make_unit());\n";
+                        for (size_t i = 0; i < ins.operands.size(); ++i) {
+                            os << "        eshkol_mir_vec_set(__v, INT64_C(" << i << "), "
+                               << box_expr(op_ty(i), op_str(i)) << ");\n";
+                        }
+                        os << "        " << val_name(ins.result) << " = __v;\n"
+                           << "    }\n";
+                        break;
+                    }
+                    case MirOp::VecMake:
+                        os << "    " << val_name(ins.result) << " = eshkol_mir_vec_alloc((size_t)(" << op_str(0) << "), "
+                           << box_expr(op_ty(1), op_str(1)) << ");\n";
+                        break;
+                    case MirOp::VecLen:
+                        os << "    " << val_name(ins.result) << " = eshkol_mir_vec_len(" << op_str(0) << ");\n";
+                        break;
+                    case MirOp::VecRef:
+                        os << "    " << val_name(ins.result) << " = eshkol_mir_vec_ref_i64(" << op_str(0) << ", " << op_str(1) << ");\n";
+                        break;
+                    case MirOp::VecSet:
+                        os << "    eshkol_mir_vec_set(" << op_str(0) << ", " << op_str(1) << ", "
+                           << box_expr(op_ty(2), op_str(2)) << ");\n";
+                        break;
+                    case MirOp::IsInt: {
+                        MirType ot = op_ty(0);
+                        if (ot == MirType::I64) {
+                            os << "    (void)" << op_str(0) << "; " << val_name(ins.result) << " = true;\n";
+                        } else if (ot == MirType::Value) {
+                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << ".tag == ESHKOL_MIR_TAG_INT64);\n";
+                        } else {
+                            os << "    (void)" << op_str(0) << "; " << val_name(ins.result) << " = false;\n";
+                        }
+                        break;
+                    }
                     case MirOp::Box:
                         os << "    " << val_name(ins.result) << " = " << box_expr(op_ty(0), op_str(0)) << ";\n";
                         break;
@@ -377,6 +430,15 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                     }
                     case MirOp::Print:
                         os << "    esh_default_print(ctx, " << box_expr(op_ty(0), op_str(0)) << ");\n";
+                        break;
+                    case MirOp::Display:
+                        os << "    esh_default_display(ctx, " << box_expr(op_ty(0), op_str(0)) << ");\n";
+                        break;
+                    case MirOp::Newline:
+                        os << "    putchar('\\n');\n";
+                        break;
+                    case MirOp::Exit:
+                        os << "    exit((int)(" << op_str(0) << "));\n";
                         break;
                     default:
                         res.error = std::string("MirLowerC11: unsupported MIR op '") +

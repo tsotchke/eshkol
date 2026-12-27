@@ -15,6 +15,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -49,7 +50,8 @@ typedef enum eshkol_mir_val_tag {
     ESHKOL_MIR_TAG_CLOSURE = 7,
     ESHKOL_MIR_TAG_EMPTY_LIST = 8,
     ESHKOL_MIR_TAG_CL_NIL = 9,
-    ESHKOL_MIR_TAG_CLJ_NIL = 10
+    ESHKOL_MIR_TAG_CLJ_NIL = 10,
+    ESHKOL_MIR_TAG_VECTOR = 11
 } eshkol_mir_val_tag_t;
 
 typedef struct eshkol_mir_val {
@@ -115,6 +117,47 @@ static inline eshkol_mir_val_t eshkol_mir_make_str(const char* s) {
     v.domain = 0;
     v.as.str = s;
     return v;
+}
+
+typedef struct eshkol_mir_vec {
+    size_t len;
+    eshkol_mir_val_t* data;
+} eshkol_mir_vec_t;
+
+static inline eshkol_mir_val_t eshkol_mir_make_vec(eshkol_mir_vec_t* vec) {
+    eshkol_mir_val_t v;
+    v.tag = ESHKOL_MIR_TAG_VECTOR;
+    v.flags = 0;
+    v.reserved = 0;
+    v.domain = 0;
+    v.as.ptr = (void*)vec;
+    return v;
+}
+
+static inline eshkol_mir_val_t eshkol_mir_vec_alloc(size_t n, eshkol_mir_val_t fill) {
+    eshkol_mir_vec_t* vec = (eshkol_mir_vec_t*)malloc(sizeof(eshkol_mir_vec_t));
+    vec->len = n;
+    vec->data = (eshkol_mir_val_t*)malloc((n ? n : 1u) * sizeof(eshkol_mir_val_t));
+    for (size_t i = 0; i < n; ++i) vec->data[i] = fill;
+    return eshkol_mir_make_vec(vec);
+}
+
+static inline int64_t eshkol_mir_vec_len(eshkol_mir_val_t v) {
+    if (v.tag != ESHKOL_MIR_TAG_VECTOR || !v.as.ptr) return 0;
+    return (int64_t)((const eshkol_mir_vec_t*)v.as.ptr)->len;
+}
+
+static inline int64_t eshkol_mir_vec_ref_i64(eshkol_mir_val_t v, int64_t idx) {
+    if (v.tag != ESHKOL_MIR_TAG_VECTOR || !v.as.ptr) return 0;
+    const eshkol_mir_vec_t* vec = (const eshkol_mir_vec_t*)v.as.ptr;
+    if (idx < 0 || (size_t)idx >= vec->len) return 0;
+    return vec->data[(size_t)idx].as.i64;
+}
+
+static inline void eshkol_mir_vec_set(eshkol_mir_val_t v, int64_t idx, eshkol_mir_val_t val) {
+    if (v.tag != ESHKOL_MIR_TAG_VECTOR || !v.as.ptr) return;
+    eshkol_mir_vec_t* vec = (eshkol_mir_vec_t*)v.as.ptr;
+    if (idx >= 0 && (size_t)idx < vec->len) vec->data[(size_t)idx] = val;
 }
 
 /* Explicit dialect truthiness projections (ADR-0067 Section 4.2) */

@@ -57,7 +57,10 @@ static std::vector<eshkol_ast_t> parse_source(const std::string& src) {
     return forms;
 }
 
-static bool run_c11_aot(const std::string& c_src, const std::string& tag, std::string& out_stdout) {
+static bool run_c11_aot_ex(const std::string& c_src,
+                           const std::string& tag,
+                           std::string& out_stdout,
+                           int& out_exit_code) {
     std::string c_path = "/tmp/eshkol_mir_c11_" + tag + ".c";
     std::string bin_path = "/tmp/eshkol_mir_c11_" + tag + ".out";
     std::string out_path = "/tmp/eshkol_mir_c11_" + tag + ".txt";
@@ -79,10 +82,11 @@ static bool run_c11_aot(const std::string& c_src, const std::string& tag, std::s
 
     std::string run_cmd = "\"" + bin_path + "\" > \"" + out_path + "\"";
     rc = std::system(run_cmd.c_str());
-    if (rc != 0) {
-        std::cerr << "C11 native binary failed (" << tag << ") rc=" << rc << "\n";
-        return false;
-    }
+#ifdef WEXITSTATUS
+    out_exit_code = WIFEXITED(rc) ? WEXITSTATUS(rc) : rc;
+#else
+    out_exit_code = (rc >> 8) & 0xFF;
+#endif
 
     std::ifstream ifs(out_path);
     std::ostringstream oss;
@@ -94,6 +98,16 @@ static bool run_c11_aot(const std::string& c_src, const std::string& tag, std::s
     std::remove(c_path.c_str());
     std::remove(bin_path.c_str());
     std::remove(out_path.c_str());
+    return true;
+}
+
+static bool run_c11_aot(const std::string& c_src, const std::string& tag, std::string& out_stdout) {
+    int ec = -1;
+    if (!run_c11_aot_ex(c_src, tag, out_stdout, ec)) return false;
+    if (ec != 0) {
+        std::cerr << "C11 native binary failed (" << tag << ") exit=" << ec << "\n";
+        return false;
+    }
     return true;
 }
 
@@ -290,9 +304,137 @@ static void test_mir_verifier_invariants() {
           "Clj truthiness: false is falsy");
 }
 
+static void test_fieldbook_compare_kernel_c11() {
+    static const char* kCompareKernel = R"ESK(
+(define scale-factor 1000000)
+(define max-coordinate 999999999999999)
+(define (refuse)
+  (display "{\"schema\":\"fieldbook.compare/1\",\"status\":\"invalid\"}")
+  (newline)
+  (exit 2))
+(define (magnitude n) (if (< n 0) (- 0 n) n))
+(define (valid-micro? n)
+  (and (integer? n) (<= (magnitude n) max-coordinate)))
+(define n-points (vector-length x-ref))
+(define (valid-grid? i)
+  (if (= i n-points) #t
+      (and (valid-micro? (vector-ref x-ref i))
+           (valid-micro? (vector-ref x-new i))
+           (= (vector-ref x-ref i) (vector-ref x-new i))
+           (or (= i 0) (< (vector-ref x-ref (- i 1)) (vector-ref x-ref i)))
+           (valid-micro? (vector-ref y-ref i))
+           (valid-micro? (vector-ref y-new i))
+           (valid-grid? (+ i 1)))))
+(unless (and (>= n-points 2) (<= n-points 60)
+             (= (vector-length x-new) n-points)
+             (= (vector-length y-ref) n-points)
+             (= (vector-length y-new) n-points)
+             (valid-micro? atol) (>= atol 0)
+             (integer? rtol) (>= rtol 0) (<= rtol scale-factor)
+             (valid-grid? 0))
+  (refuse))
+(define (allowance y)
+  (let ((a (magnitude y)))
+    (+ atol (* (quotient a scale-factor) rtol)
+       (quotient (* (remainder a scale-factor) rtol) scale-factor))))
+(define (delta-at i) (- (vector-ref y-new i) (vector-ref y-ref i)))
+(define (excess-at i)
+  (- (magnitude (delta-at i)) (allowance (vector-ref y-ref i))))
+(define (count-changes i)
+  (if (= i n-points) 0
+      (+ (if (> (excess-at i) 0) 1 0) (count-changes (+ i 1)))))
+(define (first-change i)
+  (cond ((= i n-points) -1)
+        ((> (excess-at i) 0) i)
+        (else (first-change (+ i 1)))))
+(define (worst-change i best)
+  (if (= i n-points) best
+      (worst-change (+ i 1) (if (> (excess-at i) (excess-at best)) i best))))
+(define (write-rows i)
+  (when (< i n-points)
+    (when (> i 0) (display ","))
+    (display "[") (display (vector-ref x-ref i))
+    (display ",") (display (vector-ref y-ref i))
+    (display ",") (display (vector-ref y-new i))
+    (display ",") (display (delta-at i))
+    (display ",") (display (allowance (vector-ref y-ref i)))
+    (display "]")
+    (write-rows (+ i 1))))
+(define changes (count-changes 0))
+(display "{\"schema\":\"fieldbook.compare/1\",\"status\":\"")
+(display (if (> changes 0) "review" "pass"))
+(display "\",\"scale\":") (display scale-factor)
+(display ",\"atol\":") (display atol)
+(display ",\"rtol\":") (display rtol)
+(display ",\"outside\":") (display changes)
+(display ",\"first\":") (display (first-change 0))
+(display ",\"worst\":") (display (if (> changes 0) (worst-change 1 0) -1))
+(display ",\"rows\":[") (write-rows 0)
+(display "]}") (newline)
+(when (and enforce? (> changes 0)) (exit 1))
+)ESK";
+
+    auto run_case = [&](const std::string& tag, const std::string& header,
+                        int expected_exit, const std::string& expected_substr) {
+        auto forms = parse_source(header + "\n" + kCompareKernel);
+        CHECK(!forms.empty(), tag + ": parse");
+        HirElaborator elab;
+        HirModule mod = elab.elaborate(forms);
+        HirVerifier hv;
+        CHECK(hv.verify(mod).ok, tag + ": HIR verify");
+        HirEraser eraser;
+        mod = eraser.erase(mod);
+        HirLowerMIR ml;
+        auto mres = ml.lower(mod);
+        CHECK(mres.ok, tag + ": HIR->MIR (" + mres.error + ")");
+        if (!mres.ok) return;
+        MirLowerC11 c11;
+        MirC11EmitOptions opts;
+        opts.emit_main = true;
+        opts.print_entry_result = false;
+        auto cres = c11.emit(mres.module, opts);
+        CHECK(cres.ok, tag + ": MIR->C11 (" + cres.error + ")");
+        if (!cres.ok) return;
+        std::string out;
+        int ec = -1;
+        CHECK(run_c11_aot_ex(cres.c_source, tag, out, ec), tag + ": C11 compile+run");
+        CHECK(ec == expected_exit, tag + ": exit expected " + std::to_string(expected_exit) + ", got " + std::to_string(ec));
+        CHECK(out.find(expected_substr) != std::string::npos,
+              tag + ": stdout missing '" + expected_substr + "', got '" + out + "'");
+    };
+
+    /* 1. PASS case (within tolerance, exit 0) */
+    run_case("fb_compare_pass",
+             "(define x-ref #(1000000 2000000 3000000))\n"
+             "(define x-new #(1000000 2000000 3000000))\n"
+             "(define y-ref #(10000000 20000000 30000000))\n"
+             "(define y-new #(10000050 20000000 30000000))\n"
+             "(define atol 100) (define rtol 1000) (define enforce? #t)\n",
+             0, "\"status\":\"pass\"");
+
+    /* 2. REVIEW / ENFORCE case (outside tolerance at index 1, exit 1) */
+    run_case("fb_compare_review",
+             "(define x-ref #(1000000 2000000 3000000))\n"
+             "(define x-new #(1000000 2000000 3000000))\n"
+             "(define y-ref #(10000000 20000000 30000000))\n"
+             "(define y-new #(10000000 20500000 30000000))\n"
+             "(define atol 100) (define rtol 1000) (define enforce? #t)\n",
+             1, "\"status\":\"review\",\"scale\":1000000,\"atol\":100,\"rtol\":1000,\"outside\":1,\"first\":1,\"worst\":1");
+
+    /* 3. INVALID / REFUSE case (non-monotonic x-ref, exit 2) */
+    run_case("fb_compare_invalid",
+             "(define x-ref #(2000000 1000000 3000000))\n"
+             "(define x-new #(2000000 1000000 3000000))\n"
+             "(define y-ref #(10000000 20000000 30000000))\n"
+             "(define y-new #(10000000 20000000 30000000))\n"
+             "(define atol 100) (define rtol 1000) (define enforce? #t)\n",
+             2, "\"status\":\"invalid\"");
+}
+
 int main() {
     test_mir_verifier_invariants();
     test_interactive_runtime_phase5();
+    test_fieldbook_compare_kernel_c11();
 
     /* Differential tests: MIR->C11 AOT vs Production Hosted ESKB VM */
     check_differential_int("arith_basic", "(+ (* 6 7) (- 10 3))", 49);
