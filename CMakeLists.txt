@@ -37,9 +37,16 @@ option(ESHKOL_PYTHON_BINDINGS "Build Python bindings via pybind11" OFF)
 option(ESHKOL_ENABLE_HEAVY_NIGHTLY_TESTS
     "Include multi-hour algebraic-topology VM and wide-parameter stress tests (run in pillars-nightly)"
     OFF)
+option(ESHKOL_ENABLE_LLVM
+    "Enable optional LLVM backend (OFF builds genuinely LLVM-free portable frontend, HIR, ESKB, and hosted VM — ADR-0067 Phase 1)"
+    ON)
 
-# Modular build definition (ADR-0066 Phase 1)
+# Modular build definition (ADR-0066 Phase 1 / ADR-0067 Phase 1)
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/EshkolOptionsAndSanitizers.cmake)
+if(NOT ESHKOL_ENABLE_LLVM)
+    include(${CMAKE_CURRENT_LIST_DIR}/cmake/EshkolPortableCore.cmake)
+    return()
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/EshkolLLVMAndBackends.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/EshkolGPUAndCoreTargets.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/EshkolStdlibAndTools.cmake)
