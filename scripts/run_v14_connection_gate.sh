@@ -64,12 +64,12 @@ eshkol_evidence_abs_var TRACE_DIR "$REPO_ROOT" || exit $?
 TARGET=v1.4-connection
 case "${1-}" in
     "") ;;
-    --v1.4.1-stage) TARGET=v1.4.1-abi-stage ;;
+    --v1.4.1-stage) TARGET=v1.4.1-connection-stage ;;
     *) echo "unknown Connection gate option: $1" >&2; exit 2 ;;
 esac
 if [ "$#" -gt 1 ]; then echo "too many Connection gate arguments" >&2; exit 2; fi
 TRACE_NAME=v1_4_connection.jsonl
-if [ "$TARGET" = v1.4.1-abi-stage ]; then TRACE_NAME=v1_4_1_abi_stage.jsonl; fi
+if [ "$TARGET" = v1.4.1-connection-stage ]; then TRACE_NAME=v1_4_1_abi_stage.jsonl; fi
 mkdir -p "$TRACE_DIR" || exit 2
 TRACE_DEST="$TRACE_DIR/$TRACE_NAME"
 eshkol_require_output_file_path "$TRACE_DEST" || exit 2
@@ -639,7 +639,7 @@ finish_sweep() {
     return "$status"
 }
 
-if [ "$TARGET" = v1.4.1-abi-stage ]; then
+if [ "$TARGET" = v1.4.1-connection-stage ]; then
     probe_run v14_1_oalr_abi_v2_header \
         'v1.4.1-STAGE (S4): OALR ABI v2 32-byte header, layout descriptors, Stage 4 VM mapping, Stage 5 cross-ABI ESKB rejection, and WASM geometry + runtime guard' \
         '"$BUILD_DIR_PATH/abi_layout_pin_test" && python3 "$REPO_ROOT/scripts/abi_header_inventory.py" check && python3 "$REPO_ROOT/scripts/check_wasm_imports.py" --selftest && node "$REPO_ROOT/tests/toolchain/wasm_geometry_guard_runtime_test.js"'

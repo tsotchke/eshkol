@@ -2,7 +2,7 @@
 kind: explanation
 status: current
 owner-area: language
-since: v1.4.1-abi
+since: v1.4.1-connection
 sources:
   - inc/eshkol/hir/hir_types.h
   - inc/eshkol/hir/hir.h

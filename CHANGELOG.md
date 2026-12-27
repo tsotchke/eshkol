@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.4.1-abi] - 2026-12-23
+## [1.4.1-connection] - 2026-12-23
 
 ### Added
 
@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `find_package(Eshkol REQUIRED)`).
 - **VM portable tail transfer & continuation-chain gate:** Added
   `vm_portable_tail_transfer_vm` (7/7 PASS at 300,000 differing-arity mutual
-  tail hops, CPS chains, and `call/cc`) wired into `v1.4.1-abi-stage`.
+  tail hops, CPS chains, and `call/cc`) wired into `v1.4.1-connection-stage`.
 - **`Eshkol-Core` compiler architecture & Fortran/APL parity (`ADR-0066`):**
   Polarized Quantitative Sequent HIR (`λ̄μ̃μ_Q`), 2LTT (`Exo`/`Fibrant`), QTT
   `0/1/ω`, cohesive `♭`, representation-preserving `HirEraser`, cut-elimination

@@ -19,12 +19,12 @@ class ReleaseGateInputs(unittest.TestCase):
     def test_candidate_cannot_select_readiness_target(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         target = workflow["env"]["RELEASE_TARGET"]
-        self.assertEqual(target, "v1.4-abi")
+        self.assertEqual(target, "v1.4-connection")
         for tag, oracle, expected in (
-            ("v1.4.1-abi", target, 0),
+            ("v1.4.1-connection", target, 0),
             ("v1.3.6-evolve", target, 1),
             ("v1.3.6-evolve", "v1.3.6-evolve", 1),
-            ("v1.4.1-abi", "v1.4.1-abi", 1),
+            ("v1.4.1-connection", "v1.4.1-connection", 1),
         ):
             with self.subTest(tag=tag, oracle=oracle):
                 result = subprocess.run([sys.executable, SCRIPTS / "release_target.py",
@@ -60,9 +60,9 @@ class ReleaseGateInputs(unittest.TestCase):
         names = {oracle["name"]: {name for row in oracle["requires"]
                                  for name in row.get("runtime_event", {}).get("event_names", [])}
                  for oracle in data["oracles"] if oracle["name"] in
-                 ("v1.4-connection", "v1.4.1-abi-stage")}
+                 ("v1.4-connection", "v1.4.1-connection-stage")}
         stage = {"v14_1_oalr_abi_v2_header", "v14_1_portable_tail_transfer"}
-        self.assertEqual(names["v1.4.1-abi-stage"], stage)
+        self.assertEqual(names["v1.4.1-connection-stage"], stage)
         self.assertTrue(names["v1.4-connection"].isdisjoint(stage))
         self.assertIn("v14_connection_sweep_clean", names["v1.4-connection"])
 
@@ -130,7 +130,7 @@ sys.exit(0 if mode == 'accept' else 1)
         from verify_release_package import verify_version
         scratch = ROOT / ".scratch"
         scratch.mkdir(exist_ok=True)
-        tag = "v1.4.1-abi"
+        tag = "v1.4.1-connection"
         with tempfile.TemporaryDirectory(dir=scratch) as directory:
             package = Path(directory)
             stamp = package / "share/eshkol/release-tag"

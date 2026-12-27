@@ -8,7 +8,7 @@ import yaml
 
 ACTIONS = {
     "v1.4-connection": "run_v14_connection_gate",
-    "v1.4.1-abi-stage": "./scripts/run_v14_connection_gate.sh --v1.4.1-stage",
+    "v1.4.1-connection-stage": "./scripts/run_v14_connection_gate.sh --v1.4.1-stage",
 }
 AGGREGATE = "v14_connection_sweep_clean"
 

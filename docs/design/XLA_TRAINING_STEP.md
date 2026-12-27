@@ -2,7 +2,7 @@
 kind: reference
 status: current
 owner-area: gpu
-since: v1.4.1-abi
+since: v1.4.1-connection
 sources:
   - inc/eshkol/backend/xla/training_step_lowering.h
   - lib/backend/xla/training_step_lowering.cpp

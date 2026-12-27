@@ -10,7 +10,7 @@ import argparse
 import os
 import sys
 
-BASELINE_VM_WASM_BYTES = 2095544  # v1.4.1-abi OALR ABI v2 + VM parity baseline (build/eshkol-vm-product.wasm)
+BASELINE_VM_WASM_BYTES = 2095544  # v1.4.1-connection OALR ABI v2 + VM parity baseline (build/eshkol-vm-product.wasm)
 MAX_GROWTH_RATIO = 1.05           # hard +5% ceiling per ADR-0064
 
 

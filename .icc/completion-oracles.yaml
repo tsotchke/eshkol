@@ -2159,7 +2159,7 @@ oracles:
   # and does not commit the project to either branch of that ruling.
   # -----------------------------------------------------------------
   - name: v1.4-connection
-    aliases: [v1.4.0-connection, v1.4, v1.4-release, release-1.4, connection]
+    aliases: [v1.4.0-connection, v1.4.1-connection, v1.4, v1.4-release, release-1.4, connection]
     requires:
       - runtime_event:
           event_kinds: [vm_parity]
@@ -2894,7 +2894,7 @@ oracles:
         label: 'Manifolds glued from charts (ADR-0018 amendment): core.manifold.atlas checks the cocycle condition and the chain rule of transition Jacobians exactly on exact atlases and to a stated tolerance on float ones, with core.sheaf obstructions as witnesses; the stereographic sphere atlas and the ball/half-space atlas contain the ADR-0018 chart and agree with core.manifold and core.curvature, with the K = 0 contract preserved; w1 and Cech and derived cohomology of the nerve with constant and orientation coefficients on triangulated surfaces; manifold_atlas_jit/aot, signed_curvature_jit/aot and the manifold.md examples all pass'
         action: ./scripts/run_manifold_atlas_gate.sh
 
-  - name: v1.4.1-abi-stage
+  - name: v1.4.1-connection-stage
     requires:
       - runtime_event:
           event_kinds: [v1_4_connection]

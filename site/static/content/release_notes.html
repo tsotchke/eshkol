@@ -1,7 +1,7 @@
-<h1 id="eshkol-v141-abi--release-notes">Eshkol v1.4.1-abi — Release Notes</h1>
+<h1 id="eshkol-v141-connection--release-notes">Eshkol v1.4.1-connection — Release Notes</h1>
 <p><strong>Status:</strong> PREPARED FOR PUBLICATION. <strong>Release date:</strong> Wednesday, December 23, 2026.</p>
 <p>The release configuration passes CTest 1,904/1,904 and VM parity differential 520/520 with zero waivers.</p>
-<h3 id="highlights-in-v141-abi">Highlights in <code>v1.4.1-abi</code></h3>
+<h3 id="highlights-in-v141-connection">Highlights in <code>v1.4.1-connection</code></h3>
 <ul>
 <li><strong>OALR ABI v2 Default (<code>ADR-0012</code> Stages 0–6):</strong> 32-byte / 16-byte-aligned object headers (<code>ESHKOL_MEMORY_ABI_V2=ON</code> default, <code>-DESHKOL_MEMORY_ABI_V2=OFF</code> rollback verified), thread-safe <code>layout_registry.c</code> with startup completeness verification and 100% <code>evac_kind_for</code> LEAF cross-check, family-aware callable layout stamping, per-thread object-id block allocation, and cross-ABI ESKB rejection.</li>
 <li><strong>Complete Packaged Embedding SDK:</strong> <code>Eshkol::eshkol</code> and <code>Eshkol::ffi</code> CMake targets + <code>pkg-config</code> (<code>eshkol.pc</code>, <code>eshkol-ffi.pc</code>) with <code>ESHKOL_MEMORY_ABI_V2_ENABLED=1</code> propagation, public ABI headers (<code>eshkol.h</code>, <code>memory_abi_v2.h</code>, <code>abi_fingerprint.h</code>), and isolated <code>cold_embedding_sdk_install_test</code>.</li>

@@ -161,7 +161,7 @@
 ;; subset the verifier evaluates.
 
 ;; BEGIN RELEASE FACTS
-(define release-tag "v1.4.1-abi")
+(define release-tag "v1.4.1-connection")
 (define release-download-base
   (string-append "https://github.com/tsotchke/eshkol/releases/download/" release-tag "/"))
 (define release-linux-asset
