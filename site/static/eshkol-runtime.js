@@ -2303,6 +2303,15 @@ class EshkolRuntime {
                 // degraded the same way.
                 eshkol_deep_equal: () => 0,
                 eshkol_type_error: () => { throw new Error('Eshkol type error (WASM stub)'); },
+                eshkol_ffi_pointer_arg_type_error: (externPtr, _realPtr, argPos, declaredPtr, observedType, _observedBits) => {
+                    const ext = externPtr ? this.readString(Number(externPtr)) : '?';
+                    const decl = declaredPtr ? this.readString(Number(declaredPtr)) : 'ptr';
+                    throw new Error(`Eshkol FFI pointer type error in ${ext} arg ${argPos}: expected ${decl}, got tag ${observedType}`);
+                },
+                eshkol_limit_poll_interrupt: () => {
+                    if (this._interrupted) throw new Error('Eshkol execution interrupted');
+                },
+                eshkol_stack_guard_check: () => {},
                 eshkol_shape_error: () => { throw new Error('Eshkol shape error (WASM stub)'); },
                 eshkol_tensor_result_dtype_binary: (r) => r,
                 eshkol_tensor_result_dtype_unary: (r) => r,

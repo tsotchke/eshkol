@@ -608,6 +608,9 @@ if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/ji
         tests/toolchain/jit_aarch64_coff_target_config_test.cpp
         lib/repl/jit_coff_memory_manager.cpp)
     target_compile_features(jit_aarch64_coff_target_config_test PRIVATE cxx_std_17)
+    if(LLVM_CXXFLAGS_LIST)
+        target_compile_options(jit_aarch64_coff_target_config_test PRIVATE ${LLVM_CXXFLAGS_LIST})
+    endif()
     target_include_directories(jit_aarch64_coff_target_config_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/repl)
     eshkol_target_llvm_includes(jit_aarch64_coff_target_config_test)

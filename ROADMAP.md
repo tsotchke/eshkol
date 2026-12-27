@@ -41,6 +41,17 @@
 >   two views of the same plan and must not diverge; see "ADR-0000 stage
 >   attainment" below for the honest current-attainment reconciliation
 >   between them.
+> - [`docs/design/adr/0067-executable-mir-llvm-independence-and-lisp-unification.md`](docs/design/adr/0067-executable-mir-llvm-independence-and-lisp-unification.md) —
+>   the canonical post-`v1.4.1-connection` architecture program uniting
+>   **Executable MIR**, **LLVM Independence** (Option E: LLVM-free core/VM →
+>   C11 AOT → Quickened VM + Copy-and-Patch Baseline JIT → optional out-of-process
+>   LLVM `-O3` plugin), **Lisp-Family Unification** (`#lang cl`, `#lang clj`,
+>   Racket `syntax-case`, Conditions & Restarts, CLOS, hybrid `region`/`shared`/`managed`
+>   memory with `no-gc` guarantee), **ADR-0066** split into three parallel programs,
+>   and the cross-ecosystem requirements matrix for **Noesis**, **Selene**,
+>   **Eshkol Utilities** (`eshkol-pkg`, `eshkol-lsp`, SWANK/nREPL, Fieldbook,
+>   PAIP/SICP/`eshkol-blc`), and **the Bridge** (`.eski`, `Eshkol::ffi`,
+>   C11/Fortran/Python/WASM/ICC), sequenced across **Phases 0–11**.
 >
 > When any of those docs disagrees with this one, this one is correct
 > and the others should be updated.
