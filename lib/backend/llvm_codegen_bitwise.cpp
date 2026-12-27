@@ -397,6 +397,43 @@ Value* EshkolLLVMCodeGen::codegenSymbolToString(const eshkol_operations_t* op) {
         if (!tv.llvm_value) return nullptr;
         Value* arg = typedValueToTaggedValue(tv);
 
+        // PAIP Ch 10 (ICC 22713/22715): validate runtime tag before dereferencing.
+        // Logic variables (?x) have ESHKOL_VALUE_LOGIC_VAR with integer var_id in
+        // data.int_val — resolve via eshkol_logic_var_name() to match VM parity ("?x").
+        // Non-symbol / non-logic-var values raise a clean type error instead of SIGSEGV.
+        Function* cur_fn = builder->GetInsertBlock()->getParent();
+        Value* base_type = tagged_->getBaseType(tagged_->getType(arg));
+        Value* is_lvar = builder->CreateICmpEQ(
+            base_type, ConstantInt::get(int8_type, ESHKOL_VALUE_LOGIC_VAR), "sym2str_is_lvar");
+
+        BasicBlock* lvar_bb = BasicBlock::Create(*context, "sym2str_lvar", cur_fn);
+        BasicBlock* sym_bb = BasicBlock::Create(*context, "sym2str_sym", cur_fn);
+        BasicBlock* merge_bb = BasicBlock::Create(*context, "sym2str_merge", cur_fn);
+        builder->CreateCondBr(is_lvar, lvar_bb, sym_bb);
+
+        // Branch 1: ESHKOL_VALUE_LOGIC_VAR -> eshkol_logic_var_name(var_id)
+        builder->SetInsertPoint(lvar_bb);
+        Value* var_id = unpackInt64FromTaggedValue(arg);
+        FunctionType* lv_name_ty = FunctionType::get(builder->getPtrTy(), {int64_type}, false);
+        FunctionCallee lv_name_fn = module->getOrInsertFunction("eshkol_logic_var_name", lv_name_ty);
+        Value* lv_cstr = builder->CreateCall(lv_name_fn, {var_id}, "lv_name");
+        FunctionType* strlen_ty = FunctionType::get(int64_type, {builder->getPtrTy()}, false);
+        FunctionCallee strlen_fn = module->getOrInsertFunction("strlen", strlen_ty);
+        Value* lv_len = builder->CreateCall(strlen_fn, {lv_cstr}, "lv_len");
+        Value* lv_arena = getArenaPtr();
+        Value* lv_new_str = builder->CreateCall(mem->getArenaAllocateStringWithHeader(),
+            {lv_arena, lv_len});
+        Value* lv_copy_len = builder->CreateAdd(lv_len, ConstantInt::get(int64_type, 1));
+        builder->CreateMemCpy(lv_new_str, MaybeAlign(1), lv_cstr, MaybeAlign(1), lv_copy_len);
+        Value* lv_packed = tagged_->packHeapPtr(lv_new_str);
+        BasicBlock* lvar_end_bb = builder->GetInsertBlock();
+        builder->CreateBr(merge_bb);
+
+        // Branch 2: HEAP_SUBTYPE_SYMBOL (fail-closed type check for any other type)
+        builder->SetInsertPoint(sym_bb);
+        tagged_->requireContainer(arg, eshkol::TaggedValueCodegen::containerBit(HEAP_SUBTYPE_SYMBOL),
+                                  "symbol->string", "symbol");
+
         // Get pointer to symbol data (points directly to string chars)
         Value* ptr_int = unpackInt64FromTaggedValue(arg);
         Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
@@ -420,8 +457,15 @@ Value* EshkolLLVMCodeGen::codegenSymbolToString(const eshkol_operations_t* op) {
         // Copy length+1 bytes to include null terminator
         Value* copy_len = builder->CreateAdd(length, ConstantInt::get(int64_type, 1));
         builder->CreateMemCpy(new_str, MaybeAlign(1), ptr, MaybeAlign(1), copy_len);
+        Value* sym_packed = tagged_->packHeapPtr(new_str);
+        BasicBlock* sym_end_bb = builder->GetInsertBlock();
+        builder->CreateBr(merge_bb);
 
-        return tagged_->packHeapPtr(new_str);
+        builder->SetInsertPoint(merge_bb);
+        PHINode* phi = builder->CreatePHI(tagged_value_type, 2, "sym2str_res");
+        phi->addIncoming(lv_packed, lvar_end_bb);
+        phi->addIncoming(sym_packed, sym_end_bb);
+        return phi;
     }
 
 Value* EshkolLLVMCodeGen::codegenStringToSymbol(const eshkol_operations_t* op) {

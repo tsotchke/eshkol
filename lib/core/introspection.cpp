@@ -11,6 +11,7 @@
  */
 
 #include <eshkol/core/introspection.h>
+#include <eshkol/core/logic.h>
 #include <eshkol/frontend/ast_strings.h>
 #include <eshkol/core/sexp_to_ast.h>
 #include <eshkol/core/eval_bridge.h>
@@ -543,11 +544,15 @@ eshkol_closure_t* eshkol_get_closure(eshkol_tagged_value_t value) {
  * @return String representation, or a null value if @p symbol is not a symbol.
  */
 eshkol_tagged_value_t eshkol_symbol_to_string(eshkol_tagged_value_t symbol, void* arena) {
-    if (!is_symbol(symbol)) {
+    const char* sym_name = nullptr;
+    if (ESHKOL_GET_BASE_TYPE(symbol.type) == ESHKOL_VALUE_LOGIC_VAR) {
+        sym_name = eshkol_logic_var_name(static_cast<uint64_t>(symbol.data.int_val));
+    } else if (is_symbol(symbol)) {
+        sym_name = static_cast<const char*>(get_ptr(symbol));
+    } else {
         return make_null();
     }
 
-    const char* sym_name = static_cast<const char*>(get_ptr(symbol));
     if (!sym_name) {
         return make_null();
     }

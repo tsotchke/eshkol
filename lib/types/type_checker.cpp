@@ -1314,7 +1314,16 @@ TypeCheckResult TypeChecker::synthesizeVariable(eshkol_ast_t* expr) {
                                       /*is_variadic=*/true));
         }
         if (name == "error" || name == "list" || name == "vector" || name == "string" ||
-            name == "format") {
+            name == "format" ||
+            name == "cons" || name == "car" || name == "cdr" ||
+            name == "set-car!" || name == "set-cdr!" ||
+            name == "caar" || name == "cadr" || name == "cdar" || name == "cddr" ||
+            name == "pair?" || name == "null?" || name == "list?" ||
+            name == "eq?" || name == "eqv?" || name == "equal?" || name == "not" ||
+            name == "symbol?" || name == "logic-var?" ||
+            name == "symbol->string" || name == "string->symbol" ||
+            name == "make-vector" || name == "vector-ref" ||
+            name == "vector-set!" || name == "vector-length") {
             return TypeCheckResult::ok(
                 env_.makeFunctionType({BuiltinTypes::Value}, BuiltinTypes::Value,
                                       /*is_variadic=*/true));
