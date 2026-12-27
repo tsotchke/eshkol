@@ -311,6 +311,13 @@ int main() {
         "tail_rec_100k",
         "(define (sum-loop n acc) (if (= n 0) acc (sum-loop (- n 1) (+ acc n)))) (sum-loop 100000 0)",
         5000050000LL);
+    /* Mutual tail recursion (100,000 depth via O(1)-stack trampoline in C11 + OP_TAIL_CALL in VM!) */
+    check_differential_int(
+        "mutual_tail_100k",
+        "(define (my-even n) (if (= n 0) 1 (my-odd (- n 1)))) "
+        "(define (my-odd n) (if (= n 0) 0 (my-even (- n 1)))) "
+        "(+ (my-even 100000) (* 10 (my-odd 99999)))",
+        11);
 
     /* Float math in C11 AOT */
     check_c11_float("float_sqrt", "(+ (sqrt 9.0) (* 2.5 4.0))", 13.0);

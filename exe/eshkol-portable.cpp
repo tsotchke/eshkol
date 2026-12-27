@@ -145,6 +145,54 @@ int main(int argc, char** argv) {
             std::cout << eshkol::mir::print_mir_module(mres.module);
             return 0;
         }
+        if (std::strcmp(arg, "--compile-c11") == 0 && i + 2 < argc) {
+            const char* out_bin = argv[++i];
+            const char* in_path = argv[++i];
+            std::ifstream ifs(in_path);
+            if (!ifs) {
+                std::cerr << "eshkol-portable: cannot open " << in_path << "\n";
+                return 1;
+            }
+            std::ostringstream oss;
+            oss << ifs.rdbuf();
+            auto forms = parse_source_text(oss.str());
+            HirElaborator elab;
+            HirModule mod = elab.elaborate(forms);
+            HirVerifier hv;
+            if (!hv.verify(mod).ok) {
+                std::cerr << "eshkol-portable: HIR verification failed\n";
+                return 1;
+            }
+            HirEraser eraser;
+            mod = eraser.erase(mod);
+            eshkol::mir::HirLowerMIR ml;
+            auto mres = ml.lower(mod);
+            if (!mres.ok) {
+                std::cerr << "eshkol-portable MIR error: " << mres.error << "\n";
+                return 1;
+            }
+            eshkol::mir::MirLowerC11 c11;
+            auto cres = c11.emit(mres.module);
+            if (!cres.ok) {
+                std::cerr << "eshkol-portable C11 error: " << cres.error << "\n";
+                return 1;
+            }
+            std::string tmp_c = std::string(out_bin) + ".mir.c";
+            {
+                std::ofstream ofs(tmp_c);
+                ofs << cres.c_source;
+            }
+            std::string inc_flag =
+#ifdef ESHKOL_SOURCE_INC_DIR
+                std::string("-I\"") + ESHKOL_SOURCE_INC_DIR + "\" ";
+#else
+                std::string("-Iinc ");
+#endif
+            std::string cmd = "cc -std=c11 -O2 " + inc_flag + "\"" + tmp_c + "\" -o \"" + out_bin + "\" -lm";
+            int rc = std::system(cmd.c_str());
+            std::remove(tmp_c.c_str());
+            return rc == 0 ? 0 : 1;
+        }
         if (std::strcmp(arg, "--emit-c11") == 0 && i + 1 < argc) {
             const char* in_path = argv[++i];
             std::ifstream ifs(in_path);

@@ -3566,3 +3566,29 @@ jobs:
         with:
           path: /usr/local/opt/eshkol-llvm@21
           key: macos-x64-llvm-${{ env.WINDOWS_LLVM_SDK_VERSION }}-core-v1
+
+  portable-nollvm:
+    name: portable-nollvm
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install minimal build tools (ZERO LLVM)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+      - name: Configure & Build (-DESHKOL_ENABLE_LLVM=OFF)
+        run: |
+          cmake -S . -B build-nollvm -G Ninja -DESHKOL_ENABLE_LLVM=OFF
+          cmake --build build-nollvm -j4
+      - name: Verify Zero LLVM Linkage & Run Portable Tests
+        run: |
+          if ldd build-nollvm/eshkol-portable build-nollvm/eshkol-vm-standalone | grep -i llvm; then
+            echo "ERROR: portable LLVM-free binary linked libLLVM!" >&2
+            exit 1
+          fi
+          test "$(./build-nollvm/eshkol-portable -e '(if 0 42 99)')" = "42"
+          ./build-nollvm/eshkol-portable --describe --json | head -c 200
+          ctest --test-dir build-nollvm --output-on-failure -V

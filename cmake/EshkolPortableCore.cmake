@@ -235,6 +235,9 @@ target_link_libraries(eshkol-vm-standalone PRIVATE eshkol-portable-core)
 add_executable(eshkol-portable
     "${CMAKE_CURRENT_SOURCE_DIR}/exe/eshkol-portable.cpp"
 )
+target_compile_definitions(eshkol-portable PRIVATE
+    ESHKOL_SOURCE_INC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/inc"
+)
 target_link_libraries(eshkol-portable PRIVATE eshkol-vm-static)
 
 # Phase 1 verification test: real Eshkol source -> Typed HIR -> ESKB -> production VM (zero LLVM)

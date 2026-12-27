@@ -355,11 +355,24 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                     }
                     case MirOp::CallDirect: {
                         const MirFunction& callee = mod.functions[ins.callee_fn];
-                        os << "    " << val_name(ins.result) << " = " << fn_worker_name(callee) << "(ctx";
+                        os << "    {\n"
+                           << "        " << c_type_for(callee.return_type) << " __r = "
+                           << fn_worker_name(callee) << "(ctx";
                         for (size_t i = 0; i < ins.operands.size(); ++i) {
                             os << ", " << op_str(i);
                         }
-                        os << ");\n";
+                        os << ");\n"
+                           << "        if (ctx->tail.active) {\n"
+                           << "            eshkol_mir_results_t __tr = {0};\n"
+                           << "            while (ctx->tail.active) {\n"
+                           << "                eshkol_mir_tail_target_t __t = ctx->tail;\n"
+                           << "                ctx->tail.active = false;\n"
+                           << "                __t.fn(ctx, __t.args, __t.argc, &__tr);\n"
+                           << "            }\n"
+                           << "            __r = " << unbox_expr(callee.return_type, "__tr.inline_vals[0]") << ";\n"
+                           << "        }\n"
+                           << "        " << val_name(ins.result) << " = __r;\n"
+                           << "    }\n";
                         break;
                     }
                     case MirOp::Print:
@@ -403,6 +416,20 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                             os << "        " << val_name(fn.params[i].value_id) << " = __t" << i << ";\n";
                         }
                         os << "        goto __tail_entry;\n    }\n";
+                    } else if (term.values.size() <= 8u) {
+                        /* Mutual tail-call trampoline: O(1) C stack even at -O0! */
+                        os << "    ctx->tail.active = true;\n"
+                           << "    ctx->tail.fn = " << fn_entry_name(callee) << ";\n"
+                           << "    ctx->tail.argc = " << term.values.size() << "u;\n";
+                        for (size_t i = 0; i < term.values.size(); ++i) {
+                            MirType at = vtypes.count(term.values[i]) ? vtypes.at(term.values[i]) : MirType::I64;
+                            os << "    ctx->tail.args[" << i << "] = "
+                               << box_expr(at, val_name(term.values[i])) << ";\n";
+                        }
+                        if (fn.return_type == MirType::Void) os << "    return;\n";
+                        else if (fn.return_type == MirType::Value) os << "    return eshkol_mir_make_unit();\n";
+                        else if (fn.return_type == MirType::Bool) os << "    return false;\n";
+                        else os << "    return 0;\n";
                     } else {
                         os << "    return " << fn_worker_name(callee) << "(ctx";
                         for (MirValueId av : term.values) os << ", " << val_name(av);
@@ -449,6 +476,11 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
            << "    eshkol_mir_ctx_t ctx = { ESHKOL_MIR_ABI_VERSION, 1u, NULL, &host_ops, {false, NULL, 0, {{0}}}, NULL };\n"
            << "    eshkol_mir_results_t out = {0};\n"
            << "    eshkol_mir_status_t st = esh_fn_table[" << mod.entry_function << "](&ctx, NULL, 0, &out);\n"
+           << "    while (st == ESHKOL_MIR_OK && ctx.tail.active) {\n"
+           << "        eshkol_mir_tail_target_t t = ctx.tail;\n"
+           << "        ctx.tail.active = false;\n"
+           << "        st = t.fn(&ctx, t.args, t.argc, &out);\n"
+           << "    }\n"
            << "    if (st != ESHKOL_MIR_OK) return (int)st;\n";
         if (opts.print_entry_result) {
             os << "    if (out.count > 0) esh_default_print(&ctx, out.inline_vals[0]);\n";
