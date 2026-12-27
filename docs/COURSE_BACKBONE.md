@@ -1,3 +1,16 @@
+---
+kind: guide
+status: current
+owner-area: docs
+since: v1.4.1-connection
+sources:
+  - site/static/course-kit/course-manifest.json
+  - site/static/course-kit/vm-worker.js
+  - site/static/course-kit/permalink.js
+  - site/static/course-kit/course-harness.esk
+  - site/static/course-kit/verify_course.py
+---
+
 # Interactive Courses & Shared Course Backbone
 
 Eshkol ships a unified, 100% dogfooded interactive course and verification backbone hosted directly on **`eshkol.ai/course-kit/`**. Every course site compiles its reader, labs, and exercises from Pure Eshkol to WebAssembly and runs against the same pinned Eshkol VM and cross-platform native compiler.
