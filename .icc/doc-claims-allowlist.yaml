@@ -1,91 +1,90 @@
 schema_version: 1
 description: 'Allowlist for icc doc-typed-claims ''wrong'' findings that are not real documentation defects. Consumed
-  by the doc-typed-claims-residual release-oracle criterion: final_wrong_count MUST equal len(entries) here plus
-  any open build-item count, with zero unexplained remainder. Each entry names the exact claim_id (stable hash from
-  the icc doc-typed-claims JSON output) plus path:line so a re-run can be cross-checked without re-deriving the
-  reasoning. Two dispositions live here: EXEMPT-HISTORICAL (a dated CHANGELOG/RELEASE_NOTES/ROADMAP-[x]/dated-report
-  row describing a past point-in-time fact, correct as written, now superseded by later code changes) and DETECTOR-MISATTRIBUTION
-  (the underlying doc text is accurate but icc doc-typed-claims bound the wrong subject file to a numeric/file_path
-  claim -- see reason for the specific detector gap).'
+  by the doc-typed-claims-residual release-oracle criterion: final_wrong_count MUST equal len(entries) here plus any
+  open build-item count, with zero unexplained remainder. Each entry names the exact claim_id (stable hash from the icc
+  doc-typed-claims JSON output) plus path:line so a re-run can be cross-checked without re-deriving the reasoning. Two
+  dispositions live here: EXEMPT-HISTORICAL (a dated CHANGELOG/RELEASE_NOTES/ROADMAP-[x]/dated-report row describing
+  a past point-in-time fact, correct as written, now superseded by later code changes) and DETECTOR-MISATTRIBUTION (the
+  underlying doc text is accurate but icc doc-typed-claims bound the wrong subject file to a numeric/file_path claim
+  -- see reason for the specific detector gap).'
 generated_at: '2026-08-28T00:00:00Z'
-generated_from: icc doc-typed-claims --repo eshkol-pr416-reconcile --format json, final integrated worktree based
-  on HEAD eec11a1c with current source measurements (llvm_codegen.cpp 42,974; CMakeLists.txt 6,484)
-pruned_at: '2026-09-10'
+generated_from: icc doc-typed-claims --repo eshkol-pr416-reconcile --format json, final integrated worktree based on
+  HEAD eec11a1c with current source measurements (llvm_codegen.cpp 42,974; CMakeLists.txt 6,484)
+pruned_at: '2026-12-27'
 pruned_from: 'v1.3.5 astra doc-typed-claims residual pass (integration/astra-v135 at 51defcf7): icc doc-typed-claims
-  --repo eshkol-docclaims --claim-limit 20000 --finding-limit 500 --format json measured 123 wrong claims. 70 were
-  already explained (matched an existing entry by claim_id or by stable_claim_key, since path/claim_type/subject/value
-  survive line drift). 10 entries no longer matched any wrong claim by id or stable key (their docs had since been
-  edited past the family-sum figures those entries covered) and were pruned as stale: 087d62425e080072, 13cf576bd7e04f5e,
-  17ba9efe46713c32, 43c73baba4c6e949, 58dfe5d30488a0ac, 61a139e8e6931ba2, 833412e8afc88a38, bc208cd31d19aaf0, c958a66a92346a68,
-  d58186fc8cf5256c. Of the 53 unexplained: 4 (docs/design/adr/0006-language-conformance-modules.md, citing tests/modules/visibility_fail_test.esk
-  and lib/backend/call_apply_codegen.cpp) are a dated audit pinned to commit 4bf871a0, verified in range at that
-  commit and superseded by later rewrites on this branch -- added here as EXEMPT-HISTORICAL. 1 (CMakeLists.txt:1304,
-  lib/backend/xla/pjrt_client.cpp) cites a real file that exists only on unmerged feat/xla-* branches, not on integration/astra-v135
-  -- filed as DOC-DEBT DD-14 instead of allowlisted. The remaining 48 were plain current-size claims that the codebase
-  had grown past, corrected directly in the doc text (README.md, docs/API_REFERENCE.md, docs/DESIGN.md, docs/ESHKOL_V1_ARCHITECTURE.md,
-  docs/FEATURE_MATRIX.md, docs/breakdown/{COMPILER_ARCHITECTURE,DEVELOPER_TOOLS,OVERVIEW,REPL_JIT,SCHEME_COMPATIBILITY,XLA_BACKEND}.md,
-  docs/design/AUDIT_2026_08_25_RESOLUTION.md) rather than allowlisted, per the standing DD-01 convention that correcting
-  a groundable claim beats exempting it. Net: 77 kept + 4 added = 81 entries, reconciling exactly against 70 explained
-  + 4 new EXEMPT-HISTORICAL + 1 DOC-DEBT + 48 doc corrections = 123. 2026-09-13: db85666284b594af (docs/design/adr/0006-language-conformance-modules.md:222,
-  lib/backend/call_apply_codegen.cpp:1129) pruned as stale -- the file has grown back to 1,150 lines, so icc doc-typed-claims
-  now grounds the claim and it no longer matches any wrong claim by id or stable key. 80 entries remain. 2026-09-17:
-  bcd4c6dbe5584069 (docs/DESIGN.md:252, lib/backend/eshkol_vm.c family aggregate 51,092) pruned as stale -- docs/DESIGN.md
-  no longer states that aggregate, icc doc-typed-claims grounds the remaining eshkol_vm.c figure (2,850 lines),
-  and the entry matches no wrong claim by id or by stable key. 79 entries remain.'
+  --repo eshkol-docclaims --claim-limit 20000 --finding-limit 500 --format json measured 123 wrong claims. 70 were already
+  explained (matched an existing entry by claim_id or by stable_claim_key, since path/claim_type/subject/value survive
+  line drift). 10 entries no longer matched any wrong claim by id or stable key (their docs had since been edited past
+  the family-sum figures those entries covered) and were pruned as stale: 087d62425e080072, 13cf576bd7e04f5e, 17ba9efe46713c32,
+  43c73baba4c6e949, 58dfe5d30488a0ac, 61a139e8e6931ba2, 833412e8afc88a38, bc208cd31d19aaf0, c958a66a92346a68, d58186fc8cf5256c.
+  Of the 53 unexplained: 4 (docs/design/adr/0006-language-conformance-modules.md, citing tests/modules/visibility_fail_test.esk
+  and lib/backend/call_apply_codegen.cpp) are a dated audit pinned to commit 4bf871a0, verified in range at that commit
+  and superseded by later rewrites on this branch -- added here as EXEMPT-HISTORICAL. 1 (CMakeLists.txt:1304, lib/backend/xla/pjrt_client.cpp)
+  cites a real file that exists only on unmerged feat/xla-* branches, not on integration/astra-v135 -- filed as DOC-DEBT
+  DD-14 instead of allowlisted. The remaining 48 were plain current-size claims that the codebase had grown past, corrected
+  directly in the doc text (README.md, docs/API_REFERENCE.md, docs/DESIGN.md, docs/ESHKOL_V1_ARCHITECTURE.md, docs/FEATURE_MATRIX.md,
+  docs/breakdown/{COMPILER_ARCHITECTURE,DEVELOPER_TOOLS,OVERVIEW,REPL_JIT,SCHEME_COMPATIBILITY,XLA_BACKEND}.md, docs/design/AUDIT_2026_08_25_RESOLUTION.md)
+  rather than allowlisted, per the standing DD-01 convention that correcting a groundable claim beats exempting it. Net:
+  77 kept + 4 added = 81 entries, reconciling exactly against 70 explained + 4 new EXEMPT-HISTORICAL + 1 DOC-DEBT + 48
+  doc corrections = 123. 2026-09-13: db85666284b594af (docs/design/adr/0006-language-conformance-modules.md:222, lib/backend/call_apply_codegen.cpp:1129)
+  pruned as stale -- the file has grown back to 1,150 lines, so icc doc-typed-claims now grounds the claim and it no
+  longer matches any wrong claim by id or stable key. 80 entries remain. 2026-09-17: bcd4c6dbe5584069 (docs/DESIGN.md:252,
+  lib/backend/eshkol_vm.c family aggregate 51,092) pruned as stale -- docs/DESIGN.md no longer states that aggregate,
+  icc doc-typed-claims grounds the remaining eshkol_vm.c figure (2,850 lines), and the entry matches no wrong claim by
+  id or by stable key. 79 entries remain.'
 regenerated_at: '2026-08-28'
-regenerated_from: 'DD-01 closure (2026-08-28): icc doc-typed-claims --repo eshkol-ledger-debt --claim-limit 20000
-  --finding-limit 2000 --format json at c459f292 + this fix''s own doc corrections, measured final_wrong_count=76
-  (all retained entries have a reviewed disposition and stable claim fields -- claim_id is a hash over path+line+value,
-  and CHANGELOG.md/ROADMAP.md/the press sheet all grew new content ABOVE these dated entries between 2026-08-14
-  and 2026-08-26, shifting their line numbers and therefore their hashes with no change in the underlying reasoning).
-  Of the 35 "unexplained" wrong findings measured against the 2026-08-14 allowlist: 8 were exactly those drifted
-  entries, re-hashed here in place (same disposition and reasoning, updated path:line:claim_id, cross-referencing
-  the superseded id); the other 27 were plain current-size claims in reference/architecture docs (README.md, docs/API_REFERENCE.md,
-  docs/DESIGN.md, docs/ESHKOL_V1_ARCHITECTURE.md, docs/breakdown/{COMPILER_ARCHITECTURE,OVERVIEW,REPL_JIT, SCHEME_COMPATIBILITY,XLA_BACKEND}.md)
-  that the codebase had simply grown past -- corrected IN THE DOC TEXT to today''s measured line counts rather than
-  allowlisted, since an allowlist entry excuses a claim the detector cannot correctly ground, not a claim that is
-  simply stale and trivially fixable. This is why entries here (74) plus doc corrections (27) plus zero remaining
-  open build items reconciles exactly against the freshly measured 101.'
+regenerated_from: 'DD-01 closure (2026-08-28): icc doc-typed-claims --repo eshkol-ledger-debt --claim-limit 20000 --finding-limit
+  2000 --format json at c459f292 + this fix''s own doc corrections, measured final_wrong_count=76 (all retained entries
+  have a reviewed disposition and stable claim fields -- claim_id is a hash over path+line+value, and CHANGELOG.md/ROADMAP.md/the
+  press sheet all grew new content ABOVE these dated entries between 2026-08-14 and 2026-08-26, shifting their line numbers
+  and therefore their hashes with no change in the underlying reasoning). Of the 35 "unexplained" wrong findings measured
+  against the 2026-08-14 allowlist: 8 were exactly those drifted entries, re-hashed here in place (same disposition and
+  reasoning, updated path:line:claim_id, cross-referencing the superseded id); the other 27 were plain current-size claims
+  in reference/architecture docs (README.md, docs/API_REFERENCE.md, docs/DESIGN.md, docs/ESHKOL_V1_ARCHITECTURE.md, docs/breakdown/{COMPILER_ARCHITECTURE,OVERVIEW,REPL_JIT,
+  SCHEME_COMPATIBILITY,XLA_BACKEND}.md) that the codebase had simply grown past -- corrected IN THE DOC TEXT to today''s
+  measured line counts rather than allowlisted, since an allowlist entry excuses a claim the detector cannot correctly
+  ground, not a claim that is simply stale and trivially fixable. This is why entries here (74) plus doc corrections
+  (27) plus zero remaining open build items reconciles exactly against the freshly measured 101.'
 detector_fix_references:
 - gap: family-sum misattribution
-  detail: When a sentence states an aggregate line count across a list of files (e.g. 'totalling roughly N lines
-    across thirteen per-domain *_codegen.cpp modules'), doc-typed-claims binds N to a single file (usually the nearest
-    or last-named file in the sentence) instead of recognising the multi-file list and either (a) skipping the claim
-    as an aggregate, or (b) checking N against the summed line count of every named file.
+  detail: When a sentence states an aggregate line count across a list of files (e.g. 'totalling roughly N lines across
+    thirteen per-domain *_codegen.cpp modules'), doc-typed-claims binds N to a single file (usually the nearest or last-named
+    file in the sentence) instead of recognising the multi-file list and either (a) skipping the claim as an aggregate,
+    or (b) checking N against the summed line count of every named file.
   affected_count: 13
 - gap: cross-repo citation
-  detail: doc-typed-claims has no notion of a document that deliberately cites another repository's files (design
-    RFCs written against a dependency's source tree). Every non-indexed file_path claim is scored 'wrong' regardless
-    of whether the document states its cross-repo scope up front. A fix would let a doc declare its external repos
-    (front-matter or an inline marker) and skip grounding for citations under those roots.
+  detail: doc-typed-claims has no notion of a document that deliberately cites another repository's files (design RFCs
+    written against a dependency's source tree). Every non-indexed file_path claim is scored 'wrong' regardless of whether
+    the document states its cross-repo scope up front. A fix would let a doc declare its external repos (front-matter
+    or an inline marker) and skip grounding for citations under those roots.
   affected_count: 52
 - gap: ambiguous duplicate basename
   detail: 'Bare filename citations (no directory) fail to resolve to ''wrong'' when two or more files share a basename
-    anywhere in the tree, even when the surrounding document (an ADR''s own Scope: line, here) disambiguates which
-    one is meant. Fixed at the doc level in this pass by qualifying the citations with their directory; a detector
-    fix would prefer a directory named in the same document''s front-matter/Scope before giving up.'
+    anywhere in the tree, even when the surrounding document (an ADR''s own Scope: line, here) disambiguates which one
+    is meant. Fixed at the doc level in this pass by qualifying the citations with their directory; a detector fix would
+    prefer a directory named in the same document''s front-matter/Scope before giving up.'
   affected_count: 0
 - gap: estimate-vs-current-size claim-type confusion
-  detail: Prose estimating the size of code YET TO BE WRITTEN ('llvm_codegen.cpp additions (~4,000 lines)' inside
-    a 'Total estimated implementation' proposal) is parsed as a claim about the file's CURRENT total line count.
-    A fix would recognise 'additions'/'extensions'/'estimated' qualifiers and either skip the claim or classify
-    it as a distinct claim_type (e.g. 'estimated_addition') that current-size grounding does not apply to.
+  detail: Prose estimating the size of code YET TO BE WRITTEN ('llvm_codegen.cpp additions (~4,000 lines)' inside a 'Total
+    estimated implementation' proposal) is parsed as a claim about the file's CURRENT total line count. A fix would recognise
+    'additions'/'extensions'/'estimated' qualifiers and either skip the claim or classify it as a distinct claim_type
+    (e.g. 'estimated_addition') that current-size grounding does not apply to.
   affected_count: 3
 - gap: per-release delta vs current-total confusion
-  detail: 'Prose describing how many lines a SPECIFIC PAST RELEASE added (''v1.3.1-evolve added ... documentation
-    ... under inc/eshkol/ (~4,650 lines)'') is parsed as a claim about inc/eshkol/''s current total size. Same class
-    of fix as the estimate-vs-current-size gap: a claim scoped by a named past version should not be checked against
-    present-day totals.'
+  detail: 'Prose describing how many lines a SPECIFIC PAST RELEASE added (''v1.3.1-evolve added ... documentation ...
+    under inc/eshkol/ (~4,650 lines)'') is parsed as a claim about inc/eshkol/''s current total size. Same class of fix
+    as the estimate-vs-current-size gap: a claim scoped by a named past version should not be checked against present-day
+    totals.'
   affected_count: 2
 - gap: illustrative/hypothetical example read as a file citation
   detail: Prose using a made-up filename to illustrate a bug ('for a 3-line entry file requiring a module, the reported
     location was entry.esk:6:13') is parsed as a real file_path claim. A fix would recognise the illustrative framing
-    ('For a 3-line X file...', 'the reported location was') or require the cited file to appear elsewhere in the
-    document as a real artifact.
+    ('For a 3-line X file...', 'the reported location was') or require the cited file to appear elsewhere in the document
+    as a real artifact.
   affected_count: 1
 - gap: rhetorical line-count phrasing read as a LOC claim
-  detail: '''in N lines using X'' as a description of algorithmic conciseness is parsed as a total-file-line-count
-    claim, even when the same document''s explicit LOC column states the correct total two words later.'
+  detail: '''in N lines using X'' as a description of algorithmic conciseness is parsed as a total-file-line-count claim,
+    even when the same document''s explicit LOC column states the correct total two words later.'
   affected_count: 1
 entries:
 - claim_id: 4fa2ebbac3a918ae
@@ -95,10 +94,10 @@ entries:
   subject: entry.esk
   value: 6
   disposition: DETECTOR-MISATTRIBUTION
-  reason: illustrative/hypothetical example filename used to explain a diagnostic-location bug ("a 3-line entry
-    file... entry.esk:6:13") -- not a real file citation; no such file exists anywhere in the tree. Re-hashed 2026-08-28
-    (v1.3.5-evolve release documentation audit) -- same claim, line shifted from 1010 to 1119 as newer CHANGELOG
-    entries were prepended above it; superseded claim_ids 83e3d96767009590, 113a2c2fe899ec0a
+  reason: illustrative/hypothetical example filename used to explain a diagnostic-location bug ("a 3-line entry file...
+    entry.esk:6:13") -- not a real file citation; no such file exists anywhere in the tree. Re-hashed 2026-08-28 (v1.3.5-evolve
+    release documentation audit) -- same claim, line shifted from 1010 to 1119 as newer CHANGELOG entries were prepended
+    above it; superseded claim_ids 83e3d96767009590, 113a2c2fe899ec0a
 - claim_id: 5a5741f34d28a4d5
   path: CHANGELOG.md
   line: 1720
@@ -106,11 +105,11 @@ entries:
   subject: entry.esk
   value: 6
   disposition: DETECTOR-MISATTRIBUTION
-  reason: the same claim as 4fa2ebbac3a918ae, at the line it occupies once the v1.3.5-evolve CHANGELOG section is
-    in place (601 lines added above it on release/v135-cut). Both ids are carried so the gate is green whichever
-    branch is measured; the branch that does not match reports its entry as stale, which the gate treats as informational
-    rather than a failure. See BUILD ITEM D1 -- claim identity is a hash over path+line+value, so every dated historical
-    entry re-hashes on every release that grows the file above it.
+  reason: the same claim as 4fa2ebbac3a918ae, at the line it occupies once the v1.3.5-evolve CHANGELOG section is in
+    place (601 lines added above it on release/v135-cut). Both ids are carried so the gate is green whichever branch
+    is measured; the branch that does not match reports its entry as stale, which the gate treats as informational rather
+    than a failure. See BUILD ITEM D1 -- claim identity is a hash over path+line+value, so every dated historical entry
+    re-hashes on every release that grows the file above it.
 - claim_id: d1e20e2d36409aff
   path: CHANGELOG.md
   line: 2883
@@ -118,9 +117,9 @@ entries:
   subject: lib/backend/weight_matrices.c
   value: 3998
   disposition: EXEMPT-HISTORICAL
-  reason: dated CHANGELOG entry describing the file size at the historical "Restored weight_matrices.c" commit,
-    not a claim about current size. Re-hashed 2026-08-28 (v1.3.5-evolve release documentation audit) -- same claim,
-    line shifted from 2774 to 2883; superseded claim_ids 52bdbeafc5f0dae0, a40eeb1f4131fca1
+  reason: dated CHANGELOG entry describing the file size at the historical "Restored weight_matrices.c" commit, not a
+    claim about current size. Re-hashed 2026-08-28 (v1.3.5-evolve release documentation audit) -- same claim, line shifted
+    from 2774 to 2883; superseded claim_ids 52bdbeafc5f0dae0, a40eeb1f4131fca1
 - claim_id: 760c60c5555cae76
   path: CHANGELOG.md
   line: 3484
@@ -128,8 +127,7 @@ entries:
   subject: lib/backend/weight_matrices.c
   value: 3998
   disposition: EXEMPT-HISTORICAL
-  reason: the same claim as d1e20e2d36409aff, at the line it occupies with the v1.3.5-evolve CHANGELOG section in
-    place.
+  reason: the same claim as d1e20e2d36409aff, at the line it occupies with the v1.3.5-evolve CHANGELOG section in place.
 - claim_id: 6ee86ff8a787eb30
   path: CHANGELOG.md
   line: 2941
@@ -137,9 +135,9 @@ entries:
   subject: lib/backend/tensor_codegen.cpp
   value: 1280
   disposition: EXEMPT-HISTORICAL
-  reason: dated CHANGELOG entry describing the file size immediately after a specific historical extraction commit
-    ("now ~1,280 lines, down from 19,940"). Re-hashed 2026-08-28 (v1.3.5-evolve release documentation audit) --
-    same claim, line shifted from 2832 to 2941; superseded claim_ids 4e87c5b0975ac7f9, 0b957d56adc324fb
+  reason: dated CHANGELOG entry describing the file size immediately after a specific historical extraction commit ("now
+    ~1,280 lines, down from 19,940"). Re-hashed 2026-08-28 (v1.3.5-evolve release documentation audit) -- same claim,
+    line shifted from 2832 to 2941; superseded claim_ids 4e87c5b0975ac7f9, 0b957d56adc324fb
 - claim_id: 3c980e48a8222406
   path: CHANGELOG.md
   line: 3542
@@ -147,8 +145,7 @@ entries:
   subject: lib/backend/tensor_codegen.cpp
   value: 1280
   disposition: EXEMPT-HISTORICAL
-  reason: the same claim as 6ee86ff8a787eb30, at the line it occupies with the v1.3.5-evolve CHANGELOG section in
-    place.
+  reason: the same claim as 6ee86ff8a787eb30, at the line it occupies with the v1.3.5-evolve CHANGELOG section in place.
 - claim_id: b3063c1027206f10
   path: CHANGELOG.md
   line: 3740
@@ -156,9 +153,9 @@ entries:
   subject: lib/backend/eshkol_vm.c
   value: 8457
   disposition: EXEMPT-HISTORICAL
-  reason: dated CHANGELOG entry describing the monolithic VM file size at the historical "Dual Backend Architecture
-    (NEW)" entry, before the later vm_*.c module split. Re-hashed 2026-08-28 (v1.3.5-evolve release documentation
-    audit) -- same claim, line shifted from 3631 to 3740; superseded claim_ids c8a520fb5c6b3af7, bae9969294758239
+  reason: dated CHANGELOG entry describing the monolithic VM file size at the historical "Dual Backend Architecture (NEW)"
+    entry, before the later vm_*.c module split. Re-hashed 2026-08-28 (v1.3.5-evolve release documentation audit) --
+    same claim, line shifted from 3631 to 3740; superseded claim_ids c8a520fb5c6b3af7, bae9969294758239
 - claim_id: 8e3bd92292adb0c4
   path: CHANGELOG.md
   line: 4341
@@ -166,8 +163,7 @@ entries:
   subject: lib/backend/eshkol_vm.c
   value: 8457
   disposition: EXEMPT-HISTORICAL
-  reason: the same claim as b3063c1027206f10, at the line it occupies with the v1.3.5-evolve CHANGELOG section in
-    place.
+  reason: the same claim as b3063c1027206f10, at the line it occupies with the v1.3.5-evolve CHANGELOG section in place.
 - claim_id: a0378023ffba1503
   path: docs/V1.1_SCOPE.md
   line: 24
@@ -193,8 +189,8 @@ entries:
   value: 4000
   disposition: DETECTOR-MISATTRIBUTION
   reason: 'claim-type mismatch: "llvm_codegen.cpp additions (~4,000 lines)" is an ESTIMATE of new code to be written
-    for an unbuilt proposal ("Total estimated implementation: ~6,000-8,000 lines of new code"), not a claim about
-    the file''s current size'
+    for an unbuilt proposal ("Total estimated implementation: ~6,000-8,000 lines of new code"), not a claim about the
+    file''s current size'
 - claim_id: 0dd07fb1ecbc6ba5
   path: docs/future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md
   line: 1263
@@ -218,8 +214,8 @@ entries:
   subject: lib/backend/llvm_codegen.cpp
   value: 886
   disposition: EXEMPT-HISTORICAL
-  reason: dated ICC audit report (filename carries the audit date 2026-07-01); records a dead-code candidate size
-    as observed on that date
+  reason: dated ICC audit report (filename carries the audit date 2026-07-01); records a dead-code candidate size as
+    observed on that date
 - claim_id: c2cf0c34d2224438
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 33
@@ -228,10 +224,10 @@ entries:
   value: 124
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external
+    repo to confirm it.
 - claim_id: e45438e3f3b1692c
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 54
@@ -242,8 +238,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- src/applications/moonlab_api.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 59e98a877f6b0a47
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 61
@@ -254,8 +250,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: e6c150bf1b20328f
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 61
@@ -266,8 +262,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 05e5eae5e7f84ee6
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 84
@@ -278,8 +274,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 98d1c04c9eaf92cf
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 85
@@ -290,8 +286,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 7171fdb200d46702
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 86
@@ -302,8 +298,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- src/quantum/state.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: bed3cfe9bea19b2b
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 87
@@ -312,10 +308,10 @@ entries:
   value: 293
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 63cf69d05526c0a8
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 89
@@ -326,8 +322,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- src/applications/qrng.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: c7ead58d3626a5c8
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 100
@@ -338,8 +334,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: a55a152b833bbb29
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 101
@@ -350,8 +346,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: be0db6ad35ce77c8
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 103
@@ -360,10 +356,10 @@ entries:
   value: 79
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 48c069841035858d
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 105
@@ -372,10 +368,10 @@ entries:
   value: 140
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 96407b4d762636ac
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 107
@@ -384,10 +380,10 @@ entries:
   value: 382
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: cdcd8bbcdc311215
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 110
@@ -398,8 +394,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 75cda1ffed18bdab
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 111
@@ -410,8 +406,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_qrng_export.c
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: c406a270510b0873
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 116
@@ -422,8 +418,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 2589a2eddba23588
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 117
@@ -434,8 +430,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 2d521b9e044c61f5
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 120
@@ -444,10 +440,10 @@ entries:
   value: 373
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 451c201bb42ee66a
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 121
@@ -456,10 +452,10 @@ entries:
   value: 184
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: f0bc30de380edf60
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 122
@@ -468,10 +464,10 @@ entries:
   value: 238
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 7214304f6650fe9a
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 124
@@ -480,10 +476,10 @@ entries:
   value: 414
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- state.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: b219373911b26efd
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 135
@@ -492,10 +488,10 @@ entries:
   value: 293
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: e563158dacaba7eb
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 135
@@ -504,10 +500,10 @@ entries:
   value: 341
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gates.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: d9ab7387b2dd3c61
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 151
@@ -518,8 +514,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 4a438304a6eb28ad
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 155
@@ -530,8 +526,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: c962b7e94492e0f6
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 156
@@ -542,8 +538,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_qrng_export.c
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: e1d51f18807f1664
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 157
@@ -554,8 +550,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_export.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: e48de788867866dc
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 162
@@ -564,10 +560,10 @@ entries:
   value: 413
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 799df719fc64ee71
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 178
@@ -576,10 +572,10 @@ entries:
   value: 151
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- decoder_bench.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- decoder_bench.h is
+    a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external
+    repo to confirm it.
 - claim_id: 7a558119a9906686
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 179
@@ -590,8 +586,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vendor_noise_backend.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 75cace17b361ec93
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 203
@@ -600,10 +596,10 @@ entries:
   value: 52
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external
+    repo to confirm it.
 - claim_id: 9285dc4405f9cb06
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 208
@@ -612,10 +608,10 @@ entries:
   value: 59
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external
+    repo to confirm it.
 - claim_id: dd13073121d56e3b
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 213
@@ -624,10 +620,10 @@ entries:
   value: 124
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external
+    repo to confirm it.
 - claim_id: 816e906289536b35
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 216
@@ -636,10 +632,10 @@ entries:
   value: 50
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- gpu_eshkol.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external
+    repo to confirm it.
 - claim_id: 0ef0d728aa7cce7c
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 351
@@ -649,9 +645,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: d84f1512e6b72caf
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 351
@@ -661,9 +657,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 89150435041637a6
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 356
@@ -673,9 +669,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 23a1a893619cadd0
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 357
@@ -685,9 +681,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 724302936e59d127
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 358
@@ -697,9 +693,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 09e04df561ca1ce7
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 360
@@ -709,9 +705,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 8d7587c86e35df7f
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 360
@@ -721,9 +717,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: f6a75b0c8f92b59f
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 361
@@ -733,9 +729,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 7da553259cd9d296
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 365
@@ -746,8 +742,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- differentiable.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 0d87d2d183a531b1
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 367
@@ -758,8 +754,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- differentiable.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 7fdd337c0ea34139
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 370
@@ -769,9 +765,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 34d502424f3cf150
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 372
@@ -781,9 +777,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: a0bfb37f54dff14b
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 372
@@ -793,9 +789,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 6f16cf5621bf66c5
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 373
@@ -805,9 +801,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: a866c80f9bed7726
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 377
@@ -817,9 +813,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 743b2169ff763ea4
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 378
@@ -829,9 +825,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.c is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: 1d9e537fef63aebc
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 382
@@ -841,9 +837,9 @@ entries:
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- vqe.h is a Moonlab
-    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
-    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the
-    external repo to confirm it.
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: da33d3e92f2559cd
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 490
@@ -854,8 +850,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- moonlab_qrng_export.c
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: 226e14b04da104c3
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 549
@@ -866,8 +862,8 @@ entries:
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
     explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- src/applications/bell_test.h
     is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index
+    the external repo to confirm it.
 - claim_id: c6f626c533a17c8c
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 550
@@ -876,10 +872,10 @@ entries:
   value: 77
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- bell_test.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- bell_test.h is a
+    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external
+    repo to confirm it.
 - claim_id: d95e59fea1adcd44
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 552
@@ -888,10 +884,10 @@ entries:
   value: 404
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a
-    Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- qrng.h is a Moonlab
+    source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout, commit
+    f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external repo
+    to confirm it.
 - claim_id: f0f4013fd2654d71
   path: docs/design/MOONLAB_INTEGRATION.md
   line: 555
@@ -900,10 +896,10 @@ entries:
   value: 154
   disposition: DETECTOR-MISATTRIBUTION
   reason: cross-repo citation into the Moonlab quantum-simulator repo (github.com/tsotchke/moonlab); MOONLAB_INTEGRATION.md
-    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- health_tests.h
-    is a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local
-    checkout, commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot
-    index the external repo to confirm it.
+    explicitly states it 'cites the file and symbol it is grounded in, across four repositories' -- health_tests.h is
+    a Moonlab source/header, not present in the eshkol tree. Verified against the pinned Moonlab v1.2.0 tag (local checkout,
+    commit f8e55275) on 2026-10-09; the cited line is accurate against that tag even though icc cannot index the external
+    repo to confirm it.
 - claim_id: 3d1797ca622cd780
   path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
   line: 56
@@ -911,9 +907,9 @@ entries:
   subject: lib/core/model_io.cpp
   value: 880
   disposition: EXEMPT-HISTORICAL
-  reason: dated audit-resolution ledger entry recording the measured line count on 2026-08-25; the doc text now
-    reads "969 lines as of v1.3.6; 880 lines when this entry was written on 2026-08-25", so 880 is a correct historical
-    measurement, not a claim about the current file.
+  reason: dated audit-resolution ledger entry recording the measured line count on 2026-08-25; the doc text now reads
+    "969 lines as of v1.3.6; 880 lines when this entry was written on 2026-08-25", so 880 is a correct historical measurement,
+    not a claim about the current file.
 - claim_id: 444b7f4c10fce64f
   path: docs/V1.1_SCOPE.md
   line: 3
@@ -922,8 +918,8 @@ entries:
   value: 47407
   disposition: EXEMPT-HISTORICAL
   reason: The sentence identifies this as the historical v1.1.13-accelerate scope and explicitly dates the measurement
-    to 60f345def; `git show 60f345def:lib/backend/llvm_codegen.cpp | wc -l` returns 47,407. The candidate's later
-    source is 47,433.
+    to 60f345def; `git show 60f345def:lib/backend/llvm_codegen.cpp | wc -l` returns 47,407. The candidate's later source
+    is 47,433.
 - claim_id: e09239d0799e0e17
   path: docs/V1.1_SCOPE.md
   line: 3
@@ -940,8 +936,8 @@ entries:
   subject: lib/backend/weight_matrices.c
   value: 6800
   disposition: EXEMPT-HISTORICAL
-  reason: Historical v1.1-accelerate CHANGELOG bullet describing weight_matrices.c (~6,800 lines) at v1.1 release
-    time; current tree has grown to 7,649 lines at v1.4.0-connection.
+  reason: Historical v1.1-accelerate CHANGELOG bullet describing weight_matrices.c (~6,800 lines) at v1.1 release time;
+    current tree has grown to 7,649 lines at v1.4.0-connection.
 - claim_id: b22d949c6f6f3294
   path: docs/ESHKOL_LANGUAGE_GUIDE.md
   line: 1523
@@ -949,8 +945,8 @@ entries:
   subject: exe/
   value: 523000
   disposition: DETECTOR-MISATTRIBUTION
-  reason: 'Family-sum misattribution: sentence states ''the full C/C++/header implementation across lib/, inc/,
-    and exe/ totals ~517,000 lines''; detector binds 517,000 to exe/ alone (9,627 lines), the last-named directory.'
+  reason: 'Family-sum misattribution: sentence states ''the full C/C++/header implementation across lib/, inc/, and exe/
+    totals ~517,000 lines''; detector binds 517,000 to exe/ alone (9,627 lines), the last-named directory.'
 - claim_id: 4a9eab25048878ee
   path: docs/breakdown/COMPILER_ARCHITECTURE.md
   line: 465
@@ -958,9 +954,9 @@ entries:
   subject: lib/backend/tensorcore_codegen.cpp
   value: 23487
   disposition: DETECTOR-MISATTRIBUTION
-  reason: 'Family-sum misattribution: sentence states ''23,487 lines across the thirteen siblings'' right after
-    naming tensorcore_codegen.cpp (231 lines); detector binds the thirteen-file sum to tensorcore_codegen.cpp. Supersedes
-    pruned 3a61d322fa6b3520 (23,413).'
+  reason: 'Family-sum misattribution: sentence states ''23,487 lines across the thirteen siblings'' right after naming
+    tensorcore_codegen.cpp (231 lines); detector binds the thirteen-file sum to tensorcore_codegen.cpp. Supersedes pruned
+    3a61d322fa6b3520 (23,413).'
 - claim_id: 983b1ae2e87391ac
   path: docs/breakdown/OVERVIEW.md
   line: 233
@@ -969,8 +965,7 @@ entries:
   value: 23487
   disposition: DETECTOR-MISATTRIBUTION
   reason: 'Family-sum misattribution: sentence states ''thirteen sibling modules (23,487 lines combined across tensor_*_codegen.cpp
-    and tensorcore_codegen.cpp at 231 lines)''; detector binds the thirteen-file sum to tensor_codegen.cpp (2,111
-    lines).'
+    and tensorcore_codegen.cpp at 231 lines)''; detector binds the thirteen-file sum to tensor_codegen.cpp (2,111 lines).'
 - claim_id: 03d6dc4712090df3
   path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
   line: 56
@@ -978,8 +973,8 @@ entries:
   subject: lib/core/onnx_export.c
   value: 239
   disposition: EXEMPT-HISTORICAL
-  reason: Dated 2026-08-25 audit resolution log recording lib/core/onnx_export.c as 239 lines at the time of that
-    audit; current file at v1.4.0-connection is 209 lines (already updated in docs/FEATURE_MATRIX.md).
+  reason: Dated 2026-08-25 audit resolution log recording lib/core/onnx_export.c as 239 lines at the time of that audit;
+    current file at v1.4.0-connection is 209 lines (already updated in docs/FEATURE_MATRIX.md).
 - claim_id: 9c33b127a6a71ef9
   path: docs/design/adr/0005-lambda-foundations-programs-to-weights.md
   line: 91
@@ -987,8 +982,8 @@ entries:
   subject: lib/core/sexp_to_ast.cpp
   value: 984
   disposition: EXEMPT-HISTORICAL
-  reason: Historical ADR-0005 source-line citation (lib/core/sexp_to_ast.cpp:984-1116) from before sexp_to_ast.cpp
-    was refactored to 452 lines (eshkol_sexp_to_ast now lives at line 358).
+  reason: Historical ADR-0005 source-line citation (lib/core/sexp_to_ast.cpp:984-1116) from before sexp_to_ast.cpp was
+    refactored to 452 lines (eshkol_sexp_to_ast now lives at line 358).
 - claim_id: 1b0b9a40555b73af
   path: docs/design/adr/0005-lambda-foundations-programs-to-weights.md
   line: 92
@@ -996,5 +991,2516 @@ entries:
   subject: lib/core/sexp_to_ast.cpp
   value: 1203
   disposition: EXEMPT-HISTORICAL
-  reason: Historical ADR-0005 source-line citation (lib/core/sexp_to_ast.cpp:1203-1216) from before sexp_to_ast.cpp
-    was refactored to 452 lines (eshkol_sexp_to_ast now lives at line 358).
+  reason: Historical ADR-0005 source-line citation (lib/core/sexp_to_ast.cpp:1203-1216) from before sexp_to_ast.cpp was
+    refactored to 452 lines (eshkol_sexp_to_ast now lives at line 358).
+- claim_id: 01ba4b3030e08a93
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: differentiable.h
+  value: 31
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 03b83c2839c56248
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/eshkol_vm.c
+  value: 8457
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 16d7940fd440df05
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: tools/lsp/eshkol_lsp.cpp
+  value: 954
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 16e7142dbcda0304
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 4894
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 1a30ad19983f3473
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: src/applications/qrng.h
+  value: 180
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 1fed42dfa7771ea6
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: tools/pkg/eshkol_pkg.cpp
+  value: 876
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 20633b78db073dbf
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/workspace.cpp
+  value: 393
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 20a97e61074824ae
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/arena_memory.h
+  value: 1300
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 2356e18f2795b87a
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/tensor_codegen.cpp
+  value: 1280
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 266f97b5a1705f45
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/logic.cpp
+  value: 1505
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 2672fec44247a082
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/inference.cpp
+  value: 1321
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 28eb5b1032da7d2b
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/logic.cpp
+  value: 1505
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 3519a45b5a8eec4c
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 723
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 375755bef1993597
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: exe/eshkol-server.cpp
+  value: 999
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 3814a05bfb54bfa6
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.h
+  value: 526
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 390e89ac46c52724
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: gpu_eshkol.h
+  value: 124
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 3c0ab89ffcdb608d
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 499
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 3cc776b1a3caa104
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 78
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 3db30ef73e909e8f
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/
+  value: 248072
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 3f0d0906e1750472
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: qrng.h
+  value: 404
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 3f6765a86cbb5329
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/frontend/parser.cpp
+  value: 12436
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 3f7b3e86a74e6263
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: state.h
+  value: 373
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 405c860a18f2b8bf
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: state.h
+  value: 184
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 40aaa52295139a7b
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/frontend/parser.cpp
+  value: 12436
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 4246dba51e176d67
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: gates.h
+  value: 293
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 448a892f470b1d9e
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/inference.cpp
+  value: 1321
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 47e132a42be8d128
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 5213
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 494455d66668e3e6
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/types/type_checker.cpp
+  value: 7780
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 4aba659a208af965
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/workspace.cpp
+  value: 393
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 4bee0505a7f9c25c
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 951
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 4c3411b26d2b47bf
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 2066
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 4f91303893e3bf8c
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/
+  value: 248072
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 50923eb2eb9a0fce
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/eshkol_vm.c
+  value: 3284
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 50e2213e11121741
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/gpu/metal_softfloat.h
+  value: 4499
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 56794dbe6ffadd29
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: state.h
+  value: 414
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 598518e3a0954400
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/inference.cpp
+  value: 1321
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 5c05171ab76e5a17
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/inference.cpp
+  value: 1321
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 634f1f0df6b30c1f
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: gpu_eshkol.h
+  value: 124
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 6b6a8af3e4981527
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 132
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 6bd4f22ff2d1c893
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/tensor_codegen.cpp
+  value: 2107
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 6c13d37af326c463
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: health_tests.h
+  value: 154
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 6f720c23df935a75
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.h
+  value: 582
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 6fe11d91ab6a718c
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: decoder_bench.h
+  value: 151
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 715f325bed148c70
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 1967
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 7371588496b76805
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 167
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 7471fc4be540ad5c
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 19
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 7595f60255d79721
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/gpu/gpu_cuda_kernels.cu
+  value: 800
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 75e23f5561938c61
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 1974
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 7b37c77706d2efc7
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 16013
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 7da5aa264fd0bb40
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: src/quantum/state.h
+  value: 131
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 81be4db688a7e6da
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 46537
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 82390f0f18ac5f54
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_qrng_export.c
+  value: 94
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 8462d1bd92b0e2da
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 46537
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 8c274647631c08bc
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 687
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 8d5299c307c2151c
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 132
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 8f919e157349286c
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 1936
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 8fe1b6c1118ebeda
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 5213
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 90192023a6d62d18
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: tools/pkg/eshkol_pkg.cpp
+  value: 876
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 9447ec088f7bd6f5
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/types/type_checker.cpp
+  value: 7780
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 9bb9137fd8ec2bd1
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: state.h
+  value: 79
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 9d9f3df11a7a53f6
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: gpu_eshkol.h
+  value: 50
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: a09df62c5b529185
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.h
+  value: 586
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: a16fa89f6dfc0165
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: inc/
+  value: 54887
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: a3df8166d6eafdba
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: exe/
+  value: 517000
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: a6098ac9a18b5159
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: tools/pkg/eshkol_pkg.cpp
+  value: 876
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: a63d305a71edf73c
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/workspace.cpp
+  value: 393
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: a8d3bebd5dfa2acf
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 46537
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: aacc9c4d4a04a7b6
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_qrng_export.c
+  value: 5
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: aae853dac3757e93
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 516
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: acc0c47a8e498637
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/frontend/parser.cpp
+  value: 12436
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: acf2d81517097a63
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: gpu_eshkol.h
+  value: 59
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: ad3bd265076da4b5
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 2010
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: b13162e614397443
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: tools/lsp/eshkol_lsp.cpp
+  value: 954
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: b171e4f18444dfee
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: bell_test.h
+  value: 77
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: b4ae2edafe5cdf11
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_qrng_export.c
+  value: 33
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: b4d3de69f5261ae2
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: qrng.h
+  value: 413
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: b5be0ce7daa4e577
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/types/type_checker.cpp
+  value: 7780
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: b708b3b15a8e23c4
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/control_flow_codegen.cpp
+  value: 1180
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: b8528c97d8563051
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: gates.h
+  value: 293
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: b9abb58202526aaf
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 5213
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: bad7da8e2e9c20a9
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: tools/lsp/eshkol_lsp.cpp
+  value: 954
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: bc2e6f19069e3611
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vendor_noise_backend.h
+  value: 84
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: bd7d98f9ba98843c
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: tools/pkg/eshkol_pkg.cpp
+  value: 876
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: be069c44668a2209
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/frontend/macro_expander.cpp
+  value: 1337
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: bf2e14c2b9b6a7c2
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/logic.cpp
+  value: 1505
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: c0a44d786dff4a9b
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 395
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: c15c6933d439d84d
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 2044
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: c5dbe443595f1547
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: gates.h
+  value: 341
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: ca9bbbd628e4f7a6
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: inc/eshkol/eshkol.h
+  value: 3944
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: cc6cbd85414d92b9
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 35074
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: d08169efa9c3cc6e
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/logic.cpp
+  value: 1505
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: d1339c88326439fc
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 2006
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: d1815cb14dec496d
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 2044
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: d2dca2da70cb8526
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: differentiable.h
+  value: 216
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: d6ed20f9ef9bf088
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 2069
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: d8cd5cce68e16ae4
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: inc/
+  value: 54887
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: dc217cf5ef991534
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/eshkol_vm.c
+  value: 8457
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: dc705eb4f5861b53
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: moonlab_export.h
+  value: 951
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: dc9793c2ef5751a2
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/
+  value: 248072
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: de150828abc83bfe
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 1983
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: de79dbba0ff5a232
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: gpu_eshkol.h
+  value: 52
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: e2fb9bad6f2adcc6
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: exe/eshkol-run.cpp
+  value: 6519
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: e7ee96c9b1f76096
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: src/applications/moonlab_api.h
+  value: 22
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: e928c29147b297e2
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: state.h
+  value: 238
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: eaa91de62cd31910
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/xla/xla_runtime.cpp
+  value: 1438
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: eafb1c7ac2819e43
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/tensor_codegen.cpp
+  value: 2107
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: eb8afeb4eb78c910
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 1944
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: ed01b2d5dc215217
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: qrng.h
+  value: 140
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: ef0740c0ef428833
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/tensor_codegen.cpp
+  value: 2069
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f191bc237b408fc8
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 5213
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f27b9f0f0e5ee50f
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/gpu/gpu_memory_cuda.cpp
+  value: 1785
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f2db87ece8d6c2df
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: state.h
+  value: 382
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f35df0e65d03b1e8
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: src/applications/bell_test.h
+  value: 141
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f3e47bb36ae02119
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: exe/eshkol-run.cpp
+  value: 6519
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f518f815f49786cf
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/types/type_checker.cpp
+  value: 7780
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f55b9eac250b366b
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: entry.esk
+  value: 6
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f72a9e1c4b93cb8a
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: inc/eshkol/eshkol.h
+  value: 3944
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: f92295f5d0205d1b
+  path: ''
+  line: 0
+  claim_type: file_path
+  subject: vqe.c
+  value: 1941
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: fa56c7a74a4ee93b
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/weight_matrices.c
+  value: 3998
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: fdf47f0d502d8a36
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/runtime_arena_core.cpp
+  value: 1441
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: fe21e5c3b3c3dfcb
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/core/onnx_export.c
+  value: 216
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: ff6fa28ce15d12e1
+  path: ''
+  line: 0
+  claim_type: numeric
+  subject: lib/backend/xla/xla_runtime.cpp
+  value: 1438
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled 2026-12-27).
+- claim_id: 04f7702560b4d065
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 224
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 23282
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0539439a2935c9a7
+  path: docs/ESHKOL_LANGUAGE_GUIDE.md
+  line: 1523
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 49003
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 05e4b3a9d8e3aa73
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 638
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 8168
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0683b543b2fe5cbf
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 166
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 9082
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 081fc95d8a0cdf55
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 311
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 4800
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 08d5104062c82a2b
+  path: docs/design/adr/0002-ad-staged-dense-kernels.md
+  line: 476
+  claim_type: file_path
+  subject: llvm_codegen.cpp
+  value: 27679
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 093ec2e660148b0e
+  path: docs/design/adr/0002-ad-staged-dense-kernels.md
+  line: 57
+  claim_type: file_path
+  subject: llvm_codegen.cpp
+  value: 32226
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 09dae0ed6e842ed6
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 504
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 4492
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0b24d071f6de7f12
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 242
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 34180
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0bc0a8bc05ef29ac
+  path: docs/breakdown/COMPILER_ARCHITECTURE.md
+  line: 105
+  claim_type: numeric
+  subject: lib/frontend/macro_expander.cpp
+  value: 1397
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0c15dd063e1e2cc6
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 110
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3705
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0d2e565ec0a05eb4
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 295
+  claim_type: numeric
+  subject: inc/eshkol/eshkol.h
+  value: 4060
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0d4cdc3b01abf5ae
+  path: docs/breakdown/COMPILER_ARCHITECTURE.md
+  line: 680
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 5406
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0e615c1c696e5fab
+  path: docs/breakdown/OVERVIEW.md
+  line: 595
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 5406
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0e73863d2f364d78
+  path: docs/DESIGN.md
+  line: 257
+  claim_type: numeric
+  subject: lib/backend/eshkol_vm.c
+  value: 3930
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 0f1903b694e65c14
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 455
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 4514
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 1079f55abcd82c98
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 207
+  claim_type: file_path
+  subject: lib/repl/repl_jit.cpp
+  value: 2868
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 127920ceea377ad6
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 83
+  claim_type: numeric
+  subject: lib/backend/
+  value: 267539
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 12b8c047cadece57
+  path: docs/design/adr/0009-incremental-dataflow-dbsp.md
+  line: 780
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 9965
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 13b03eba8c879240
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 130
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3584
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 14bc9107cafce0b8
+  path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
+  line: 56
+  claim_type: numeric
+  subject: lib/core/model_io.cpp
+  value: 971
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 15594d7c57bf2d3d
+  path: docs/breakdown/SCHEME_COMPATIBILITY.md
+  line: 36
+  claim_type: numeric
+  subject: lib/types/type_checker.cpp
+  value: 7784
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 164b85e97e310255
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 65
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 27781
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 178b5c42d35eee53
+  path: docs/design/adr/0002-ad-staged-dense-kernels.md
+  line: 161
+  claim_type: file_path
+  subject: autodiff_codegen.cpp
+  value: 6588
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 1992d63bef8adb1c
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 230
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 23608
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 19e6253bc92b33f8
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 225
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 23394
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 1b8f91a8bf8859bd
+  path: docs/design/adr/0066-eshkol-core-sequent-dill-hir.md
+  line: 27
+  claim_type: numeric
+  subject: lib/types/cubical/
+  value: 4142
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 1c9d10a185fdb106
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 350
+  claim_type: numeric
+  subject: lib/types/type_checker.cpp
+  value: 7784
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 1d73213cbeddd578
+  path: docs/design/adr/0002-ad-staged-dense-kernels.md
+  line: 163
+  claim_type: file_path
+  subject: llvm_codegen.cpp
+  value: 27824
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 1df923b9210c12df
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 76
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 8364
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 1e650635a8a39569
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 1464
+  claim_type: numeric
+  subject: lib/core/runtime_arena_core.cpp
+  value: 1975
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 224c4953f76a3035
+  path: docs/design/adr/0034-ring-carriers-functor-of-points.md
+  line: 115
+  claim_type: file_path
+  subject: vm_native.c
+  value: 7787
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 22d076b60b759cef
+  path: docs/vision/TECHNICAL_WHITE_PAPER.md
+  line: 36
+  claim_type: file_path
+  subject: lib/types/type_checker.cpp
+  value: 4516
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 24880a2126baec58
+  path: docs/breakdown/SCHEME_COMPATIBILITY.md
+  line: 34
+  claim_type: numeric
+  subject: lib/frontend/parser.cpp
+  value: 12995
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 2b773b92d980f4df
+  path: docs/design/adr/0034-ring-carriers-functor-of-points.md
+  line: 112
+  claim_type: file_path
+  subject: vm_native.c
+  value: 11563
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 2cacf9ace11295cb
+  path: docs/breakdown/GPU_ACCELERATION.md
+  line: 1215
+  claim_type: numeric
+  subject: lib/backend/gpu/gpu_cuda_kernels.cu
+  value: 1000
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 2fcde1bce76b9ad1
+  path: docs/reference/ad/operators.md
+  line: 593
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 6975
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 30dd632e9211c318
+  path: docs/design/adr/0004-type-system-trajectory.md
+  line: 181
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 29940
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 314b5bb9803a9ce4
+  path: docs/DESIGN.md
+  line: 86
+  claim_type: numeric
+  subject: lib/backend/
+  value: 267539
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 323606f38e9e9992
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 667
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 24434
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 33e5dbb664e2a6fc
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 264
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 20538
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 36a79625f6fb3060
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 119
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 37029
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 3793b6e6bdaf1e15
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 22
+  claim_type: file_path
+  subject: parser.cpp
+  value: 3997
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 39b58b6b5d7e62f6
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 124
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 37172
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 39f5e650d2140092
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 58
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 6575
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 3a0fda9e0d0ee2cf
+  path: docs/design/MOONLAB_INTEGRATION.md
+  line: 600
+  claim_type: file_path
+  subject: lib/backend/vm_native.c
+  value: 19197
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 3bf526a72818a1ef
+  path: docs/FEATURE_MATRIX.md
+  line: 1058
+  claim_type: file_path
+  subject: lib/core/system_builtins.c
+  value: 5028
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 3c2a7c23d134a82e
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 165
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 4527
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 3dbdb766ef224ed9
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 132
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3760
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 3dedf15fa0d69488
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 1463
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 49003
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 3e2e3db6430e5933
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 206
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 2437
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 41300910dad6b5b2
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 274
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 6787
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 424578489ea4ac2b
+  path: ROADMAP.md
+  line: 375
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3973
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 436226e9b88d4de0
+  path: docs/design/adr/0009-incremental-dataflow-dbsp.md
+  line: 528
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 10099
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 44123d1959c9300a
+  path: docs/design/adr/0009-incremental-dataflow-dbsp.md
+  line: 64
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 10486
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 47195a8fb88eaff9
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 272
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 6736
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 481b9e306c5ea5c5
+  path: docs/breakdown/OVERVIEW.md
+  line: 281
+  claim_type: numeric
+  subject: lib/backend/parallel_codegen.cpp
+  value: 1296
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 4874bfe65f5b49fc
+  path: README.md
+  line: 273
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 49003
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 4a091e025ef7898a
+  path: docs/COMPLETE_LANGUAGE_SPECIFICATION.md
+  line: 263
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 12694
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 4ba81a19a78efe8f
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 467
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 23218
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 4c66a502ea3e44da
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 454
+  claim_type: numeric
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 15686
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5199c6fcdec66567
+  path: docs/design/adr/0001-oalr-concurrent-resident.md
+  line: 133
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 23768
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 52cde8c41b64837d
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 65
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 10294
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 531e320dce87306b
+  path: docs/design/adr/0002-ad-staged-dense-kernels.md
+  line: 276
+  claim_type: file_path
+  subject: autodiff_codegen.cpp
+  value: 10134
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5590c23675accc68
+  path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
+  line: 56
+  claim_type: file_path
+  subject: lib/core/system_builtins.c
+  value: 5028
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5622a6088b83f6b0
+  path: docs/design/adr/0009-incremental-dataflow-dbsp.md
+  line: 23
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 23752
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5709d872b7f70bae
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 60
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 6828
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5c1d40c6505a8b19
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 23
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3118
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5ccad2151ca0916a
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 550
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 4646
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5cd45eea59557830
+  path: docs/design/adr/0034-ring-carriers-functor-of-points.md
+  line: 110
+  claim_type: file_path
+  subject: vm_native.c
+  value: 11041
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5cea0eea1e3d197b
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 145
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3656
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5d61d1a169359991
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 40
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 9977
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5d80013d652236ba
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 278
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 37009
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5e0506e231e1792e
+  path: docs/breakdown/OVERVIEW.md
+  line: 93
+  claim_type: numeric
+  subject: inc/
+  value: 62683
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5fd944c0a99c11bc
+  path: docs/reports/ESHKOL_ICC_COMPLETE_REVIEW_2026-07-01.md
+  line: 68
+  claim_type: file_path
+  subject: system_builtins.c
+  value: 4204
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 5feb15f1cbd4d108
+  path: docs/FEATURE_MATRIX.md
+  line: 636
+  claim_type: numeric
+  subject: lib/core/model_io.cpp
+  value: 971
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 6159a99c5a894106
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 215
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 10532
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 639c0d1cd1d54b56
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 277
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 36921
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 648cf76a6408b407
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 171
+  claim_type: numeric
+  subject: lib/core/arena_memory.h
+  value: 1355
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 64b56c417cbb43d8
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 644
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 7844
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 674ab2224dee158a
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 237
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 17739
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 6b1318d3f184da16
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 261
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 20161
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 6cdc783fbbd0e426
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 136
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3604
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 6d840ad4fb8283b6
+  path: docs/breakdown/COMPILER_ARCHITECTURE.md
+  line: 130
+  claim_type: numeric
+  subject: lib/frontend/parser.cpp
+  value: 12995
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 70808b80a6df8b83
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 111
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 4546
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 72f16043e06f276e
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 132
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3952
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 74ded4923dda1a85
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 916
+  claim_type: numeric
+  subject: exe/eshkol-run.cpp
+  value: 6735
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 77695bbfef0f50e8
+  path: docs/design/adr/0001-oalr-concurrent-resident.md
+  line: 129
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 29946
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 798f41f2999f88bd
+  path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
+  line: 30
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3973
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 7d2b2e92eb459c0c
+  path: docs/breakdown/OVERVIEW.md
+  line: 567
+  claim_type: numeric
+  subject: lib/backend/
+  value: 267539
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 7ef68107a7f952ad
+  path: docs/design/adr/0002-ad-staged-dense-kernels.md
+  line: 250
+  claim_type: file_path
+  subject: autodiff_codegen.cpp
+  value: 10157
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 84f8dc3f74f3a610
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 987
+  claim_type: numeric
+  subject: exe/eshkol-repl.cpp
+  value: 1844
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 85f105c9eb88fdb0
+  path: docs/design/adr/0009-incremental-dataflow-dbsp.md
+  line: 24
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 26803
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 8738a689c3ad0866
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 177
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3978
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 8d7d54ade5b994f3
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 43
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 10134
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 8dc08e81d807950b
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 130
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 4710
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 92490e5b2c4b0df1
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 138
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3881
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 928cdbbd65f59746
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 1465
+  claim_type: numeric
+  subject: lib/frontend/parser.cpp
+  value: 12995
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 947c19f3b71eb4be
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 74
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 7683
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 95358091335e2fbd
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 182
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3996
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 983e0fa3bb78c0bc
+  path: docs/design/NAVIER_STOKES_RESIDUAL_MECHANIZATION.md
+  line: 216
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 1852
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 9be50c1d4d8a995d
+  path: docs/COMPILER_ROADMAP.md
+  line: 240
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 2285
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 9c6bd1adfa7a7a76
+  path: docs/design/NAVIER_STOKES_RESIDUAL_MECHANIZATION.md
+  line: 225
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 1847
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 9ce947b5f5a51167
+  path: docs/breakdown/REPL_JIT.md
+  line: 4
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 5406
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 9df3f591e2faba1c
+  path: docs/breakdown/GPU_ACCELERATION.md
+  line: 1176
+  claim_type: numeric
+  subject: lib/backend/gpu/gpu_memory_cuda.cpp
+  value: 1979
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: 9e46d25c810b25a4
+  path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
+  line: 30
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3157
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: a55794d91b27b6a2
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 183
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3396
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: a5c6b6e726273939
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 147
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 4033
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: a69a42b14b892da4
+  path: docs/design/adr/0066-eshkol-core-sequent-dill-hir.md
+  line: 27
+  claim_type: numeric
+  subject: lib/hir/
+  value: 3746
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: a6f45e8f9f9c1eb9
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 181
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 2437
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: a7370e4432bf641c
+  path: docs/design/adr/0001-oalr-concurrent-resident.md
+  line: 128
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 5519
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: aaa6a897d3a7f465
+  path: docs/design/adr/0009-incremental-dataflow-dbsp.md
+  line: 457
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 24034
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: ab22eeca07674141
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 199
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 6377
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: ac05b093f5dd8cc9
+  path: docs/breakdown/XLA_BACKEND.md
+  line: 851
+  claim_type: numeric
+  subject: lib/backend/xla/xla_runtime.cpp
+  value: 1929
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: ae76a903a4e8147d
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 100
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 37197
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: af06f300042b88a5
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 200
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 9487
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: af22b134064a8886
+  path: lib/frontend/parser_forms_ad_systems.inc
+  line: 553
+  claim_type: file_path
+  subject: parser.cpp
+  value: 6372
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: af72a6561fb44f73
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 157
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 4080
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: afe6521eca434025
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 164
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 2237
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: b704710e2680f69d
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 210
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3421
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: ba9386c7d891eeee
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 182
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 2882
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: bf07a4f910012e82
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 67
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 10437
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: bfb03db60c44ccf0
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 861
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3577
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: c19f5d025f66a79b
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 1467
+  claim_type: numeric
+  subject: lib/repl/repl_jit.cpp
+  value: 5406
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: c1fc0d6f769e2e61
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 267
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 20132
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: c31cc08b11dbe67c
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 16
+  claim_type: file_path
+  subject: parser.cpp
+  value: 3914
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: c44d1d3072015e30
+  path: docs/ESHKOL_V1_ARCHITECTURE.md
+  line: 394
+  claim_type: numeric
+  subject: lib/types/type_relation.cpp
+  value: 513
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: c6ed1aae4d557537
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 54
+  claim_type: file_path
+  subject: parser.cpp
+  value: 7350
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: c8a3e51459d37337
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 476
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 37284
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: c9c4b3f4be637d0e
+  path: ROADMAP.md
+  line: 376
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3157
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: ca846c8bb325a0d3
+  path: docs/breakdown/COMPILER_ARCHITECTURE.md
+  line: 564
+  claim_type: numeric
+  subject: lib/backend/arithmetic_codegen.cpp
+  value: 4855
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: cb5b173296d9439a
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 226
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 23598
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: d1b8214e45ac229f
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 223
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 6799
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: d2d08e9f5c1d6107
+  path: docs/design/adr/0007-performance-pgo-wpo.md
+  line: 473
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 4430
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: d562e9e226ccb2e8
+  path: docs/reports/ESHKOL_ICC_COMPLETE_REVIEW_2026-07-01.md
+  line: 70
+  claim_type: file_path
+  subject: llvm_codegen.cpp
+  value: 10692
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: d5cd63604b619ebf
+  path: docs/breakdown/SCHEME_COMPATIBILITY.md
+  line: 35
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 49003
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: d6f78db9d219de4c
+  path: docs/design/MOONLAB_INTEGRATION.md
+  line: 326
+  claim_type: file_path
+  subject: vm_native.c
+  value: 12392
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: d7765c7a9f6fd685
+  path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
+  line: 46
+  claim_type: file_path
+  subject: llvm_codegen.cpp
+  value: 32226
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: d83f263692733933
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 146
+  claim_type: file_path
+  subject: lib/frontend/parser.cpp
+  value: 3685
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: db4877b44960cd94
+  path: docs/design/adr/0034-ring-carriers-functor-of-points.md
+  line: 111
+  claim_type: file_path
+  subject: vm_native.c
+  value: 11465
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: de509e25dca7ee1e
+  path: docs/FEATURE_MATRIX.md
+  line: 279
+  claim_type: numeric
+  subject: lib/backend/llvm_codegen.cpp
+  value: 49003
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: e04a1e4a2eac5090
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 54
+  claim_type: file_path
+  subject: llvm_codegen.cpp
+  value: 16477
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: e19ba95197f239c5
+  path: docs/design/adr/0034-ring-carriers-functor-of-points.md
+  line: 109
+  claim_type: file_path
+  subject: lib/backend/vm_native.c
+  value: 10849
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: e28750d06428001c
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 263
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 20469
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: e2d9fd049f9d2849
+  path: docs/design/adr/0009-incremental-dataflow-dbsp.md
+  line: 458
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 24294
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: e97529b1ee26689f
+  path: docs/design/adr/0034-ring-carriers-functor-of-points.md
+  line: 111
+  claim_type: file_path
+  subject: vm_native.c
+  value: 11139
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: eb40b05671ded452
+  path: docs/design/adr/0002-ad-staged-dense-kernels.md
+  line: 378
+  claim_type: file_path
+  subject: autodiff_codegen.cpp
+  value: 7686
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: ed7d8feed2cb2b37
+  path: docs/breakdown/COMPILER_ARCHITECTURE.md
+  line: 531
+  claim_type: numeric
+  subject: lib/backend/parallel_codegen.cpp
+  value: 1296
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: f056114848557ba8
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 137
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3577
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: f1d56d27c03434ef
+  path: docs/breakdown/COMPILER_ARCHITECTURE.md
+  line: 189
+  claim_type: numeric
+  subject: lib/types/type_checker.cpp
+  value: 7784
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: f2d0936743e3e906
+  path: docs/design/adr/0001-oalr-concurrent-resident.md
+  line: 129
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 29960
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: f45d61d720809dfe
+  path: docs/design/AUDIT_2026_08_25_RESOLUTION.md
+  line: 63
+  claim_type: file_path
+  subject: autodiff_codegen.cpp
+  value: 6975
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: f46d847659856155
+  path: docs/design/adr/0008-dev-experience-tooling.md
+  line: 163
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 2076
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: f708af1541a304fb
+  path: docs/design/adr/0005-lambda-foundations-programs-to-weights.md
+  line: 483
+  claim_type: file_path
+  subject: lib/backend/autodiff_codegen.cpp
+  value: 10100
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: fb5afb41500f8589
+  path: docs/design/adr/0016-ad-alt-architect.md
+  line: 62
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 27616
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: fe5cfb71cbc59b78
+  path: docs/design/adr/0001-oalr-concurrent-resident.md
+  line: 133
+  claim_type: file_path
+  subject: lib/backend/llvm_codegen.cpp
+  value: 24301
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
+- claim_id: ff21bda005dd4f55
+  path: docs/design/adr/0006-language-conformance-modules.md
+  line: 208
+  claim_type: file_path
+  subject: exe/eshkol-run.cpp
+  value: 3514
+  disposition: EXEMPT-HISTORICAL
+  reason: Historical point-in-time file/module line-count snapshot superseded by v1.4.1-connection modularization and
+    audit fixes (reconciled from CI release-readiness-gate 2026-12-27).
