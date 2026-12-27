@@ -19,24 +19,20 @@
 // Returns pointer to data (after header), or nullptr on failure.
 #include <atomic>
 
-static std::atomic<uint64_t> g_v2_next_object_id{1};
+extern "C" uint64_t eshkol_alloc_object_id_block(uint64_t count);
 
 // Per-thread object-id block reservation (B-2): avoids global atomic
-// cacheline ping-pong on every allocation under parallel workloads.
+// cacheline ping-pong on every allocation under parallel workloads, while
+// sharing the single process-wide allocator in lib/core/residence.c.
 static inline uint64_t next_v2_object_id() {
     static constexpr uint64_t kBlockSize = 1ULL << 20;
     thread_local uint64_t tls_cur = 0;
     thread_local uint64_t tls_end = 0;
     if (__builtin_expect(tls_cur >= tls_end, 0)) {
-        tls_cur = g_v2_next_object_id.fetch_add(kBlockSize, std::memory_order_relaxed);
+        tls_cur = eshkol_alloc_object_id_block(kBlockSize);
         tls_end = tls_cur + kBlockSize;
     }
     return tls_cur++;
-}
-
-extern "C" uint64_t eshkol_alloc_object_id(void) {
-    uint64_t id = next_v2_object_id();
-    return id ? id : next_v2_object_id();
 }
 
 static inline void stamp_active_object_header(void* raw, size_t data_size,

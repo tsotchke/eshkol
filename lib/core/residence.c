@@ -10,6 +10,37 @@
 
 #include <eshkol/core/residence.h>
 #include <string.h>
+#ifdef _MSC_VER
+#include <intrin.h>
+static volatile long long g_eshkol_global_object_id = 1;
+uint64_t eshkol_alloc_object_id_block(uint64_t count) {
+    if (count == 0u) count = 1u;
+    uint64_t base = (uint64_t)_InterlockedExchangeAdd64(
+        &g_eshkol_global_object_id, (long long)count);
+    if (base == 0u) {
+        base = (uint64_t)_InterlockedExchangeAdd64(
+            &g_eshkol_global_object_id, (long long)count);
+    }
+    return base;
+}
+#else
+#include <stdatomic.h>
+static _Atomic uint64_t g_eshkol_global_object_id = 1u;
+uint64_t eshkol_alloc_object_id_block(uint64_t count) {
+    if (count == 0u) count = 1u;
+    uint64_t base = atomic_fetch_add_explicit(&g_eshkol_global_object_id, count,
+                                              memory_order_relaxed);
+    if (base == 0u) {
+        base = atomic_fetch_add_explicit(&g_eshkol_global_object_id, count,
+                                         memory_order_relaxed);
+    }
+    return base;
+}
+#endif
+
+uint64_t eshkol_alloc_object_id(void) {
+    return eshkol_alloc_object_id_block(1u);
+}
 
 int eshkol_residence_init(eshkol_residence_t *res,
                           uint64_t residence_id,
@@ -80,8 +111,6 @@ eshkol_residence_t *eshkol_residence_ctx_current(const eshkol_residence_ctx_t *c
     if (!ctx || ctx->depth == 0u) return NULL;
     return ctx->stack[ctx->depth - 1u];
 }
-
-extern uint64_t eshkol_alloc_object_id(void);
 
 uint64_t eshkol_residence_ctx_alloc_object_id(eshkol_residence_ctx_t *ctx) {
     if (!ctx) return 0u;

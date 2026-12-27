@@ -40,13 +40,15 @@
         ((null? (cdr lists)) (car lists))
         (else (append-2 (car lists) (apply append (cdr lists))))))
 
-;;; reverse: Reverse a list (tail-recursive)
+;;; reverse: Reverse a list (top-level tail-recursive loop; avoids nested
+;;; closure allocation per call in hot loops).
+(define (%reverse-loop lst acc)
+  (if (null? lst)
+      acc
+      (%reverse-loop (cdr lst) (cons (car lst) acc))))
+
 (define (reverse lst)
-  (define (rev-helper lst acc)
-    (if (null? lst)
-        acc
-        (rev-helper (cdr lst) (cons (car lst) acc))))
-  (rev-helper lst '()))
+  (%reverse-loop lst '()))
 
 ;;; filter: Return elements satisfying predicate
 ;;; Iterative (properly tail-recursive) accumulator traversal, same pattern

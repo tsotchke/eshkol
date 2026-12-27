@@ -9547,11 +9547,11 @@
             {
               "name": "filter",
               "line": 4,
-              "definition_line": 59,
+              "definition_line": 61,
               "definition_origin": {
                 "module": "core.list.transform",
                 "path": "lib/core/list/transform.esk",
-                "line": 59,
+                "line": 61,
                 "chain": [
                   "core.list.transform"
                 ]
@@ -9560,11 +9560,11 @@
             {
               "name": "list-copy",
               "line": 4,
-              "definition_line": 81,
+              "definition_line": 83,
               "definition_origin": {
                 "module": "core.list.transform",
                 "path": "lib/core/list/transform.esk",
-                "line": 81,
+                "line": 83,
                 "chain": [
                   "core.list.transform"
                 ]
@@ -9573,11 +9573,11 @@
             {
               "name": "partition",
               "line": 4,
-              "definition_line": 87,
+              "definition_line": 89,
               "definition_origin": {
                 "module": "core.list.transform",
                 "path": "lib/core/list/transform.esk",
-                "line": 87,
+                "line": 89,
                 "chain": [
                   "core.list.transform"
                 ]
@@ -9586,11 +9586,11 @@
             {
               "name": "reverse",
               "line": 4,
-              "definition_line": 44,
+              "definition_line": 50,
               "definition_origin": {
                 "module": "core.list.transform",
                 "path": "lib/core/list/transform.esk",
-                "line": 44,
+                "line": 50,
                 "chain": [
                   "core.list.transform"
                 ]
@@ -9625,11 +9625,11 @@
             {
               "name": "unzip",
               "line": 4,
-              "definition_line": 70,
+              "definition_line": 72,
               "definition_origin": {
                 "module": "core.list.transform",
                 "path": "lib/core/list/transform.esk",
-                "line": 70,
+                "line": 72,
                 "chain": [
                   "core.list.transform"
                 ]
@@ -9637,6 +9637,10 @@
             }
           ],
           "top_level_definitions": [
+            {
+              "name": "%reverse-loop",
+              "line": 45
+            },
             {
               "name": "append",
               "line": 38
@@ -9655,19 +9659,19 @@
             },
             {
               "name": "filter",
-              "line": 59
+              "line": 61
             },
             {
               "name": "list-copy",
-              "line": 81
+              "line": 83
             },
             {
               "name": "partition",
-              "line": 87
+              "line": 89
             },
             {
               "name": "reverse",
-              "line": 44
+              "line": 50
             },
             {
               "name": "take",
@@ -9679,7 +9683,7 @@
             },
             {
               "name": "unzip",
-              "line": 70
+              "line": 72
             }
           ]
         },
@@ -45409,11 +45413,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 59,
+          "definition_line": 61,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 59,
+            "line": 61,
             "chain": [
               "core.list.transform"
             ]
@@ -45426,7 +45430,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "filter",
-            "line": 59,
+            "line": 61,
             "chain": [
               "core.list.transform"
             ]
@@ -45438,11 +45442,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 59,
+          "definition_line": 61,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 59,
+            "line": 61,
             "chain": [
               "core.list.transform"
             ]
@@ -45455,7 +45459,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "filter",
-            "line": 59,
+            "line": 61,
             "chain": [
               "core.list.transform"
             ]
@@ -55576,11 +55580,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 81,
+          "definition_line": 83,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 81,
+            "line": 83,
             "chain": [
               "core.list.transform"
             ]
@@ -55593,7 +55597,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "list-copy",
-            "line": 81,
+            "line": 83,
             "chain": [
               "core.list.transform"
             ]
@@ -55605,11 +55609,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 81,
+          "definition_line": 83,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 81,
+            "line": 83,
             "chain": [
               "core.list.transform"
             ]
@@ -55622,7 +55626,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "list-copy",
-            "line": 81,
+            "line": 83,
             "chain": [
               "core.list.transform"
             ]
@@ -60746,11 +60750,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 87,
+          "definition_line": 89,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 87,
+            "line": 89,
             "chain": [
               "core.list.transform"
             ]
@@ -60763,7 +60767,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "partition",
-            "line": 87,
+            "line": 89,
             "chain": [
               "core.list.transform"
             ]
@@ -60775,11 +60779,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 87,
+          "definition_line": 89,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 87,
+            "line": 89,
             "chain": [
               "core.list.transform"
             ]
@@ -60792,7 +60796,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "partition",
-            "line": 87,
+            "line": 89,
             "chain": [
               "core.list.transform"
             ]
@@ -63744,11 +63748,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 44,
+          "definition_line": 50,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 44,
+            "line": 50,
             "chain": [
               "core.list.transform"
             ]
@@ -63761,7 +63765,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "reverse",
-            "line": 44,
+            "line": 50,
             "chain": [
               "core.list.transform"
             ]
@@ -63773,11 +63777,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 44,
+          "definition_line": 50,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 44,
+            "line": 50,
             "chain": [
               "core.list.transform"
             ]
@@ -63790,7 +63794,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "reverse",
-            "line": 44,
+            "line": 50,
             "chain": [
               "core.list.transform"
             ]
@@ -79526,11 +79530,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 70,
+          "definition_line": 72,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 70,
+            "line": 72,
             "chain": [
               "core.list.transform"
             ]
@@ -79543,7 +79547,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "unzip",
-            "line": 70,
+            "line": 72,
             "chain": [
               "core.list.transform"
             ]
@@ -79555,11 +79559,11 @@
           "path": "lib/core/list/transform.esk",
           "line": 4,
           "defined_at_top_level": true,
-          "definition_line": 70,
+          "definition_line": 72,
           "definition_origin": {
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
-            "line": 70,
+            "line": 72,
             "chain": [
               "core.list.transform"
             ]
@@ -79572,7 +79576,7 @@
             "module": "core.list.transform",
             "path": "lib/core/list/transform.esk",
             "name": "unzip",
-            "line": 70,
+            "line": 72,
             "chain": [
               "core.list.transform"
             ]
