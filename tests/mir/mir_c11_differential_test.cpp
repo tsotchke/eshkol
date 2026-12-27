@@ -18,6 +18,8 @@
 #include <eshkol/mir/mir.h>
 #include <eshkol/mir/hir_lower_mir.h>
 #include <eshkol/mir/mir_lower_c11.h>
+#include <eshkol/mir/mir_lower_eskb.h>
+#include <eshkol/mir/mir_interactive.h>
 
 #include <cmath>
 #include <cstdio>
@@ -123,16 +125,17 @@ static void check_differential_int(const std::string& tag, const std::string& sr
     CHECK(c11_out == std::to_string(expected),
           tag + ": C11 expected " + std::to_string(expected) + ", got '" + c11_out + "'");
 
-    /* Path 2: Production Hosted ESKB VM (for forms supported by HirLowerVM) */
-    HirLowerVM vm_lowerer;
-    auto vres = vm_lowerer.lower_to_eskb(mod);
+    /* Path 2: Executable MIR -> Production Hosted ESKB VM (ADR-0067 Phase 3) */
+    MirLowerESKB mir_eskb;
+    auto vres = mir_eskb.emit(mres.module);
+    CHECK(vres.ok, tag + ": MIR->ESKB ok (" + vres.error + ")");
     if (vres.ok) {
         EshkolVmHandle* h = eshkol_vm_load_chunk(vres.eskb_bytes.data(), vres.eskb_bytes.size());
-        CHECK(h != nullptr && eshkol_vm_run(h) == 0, tag + ": VM run");
+        CHECK(h != nullptr && eshkol_vm_run(h) == 0, tag + ": MIR->VM run");
         if (h) {
             int64_t vm_val = -999999;
             CHECK(eshkol_vm_top_int64(h, &vm_val) == 0 && vm_val == expected,
-                  tag + ": VM parity expected " + std::to_string(expected) +
+                  tag + ": MIR->VM parity expected " + std::to_string(expected) +
                       ", got " + std::to_string(vm_val));
             eshkol_vm_release_chunk(h);
         }
@@ -164,6 +167,71 @@ static void check_c11_float(const std::string& tag, const std::string& src, doub
     double got = std::strtod(c11_out.c_str(), nullptr);
     CHECK(std::fabs(got - expected) < 1e-9,
           tag + ": C11 float expected " + std::to_string(expected) + ", got " + c11_out);
+
+    /* Path 2: Executable MIR -> Production Hosted ESKB VM float parity */
+    MirLowerESKB mir_eskb;
+    auto vres = mir_eskb.emit(mres.module);
+    CHECK(vres.ok, tag + ": MIR->ESKB float ok (" + vres.error + ")");
+    if (vres.ok) {
+        EshkolVmHandle* h = eshkol_vm_load_chunk(vres.eskb_bytes.data(), vres.eskb_bytes.size());
+        CHECK(h != nullptr && eshkol_vm_run(h) == 0, tag + ": MIR->VM float run");
+        if (h) {
+            double vm_d = 0.0;
+            CHECK(eshkol_vm_top_double(h, &vm_d) == 0 && std::fabs(vm_d - expected) < 1e-9,
+                  tag + ": MIR->VM float parity expected " + std::to_string(expected) +
+                      ", got " + std::to_string(vm_d));
+            eshkol_vm_release_chunk(h);
+        }
+    }
+}
+
+static void test_interactive_runtime_phase5() {
+    /* 1. Versioned BindingId dispatch table: Interactive hot-redef vs Sealed */
+    MirBindingTable tbl;
+    uint32_t e0 = tbl.epoch();
+    BindingId b_inter = tbl.define("step", eshkol_mir_make_i64(1), BindingMode::Interactive);
+    BindingId b_sealed = tbl.define("pi-int", eshkol_mir_make_i64(3), BindingMode::Sealed);
+    CHECK(tbl.epoch() > e0, "Phase 5: define bumps binding epoch");
+    CHECK(tbl.lookup("step") == b_inter, "Phase 5: lookup interactive binding");
+
+    uint32_t e1 = tbl.epoch();
+    std::string err;
+    CHECK(tbl.redefine(b_inter, eshkol_mir_make_i64(42), nullptr, &err),
+          "Phase 5: interactive hot-redef succeeds");
+    CHECK(tbl.epoch() == e1 + 1 && tbl.get(b_inter)->version == 2 &&
+              tbl.get(b_inter)->value.as.i64 == 42,
+          "Phase 5: interactive hot-redef updates value, version, and epoch");
+
+    CHECK(!tbl.redefine(b_sealed, eshkol_mir_make_i64(4), nullptr, &err),
+          "Phase 5: sealed binding refuses hot-redef");
+    CHECK(tbl.get(b_sealed)->value.as.i64 == 3, "Phase 5: sealed binding value unchanged");
+
+    /* 2. Non-unwinding Conditions & Restarts (Common Lisp / Noesis) */
+    MirConditionSystem cs;
+    cs.push_restart(MirRestart{
+        "use-value", "Supply replacement value",
+        [](eshkol_mir_val_t arg) { return arg; }});
+    cs.push_handler("division-by-zero",
+                    [](const MirCondition&, MirConditionSystem& sys, MirSignalResult& out) {
+                        if (sys.find_restart("use-value")) {
+                            return sys.invoke_restart("use-value", eshkol_mir_make_i64(777), out);
+                        }
+                        return false;
+                    });
+    MirSignalResult sr = cs.signal(MirCondition{"division-by-zero", "divide by 0", eshkol_mir_make_i64(0)});
+    CHECK(sr.handled && sr.invoked_restart == "use-value" && sr.value.as.i64 == 777,
+          "Phase 5: non-unwinding signal invokes use-value restart");
+    cs.pop_handler();
+    cs.pop_restart();
+
+    /* 3. Logical Activation Record stack capture */
+    eshkol_mir_frame_t root_frame{0, 1, 10, 0, 1, 1, 1, 1, "__main__", nullptr};
+    eshkol_mir_frame_t leaf_frame{1, 2, 42, 1, 2, 12, 4, 1, "sum-loop", &root_frame};
+    eshkol_mir_ctx_t ctx{ESHKOL_MIR_ABI_VERSION, tbl.epoch(), &leaf_frame, nullptr, {false, nullptr, 0, {{0}}}, nullptr};
+    auto frames = capture_logical_stack(&ctx);
+    CHECK(frames.size() == 2 && frames[0].function_name == "sum-loop" &&
+              frames[1].function_name == "__main__" && frames[0].no_gc,
+          "Phase 5: logical activation record stack capture");
 }
 
 static void test_mir_verifier_invariants() {
@@ -224,6 +292,7 @@ static void test_mir_verifier_invariants() {
 
 int main() {
     test_mir_verifier_invariants();
+    test_interactive_runtime_phase5();
 
     /* Differential tests: MIR->C11 AOT vs Production Hosted ESKB VM */
     check_differential_int("arith_basic", "(+ (* 6 7) (- 10 3))", 49);

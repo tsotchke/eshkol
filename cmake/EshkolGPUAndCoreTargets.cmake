@@ -637,6 +637,8 @@ foreach(_eshkol_codegen_src
     lib/mir/mir_verifier.cpp
     lib/mir/hir_lower_mir.cpp
     lib/mir/mir_lower_c11.cpp
+    lib/mir/mir_lower_eskb.cpp
+    lib/mir/mir_interactive.cpp
     lib/types/cubical/post_cubical.cpp
     lib/types/witness_reflection.cpp
     lib/types/type_checker_control.cpp
