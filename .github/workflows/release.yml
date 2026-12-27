@@ -254,14 +254,13 @@ jobs:
             /usr/local/cuda-12.4/bin/nvcc --version
           fi
 
-      - name: Cache Homebrew LLVM (macOS Intel)
+      - name: Restore Core LLVM Cache (macOS Intel)
+        id: macos-x64-llvm-cache
         if: runner.os == 'macOS' && runner.arch == 'X64'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            /usr/local/Cellar/llvm@${{ env.LLVM_MAJOR }}
-            /usr/local/opt/llvm@${{ env.LLVM_MAJOR }}
-          key: macos-x64-llvm-${{ env.LLVM_MAJOR }}-${{ runner.os }}-v1
+          path: /usr/local/opt/eshkol-llvm@${{ env.LLVM_MAJOR }}
+          key: macos-x64-llvm-${{ env.WINDOWS_LLVM_SDK_VERSION }}-core-v1
 
       - name: Install Dependencies (macOS)
         if: runner.os == 'macOS'
@@ -269,16 +268,19 @@ jobs:
         run: |
           set -euxo pipefail
           # Install only what is missing and never upgrade what the runner image
-          # already provides: on Intel images Homebrew has no bottles, so an
-          # upgrade rebuilds the whole dependency tree from source. Pinning
-          # preinstalled cmake prevents llvm@21's dependency walk from rebuilding
-          # cmake from source. The image also ships a python.org framework whose
-          # /usr/local/bin links collide with Homebrew's python (an llvm
-          # dependency); after a link conflict the formula is built and only
-          # needs its links overwritten.
+          # already provides: on Intel images Homebrew dropped bottles for llvm@21,
+          # so `brew install llvm@21` rebuilds clang/lld/lldb/mlir/polly/bolt and
+          # all 20+ targets from source (~5h24m). On X64 we build only core LLVM
+          # (X86;AArch64;WebAssembly) via scripts/install_macos_x64_llvm_core.sh
+          # and save it immediately to actions/cache. On ARM64 Homebrew serves a
+          # prebuilt llvm@21 bottle in seconds.
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
                  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-          pkgs=(llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite)
+          if [[ "$RUNNER_ARCH" == "X64" ]]; then
+            pkgs=(openssl@3 zstd cmake ninja readline pcre2 sqlite)
+          else
+            pkgs=(llvm@${LLVM_MAJOR} openssl@3 zstd cmake ninja readline pcre2 sqlite)
+          fi
           missing_pkgs=()
           for f in "${pkgs[@]}"; do
             if ! brew list --versions "$f" >/dev/null 2>&1; then
@@ -299,6 +301,18 @@ jobs:
             fi
           fi
           for f in "${pkgs[@]}"; do brew list --versions "$f" >/dev/null; done
+          if [[ "$RUNNER_ARCH" == "X64" ]]; then
+            ESHKOL_MACOS_X64_LLVM_VERSION="${{ env.WINDOWS_LLVM_SDK_VERSION }}" \
+              ESHKOL_MACOS_X64_LLVM_PREFIX="/usr/local/opt/eshkol-llvm@${LLVM_MAJOR}" \
+              bash scripts/install_macos_x64_llvm_core.sh
+          fi
+
+      - name: Save Core LLVM Cache (macOS Intel)
+        if: runner.os == 'macOS' && runner.arch == 'X64' && steps.macos-x64-llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/opt/eshkol-llvm@${{ env.LLVM_MAJOR }}
+          key: macos-x64-llvm-${{ env.WINDOWS_LLVM_SDK_VERSION }}-core-v1
 
       - name: Configure
         shell: bash
@@ -306,7 +320,11 @@ jobs:
           set -euxo pipefail
           BUILD_DIR="${{ matrix.build_dir }}"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            LLVM_PREFIX="$(brew --prefix llvm@${LLVM_MAJOR})"
+            if [[ "$RUNNER_ARCH" == "X64" ]]; then
+              LLVM_PREFIX="/usr/local/opt/eshkol-llvm@${LLVM_MAJOR}"
+            else
+              LLVM_PREFIX="$(brew --prefix llvm@${LLVM_MAJOR})"
+            fi
             OPENSSL_PREFIX="$(brew --prefix openssl@3)"
             export PATH="$LLVM_PREFIX/bin:$PATH"
             LLVM_CONFIG="$LLVM_PREFIX/bin/llvm-config"
@@ -350,7 +368,11 @@ jobs:
         run: |
           set -euxo pipefail
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            LLVM_DIS="$(brew --prefix llvm@${LLVM_MAJOR})/bin/llvm-dis"
+            if [[ "$RUNNER_ARCH" == "X64" ]]; then
+              LLVM_DIS="/usr/local/opt/eshkol-llvm@${LLVM_MAJOR}/bin/llvm-dis"
+            else
+              LLVM_DIS="$(brew --prefix llvm@${LLVM_MAJOR})/bin/llvm-dis"
+            fi
           else
             LLVM_DIS="/usr/bin/llvm-dis-${LLVM_MAJOR}"
           fi
@@ -558,7 +580,11 @@ jobs:
               --package-dir "$pkg_dir"
           elif [[ "$RUNNER_OS" == "macOS" ]]; then
             openssl_prefix="$(brew --prefix openssl@3)"
-            llvm_prefix="$(brew --prefix llvm@${LLVM_MAJOR})"
+            if [[ "$RUNNER_ARCH" == "X64" ]]; then
+              llvm_prefix="/usr/local/opt/eshkol-llvm@${LLVM_MAJOR}"
+            else
+              llvm_prefix="$(brew --prefix llvm@${LLVM_MAJOR})"
+            fi
             zstd_prefix="$(brew --prefix zstd)"
             openssl_version="$("$openssl_prefix/bin/openssl" version | awk '{print $2}')"
             llvm_version="$("$llvm_prefix/bin/llvm-config" --version)"

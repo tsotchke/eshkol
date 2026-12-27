@@ -3531,3 +3531,38 @@ jobs:
         with:
           path: C:\src\clang+llvm-${{ env.WINDOWS_LLVM_SDK_VERSION }}-${{ matrix.llvm_suffix }}-pc-windows-msvc
           key: windows-llvm-sdk-${{ matrix.arch }}-${{ env.WINDOWS_LLVM_SDK_VERSION }}
+
+  macos-x64-llvm-cache-keepalive:
+    name: macos-x64-llvm-cache-keepalive
+    if: github.event_name == 'schedule' && github.repository == 'tsotchke/eshkol'
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - name: Restore Core LLVM Cache (macOS Intel)
+        id: macos-x64-llvm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /usr/local/opt/eshkol-llvm@21
+          key: macos-x64-llvm-${{ env.WINDOWS_LLVM_SDK_VERSION }}-core-v1
+      - name: Build Core LLVM 21.1.8 (macOS Intel)
+        if: steps.macos-x64-llvm-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
+                 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          for f in zstd cmake ninja; do
+            if ! brew list --versions "$f" >/dev/null 2>&1; then
+              brew install "$f"
+            fi
+          done
+          ESHKOL_MACOS_X64_LLVM_VERSION="${{ env.WINDOWS_LLVM_SDK_VERSION }}" \
+            ESHKOL_MACOS_X64_LLVM_PREFIX="/usr/local/opt/eshkol-llvm@21" \
+            bash scripts/install_macos_x64_llvm_core.sh
+      - name: Save Core LLVM Cache (macOS Intel)
+        if: steps.macos-x64-llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/opt/eshkol-llvm@21
+          key: macos-x64-llvm-${{ env.WINDOWS_LLVM_SDK_VERSION }}-core-v1

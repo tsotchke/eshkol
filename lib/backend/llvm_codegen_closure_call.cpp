@@ -1215,8 +1215,28 @@ Function* EshkolLLVMCodeGen::getOrCreateWideApplyDispatcher() {
         if (Function* existing = module->getFunction(name)) {
             return existing->getFunctionType() == type ? existing : nullptr;
         }
-        Function* dispatcher = Function::Create(type, Function::InternalLinkage, name,
-                                                module.get());
+        const bool is_wasm = eshkolGetModuleTargetTriple(*module).isWasm();
+        const bool is_repl = eshkol::llvm_codegen_detail::replModeEnabled();
+        const bool uses_stdlib = eshkol::llvm_codegen_detail::usesStdlib();
+        // When linking against precompiled stdlib.o, reuse the single
+        // compiled wide-apply dispatcher exported by stdlib.o instead of
+        // re-emitting 768 arms (0..255 x 3 switches) into every user module.
+        // Without this, LLVM's AArch64 SelectionDAGISel spends >45s per user
+        // module that calls dynamic (apply f xs).
+        if (!library_mode && !is_repl && !is_wasm && uses_stdlib) {
+            return Function::Create(type, Function::ExternalLinkage, name,
+                                    module.get());
+        }
+        const std::string& host_path = eshkol::llvm_codegen_detail::sourceHostpath();
+        const bool export_from_stdlib =
+            library_mode && !is_wasm &&
+            (module->getName() == "stdlib" ||
+             (!host_path.empty() && eshkol_path_is_stdlib_module(host_path.c_str())));
+        Function* dispatcher = Function::Create(
+            type,
+            export_from_stdlib ? Function::ExternalLinkage : Function::InternalLinkage,
+            name,
+            module.get());
         // Wide dispatch stubs emit dozens of arms loading 16-byte tagged_value_t
         // arguments; optimizing them at -O1+ collapses arms into a multi-thousand
         // instruction basic block where LLVM's AArch64 MachineScheduler goes O(N^2)
