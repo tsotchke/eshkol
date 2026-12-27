@@ -473,14 +473,48 @@ static bool allSelfCallsInTailPosition(const eshkol_ast_t* expr,
         }
 
         case AstRoute::Let: {
-            // Binding values are NOT in tail position
+            // Binding values are NOT in tail position. Each binding node is an
+            // ESHKOL_CONS (car = var pattern, cdr = init expression); unwrap
+            // cons_cell.cdr so self-calls inside binding initializers like
+            //   (let* ((otherwise (build ...))) (lambda ...))
+            // are inspected instead of silently skipped by the non-OP fast path.
+            bool shadows_func = (op->op == ESHKOL_LET_OP && op->let_op.name &&
+                                 func_name == op->let_op.name);
+            bool is_sequential = (op->op == ESHKOL_LET_STAR_OP ||
+                                  op->op == ESHKOL_LETREC_OP ||
+                                  op->op == ESHKOL_LETREC_STAR_OP);
             for (uint64_t i = 0; i < op->let_op.num_bindings; i++) {
-                if (!allSelfCallsInTailPosition(&op->let_op.bindings[i], func_name, false)) {
+                const eshkol_ast_t* binding = &op->let_op.bindings[i];
+                const eshkol_ast_t* init_expr =
+                    (binding->type == ESHKOL_CONS) ? binding->cons_cell.cdr : binding;
+                if (init_expr && !shadows_func &&
+                    !allSelfCallsInTailPosition(init_expr, func_name, false)) {
                     return false;
                 }
+                if (binding->type == ESHKOL_CONS && binding->cons_cell.car &&
+                    binding->cons_cell.car->type == ESHKOL_VAR &&
+                    binding->cons_cell.car->variable.id &&
+                    func_name == binding->cons_cell.car->variable.id) {
+                    if (is_sequential) {
+                        shadows_func = true;
+                    }
+                }
             }
-            // Body IS in tail position
-            if (!allSelfCallsInTailPosition(op->let_op.body, func_name, in_tail_pos)) {
+            if (!shadows_func) {
+                for (uint64_t i = 0; i < op->let_op.num_bindings; i++) {
+                    const eshkol_ast_t* binding = &op->let_op.bindings[i];
+                    if (binding->type == ESHKOL_CONS && binding->cons_cell.car &&
+                        binding->cons_cell.car->type == ESHKOL_VAR &&
+                        binding->cons_cell.car->variable.id &&
+                        func_name == binding->cons_cell.car->variable.id) {
+                        shadows_func = true;
+                        break;
+                    }
+                }
+            }
+            // Body IS in tail position (unless shadowed by the let binding itself)
+            if (!shadows_func &&
+                !allSelfCallsInTailPosition(op->let_op.body, func_name, in_tail_pos)) {
                 return false;
             }
             return true;

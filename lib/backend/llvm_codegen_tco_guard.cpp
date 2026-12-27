@@ -314,7 +314,10 @@ bool EshkolLLVMCodeGen::loopNeedsGuardReplay(const eshkol_ast_t* ast, const std:
                 return false;
             case AstRoute::Let: {
                 for (uint64_t i = 0; i < op->let_op.num_bindings; i++) {
-                    if (loopNeedsGuardReplay(&op->let_op.bindings[i], loop_name, loop_bound))
+                    const eshkol_ast_t* binding = &op->let_op.bindings[i];
+                    const eshkol_ast_t* init_expr =
+                        (binding->type == ESHKOL_CONS) ? binding->cons_cell.cdr : binding;
+                    if (init_expr && loopNeedsGuardReplay(init_expr, loop_name, loop_bound))
                         return true;
                 }
                 return loopNeedsGuardReplay(op->let_op.body, loop_name, loop_bound);
