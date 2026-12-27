@@ -480,8 +480,8 @@ void eshkol_frame_push(const char* function_name,
  * @brief Pop the most recently pushed frame from the current thread's
  * Eshkol-level call stack.
  *
- * A no-op if the stack is already empty (beyond clearing the overflow
- * marker once depth has unwound below the cap).
+ * Pops unwind omitted frames before stored frames. The truncation marker
+ * clears with the last omitted frame. Popping an empty stack is a no-op.
  */
 void eshkol_frame_pop(void);
 
