@@ -1302,7 +1302,8 @@ Map Eshkol names to C names:
 
 ```scheme
 ;; Map friendly names to C functions
-;; Modifiers such as `:real` must come LAST, after the argument types
+;; The parser accepts `:real <c-name>` either after the Eshkol name or last after the argument types;
+;; placing `:real <c-name>` last is the recommended style.
 (extern void log-message char* ... :real printf)
 (extern ptr allocate-memory int :real malloc)
 

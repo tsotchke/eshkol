@@ -787,10 +787,11 @@ runtime foundations.**
   PJRT CPU plugin execution path and socket-backed collective communication
   primitives laying the foundation for v1.4.5-accelerate.
 - **Language surface**:
-  **1,702** canonical constructs (**1,144** builtins, 122 special forms, 114
-  internal AST ops, 739 prelude records) at 100% execution-backed coverage
-  (0 deficit), and a **1,007-row** VM parity manifest (1,007 `vm-supported`,
-  0 `native-only-justified`, 0 `gap`).
+  **1,702** canonical constructs across overlapping surface views (**1,144**
+  builtins, 122 special forms, 114 internal AST ops, 739 prelude records;
+  several symbols appear in more than one view) at 100% execution-backed
+  coverage (0 deficit), and a **1,007-row** VM parity manifest (1,007
+  `vm-supported`, 0 `native-only-justified`, 0 `gap`).
 
 ### v1.3.6-evolve Release
 
