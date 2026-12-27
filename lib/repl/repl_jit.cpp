@@ -1192,10 +1192,44 @@ void ReplJITContext::addModule(std::unique_ptr<Module> module, std::unique_ptr<L
     // Previous approach: call JITDylib::remove(SymbolNameSet) directly. This
     // is unreliable across LLVM versions — on Windows ARM64 (LLVM 21) the
     // dylib's internal symbol-resolution cache would still serve the old
-    // address after a subsequent definition, and on Linux/macOS the new
-    // module's addIRModule sometimes saw the old symbol as still-defined and
-    // failed with "duplicate definition of symbol". ResourceTracker is the
-    // LLVM-recommended canonical API for incremental hot-reload.
+    // Windows ARM64 Small-model code must reach data exported by the host
+    // executable through RuntimeDyld's nearby COFF import cells. Apply this to
+    // every live REPL module before validation and ConcurrentIRCompiler.
+    eshkol::prepare_jit_module_for_target(*module, jit_->getTargetTriple());
+
+    const std::string parallel_initializer =
+        eshkol::expose_jit_parallel_initializer(
+            *module, "__repl_init_parallel_workers_" +
+                         std::to_string(parallel_initializer_counter_++));
+
+    // Auto-generated first-class builtin wrappers (e.g. `builtin_eqpred_equalQ`,
+    // `builtin_cmp_E`, `builtin_+_2arg`) and runtime helpers (`__eshkol_*`) are
+    // emitted per REPL module whenever a builtin is used as a value. The first
+    // module exports them normally (so __repl_fwd_builtin_* resolves cleanly);
+    // any subsequent module that re-emits the same helper internalizes it so it
+    // never collides with — or evicts the ResourceTracker of — an earlier user
+    // function that also used that builtin!
+    for (auto& func : *module) {
+        if (func.isDeclaration() || func.hasLocalLinkage()) continue;
+        llvm::StringRef fn = func.getName();
+        if ((fn.starts_with("builtin_") || fn.starts_with("__eshkol_")) &&
+            symbol_trackers_.count(fn.str())) {
+            func.setLinkage(GlobalValue::InternalLinkage);
+        }
+    }
+
+    // Verify the module BEFORE evicting any prior definitions, so a failed
+    // replacement never destroys the previously working JIT generation.
+    std::string error_msg;
+    raw_string_ostream error_stream(error_msg);
+    if (verifyModule(*module, &error_stream)) {
+        std::cerr << "Module verification failed: " << error_msg << std::endl;
+        module->print(errs(), nullptr);
+        throw std::runtime_error("Invalid LLVM module");
+    }
+
+    // Remove previously-defined ResourceTrackers only for genuinely redefined
+    // user symbols (never for auto-generated builtin wrappers, now internalized).
     std::vector<std::string> redefined_symbol_names;
     {
         for (auto& func : *module) {
@@ -1215,42 +1249,34 @@ void ReplJITContext::addModule(std::unique_ptr<Module> module, std::unique_ptr<L
             redefined_symbol_names.push_back(gvname);
         }
 
-        // For each previously-defined symbol, remove its tracker so the old
-        // module is fully evicted. If the symbol was never defined before,
-        // there's no tracker to remove (it'll get one when we add the module
-        // below).
+        // Collect unique trackers to evict, and purge ALL symbols owned by an
+        // evicted tracker so no stale cached address can point to unmapped code.
+        std::vector<llvm::orc::ResourceTrackerSP> evicted_trackers;
         for (const auto& name : redefined_symbol_names) {
             auto it = symbol_trackers_.find(name);
             if (it == symbol_trackers_.end()) continue;
-            if (auto err = it->second->remove()) {
+            llvm::orc::ResourceTrackerSP rt = it->second;
+            if (std::find(evicted_trackers.begin(), evicted_trackers.end(), rt) ==
+                evicted_trackers.end()) {
+                evicted_trackers.push_back(rt);
+            }
+        }
+        for (auto& rt : evicted_trackers) {
+            for (auto it = symbol_trackers_.begin(); it != symbol_trackers_.end(); ) {
+                if (it->second == rt) {
+                    const std::string& sym = it->first;
+                    symbol_table_.erase(sym);
+                    defined_lambdas_.erase(sym);
+                    registered_lambdas_.erase(sym);
+                    it = symbol_trackers_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (auto err = rt->remove()) {
                 consumeError(std::move(err));
             }
-            symbol_trackers_.erase(it);
-            // Also clear the cached lookup address / registration state so
-            // subsequent lookups re-resolve to the new definition.
-            symbol_table_.erase(name);
-            defined_lambdas_.erase(name);
-            registered_lambdas_.erase(name);
         }
-    }
-
-    // Windows ARM64 Small-model code must reach data exported by the host
-    // executable through RuntimeDyld's nearby COFF import cells. Apply this to
-    // every live REPL module before validation and ConcurrentIRCompiler.
-    eshkol::prepare_jit_module_for_target(*module, jit_->getTargetTriple());
-
-    const std::string parallel_initializer =
-        eshkol::expose_jit_parallel_initializer(
-            *module, "__repl_init_parallel_workers_" +
-                         std::to_string(parallel_initializer_counter_++));
-
-    // Verify the module
-    std::string error_msg;
-    raw_string_ostream error_stream(error_msg);
-    if (verifyModule(*module, &error_stream)) {
-        std::cerr << "Module verification failed: " << error_msg << std::endl;
-        module->print(errs(), nullptr);
-        throw std::runtime_error("Invalid LLVM module");
     }
 
     // Apply LLVM IR optimization passes when -O1/-O2/-O3 is requested.

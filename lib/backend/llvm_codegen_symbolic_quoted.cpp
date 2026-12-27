@@ -1834,11 +1834,31 @@ Value* EshkolLLVMCodeGen::codegenOwnedValue(Value* value) {
         return value;
     }
 
-// Codegen for (move value) - transfers ownership
+// Codegen for (move value) - transfers ownership, unless `move` is shadowed
+// by a user-defined function or lexical/global binding in scope.
 Value* EshkolLLVMCodeGen::codegenMove(const eshkol_operations_t* op) {
         if (!op || !op->move_op.value) {
             eshkol_error("Invalid move expression: missing value");
             return packNullToTaggedValue();
+        }
+
+        const bool move_shadowed =
+            symbol_table.count("move") || global_symbol_table.count("move") ||
+            function_table.count("move") ||
+            (eshkol::llvm_codegen_detail::replModeEnabled() &&
+             (eshkol::llvm_codegen_detail::replFunctionAddresses().count("move") ||
+              eshkol::llvm_codegen_detail::replSymbolAddresses().count("move")));
+        if (move_shadowed) {
+            eshkol_ast_t func_ast = {};
+            func_ast.type = ESHKOL_VAR;
+            func_ast.variable.id = const_cast<char*>("move");
+            eshkol_ast_t arg_ast = *op->move_op.value;
+            eshkol_operations_t call_op = {};
+            call_op.op = ESHKOL_CALL_OP;
+            call_op.call_op.func = &func_ast;
+            call_op.call_op.num_vars = 1;
+            call_op.call_op.variables = &arg_ast;
+            return codegenCall(&call_op);
         }
 
         eshkol_debug("Generating move expression");

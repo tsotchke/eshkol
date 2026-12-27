@@ -177,7 +177,14 @@ ContinuationTask<TypedValue> EshkolLLVMCodeGen::codegenTypedASTTask(const eshkol
                     co_return TypedValue(val, inner.type, inner.hott_type,
                                          inner.is_exact);
                 }
-                if (ast->operation.op == ESHKOL_MOVE_OP && ast->operation.move_op.value) {
+                const bool move_is_shadowed =
+                    ast->operation.op == ESHKOL_MOVE_OP &&
+                    (symbol_table.count("move") || global_symbol_table.count("move") ||
+                     function_table.count("move") ||
+                     (eshkol::llvm_codegen_detail::replModeEnabled() &&
+                      (eshkol::llvm_codegen_detail::replFunctionAddresses().count("move") ||
+                       eshkol::llvm_codegen_detail::replSymbolAddresses().count("move"))));
+                if (ast->operation.op == ESHKOL_MOVE_OP && ast->operation.move_op.value && !move_is_shadowed) {
                     // (move expr) - keep the variable binding side effects while
                     // applying the wrapper to the typed value evaluated once.
                     const eshkol_ast_t* inner = ast->operation.move_op.value;
