@@ -23,6 +23,14 @@
       "url": "/content/quickstart.html"
     },
     {
+      "slug": "course_backbone",
+      "title": "Interactive Courses & Backbone",
+      "view": "docs",
+      "section": "START HERE",
+      "source": "docs/COURSE_BACKBONE.md",
+      "url": "/content/course_backbone.html"
+    },
+    {
       "slug": "examples",
       "title": "Example catalogue",
       "view": "docs",

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eshkol Course Kit — Shared Interactive Course Backbone SDK</title>
+  <meta name="description" content="Shared Eshkol Course Kit SDK powering interactive Eshkol courses (The Little Eshkoler, SICP in Eshkol, PAIP in Eshkol) with browser WebAssembly VM grading, permalinks, and Pure Eshkol harnesses.">
+  <link rel="canonical" href="https://eshkol.ai/course-kit/">
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --border: #232b3b;
+      --text: #e6ebf5;
+      --muted: #9aa7bd;
+      --accent: #7cc4ff;
+      --accent-2: #8ef0c0;
+      --code-bg: #0f141e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .eyebrow {
+      font-size: 0.8rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent-2);
+      margin-bottom: 0.4rem;
+    }
+    h1 { margin: 0 0 0.75rem; font-size: 2rem; line-height: 1.2; }
+    .lead { color: var(--muted); font-size: 1.05rem; margin: 0 0 2rem; }
+    h2 {
+      font-size: 1.15rem;
+      margin: 2rem 0 0.9rem;
+      padding-bottom: 0.4rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.9rem;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+    }
+    .card h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+    code {
+      background: var(--code-bg);
+      padding: 0.12rem 0.38rem;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+    }
+    ul.assets {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 0.6rem;
+    }
+    ul.assets li {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
+      align-items: baseline;
+    }
+    .desc { color: var(--muted); font-size: 0.9rem; }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.88rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">eshkol.ai / course-kit</div>
+    <h1>Eshkol Course Kit SDK</h1>
+    <p class="lead">
+      Shared browser WebAssembly VM grading worker, permalink SDK, Pure Eshkol test harness,
+      and machine-readable course manifest powering all interactive Eshkol books and labs.
+    </p>
+
+    <h2>SDK Assets (Live Endpoints)</h2>
+    <ul class="assets">
+      <li>
+        <a href="./course-manifest.json"><code>course-manifest.json</code></a>
+        <span class="desc">Machine-readable <code>eshkol.course-backbone.v1</code> manifest of runtimes, courses &amp; apps</span>
+      </li>
+      <li>
+        <a href="./vm-worker.js"><code>vm-worker.js</code></a>
+        <span class="desc">Browser Web Worker hosting the Eshkol WebAssembly VM grader</span>
+      </li>
+      <li>
+        <a href="./course-harness.esk"><code>course-harness.esk</code></a>
+        <span class="desc">Pure Eshkol exercise assertion &amp; verification harness</span>
+      </li>
+      <li>
+        <a href="./permalink.js"><code>permalink.js</code></a>
+        <span class="desc">Shareable code permalink encoder/decoder SDK</span>
+      </li>
+      <li>
+        <a href="./support.js"><code>support.js</code></a>
+        <span class="desc">Shared course sponsorship &amp; support widget SDK</span>
+      </li>
+      <li>
+        <a href="./verify_course.py"><code>verify_course.py</code></a>
+        <span class="desc">CI course-verification runner for exercises and receipts</span>
+      </li>
+    </ul>
+
+    <h2>Interactive Courses &amp; Applications</h2>
+    <div class="grid">
+      <div class="card">
+        <h3><a href="https://little.eshkol.ai/">The Little Eshkoler</a></h3>
+        <p>17 chapters, 64 interactive browser cards — beginner-friendly introduction to recursion and Eshkol.</p>
+      </div>
+      <div class="card">
+        <h3><a href="https://sicp.eshkol.ai/">SICP in Eshkol</a></h3>
+        <p>514 exercises (356 classic + 158 Eshkol) and 16 interactive studios running in-browser WASM.</p>
+      </div>
+      <div class="card">
+        <h3><a href="https://github.com/tsotchke/eshkol-fieldbook">Eshkol Fieldbook</a></h3>
+        <p>Offline-first scientific measurement diffing &amp; NIST calibration built in Pure Eshkol (native + WASM).</p>
+      </div>
+      <div class="card">
+        <h3><a href="https://eshkol.ai/docs/course_backbone">Course Backbone Docs</a></h3>
+        <p>Architecture guide for building new interactive courses on the shared <code>eshkol.ai/course-kit/</code> runtime.</p>
+      </div>
+    </div>
+
+    <footer>
+      <span><a href="https://eshkol.ai/">← Back to eshkol.ai</a></span>
+      <span>MIT Licensed · Tsotchke Corporation</span>
+    </footer>
+  </main>
+</body>
+</html>

@@ -15,6 +15,7 @@
   },
   "pages": [
     {"file": "docs/QUICKSTART.md", "slug": "quickstart", "view": "docs", "section": "START HERE", "title": "Quickstart"},
+    {"file": "docs/COURSE_BACKBONE.md", "slug": "course_backbone", "view": "docs", "section": "START HERE", "title": "Interactive Courses & Backbone"},
     {"file": "docs/EXAMPLES.md", "slug": "examples", "view": "docs", "section": "START HERE", "title": "Example catalogue"},
     {"file": "docs/MATHEMATICS_EXAMPLES.md", "slug": "mathematics_examples", "view": "docs", "section": "START HERE", "title": "Mathematics examples"},
     {"file": "docs/NAVIER_STOKES_EXAMPLES.md", "slug": "mathematics_navier_stokes", "view": "docs", "section": "START HERE", "title": "Navier–Stokes examples"},

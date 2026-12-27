@@ -1,0 +1,79 @@
+{
+  "schema": "eshkol.course-backbone.v1",
+  "updated": "2026-12-27",
+  "shared_runtime": {
+    "vm_js": "https://eshkol.ai/eshkol-vm.js",
+    "vm_wasm": "https://eshkol.ai/eshkol-vm.wasm",
+    "vm_modules": "https://eshkol.ai/eshkol-vm-modules.js",
+    "site_runtime": "https://eshkol.ai/eshkol-runtime.js",
+    "grader_worker": "https://eshkol.ai/course-kit/vm-worker.js",
+    "permalink_sdk": "https://eshkol.ai/course-kit/permalink.js",
+    "pure_eshkol_harness": "https://eshkol.ai/course-kit/course-harness.esk",
+    "ci_verifier": "https://eshkol.ai/course-kit/verify_course.py",
+    "auth_and_certs_api": "https://auth.sicp.eshkol.ai",
+    "public_stats_api": "https://auth.sicp.eshkol.ai/api/public/stats",
+    "support_config_api": "https://auth.sicp.eshkol.ai/api/support/config",
+    "support_stripe_checkout_api": "https://auth.sicp.eshkol.ai/api/support/stripe-checkout",
+    "support_sdk": "https://eshkol.ai/course-kit/support.js",
+    "github_sponsors_org": "https://github.com/sponsors/Tsotchke-Corporation",
+    "tsotchke_mint": "4mbdysBik3jmzD7mt6FGPDsMxnYcxExSQRFjPucdpump",
+    "tsotchke_treasury": "3vuKcjqows8T19z7amN2XMkSdVcicqBuf5vVa8ZjaVfc",
+    "pqc_billing_api": "https://api.tsotchke.net/v1/billing/pricing",
+    "verifiable_workbench": "https://workbench.tsotchke.net",
+    "pqc_jwks": "https://api.tsotchke.net/.well-known/pqc-jwks.json"
+  },
+  "courses": [
+    {
+      "id": "little-eshkoler",
+      "title": "The Little Eshkoler",
+      "status": "live",
+      "level": "beginner",
+      "url": "https://little.eshkol.ai/",
+      "chapters": 17,
+      "interactive_cards": 64,
+      "playground_bridge": "https://sicp.eshkol.ai/editor.html#code="
+    },
+    {
+      "id": "sicp-in-eshkol",
+      "title": "Structure and Interpretation of Computer Programs in Eshkol",
+      "status": "live",
+      "level": "core",
+      "url": "https://sicp.eshkol.ai/",
+      "compare_url": "https://sicp.eshkol.ai/compare.html",
+      "starter_repo": "https://github.com/tsotchke/sicp-in-eshkol-starter",
+      "exercises": 514,
+      "classic_exercises": 356,
+      "eshkol_exercises": 158,
+      "studios": 16
+    },
+    {
+      "id": "paip-in-eshkol",
+      "title": "Paradigms of Artificial Intelligence Programming in Eshkol",
+      "status": "in_progress",
+      "level": "advanced",
+      "verified_chapters": "1-9",
+      "exercises_verified": 93,
+      "checks_verified": 1579
+    },
+    {
+      "id": "little-series-expansion",
+      "title": "Three Additional Little Eshkol Books + The Little Typer",
+      "status": "planned",
+      "level": "beginner_to_advanced"
+    },
+    {
+      "id": "sinscp",
+      "title": "SINSCP (Classical Mechanics & Differential Geometry in Eshkol)",
+      "status": "planned",
+      "level": "advanced"
+    }
+  ],
+  "shipped_applications": [
+    {
+      "id": "eshkol-fieldbook",
+      "title": "Eshkol Fieldbook",
+      "url": "https://github.com/tsotchke/eshkol-fieldbook",
+      "description": "Offline-first scientific measurement diffing and NIST calibration experiment design built in Pure Eshkol (browser WASM + native macOS/Linux/Windows binaries)."
+    }
+  ]
+}

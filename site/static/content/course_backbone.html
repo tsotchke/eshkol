@@ -1,0 +1,70 @@
+<h1 id="interactive-courses--shared-course-backbone">Interactive Courses &amp; Shared Course Backbone</h1>
+<p>Eshkol ships a unified, 100% dogfooded interactive course and verification backbone hosted directly on <strong><code>eshkol.ai/course-kit/</code></strong>. Every course site compiles its reader, labs, and exercises from Pure Eshkol to WebAssembly and runs against the same pinned Eshkol VM and cross-platform native compiler.</p>
+<h2 id="live-courses--real-shipped-software">Live Courses &amp; Real Shipped Software</h2>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>Project</th>
+<th>Role</th>
+<th>Status</th>
+<th>Link</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>The Little Eshkoler</strong></td>
+<td>Beginner Socratic warm-up (17 chapters, 64 runnable WASM cards with <code>#code=</code> Playground links)</td>
+<td>Live</td>
+<td><a href="https://little.eshkol.ai/">little.eshkol.ai</a></td>
+</tr>
+<tr>
+<td><strong>SICP in Eshkol</strong></td>
+<td>Complete 1,018-page interactive edition + 15 new sections (<code>514/514</code> auto-graded exercises, 16 studios, live SVG autodiff)</td>
+<td>Live</td>
+<td><a href="https://sicp.eshkol.ai/">sicp.eshkol.ai</a></td>
+</tr>
+<tr>
+<td><strong>Why Eshkol? (Live Proof)</strong></td>
+<td>Executable side-by-side comparison vs. Python, PyTorch, and classic Scheme</td>
+<td>Live</td>
+<td><a href="https://sicp.eshkol.ai/compare.html">sicp.eshkol.ai/compare.html</a></td>
+</tr>
+<tr>
+<td><strong>Eshkol Fieldbook</strong></td>
+<td>Offline-first scientific measurement diffing &amp; NIST calibration tool (browser WASM + native macOS/Linux/Windows binaries)</td>
+<td>Live</td>
+<td><a href="https://github.com/tsotchke/eshkol-fieldbook">tsotchke/eshkol-fieldbook</a></td>
+</tr>
+<tr>
+<td><strong>PAIP in Eshkol</strong></td>
+<td>Peter Norvig’s <em>PAIP</em> adapted to Eshkol (Chapters 1–9 verified, 1,579 checks, SBCL cross-engine parity)</td>
+<td>In progress</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>Upcoming Canon</strong></td>
+<td>3 additional <em>Little Eshkol</em> books, <em>The Little Typer</em>, and <em>SINSCP</em></td>
+<td>Planned</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="shared-backbone-assets-httpseshkolaicourse-kit">Shared Backbone Assets (<code>https://eshkol.ai/course-kit/</code>)</h2>
+<p>Every new course site reuses these canonical artifacts instead of reinventing grading, permalinks, or CI:</p>
+<ul>
+<li><a href="/course-kit/course-manifest.json"><code>course-manifest.json</code></a> — machine-readable registry of all courses, shipped apps, and shared runtime/auth endpoints.</li>
+<li><a href="/course-kit/vm-worker.js"><code>vm-worker.js</code></a> — battle-tested Web Worker auto-grader (<code>514/514</code> WASM verified, <code>576/576</code> anti-spoof verified, lazy static <code>afterSrc</code> loading, empty-starter guard, bare-literal spoof rejection, and <code>elapsed_ms</code> timing).</li>
+<li><a href="/course-kit/permalink.js"><code>permalink.js</code></a> — safe <code>#code=&lt;base64url&gt;</code> shareable snippet encoder/decoder (hydrates an editor without ever auto-executing untrusted URL code).</li>
+<li><a href="/course-kit/course-harness.esk"><code>course-harness.esk</code></a> — pure-Eshkol test harness (<code>check-equal</code>, <code>check-near</code>, <code>check-true</code>, <code>check-summary!</code>) for native CLI and AOT verification with zero external dependencies.</li>
+<li><a href="/course-kit/verify_course.py"><code>verify_course.py</code></a> — parameterized Playwright WASM CI gate that verifies reference solutions, real-student stripped-assertion solutions, and bare-literal anti-spoof rejection against any course’s <code>data/runs/*.json</code> directory.</li>
+</ul>
+<h2 id="verify-any-course-locally">Verify Any Course Locally</h2>
+<pre class="sh"><code>python3 site/static/course-kit/verify_course.py \
+  --site-dir /path/to/course/site \
+  --runs-dir /path/to/course/site/data/runs</code></pre>
