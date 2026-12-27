@@ -818,22 +818,29 @@ code {
 .runnable-code.is-editing .runnable-code-editor { display: block; }
 .runnable-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 14px;
+  gap: 6px 8px;
+  padding: 8px 12px;
   border-top: 1px solid var(--border);
   background: rgba(26, 16, 22, 0.88);
 }
 .runnable-toolbar-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 .runnable-toolbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+  margin-left: auto;
+  min-width: 0;
 }
 .runnable-lang-pill {
   font-family: var(--font-mono);
@@ -841,16 +848,20 @@ code {
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--text-3);
+  white-space: nowrap;
 }
 .runnable-btn-ghost {
   appearance: none;
   background: transparent;
   color: var(--text-2);
   border: 1px solid var(--border);
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 5px;
-  font-size: 0.74rem;
+  font-size: 0.73rem;
+  line-height: 1.25;
   font-family: var(--font-mono);
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -863,15 +874,22 @@ code {
   background: var(--accent) !important;
   color: #110a0e !important;
   border: none !important;
-  padding: 4px 13px !important;
+  padding: 4px 12px !important;
   border-radius: 5px !important;
-  font-size: 0.76rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1.25 !important;
   font-weight: 700 !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
   cursor: pointer;
   font-family: var(--font-mono) !important;
   letter-spacing: 0.03em;
   transition: background-color 0.15s ease;
 }
+.card .runnable-lang-pill { display: none; }
+.card .runnable-toolbar { padding: 7px 10px; gap: 5px 6px; }
+.card .runnable-btn-ghost { padding: 4px 7px; font-size: 0.71rem; }
+.card .runnable-btn-run { padding: 4px 10px !important; font-size: 0.72rem !important; }
 .runnable-btn-run:hover {
   background: var(--accent-hover) !important;
 }

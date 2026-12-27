@@ -83,7 +83,7 @@
       try {
         const runtime = new EshkolRuntime();
         await runtime.initWebGPU();
-        const response = await fetch('eshkol-site.wasm');
+        const response = await fetch('eshkol-site.wasm?v=20261217-books');
         const wasmBytes = await response.arrayBuffer();
         runtime.prepareWasm(wasmBytes);
         const { instance: rawInstance } = await WebAssembly.instantiate(
