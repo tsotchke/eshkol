@@ -27,6 +27,10 @@
 
 namespace eshkol {
 
+// Thread-local fatal macro expansion error flag (reset per compilation unit).
+bool macro_had_error();
+void macro_reset_errors();
+
 /**
  * MacroExpander handles syntax-rules macro expansion.
  *

@@ -546,8 +546,9 @@ static void* evac_object(EvacState& st, void* old_data, const eshkol_tagged_valu
     // copy degrades to the pre-ESH-0214c shallow behavior for that node only.
     if (obj_size > (uint32_t)0x10000000u) {  // 256MB: far above any real object
         st.refuse();
+        st.fail(total);  // Abort promotion in ALL modes; never publish a dangling pointer
         eshkol_warn("region evacuate: implausible object size %u at %p; "
-                    "leaving in place (headerless allocation?)",
+                    "aborting promotion transaction",
                     (unsigned)obj_size, old_data);
         return old_data;
     }

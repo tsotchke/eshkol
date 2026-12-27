@@ -30,6 +30,7 @@
 #include <eshkol/stdlib_identity.h>
 #include <eshkol/strict_source_identity.h>
 #include <eshkol/frontend/ownership.h>
+#include <eshkol/frontend/macro_expander.h>
 #include "escape_analyzer.h"
 #include <eshkol/frontend/module_graph.h>
 #include <eshkol/frontend/module_interface.h>

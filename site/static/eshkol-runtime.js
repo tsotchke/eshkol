@@ -2433,10 +2433,18 @@ class EshkolRuntime {
                         return 0;
                     }
                     if (kind === 3) {
-                        const dataPtr = dv.getUint32(obj + 8, true);
-                        const total = Number(dv.getBigUint64(obj + 12, true));
+                        const dataPtr = dv.getUint32(obj + 16, true);
+                        const total = Number(dv.getBigUint64(obj + 24, true));
+                        const dtype = dv.getBigUint64(obj + 32, true);
                         if (idx < 0 || idx >= total || !dataPtr) return 3;
+                        if (dtype === 64n || dtype === 65n || dtype === 66n) {
+                            const u8 = new Uint8Array(this.memory.buffer);
+                            u8.copyWithin(dataPtr + idx * 16, Number(valPtr), Number(valPtr) + 16);
+                            return 0;
+                        }
+                        if (dtype !== 0n) return 2;
                         const vt = dv.getUint8(Number(valPtr)) & 0x0F;
+                        if (vt !== 1 && vt !== 2) return 2;
                         const fval = vt === 2
                             ? dv.getFloat64(Number(valPtr) + 8, true)
                             : Number(dv.getBigInt64(Number(valPtr) + 8, true));
@@ -2449,15 +2457,98 @@ class EshkolRuntime {
                     const dv = this.memory ? new DataView(this.memory.buffer) : null;
                     if (!dv || !tensorObj || !valPtr) return 1;
                     const obj = Number(tensorObj);
-                    const dataPtr = dv.getUint32(obj + 8, true);
-                    const total = Number(dv.getBigUint64(obj + 12, true));
+                    const dataPtr = dv.getUint32(obj + 16, true);
+                    const total = Number(dv.getBigUint64(obj + 24, true));
+                    const dtype = dv.getBigUint64(obj + 32, true);
                     const idx = Number(index);
                     if (idx < 0 || idx >= total || !dataPtr) return 3;
+                    if (dtype === 64n || dtype === 65n || dtype === 66n) {
+                        const u8 = new Uint8Array(this.memory.buffer);
+                        u8.copyWithin(dataPtr + idx * 16, Number(valPtr), Number(valPtr) + 16);
+                        return 0;
+                    }
+                    if (dtype !== 0n) return 2;
                     const vt = dv.getUint8(Number(valPtr)) & 0x0F;
+                    if (vt !== 1 && vt !== 2) return 2;
                     const fval = vt === 2
                         ? dv.getFloat64(Number(valPtr) + 8, true)
                         : Number(dv.getBigInt64(Number(valPtr) + 8, true));
                     dv.setFloat64(dataPtr + idx * 8, fval, true);
+                    return 0;
+                },
+                eshkol_tensor_slot_store: (tensorObj, index, valPtr) => {
+                    const dv = this.memory ? new DataView(this.memory.buffer) : null;
+                    if (!dv || !tensorObj || !valPtr) return 1;
+                    const obj = Number(tensorObj);
+                    const dataPtr = dv.getUint32(obj + 16, true);
+                    const total = Number(dv.getBigUint64(obj + 24, true));
+                    const dtype = dv.getBigUint64(obj + 32, true);
+                    const idx = Number(index);
+                    if (idx < 0 || idx >= total || !dataPtr) return 3;
+                    if (dtype === 64n || dtype === 65n || dtype === 66n) {
+                        const u8 = new Uint8Array(this.memory.buffer);
+                        u8.copyWithin(dataPtr + idx * 16, Number(valPtr), Number(valPtr) + 16);
+                        return 0;
+                    }
+                    if (dtype !== 0n) return 2;
+                    const vt = dv.getUint8(Number(valPtr)) & 0x0F;
+                    if (vt !== 1 && vt !== 2) return 2;
+                    const fval = vt === 2
+                        ? dv.getFloat64(Number(valPtr) + 8, true)
+                        : Number(dv.getBigInt64(Number(valPtr) + 8, true));
+                    dv.setFloat64(dataPtr + idx * 8, fval, true);
+                    return 0;
+                },
+                eshkol_tensor_fill_slots: (tensorObj, valPtr) => {
+                    const dv = this.memory ? new DataView(this.memory.buffer) : null;
+                    if (!dv || !tensorObj || !valPtr) return 1;
+                    const obj = Number(tensorObj);
+                    const dataPtr = dv.getUint32(obj + 16, true);
+                    const total = Number(dv.getBigUint64(obj + 24, true));
+                    const dtype = dv.getBigUint64(obj + 32, true);
+                    if (total > 0 && !dataPtr) return 3;
+                    if (dtype === 64n || dtype === 65n || dtype === 66n) {
+                        const u8 = new Uint8Array(this.memory.buffer);
+                        for (let i = 0; i < total; i++) {
+                            u8.copyWithin(dataPtr + i * 16, Number(valPtr), Number(valPtr) + 16);
+                        }
+                        return 0;
+                    }
+                    if (dtype !== 0n) return 2;
+                    const vt = dv.getUint8(Number(valPtr)) & 0x0F;
+                    if (vt !== 1 && vt !== 2) return 2;
+                    const fval = vt === 2
+                        ? dv.getFloat64(Number(valPtr) + 8, true)
+                        : Number(dv.getBigInt64(Number(valPtr) + 8, true));
+                    for (let i = 0; i < total; i++) dv.setFloat64(dataPtr + i * 8, fval, true);
+                    return 0;
+                },
+                eshkol_tensor_store_indexed: (tensorObj, indexBuf, valuesBuf, count) => {
+                    const dv = this.memory ? new DataView(this.memory.buffer) : null;
+                    if (!dv || !tensorObj || !indexBuf || !valuesBuf) return 1;
+                    const obj = Number(tensorObj);
+                    const dataPtr = dv.getUint32(obj + 16, true);
+                    const total = Number(dv.getBigUint64(obj + 24, true));
+                    const dtype = dv.getBigUint64(obj + 32, true);
+                    const n = Number(count);
+                    const u8 = new Uint8Array(this.memory.buffer);
+                    for (let k = 0; k < n; k++) {
+                        const idx = Number(dv.getBigInt64(Number(indexBuf) + k * 8, true));
+                        if (idx < 0 || idx >= total || !dataPtr) return 3;
+                        const vp = Number(valuesBuf) + k * 16;
+                        if (dtype === 64n || dtype === 65n || dtype === 66n) {
+                            u8.copyWithin(dataPtr + idx * 16, vp, vp + 16);
+                        } else if (dtype === 0n) {
+                            const vt = dv.getUint8(vp) & 0x0F;
+                            if (vt !== 1 && vt !== 2) return 2;
+                            const fval = vt === 2
+                                ? dv.getFloat64(vp + 8, true)
+                                : Number(dv.getBigInt64(vp + 8, true));
+                            dv.setFloat64(dataPtr + idx * 8, fval, true);
+                        } else {
+                            return 2;
+                        }
+                    }
                     return 0;
                 },
                 eshkol_is_i128_tagged: (v) => {

@@ -181,11 +181,12 @@
         }
     }
     eshkol_reset_parse_errors();
+    eshkol::macro_reset_errors();
     for (const auto &source_file : source_files) {
         load_file_asts(source_file, asts, debug_mode);
     }
-    if (g_source_parse_failed || eshkol_parse_had_error()) {
-        eshkol_error("Source parsing failed; refusing to compile a truncated program");
+    if (g_source_parse_failed || eshkol_parse_had_error() || eshkol::macro_had_error()) {
+        eshkol_error("Source parsing or macro expansion failed; refusing to compile a truncated program");
         eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
         return 1;
     }
@@ -352,8 +353,8 @@
     // failure — refuse to emit a program that silently dropped it (process_requires
     // already named every missing module). Fatal BEFORE any codegen, so no binary
     // is written; symmetric with the missing-source and parse-error gates above.
-    if (g_module_load_failed) {
-        eshkol_error("Unresolved module dependency; refusing to compile an incomplete program");
+    if (g_module_load_failed || g_source_parse_failed || eshkol_parse_had_error() || eshkol::macro_had_error()) {
+        eshkol_error("Unresolved module dependency or parse/macro failure in required module; refusing to compile an incomplete program");
         eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
         return 1;
     }
@@ -609,7 +610,7 @@
                 std::fwrite(hir_text.data(), 1, hir_text.size(), stdout);
             }
         }
-        if (!hir_res.ok && hir_verify) {
+        if (!hir_res.ok && (hir_verify || strict_types || strict_resources)) {
             eshkol_error("Typed HIR verification failed (%zu error(s)):", hir_res.errors.size());
             for (const auto& d : hir_res.errors) {
                 eshkol_error("  [HIR] %s", d.message.c_str());

@@ -1982,11 +1982,13 @@ Value* EshkolLLVMCodeGen::codegenSharedValue(Value* value) {
         Value* new_flags = builder->CreateOr(cleared_linear, ConstantInt::get(int8_type, ESHKOL_OBJ_FLAG_SHARED));
         builder->CreateStore(new_flags, flags_ptr);
 
-        // Set ref_count to 1 (atomic store for thread safety)
-        // ref_count is i16 at data_ptr - 6
+#if ESHKOL_MEMORY_ABI_VERSION < 2
+        // ABI v1 only: ref_count is i16 at data_ptr - 6.
+        // ABI v2 reserves `aux` (must remain 0) and has no header refcount field.
         Value* refcount_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::RefCount)));
         Value* refcount_typed = builder->CreatePointerCast(refcount_ptr, builder->getPtrTy());
         builder->CreateStore(ConstantInt::get(int16_type, 1), refcount_typed);
+#endif
         builder->CreateBr(done_bb);
 
         builder->SetInsertPoint(done_bb);

@@ -858,25 +858,31 @@ void eshkol_matmul_f64(const double* A, const double* B, double* C,
     switch (backend) {
         case DispatchBackend::GPU: {
 #ifdef ESHKOL_GPU_ENABLED
-            EshkolGPUBuffer buf_a, buf_b, buf_c;
+            EshkolGPUBuffer buf_a = {}, buf_b = {}, buf_c = {};
             size_t a_size = M * K * sizeof(double);
             size_t b_size = K * N * sizeof(double);
             size_t c_size = M * N * sizeof(double);
 
-            if (eshkol_gpu_wrap_host((void*)A, a_size, &buf_a) == 0 &&
-                eshkol_gpu_wrap_host((void*)B, b_size, &buf_b) == 0 &&
-                eshkol_gpu_wrap_host((void*)C, c_size, &buf_c) == 0) {
-
-                if (eshkol_gpu_matmul_f64(&buf_a, &buf_b, &buf_c, M, K, N) == 0) {
+            int wa = eshkol_gpu_wrap_host((void*)A, a_size, &buf_a);
+            int wb = wa == 0 ? eshkol_gpu_wrap_host((void*)B, b_size, &buf_b) : -1;
+            int wc = wb == 0 ? eshkol_gpu_wrap_host((void*)C, c_size, &buf_c) : -1;
+            if (wc == 0) {
+                if (eshkol_gpu_matmul_f64(&buf_a, &buf_b, &buf_c, M, K, N) == 0 &&
+                    eshkol_gpu_sync(&buf_c, ESHKOL_SYNC_DEVICE_TO_HOST) == 0) {
+                    // If metal_wrap_host fell back to a staged buffer (non-page-aligned),
+                    // copy results back into caller's C before freeing the staging buffer.
+                    if (buf_c.host_ptr && buf_c.host_ptr != (void*)C) {
+                        std::memcpy(C, buf_c.host_ptr, c_size);
+                    }
                     eshkol_gpu_free(&buf_a);
                     eshkol_gpu_free(&buf_b);
                     eshkol_gpu_free(&buf_c);
                     return;
                 }
-                eshkol_gpu_free(&buf_a);
-                eshkol_gpu_free(&buf_b);
-                eshkol_gpu_free(&buf_c);
             }
+            if (wa == 0) eshkol_gpu_free(&buf_a);
+            if (wb == 0) eshkol_gpu_free(&buf_b);
+            if (wc == 0) eshkol_gpu_free(&buf_c);
             // GPU failed, fall through to BLAS
 #endif
         }
@@ -977,28 +983,39 @@ void eshkol_matmul_backward_f64(
                     transpose_f64(saved_A, A_T, M, K);  // A(M,K) → A^T(K,M)
 
                     /* grad_A = grad_out @ B^T: (M,N) @ (N,K) -> (M,K) */
-                    EshkolGPUBuffer buf_go, buf_bt, buf_ga;
-                    if (eshkol_gpu_wrap_host((void*)grad_out, M*N*sizeof(double), &buf_go) == 0 &&
-                        eshkol_gpu_wrap_host(B_T, N*K*sizeof(double), &buf_bt) == 0 &&
-                        eshkol_gpu_wrap_host(grad_A, M*K*sizeof(double), &buf_ga) == 0) {
-                        if (eshkol_gpu_matmul_f64(&buf_go, &buf_bt, &buf_ga, M, N, K) == 0) {
-                            eshkol_gpu_free(&buf_go); eshkol_gpu_free(&buf_bt); eshkol_gpu_free(&buf_ga);
-
-                            /* grad_B = A^T @ grad_out: (K,M) @ (M,N) -> (K,N) */
-                            EshkolGPUBuffer buf_at = {}, buf_go2 = {}, buf_gb = {};
-                            int w1 = eshkol_gpu_wrap_host(A_T, K*M*sizeof(double), &buf_at);
-                            int w2 = w1 == 0 ? eshkol_gpu_wrap_host((void*)grad_out, M*N*sizeof(double), &buf_go2) : -1;
-                            int w3 = w2 == 0 ? eshkol_gpu_wrap_host(grad_B, K*N*sizeof(double), &buf_gb) : -1;
-                            if (w3 == 0 && eshkol_gpu_matmul_f64(&buf_at, &buf_go2, &buf_gb, K, M, N) == 0) {
-                                eshkol_gpu_free(&buf_at); eshkol_gpu_free(&buf_go2); eshkol_gpu_free(&buf_gb);
-                                return;  // GPU success for both gradients
-                            }
-                            if (w1 == 0) eshkol_gpu_free(&buf_at);
-                            if (w2 == 0) eshkol_gpu_free(&buf_go2);
-                            if (w3 == 0) eshkol_gpu_free(&buf_gb);
-                        } else {
-                            eshkol_gpu_free(&buf_go); eshkol_gpu_free(&buf_bt); eshkol_gpu_free(&buf_ga);
+                    EshkolGPUBuffer buf_go = {}, buf_bt = {}, buf_ga = {};
+                    int gwa = eshkol_gpu_wrap_host((void*)grad_out, M*N*sizeof(double), &buf_go);
+                    int gwb = gwa == 0 ? eshkol_gpu_wrap_host(B_T, N*K*sizeof(double), &buf_bt) : -1;
+                    int gwc = gwb == 0 ? eshkol_gpu_wrap_host(grad_A, M*K*sizeof(double), &buf_ga) : -1;
+                    if (gwc == 0 &&
+                        eshkol_gpu_matmul_f64(&buf_go, &buf_bt, &buf_ga, M, N, K) == 0 &&
+                        eshkol_gpu_sync(&buf_ga, ESHKOL_SYNC_DEVICE_TO_HOST) == 0) {
+                        if (buf_ga.host_ptr && buf_ga.host_ptr != (void*)grad_A) {
+                            std::memcpy(grad_A, buf_ga.host_ptr, M * K * sizeof(double));
                         }
+                        eshkol_gpu_free(&buf_go); eshkol_gpu_free(&buf_bt); eshkol_gpu_free(&buf_ga);
+
+                        /* grad_B = A^T @ grad_out: (K,M) @ (M,N) -> (K,N) */
+                        EshkolGPUBuffer buf_at = {}, buf_go2 = {}, buf_gb = {};
+                        int w1 = eshkol_gpu_wrap_host(A_T, K*M*sizeof(double), &buf_at);
+                        int w2 = w1 == 0 ? eshkol_gpu_wrap_host((void*)grad_out, M*N*sizeof(double), &buf_go2) : -1;
+                        int w3 = w2 == 0 ? eshkol_gpu_wrap_host(grad_B, K*N*sizeof(double), &buf_gb) : -1;
+                        if (w3 == 0 &&
+                            eshkol_gpu_matmul_f64(&buf_at, &buf_go2, &buf_gb, K, M, N) == 0 &&
+                            eshkol_gpu_sync(&buf_gb, ESHKOL_SYNC_DEVICE_TO_HOST) == 0) {
+                            if (buf_gb.host_ptr && buf_gb.host_ptr != (void*)grad_B) {
+                                std::memcpy(grad_B, buf_gb.host_ptr, K * N * sizeof(double));
+                            }
+                            eshkol_gpu_free(&buf_at); eshkol_gpu_free(&buf_go2); eshkol_gpu_free(&buf_gb);
+                            return;  // GPU success for both gradients
+                        }
+                        if (w1 == 0) eshkol_gpu_free(&buf_at);
+                        if (w2 == 0) eshkol_gpu_free(&buf_go2);
+                        if (w3 == 0) eshkol_gpu_free(&buf_gb);
+                    } else {
+                        if (gwa == 0) eshkol_gpu_free(&buf_go);
+                        if (gwb == 0) eshkol_gpu_free(&buf_bt);
+                        if (gwc == 0) eshkol_gpu_free(&buf_ga);
                     }
                 }
                 // GPU failed, fall through to BLAS

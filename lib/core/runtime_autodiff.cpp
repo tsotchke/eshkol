@@ -1030,7 +1030,7 @@ ad_node_t* arena_allocate_ad_node_with_header(arena_t* arena) {
         return nullptr;
     }
 
-    eshkol_stamp_object_header(mem, CALLABLE_SUBTYPE_AD_NODE, 0, (uint32_t)data_size);
+    eshkol_stamp_callable_header(mem, CALLABLE_SUBTYPE_AD_NODE, 0, (uint32_t)data_size);
 
     ad_node_t* node = (ad_node_t*)(mem + ESHKOL_OBJECT_HEADER_SIZE);
     node->type = AD_NODE_CONSTANT;
@@ -1349,6 +1349,10 @@ void arena_tape_begin_backward(ad_tape_t* tape) {
     if (tape->backward_active) {
         eshkol_error("Cannot begin an already active AD reverse pass");
         return;
+    }
+    // Zero any stale adjoints from a prior sweep before starting a new reverse pass.
+    for (size_t i = 0; i < tape->num_nodes; ++i) {
+        if (tape->nodes[i]) tape->nodes[i]->gradient = 0.0;
     }
     tape->backward_active = true;
 }

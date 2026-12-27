@@ -64,6 +64,8 @@
 #ifndef ESHKOL_JITLINK_BRANCH26_RANGE_EXTENSION_H
 #define ESHKOL_JITLINK_BRANCH26_RANGE_EXTENSION_H
 
+#include <map>
+
 #include <llvm/ExecutionEngine/JITLink/JITLink.h>
 #include <llvm/ExecutionEngine/JITLink/aarch64.h>
 #include <llvm/ExecutionEngine/Orc/LinkGraphLinkingLayer.h>
@@ -225,14 +227,26 @@ private:
     if (Work.empty())
       return llvm::Error::success();
 
-    // Dedup stubs per (section ordinal, target symbol). A stub is valid for any
-    // caller in the same section, and an absolute-jump stub does not depend on
-    // the call-site address, so one per (section, target) suffices.
-    llvm::DenseMap<std::pair<unsigned, Symbol *>, Symbol *> StubFor;
+    // Dedup stubs per (section ordinal, target symbol, addend). A stub is valid
+    // for any caller in the same section jumping to the exact same effective
+    // target (symbol + addend); edges with different addends must NOT share a
+    // stub because the original branch addend is baked into the MoveWide16
+    // sequence and cleared on the caller edge.
+    struct StubKey {
+      unsigned SecOrdinal;
+      Symbol *Target;
+      Edge::AddendT Addend;
+      bool operator<(const StubKey &O) const {
+        if (SecOrdinal != O.SecOrdinal) return SecOrdinal < O.SecOrdinal;
+        if (Target != O.Target) return Target < O.Target;
+        return Addend < O.Addend;
+      }
+    };
+    std::map<StubKey, Symbol *> StubFor;
 
     for (auto &W : Work) {
       Section &Sec = W.B->getSection();
-      auto Key = std::make_pair(Sec.getOrdinal(), W.Target);
+      StubKey Key{Sec.getOrdinal(), W.Target, W.Addend};
 
       Symbol *Stub = nullptr;
       auto It = StubFor.find(Key);

@@ -976,12 +976,12 @@ static inline void arena_note_foreign_allocation(arena_t* arena) {
 }
 
 // Scope management
-void arena_push_scope(arena_t* arena) {
-    if (!arena) return;
+bool arena_try_push_scope(arena_t* arena) {
+    if (!arena) return false;
     // Concurrent pool worker on the shared arena: do not touch the shared scope
     // stack (see arena_scope_ops_are_commit_only). The matching pop/commit is
     // likewise a no-op, so push/pop stay balanced.
-    if (arena_scope_ops_are_commit_only(arena)) return;
+    if (arena_scope_ops_are_commit_only(arena)) return false;
 
     arena_lock(arena);
 
@@ -989,7 +989,7 @@ void arena_push_scope(arena_t* arena) {
     if (!scope) {
         eshkol_error("Failed to allocate arena scope");
         arena_unlock(arena);
-        return;
+        return false;
     }
 
     scope->block = arena->current_block;
@@ -1001,6 +1001,11 @@ void arena_push_scope(arena_t* arena) {
     arena_unlock(arena);
 
     eshkol_debug("Pushed arena scope");
+    return true;
+}
+
+void arena_push_scope(arena_t* arena) {
+    (void)arena_try_push_scope(arena);
 }
 
 void arena_pop_scope(arena_t* arena) {

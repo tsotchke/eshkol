@@ -151,6 +151,7 @@ void* arena_allocate_multi_value(arena_t* arena, size_t count);
 
 // Scope management
 void arena_push_scope(arena_t* arena);
+bool arena_try_push_scope(arena_t* arena);
 void arena_pop_scope(arena_t* arena);
 void arena_reset(arena_t* arena);
 

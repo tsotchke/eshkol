@@ -665,9 +665,13 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             IRBuilderBase::InsertPoint wide_ip = builder->saveIP();
             BasicBlock& wide_entry = current_func->getEntryBlock();
             builder->SetInsertPoint(&wide_entry, wide_entry.begin());
-            ArrayType* wide_args_type = ArrayType::get(tagged_value_type, call_args.size());
+            // Allocate full kMaxVariadicFixedArms capacity so the shared
+            // __eshkol_wide_variadic_call dispatcher never reads past a
+            // shorter staging buffer in modules with mixed-width calls.
+            ArrayType* wide_args_type = ArrayType::get(tagged_value_type, kMaxVariadicFixedArms);
             Value* wide_args = builder->CreateAlloca(wide_args_type, nullptr, "wide_call_args");
             builder->restoreIP(wide_ip);
+            builder->CreateStore(Constant::getNullValue(wide_args_type), wide_args);
             for (size_t i = 0; i < call_args.size(); i++) {
                 builder->CreateStore(call_args[i],
                     builder->CreateGEP(wide_args_type, wide_args,

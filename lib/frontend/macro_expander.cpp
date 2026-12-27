@@ -37,6 +37,7 @@ constexpr unsigned kMaxMacroNestingDepth = 1000;
 thread_local uint64_t total_macro_expansions = 0;
 thread_local uint64_t total_expanded_nodes = 0;
 thread_local bool macro_budget_exceeded = false;
+thread_local bool g_macro_had_error = false;
 constexpr uint64_t kMaxTotalExpansions = 4000;
 constexpr uint64_t kMaxTotalNodes = 200000;
 
@@ -46,6 +47,9 @@ void resetMacroBudgets() {
     macro_budget_exceeded = false;
 }
 }  // namespace
+
+bool macro_had_error() { return g_macro_had_error; }
+void macro_reset_errors() { g_macro_had_error = false; }
 
 void MacroExpander::RenameEnv::bind(const std::string& name, const std::string& renamed) {
     auto found = map_.find(name);
@@ -322,6 +326,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
     if (macro_budget_exceeded) co_return ast;
     if (++total_expanded_nodes > kMaxTotalNodes) {
         macro_budget_exceeded = true;
+        g_macro_had_error = true;
         eshkol_error("macro expansion node budget exceeded (>%llu nodes)",
                      static_cast<unsigned long long>(kMaxTotalNodes));
         co_return ast;
@@ -421,6 +426,7 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                     if (eshkol_syntax_is_colored(func_name.c_str()) ||
                         macro_aliases_.count(func_name)) {
                         if (!macro_nesting.entered && macro_nesting_depth >= kMaxMacroNestingDepth) {
+                            g_macro_had_error = true;
                             eshkol_error("macro expansion depth limit exceeded (>%u)",
                                          kMaxMacroNestingDepth);
                             co_return current;
@@ -428,12 +434,14 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                         macro_nesting.enter();
                     }
                     if (++expansion_steps > kMaxExpansionSteps) {
+                        g_macro_had_error = true;
                         eshkol_error("macro expansion of '%s' did not terminate after %u steps",
                                      func_name.c_str(), kMaxExpansionSteps);
                         co_return current;
                     }
                     if (++total_macro_expansions > kMaxTotalExpansions) {
                         macro_budget_exceeded = true;
+                        g_macro_had_error = true;
                         eshkol_error("macro expansion budget exceeded (>%llu total expansions)",
                                      static_cast<unsigned long long>(kMaxTotalExpansions));
                         co_return current;
@@ -1302,15 +1310,18 @@ eshkol_ast_t MacroExpander::tryExpandMacroCall(const eshkol_ast_t& call) {
         [&](const std::string& name) { return keywordAlias(binding, name); },
         expansion, error);
     if (outcome == eshkol::SyntaxRulesOutcome::NoMatch) {
+        g_macro_had_error = true;
         eshkol_error("syntax error: no matching pattern for macro '%s'", macro_name.c_str());
         return call;
     }
     if (outcome == eshkol::SyntaxRulesOutcome::Error) {
+        g_macro_had_error = true;
         eshkol_error("macro '%s': %s", macro_name.c_str(), error.c_str());
         return call;
     }
     eshkol_ast_t parsed = eshkol::parse_syntax_datum(expansion, visibleMacroNames());
     if (parsed.type == ESHKOL_INVALID) {
+        g_macro_had_error = true;
         eshkol_error("macro '%s' expanded to syntax that does not parse", macro_name.c_str());
         return call;
     }

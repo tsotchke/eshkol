@@ -501,6 +501,15 @@ struct eshkol_lazy_future_layout {
  * @return 1 on success (async submission started), 0 if `lf_void` is null,
  *         the execute worker isn't registered, or no thread pool is available.
  */
+static void* parallel_async_future_worker(void* arg) {
+    // Always balance eshkol_parallel_scope_begin() on task completion so
+    // unforced/discarded futures never permanently pin s_parallel_depth > 0.
+    struct ScopeGuard {
+        ~ScopeGuard() { eshkol_parallel_scope_end(); }
+    } scope_guard;
+    return parallel_boundary_worker(arg);
+}
+
 extern "C" uint8_t eshkol_lazy_future_submit_async(
     void* lf_void, uint64_t closure_ptr, uint8_t closure_type, uint8_t closure_flags) {
     if (!lf_void) return 0;
@@ -522,13 +531,14 @@ extern "C" uint8_t eshkol_lazy_future_submit_async(
         reinterpret_cast<uint64_t>(slot),
     };
     auto* task = new ParallelBoundaryTask{g_parallel_execute_worker, exec, {}};
-    // Open a parallel scope for the lifetime of this async future (closed in
-    // eshkol_lazy_future_join_async). While it is outstanding the shared arena
-    // is pinned to the thread-safe root so the async worker — and any with-region
-    // in its thunk — never races the spawning thread on the current-arena slot.
+
+    // Open a parallel scope for the execution lifetime of this async future
+    // (closed in parallel_async_future_worker upon task completion). While it
+    // is running, the shared arena is pinned to the thread-safe root so the
+    // async worker never races the spawning thread on the current-arena slot.
     eshkol_parallel_scope_begin();
 
-    eshkol_future_t* fut = thread_pool_submit(pool, parallel_boundary_worker, task);
+    eshkol_future_t* fut = thread_pool_submit(pool, parallel_async_future_worker, task);
     if (!fut) { eshkol_parallel_scope_end(); delete slot; delete exec; delete task; return 0; }
 
     lf->pool_future = fut;
@@ -575,8 +585,7 @@ extern "C" void eshkol_lazy_future_join_async(void* lf_void) {
     lf->async_task = nullptr;
     lf->async_result_slot = nullptr;
 
-    // Close the parallel scope opened at submit (balances scope_begin above).
-    eshkol_parallel_scope_end();
+    // Parallel scope was closed by parallel_async_future_worker on task completion.
     reraise_on_caller(raised);
 }
 

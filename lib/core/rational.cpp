@@ -27,6 +27,7 @@ extern "C" arena_t* arena_get_thread_local(void);
 /* SW-164: the arena scope bracket that makes an exact-rational operation
  * allocate its RESULT and nothing else (lib/core/runtime_arena_core.cpp). */
 extern "C" void arena_push_scope(arena_t* arena);
+extern "C" bool arena_try_push_scope(arena_t* arena);
 extern "C" int  arena_scope_end_retaining(arena_t* arena, void** objects, size_t n);
 
 /* ===== SW-164: reclaiming the normalization scratch =====
@@ -56,7 +57,11 @@ static void* rat_scoped(void* arena_v, F&& body) {
     arena_t* arena = (arena_t*)arena_v;
     if (!arena) return body();
 
-    arena_push_scope(arena);
+    if (!arena_try_push_scope(arena)) {
+        // Either commit-only concurrent worker or scope allocation failed:
+        // do not end a scope we did not push (would unwind the caller's scope).
+        return body();
+    }
     void* result = body();
 
     /* Declare the whole retained set in ONE call: the header's big_num and

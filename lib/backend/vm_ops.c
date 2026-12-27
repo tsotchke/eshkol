@@ -243,6 +243,7 @@ static void vm_op_arith(VM* vm, char op) {
 
 static void vm_exec_eq(VM* vm) {
     Value b = vm_pop(vm), a = vm_pop(vm);
+    if (!vm_require_arithmetic_numbers(vm, a, b, "=")) return;
     /* Generic comparison over i128 uses the shared fixed-width kernel rather
      * than as_number_vm(), which cannot inspect the boxed 128-bit payload. */
     if (a.type == VAL_I128 || b.type == VAL_I128) {

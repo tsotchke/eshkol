@@ -8,35 +8,50 @@
 #include <eshkol/types/witness_reflection.h>
 
 #include <cstdlib>
+#include <limits>
 #include <numeric>
 
 namespace eshkol::types {
 
 namespace {
 
-int64_t gcd64(int64_t a, int64_t b) {
+__int128 gcd128(__int128 a, __int128 b) {
     a = a < 0 ? -a : a;
     b = b < 0 ? -b : b;
     while (b != 0) {
-        int64_t t = a % b;
+        __int128 t = a % b;
         a = b;
         b = t;
     }
     return a == 0 ? 1 : a;
 }
 
+ExactRat rat_from_i128(__int128 n, __int128 d) {
+    if (d == 0) return ExactRat{0, 0};  // invalid sentinel: fail closed
+    if (d < 0) { n = -n; d = -d; }
+    __int128 g = gcd128(n, d);
+    n /= g;
+    d /= g;
+    constexpr __int128 kMaxI64 = static_cast<__int128>(std::numeric_limits<int64_t>::max());
+    constexpr __int128 kMinI64 = static_cast<__int128>(std::numeric_limits<int64_t>::min());
+    if (n > kMaxI64 || n < kMinI64 || d > kMaxI64 || d <= 0) {
+        return ExactRat{0, 0};  // overflow: fail closed rather than wrapping at 2^63
+    }
+    return ExactRat::normalized(static_cast<int64_t>(n), static_cast<int64_t>(d));
+}
+
 ExactRat rat_add(ExactRat a, ExactRat b) {
+    if (a.den == 0 || b.den == 0) return ExactRat{0, 0};
     __int128 n = static_cast<__int128>(a.num) * b.den + static_cast<__int128>(b.num) * a.den;
     __int128 d = static_cast<__int128>(a.den) * b.den;
-    int64_t g = gcd64(static_cast<int64_t>(n), static_cast<int64_t>(d));
-    return ExactRat::normalized(static_cast<int64_t>(n / g), static_cast<int64_t>(d / g));
+    return rat_from_i128(n, d);
 }
 
 ExactRat rat_mul(ExactRat a, ExactRat b) {
+    if (a.den == 0 || b.den == 0) return ExactRat{0, 0};
     __int128 n = static_cast<__int128>(a.num) * b.num;
     __int128 d = static_cast<__int128>(a.den) * b.den;
-    int64_t g = gcd64(static_cast<int64_t>(n), static_cast<int64_t>(d));
-    return ExactRat::normalized(static_cast<int64_t>(n / g), static_cast<int64_t>(d / g));
+    return rat_from_i128(n, d);
 }
 
 ExactPoly poly_trim(ExactPoly p) {
@@ -71,10 +86,16 @@ ExactPoly poly_mul(const ExactPoly& a, const ExactPoly& b) {
 
 ExactRat ExactRat::normalized(int64_t n, int64_t d) {
     if (d == 0) return {0, 0}; /* invalid sentinel */
-    if (d < 0) { n = -n; d = -d; }
-    if (n == 0) return {0, 1};
-    int64_t g = gcd64(n, d);
-    return {n / g, d / g};
+    __int128 nn = n, dd = d;
+    if (dd < 0) { nn = -nn; dd = -dd; }
+    if (nn == 0) return {0, 1};
+    __int128 g = gcd128(nn, dd);
+    nn /= g;
+    dd /= g;
+    constexpr __int128 kMaxI64 = static_cast<__int128>(std::numeric_limits<int64_t>::max());
+    constexpr __int128 kMinI64 = static_cast<__int128>(std::numeric_limits<int64_t>::min());
+    if (nn > kMaxI64 || nn < kMinI64 || dd > kMaxI64 || dd <= 0) return {0, 0};
+    return {static_cast<int64_t>(nn), static_cast<int64_t>(dd)};
 }
 
 bool ExactRat::operator==(const ExactRat& o) const noexcept {

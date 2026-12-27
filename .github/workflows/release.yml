@@ -525,7 +525,9 @@ jobs:
           cp "cmake/EshkolCompile.cmake" "$pkg_dir/share/eshkol/cmake/"
           for gen_cmake in EshkolFfiLink.cmake EshkolVmLink.cmake; do
             if [[ -f "${{ matrix.build_dir }}/$gen_cmake" ]]; then
-              cp "${{ matrix.build_dir }}/$gen_cmake" "$pkg_dir/share/eshkol/cmake/"
+              cp "${{ matrix.build_dir }}/$gen_cmake" "$pkg_dir/share/eshkol/cmake/$gen_cmake"
+            elif [[ -f "${{ matrix.build_dir }}/${gen_cmake%.cmake}-Release.cmake" ]]; then
+              cp "${{ matrix.build_dir }}/${gen_cmake%.cmake}-Release.cmake" "$pkg_dir/share/eshkol/cmake/$gen_cmake"
             fi
           done
 
@@ -537,6 +539,9 @@ jobs:
                    "$pkg_dir/lib/eshkol/sdk-deps"
           cp "inc/eshkol/eshkol_ffi.h" \
              "inc/eshkol/eshkol.h" \
+             "inc/eshkol/version.h" \
+             "inc/eshkol/exhaustive_dispatch.h" \
+             "inc/eshkol/ad_node_registry.def" \
              "inc/eshkol/memory_abi_v2.h" \
              "inc/eshkol/abi_fingerprint.h" "$pkg_dir/include/eshkol/"
           for vm_art in libeshkol-vm.a libeshkol-vm-embed.a libeshkol-vm-embed.dylib libeshkol-vm-embed.so; do
@@ -544,8 +549,12 @@ jobs:
               cp "${{ matrix.build_dir }}/$vm_art" "$pkg_dir/lib/eshkol/"
             fi
           done
-          cp "inc/eshkol/core/tensor_view.h" "$pkg_dir/include/eshkol/core/"
+          cp "inc/eshkol/core/tensor_view.h" \
+             "inc/eshkol/core/rational.h" \
+             "inc/eshkol/core/bignum.h" \
+             "inc/eshkol/core/number_syntax.h" "$pkg_dir/include/eshkol/core/"
           cp "inc/eshkol/frontend/module_interface.h" \
+             "inc/eshkol/frontend/node_identity.h" \
              "inc/eshkol/frontend/interop_emit.h" "$pkg_dir/include/eshkol/frontend/"
           cp "inc/eshkol/types/witness_reflection.h" \
              "inc/eshkol/types/post_cubical.h" "$pkg_dir/include/eshkol/types/"
@@ -1262,8 +1271,11 @@ jobs:
           Copy-Item -LiteralPath 'cmake\EshkolCompile.cmake' -Destination $shareCmakeDir
           foreach ($genCmake in @('EshkolFfiLink.cmake', 'EshkolVmLink.cmake')) {
             $genPath = Join-Path '${{ matrix.build_dir }}' $genCmake
+            $genReleasePath = Join-Path '${{ matrix.build_dir }}' ($genCmake -replace '\.cmake$', '-Release.cmake')
             if (Test-Path $genPath) {
-              Copy-Item -LiteralPath $genPath -Destination $shareCmakeDir
+              Copy-Item -LiteralPath $genPath -Destination (Join-Path $shareCmakeDir $genCmake)
+            } elseif (Test-Path $genReleasePath) {
+              Copy-Item -LiteralPath $genReleasePath -Destination (Join-Path $shareCmakeDir $genCmake)
             }
           }
 
@@ -1275,10 +1287,17 @@ jobs:
           }
           Copy-Item -LiteralPath 'inc\eshkol\eshkol_ffi.h' -Destination $includeEshkolDir
           Copy-Item -LiteralPath 'inc\eshkol\eshkol.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'inc\eshkol\version.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'inc\eshkol\exhaustive_dispatch.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'inc\eshkol\ad_node_registry.def' -Destination $includeEshkolDir
           Copy-Item -LiteralPath 'inc\eshkol\memory_abi_v2.h' -Destination $includeEshkolDir
           Copy-Item -LiteralPath 'inc\eshkol\abi_fingerprint.h' -Destination $includeEshkolDir
           Copy-Item -LiteralPath 'inc\eshkol\core\tensor_view.h' -Destination (Join-Path $includeEshkolDir 'core')
+          Copy-Item -LiteralPath 'inc\eshkol\core\rational.h' -Destination (Join-Path $includeEshkolDir 'core')
+          Copy-Item -LiteralPath 'inc\eshkol\core\bignum.h' -Destination (Join-Path $includeEshkolDir 'core')
+          Copy-Item -LiteralPath 'inc\eshkol\core\number_syntax.h' -Destination (Join-Path $includeEshkolDir 'core')
           Copy-Item -LiteralPath 'inc\eshkol\frontend\module_interface.h' -Destination (Join-Path $includeEshkolDir 'frontend')
+          Copy-Item -LiteralPath 'inc\eshkol\frontend\node_identity.h' -Destination (Join-Path $includeEshkolDir 'frontend')
           Copy-Item -LiteralPath 'inc\eshkol\frontend\interop_emit.h' -Destination (Join-Path $includeEshkolDir 'frontend')
           Copy-Item -LiteralPath 'inc\eshkol\types\witness_reflection.h' -Destination (Join-Path $includeEshkolDir 'types')
           Copy-Item -LiteralPath 'inc\eshkol\types\post_cubical.h' -Destination (Join-Path $includeEshkolDir 'types')

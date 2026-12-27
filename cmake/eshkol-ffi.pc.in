@@ -4,7 +4,7 @@
 # evaluator (`#include <eshkol/eshkol_ffi.h>`), including the mandatory
 # whole-archive / force-load registration of `eshkol-repl-lib` so
 # `BridgeRegistrar` is retained by the linker.
-prefix=@CMAKE_INSTALL_PREFIX@
+prefix=${pcfiledir}/../..
 exec_prefix=${prefix}
 bindir=${prefix}/@CMAKE_INSTALL_BINDIR@
 libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@/eshkol
