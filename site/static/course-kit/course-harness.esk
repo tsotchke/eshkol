@@ -1,0 +1,41 @@
+;; Canonical Pure-Eshkol Course Test Harness (Zero External Dependencies)
+;; Usage: (load "course-harness.esk") or copy into any Eshkol course starter repo.
+
+(define *eshkol-passed* 0)
+(define *eshkol-failed* 0)
+
+(define (check-equal label actual expected)
+  (if (equal? actual expected)
+      (begin
+        (set! *eshkol-passed* (+ *eshkol-passed* 1))
+        (display "PASS ") (display label) (newline)
+        #t)
+      (begin
+        (set! *eshkol-failed* (+ *eshkol-failed* 1))
+        (display "FAIL ") (display label)
+        (display " — expected ") (write expected)
+        (display ", got ") (write actual) (newline)
+        #f)))
+
+(define (check-near label actual expected tol)
+  (if (<= (abs (- actual expected)) tol)
+      (begin
+        (set! *eshkol-passed* (+ *eshkol-passed* 1))
+        (display "PASS ") (display label) (newline)
+        #t)
+      (begin
+        (set! *eshkol-failed* (+ *eshkol-failed* 1))
+        (display "FAIL ") (display label)
+        (display " — expected ") (write expected)
+        (display " (+/- ") (write tol) (display "), got ") (write actual) (newline)
+        #f)))
+
+(define (check-true label cond-val)
+  (check-equal label (if cond-val #t #f) #t))
+
+(define (check-summary!)
+  (display "----------------------------------------") (newline)
+  (display "Eshkol Harness Summary: ")
+  (display *eshkol-passed*) (display " passed, ")
+  (display *eshkol-failed*) (display " failed") (newline)
+  (if (> *eshkol-failed* 0) (exit 1) 0))

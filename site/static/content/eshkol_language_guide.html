@@ -1095,7 +1095,8 @@ eshkol-run program.esk --wasm -o program.wasm
 <h3 id="function-aliasing">Function Aliasing</h3>
 <p>Map Eshkol names to C names:</p>
 <pre class="scheme"><code>;; Map friendly names to C functions
-;; Modifiers such as `:real` must come LAST, after the argument types
+;; The parser accepts `:real &lt;c-name&gt;` either after the Eshkol name or last after the argument types;
+;; placing `:real &lt;c-name&gt;` last is the recommended style.
 (extern void log-message char* ... :real printf)
 (extern ptr allocate-memory int :real malloc)
 
