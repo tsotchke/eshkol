@@ -56,28 +56,46 @@ export async function requireHardwareWebGpu(browser, url, { report = console.log
     try {
         await page.goto(url, { timeout: 15000 });
         const observed = await page.evaluate(async () => {
-            const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-            if (!adapter) return { adapter: false };
-            const raw = adapter.info;
-            const info = { vendor: raw?.vendor, architecture: raw?.architecture,
-                           device: raw?.device, description: raw?.description };
-            const fallback = Boolean(adapter.isFallbackAdapter || raw?.isFallbackAdapter);
-            // Reject software before requesting a device or allocating a buffer.
-            if (fallback || /swiftshader|llvmpipe|lavapipe|swrast|\bwarp\b|basic render driver|software/i.test(JSON.stringify(info)))
-                return { adapter: true, info, fallback: true };
-            const device = await adapter.requestDevice();
-            let buffer;
-            try {
-                buffer = device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-                device.queue.writeBuffer(buffer, 0, new Uint32Array([42]));
-                await buffer.mapAsync(GPUMapMode.READ);
-                const readback = new Uint32Array(buffer.getMappedRange())[0];
-                buffer.unmap();
-                return { adapter: true, info, fallback, readback };
-            } finally {
-                buffer?.destroy();
-                device.destroy();
+            const isTransientGpuInitError = err => {
+                const msg = String(err && (err.message || err));
+                return /external Instance reference no longer exists|Device was lost|GPU process|OperationError/i.test(msg);
+            };
+            const maxAttempts = 3;
+            let lastErr = null;
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                try {
+                    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+                    if (!adapter) return { adapter: false };
+                    const raw = adapter.info;
+                    const info = { vendor: raw?.vendor, architecture: raw?.architecture,
+                                   device: raw?.device, description: raw?.description };
+                    const fallback = Boolean(adapter.isFallbackAdapter || raw?.isFallbackAdapter);
+                    // Reject software before requesting a device or allocating a buffer.
+                    if (fallback || /swiftshader|llvmpipe|lavapipe|swrast|\bwarp\b|basic render driver|software/i.test(JSON.stringify(info)))
+                        return { adapter: true, info, fallback: true };
+                    const device = await adapter.requestDevice();
+                    let buffer;
+                    try {
+                        buffer = device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+                        device.queue.writeBuffer(buffer, 0, new Uint32Array([42]));
+                        await buffer.mapAsync(GPUMapMode.READ);
+                        const readback = new Uint32Array(buffer.getMappedRange())[0];
+                        buffer.unmap();
+                        return { adapter: true, info, fallback, readback };
+                    } finally {
+                        buffer?.destroy();
+                        device.destroy();
+                    }
+                } catch (err) {
+                    lastErr = err;
+                    if (attempt < maxAttempts && isTransientGpuInitError(err)) {
+                        await new Promise(resolve => setTimeout(resolve, 250 * attempt));
+                        continue;
+                    }
+                    throw err;
+                }
             }
+            throw lastErr;
         });
         const info = validateHardwareAdapter(observed);
         report('WebGPU hardware: ' + JSON.stringify({ chrome: browser.version(), ...info }));

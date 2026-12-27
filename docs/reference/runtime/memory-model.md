@@ -499,7 +499,7 @@ worth stating precisely rather than leaving to inference:
 | Per-tick behaviour | Steady-state retention | Measured |
 |---|---|---|
 | Allocates transient garbage and drops it | **exactly 0 bytes/tick** | a 200-element vector per tick, 1.6 M ticks: byte-identical arena total at 200 k and 1.6 M ticks |
-| Stores an immediate (or an already-persistent object) into persistent state — `vector-set!`, `hash-table-set!`, `set-cdr!`, `set!` | **exactly 0 bytes/tick** | all four channels, byte-identical arena total across an 8× horizon |
+| Stores an immediate (or an already-persistent object) into persistent state — automatic nursery mutators (`vector-set!`, `vector-fill!`, `hash-table-set!`, `set-car!`, `set-cdr!`), or variable `set!` inside an explicit `with-region` | **exactly 0 bytes/tick** | all barriered store channels, byte-identical arena total across an 8× horizon (note: `set!` itself opts out of the *automatic* nursery per the eligibility table below and requires an explicit `with-region`) |
 | Allocates a **fresh** heap object each tick and publishes it into persistent state | **size of the published object per tick** | 48 bytes per cons cell; 144 bytes for an 8-element vector |
 | `raise`s and catches a condition each tick | **72 bytes per `raise`** | 200 k → 1.6 M raises, 71.996 bytes/raise |
 
