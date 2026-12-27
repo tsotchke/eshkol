@@ -2218,18 +2218,18 @@ class EshkolRepl {
                     if (baseType !== 8) return 2;
                     const obj = Number(dv.getBigUint64(Number(seqPtr) + 8, true) & 0xFFFFFFFFn);
                     const hdrSize = this._abiVersion === 2 ? 32 : 8;
-                    const subtypeOff = this._abiVersion === 2 ? 6 : 0;
+                    const kindOff = this._abiVersion === 2 ? 6 : 0;
                     if (obj < hdrSize) return 2;
-                    const subtype = dv.getUint8(obj - hdrSize + subtypeOff);
+                    const kind = dv.getUint8(obj - hdrSize + kindOff);
                     const idx = Number(index);
-                    if (subtype === 2) {
+                    if (kind === 2) {
                         const len = Number(dv.getBigUint64(obj, true));
                         if (idx < 0 || idx >= len) return 3;
                         const u8 = new Uint8Array(this.memory.buffer);
                         u8.copyWithin(obj + 8 + idx * 16, Number(valPtr), Number(valPtr) + 16);
                         return 0;
                     }
-                    if (subtype === 3) {
+                    if (kind === 3) {
                         const dataPtr = dv.getUint32(obj + 8, true);
                         const total = Number(dv.getBigUint64(obj + 12, true));
                         if (idx < 0 || idx >= total || !dataPtr) return 3;
