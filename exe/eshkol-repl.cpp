@@ -455,7 +455,14 @@ eshkol_ast_t parse_string(const std::string& input,
     std::istringstream stream(parse_input);
     if (repl_ctx) repl_ctx->seedParserMacroNames(stream);
     eshkol_reset_parse_line_counter();
-    return eshkol_parse_next_ast_from_stream(stream);
+    eshkol_reset_parse_errors();
+    eshkol_ast_t ast = eshkol_parse_next_ast_from_stream(stream);
+    if (eshkol_parse_had_error()) {
+        eshkol_ast_t invalid = {};
+        invalid.type = ESHKOL_INVALID;
+        return invalid;
+    }
+    return ast;
 }
 
 // Helper: Check if AST is a statement that shouldn't be wrapped with display

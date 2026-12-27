@@ -758,7 +758,14 @@ llvm::Value* AutodiffCodegen::seedForwardAndPushCorePlain(llvm::Value* point_tag
     llvm::BasicBlock* l1e = b.GetInsertBlock();
 
     b.SetInsertPoint(l2chk);
-    b.CreateCondBr(is_l2, l2bb, lerrbb);
+    // Guard against kJetEp double-booking: if an outer reverse-mode lift already
+    // occupies slot kJetEp (nonzero), refuse level-2 forward seeding via lerrbb
+    // instead of silently conflating d/dx2 with d/d(reverse_seed).
+    llvm::Value* existing_ep = b.CreateExtractValue(base, {kJetEp});
+    llvm::Value* ep_is_free = b.CreateFCmpOEQ(
+        existing_ep, llvm::ConstantFP::get(ctx_.doubleType(), 0.0));
+    llvm::Value* can_seed_l2 = b.CreateAnd(is_l2, ep_is_free);
+    b.CreateCondBr(can_seed_l2, l2bb, lerrbb);
 
     b.SetInsertPoint(l2bb);
     llvm::Value* s2 = b.CreateInsertValue(base, one, {kJetEp});  // reverse-seed companion slot
@@ -1983,8 +1990,13 @@ llvm::Value* AutodiffCodegen::dualTan(llvm::Value* dual) {
     llvm::Value* sec2 = b.CreateFAdd(one, b.CreateFMul(ta, ta));  // 1+tan^2 = sec^2
     // g'=sec^2, g''=2 tan sec^2
     llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
+    llvm::Value* three = llvm::ConstantFP::get(ctx_.doubleType(), 3.0);
     llvm::Value* fppa = b.CreateFMul(two, b.CreateFMul(ta, sec2));
-    return dualUnaryChain(ctx_, dual, ta, sec2, fppa);
+    // g''' = 2 sec^2 (1 + 3 tan^2)
+    llvm::Value* fpppa = b.CreateFMul(
+        b.CreateFMul(two, sec2),
+        b.CreateFAdd(one, b.CreateFMul(three, b.CreateFMul(ta, ta))));
+    return dualUnaryChain(ctx_, dual, ta, sec2, fppa, fpppa);
 }
 
 /** @brief Dual sqrt: g=sqrt(a), g'=1/(2 sqrt(a)), g''=-1/(4 a sqrt(a)), propagated via dualUnaryChain. */
@@ -1999,11 +2011,15 @@ llvm::Value* AutodiffCodegen::dualSqrt(llvm::Value* dual) {
     llvm::Value* four = llvm::ConstantFP::get(ctx_.doubleType(), 4.0);
     llvm::Value* fpa = b.CreateFDiv(llvm::ConstantFP::get(ctx_.doubleType(), 1.0),
                                     b.CreateFMul(two, s));            // 1/(2*sqrt)
-    // g'' = -1/(4 a^{3/2}) = -1/(4*a*sqrt)
+    // g'' = -1/(4 a^{3/2}) = -1/(4*a*sqrt), g''' = 3/(8 a^{5/2}) = 3/(8*a^2*sqrt)
     llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(
         llvm::ConstantFP::get(ctx_.doubleType(), 1.0),
         b.CreateFMul(four, b.CreateFMul(a, s))));
-    return dualUnaryChain(ctx_, dual, s, fpa, fppa);
+    llvm::Value* three = llvm::ConstantFP::get(ctx_.doubleType(), 3.0);
+    llvm::Value* eight = llvm::ConstantFP::get(ctx_.doubleType(), 8.0);
+    llvm::Value* fpppa = b.CreateFDiv(
+        three, b.CreateFMul(eight, b.CreateFMul(b.CreateFMul(a, a), s)));
+    return dualUnaryChain(ctx_, dual, s, fpa, fppa, fpppa);
 }
 
 // Power. (a^b). For a CONSTANT exponent (the common (pow x n) case) this is a
@@ -2099,7 +2115,11 @@ llvm::Value* AutodiffCodegen::dualAsin(llvm::Value* dual) {
     llvm::Value* r = b.CreateCall(sqrt_func, {t});
     llvm::Value* fpa = b.CreateFDiv(one, r);                     // 1/sqrt(1-a^2)
     llvm::Value* fppa = b.CreateFDiv(a, b.CreateFMul(t, r));     // a/(1-a^2)^{3/2}
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+    llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
+    llvm::Value* fpppa = b.CreateFDiv(
+        b.CreateFAdd(one, b.CreateFMul(two, b.CreateFMul(a, a))),
+        b.CreateFMul(b.CreateFMul(t, t), r));                    // (1+2a^2)/(1-a^2)^{5/2}
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual acos: g=acos(a), g'=-1/sqrt(1-a^2), g''=-a/(1-a^2)^{3/2}, propagated via dualUnaryChain. */
@@ -2116,7 +2136,11 @@ llvm::Value* AutodiffCodegen::dualAcos(llvm::Value* dual) {
     llvm::Value* r = b.CreateCall(sqrt_func, {t});
     llvm::Value* fpa = b.CreateFNeg(b.CreateFDiv(one, r));       // -1/sqrt(1-a^2)
     llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(a, b.CreateFMul(t, r))); // -a/(1-a^2)^{3/2}
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+    llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
+    llvm::Value* fpppa = b.CreateFNeg(b.CreateFDiv(
+        b.CreateFAdd(one, b.CreateFMul(two, b.CreateFMul(a, a))),
+        b.CreateFMul(b.CreateFMul(t, t), r)));                   // -(1+2a^2)/(1-a^2)^{5/2}
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual atan: g=atan(a), g'=1/(1+a^2), g''=-2a/(1+a^2)^2, propagated via dualUnaryChain. */
@@ -2131,9 +2155,13 @@ llvm::Value* AutodiffCodegen::dualAtan(llvm::Value* dual) {
     llvm::Value* u = b.CreateFAdd(one, b.CreateFMul(a, a));      // 1+a^2
     llvm::Value* fpa = b.CreateFDiv(one, u);
     llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
-    llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(b.CreateFMul(two, a),
-                                                  b.CreateFMul(u, u)));  // -2a/(1+a^2)^2
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+    llvm::Value* six = llvm::ConstantFP::get(ctx_.doubleType(), 6.0);
+    llvm::Value* u2 = b.CreateFMul(u, u);
+    llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(b.CreateFMul(two, a), u2));  // -2a/(1+a^2)^2
+    llvm::Value* fpppa = b.CreateFDiv(
+        b.CreateFSub(b.CreateFMul(six, b.CreateFMul(a, a)), two),
+        b.CreateFMul(u2, u));                                                  // (6a^2-2)/(1+a^2)^3
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual abs: g=|a|, g'=sign(a) (0 at a=0), g''=0, propagated via dualUnaryChain. */
@@ -2169,8 +2197,8 @@ llvm::Value* AutodiffCodegen::dualSinh(llvm::Value* dual) {
     if (!sinh_func || !cosh_func) return nullptr;
     llvm::Value* sa = ctx_.builder().CreateCall(sinh_func, {a});
     llvm::Value* ca = ctx_.builder().CreateCall(cosh_func, {a});
-    // g=sinh, g'=cosh, g''=sinh
-    return dualUnaryChain(ctx_, dual, sa, ca, sa);
+    // g=sinh, g'=cosh, g''=sinh, g'''=cosh
+    return dualUnaryChain(ctx_, dual, sa, ca, sa, ca);
 }
 
 /** @brief Dual cosh: g=cosh(a), g'=sinh(a), g''=cosh(a), propagated via dualUnaryChain. */
@@ -2182,8 +2210,8 @@ llvm::Value* AutodiffCodegen::dualCosh(llvm::Value* dual) {
     if (!sinh_func || !cosh_func) return nullptr;
     llvm::Value* sa = ctx_.builder().CreateCall(sinh_func, {a});
     llvm::Value* ca = ctx_.builder().CreateCall(cosh_func, {a});
-    // g=cosh, g'=sinh, g''=cosh
-    return dualUnaryChain(ctx_, dual, ca, sa, ca);
+    // g=cosh, g'=sinh, g''=cosh, g'''=sinh
+    return dualUnaryChain(ctx_, dual, ca, sa, ca, sa);
 }
 
 /** @brief Dual tanh: g=tanh(a), g'=1-tanh^2(a) (sech^2), g''=-2 tanh(a) sech^2(a), propagated via dualUnaryChain. */
@@ -2197,8 +2225,13 @@ llvm::Value* AutodiffCodegen::dualTanh(llvm::Value* dual) {
     llvm::Value* one = llvm::ConstantFP::get(ctx_.doubleType(), 1.0);
     llvm::Value* sech2 = b.CreateFSub(one, b.CreateFMul(ta, ta));  // 1-tanh^2
     llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
+    llvm::Value* three = llvm::ConstantFP::get(ctx_.doubleType(), 3.0);
     llvm::Value* fppa = b.CreateFNeg(b.CreateFMul(two, b.CreateFMul(ta, sech2))); // -2 tanh sech^2
-    return dualUnaryChain(ctx_, dual, ta, sech2, fppa);
+    // g''' = 2 sech^2 (3 tanh^2 - 1)
+    llvm::Value* fpppa = b.CreateFMul(
+        b.CreateFMul(two, sech2),
+        b.CreateFSub(b.CreateFMul(three, b.CreateFMul(ta, ta)), one));
+    return dualUnaryChain(ctx_, dual, ta, sech2, fppa, fpppa);
 }
 
 /** @brief Dual asinh: g=asinh(a), g'=1/sqrt(a^2+1), g''=-a/(a^2+1)^{3/2}, propagated via dualUnaryChain. */
@@ -2215,7 +2248,11 @@ llvm::Value* AutodiffCodegen::dualAsinh(llvm::Value* dual) {
     llvm::Value* r = b.CreateCall(sqrt_func, {u});
     llvm::Value* fpa = b.CreateFDiv(one, r);
     llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(a, b.CreateFMul(u, r))); // -a/(a^2+1)^{3/2}
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+    llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
+    llvm::Value* fpppa = b.CreateFDiv(
+        b.CreateFSub(b.CreateFMul(two, b.CreateFMul(a, a)), one),
+        b.CreateFMul(b.CreateFMul(u, u), r));                              // (2a^2-1)/(a^2+1)^{5/2}
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual acosh: g=acosh(a), g'=1/sqrt(a^2-1), g''=-a/(a^2-1)^{3/2}, propagated via dualUnaryChain. */
@@ -2232,7 +2269,11 @@ llvm::Value* AutodiffCodegen::dualAcosh(llvm::Value* dual) {
     llvm::Value* r = b.CreateCall(sqrt_func, {u});
     llvm::Value* fpa = b.CreateFDiv(one, r);
     llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(a, b.CreateFMul(u, r))); // -a/(a^2-1)^{3/2}
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+    llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
+    llvm::Value* fpppa = b.CreateFDiv(
+        b.CreateFAdd(b.CreateFMul(two, b.CreateFMul(a, a)), one),
+        b.CreateFMul(b.CreateFMul(u, u), r));                              // (2a^2+1)/(a^2-1)^{5/2}
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual atanh: g=atanh(a), g'=1/(1-a^2), g''=2a/(1-a^2)^2, propagated via dualUnaryChain. */
@@ -2247,8 +2288,13 @@ llvm::Value* AutodiffCodegen::dualAtanh(llvm::Value* dual) {
     llvm::Value* u = b.CreateFSub(one, b.CreateFMul(a, a));    // 1-a^2
     llvm::Value* fpa = b.CreateFDiv(one, u);
     llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
-    llvm::Value* fppa = b.CreateFDiv(b.CreateFMul(two, a), b.CreateFMul(u, u)); // 2a/(1-a^2)^2
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+    llvm::Value* six = llvm::ConstantFP::get(ctx_.doubleType(), 6.0);
+    llvm::Value* u2 = b.CreateFMul(u, u);
+    llvm::Value* fppa = b.CreateFDiv(b.CreateFMul(two, a), u2); // 2a/(1-a^2)^2
+    llvm::Value* fpppa = b.CreateFDiv(
+        b.CreateFAdd(two, b.CreateFMul(six, b.CreateFMul(a, a))),
+        b.CreateFMul(u2, u));                                   // (2+6a^2)/(1-a^2)^3
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual log10: g=log10(a), g'=1/(a ln10), g''=-1/(a^2 ln10), propagated via dualUnaryChain. */
@@ -2262,9 +2308,12 @@ llvm::Value* AutodiffCodegen::dualLog10(llvm::Value* dual) {
     llvm::Value* ln10 = llvm::ConstantFP::get(ctx_.doubleType(), 2.302585092994046);
     llvm::Value* ac = b.CreateFMul(a, ln10);
     llvm::Value* fpa = b.CreateFDiv(llvm::ConstantFP::get(ctx_.doubleType(), 1.0), ac); // 1/(a ln10)
+    llvm::Value* a2 = b.CreateFMul(a, a);
     llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(
-        llvm::ConstantFP::get(ctx_.doubleType(), 1.0), b.CreateFMul(b.CreateFMul(a, a), ln10))); // -1/(a^2 ln10)
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+        llvm::ConstantFP::get(ctx_.doubleType(), 1.0), b.CreateFMul(a2, ln10))); // -1/(a^2 ln10)
+    llvm::Value* fpppa = b.CreateFDiv(
+        llvm::ConstantFP::get(ctx_.doubleType(), 2.0), b.CreateFMul(b.CreateFMul(a2, a), ln10)); // 2/(a^3 ln10)
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual log2: g=log2(a), g'=1/(a ln2), g''=-1/(a^2 ln2), propagated via dualUnaryChain. */
@@ -2278,9 +2327,12 @@ llvm::Value* AutodiffCodegen::dualLog2(llvm::Value* dual) {
     llvm::Value* ln2 = llvm::ConstantFP::get(ctx_.doubleType(), 0.6931471805599453);
     llvm::Value* ac = b.CreateFMul(a, ln2);
     llvm::Value* fpa = b.CreateFDiv(llvm::ConstantFP::get(ctx_.doubleType(), 1.0), ac);
+    llvm::Value* a2 = b.CreateFMul(a, a);
     llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(
-        llvm::ConstantFP::get(ctx_.doubleType(), 1.0), b.CreateFMul(b.CreateFMul(a, a), ln2)));
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+        llvm::ConstantFP::get(ctx_.doubleType(), 1.0), b.CreateFMul(a2, ln2)));
+    llvm::Value* fpppa = b.CreateFDiv(
+        llvm::ConstantFP::get(ctx_.doubleType(), 2.0), b.CreateFMul(b.CreateFMul(a2, a), ln2));
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual exp2: g=2^a, g'=2^a ln2, g''=2^a ln2^2, propagated via dualUnaryChain. */
@@ -2294,7 +2346,8 @@ llvm::Value* AutodiffCodegen::dualExp2(llvm::Value* dual) {
     llvm::Value* ln2 = llvm::ConstantFP::get(ctx_.doubleType(), 0.6931471805599453);
     llvm::Value* fpa = b.CreateFMul(va, ln2);                     // 2^a ln2
     llvm::Value* fppa = b.CreateFMul(fpa, ln2);                   // 2^a ln2^2
-    return dualUnaryChain(ctx_, dual, va, fpa, fppa);
+    llvm::Value* fpppa = b.CreateFMul(fppa, ln2);                 // 2^a ln2^3
+    return dualUnaryChain(ctx_, dual, va, fpa, fppa, fpppa);
 }
 
 /** @brief Dual cbrt: g=a^{1/3}, g'=1/(3 a^{2/3}), g''=-2/(9 a^{5/3}), propagated via dualUnaryChain. */
@@ -2309,12 +2362,16 @@ llvm::Value* AutodiffCodegen::dualCbrt(llvm::Value* dual) {
     llvm::Value* three = llvm::ConstantFP::get(ctx_.doubleType(), 3.0);
     llvm::Value* fpa = b.CreateFDiv(llvm::ConstantFP::get(ctx_.doubleType(), 1.0),
                                     b.CreateFMul(three, c2));      // 1/(3 a^{2/3})
-    // g'' = -2/9 a^{-5/3} = -2/(9 c^5)
+    // g'' = -2/9 a^{-5/3} = -2/(9 c^5), g''' = 10/27 a^{-8/3} = 10/(27 c^8)
     llvm::Value* c5 = b.CreateFMul(b.CreateFMul(c2, c2), c);
+    llvm::Value* c8 = b.CreateFMul(c5, b.CreateFMul(c2, c));
     llvm::Value* nine = llvm::ConstantFP::get(ctx_.doubleType(), 9.0);
     llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
+    llvm::Value* ten = llvm::ConstantFP::get(ctx_.doubleType(), 10.0);
+    llvm::Value* twenty_seven = llvm::ConstantFP::get(ctx_.doubleType(), 27.0);
     llvm::Value* fppa = b.CreateFNeg(b.CreateFDiv(two, b.CreateFMul(nine, c5)));
-    return dualUnaryChain(ctx_, dual, c, fpa, fppa);
+    llvm::Value* fpppa = b.CreateFDiv(ten, b.CreateFMul(twenty_seven, c8));
+    return dualUnaryChain(ctx_, dual, c, fpa, fppa, fpppa);
 }
 
 // Helper to get arena pointer from global

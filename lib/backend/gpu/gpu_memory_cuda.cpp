@@ -297,11 +297,10 @@ static void cuda_free(EshkolGPUBuffer* buffer) {
  *         async memcpy in the requested direction and waits. */
 static int cuda_sync(EshkolGPUBuffer* buffer, EshkolSyncDirection direction) {
     if (buffer->flags & CUDA_FLAG_HOST_DIRECT) {
-        cudaStreamSynchronize(g_cuda_stream);
-        return 0;
+        return (cudaStreamSynchronize(g_cuda_stream) == cudaSuccess) ? 0 : -1;
     }
     if (buffer->mem_type == ESHKOL_MEM_UNIFIED) {
-        cudaStreamSynchronize(g_cuda_stream);
+        if (cudaStreamSynchronize(g_cuda_stream) != cudaSuccess) return -1;
         if ((buffer->flags & CUDA_FLAG_COPY_BACK) && buffer->backend_data &&
             buffer->host_ptr && buffer->host_ptr != buffer->backend_data &&
             (direction == ESHKOL_SYNC_DEVICE_TO_HOST ||
@@ -318,8 +317,7 @@ static int cuda_sync(EshkolGPUBuffer* buffer, EshkolSyncDirection direction) {
     }
 
     if ((buffer->flags & CUDA_FLAG_HOST_REGISTERED) && buffer->mem_type == ESHKOL_MEM_HOST_PINNED) {
-        cudaStreamSynchronize(g_cuda_stream);
-        return 0;
+        return (cudaStreamSynchronize(g_cuda_stream) == cudaSuccess) ? 0 : -1;
     }
 
     if (buffer->mem_type == ESHKOL_MEM_HOST_PINNED && buffer->device_ptr) {
@@ -334,7 +332,7 @@ static int cuda_sync(EshkolGPUBuffer* buffer, EshkolSyncDirection direction) {
                                    cudaMemcpyDeviceToHost, g_cuda_stream);
             if (err != cudaSuccess) return -1;
         }
-        cudaStreamSynchronize(g_cuda_stream);
+        if (cudaStreamSynchronize(g_cuda_stream) != cudaSuccess) return -1;
     }
 
     return 0;
@@ -882,8 +880,8 @@ static int cuda_matmul_f64(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBuff
         &beta,
         (double*)C->device_ptr, (int)N);
 
-    cudaStreamSynchronize(g_cuda_stream);
-    if (status == CUBLAS_STATUS_SUCCESS) {
+    cudaError_t sync_err = cudaStreamSynchronize(g_cuda_stream);
+    if (status == CUBLAS_STATUS_SUCCESS && sync_err == cudaSuccess) {
         double ns = std::chrono::duration<double, std::nano>(
                         std::chrono::steady_clock::now() - t0).count();
         cuda_gemm_calibrate(0, work, ns);             // self-calibrate DGEMM
@@ -910,8 +908,8 @@ static int cuda_matmul_f32(EshkolGPUBuffer* A, EshkolGPUBuffer* B, EshkolGPUBuff
         &beta,
         (float*)C->device_ptr, (int)N);
 
-    cudaStreamSynchronize(g_cuda_stream);
-    return (status == CUBLAS_STATUS_SUCCESS) ? 0 : -1;
+    cudaError_t sync_err = cudaStreamSynchronize(g_cuda_stream);
+    return (status == CUBLAS_STATUS_SUCCESS && sync_err == cudaSuccess) ? 0 : -1;
 }
 
 // 16-bit cuBLAS GemmEx (tensor cores) — the GPU-LLM fast path.
@@ -1525,9 +1523,12 @@ void eshkol_matmul_dispatch(const double* A, const double* B, double* C,
         const int wrapped_b = (eshkol_gpu_wrap_host((void*)B, K * N * sizeof(double), &buf_b) == 0);
         const int wrapped_c = (eshkol_gpu_wrap_host((void*)C, M * N * sizeof(double), &buf_c) == 0);
 
+        if (wrapped_a) buf_a.flags &= ~CUDA_FLAG_COPY_BACK;
+        if (wrapped_b) buf_b.flags &= ~CUDA_FLAG_COPY_BACK;
+
         if (wrapped_a && wrapped_b && wrapped_c) {
-            if (eshkol_gpu_matmul_f64(&buf_a, &buf_b, &buf_c, M, K, N) == 0) {
-                eshkol_gpu_sync(&buf_c, ESHKOL_SYNC_DEVICE_TO_HOST);
+            if (eshkol_gpu_matmul_f64(&buf_a, &buf_b, &buf_c, M, K, N) == 0 &&
+                eshkol_gpu_sync(&buf_c, ESHKOL_SYNC_DEVICE_TO_HOST) == 0) {
                 eshkol_gpu_free(&buf_a);
                 eshkol_gpu_free(&buf_b);
                 eshkol_gpu_free(&buf_c);

@@ -3425,32 +3425,9 @@ llvm::Value* AutodiffCodegen::jacobian(const eshkol_operations_t* op) {
     out_comp_int->addIncoming(jac_svec_elem_int, jac_svec_out_exit);
     out_comp_int->addIncoming(jac_tensor_elem_int, jac_tensor_out_exit);
     
-    // CRITICAL SAFETY CHECK: Detect if output element is AD node or regular value
-    // AD nodes are allocated in heap (> 1000), doubles have IEEE754 exponent bits
-    Value* is_small_value = ctx_.builder().CreateICmpULT(out_comp_int,
-        ConstantInt::get(ctx_.int64Type(), 1000));
-    
-    // Check IEEE754 exponent for doubles (bit pattern detection). A zero
-    // exponent field alone is NOT sufficient — every subnormal double has one —
-    // so also treat anything at or above the pointer ceiling as a double,
-    // matching the matmul/reduce AD paths.
-    Value* exp_mask_jac = ConstantInt::get(ctx_.int64Type(), 0x7FF0000000000000ULL);
-    Value* exp_bits_jac = ctx_.builder().CreateAnd(out_comp_int, exp_mask_jac);
-    Value* has_exponent_jac = ctx_.builder().CreateICmpNE(exp_bits_jac,
-        ConstantInt::get(ctx_.int64Type(), 0));
-    Value* below_ptr_ceiling_jac = ctx_.builder().CreateICmpULT(out_comp_int,
-        ConstantInt::get(ctx_.int64Type(), 0x0001000000000000ULL));
-    Value* double_like_jac = ctx_.builder().CreateOr(has_exponent_jac,
-        ctx_.builder().CreateNot(below_ptr_ceiling_jac));
-    
-    // If it looks like a double, it is not an AD node pointer
-    Value* is_likely_double_jac = ctx_.builder().CreateAnd(double_like_jac,
-        ctx_.builder().CreateNot(is_small_value));
-    
-    // Output is AD node only if: not small AND not double
-    Value* elem_is_ad_node = ctx_.builder().CreateAnd(
-        ctx_.builder().CreateNot(is_small_value),
-        ctx_.builder().CreateNot(is_likely_double_jac));
+    // Residency-first AD node probe (replaces raw bit-pattern heuristic that
+    // misclassified subnormal doubles as AD pointers or high-address nodes as doubles).
+    Value* elem_is_ad_node = emitAdNodeProbe(out_comp_int, -1);
     
     // Allocate storage for partial derivative result (accessible across blocks)
     Value* partial_deriv_storage = ctx_.builder().CreateAlloca(ctx_.doubleType(), nullptr, "jac_partial_storage");

@@ -592,33 +592,6 @@ ContinuationTask<TypedValue> EshkolLLVMCodeGen::codegenTypedASTTask(const eshkol
                                          eshkol::hott::BuiltinTypes::Pointer, true);
                     }
 
-                    // CLOSURE FIX: Check if callee returns a lambda
-                    // Case 1: Lambda calling lambda (make-adder pattern)
-                    auto callee_it = global_symbol_table.find(func_name + "_func");
-                    if (callee_it != global_symbol_table.end() && callee_it->second &&
-                        isa<Function>(callee_it->second) &&
-                        !isShadowedByLocalRuntimeBinding(func_name)) {
-                        Function* callee_func = cast<Function>(callee_it->second);
-                        if (callee_func) {
-                            std::string callee_lambda_name = callee_func->getName().str();
-                            if (isLambdaName(callee_lambda_name)) {
-                                // This callee is a lambda - check if it returns another lambda
-                                // by looking for lambda_N+1 in function_table
-                                std::string num_str = callee_lambda_name.substr(7);
-                                try {
-                                    int callee_num = std::stoi(num_str);
-                                    std::string inner_lambda_name = "lambda_" + std::to_string(callee_num + 1);
-                                    if (function_table.find(inner_lambda_name) != function_table.end()) {
-                                        // Callee returns a lambda - mark the result appropriately
-                                        Value* val = (co_await codegenASTTask(ast));
-                                        if (!val) co_return TypedValue();
-                                        co_return TypedValue(val, ESHKOL_VALUE_CALLABLE, true);
-                                    }
-                                } catch (...) {}
-                            }
-                        }
-                    }
-
                     // Case 2: Named function that is registered as returning a lambda
                     auto lambda_it = functions_returning_lambda.find(func_name);
                     if (lambda_it != functions_returning_lambda.end()) {

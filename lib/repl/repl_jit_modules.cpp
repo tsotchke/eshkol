@@ -461,7 +461,7 @@ llvm::Error ReplJITContext::loadStdlib() {
         initializeJIT();
     }
 
-    auto run_stdlib_initializers = [this](const std::string& source_path) {
+    auto run_stdlib_initializers = [this](const std::string& source_path) -> llvm::Error {
         // Run the stdlib module-level initializer. Compiled binaries call
         // __eshkol_lib_init__(arena) from main() to populate every module-local
         // define (e.g. core.data.base64's base64-chars alphabet, core.json's
@@ -473,11 +473,11 @@ llvm::Error ReplJITContext::loadStdlib() {
             auto fn = reinterpret_cast<LibInitFn>(lib_init->getValue());
             fn(shared_arena_);
         } else {
-            consumeError(lib_init.takeError());
-            std::cerr << "[REPL] Warning: stdlib loaded from " << source_path
-                      << " but __eshkol_lib_init__ was not found — module "
-                         "constants remain zero-initialised."
-                      << std::endl;
+            std::string err_msg = toString(lib_init.takeError());
+            return llvm::createStringError(
+                llvm::errc::invalid_argument,
+                "stdlib loaded from %s is missing __eshkol_lib_init__ (%s)",
+                source_path.c_str(), err_msg.c_str());
         }
 
         // __eshkol_init_parallel_workers is emitted into llvm.global_ctors,
@@ -498,6 +498,7 @@ llvm::Error ReplJITContext::loadStdlib() {
         } else {
             consumeError(pw_init.takeError());
         }
+        return llvm::Error::success();
     };
 
     // === Fast path #0: cached, JIT-ABI-matched stdlib OBJECT ===
@@ -563,9 +564,27 @@ llvm::Error ReplJITContext::loadStdlib() {
                     // guard, so it renames itself when the layout moves.
                     // v5 exports the JIT worker initializer; a v4 Windows object
                     // cannot satisfy LLJIT's explicit registration lookup.
+                    // Include host CPU, target features, and LLVM version in the cache
+                    // key so cached objects compiled with detectHost() are never reused
+                    // across different CPUs/ISAs sharing the same target triple.
+                    std::string host_sig = std::string(llvm::sys::getHostCPUName()) + "|" +
+                                           LLVM_VERSION_STRING + "|";
+                    llvm::StringMap<bool> host_feats = llvm::sys::getHostCPUFeatures();
+                    std::vector<std::string> feat_names;
+                    feat_names.reserve(host_feats.size());
+                    for (const auto& kv : host_feats) {
+                        if (kv.second) feat_names.push_back(kv.first().str());
+                    }
+                    std::sort(feat_names.begin(), feat_names.end());
+                    for (const auto& f : feat_names) {
+                        host_sig += f;
+                        host_sig.push_back(',');
+                    }
+                    uint64_t host_hash = llvm::xxh3_64bits(host_sig);
                     std::filesystem::path cache_o =
                         bc_fs.parent_path() /
-                        ("stdlib-jit-v5-" + llvm::utohexstr(content_hash) + "-" +
+                        ("stdlib-jit-v6-" + llvm::utohexstr(content_hash) + "-" +
+                         llvm::utohexstr(host_hash) + "-" +
                          triple + "-" + ESHKOL_OBJECT_ABI_CACHE_TAG + ".o");
 
                     std::error_code ec;
@@ -669,7 +688,9 @@ llvm::Error ReplJITContext::loadStdlib() {
                                 consumeError(std::move(err));  // fall through to IR path
                             } else {
                                 registerStdlibSymbols();
-                                run_stdlib_initializers(cache_o.string());
+                                if (auto init_err = run_stdlib_initializers(cache_o.string())) {
+                                    return init_err;
+                                }
                                 std::cerr << "[REPL] Loaded stdlib from cached object: "
                                           << cache_o.string() << std::endl;
                                 stdlib_loaded_ = true;
@@ -733,7 +754,9 @@ llvm::Error ReplJITContext::loadStdlib() {
                                   << "), falling back to stdlib.o" << std::endl;
                     } else {
                         registerStdlibSymbols();
-                        run_stdlib_initializers(stdlib_bc_path);
+                        if (auto init_err = run_stdlib_initializers(stdlib_bc_path)) {
+                            return init_err;
+                        }
                         std::cerr << "[REPL] Loaded stdlib bitcode from: "
                                   << stdlib_bc_path << std::endl;
                         stdlib_loaded_ = true;
@@ -784,7 +807,9 @@ llvm::Error ReplJITContext::loadStdlib() {
             auto err = jit_->addObjectFile(main_dylib, std::move(*buffer_or_err));
             if (!err) {
                 registerStdlibSymbols();
-                run_stdlib_initializers(stdlib_obj_path);
+                if (auto init_err = run_stdlib_initializers(stdlib_obj_path)) {
+                    return init_err;
+                }
                 std::cerr << "[REPL] Loaded stdlib from: " << stdlib_obj_path << std::endl;
                 stdlib_loaded_ = true;
                 return llvm::Error::success();

@@ -1724,6 +1724,43 @@
                 }
 
                 if (token.type != TOKEN_LPAREN) {
+                    // If the first argument after expr is not a clause list `(pat body ...)`,
+                    // treat `(match a b ...)` as a regular call to a lexically shadowed `match`
+                    // binding (e.g. `(define (check-leaves match a b) (match a b))`).
+                    if (clauses.empty()) {
+                        std::vector<eshkol_ast_t> call_args;
+                        call_args.push_back(expr);
+                        tokenizer.pushBack(token);
+                        while (true) {
+                            Token next_tok = tokenizer.nextToken();
+                            if (next_tok.type == TOKEN_RPAREN) break;
+                            if (next_tok.type == TOKEN_EOF) {
+                                PARSE_ERROR_AT(next_tok, "unexpected end of input in match call");
+                                ast.type = ESHKOL_INVALID;
+                                co_return ast;
+                            }
+                            tokenizer.pushBack(next_tok);
+                            auto extra_arg = (co_await parse_expression(tokenizer));
+                            if (extra_arg.type == ESHKOL_INVALID) {
+                                ast.type = ESHKOL_INVALID;
+                                co_return ast;
+                            }
+                            call_args.push_back(extra_arg);
+                        }
+                        ast.type = ESHKOL_OP;
+                        ast.operation.op = ESHKOL_CALL_OP;
+                        ast.operation.call_op.func = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
+                        ast.operation.call_op.func->type = ESHKOL_VAR;
+                        ast.operation.call_op.func->variable.id = eshkol_ast_strdup("match");
+                        ast.operation.call_op.func->variable.data = nullptr;
+                        ast.operation.call_op.num_vars = call_args.size();
+                        ast.operation.call_op.variables =
+                            eshkol::frontend::ast_storage_new_array<eshkol_ast_t>(call_args.size());
+                        for (size_t ci = 0; ci < call_args.size(); ++ci) {
+                            ast.operation.call_op.variables[ci] = call_args[ci];
+                        }
+                        co_return ast;
+                    }
                     PARSE_ERROR_AT(token, "match clause must be a list (pattern body ...)");
                     ast.type = ESHKOL_INVALID;
                     co_return ast;

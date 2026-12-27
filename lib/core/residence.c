@@ -81,10 +81,12 @@ eshkol_residence_t *eshkol_residence_ctx_current(const eshkol_residence_ctx_t *c
     return ctx->stack[ctx->depth - 1u];
 }
 
+extern uint64_t eshkol_alloc_object_id(void);
+
 uint64_t eshkol_residence_ctx_alloc_object_id(eshkol_residence_ctx_t *ctx) {
     if (!ctx) return 0u;
-    uint64_t id = ctx->next_object_id++;
-    if (id == 0u) id = ctx->next_object_id++;
+    uint64_t id = eshkol_alloc_object_id();
+    ctx->next_object_id = id + 1u;
     return id;
 }
 

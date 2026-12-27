@@ -527,18 +527,29 @@ llvm::Value* CodegenContext::internStringWithHeader(const std::string& str, uint
         llvm::Value* result = builder_.CreateCall(
             memory().getArenaAllocateStringWithHeader(), {arena, length},
             "nul_string_literal");
-        builder_.CreateMemSet(result, llvm::ConstantInt::get(int8Type(), 0),
-                              length, llvm::MaybeAlign(1));
-        for (size_t i = 0; i < str.size(); i++) {
-            if (str[i] == '\0') continue;
-            llvm::Value* byte_ptr = builder_.CreateGEP(
-                int8Type(), result,
-                llvm::ConstantInt::get(int64Type(), i));
-            builder_.CreateStore(
-                llvm::ConstantInt::get(int8Type(),
-                                       static_cast<unsigned char>(str[i])),
-                byte_ptr);
-        }
+
+        std::vector<uint8_t> bytes(str.size() + 1, 0);
+        std::memcpy(bytes.data(), str.data(), str.size());
+        llvm::Constant* bytes_const = llvm::ConstantDataArray::get(context_, bytes);
+        auto* bytes_gv = new llvm::GlobalVariable(
+            module_, bytes_const->getType(), true,
+            llvm::GlobalValue::PrivateLinkage, bytes_const, ".str_nul_bytes");
+        bytes_gv->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+
+        llvm::Function* cur_func = builder_.GetInsertBlock()->getParent();
+        llvm::BasicBlock* copy_bb = llvm::BasicBlock::Create(context_, "nul_str_copy", cur_func);
+        llvm::BasicBlock* done_bb = llvm::BasicBlock::Create(context_, "nul_str_done", cur_func);
+        llvm::Value* non_null = builder_.CreateICmpNE(
+            result, llvm::ConstantPointerNull::get(ptrType()));
+        builder_.CreateCondBr(non_null, copy_bb, done_bb);
+
+        builder_.SetInsertPoint(copy_bb);
+        builder_.CreateMemCpy(result, llvm::MaybeAlign(1),
+                              bytes_gv, llvm::MaybeAlign(1),
+                              str.size() + 1);
+        builder_.CreateBr(done_bb);
+
+        builder_.SetInsertPoint(done_bb);
         return result;
     }
 

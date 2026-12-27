@@ -125,6 +125,53 @@ struct EshkolLLVMModule {
 };
 
 static std::unordered_map<LLVMModuleRef, std::unique_ptr<EshkolLLVMModule>> g_llvm_modules;
+static std::mutex g_llvm_modules_mutex;
+
+static Module* lookup_registered_module(LLVMModuleRef module_ref) {
+    std::lock_guard<std::mutex> lock(g_llvm_modules_mutex);
+    auto it = g_llvm_modules.find(module_ref);
+    if (it == g_llvm_modules.end() || !it->second || !it->second->module) {
+        return nullptr;
+    }
+    return it->second->module.get();
+}
+
+static int atomic_write_file(const char* filename,
+                             const char* kind_label,
+                             const std::function<void(raw_fd_ostream&)>& writer) {
+    SmallString<256> temp_path;
+    int temp_fd = -1;
+    std::string temp_model = std::string(filename) + ".tmp-%%%%%%";
+    std::error_code ec =
+        sys::fs::createUniqueFile(temp_model, temp_fd, temp_path, sys::fs::OF_None);
+    if (ec) {
+        eshkol_error("Failed to open temporary %s file for %s: %s",
+                     kind_label, filename, ec.message().c_str());
+        return -1;
+    }
+    std::string temp_filename = temp_path.str().str();
+    ScopedObjectTempFile temp_cleanup(temp_filename);
+    raw_fd_ostream dest(temp_fd, true);
+    temp_fd = -1;
+    writer(dest);
+    dest.flush();
+    dest.close();
+    if (dest.has_error()) {
+        std::error_code write_ec = dest.error();
+        dest.clear_error();
+        eshkol_error("Failed to write %s file %s: %s",
+                     kind_label, filename, write_ec.message().c_str());
+        return -1;
+    }
+    ec = sys::fs::rename(temp_filename, filename);
+    if (ec) {
+        eshkol_error("Failed to publish %s file %s: %s",
+                     kind_label, filename, ec.message().c_str());
+        return -1;
+    }
+    temp_cleanup.dismiss();
+    return 0;
+}
 
 // STDLIB LINKAGE: Flag to track whether the program uses stdlib
 // When set, the generated code will call __eshkol_lib_init__ for homoiconic display
@@ -484,7 +531,10 @@ LLVMModuleRef eshkol_generate_llvm_ir(const eshkol_ast_t* asts, size_t num_asts,
         LLVMModuleRef module_ref = wrap(raw_module);
 
         auto wrapper = std::make_unique<EshkolLLVMModule>(std::move(result.first), std::move(result.second));
-        g_llvm_modules[module_ref] = std::move(wrapper);
+        {
+            std::lock_guard<std::mutex> lock(g_llvm_modules_mutex);
+            g_llvm_modules[module_ref] = std::move(wrapper);
+        }
 
         return module_ref;
     } catch (const std::exception& e) {
@@ -534,7 +584,10 @@ LLVMModuleRef eshkol_generate_llvm_ir_with_source(
         LLVMModuleRef module_ref = wrap(raw_module);
         auto wrapper = std::make_unique<EshkolLLVMModule>(
             std::move(result.first), std::move(result.second));
-        g_llvm_modules[module_ref] = std::move(wrapper);
+        {
+            std::lock_guard<std::mutex> lock(g_llvm_modules_mutex);
+            g_llvm_modules[module_ref] = std::move(wrapper);
+        }
         return module_ref;
     } catch (const std::exception& e) {
         eshkol_error("Failed to generate LLVM IR: %s", e.what());
@@ -560,7 +613,10 @@ LLVMModuleRef eshkol_generate_llvm_ir_library(const eshkol_ast_t* asts, size_t n
         LLVMModuleRef module_ref = wrap(raw_module);
 
         auto wrapper = std::make_unique<EshkolLLVMModule>(std::move(result.first), std::move(result.second));
-        g_llvm_modules[module_ref] = std::move(wrapper);
+        {
+            std::lock_guard<std::mutex> lock(g_llvm_modules_mutex);
+            g_llvm_modules[module_ref] = std::move(wrapper);
+        }
 
         return module_ref;
     } catch (const std::exception& e) {
@@ -571,10 +627,10 @@ LLVMModuleRef eshkol_generate_llvm_ir_library(const eshkol_ast_t* asts, size_t n
 
 int eshkol_add_stdlib_identity(LLVMModuleRef module_ref, const char* symbol) {
     if (!module_ref || !symbol || !*symbol) return -1;
-    auto it = g_llvm_modules.find(module_ref);
-    if (it == g_llvm_modules.end() || !it->second->module) return -1;
+    Module* mod_ptr = lookup_registered_module(module_ref);
+    if (!mod_ptr) return -1;
 
-    Module& module = *it->second->module;
+    Module& module = *mod_ptr;
     if (module.getNamedValue(symbol)) return -1;
     LLVMContext& context = module.getContext();
     Constant* initializer = ConstantDataArray::getString(context, symbol, true);
@@ -810,31 +866,21 @@ void eshkol_print_llvm_ir(LLVMModuleRef module_ref) {
 
 int eshkol_dump_llvm_ir_to_file(LLVMModuleRef module_ref, const char* filename) {
     if (!module_ref || !filename) return -1;
-    
+
     Module* module = unwrap(module_ref);
-    
-    std::error_code ec;
-    raw_fd_ostream file(filename, ec, sys::fs::OF_None);
-    
-    if (ec) {
-        eshkol_error("Failed to open file %s: %s", filename, ec.message().c_str());
-        return -1;
-    }
-    
-    module->print(file, nullptr);
-    return 0;
+    return atomic_write_file(filename, "LLVM IR", [&](raw_fd_ostream& file) {
+        module->print(file, nullptr);
+    });
 }
 
 int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filename) {
     if (!module_ref || !filename) return -1;
-    
-    auto it = g_llvm_modules.find(module_ref);
-    if (it == g_llvm_modules.end()) {
+
+    Module* module = lookup_registered_module(module_ref);
+    if (!module) {
         eshkol_error("Invalid LLVM module reference");
         return -1;
     }
-    
-    Module* module = it->second->module.get();
 
     try {
         // Verify module before attempting object generation (debug builds only for speed)
@@ -1144,24 +1190,17 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
 int eshkol_compile_llvm_ir_to_bitcode(LLVMModuleRef module_ref, const char* filename) {
     if (!module_ref || !filename) return -1;
 
-    auto it = g_llvm_modules.find(module_ref);
-    if (it == g_llvm_modules.end()) {
+    Module* module = lookup_registered_module(module_ref);
+    if (!module) {
         eshkol_error("Module not found in registry for bitcode emission");
         return -1;
     }
 
-    Module* module = it->second->module.get();
-    if (!module) return -1;
-
-    std::error_code ec;
-    raw_fd_ostream dest(filename, ec, sys::fs::OF_None);
-    if (ec) {
-        eshkol_error("Failed to open bitcode file %s: %s", filename, ec.message().c_str());
+    if (atomic_write_file(filename, "bitcode", [&](raw_fd_ostream& dest) {
+            WriteBitcodeToFile(*module, dest);
+        }) != 0) {
         return -1;
     }
-
-    WriteBitcodeToFile(*module, dest);
-    dest.flush();
     eshkol_info("Successfully generated bitcode file: %s", filename);
     return 0;
 }
@@ -1511,23 +1550,25 @@ int eshkol_compile_llvm_ir_to_executable(LLVMModuleRef module_ref, const char* f
 void eshkol_dispose_llvm_module(LLVMModuleRef module_ref) {
     if (!module_ref) return;
 
-    auto it = g_llvm_modules.find(module_ref);
-    if (it != g_llvm_modules.end()) {
-        // This will automatically destroy both the module and context
-        g_llvm_modules.erase(it);
+    std::unique_ptr<EshkolLLVMModule> doomed;
+    {
+        std::lock_guard<std::mutex> lock(g_llvm_modules_mutex);
+        auto it = g_llvm_modules.find(module_ref);
+        if (it != g_llvm_modules.end()) {
+            doomed = std::move(it->second);
+            g_llvm_modules.erase(it);
+        }
     }
 }
 
 void eshkol_release_module_for_jit(LLVMModuleRef module_ref) {
     if (!module_ref) return;
 
+    std::lock_guard<std::mutex> lock(g_llvm_modules_mutex);
     auto it = g_llvm_modules.find(module_ref);
     if (it != g_llvm_modules.end()) {
         // Release ownership of the module (JIT will take it)
-        // But keep the context alive by not erasing the entry, just releasing the module pointer
-        it->second->module.release();  // Don't delete module - JIT owns it now
-        // Note: Context stays alive in g_llvm_modules until process exit
-        // This is intentional - the context must outlive the JIT-compiled code
+        it->second->module.release();
     }
 }
 
@@ -1541,6 +1582,7 @@ void eshkol_release_module_for_jit(LLVMModuleRef module_ref) {
 std::unique_ptr<LLVMContext> eshkol_extract_module_context_for_jit(LLVMModuleRef module_ref) {
     if (!module_ref) return nullptr;
 
+    std::lock_guard<std::mutex> lock(g_llvm_modules_mutex);
     auto it = g_llvm_modules.find(module_ref);
     if (it != g_llvm_modules.end()) {
         it->second->module.release();  // Module ownership transfers to caller
@@ -1603,13 +1645,11 @@ static bool initialize_wasm_target() {
 int eshkol_compile_llvm_ir_to_wasm(LLVMModuleRef module_ref, uint8_t** output_buffer, size_t* output_size) {
     if (!module_ref || !output_buffer || !output_size) return -1;
 
-    auto it = g_llvm_modules.find(module_ref);
-    if (it == g_llvm_modules.end()) {
+    Module* module = lookup_registered_module(module_ref);
+    if (!module) {
         eshkol_error("Invalid LLVM module reference");
         return -1;
     }
-
-    Module* module = it->second->module.get();
 
     try {
         // Initialize WebAssembly target
@@ -1791,18 +1831,13 @@ int eshkol_compile_llvm_ir_to_wasm_file(LLVMModuleRef module_ref, const char* fi
         return result;
     }
 
-    // Write buffer to file
-    std::error_code ec;
-    raw_fd_ostream file(filename, ec, sys::fs::OF_None);
-    if (ec) {
-        eshkol_error("Failed to open WASM output file %s: %s", filename, ec.message().c_str());
-        free(buffer);
+    int write_status = atomic_write_file(filename, "WASM", [&](raw_fd_ostream& file) {
+        file.write(reinterpret_cast<const char*>(buffer), size);
+    });
+    free(buffer);
+    if (write_status != 0) {
         return -1;
     }
-
-    file.write(reinterpret_cast<const char*>(buffer), size);
-    file.close();
-    free(buffer);
 
     eshkol_info("Successfully wrote WebAssembly file: %s", filename);
     return 0;

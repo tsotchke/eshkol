@@ -1050,25 +1050,10 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             results.push_back(p);
         }
 
-        // DIRECT PATH: Check if callable, otherwise return value as-is
-        // This handles Y combinator patterns where non-functions may be "called"
+        // DIRECT PATH: `is_closure` already tested `base_type == ESHKOL_VALUE_CALLABLE`,
+        // so reaching `direct_bb` means `func_result` is not a callable procedure.
+        // Applying a non-procedure is a catchable R7RS error (SW-204).
         builder->SetInsertPoint(direct_bb);
-
-        // NON-CALLABLE FIX: Check if this is actually a callable type
-        // Only INT64 (function pointer) and LAMBDA_SEXPR should be called directly
-        // CONS_PTR, STRING_PTR, NULL, BOOL, DOUBLE etc. should be returned as-is
-        // A number is never a procedure: an integer operand used to be called
-        // as a raw function pointer and fault at its own value (SW-204).
-        Value* is_callable = builder->CreateICmpEQ(base_type,
-            ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
-
-        BasicBlock* do_direct_call = BasicBlock::Create(*context, "do_direct_call", current_func);
-        BasicBlock* return_as_is = BasicBlock::Create(*context, "return_as_is", current_func);
-        builder->CreateCondBr(is_callable, do_direct_call, return_as_is);
-
-        // A value that is not a procedure is never "called" into a result
-        // (SW-204): applying it is a catchable R7RS error.
-        builder->SetInsertPoint(return_as_is);
         {
             Value* callee_slot = builder->CreateAlloca(tagged_value_type, nullptr, "call_nonproc_callee");
             builder->CreateStore(func_result, callee_slot);
@@ -1080,56 +1065,13 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
             builder->CreateUnreachable();
         }
 
-        // Actually call the function pointer
-        builder->SetInsertPoint(do_direct_call);
-        Value* direct_func_ptr_i64 = unpackInt64FromTaggedValue(func_result);
-        Value* direct_func_ptr = builder->CreateIntToPtr(direct_func_ptr_i64, PointerType::getUnqual(*context));
-
-        // A raw function pointer has no closure metadata to read, so the call
-        // shape is the argument count itself: static here, and in spread mode a
-        // runtime count, which needs the same one-arm-per-count dispatch as the
-        // closure path above.
-        std::vector<std::pair<BasicBlock*, Value*>> direct_results;
-        if (spread) {
-            BasicBlock* direct_default = BasicBlock::Create(*context, "do_direct_default", current_func);
-            SwitchInst* direct_sw = builder->CreateSwitch(spread_count, direct_default,
-                max_call_args + 1);
-            for (int arg_count = 0; arg_count <= max_call_args; arg_count++) {
-                BasicBlock* arm = BasicBlock::Create(*context,
-                    "do_direct_args_" + std::to_string(arg_count), current_func);
-                direct_sw->addCase(ConstantInt::get(int64_type, arg_count), arm);
-                builder->SetInsertPoint(arm);
-                std::vector<Value*> direct_args(spread_arg_vals.begin(),
-                                                spread_arg_vals.begin() + arg_count);
-                std::vector<Type*> direct_types((size_t)arg_count, tagged_value_type);
-                Value* r = builder->CreateCall(
-                    FunctionType::get(tagged_value_type, direct_types, false),
-                    direct_func_ptr, direct_args);
-                builder->CreateBr(merge_bb);
-                direct_results.push_back({builder->GetInsertBlock(), r});
-            }
-            builder->SetInsertPoint(direct_default);
-            direct_results.push_back({direct_default, packNullToTaggedValue()});
-            builder->CreateBr(merge_bb);
-        } else {
-            std::vector<Type*> direct_param_types(call_args.size(), tagged_value_type);
-            FunctionType* direct_func_type = FunctionType::get(tagged_value_type, direct_param_types, false);
-
-            Value* direct_result = builder->CreateCall(direct_func_type, direct_func_ptr, call_args);
-            builder->CreateBr(merge_bb);
-            direct_results.push_back({builder->GetInsertBlock(), direct_result});
-        }
-
         // MERGE: PHI node to select result from all paths
         builder->SetInsertPoint(merge_bb);
         PHINode* phi = builder->CreatePHI(tagged_value_type,
-                                          results.size() + direct_results.size()
+                                          results.size()
                                               + (parameter_dispatch ? 1 : 0),
                                           "call_result");
         for (auto& [bb, val] : results) {
-            phi->addIncoming(val, bb);
-        }
-        for (auto& [bb, val] : direct_results) {
             phi->addIncoming(val, bb);
         }
         if (parameter_dispatch) {

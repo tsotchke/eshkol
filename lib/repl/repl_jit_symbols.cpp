@@ -590,10 +590,12 @@ void ReplJITContext::registerRuntimeSymbols() {
     orc::SymbolMap symbols;
     auto& ES = jit_->getExecutionSession();
     auto& DL = jit_->getDataLayout();
+    orc::MangleAndInterner Mangle(ES, DL);
 
-    // Helper macro to add a callable symbol
+    // Helper macro to add a callable symbol (mangled consistently via DataLayout
+    // so Mach-O hosts with hidden exports always resolve `_`-prefixed symbols).
     #define ADD_SYMBOL(name) \
-        symbols[ES.intern(#name)] = { \
+        symbols[Mangle(#name)] = { \
             orc::ExecutorAddr::fromPtr((void*)&name), \
             JITSymbolFlags::Callable | JITSymbolFlags::Exported \
         }
@@ -602,7 +604,7 @@ void ReplJITContext::registerRuntimeSymbols() {
     #define ADD_OPTIONAL_AGENT_FFI_SYMBOL(name) \
         do { \
             if (reinterpret_cast<void*>(&name) != nullptr) { \
-                symbols[ES.intern(#name)] = { \
+                symbols[Mangle(#name)] = { \
                     orc::ExecutorAddr::fromPtr((void*)&name), \
                     JITSymbolFlags::Callable | JITSymbolFlags::Exported \
                 }; \
@@ -611,19 +613,13 @@ void ReplJITContext::registerRuntimeSymbols() {
 #endif
 
     // Helper macro to add a data symbol (global variable)
-    // NOTE: Regular (non-TLS) globals are found by DynamicLibrarySearchGenerator via dlsym,
-    // so the unmangled ES.intern name works (the generator handles the mangling internally).
     #define ADD_DATA_SYMBOL(name) \
-        symbols[ES.intern(#name)] = { \
+        symbols[Mangle(#name)] = { \
             orc::ExecutorAddr::fromPtr((void*)&name), \
             JITSymbolFlags::Exported \
         }
 
     // Helper macro for thread_local data symbols.
-    // DynamicLibrarySearchGenerator cannot find TLS symbols via dlsym, so we MUST register
-    // them here with the MANGLED name (MangleAndInterner adds the platform prefix, e.g. '_'
-    // on macOS, so @__foo in IR → "_" + "__foo" = "___foo" which matches the JIT lookup).
-    orc::MangleAndInterner Mangle(ES, DL);
     #define ADD_TLS_SYMBOL(name) \
         symbols[Mangle(#name)] = { \
             orc::ExecutorAddr::fromPtr((void*)&name), \
@@ -1383,6 +1379,7 @@ void ReplJITContext::registerRuntimeSymbols() {
     ADD_SYMBOL(region_get_total_memory);
     ADD_SYMBOL(region_get_name);
     ADD_SYMBOL(region_get_depth);
+    ADD_SYMBOL(eshkol_object_has_writable_header);
 
     // ===== SHARED (REF-COUNTED) MEMORY MANAGEMENT =====
     ADD_SYMBOL(shared_allocate);

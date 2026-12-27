@@ -1049,3 +1049,30 @@ const char* region_get_name(const eshkol_region_t* region) {
 uint64_t region_get_depth(void) {
     return __region_stack_depth;
 }
+
+/**
+ * @brief Return 1 if @p ptr points into a writable arena object (global arena,
+ *        literal arena, or any active thread region arena), 0 otherwise.
+ *
+ * Prevents ownership flag mutations (`owned`, `borrow`, `shared`, `weak-ref`)
+ * from writing into read-only LLVM constant globals (e.g. `.str_hdr` in
+ * `.rodata`) or headerless C++ heap wrappers (e.g. `eshkol_lazy_future`).
+ */
+extern "C" uint8_t eshkol_object_has_writable_header(const void* ptr) {
+    if (!ptr) return 0;
+    for (uint64_t i = __region_stack_depth; i > 0; --i) {
+        eshkol_region_t* r = __region_stack[i - 1];
+        if (r && r->arena && arena_owns_ptr(r->arena, ptr)) {
+            return 1;
+        }
+    }
+    arena_t* global = get_global_arena_shared();
+    if (global && arena_owns_ptr(global, ptr)) {
+        return 1;
+    }
+    arena_t* cur = get_global_arena();
+    if (cur && cur != global && arena_owns_ptr(cur, ptr)) {
+        return 1;
+    }
+    return 0;
+}

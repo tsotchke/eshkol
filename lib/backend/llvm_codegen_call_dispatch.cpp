@@ -5224,36 +5224,6 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
             }
             if (!callee && !local_callable_storage_shadows_global) {
                 callee = tryResolveReplFunction(func_key);
-
-                // CRITICAL FIX: Only do variable fallback if we STILL haven't found the function
-                if (!callee) {
-                    // Fall back to the variable lookup
-                    auto var_it = symbol_table.find(func_name);
-                    if (var_it != symbol_table.end()) {
-                        Value* lambda_ptr = var_it->second;
-                        
-                        // Check if it's a local variable containing function pointer
-                        if (isa<AllocaInst>(lambda_ptr)) {
-                            Type* stored_type = dyn_cast<AllocaInst>(lambda_ptr)->getAllocatedType();
-                            if (stored_type && stored_type->isIntegerTy(64)) {
-                                // Find the corresponding lambda function by searching function table
-                                for (auto& func_pair : function_table) {
-                                    if (isLambdaName(func_pair.first)) {
-                                        Function* lambda_func = func_pair.second;
-                                        
-                                        // Check if this lambda matches the expected signature
-                                        if (lambda_func->arg_size() == op->call_op.num_vars) {
-                                            callee = lambda_func;
-                                            eshkol_debug("Resolved lambda function %s for variable %s",
-                                                       func_pair.first.c_str(), func_name.c_str());
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
         
@@ -5552,58 +5522,6 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
                     !isShadowedByLocalRuntimeBinding(func_name)) {
                     callee = dyn_cast<Function>(func_entry);
                     eshkol_debug("Resolved closure function for %s", func_name.c_str());
-                } else {
-                    // Try to find lambda by inspecting function table for matching signatures
-                    // CRITICAL FIX: Only match lambdas that actually have captured parameters
-                    // (parameter names starting with "captured_"), not just any lambda with the right arg count
-                    for (auto& func_pair : function_table) {
-                        if (isLambdaName(func_pair.first)) {
-                            Function* lambda_func = func_pair.second;
-                            // For closures, the lambda has original params + captured params
-                            if (lambda_func->arg_size() == op->call_op.num_vars + 1) {
-                                // Verify this lambda actually has captured parameters
-                                bool has_captures = false;
-                                for (auto& arg : lambda_func->args()) {
-                                    if (arg.getName().str().find("captured_") == 0) {
-                                        has_captures = true;
-                                        break;
-                                    }
-                                }
-                                if (has_captures) {
-                                    callee = lambda_func;
-                                    eshkol_debug("Matched closure lambda %s for %s (args: %zu + 1 captured)",
-                                               func_pair.first.c_str(), func_name.c_str(), op->call_op.num_vars);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // Also try matching lambdas without captures (plain functions)
-                if (!callee) {
-                    for (auto& func_pair : function_table) {
-                        if (isLambdaName(func_pair.first)) {
-                            Function* lambda_func = func_pair.second;
-                            // Match lambda with exact argument count (no captures)
-                            if (lambda_func->arg_size() == op->call_op.num_vars) {
-                                // Verify this lambda has NO captured parameters
-                                bool has_captures = false;
-                                for (auto& arg : lambda_func->args()) {
-                                    if (arg.getName().str().find("captured_") == 0) {
-                                        has_captures = true;
-                                        break;
-                                    }
-                                }
-                                if (!has_captures) {
-                                    callee = lambda_func;
-                                    eshkol_debug("Matched plain lambda %s for %s (args: %zu)",
-                                               func_pair.first.c_str(), func_name.c_str(), op->call_op.num_vars);
-                                    break;
-                                }
-                            }
-                        }
-                    }
                 }
 
                 if (!callee) {
@@ -6636,14 +6554,29 @@ ContinuationTask<Value*> EshkolLLVMCodeGen::codegenCallTask(const eshkol_operati
                     auto captures_it = nested_function_captures.find(lambda_name);
                     if (captures_it != nested_function_captures.end()) {
                         const std::vector<std::string>& capture_names = captures_it->second;
-                        // MUTABLE CAPTURE FIX: Pass pointers to capture storage instead of values
+                        // MUTABLE CAPTURE FIX: Pass pointers to per-activation capture storage
                         for (const std::string& cap_name : capture_names) {
                             std::string capture_key = lambda_name + "_capture_" + cap_name;
-                            auto cap_it = global_symbol_table.find(capture_key);
-                            if (cap_it != global_symbol_table.end() && cap_it->second) {
+                            Value* cap_storage = nullptr;
+                            auto local_cap_it = symbol_table.find(capture_key);
+                            if (local_cap_it != symbol_table.end() && local_cap_it->second) {
+                                cap_storage = local_cap_it->second;
+                            } else {
+                                auto local_var_it = symbol_table.find(cap_name);
+                                if (local_var_it != symbol_table.end() && local_var_it->second &&
+                                    local_var_it->second->getType()->isPointerTy()) {
+                                    cap_storage = local_var_it->second;
+                                } else {
+                                    auto global_cap_it = global_symbol_table.find(capture_key);
+                                    if (global_cap_it != global_symbol_table.end() && global_cap_it->second) {
+                                        cap_storage = global_cap_it->second;
+                                    }
+                                }
+                            }
+                            if (cap_storage) {
                                 // Pass pointer to storage, not the loaded value
-                                args.push_back(cap_it->second);
-                                eshkol_debug("Passing nested function capture pointer %s from global %s",
+                                args.push_back(cap_storage);
+                                eshkol_debug("Passing nested function capture pointer %s (%s)",
                                            cap_name.c_str(), capture_key.c_str());
                             } else {
                                 // A capture is never passed as null.

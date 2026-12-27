@@ -1008,13 +1008,16 @@ void arena_push_scope(arena_t* arena) {
     (void)arena_try_push_scope(arena);
 }
 
-void arena_pop_scope(arena_t* arena) {
+// Internal pop returning 1 when the scope was actually rewound, or 0 when
+// the span was committed/retained (foreign allocations, remembered refs, or
+// commit-only mode) so surviving pointers remain valid at their original addresses.
+static int arena_pop_scope_internal(arena_t* arena) {
     // Concurrent pool worker on the shared arena: commit-only. Retain the
     // iteration's allocations and leave the shared scope stack/bump pointer
     // untouched — rewinding here would free/poison memory a sibling worker is
     // still using (see arena_scope_ops_are_commit_only). Balances the no-op
     // push above.
-    if (arena_scope_ops_are_commit_only(arena)) return;
+    if (arena_scope_ops_are_commit_only(arena)) return 0;
 
     arena_lock(arena);
 
@@ -1022,7 +1025,7 @@ void arena_pop_scope(arena_t* arena) {
         eshkol_error("Attempted to pop arena scope with no matching push - "
                      "unbalanced scope operations risk memory corruption");
         if (arena) arena_unlock(arena);
-        return;  // Graceful: skip the pop rather than kill the process
+        return 0;  // Graceful: skip the pop rather than kill the process
     }
 
     // Deferred store promotion: a slot outside this span still points into it
@@ -1030,7 +1033,7 @@ void arena_pop_scope(arena_t* arena) {
     // slot dangling; retain the span instead.
     if (eshkol_region_remembered_in_span(arena, arena->current_scope)) {
         arena_commit_scope(arena);
-        return;
+        return 0;
     }
 
     arena_scope_t* scope = arena->current_scope;
@@ -1043,7 +1046,7 @@ void arena_pop_scope(arena_t* arena) {
         arena->current_scope = scope->parent;
         release_arena_scope(arena, scope);
         arena_unlock(arena);
-        return;
+        return 0;
     }
 
     /* Bug-BB-class diagnostic: when the hosted poison hook is enabled, fill
@@ -1094,6 +1097,11 @@ void arena_pop_scope(arena_t* arena) {
     arena_unlock(arena);
 
     eshkol_debug("Popped arena scope");
+    return 1;
+}
+
+void arena_pop_scope(arena_t* arena) {
+    (void)arena_pop_scope_internal(arena);
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -1221,33 +1229,30 @@ int arena_scope_end_retaining(arena_t* arena, void** objects, size_t n) {
         return 1;
     }
 
-    // Phase 2 — rewind. Everything the bracketed operation allocated, other
-    // than the staged survivors, is reclaimed here.
-    arena_pop_scope(arena);
+    // Phase 2 — rewind. If the scope was committed/retained instead of rewound
+    // (foreign allocations, remembered refs, or commit-only mode), all staged
+    // survivors remain live at their original addresses; do not duplicate them.
+    if (!arena_pop_scope_internal(arena)) {
+        return 1;
+    }
 
     // Phase 3 — re-allocate the survivors at the rewound mark and copy back.
-    // Allocation goes through arena_allocate_aligned with the SAME 8-byte
-    // alignment arena_allocate_with_header uses, and the staged bytes already
-    // carry the object header, so the reconstructed object is byte-identical
-    // apart from its address.
+    // All-or-nothing: if any survivor fails to re-allocate, clear every entry
+    // and return 0 so callers never observe a partially reconstructed aggregate.
     for (size_t i = 0; i < n; ++i) {
         if (offsets[i] == SIZE_MAX) continue;
         uint8_t* staged = staging.bytes.data() + offsets[i];
-        // The staged bytes begin with the object header, so the staged
-        // PAYLOAD is what the accessor family expects to be handed.
         void* staged_payload = ESHKOL_GET_DATA_PTR(staged);
         const size_t total = ESHKOL_GET_OBJECT_TOTAL_SIZE(staged_payload);
 
         void* raw = arena_allocate_aligned(arena, total, ESHKOL_OBJECT_PAYLOAD_ALIGN);
         if (!raw) {
-            // Out of memory mid-restore. The survivor cannot be reconstructed
-            // and its old address is gone, so say so loudly rather than hand
-            // back a dangling pointer: a silent wrong answer here would be an
-            // arena use-after-free with no diagnostic.
             eshkol_error("arena_scope_end_retaining: failed to re-allocate a "
                          "retained object of %zu bytes after rewind", total);
-            objects[i] = nullptr;
-            continue;
+            for (size_t j = 0; j < n; ++j) {
+                if (offsets[j] != SIZE_MAX) objects[j] = nullptr;
+            }
+            return 0;
         }
         std::memcpy(raw, staged, total);
         objects[i] = ESHKOL_GET_DATA_PTR(raw);

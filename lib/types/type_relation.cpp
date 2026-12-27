@@ -13,9 +13,10 @@ namespace eshkol::hott {
 // Classification helpers
 // ============================================================================
 
-/** @brief Value (the unknown/top type) or an unresolved type: carries no static information. */
+/** @brief Value (the unknown/top type): carries no static information.
+ *  Invalid is NOT dynamic — unresolved/erroneous types must fail closed. */
 bool TypeRelation::isDynamic(TypeId t) const {
-    return t == BuiltinTypes::Value || t == BuiltinTypes::Invalid;
+    return t == BuiltinTypes::Value;
 }
 
 /** @brief The generic procedure types. Function and Closure name the same runtime closure. */
@@ -258,6 +259,9 @@ bool TypeRelation::isConsistentSubtype(TypeId sub, TypeId super) const {
 // ============================================================================
 
 RelationEvidence TypeRelation::compatibility(TypeId from, TypeId to) const {
+    if (from == BuiltinTypes::Invalid || to == BuiltinTypes::Invalid) {
+        return RelationEvidence::Incompatible;
+    }
     if (from == to) return RelationEvidence::Identity;
     if (isSubtype(from, to)) return RelationEvidence::Upcast;
     if (isConsistentSubtype(from, to)) return RelationEvidence::Dynamic;
@@ -273,6 +277,9 @@ bool TypeRelation::accepts(TypeId from, TypeId to) const {
 }
 
 bool TypeRelation::castable(TypeId actual, TypeId ascribed) const {
+    if (actual == BuiltinTypes::Invalid || ascribed == BuiltinTypes::Invalid) {
+        return false;
+    }
     if (isDynamic(actual) || isDynamic(ascribed)) return true;
     if (isTermBacked(actual) || isTermBacked(ascribed)) {
         // A known index that contradicts the ascribed one is a contradiction;
@@ -293,6 +300,9 @@ bool TypeRelation::castable(TypeId actual, TypeId ascribed) const {
 // ============================================================================
 
 TypeId TypeRelation::join(TypeId a, TypeId b) const {
+    if (a == BuiltinTypes::Invalid || b == BuiltinTypes::Invalid) {
+        return BuiltinTypes::Invalid;
+    }
     if (a == b) return a;
     if (a == BuiltinTypes::Never) return b;
     if (b == BuiltinTypes::Never) return a;

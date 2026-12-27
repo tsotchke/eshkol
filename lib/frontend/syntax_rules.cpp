@@ -73,13 +73,14 @@ eshkol_syn* to_syn(const SyntaxDatum& datum) {
     return node;
 }
 
-SyntaxDatum from_syn(const eshkol_syn* node) {
+SyntaxDatum from_syn(const eshkol_syn* node, bool& failed) {
     const auto* origin = static_cast<const SyntaxDatum*>(node->origin);
     SyntaxDatum datum;
-    /* Natively recursive; same reasoning as to_syn(). An empty datum is what
-     * the expansion path treats as "nothing came back". */
+    /* Natively recursive; same reasoning as to_syn(). Stack exhaustion must
+     * propagate as a fatal macro expansion error, not splice an empty datum. */
     if (!eshkol_stack_headroom_ok()) {
         eshkol_error("macro expansion nested too deeply to convert back");
+        failed = true;
         return datum;
     }
     if (origin) {
@@ -115,7 +116,10 @@ SyntaxDatum from_syn(const eshkol_syn* node) {
     }
     datum.dotted = node->dotted != 0;
     datum.items.reserve(static_cast<size_t>(node->n_items));
-    for (int i = 0; i < node->n_items; ++i) datum.items.push_back(from_syn(node->items[i]));
+    for (int i = 0; i < node->n_items; ++i) {
+        datum.items.push_back(from_syn(node->items[i], failed));
+        if (failed) return datum;
+    }
     return datum;
 }
 
@@ -175,9 +179,15 @@ SyntaxRulesOutcome syntax_rules_apply(const MacroSyntax& transformer,
         use_syn.get(), color, resolve_keyword, &context, &result, message, sizeof(message));
     SynPtr expanded(result);
     switch (outcome) {
-        case ESHKOL_SYN_EXPANDED:
-            expansion = from_syn(expanded.get());
+        case ESHKOL_SYN_EXPANDED: {
+            bool convert_failed = false;
+            expansion = from_syn(expanded.get(), convert_failed);
+            if (convert_failed) {
+                error = "macro expansion nested too deeply to convert back";
+                return SyntaxRulesOutcome::Error;
+            }
             return SyntaxRulesOutcome::Expanded;
+        }
         case ESHKOL_SYN_NO_MATCH:
             return SyntaxRulesOutcome::NoMatch;
         case ESHKOL_SYN_ERROR:

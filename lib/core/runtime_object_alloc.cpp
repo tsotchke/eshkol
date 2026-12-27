@@ -34,6 +34,11 @@ static inline uint64_t next_v2_object_id() {
     return tls_cur++;
 }
 
+extern "C" uint64_t eshkol_alloc_object_id(void) {
+    uint64_t id = next_v2_object_id();
+    return id ? id : next_v2_object_id();
+}
+
 static inline void stamp_active_object_header(void* raw, size_t data_size,
                                               uint8_t subtype, uint8_t flags) {
 #if ESHKOL_MEMORY_ABI_ACTIVE == ESHKOL_MEMORY_ABI_V2

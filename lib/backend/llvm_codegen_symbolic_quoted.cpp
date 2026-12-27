@@ -1806,7 +1806,7 @@ Value* EshkolLLVMCodeGen::codegenOwned(const eshkol_operations_t* op) {
 Value* EshkolLLVMCodeGen::codegenOwnedValue(Value* value) {
         if (!value) return packNullToTaggedValue();
 
-        // Only set LINEAR flag for heap-allocated values that have object headers
+        // Only set LINEAR flag for heap-allocated values that have a writable arena object header
         Value* type = getTaggedValueType(value);
         Value* base_type = getBaseType(type);
         Value* is_heap = builder->CreateICmpEQ(base_type, ConstantInt::get(int8_type, ESHKOL_VALUE_HEAP_PTR));
@@ -1814,14 +1814,28 @@ Value* EshkolLLVMCodeGen::codegenOwnedValue(Value* value) {
         Value* has_header = builder->CreateOr(is_heap, is_callable);
 
         Function* func = builder->GetInsertBlock()->getParent();
+        BasicBlock* check_writable_bb = BasicBlock::Create(*context, "owned_check_writable", func);
         BasicBlock* set_linear_bb = BasicBlock::Create(*context, "owned_set_linear", func);
         BasicBlock* done_bb = BasicBlock::Create(*context, "owned_done", func);
-        builder->CreateCondBr(has_header, set_linear_bb, done_bb);
+        builder->CreateCondBr(has_header, check_writable_bb, done_bb);
+
+        builder->SetInsertPoint(check_writable_bb);
+        Value* ptr_int = unpackInt64FromTaggedValue(value);
+        Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
+        if (!wasm_codegen_ && !freestanding_codegen_ && !module->getTargetTriple().isWasm()) {
+            FunctionCallee has_writable_fn = module->getOrInsertFunction(
+                "eshkol_object_has_writable_header",
+                FunctionType::get(int8_type, {builder->getPtrTy()}, false));
+            Value* writable = builder->CreateICmpNE(
+                builder->CreateCall(has_writable_fn, {ptr}),
+                ConstantInt::get(int8_type, 0));
+            builder->CreateCondBr(writable, set_linear_bb, done_bb);
+        } else {
+            builder->CreateBr(set_linear_bb);
+        }
 
         // Set LINEAR flag on object header
         builder->SetInsertPoint(set_linear_bb);
-        Value* ptr_int = unpackInt64FromTaggedValue(value);
-        Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
         // Object header: [subtype(1)][flags(1)][ref_count(2)][size(4)]
         // Flags byte is at data_ptr - 7
         Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
@@ -1904,35 +1918,54 @@ Value* EshkolLLVMCodeGen::codegenBorrow(const eshkol_operations_t* op) {
         Value* borrowed_value = codegenAST(op->borrow_op.value);
         if (!borrowed_value) return packNullToTaggedValue();
 
-        // Alloca to save the flags pointer (null if not heap-allocated)
+        // Alloca to save the flags pointer (null if not writable arena object)
         Value* flags_ptr_alloca = builder->CreateAlloca(builder->getPtrTy(), nullptr, "borrow_fptr");
         builder->CreateStore(ConstantPointerNull::get(PointerType::get(*context, 0)), flags_ptr_alloca);
 
-        // Check if heap-allocated (has object header)
+        // Check if heap-allocated (has writable object header)
         Value* type = getTaggedValueType(borrowed_value);
         Value* base_type = getBaseType(type);
         Value* is_heap = builder->CreateICmpEQ(base_type, ConstantInt::get(int8_type, ESHKOL_VALUE_HEAP_PTR));
         Value* is_callable = builder->CreateICmpEQ(base_type, ConstantInt::get(int8_type, ESHKOL_VALUE_CALLABLE));
         Value* has_header = builder->CreateOr(is_heap, is_callable);
 
-        // Save has_header in alloca for use after body (body may change insert block)
-        Value* has_header_alloca = builder->CreateAlloca(int1_type, nullptr, "borrow_has_hdr");
-        builder->CreateStore(has_header, has_header_alloca);
+        // Track whether THIS borrow scope acquired the BORROWED bit (nest-safe)
+        Value* acquired_borrow_alloca = builder->CreateAlloca(int1_type, nullptr, "borrow_acquired");
+        builder->CreateStore(ConstantInt::getFalse(*context), acquired_borrow_alloca);
 
         Function* func = builder->GetInsertBlock()->getParent();
+        BasicBlock* check_writable_bb = BasicBlock::Create(*context, "borrow_check_writable", func);
         BasicBlock* set_borrow_bb = BasicBlock::Create(*context, "borrow_set", func);
         BasicBlock* body_bb = BasicBlock::Create(*context, "borrow_body", func);
-        builder->CreateCondBr(has_header, set_borrow_bb, body_bb);
+        builder->CreateCondBr(has_header, check_writable_bb, body_bb);
 
-        // Set BORROWED flag
-        builder->SetInsertPoint(set_borrow_bb);
+        builder->SetInsertPoint(check_writable_bb);
         Value* ptr_int = unpackInt64FromTaggedValue(borrowed_value);
         Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
+        if (!wasm_codegen_ && !freestanding_codegen_ && !module->getTargetTriple().isWasm()) {
+            FunctionCallee has_writable_fn = module->getOrInsertFunction(
+                "eshkol_object_has_writable_header",
+                FunctionType::get(int8_type, {builder->getPtrTy()}, false));
+            Value* writable = builder->CreateICmpNE(
+                builder->CreateCall(has_writable_fn, {ptr}),
+                ConstantInt::get(int8_type, 0));
+            builder->CreateCondBr(writable, set_borrow_bb, body_bb);
+        } else {
+            builder->CreateBr(set_borrow_bb);
+        }
+
+        // Set BORROWED flag (only clear on exit if it was not already set)
+        builder->SetInsertPoint(set_borrow_bb);
         Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
         Value* old_flags = builder->CreateLoad(int8_type, flags_ptr, "borrow_flags");
+        Value* already_borrowed = builder->CreateICmpNE(
+            builder->CreateAnd(old_flags, ConstantInt::get(int8_type, ESHKOL_OBJ_FLAG_BORROWED)),
+            ConstantInt::get(int8_type, 0));
+        Value* newly_acquired = builder->CreateNot(already_borrowed);
         Value* new_flags = builder->CreateOr(old_flags, ConstantInt::get(int8_type, ESHKOL_OBJ_FLAG_BORROWED));
         builder->CreateStore(new_flags, flags_ptr);
         builder->CreateStore(flags_ptr, flags_ptr_alloca);  // Save for cleanup
+        builder->CreateStore(newly_acquired, acquired_borrow_alloca);
         builder->CreateBr(body_bb);
 
         // Execute body expressions
@@ -1942,11 +1975,11 @@ Value* EshkolLLVMCodeGen::codegenBorrow(const eshkol_operations_t* op) {
             result = codegenAST(&op->borrow_op.body[i]);
         }
 
-        // Clear BORROWED flag (scope guard)
+        // Clear BORROWED flag only if this scope set it
         BasicBlock* clear_borrow_bb = BasicBlock::Create(*context, "borrow_clear", func);
         BasicBlock* done_bb = BasicBlock::Create(*context, "borrow_done", func);
-        Value* had_header = builder->CreateLoad(int1_type, has_header_alloca);
-        builder->CreateCondBr(had_header, clear_borrow_bb, done_bb);
+        Value* should_clear = builder->CreateLoad(int1_type, acquired_borrow_alloca);
+        builder->CreateCondBr(should_clear, clear_borrow_bb, done_bb);
 
         builder->SetInsertPoint(clear_borrow_bb);
         Value* saved_flags_ptr = builder->CreateLoad(builder->getPtrTy(), flags_ptr_alloca);
@@ -1984,14 +2017,28 @@ Value* EshkolLLVMCodeGen::codegenSharedValue(Value* value) {
         Value* has_header = builder->CreateOr(is_heap, is_callable);
 
         Function* func = builder->GetInsertBlock()->getParent();
+        BasicBlock* check_writable_bb = BasicBlock::Create(*context, "shared_check_writable", func);
         BasicBlock* set_shared_bb = BasicBlock::Create(*context, "shared_set", func);
         BasicBlock* done_bb = BasicBlock::Create(*context, "shared_done", func);
-        builder->CreateCondBr(has_header, set_shared_bb, done_bb);
+        builder->CreateCondBr(has_header, check_writable_bb, done_bb);
+
+        builder->SetInsertPoint(check_writable_bb);
+        Value* ptr_int = unpackInt64FromTaggedValue(value);
+        Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
+        if (!wasm_codegen_ && !freestanding_codegen_ && !module->getTargetTriple().isWasm()) {
+            FunctionCallee has_writable_fn = module->getOrInsertFunction(
+                "eshkol_object_has_writable_header",
+                FunctionType::get(int8_type, {builder->getPtrTy()}, false));
+            Value* writable = builder->CreateICmpNE(
+                builder->CreateCall(has_writable_fn, {ptr}),
+                ConstantInt::get(int8_type, 0));
+            builder->CreateCondBr(writable, set_shared_bb, done_bb);
+        } else {
+            builder->CreateBr(set_shared_bb);
+        }
 
         // Set SHARED flag and initialize ref_count to 1
         builder->SetInsertPoint(set_shared_bb);
-        Value* ptr_int = unpackInt64FromTaggedValue(value);
-        Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
         // Object header: [subtype(1)][flags(1)][ref_count(2)][size(4)]
         // flags at data_ptr - 7, ref_count at data_ptr - 6
         Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
@@ -2034,14 +2081,28 @@ Value* EshkolLLVMCodeGen::codegenWeakRef(const eshkol_operations_t* op) {
         Value* has_header = builder->CreateOr(is_heap, is_callable);
 
         Function* func = builder->GetInsertBlock()->getParent();
+        BasicBlock* check_writable_bb = BasicBlock::Create(*context, "weak_check_writable", func);
         BasicBlock* set_weak_bb = BasicBlock::Create(*context, "weak_set", func);
         BasicBlock* done_bb = BasicBlock::Create(*context, "weak_done", func);
-        builder->CreateCondBr(has_header, set_weak_bb, done_bb);
+        builder->CreateCondBr(has_header, check_writable_bb, done_bb);
+
+        builder->SetInsertPoint(check_writable_bb);
+        Value* ptr_int = unpackInt64FromTaggedValue(value);
+        Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
+        if (!wasm_codegen_ && !freestanding_codegen_ && !module->getTargetTriple().isWasm()) {
+            FunctionCallee has_writable_fn = module->getOrInsertFunction(
+                "eshkol_object_has_writable_header",
+                FunctionType::get(int8_type, {builder->getPtrTy()}, false));
+            Value* writable = builder->CreateICmpNE(
+                builder->CreateCall(has_writable_fn, {ptr}),
+                ConstantInt::get(int8_type, 0));
+            builder->CreateCondBr(writable, set_weak_bb, done_bb);
+        } else {
+            builder->CreateBr(set_weak_bb);
+        }
 
         // Set WEAK flag (does NOT increment ref_count — weak refs don't prevent collection)
         builder->SetInsertPoint(set_weak_bb);
-        Value* ptr_int = unpackInt64FromTaggedValue(value);
-        Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
         Value* flags_ptr = builder->CreateGEP(int8_type, ptr, ConstantInt::get(int64_type, eshkol::CodegenContext::headerFieldOffset(eshkol::CodegenContext::ObjectHeaderField::Flags)));
         Value* old_flags = builder->CreateLoad(int8_type, flags_ptr, "weak_flags");
         Value* new_flags = builder->CreateOr(old_flags, ConstantInt::get(int8_type, ESHKOL_OBJ_FLAG_WEAK));

@@ -2097,7 +2097,6 @@ static double as_number_vm(VM* vm, Value v) {
 static int vm_tensor_slot_value(VM* vm, Value v, double* out) {
     switch ((int)v.type) {
     case VAL_INT: case VAL_FLOAT: case VAL_RATIONAL: case VAL_BIGNUM:
-    case VAL_DUAL: case VAL_HYPER_DUAL:
         *out = as_number_vm(vm, v);
         return 1;
     default:

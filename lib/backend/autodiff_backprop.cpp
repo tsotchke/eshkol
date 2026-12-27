@@ -59,9 +59,15 @@ void AutodiffCodegen::backpropagate(llvm::Value* tape, llvm::Value* output_node)
     ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
         "eshkol_ad_count_reverse",
         llvm::FunctionType::get(ctx_.voidType(), {}, false)), {});
-    ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
+    llvm::Value* begin_ok = ctx_.builder().CreateCall(ctx_.module().getOrInsertFunction(
         "arena_tape_begin_backward",
-        llvm::FunctionType::get(ctx_.voidType(), {ctx_.ptrType()}, false)), {tape});
+        llvm::FunctionType::get(ctx_.int32Type(), {ctx_.ptrType()}, false)), {tape});
+    llvm::BasicBlock* backward_started = llvm::BasicBlock::Create(
+        ctx_.context(), "backward_started", current_func);
+    ctx_.builder().CreateCondBr(
+        ctx_.builder().CreateICmpNE(begin_ok, llvm::ConstantInt::get(ctx_.int32Type(), 0)),
+        backward_started, backward_skip);
+    ctx_.builder().SetInsertPoint(backward_started);
 
     // Initialize output gradient = 1.0 (seed for backpropagation)
     storeNodeGradient(output_node, llvm::ConstantFP::get(ctx_.doubleType(), 1.0));
@@ -1926,7 +1932,12 @@ llvm::Value* AutodiffCodegen::dualSigmoid(llvm::Value* dual) {
     llvm::Value* two = llvm::ConstantFP::get(ctx_.doubleType(), 2.0);
     llvm::Value* one_minus_2s = b.CreateFSub(one, b.CreateFMul(two, sigma_a));
     llvm::Value* fppa = b.CreateFMul(fpa, one_minus_2s);
-    return dualUnaryChain(ctx_, dual, sigma_a, fpa, fppa);
+    // g''' = g' * ((1 - 2*sigma)^2 - 2*g')
+    llvm::Value* fpppa = b.CreateFMul(
+        fpa,
+        b.CreateFSub(b.CreateFMul(one_minus_2s, one_minus_2s),
+                     b.CreateFMul(two, fpa)));
+    return dualUnaryChain(ctx_, dual, sigma_a, fpa, fppa, fpppa);
 }
 
 /**

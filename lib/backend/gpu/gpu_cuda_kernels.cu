@@ -228,8 +228,8 @@ int cuda_launch_elementwise_f64(const double* a, const double* b, double* out,
     elementwise_f64_kernel<<<grid_size, block_size, 0, s>>>(a, b, out, n, op);
     cudaError_t err = cudaGetLastError();
     if (err != cudaSuccess) return -1;
-    cudaStreamSynchronize(s);
-    return 0;
+    err = cudaStreamSynchronize(s);
+    return (err == cudaSuccess) ? 0 : -1;
 }
 
 int cuda_launch_reduce_f64(const double* in, double* out, int64_t n, int op,
@@ -251,8 +251,9 @@ int cuda_launch_reduce_f64(const double* in, double* out, int64_t n, int op,
 
     if (grid_size == 1) {
         // Single block — result is directly in block_results[0]
-        cudaMemcpyAsync(out, block_results, sizeof(double),
-                         cudaMemcpyDeviceToDevice, s);
+        err = cudaMemcpyAsync(out, block_results, sizeof(double),
+                              cudaMemcpyDeviceToDevice, s);
+        if (err != cudaSuccess) { cudaFree(block_results); return -1; }
     } else {
         // Second pass: reduce block results (small enough for single block)
         reduce_f64_kernel<<<1, 256, 0, s>>>(block_results, out, grid_size, op);
@@ -264,15 +265,18 @@ int cuda_launch_reduce_f64(const double* in, double* out, int64_t n, int op,
     if (op == 4) {
         // Simple kernel to divide result by n
         double result;
-        cudaStreamSynchronize(s);
-        cudaMemcpy(&result, out, sizeof(double), cudaMemcpyDeviceToHost);
+        err = cudaStreamSynchronize(s);
+        if (err != cudaSuccess) { cudaFree(block_results); return -1; }
+        err = cudaMemcpy(&result, out, sizeof(double), cudaMemcpyDeviceToHost);
+        if (err != cudaSuccess) { cudaFree(block_results); return -1; }
         result /= (double)n;
-        cudaMemcpy(out, &result, sizeof(double), cudaMemcpyHostToDevice);
+        err = cudaMemcpy(out, &result, sizeof(double), cudaMemcpyHostToDevice);
+        if (err != cudaSuccess) { cudaFree(block_results); return -1; }
     }
 
-    cudaStreamSynchronize(s);
+    err = cudaStreamSynchronize(s);
     cudaFree(block_results);
-    return 0;
+    return (err == cudaSuccess) ? 0 : -1;
 }
 
 int cuda_launch_reduce_axis_f64(const double* in, double* out,
@@ -285,7 +289,8 @@ int cuda_launch_reduce_axis_f64(const double* in, double* out,
     uint64_t* d_dims;
     cudaError_t err = cudaMalloc(&d_dims, rank * sizeof(uint64_t));
     if (err != cudaSuccess) return -1;
-    cudaMemcpyAsync(d_dims, dims, rank * sizeof(uint64_t), cudaMemcpyHostToDevice, s);
+    err = cudaMemcpyAsync(d_dims, dims, rank * sizeof(uint64_t), cudaMemcpyHostToDevice, s);
+    if (err != cudaSuccess) { cudaFree(d_dims); return -1; }
 
     int block_size = 256;
     int grid_size = (int)((out_size + block_size - 1) / block_size);
@@ -293,9 +298,9 @@ int cuda_launch_reduce_axis_f64(const double* in, double* out,
 
     reduce_f64_axis_kernel<<<grid_size, block_size, 0, s>>>(in, out, rank, d_dims, axis, op, out_size);
     err = cudaGetLastError();
-    cudaStreamSynchronize(s);
+    cudaError_t sync_err = cudaStreamSynchronize(s);
     cudaFree(d_dims);
-    return (err == cudaSuccess) ? 0 : -1;
+    return (err == cudaSuccess && sync_err == cudaSuccess) ? 0 : -1;
 }
 
 int cuda_launch_transpose_f64(const double* in, double* out,

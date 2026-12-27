@@ -145,7 +145,7 @@ Value* EshkolLLVMCodeGen::codegenFunctionDefinition(const eshkol_ast_t* ast) {
         bool use_tco = false;
         BasicBlock* tco_loop_bb = nullptr;
 
-        bool is_tail_rec = op->define_op.value && isSelfTailRecursive(op, func_name);
+        bool is_tail_rec = !is_variadic && op->define_op.value && isSelfTailRecursive(op, func_name);
         // ESH-0214b (Bug 1): enable automatic per-iteration arena reclamation
         // for a self-tail-recursive define exactly as codegenNamedLet does for
         // named lets. Requires the branch-based TCO transform (is_tail_rec ==
@@ -671,7 +671,8 @@ Value* EshkolLLVMCodeGen::codegenNestedFunctionDefinition(const eshkol_operation
             eshkol_debug("  Free variable: %s", var.c_str());
         }
 
-        // Store captured values in global variables (same as lambdas)
+        // Allocate per-activation capture cells (instead of module globals)
+        std::unordered_map<std::string, Value*> per_activation_capture_cells;
         for (const std::string& var_name : free_vars) {
             Value* var_value = nullptr;
             Value* captured_val = nullptr;
@@ -741,19 +742,20 @@ Value* EshkolLLVMCodeGen::codegenNestedFunctionDefinition(const eshkol_operation
                 continue;
             }
 
-            // NESTED CAPTURE FIX: If the captured variable is already stored in a GlobalVariable
-            // (from an outer function's capture), reuse that GlobalVariable instead of creating a new one.
-            // This ensures that set! on the inner function modifies the same storage as the outer function.
-            GlobalVariable* storage = nullptr;
+            // Per-activation capture cell map (replaces module-global capture storage
+            // so recursive and concurrent activations never clobber each other's captures).
+            Value* cell_storage = nullptr;
             if (var_value && isa<GlobalVariable>(var_value)) {
-                // The variable is already a GlobalVariable - reuse it directly
-                storage = dyn_cast<GlobalVariable>(var_value);
-                eshkol_debug("Reusing existing GlobalVariable for capture: %s -> %s",
-                            var_name.c_str(), storage->getName().str().c_str());
-                // Register in symbol tables under the capture key for lookup
-                std::string capture_key = std::string(func_name) + "_capture_" + var_name;
-                symbol_table[capture_key] = storage;
-                global_symbol_table[capture_key] = storage;
+                // True module-level global variable - reuse directly
+                cell_storage = var_value;
+            } else if (var_value && isa<CallInst>(var_value) && var_value->getType()->isPointerTy()) {
+                // Already promoted to a per-activation arena cell by a sibling closure
+                cell_storage = var_value;
+            } else if (var_value && isa<Argument>(var_value) &&
+                       var_value->getType()->isPointerTy() &&
+                       cast<Argument>(var_value)->getParent() == builder->GetInsertBlock()->getParent()) {
+                // Already a capture pointer parameter of the enclosing function
+                cell_storage = var_value;
             } else {
                 // Ensure value is tagged_value
                 if (captured_val->getType() != tagged_value_type) {
@@ -770,32 +772,20 @@ Value* EshkolLLVMCodeGen::codegenNestedFunctionDefinition(const eshkol_operation
                     }
                 }
 
-                // Create GlobalVariable for persistent storage
-                std::string capture_key = std::string(func_name) + "_capture_" + var_name;
-                GlobalValue::LinkageTypes linkage = eshkol::llvm_codegen_detail::replModeEnabled() ?
-                    GlobalValue::LinkOnceODRLinkage : GlobalValue::InternalLinkage;
-                storage = new GlobalVariable(
-                    *module,
-                    tagged_value_type,
-                    false, // not constant
-                    linkage,
-                    UndefValue::get(tagged_value_type),
-                    capture_key
-                );
-
-                // Store captured value in global variable
-                builder->CreateStore(captured_val, storage);
-
-                // Register in symbol tables
-                symbol_table[capture_key] = storage;
-                global_symbol_table[capture_key] = storage;
-
-                // SIBLING CAPTURE FIX: Also update the original variable name to point to this GlobalVariable
-                // This ensures that sibling nested functions (defined later) will see and share
-                // the same capture storage, rather than creating their own separate storage.
-                symbol_table[var_name] = storage;
-                eshkol_debug("Stored capture: %s -> %s", var_name.c_str(), capture_key.c_str());
+                Value* arena_ptr = getArenaPtr();
+                Value* alloc_size = sizeConst(16);  // sizeof(eshkol_tagged_value_t)
+                cell_storage = builder->CreateCall(
+                    getArenaAllocateFunc(), {arena_ptr, alloc_size},
+                    std::string(func_name) + "_capcell_" + var_name);
+                builder->CreateStore(captured_val, cell_storage);
             }
+
+            std::string capture_key = std::string(func_name) + "_capture_" + var_name;
+            symbol_table[capture_key] = cell_storage;
+            symbol_table[var_name] = cell_storage;
+            per_activation_capture_cells[var_name] = cell_storage;
+            eshkol_debug("Stored per-activation capture cell: %s -> %s",
+                         var_name.c_str(), capture_key.c_str());
         }
 
         // Store capture names for later use
@@ -922,39 +912,14 @@ Value* EshkolLLVMCodeGen::codegenNestedFunctionDefinition(const eshkol_operation
             }
         }
 
-        // Add captured variables to symbol table
-        // CLOSURE MUTATION FIX: Use the GlobalVariable storage directly so set! changes persist
+        // Add captured variables to symbol table using the passed per-activation pointer parameter
         for (size_t i = 0; i < free_vars.size() && arg_it != nested_func->arg_end(); ++i, ++arg_it) {
             arg_it->setName("captured_" + free_vars[i]);
-
-            // Look up the GlobalVariable storage that was created earlier
             std::string capture_key = std::string(func_name) + "_capture_" + free_vars[i];
-            eshkol_debug("Looking for GlobalVariable: %s", capture_key.c_str());
-
-            // Try direct lookup first
-            GlobalVariable* capture_storage = module->getGlobalVariable(capture_key);
-
-            // If not found, search by iterating (handles name mangling edge cases)
-            if (!capture_storage) {
-                for (GlobalVariable& gv : module->globals()) {
-                    if (gv.getName().str() == capture_key) {
-                        capture_storage = &gv;
-                        eshkol_debug("Found global via iteration: %s", capture_key.c_str());
-                        break;
-                    }
-                }
-            }
-
-            if (capture_storage) {
-                // Use the GlobalVariable directly - this allows set! to modify the shared storage
-                symbol_table[free_vars[i]] = capture_storage;
-                eshkol_debug("Using global capture storage for %s: %s", free_vars[i].c_str(), capture_key.c_str());
-            } else {
-                // MUTABLE CAPTURE FIX: Use the passed pointer directly (same as codegenLambda)
-                // The argument is a pointer to the capture storage, use it directly
-                symbol_table[free_vars[i]] = &(*arg_it);
-                eshkol_debug("Using passed pointer for capture %s (global not found)", free_vars[i].c_str());
-            }
+            symbol_table[free_vars[i]] = &(*arg_it);
+            symbol_table[capture_key] = &(*arg_it);
+            eshkol_debug("Bound per-activation capture parameter %s -> %s",
+                         free_vars[i].c_str(), capture_key.c_str());
         }
 
         // CRITICAL: Add self-reference for recursive calls using original name
@@ -993,28 +958,16 @@ Value* EshkolLLVMCodeGen::codegenNestedFunctionDefinition(const eshkol_operation
         builder->SetCurrentDebugLocation(old_debug_loc);
         anchorDebugLocationToCurrentFunction();
 
-        // CLOSURE MUTATION FIX: Update outer scope to use GlobalVariables for captured variables
-        // This ensures that both the nested function and outer scope share the same storage
+        // Update outer scope to share the per-activation arena capture cells
+        // so both the nested function and outer scope see set! mutations.
         for (const std::string& var_name : free_vars) {
-            std::string capture_key = std::string(func_name) + "_capture_" + var_name;
-
-            // Try direct lookup first
-            GlobalVariable* capture_storage = module->getGlobalVariable(capture_key);
-
-            // If not found, search by iterating (handles name mangling edge cases)
-            if (!capture_storage) {
-                for (GlobalVariable& gv : module->globals()) {
-                    if (gv.getName().str() == capture_key) {
-                        capture_storage = &gv;
-                        break;
-                    }
-                }
-            }
-
-            if (capture_storage) {
-                // Update outer scope to use the shared GlobalVariable
-                symbol_table[var_name] = capture_storage;
-                eshkol_debug("Updated outer scope %s to use global storage %s", var_name.c_str(), capture_key.c_str());
+            auto cell_it = per_activation_capture_cells.find(var_name);
+            if (cell_it != per_activation_capture_cells.end() && cell_it->second) {
+                std::string capture_key = std::string(func_name) + "_capture_" + var_name;
+                symbol_table[var_name] = cell_it->second;
+                symbol_table[capture_key] = cell_it->second;
+                eshkol_debug("Updated outer scope %s to use per-activation cell %s",
+                             var_name.c_str(), capture_key.c_str());
             }
         }
 

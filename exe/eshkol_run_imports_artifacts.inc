@@ -241,6 +241,7 @@ static void load_file_asts(const std::string& filepath, std::vector<eshkol_ast_t
     // Check file exists first (required before calling canonical)
     if (!std::filesystem::exists(filepath)) {
         eshkol_error("File not found: %s", filepath.c_str());
+        g_module_load_failed = true;
         return;
     }
     // Normalize path to prevent duplicate imports
@@ -258,6 +259,7 @@ static void load_file_asts(const std::string& filepath, std::vector<eshkol_ast_t
     std::ifstream read_file(filepath, std::ios::binary);
     if (!read_file.is_open()) {
         eshkol_error("Failed to open file: %s", filepath.c_str());
+        g_module_load_failed = true;
         return;
     }
     const std::string source_bytes(

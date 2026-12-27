@@ -12,9 +12,13 @@ set -euxo pipefail
 LLVM_VERSION="${ESHKOL_MACOS_X64_LLVM_VERSION:-21.1.8}"
 INSTALL_PREFIX="${ESHKOL_MACOS_X64_LLVM_PREFIX:-/usr/local/opt/eshkol-llvm@21}"
 
-if [[ -x "$INSTALL_PREFIX/bin/llvm-config" && -f "$INSTALL_PREFIX/lib/libLLVM.dylib" && -f "$INSTALL_PREFIX/LICENSE.TXT" ]]; then
-  echo "Using cached macOS x64 core LLVM $("$INSTALL_PREFIX/bin/llvm-config" --version) at $INSTALL_PREFIX"
-  exit 0
+if [[ -x "$INSTALL_PREFIX/bin/llvm-config" && -x "$INSTALL_PREFIX/bin/llvm-dis" && -f "$INSTALL_PREFIX/lib/libLLVM.dylib" && -f "$INSTALL_PREFIX/LICENSE.TXT" ]]; then
+  CACHED_VER="$("$INSTALL_PREFIX/bin/llvm-config" --version 2>/dev/null || true)"
+  if [[ "$CACHED_VER" == "$LLVM_VERSION" ]]; then
+    echo "Using cached macOS x64 core LLVM $CACHED_VER at $INSTALL_PREFIX"
+    exit 0
+  fi
+  echo "Cached macOS x64 LLVM version mismatch ($CACHED_VER != $LLVM_VERSION); rebuilding."
 fi
 
 ZSTD_PREFIX="$(brew --prefix zstd)"
@@ -46,6 +50,7 @@ cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja \
   -DCMAKE_INSTALL_PREFIX="$INSTALL_PREFIX" \
   -DCMAKE_OSX_ARCHITECTURES=x86_64 \
   -DLLVM_TARGETS_TO_BUILD="X86;AArch64;WebAssembly" \
+  -DLLVM_PARALLEL_LINK_JOBS=1 \
   -DLLVM_BUILD_LLVM_DYLIB=ON \
   -DLLVM_LINK_LLVM_DYLIB=ON \
   -DLLVM_ENABLE_ZSTD=FORCE_ON \

@@ -1732,10 +1732,13 @@ static int vm_word_char(char c) {
 static int vm_source_carries_linear_annotation(const char* source) {
     /* Quantum registers (ADR-0048) are linear too: qreg annotations, and the
      * forms that create registers without any annotation (qalloc's result is
-     * qreg<n> by its signature) or open a quantum region. */
+     * qreg<n> by its signature) or open a quantum region. Also fail closed on
+     * define-type when no AST-level bridge is linked so aliases cannot evade
+     * linearity checking. */
     static const char* const kLinearTypeNames[] = { "Qubit", "Handle", "Stream", "qreg", "qregion" };
     static const char* const kQuantumForms[] = {
-        "qalloc", "define-quantum-region", "with-quantum-region", "call-with-quantum-region"
+        "qalloc", "define-quantum-region", "with-quantum-region", "call-with-quantum-region",
+        "define-type"
     };
     if (!source) return 0;
     for (const char* p = source; *p; ++p) {
@@ -1935,8 +1938,9 @@ void eshkol_vm_install_dependent_check(EshkolSourceCheckFn fn) {
  * @return 0 to proceed, nonzero when the VM must refuse this program.
  */
 static int vm_reject_dependent_violations(const char* source, const char* source_name) {
-    if (!source || !vm_source_carries_dependent_annotation(source)) return 0;
+    if (!source) return 0;
     if (!g_vm_dependent_check) {
+        if (!vm_source_carries_dependent_annotation(source)) return 0;
         vm_compile_error("this build cannot verify dependent types",
                          "no dependent-type checker is installed; link a driver that "
                          "calls eshkol_vm_install_dependent_check()");
@@ -2017,8 +2021,9 @@ void eshkol_vm_install_refinement_check(EshkolSourceCheckFn fn) {
  * @return 0 to proceed, nonzero when the VM must refuse this program.
  */
 static int vm_reject_refinement_violations(const char* source, const char* source_name) {
-    if (!source || !vm_source_carries_refinement(source)) return 0;
+    if (!source) return 0;
     if (!g_vm_refinement_check) {
+        if (!vm_source_carries_refinement(source)) return 0;
         vm_compile_error("this build cannot verify refinement types",
                          "no refinement checker is installed; link a driver that "
                          "calls eshkol_vm_install_refinement_check(), or remove the "

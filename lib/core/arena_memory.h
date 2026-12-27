@@ -526,7 +526,7 @@ void arena_tape_add_node(ad_tape_t* tape, ad_node_t* node);
 void arena_tape_reset(ad_tape_t* tape);
 void arena_tape_release(ad_tape_t* tape);
 arena_t* arena_tape_owner(ad_tape_t* tape);
-void arena_tape_begin_backward(ad_tape_t* tape);
+int arena_tape_begin_backward(ad_tape_t* tape);
 void arena_tape_end_backward(ad_tape_t* tape);
 
 // Tape query functions
@@ -1095,6 +1095,7 @@ size_t region_get_used_memory(const eshkol_region_t* region);
 size_t region_get_total_memory(const eshkol_region_t* region);
 const char* region_get_name(const eshkol_region_t* region);
 uint64_t region_get_depth(void);
+uint8_t eshkol_object_has_writable_header(const void* ptr);
 
 // ===== CLOSURE ENVIRONMENT MEMORY MANAGEMENT =====
 // Allocation functions for lexical closure environments

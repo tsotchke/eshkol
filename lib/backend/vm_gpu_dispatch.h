@@ -33,14 +33,14 @@ typedef struct {
 static VmGpuState g_vm_gpu = { 0, 0 };
 
 static inline void vm_gpu_ensure_init(void) {
-    if (!g_vm_gpu.initialized) {
-        g_vm_gpu.initialized = 1;
+    if (!__atomic_load_n(&g_vm_gpu.initialized, __ATOMIC_ACQUIRE)) {
+        int avail = 0;
 #if defined(ESHKOL_GPU_ENABLED)
         int devs = eshkol_gpu_init();
-        g_vm_gpu.gpu_available = (devs > 0);
-#else
-        g_vm_gpu.gpu_available = 0;
+        avail = (devs > 0);
 #endif
+        __atomic_store_n(&g_vm_gpu.gpu_available, avail, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_vm_gpu.initialized, 1, __ATOMIC_RELEASE);
     }
 }
 
@@ -48,7 +48,7 @@ static inline void vm_gpu_ensure_init(void) {
  * 100000) and admission rules, not a VM-private copy of them. */
 static inline int vm_gpu_should_dispatch(int64_t total_elements) {
     vm_gpu_ensure_init();
-    if (!g_vm_gpu.gpu_available || total_elements <= 0) return 0;
+    if (!__atomic_load_n(&g_vm_gpu.gpu_available, __ATOMIC_RELAXED) || total_elements <= 0) return 0;
 #if defined(ESHKOL_GPU_ENABLED)
     return eshkol_gpu_should_use((size_t)total_elements);
 #else
@@ -78,11 +78,15 @@ static inline VmTensor* vm_gpu_try_matmul(VmRegionStack* rs,
     VmTensor* out = vm_tensor_zeros(rs, out_shape, 2);
     if (!out) return NULL;
 
-    VmGpuBuf ba, bb, bc;
-    if (eshkol_gpu_wrap_host(a->data, M*K*sizeof(double), &ba) != 0 ||
-        eshkol_gpu_wrap_host(b->data, K*N*sizeof(double), &bb) != 0 ||
-        eshkol_gpu_wrap_host(out->data, M*N*sizeof(double), &bc) != 0)
+    VmGpuBuf ba = {0}, bb = {0}, bc = {0};
+    int ha = (eshkol_gpu_wrap_host(a->data, M*K*sizeof(double), &ba) == 0);
+    int hb = ha && (eshkol_gpu_wrap_host(b->data, K*N*sizeof(double), &bb) == 0);
+    int hc = hb && (eshkol_gpu_wrap_host(out->data, M*N*sizeof(double), &bc) == 0);
+    if (!hc) {
+        if (hb) eshkol_gpu_free(&bb);
+        if (ha) eshkol_gpu_free(&ba);
         return NULL;
+    }
 
     int rc = eshkol_gpu_matmul_f64(&ba, &bb, &bc, M, K, N);
     if (rc == 0 && bc.host != (void*)out->data)
@@ -108,10 +112,15 @@ static inline VmTensor* vm_gpu_try_binary(VmRegionStack* rs,
     VmTensor* out = vm_tensor_zeros(rs, a->shape, a->n_dims);
     if (!out) return NULL;
 
-    VmGpuBuf ba, bb, bc;
-    if (eshkol_gpu_wrap_host(a->data, a->total*8, &ba) != 0 ||
-        eshkol_gpu_wrap_host(b->data, b->total*8, &bb) != 0 ||
-        eshkol_gpu_wrap_host(out->data, out->total*8, &bc) != 0) return NULL;
+    VmGpuBuf ba = {0}, bb = {0}, bc = {0};
+    int ha = (eshkol_gpu_wrap_host(a->data, a->total*8, &ba) == 0);
+    int hb = ha && (eshkol_gpu_wrap_host(b->data, b->total*8, &bb) == 0);
+    int hc = hb && (eshkol_gpu_wrap_host(out->data, out->total*8, &bc) == 0);
+    if (!hc) {
+        if (hb) eshkol_gpu_free(&bb);
+        if (ha) eshkol_gpu_free(&ba);
+        return NULL;
+    }
 
     int rc = eshkol_gpu_elementwise_f64(&ba, &bb, &bc, a->total, gpu_op);
     if (rc == 0 && bc.host != (void*)out->data) memcpy(out->data, bc.host, out->total*8);
@@ -126,9 +135,13 @@ static inline double vm_gpu_try_reduce(const VmTensor* t, int gpu_op) {
     if (!vm_gpu_should_dispatch(t->total)) return NAN;
 
     double result = 0;
-    VmGpuBuf bi, bo;
-    if (eshkol_gpu_wrap_host(t->data, t->total*8, &bi) != 0 ||
-        eshkol_gpu_wrap_host(&result, 8, &bo) != 0) return NAN;
+    VmGpuBuf bi = {0}, bo = {0};
+    int hi = (eshkol_gpu_wrap_host(t->data, t->total*8, &bi) == 0);
+    int ho = hi && (eshkol_gpu_wrap_host(&result, 8, &bo) == 0);
+    if (!ho) {
+        if (hi) eshkol_gpu_free(&bi);
+        return NAN;
+    }
 
     int rc = eshkol_gpu_reduce_f64(&bi, &bo, t->total, gpu_op);
     if (rc == 0 && bo.host != (void*)&result) memcpy(&result, bo.host, 8);
@@ -147,9 +160,13 @@ static inline VmTensor* vm_gpu_try_softmax(VmRegionStack* rs, const VmTensor* t)
     VmTensor* out = vm_tensor_zeros(rs, t->shape, t->n_dims);
     if (!out) return NULL;
 
-    VmGpuBuf bi, bo;
-    if (eshkol_gpu_wrap_host(t->data, t->total*8, &bi) != 0 ||
-        eshkol_gpu_wrap_host(out->data, out->total*8, &bo) != 0) return NULL;
+    VmGpuBuf bi = {0}, bo = {0};
+    int hi = (eshkol_gpu_wrap_host(t->data, t->total*8, &bi) == 0);
+    int ho = hi && (eshkol_gpu_wrap_host(out->data, out->total*8, &bo) == 0);
+    if (!ho) {
+        if (hi) eshkol_gpu_free(&bi);
+        return NULL;
+    }
 
     int rc = eshkol_gpu_softmax_f64(&bi, &bo, num_slices, slice_len);
     if (rc == 0 && bo.host != (void*)out->data) memcpy(out->data, bo.host, out->total*8);
@@ -170,9 +187,13 @@ static inline VmTensor* vm_gpu_try_transpose(VmRegionStack* rs, const VmTensor* 
     VmTensor* out = vm_tensor_zeros(rs, out_shape, 2);
     if (!out) return NULL;
 
-    VmGpuBuf bi, bo;
-    if (eshkol_gpu_wrap_host(t->data, t->total*8, &bi) != 0 ||
-        eshkol_gpu_wrap_host(out->data, out->total*8, &bo) != 0) return NULL;
+    VmGpuBuf bi = {0}, bo = {0};
+    int hi = (eshkol_gpu_wrap_host(t->data, t->total*8, &bi) == 0);
+    int ho = hi && (eshkol_gpu_wrap_host(out->data, out->total*8, &bo) == 0);
+    if (!ho) {
+        if (hi) eshkol_gpu_free(&bi);
+        return NULL;
+    }
 
     int rc = eshkol_gpu_transpose_f64(&bi, &bo, rows, cols);
     if (rc == 0 && bo.host != (void*)out->data) memcpy(out->data, bo.host, out->total*8);

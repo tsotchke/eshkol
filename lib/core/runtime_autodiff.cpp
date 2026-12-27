@@ -1344,17 +1344,18 @@ arena_t* arena_tape_owner(ad_tape_t* tape) {
     return tape ? tape->owner_arena : nullptr;
 }
 
-void arena_tape_begin_backward(ad_tape_t* tape) {
-    if (!tape || !tape->owner_arena) return;
+int arena_tape_begin_backward(ad_tape_t* tape) {
+    if (!tape || !tape->owner_arena) return 0;
     if (tape->backward_active) {
         eshkol_error("Cannot begin an already active AD reverse pass");
-        return;
+        return 0;
     }
     // Zero any stale adjoints from a prior sweep before starting a new reverse pass.
     for (size_t i = 0; i < tape->num_nodes; ++i) {
         if (tape->nodes[i]) tape->nodes[i]->gradient = 0.0;
     }
     tape->backward_active = true;
+    return 1;
 }
 
 void arena_tape_end_backward(ad_tape_t* tape) {
