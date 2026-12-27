@@ -1946,11 +1946,13 @@ class EshkolRepl {
             this._abiVersion = expectedMap.abiVersion;
         };
 
+        const stackPtr = new WebAssembly.Global({ value: 'i32', mutable: true }, this._stackTop || 65536);
+        const stackFloor = this._stackFloor || 4096;
         return {
             env: {
                 // Memory
                 __linear_memory: this.memory,
-                __stack_pointer: new WebAssembly.Global({ value: 'i32', mutable: true }, this._stackTop || 65536),
+                __stack_pointer: stackPtr,
                 __memory_base: 0,
 
                 // Console I/O
@@ -2116,7 +2118,12 @@ class EshkolRepl {
                 eshkol_limit_poll_interrupt: () => {
                     if (this._interrupted) throw new Error('Eshkol execution interrupted');
                 },
-                eshkol_stack_guard_check: () => {},
+                eshkol_stack_guard_check: () => {
+                    const sp = Number(stackPtr.value);
+                    if (sp < stackFloor) {
+                        throw new RangeError(`Eshkol WASM stack overflow (stack pointer ${sp} < guard floor ${stackFloor})`);
+                    }
+                },
                 eshkol_shape_error: () => { throw new Error('Eshkol shape error (WASM stub)'); },
                 eshkol_tensor_result_dtype_binary: (r) => r,
                 eshkol_tensor_result_dtype_unary: (r) => r,

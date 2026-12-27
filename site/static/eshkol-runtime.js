@@ -2168,12 +2168,14 @@ class EshkolRuntime {
         }
         const exact = this._numeric();
         const gpu = rt._gpuEnv();
+        const stackPtr = new WebAssembly.Global({ value: 'i32', mutable: true }, rt._stackTop || 1048576); // 1MB stack
+        const stackFloor = rt._stackFloor || 4096;
         return {
             env: {
                 // Memory
                 __linear_memory: rt._importedMemory,
                 // WASM linker globals (required by LLVM static relocation)
-                __stack_pointer: new WebAssembly.Global({ value: 'i32', mutable: true }, rt._stackTop || 1048576), // 1MB stack
+                __stack_pointer: stackPtr,
                 __indirect_function_table: new WebAssembly.Table({ initial: 256, element: 'anyfunc' }),
 
                 // Bump allocator (all arena functions use this)
@@ -2311,7 +2313,12 @@ class EshkolRuntime {
                 eshkol_limit_poll_interrupt: () => {
                     if (this._interrupted) throw new Error('Eshkol execution interrupted');
                 },
-                eshkol_stack_guard_check: () => {},
+                eshkol_stack_guard_check: () => {
+                    const sp = Number(stackPtr.value);
+                    if (sp < stackFloor) {
+                        throw new RangeError(`Eshkol WASM stack overflow (stack pointer ${sp} < guard floor ${stackFloor})`);
+                    }
+                },
                 eshkol_shape_error: () => { throw new Error('Eshkol shape error (WASM stub)'); },
                 eshkol_tensor_result_dtype_binary: (r) => r,
                 eshkol_tensor_result_dtype_unary: (r) => r,
