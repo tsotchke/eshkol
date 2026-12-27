@@ -15,6 +15,7 @@
     "support_config_api": "https://auth.sicp.eshkol.ai/api/support/config",
     "support_stripe_checkout_api": "https://auth.sicp.eshkol.ai/api/support/stripe-checkout",
     "support_sdk": "https://eshkol.ai/course-kit/support.js",
+    "github_sponsors_org": "https://github.com/sponsors/Tsotchke-Corporation",
     "tsotchke_mint": "4mbdysBik3jmzD7mt6FGPDsMxnYcxExSQRFjPucdpump",
     "tsotchke_treasury": "3vuKcjqows8T19z7amN2XMkSdVcicqBuf5vVa8ZjaVfc",
     "pqc_billing_api": "https://api.tsotchke.net/v1/billing/pricing",

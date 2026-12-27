@@ -57,14 +57,16 @@
         const cfg = await fetchSupportConfig(apiBase);
         const t = cfg.tsotchke || {};
         const s = cfg.stripe || {};
+        const ghSponsorsUrl = (cfg.github_sponsors && cfg.github_sponsors.org_url) || 'https://github.com/sponsors/Tsotchke-Corporation';
 
         el.innerHTML =
             '<div class="tsotchke-support-box" style="border:1px solid var(--line,#d8d1c5);border-radius:10px;padding:16px 18px;margin:18px 0;background:var(--pale,#f7f3eb)">' +
             '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">' +
             '<strong style="font-size:16px">Support Open Eshkol &amp; Verifiable PQC Infrastructure</strong>' +
-            '<span style="font-family:monospace;font-size:11px;opacity:.75">$TSOTCHKE (SOLANA) · STRIPE · MOONLAB PQC</span></div>' +
-            '<p style="margin:8px 0 12px;font-size:14px;opacity:.85">All Eshkol books, compilers, and browser WASM labs are free and open. Tips directly fund compiler engineering, post-quantum cryptography (<a href="https://workbench.tsotchke.net" target="_blank" rel="noopener">Tsotchke Workbench ↗</a>), and upcoming courses.</p>' +
+            '<span style="font-family:monospace;font-size:11px;opacity:.75">GITHUB SPONSORS · STRIPE · $TSOTCHKE (SOLANA)</span></div>' +
+            '<p style="margin:8px 0 12px;font-size:14px;opacity:.85">All Eshkol books, compilers, and browser WASM labs are free and open. Sponsorships and tips directly fund compiler engineering, post-quantum cryptography (<a href="https://workbench.tsotchke.net" target="_blank" rel="noopener">Tsotchke Workbench ↗</a>), and upcoming courses.</p>' +
             '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">' +
+            `<a class="primary" href="${ghSponsorsUrl}" target="_blank" rel="noopener">Sponsor on GitHub (Tsotchke-Corporation) ↗</a>` +
             `<button type="button" class="secondary" data-copy-treasury="${t.treasury || TSOTCHKE_TREASURY}">Copy $TSOTCHKE Treasury</button>` +
             `<a class="secondary" href="${t.solana_pay_uri || SOLANA_PAY_URI}">Tip via Solana Pay ↗</a>` +
             '<a class="secondary" href="https://api.tsotchke.net/v1/billing/pricing" target="_blank" rel="noopener">Redeem $TSOTCHKE for Moonlab PQC API Credits ↗</a>' +
@@ -74,11 +76,11 @@
             '</div>' +
             '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
             (s.enabled
-                ? '<span style="font-size:13px;font-weight:600">Tip by Card (Stripe):</span>' +
+                ? '<span style="font-size:13px;font-weight:600">One-time card tip (Stripe):</span>' +
                   '<button type="button" class="primary" data-stripe-cents="500">$5</button>' +
                   '<button type="button" class="primary" data-stripe-cents="1500">$15</button>' +
                   '<button type="button" class="primary" data-stripe-cents="5000">$50</button>'
-                : '<span style="font-size:12.5px;opacity:.75">Card tips (Stripe) activating shortly — $TSOTCHKE Solana SPL tips are live now.</span>') +
+                : '<span style="font-size:12.5px;opacity:.75">Card tips (Stripe) activating shortly — GitHub Sponsors &amp; $TSOTCHKE Solana SPL tips are live now.</span>') +
             '<span class="tsotchke-support-status" style="font-size:12.5px;margin-left:6px"></span>' +
             '</div></div>';
 
