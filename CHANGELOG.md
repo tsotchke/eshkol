@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **VM portable tail transfer & continuation-chain gate:** Added
   `vm_portable_tail_transfer_vm` (7/7 PASS at 300,000 differing-arity mutual
   tail hops, CPS chains, and `call/cc`) wired into `v1.4.1-connection-stage`.
+- **Embedded zero-drift introspective CLI & REPL documentation:** Added offline
+  self-documenting query flags (`--describe`, `--doc <name>`, `--doc-search <query>`,
+  `--spec <topic|list>`, `--doc-pack-hash`, `--json`) to `eshkol-run` and expanded
+  `eshkol-repl` `:doc` / `:spec` coverage across the entire language surface,
+  generated deterministically from `tests/coverage/language_surface.json` and
+  gated in `release_preflight.py`.
 - **`Eshkol-Core` compiler architecture & Fortran/APL parity (`ADR-0066`):**
   Polarized Quantitative Sequent HIR (`λ̄μ̃μ_Q`), 2LTT (`Exo`/`Fibrant`), QTT
   `0/1/ω`, cohesive `♭`, representation-preserving `HirEraser`, cut-elimination
@@ -51,6 +57,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at the store. A promotion that cannot complete at release now pins the
   region instead of raising at the store.
 - Inspect work spent on accepted, refused and stopped claims with `certcheck --report-work`. (#1015)
+- **Stdlib `reverse` heap-retention hoist & `eshkol-blc` validation:** Hoisted the
+  inner tail-recursive helper in `lib/core/list/transform.esk` `reverse` to a
+  top-level `%reverse-loop` helper to eliminate per-call closure retention during
+  long-running workloads (reported and validated by Richard Hoekstra alongside
+  `#997`, `#1006`, `#1007`, and bit-for-bit native `eshkol-blc` self-reproduction).
+- **Cross-engine parser, codegen, AD, and runtime hardening:** Fixed quoted
+  `->`/`:` symbol parsing, shadowed unary/multi-arg `move` and lexical `match`
+  dispatch, variadic tail recursion, first-class `format` / `apply format`,
+  per-activation capture cells for nested `define`s, writable-header checks and
+  nest-safe `borrow`, all 16 missing 3rd-order autodiff derivatives, strict
+  `declare-effects` enforcement, and commit-aware OALR scope retention across
+  SICP-in-Eshkol and PAIP-in-Eshkol (Chapters 1–7, three-engine parity).
+
+### Acknowledgements
+
+- Thank you to **Richard Hoekstra** for his deep real-world stress testing,
+  minimal reproducers (`#997`, `#1006`, `#1007`, stdlib `reverse` retention),
+  and validating `v1.4.1-connection` with his self-reproducing `eshkol-blc`
+  Binary Lambda Calculus compiler.
 
 ## [1.4.0-connection] - 2026-12-13
 
