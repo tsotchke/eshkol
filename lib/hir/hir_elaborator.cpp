@@ -1021,10 +1021,26 @@ HirNodeId HirElaborator::elaborate_expr(HirModule& mod,
             }
             if (is_ad_op(op.op)) {
                 result = mod.alloc_node(HirKind::Diff, src);
-                HirNode* n = mod.node(result);
-                n->type = mod.types().dyn_type();
-                n->effects = EFFECT_AD;
-                n->region = current_region;
+                if (op.op == ESHKOL_DERIVATIVE_OP) {
+                    HirNodeId fn_id = op.derivative_op.function
+                        ? elaborate_expr(mod, op.derivative_op.function, env, current_region, scope_depth)
+                        : kInvalidHirNode;
+                    HirNodeId pt_id = op.derivative_op.point
+                        ? elaborate_expr(mod, op.derivative_op.point, env, current_region, scope_depth)
+                        : kInvalidHirNode;
+                    HirNode* n = mod.node(result);
+                    n->text = "derivative";
+                    n->type = mod.types().dyn_type();
+                    n->effects = EFFECT_AD;
+                    n->region = current_region;
+                    if (fn_id != kInvalidHirNode) n->children.push_back(fn_id);
+                    if (pt_id != kInvalidHirNode) n->children.push_back(pt_id);
+                } else {
+                    HirNode* n = mod.node(result);
+                    n->type = mod.types().dyn_type();
+                    n->effects = EFFECT_AD;
+                    n->region = current_region;
+                }
                 break;
             }
             if (op.op == ESHKOL_CALL_OP) {

@@ -69,13 +69,15 @@ enum class MirOp : uint8_t {
     StoreGlobal,
     Box,
     Unbox,
-    /* Vectors */
+    /* Vectors & numeric predicates */
     VecCreate,
     VecMake,
     VecRef,
+    VecRefF64,
     VecSet,
     VecLen,
     IsInt,
+    IsReal,
     /* OALR / Hybrid allocation domains */
     RegionEnter,
     RegionExit,

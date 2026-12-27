@@ -13,6 +13,7 @@
 #include <eshkol/mir/hir_lower_mir.h>
 
 #include <unordered_map>
+#include <unordered_set>
 
 namespace eshkol::mir {
 
@@ -69,25 +70,60 @@ public:
                         if (pt == MirType::Void) pt = MirType::I64;
                         fn.params.push_back(MirParam{pv, b.name, pt});
                     }
-                    /* Infer return type from lambda body (ignoring self-recursive calls) */
-                    fn.return_type = infer_expr_type(
-                        init->children.empty() ? kInvalidHirNode : init->children[0], fn.name);
-                    if (fn.return_type == MirType::Void) fn.return_type = MirType::I64;
+                    fn.return_type = MirType::I64;
 
                     MirFunctionId fid = out_mod.add_function(std::move(fn));
                     fn_by_place_[rn->place] = fid;
                     fn_by_name_[out_mod.functions[fid].name] = fid;
+                    fn_lambda_node_[fid] = init->id;
                     pending_fns.push_back(PendingFn{fid, init->id, rn->place, out_mod.functions[fid].name});
                     continue;
                 }
+                /* Detect float-valued vector literals #(0.0 10.0 ...) */
+                if (init && init->kind == HirKind::Call && init->text == "vector") {
+                    for (HirNodeId eid : init->children) {
+                        const HirNode* en = hmod_.node(eid);
+                        if (en && en->kind == HirKind::LiteralFloat) {
+                            vec_is_float_global_.insert(rn->text);
+                            break;
+                        }
+                    }
+                }
                 /* Top-level value define -> module global accessible from all functions */
-                MirType gty = infer_expr_type(rn->children[0]);
-                if (gty == MirType::Void) gty = MirType::I64;
-                MirGlobalId gid = out_mod.add_global(rn->text, gty);
+                MirGlobalId gid = out_mod.add_global(rn->text, MirType::I64);
                 global_by_place_[rn->place] = gid;
                 global_by_name_[rn->text] = gid;
+                global_init_node_[gid] = rn->children[0];
             }
             main_roots.push_back(rid);
+        }
+
+        /* Pass 1.5: 3-round type inference fixpoint for globals, params, and return types */
+        cur_mod_ = &out_mod;
+        for (int round = 0; round < 3; ++round) {
+            for (auto& kv : global_init_node_) {
+                MirType gty = infer_expr_type(kv.second);
+                if (gty != MirType::Void) out_mod.globals[kv.first].type = gty;
+            }
+            for (const HirNode& nd : hmod_.all_nodes()) {
+                if (nd.kind == HirKind::Call) {
+                    auto fit = fn_by_name_.find(nd.text);
+                    if (fit != fn_by_name_.end()) {
+                        MirFunction& callee = out_mod.functions[fit->second];
+                        for (size_t k = 0; k < nd.children.size() && k < callee.params.size(); ++k) {
+                            if (infer_expr_type(nd.children[k]) == MirType::F64) {
+                                callee.params[k].type = MirType::F64;
+                            }
+                        }
+                    }
+                }
+            }
+            for (const PendingFn& pf : pending_fns) {
+                const HirNode* ln = hmod_.node(pf.lambda_id);
+                if (!ln || ln->children.empty()) continue;
+                MirType rt = infer_expr_type(ln->children[0], pf.name);
+                if (rt != MirType::Void) out_mod.functions[pf.fid].return_type = rt;
+            }
         }
 
         /* Pass 2: Lower each top-level function body */
@@ -150,8 +186,13 @@ private:
     MirBlockId cur_bb_{0};
     std::unordered_map<PlaceId, MirFunctionId> fn_by_place_;
     std::unordered_map<std::string, MirFunctionId> fn_by_name_;
+    std::unordered_map<MirFunctionId, HirNodeId> fn_lambda_node_;
     std::unordered_map<PlaceId, MirGlobalId> global_by_place_;
     std::unordered_map<std::string, MirGlobalId> global_by_name_;
+    std::unordered_map<MirGlobalId, HirNodeId> global_init_node_;
+    std::unordered_set<std::string> vec_is_float_global_;
+    std::unordered_map<std::string, std::vector<MirLocalId>> local_fn_captures_;
+    std::vector<HirNodeId> seq_siblings_;
     std::unordered_map<PlaceId, MirLocalId> place_to_local_;
     std::unordered_map<MirValueId, MirType> val_types_;
     bool ok_{true};
@@ -179,6 +220,19 @@ private:
             case HirKind::LiteralInt:    return MirType::I64;
             case HirKind::LiteralString: return MirType::Value;
             case HirKind::LiteralSymbol: return MirType::Value;
+            case HirKind::Var: {
+                auto git = global_by_place_.find(n->place);
+                if (git != global_by_place_.end() && cur_mod_) {
+                    return cur_mod_->globals[git->second].type;
+                }
+                auto gnit = global_by_name_.find(n->text);
+                if (gnit != global_by_name_.end() && cur_mod_) {
+                    return cur_mod_->globals[gnit->second].type;
+                }
+                return map_hir_type(hmod_, n->type);
+            }
+            case HirKind::Diff:
+                return MirType::F64;
             case HirKind::Call: {
                 if (!self_fn.empty() && n->text == self_fn) return MirType::Void;
                 auto fit = fn_by_name_.find(n->text);
@@ -186,14 +240,23 @@ private:
                     return cur_mod_->functions[fit->second].return_type;
                 }
                 if (n->text == "vector" || n->text == "make-vector") return MirType::Value;
-                if (n->text == "vector-length" || n->text == "vector-ref") return MirType::I64;
+                if (n->text == "vector-length") return MirType::I64;
+                if (n->text == "vector-ref") {
+                    if (!n->children.empty()) {
+                        const HirNode* vn = hmod_.node(n->children[0]);
+                        if (vn && vn->kind == HirKind::Var && vec_is_float_global_.count(vn->text)) {
+                            return MirType::F64;
+                        }
+                    }
+                    return MirType::I64;
+                }
                 if (n->text == "sqrt" || n->text == "sin" || n->text == "cos" ||
                     n->text == "exp" || n->text == "log" || n->text == "/") {
                     return MirType::F64;
                 }
                 if (n->text == "=" || n->text == "<" || n->text == ">" ||
                     n->text == "<=" || n->text == ">=" || n->text == "not" ||
-                    n->text == "integer?") {
+                    n->text == "integer?" || n->text == "real?") {
                     return MirType::Bool;
                 }
                 for (HirNodeId cid : n->children) {
@@ -414,6 +477,11 @@ private:
 
             case HirKind::Define: {
                 if (n->children.empty()) return emit_const_i64(0);
+                const HirNode* init_n = hmod_.node(n->children[0]);
+                if (init_n && init_n->kind == HirKind::Lambda) {
+                    if (!lift_local_lambda(n->text, init_n, seq_siblings_)) return kInvalidMirValue;
+                    return emit_const_i64(0);
+                }
                 MirValueId init_v = lower_expr(n->children[0], false);
                 if (!ok_) return kInvalidMirValue;
                 auto git = global_by_place_.find(n->place);
@@ -430,7 +498,15 @@ private:
             }
 
             case HirKind::Let: {
+                /* Save outer local_fn_captures_ / fn_by_name_ for any local lifted lambdas */
+                std::vector<std::string> lifted_names;
                 for (const HirBinding& b : n->bindings) {
+                    const HirNode* init_n = hmod_.node(b.init);
+                    if (init_n && init_n->kind == HirKind::Lambda) {
+                        if (!lift_local_lambda(b.name, init_n, n->children)) return kInvalidMirValue;
+                        lifted_names.push_back(b.name);
+                        continue;
+                    }
                     MirValueId iv = lower_expr(b.init, false);
                     if (!ok_) return kInvalidMirValue;
                     MirType t = type_of(iv);
@@ -443,6 +519,10 @@ private:
                     bool child_tail = in_tail && (i + 1 == n->children.size());
                     res = lower_expr(n->children[i], child_tail);
                     if (!ok_) return kInvalidMirValue;
+                }
+                for (const std::string& ln : lifted_names) {
+                    fn_by_name_.erase(ln);
+                    local_fn_captures_.erase(ln);
                 }
                 return res;
             }
@@ -464,12 +544,18 @@ private:
             }
 
             case HirKind::Seq: {
+                auto prev_siblings = seq_siblings_;
+                seq_siblings_ = n->children;
                 MirValueId res = kInvalidMirValue;
                 for (size_t i = 0; i < n->children.size(); ++i) {
                     bool child_tail = in_tail && (i + 1 == n->children.size());
                     res = lower_expr(n->children[i], child_tail);
-                    if (!ok_) return kInvalidMirValue;
+                    if (!ok_) {
+                        seq_siblings_ = std::move(prev_siblings);
+                        return kInvalidMirValue;
+                    }
                 }
+                seq_siblings_ = std::move(prev_siblings);
                 return res;
             }
 
@@ -577,6 +663,9 @@ private:
                 return emit_const_i64(0);
             }
 
+            case HirKind::Diff:
+                return lower_diff(n);
+
             case HirKind::Call:
                 return lower_call(n, in_tail);
 
@@ -593,6 +682,10 @@ private:
     MirValueId lower_call(const HirNode* n, bool in_tail) {
         const std::string& op = n->text;
 
+        if (op == "derivative" && n->children.size() == 2) {
+            return lower_diff(n);
+        }
+
         /* Evaluate arguments strictly left-to-right (ADR-0067 explicit eval order) */
         std::vector<MirValueId> args;
         args.reserve(n->children.size());
@@ -604,26 +697,34 @@ private:
             args.push_back(av);
         }
 
-        /* User-defined top-level function call */
+        /* User-defined top-level or lifted local function call */
         auto fit = fn_by_name_.find(op);
         if (fit != fn_by_name_.end()) {
             MirFunctionId target_fid = fit->second;
             const MirFunction& callee = cur_mod_->functions[target_fid];
-            if (args.size() != callee.params.size()) {
+            std::vector<MirValueId> full_args;
+            auto cit = local_fn_captures_.find(op);
+            if (cit != local_fn_captures_.end()) {
+                for (MirLocalId cap_slot : cit->second) {
+                    full_args.push_back(emit_load_local(cap_slot));
+                }
+            }
+            for (MirValueId av : args) full_args.push_back(av);
+            if (full_args.size() != callee.params.size()) {
                 fail("HirLowerMIR: arity mismatch calling '" + op + "'");
                 return kInvalidMirValue;
             }
             if (in_tail && callee.return_type == cur_fn_->return_type) {
                 cur_block().term.kind = MirTermKind::TailCallDirect;
                 cur_block().term.tail_callee = target_fid;
-                cur_block().term.values = std::move(args);
+                cur_block().term.values = std::move(full_args);
                 return kInvalidMirValue;
             }
             MirInstr ins;
             ins.op = MirOp::CallDirect;
             ins.type = callee.return_type;
             ins.callee_fn = target_fid;
-            ins.operands = std::move(args);
+            ins.operands = std::move(full_args);
             ins.result = cur_fn_->fresh_value();
             val_types_[ins.result] = callee.return_type;
             cur_block().instrs.push_back(std::move(ins));
@@ -687,7 +788,15 @@ private:
             return emit_instr(MirOp::VecLen, MirType::I64, args);
         }
         if (op == "vector-ref" && args.size() == 2) {
-            return emit_instr(MirOp::VecRef, MirType::I64, args);
+            bool is_f64 = false;
+            if (!n->children.empty()) {
+                const HirNode* vn = hmod_.node(n->children[0]);
+                if (vn && vn->kind == HirKind::Var && vec_is_float_global_.count(vn->text)) {
+                    is_f64 = true;
+                }
+            }
+            return emit_instr(is_f64 ? MirOp::VecRefF64 : MirOp::VecRef,
+                              is_f64 ? MirType::F64 : MirType::I64, args);
         }
         if (op == "vector-set!" && args.size() == 3) {
             emit_instr(MirOp::VecSet, MirType::Void, args);
@@ -695,6 +804,9 @@ private:
         }
         if (op == "integer?" && args.size() == 1) {
             return emit_instr(MirOp::IsInt, MirType::Bool, args);
+        }
+        if (op == "real?" && args.size() == 1) {
+            return emit_instr(MirOp::IsReal, MirType::Bool, args);
         }
         if (op == "display" && args.size() == 1) {
             emit_instr(MirOp::Display, MirType::Void, args);
@@ -716,6 +828,318 @@ private:
 
         fail("HirLowerMIR: unsupported call target '" + op + "' — fail closed");
         return kInvalidMirValue;
+    }
+
+    /* Lift a local (let ((loop (lambda (...) ...))) ...) into a MirFunction with
+     * captured outer locals prepended as explicit parameters (O(1)-stack tail loops). */
+    void collect_free_places(HirNodeId id,
+                             const std::unordered_set<PlaceId>& bound,
+                             std::vector<PlaceId>& out,
+                             std::unordered_set<PlaceId>& seen) const {
+        const HirNode* n = hmod_.node(id);
+        if (!n) return;
+        if (n->kind == HirKind::Var) {
+            if (!bound.count(n->place) && place_to_local_.count(n->place) && seen.insert(n->place).second) {
+                out.push_back(n->place);
+            }
+            return;
+        }
+        std::unordered_set<PlaceId> inner_bound = bound;
+        for (const HirBinding& b : n->bindings) {
+            collect_free_places(b.init, inner_bound, out, seen);
+            inner_bound.insert(b.place);
+        }
+        for (HirNodeId cid : n->children) {
+            collect_free_places(cid, inner_bound, out, seen);
+        }
+    }
+
+    bool lift_local_lambda(const std::string& name,
+                           const HirNode* ln,
+                           const std::vector<HirNodeId>& call_context) {
+        std::unordered_set<PlaceId> bound;
+        for (const HirBinding& b : ln->bindings) bound.insert(b.place);
+        std::vector<PlaceId> free_places;
+        std::unordered_set<PlaceId> seen;
+        if (!ln->children.empty()) {
+            collect_free_places(ln->children[0], bound, free_places, seen);
+        }
+
+        /* Infer float parameter types from calls inside call_context and body */
+        std::vector<MirType> param_types(ln->bindings.size(), MirType::I64);
+        auto scan_calls = [&](auto& self, HirNodeId nid) -> void {
+            const HirNode* nd = hmod_.node(nid);
+            if (!nd) return;
+            if (nd->kind == HirKind::Call && nd->text == name) {
+                for (size_t k = 0; k < nd->children.size() && k < param_types.size(); ++k) {
+                    if (infer_expr_type(nd->children[k]) == MirType::F64) {
+                        param_types[k] = MirType::F64;
+                    }
+                }
+            }
+            for (const HirBinding& b : nd->bindings) self(self, b.init);
+            for (HirNodeId cid : nd->children) self(self, cid);
+        };
+        for (HirNodeId cid : call_context) scan_calls(scan_calls, cid);
+        if (!ln->children.empty()) scan_calls(scan_calls, ln->children[0]);
+
+        MirFunction fn;
+        fn.name = cur_fn_->name + "__" + name;
+        fn.dialect = dialect_;
+        fn.no_gc = true;
+        fn.is_entry = false;
+
+        std::vector<MirLocalId> cap_outer_slots;
+        for (PlaceId fp : free_places) {
+            MirLocalId outer_slot = place_to_local_.at(fp);
+            MirType ct = cur_fn_->locals[outer_slot].type;
+            MirValueId pv = fn.fresh_value();
+            fn.params.push_back(MirParam{pv, "cap_" + std::to_string(fp), ct});
+            cap_outer_slots.push_back(outer_slot);
+        }
+        for (size_t i = 0; i < ln->bindings.size(); ++i) {
+            MirValueId pv = fn.fresh_value();
+            fn.params.push_back(MirParam{pv, ln->bindings[i].name, param_types[i]});
+        }
+        fn.return_type = ln->children.empty() ? MirType::I64 : infer_expr_type(ln->children[0], name);
+        if (fn.return_type == MirType::Void) fn.return_type = MirType::I64;
+
+        /* Save caller function state (index-based so vector realloc is safe!) */
+        MirFunctionId saved_fid = cur_fn_->id;
+        MirBlockId saved_bb = cur_bb_;
+        auto saved_p2l = place_to_local_;
+        auto saved_vtypes = val_types_;
+
+        MirFunctionId lifted_fid = cur_mod_->add_function(std::move(fn));
+        fn_by_name_[name] = lifted_fid;
+
+        /* Lower lifted function body */
+        cur_fn_ = &cur_mod_->functions[lifted_fid];
+        cur_bb_ = cur_fn_->add_block("entry");
+        place_to_local_.clear();
+        val_types_.clear();
+
+        std::vector<MirLocalId> cap_inner_slots;
+        for (size_t i = 0; i < free_places.size(); ++i) {
+            const MirParam& p = cur_fn_->params[i];
+            val_types_[p.value_id] = p.type;
+            MirLocalId slot = cur_fn_->add_local(p.name, p.type);
+            place_to_local_[free_places[i]] = slot;
+            emit_store_local(slot, p.value_id);
+            cap_inner_slots.push_back(slot);
+        }
+        for (size_t i = 0; i < ln->bindings.size(); ++i) {
+            const MirParam& p = cur_fn_->params[free_places.size() + i];
+            val_types_[p.value_id] = p.type;
+            MirLocalId slot = cur_fn_->add_local(p.name, p.type);
+            place_to_local_[ln->bindings[i].place] = slot;
+            emit_store_local(slot, p.value_id);
+        }
+        local_fn_captures_[name] = cap_inner_slots;
+
+        MirValueId body_val = kInvalidMirValue;
+        if (!ln->children.empty()) {
+            body_val = lower_expr(ln->children[0], /*in_tail=*/true);
+            if (!ok_) return false;
+        }
+        if (cur_block().term.kind == MirTermKind::Unreachable) {
+            if (body_val == kInvalidMirValue) body_val = emit_const_i64(0);
+            cur_block().term.kind = MirTermKind::Return;
+            cur_block().term.values = {coerce_to_type(body_val, cur_fn_->return_type)};
+        }
+
+        /* Restore caller function state and bind outer capture slots for callers */
+        cur_fn_ = &cur_mod_->functions[saved_fid];
+        cur_bb_ = saved_bb;
+        place_to_local_ = std::move(saved_p2l);
+        val_types_ = std::move(saved_vtypes);
+        local_fn_captures_[name] = std::move(cap_outer_slots);
+        return true;
+    }
+
+    /* ADR-0067 Section 3.7: Exact Dual-Number Forward-Mode AD directly in MIR!
+     * Propagates {val, dval} (both f64) through arithmetic, transcendental math,
+     * lets, branches, and inlined user-defined function calls. */
+    using DualPair = std::pair<MirValueId, MirValueId>;
+
+    MirValueId to_f64(MirValueId v) {
+        if (type_of(v) == MirType::F64) return v;
+        return emit_instr(MirOp::Add, MirType::F64, {v, emit_const_f64(0.0)});
+    }
+
+    DualPair lower_expr_dual(HirNodeId id,
+                             const std::unordered_map<PlaceId, DualPair>& dual_env) {
+        const HirNode* n = hmod_.node(id);
+        if (!n) {
+            fail("HirLowerMIR AD: invalid node");
+            return {kInvalidMirValue, kInvalidMirValue};
+        }
+        switch (n->kind) {
+            case HirKind::LiteralInt:
+                return {emit_const_f64(static_cast<double>(n->int_val)), emit_const_f64(0.0)};
+            case HirKind::LiteralFloat:
+                return {emit_const_f64(n->float_val), emit_const_f64(0.0)};
+            case HirKind::Var: {
+                auto dit = dual_env.find(n->place);
+                if (dit != dual_env.end()) return dit->second;
+                MirValueId v = lower_expr(id, false);
+                if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
+                return {to_f64(v), emit_const_f64(0.0)};
+            }
+            case HirKind::Let: {
+                auto inner_env = dual_env;
+                for (const HirBinding& b : n->bindings) {
+                    DualPair dp = lower_expr_dual(b.init, inner_env);
+                    if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
+                    inner_env[b.place] = dp;
+                }
+                DualPair res{emit_const_f64(0.0), emit_const_f64(0.0)};
+                for (HirNodeId cid : n->children) {
+                    res = lower_expr_dual(cid, inner_env);
+                    if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
+                }
+                return res;
+            }
+            case HirKind::Call: {
+                const std::string& op = n->text;
+                /* Inline-differentiate user-defined function calls like (model i b) */
+                auto fit = fn_by_name_.find(op);
+                if (fit != fn_by_name_.end() && fn_lambda_node_.count(fit->second)) {
+                    const HirNode* ln = hmod_.node(fn_lambda_node_.at(fit->second));
+                    if (ln && ln->bindings.size() == n->children.size() && !ln->children.empty()) {
+                        auto callee_env = dual_env;
+                        for (size_t i = 0; i < ln->bindings.size(); ++i) {
+                            /* Keep integer index params (like `i` in (model i b)) in place_to_local_
+                             * when non-differentiated, and also bind in dual_env. */
+                            const HirNode* arg_n = hmod_.node(n->children[i]);
+                            bool is_int_idx = (cur_mod_->functions[fit->second].params[i].type == MirType::I64);
+                            if (is_int_idx && arg_n && arg_n->kind == HirKind::Var &&
+                                !dual_env.count(arg_n->place)) {
+                                MirValueId iv = lower_expr(n->children[i], false);
+                                if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
+                                MirLocalId slot = cur_fn_->add_local(ln->bindings[i].name, MirType::I64);
+                                place_to_local_[ln->bindings[i].place] = slot;
+                                emit_store_local(slot, iv);
+                            } else {
+                                DualPair dp = lower_expr_dual(n->children[i], dual_env);
+                                if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
+                                callee_env[ln->bindings[i].place] = dp;
+                            }
+                        }
+                        return lower_expr_dual(ln->children[0], callee_env);
+                    }
+                }
+
+                if (op == "vector-ref") {
+                    MirValueId v = lower_expr(id, false);
+                    if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
+                    return {to_f64(v), emit_const_f64(0.0)};
+                }
+
+                std::vector<DualPair> args;
+                args.reserve(n->children.size());
+                for (HirNodeId cid : n->children) {
+                    args.push_back(lower_expr_dual(cid, dual_env));
+                    if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
+                }
+
+                if (op == "+" && !args.empty()) {
+                    DualPair acc = args[0];
+                    for (size_t i = 1; i < args.size(); ++i) {
+                        acc.first = emit_instr(MirOp::Add, MirType::F64, {acc.first, args[i].first});
+                        acc.second = emit_instr(MirOp::Add, MirType::F64, {acc.second, args[i].second});
+                    }
+                    return acc;
+                }
+                if (op == "-" && !args.empty()) {
+                    if (args.size() == 1) {
+                        return {emit_instr(MirOp::Neg, MirType::F64, {args[0].first}),
+                                emit_instr(MirOp::Neg, MirType::F64, {args[0].second})};
+                    }
+                    DualPair acc = args[0];
+                    for (size_t i = 1; i < args.size(); ++i) {
+                        acc.first = emit_instr(MirOp::Sub, MirType::F64, {acc.first, args[i].first});
+                        acc.second = emit_instr(MirOp::Sub, MirType::F64, {acc.second, args[i].second});
+                    }
+                    return acc;
+                }
+                if (op == "*" && !args.empty()) {
+                    DualPair acc = args[0];
+                    for (size_t i = 1; i < args.size(); ++i) {
+                        MirValueId u = acc.first, du = acc.second;
+                        MirValueId v = args[i].first, dv = args[i].second;
+                        MirValueId uv = emit_instr(MirOp::Mul, MirType::F64, {u, v});
+                        MirValueId du_v = emit_instr(MirOp::Mul, MirType::F64, {du, v});
+                        MirValueId u_dv = emit_instr(MirOp::Mul, MirType::F64, {u, dv});
+                        MirValueId d_uv = emit_instr(MirOp::Add, MirType::F64, {du_v, u_dv});
+                        acc = {uv, d_uv};
+                    }
+                    return acc;
+                }
+                if (op == "/" && args.size() == 2) {
+                    MirValueId u = args[0].first, du = args[0].second;
+                    MirValueId v = args[1].first, dv = args[1].second;
+                    MirValueId q = emit_instr(MirOp::Div, MirType::F64, {u, v});
+                    MirValueId du_v = emit_instr(MirOp::Mul, MirType::F64, {du, v});
+                    MirValueId u_dv = emit_instr(MirOp::Mul, MirType::F64, {u, dv});
+                    MirValueId num = emit_instr(MirOp::Sub, MirType::F64, {du_v, u_dv});
+                    MirValueId vv = emit_instr(MirOp::Mul, MirType::F64, {v, v});
+                    MirValueId dq = emit_instr(MirOp::Div, MirType::F64, {num, vv});
+                    return {q, dq};
+                }
+                if (op == "sin" && args.size() == 1) {
+                    MirValueId sv = emit_instr(MirOp::Sin, MirType::F64, {args[0].first});
+                    MirValueId cv = emit_instr(MirOp::Cos, MirType::F64, {args[0].first});
+                    return {sv, emit_instr(MirOp::Mul, MirType::F64, {cv, args[0].second})};
+                }
+                if (op == "cos" && args.size() == 1) {
+                    MirValueId cv = emit_instr(MirOp::Cos, MirType::F64, {args[0].first});
+                    MirValueId sv = emit_instr(MirOp::Sin, MirType::F64, {args[0].first});
+                    MirValueId nsv = emit_instr(MirOp::Neg, MirType::F64, {sv});
+                    return {cv, emit_instr(MirOp::Mul, MirType::F64, {nsv, args[0].second})};
+                }
+                if (op == "exp" && args.size() == 1) {
+                    MirValueId ev = emit_instr(MirOp::Exp, MirType::F64, {args[0].first});
+                    return {ev, emit_instr(MirOp::Mul, MirType::F64, {ev, args[0].second})};
+                }
+                if (op == "log" && args.size() == 1) {
+                    MirValueId lv = emit_instr(MirOp::Log, MirType::F64, {args[0].first});
+                    return {lv, emit_instr(MirOp::Div, MirType::F64, {args[0].second, args[0].first})};
+                }
+                if (op == "sqrt" && args.size() == 1) {
+                    MirValueId sq = emit_instr(MirOp::Sqrt, MirType::F64, {args[0].first});
+                    MirValueId two_sq = emit_instr(MirOp::Mul, MirType::F64, {emit_const_f64(2.0), sq});
+                    return {sq, emit_instr(MirOp::Div, MirType::F64, {args[0].second, two_sq})};
+                }
+                fail("HirLowerMIR AD: unsupported call '" + op + "' inside derivative");
+                return {kInvalidMirValue, kInvalidMirValue};
+            }
+            default: {
+                MirValueId v = lower_expr(id, false);
+                if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
+                return {to_f64(v), emit_const_f64(0.0)};
+            }
+        }
+    }
+
+    MirValueId lower_diff(const HirNode* n) {
+        if (n->text != "derivative" || n->children.size() < 2) {
+            fail("HirLowerMIR: unsupported AD form (only scalar derivative supported) — fail closed");
+            return kInvalidMirValue;
+        }
+        const HirNode* fn_node = hmod_.node(n->children[0]);
+        if (!fn_node || fn_node->kind != HirKind::Lambda ||
+            fn_node->bindings.size() != 1 || fn_node->children.empty()) {
+            fail("HirLowerMIR: derivative expects unary (lambda (x) body)");
+            return kInvalidMirValue;
+        }
+        MirValueId pt = to_f64(lower_expr(n->children[1], false));
+        if (!ok_) return kInvalidMirValue;
+        std::unordered_map<PlaceId, DualPair> dual_env;
+        dual_env[fn_node->bindings[0].place] = {pt, emit_const_f64(1.0)};
+        DualPair res = lower_expr_dual(fn_node->children[0], dual_env);
+        if (!ok_) return kInvalidMirValue;
+        return res.second;
     }
 };
 

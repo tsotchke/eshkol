@@ -48,9 +48,11 @@ const char* mir_op_name(MirOp op) noexcept {
         case MirOp::VecCreate:    return "vec.create";
         case MirOp::VecMake:      return "vec.make";
         case MirOp::VecRef:       return "vec.ref";
+        case MirOp::VecRefF64:    return "vec.ref.f64";
         case MirOp::VecSet:       return "vec.set";
         case MirOp::VecLen:       return "vec.len";
         case MirOp::IsInt:        return "is.int";
+        case MirOp::IsReal:       return "is.real";
         case MirOp::RegionEnter:  return "region.enter";
         case MirOp::RegionExit:   return "region.exit";
         case MirOp::Alloc:        return "alloc";

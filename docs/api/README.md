@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3565/9156 public symbols documented (38.9%), 5591 undocumented.
+**Coverage:** 3565/9157 public symbols documented (38.9%), 5592 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -305,13 +305,13 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `mir/`
 
-4/134 symbols documented.
+4/135 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
 | [`mir/hir_lower_mir.h`](mir/hir_lower_mir.md) | 5 | 0 |
 | [`mir/mir.h`](mir/mir.md) | 47 | 4 |
-| [`mir/mir_abi.h`](mir/mir_abi.md) | 33 | 0 |
+| [`mir/mir_abi.h`](mir/mir_abi.md) | 34 | 0 |
 | [`mir/mir_interactive.h`](mir/mir_interactive.md) | 37 | 0 |
 | [`mir/mir_lower_c11.h`](mir/mir_lower_c11.md) | 7 | 0 |
 | [`mir/mir_lower_eskb.h`](mir/mir_lower_eskb.md) | 5 | 0 |

@@ -154,6 +154,14 @@ static inline int64_t eshkol_mir_vec_ref_i64(eshkol_mir_val_t v, int64_t idx) {
     return vec->data[(size_t)idx].as.i64;
 }
 
+static inline double eshkol_mir_vec_ref_f64(eshkol_mir_val_t v, int64_t idx) {
+    if (v.tag != ESHKOL_MIR_TAG_VECTOR || !v.as.ptr) return 0.0;
+    const eshkol_mir_vec_t* vec = (const eshkol_mir_vec_t*)v.as.ptr;
+    if (idx < 0 || (size_t)idx >= vec->len) return 0.0;
+    eshkol_mir_val_t elem = vec->data[(size_t)idx];
+    return elem.tag == ESHKOL_MIR_TAG_FLOAT64 ? elem.as.f64 : (double)elem.as.i64;
+}
+
 static inline void eshkol_mir_vec_set(eshkol_mir_val_t v, int64_t idx, eshkol_mir_val_t val) {
     if (v.tag != ESHKOL_MIR_TAG_VECTOR || !v.as.ptr) return;
     eshkol_mir_vec_t* vec = (eshkol_mir_vec_t*)v.as.ptr;

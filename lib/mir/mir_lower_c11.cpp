@@ -126,7 +126,7 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
        << "    (void)ctx;\n"
        << "    switch (v.tag) {\n"
        << "        case ESHKOL_MIR_TAG_INT64:   printf(\"%lld\", (long long)v.as.i64); break;\n"
-       << "        case ESHKOL_MIR_TAG_FLOAT64: printf(\"%.15g\", v.as.f64); break;\n"
+       << "        case ESHKOL_MIR_TAG_FLOAT64: printf(\"%.17g\", v.as.f64); break;\n"
        << "        case ESHKOL_MIR_TAG_BOOL:    printf(\"%s\", v.as.b ? \"#t\" : \"#f\"); break;\n"
        << "        case ESHKOL_MIR_TAG_STRING:  printf(\"%s\", v.as.str ? v.as.str : \"\"); break;\n"
        << "        case ESHKOL_MIR_TAG_SYMBOL:  printf(\"%s\", v.as.str ? v.as.str : \"\"); break;\n"
@@ -283,6 +283,9 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                     case MirOp::VecRef:
                         os << "    " << val_name(ins.result) << " = eshkol_mir_vec_ref_i64(" << op_str(0) << ", " << op_str(1) << ");\n";
                         break;
+                    case MirOp::VecRefF64:
+                        os << "    " << val_name(ins.result) << " = eshkol_mir_vec_ref_f64(" << op_str(0) << ", " << op_str(1) << ");\n";
+                        break;
                     case MirOp::VecSet:
                         os << "    eshkol_mir_vec_set(" << op_str(0) << ", " << op_str(1) << ", "
                            << box_expr(op_ty(2), op_str(2)) << ");\n";
@@ -293,6 +296,18 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                             os << "    (void)" << op_str(0) << "; " << val_name(ins.result) << " = true;\n";
                         } else if (ot == MirType::Value) {
                             os << "    " << val_name(ins.result) << " = (" << op_str(0) << ".tag == ESHKOL_MIR_TAG_INT64);\n";
+                        } else {
+                            os << "    (void)" << op_str(0) << "; " << val_name(ins.result) << " = false;\n";
+                        }
+                        break;
+                    }
+                    case MirOp::IsReal: {
+                        MirType ot = op_ty(0);
+                        if (ot == MirType::I64 || ot == MirType::F64) {
+                            os << "    (void)" << op_str(0) << "; " << val_name(ins.result) << " = true;\n";
+                        } else if (ot == MirType::Value) {
+                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << ".tag == ESHKOL_MIR_TAG_INT64 || "
+                               << op_str(0) << ".tag == ESHKOL_MIR_TAG_FLOAT64);\n";
                         } else {
                             os << "    (void)" << op_str(0) << "; " << val_name(ins.result) << " = false;\n";
                         }
@@ -412,7 +427,11 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                            << "        " << c_type_for(callee.return_type) << " __r = "
                            << fn_worker_name(callee) << "(ctx";
                         for (size_t i = 0; i < ins.operands.size(); ++i) {
-                            os << ", " << op_str(i);
+                            if (i < callee.params.size() && callee.params[i].type == MirType::F64 && op_ty(i) == MirType::I64) {
+                                os << ", (double)(" << op_str(i) << ")";
+                            } else {
+                                os << ", " << op_str(i);
+                            }
                         }
                         os << ");\n"
                            << "        if (ctx->tail.active) {\n"

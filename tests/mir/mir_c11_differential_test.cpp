@@ -431,10 +431,134 @@ static void test_fieldbook_compare_kernel_c11() {
              2, "\"status\":\"invalid\"");
 }
 
+static void test_fieldbook_model_kernel_and_ad_c11() {
+    /* 1. Exact Dual-Number Forward-Mode AD in MIR->C11 (zero LLVM) */
+    check_c11_float("ad_poly_deriv",
+                    "(derivative (lambda (x) (+ (* x x x) (* 2.0 x))) 3.0)", 29.0);
+    check_c11_float("ad_trig_deriv",
+                    "(derivative (lambda (x) (sin (* 2.0 x))) 0.0)", 2.0);
+
+    /* 2. Real unmodified 98-line Fieldbook src/model.esk kernel (zero LLVM) */
+    static const char* kModelKernel = R"ESK(
+(define loads #(0.0 10.0 20.0 30.0 40.0))
+(define readings #(1.0 3.2 5.8 8.2 11.0))
+(define chosen 2)
+(define limit-mae 0.5)
+(define include-rows? #t)
+(define exit-on-review? #t)
+(define (invalid-data)
+  (display "{\"schema\":\"fieldbook/1\",\"status\":\"invalid\"}")
+  (newline)
+  (exit 2))
+(define (valid-number v)
+  (and (real? v) (>= v -999999999.9999999) (<= v 999999999.9999999)))
+(define (valid-points i)
+  (if (= i (vector-length loads)) #t
+      (and (valid-number (vector-ref loads i))
+           (valid-number (vector-ref readings i))
+           (or (= i 0) (> (vector-ref loads i) (vector-ref loads (- i 1))))
+           (valid-points (+ i 1)))))
+(unless (and (>= (vector-length loads) 5)
+             (<= (vector-length loads) 60)
+             (= (vector-length loads) (vector-length readings))
+             (integer? chosen) (>= chosen 1)
+             (< chosen (- (vector-length loads) 1))
+             (valid-number limit-mae)
+             (or (= limit-mae -1) (>= limit-mae 0))
+             (valid-points 0))
+  (invalid-data))
+(define last-index (- (vector-length readings) 1))
+(define final-choice (- last-index 1))
+(define (load-at i) (vector-ref loads i))
+(define start-x (load-at 0))
+(define x-range (- (load-at last-index) start-x))
+(define y0 (vector-ref readings 0))
+(define span (- (vector-ref readings last-index) y0))
+(when (= span 0.0) (invalid-data))
+(define (model i bend)
+  (let ((t (/ (* 1.0 (- (load-at i) start-x)) x-range)))
+    (+ y0 (* span (+ t (* bend t (- 1.0 t)))))))
+(define (sensitivity i)
+  (derivative (lambda (b) (model i b)) 0.0))
+(define (pick i best)
+  (if (> i final-choice) best
+      (pick (+ i 1)
+            (if (> (abs (sensitivity i))
+                   (* 1.000000000001 (abs (sensitivity best))))
+                i best))))
+(define (infer i)
+  (/ (- (vector-ref readings i) (model i 0.0)) (sensitivity i)))
+(define (mae used bend)
+  (let loop ((i 1) (sum 0.0))
+    (if (> i final-choice) (/ sum (- final-choice 1))
+        (loop (+ i 1)
+              (if (= i used) sum
+                  (+ sum (abs (- (model i bend) (vector-ref readings i)))))))))
+(define (row i)
+  (let ((b (infer i)))
+    (display "[") (display (load-at i))
+    (display ",") (display (sensitivity i))
+    (display ",") (display b)
+    (display ",") (display (mae i 0.0))
+    (display ",") (display (mae i b)) (display "]")))
+(define (rows i)
+  (when (<= i final-choice)
+    (unless (= i 1) (display ","))
+    (row i)
+    (rows (+ i 1))))
+(define picked (pick 2 1))
+(define bend (infer chosen))
+(define error-fit (mae chosen bend))
+(define exceeded? (and (>= limit-mae 0) (> error-fit limit-mae)))
+(display "{\"schema\":\"fieldbook/1\",\"status\":\"")
+(display (if (< limit-mae 0) "measured" (if exceeded? "review" "pass")))
+(display "\",\"index\":") (display chosen)
+(display ",\"recommended\":") (display picked)
+(display ",\"holdout\":") (display (- final-choice 1))
+(display ",\"load\":") (display (load-at chosen))
+(display ",\"sensitivity\":") (display (sensitivity chosen))
+(display ",\"bend\":") (display bend)
+(display ",\"linear_mae\":") (display (mae chosen 0.0))
+(display ",\"fitted_mae\":") (display error-fit)
+(display ",\"max_mae\":") (if (< limit-mae 0) (display "null") (display limit-mae))
+(when include-rows?
+  (display ",\"rows\":[") (rows 1) (display "]"))
+(display "}") (newline)
+(when (and exit-on-review? exceeded?) (exit 1))
+)ESK";
+
+    auto forms = parse_source(kModelKernel);
+    CHECK(!forms.empty(), "fb_model: parse");
+    HirElaborator elab;
+    HirModule mod = elab.elaborate(forms);
+    HirVerifier hv;
+    CHECK(hv.verify(mod).ok, "fb_model: HIR verify");
+    HirEraser eraser;
+    mod = eraser.erase(mod);
+    HirLowerMIR ml;
+    auto mres = ml.lower(mod);
+    CHECK(mres.ok, "fb_model: HIR->MIR (" + mres.error + ")");
+    if (!mres.ok) return;
+    MirLowerC11 c11;
+    MirC11EmitOptions opts;
+    opts.emit_main = true;
+    opts.print_entry_result = false;
+    auto cres = c11.emit(mres.module, opts);
+    CHECK(cres.ok, "fb_model: MIR->C11 (" + cres.error + ")");
+    if (!cres.ok) return;
+    std::string out;
+    int ec = -1;
+    CHECK(run_c11_aot_ex(cres.c_source, "fb_model_pass", out, ec), "fb_model: C11 compile+run");
+    CHECK(ec == 0, "fb_model: exit 0");
+    CHECK(out.find("\"status\":\"pass\",\"index\":2,\"recommended\":2,\"holdout\":2,\"load\":20,\"sensitivity\":2.5") != std::string::npos,
+          "fb_model: exact JSON & AD sensitivity=2.5, got: " + out);
+}
+
 int main() {
     test_mir_verifier_invariants();
     test_interactive_runtime_phase5();
     test_fieldbook_compare_kernel_c11();
+    test_fieldbook_model_kernel_and_ad_c11();
 
     /* Differential tests: MIR->C11 AOT vs Production Hosted ESKB VM */
     check_differential_int("arith_basic", "(+ (* 6 7) (- 10 3))", 49);
