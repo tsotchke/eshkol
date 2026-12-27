@@ -103,11 +103,29 @@ public:
             }
         }
         code_.push_back({OP_HALT, 0});
+        /* Production vm_run.c stores locals on the operand stack at fp + slot.
+         * Reserve next_slot_ slots at function entry and shift all absolute jump
+         * targets by +next_slot_ so temporary pushes never overwrite locals. */
+        if (next_slot_ > 0) {
+            std::vector<Instr> prefixed;
+            prefixed.reserve(static_cast<size_t>(next_slot_) + code_.size());
+            for (int32_t s = 0; s < next_slot_; ++s) {
+                prefixed.push_back({OP_NIL, 0});
+            }
+            for (Instr ins : code_) {
+                if (ins.op == OP_JUMP || ins.op == OP_JUMP_IF_FALSE) {
+                    ins.operand += next_slot_;
+                }
+                prefixed.push_back(ins);
+            }
+            code_ = std::move(prefixed);
+        }
         return true;
     }
 
     const std::vector<ConstEntry>& consts() const noexcept { return consts_; }
     const std::vector<Instr>& code() const noexcept { return code_; }
+    int32_t local_count() const noexcept { return next_slot_; }
     const std::string& error() const noexcept { return error_; }
 
 private:
@@ -185,15 +203,18 @@ private:
                 }
                 auto it = locals_.find(n->place);
                 if (it != locals_.end()) {
+                    /* Production vm_run.c OP_SET_LOCAL pops the stack top;
+                     * duplicate so set! still yields a value on the stack. */
+                    code_.push_back({OP_DUP, 0});
                     code_.push_back({OP_SET_LOCAL, it->second});
                 }
                 return true;
             }
 
             case HirKind::Lambda: {
-                /* Emit placeholder constant for lambda descriptor in flat ESKB stream */
-                code_.push_back({OP_CONST, add_str(n->text.empty() ? "<lambda>" : n->text)});
-                return true;
+                /* ADR-0067 Phase 0: fail closed instead of emitting a placeholder string. */
+                error_ = "HirLowerVM: first-class lambda lowering not yet supported in flat ESKB";
+                return false;
             }
 
             case HirKind::Define: {
@@ -204,6 +225,7 @@ private:
                 }
                 int32_t slot = next_slot_++;
                 locals_[n->place] = slot;
+                code_.push_back({OP_DUP, 0});
                 code_.push_back({OP_SET_LOCAL, slot});
                 return true;
             }
@@ -213,8 +235,8 @@ private:
                     if (!emit_node(b.init)) return false;
                     int32_t slot = next_slot_++;
                     locals_[b.place] = slot;
+                    /* Production vm_run.c OP_SET_LOCAL pops the initializer value. */
                     code_.push_back({OP_SET_LOCAL, slot});
-                    code_.push_back({OP_POP, 0});
                 }
                 if (n->children.empty()) {
                     code_.push_back({OP_VOID, 0});
@@ -244,9 +266,10 @@ private:
                 if (!emit_node(n->children[1])) return false;
                 const size_t jmp_idx = code_.size();
                 code_.push_back({OP_JUMP, 0});
-                code_[jz_idx].operand = static_cast<int32_t>(code_.size() - jz_idx);
+                /* Production eskb_reader.c relocates function-local absolute targets. */
+                code_[jz_idx].operand = static_cast<int32_t>(code_.size());
                 if (!emit_node(n->children[2])) return false;
-                code_[jmp_idx].operand = static_cast<int32_t>(code_.size() - jmp_idx);
+                code_[jmp_idx].operand = static_cast<int32_t>(code_.size());
                 return true;
             }
 
@@ -309,8 +332,10 @@ private:
                     if (op == "+")  { code_.push_back({OP_ADD, 0}); return true; }
                     if (op == "-")  { code_.push_back({OP_SUB, 0}); return true; }
                     if (op == "*")  { code_.push_back({OP_MUL, 0}); return true; }
-                    if (op == "/" || op == "quotient")  { code_.push_back({OP_DIV, 0}); return true; }
-                    if (op == "remainder" || op == "modulo") { code_.push_back({OP_MOD, 0}); return true; }
+                    if (op == "/")  { code_.push_back({OP_DIV, 0}); return true; }
+                    if (op == "quotient")  { code_.push_back({37 /* OP_NATIVE_CALL */, 38}); return true; }
+                    if (op == "remainder") { code_.push_back({37 /* OP_NATIVE_CALL */, 37}); return true; }
+                    if (op == "modulo") { code_.push_back({OP_MOD, 0}); return true; }
                     if (op == "=")  { code_.push_back({OP_EQ,  0}); return true; }
                     if (op == "<")  { code_.push_back({OP_LT,  0}); return true; }
                     if (op == ">")  { code_.push_back({OP_GT,  0}); return true; }
@@ -325,17 +350,16 @@ private:
                     code_.push_back({OP_PRINT, 0});
                     return true;
                 }
-                /* Pop extra args and leave void */
-                for (size_t i = 0; i < n->children.size(); ++i) {
-                    code_.push_back({OP_POP, 0});
-                }
-                code_.push_back({OP_VOID, 0});
-                return true;
+                /* ADR-0067 Phase 0: fail closed instead of discarding args and emitting void. */
+                error_ = "HirLowerVM: unsupported call '" + op + "' (arity " +
+                         std::to_string(n->children.size()) + ")";
+                return false;
             }
 
             default:
-                code_.push_back({OP_VOID, 0});
-                return true;
+                error_ = "HirLowerVM: unsupported HIR node kind (" +
+                         std::to_string(static_cast<int>(n->kind)) + ")";
+                return false;
         }
     }
 };
@@ -379,8 +403,24 @@ HirLowerVMResult HirLowerVM::lower_to_eskb(const HirModule& erased_mod,
         }
     }
 
-    /* Serialize CODE section */
+    /* Serialize CODE section in production ESKB format (eskb_reader.c):
+     *   n_functions (LEB)
+     *   for each function:
+     *     name_len (LEB) + name bytes
+     *     n_params (u8 for ESKB_VERSION=2)
+     *     n_locals (LEB)
+     *     n_upvalues (LEB)
+     *     code_len (LEB)
+     *     instructions[code_len]: opcode (u8) + zigzag(operand) (LEB) */
     std::vector<uint8_t> code_sec;
+    push_leb_u64(code_sec, 1u); /* 1 entry function: __main__ */
+    static constexpr const char kMainName[] = "__main__";
+    const size_t main_len = sizeof(kMainName) - 1u;
+    push_leb_u64(code_sec, main_len);
+    code_sec.insert(code_sec.end(), kMainName, kMainName + main_len);
+    code_sec.push_back(0u); /* n_params = 0 */
+    push_leb_u64(code_sec, static_cast<uint64_t>(emitter.local_count()));
+    push_leb_u64(code_sec, 0u); /* n_upvalues = 0 */
     push_leb_u64(code_sec, emitter.code().size());
     for (const Instr& ins : emitter.code()) {
         code_sec.push_back(ins.op);

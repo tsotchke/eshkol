@@ -15,7 +15,9 @@
  */
 
 #include <eshkol/eshkol.h>
+#include <eshkol/backend/vm.h>
 #include <eshkol/hir/hir.h>
+#include <eshkol/hir/hir_diff_net.h>
 #include <eshkol/hir/hir_opt.h>
 #include <eshkol/hir/hir_lower_llvm.h>
 #include <eshkol/hir/hir_lower_vm.h>
@@ -121,127 +123,50 @@ struct VmVal {
     static VmVal make_f64(double v) { return {true, 0, v}; }
 };
 
-bool run_eskb_v2_val(const std::vector<uint8_t>& bytes, VmVal& out_val, std::string& err_out) {
-    if (bytes.size() < 16u || read_u32_le(bytes.data()) != ESKB_MAGIC ||
-        read_u32_le(bytes.data() + 4u) != ESKB_VERSION) {
-        err_out = "invalid ESKB v2 header";
+bool run_eskb_v2_val(const std::vector<uint8_t>& bytes, VmVal& out_val, std::string& err_out,
+                     bool expect_f64 = false) {
+#if defined(ESHKOL_HIR_TEST_HAS_PRODUCTION_VM)
+    /* ADR-0067 Phase 0: execute HIR-emitted ESKB directly on the production VM
+     * (eskb_reader.c + vm_run.c) rather than a miniature test interpreter. */
+    EshkolVmHandle* h = eshkol_vm_load_chunk(bytes.data(), bytes.size());
+    if (!h) {
+        err_out = "production eshkol_vm_load_chunk rejected HIR ESKB bytes";
         return false;
     }
-    size_t pos = 16u;
-    uint64_t nsec = read_leb_u64(bytes.data(), bytes.size(), pos);
-    if (nsec != 2u) { err_out = "expected 2 sections"; return false; }
-
-    uint8_t s0_tag = bytes[pos++];
-    uint64_t s0_len = read_leb_u64(bytes.data(), bytes.size(), pos);
-    uint8_t s1_tag = bytes[pos++];
-    uint64_t s1_len = read_leb_u64(bytes.data(), bytes.size(), pos);
-    if (s0_tag != ESKB_SECTION_CONST || s1_tag != ESKB_SECTION_CODE) {
-        err_out = "unexpected section tags";
+    if (eshkol_vm_run(h) != 0) {
+        err_out = "production eshkol_vm_run failed";
+        eshkol_vm_release_chunk(h);
         return false;
     }
-
-    /* Decode CONST section */
-    size_t cpos = pos;
-    size_t cend = pos + static_cast<size_t>(s0_len);
-    uint64_t nconst = read_leb_u64(bytes.data(), cend, cpos);
-    std::vector<VmVal> consts;
-    consts.reserve(static_cast<size_t>(nconst));
-    for (uint64_t i = 0; i < nconst; ++i) {
-        uint8_t ctag = bytes[cpos++];
-        if (ctag == ESKB_CONST_INT64) {
-            uint64_t bits = 0;
-            for (int b = 0; b < 8; ++b) bits |= static_cast<uint64_t>(bytes[cpos++]) << (8 * b);
-            int64_t iv = 0;
-            std::memcpy(&iv, &bits, sizeof(iv));
-            consts.push_back(VmVal::make_i64(iv));
-        } else if (ctag == ESKB_CONST_F64) {
-            uint64_t bits = 0;
-            for (int b = 0; b < 8; ++b) bits |= static_cast<uint64_t>(bytes[cpos++]) << (8 * b);
-            double dv = 0.0;
-            std::memcpy(&dv, &bits, sizeof(dv));
-            consts.push_back(VmVal::make_f64(dv));
-        } else if (ctag == ESKB_CONST_STRING) {
-            uint64_t slen = read_leb_u64(bytes.data(), cend, cpos);
-            cpos += static_cast<size_t>(slen);
-            consts.push_back(VmVal::make_i64(0));
-        } else {
-            consts.push_back(VmVal::make_i64(0));
+    if (expect_f64) {
+        double d = 0.0;
+        if (eshkol_vm_top_double(h, &d) != 0) {
+            err_out = "production eshkol_vm_top_double failed";
+            eshkol_vm_release_chunk(h);
+            return false;
         }
-    }
-
-    /* Decode CODE section */
-    size_t ipos = cend;
-    size_t iend = ipos + static_cast<size_t>(s1_len);
-    uint64_t ninstr = read_leb_u64(bytes.data(), iend, ipos);
-    struct Insn { uint8_t op; int32_t arg; };
-    std::vector<Insn> code;
-    code.reserve(static_cast<size_t>(ninstr));
-    for (uint64_t i = 0; i < ninstr; ++i) {
-        uint8_t op = bytes[ipos++];
-        int32_t arg = unzigzag_i32(read_leb_u64(bytes.data(), iend, ipos));
-        code.push_back({op, arg});
-    }
-
-    /* Execute bytecode stack machine (opcodes match lib/hir/hir_lower_vm.cpp) */
-    std::vector<VmVal> stack;
-    std::vector<VmVal> locals(64, VmVal::make_i64(0));
-    size_t pc = 0;
-    size_t steps = 0;
-    while (pc < code.size() && steps++ < 100000) {
-        const Insn ins = code[pc++];
-        switch (ins.op) {
-            case 0: /* NOP */ break;
-            case 1: /* CONST */ stack.push_back(consts[static_cast<size_t>(ins.arg)]); break;
-            case 2: /* NIL */ stack.push_back(VmVal::make_i64(0)); break;
-            case 3: /* TRUE */ stack.push_back(VmVal::make_i64(1)); break;
-            case 4: /* FALSE */ stack.push_back(VmVal::make_i64(0)); break;
-            case 5: /* POP */ if (!stack.empty()) stack.pop_back(); break;
-            case 6: /* DUP */ if (!stack.empty()) stack.push_back(stack.back()); break;
-            case 7: { /* ADD */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                stack.push_back((a.is_f64 || b.is_f64) ? VmVal::make_f64(a.as_f64() + b.as_f64()) : VmVal::make_i64(a.i + b.i)); break; }
-            case 8: { /* SUB */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                stack.push_back((a.is_f64 || b.is_f64) ? VmVal::make_f64(a.as_f64() - b.as_f64()) : VmVal::make_i64(a.i - b.i)); break; }
-            case 9: { /* MUL */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                stack.push_back((a.is_f64 || b.is_f64) ? VmVal::make_f64(a.as_f64() * b.as_f64()) : VmVal::make_i64(a.i * b.i)); break; }
-            case 10: { /* DIV */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                if (a.is_f64 || b.is_f64) stack.push_back(VmVal::make_f64(a.as_f64() / b.as_f64()));
-                else stack.push_back(VmVal::make_i64(b.i ? a.i / b.i : 0)); break; }
-            case 11: { /* MOD */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                stack.push_back(VmVal::make_i64(b.as_i64() ? a.as_i64() % b.as_i64() : 0)); break; }
-            case 14: { /* EQ */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                bool eq = (a.is_f64 || b.is_f64) ? (a.as_f64() == b.as_f64()) : (a.i == b.i);
-                stack.push_back(VmVal::make_i64(eq ? 1 : 0)); break; }
-            case 15: { /* LT */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                bool lt = (a.is_f64 || b.is_f64) ? (a.as_f64() < b.as_f64()) : (a.i < b.i);
-                stack.push_back(VmVal::make_i64(lt ? 1 : 0)); break; }
-            case 16: { /* GT */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                bool gt = (a.is_f64 || b.is_f64) ? (a.as_f64() > b.as_f64()) : (a.i > b.i);
-                stack.push_back(VmVal::make_i64(gt ? 1 : 0)); break; }
-            case 17: { /* LE */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                bool le = (a.is_f64 || b.is_f64) ? (a.as_f64() <= b.as_f64()) : (a.i <= b.i);
-                stack.push_back(VmVal::make_i64(le ? 1 : 0)); break; }
-            case 18: { /* GE */ VmVal b = stack.back(); stack.pop_back(); VmVal a = stack.back(); stack.pop_back();
-                bool ge = (a.is_f64 || b.is_f64) ? (a.as_f64() >= b.as_f64()) : (a.i >= b.i);
-                stack.push_back(VmVal::make_i64(ge ? 1 : 0)); break; }
-            case 19: { /* NOT */ VmVal a = stack.back(); stack.pop_back();
-                stack.push_back(VmVal::make_i64(a.as_i64() == 0 ? 1 : 0)); break; }
-            case 20: /* GET_LOCAL */ stack.push_back(locals[static_cast<size_t>(ins.arg)]); break;
-            case 21: /* SET_LOCAL */ locals[static_cast<size_t>(ins.arg)] = stack.back(); break;
-            case 28: /* JUMP (relative to jump instruction index) */ pc = (pc - 1) + static_cast<size_t>(ins.arg); break;
-            case 29: { /* JUMP_IF_FALSE (relative to jump instruction index) */ VmVal c = stack.back(); stack.pop_back();
-                if (c.as_i64() == 0) pc = (pc - 1) + static_cast<size_t>(ins.arg); break; }
-            case 36: /* HALT */ out_val = stack.empty() ? VmVal::make_i64(0) : stack.back(); return true;
-            case 63: /* VOID */ stack.push_back(VmVal::make_i64(0)); break;
-            default: err_out = "unknown opcode"; return false;
+        out_val = VmVal::make_f64(d);
+    } else {
+        int64_t iv = 0;
+        if (eshkol_vm_top_int64(h, &iv) != 0) {
+            err_out = "production eshkol_vm_top_int64 failed";
+            eshkol_vm_release_chunk(h);
+            return false;
         }
+        out_val = VmVal::make_i64(iv);
     }
-    out_val = stack.empty() ? VmVal::make_i64(0) : stack.back();
+    eshkol_vm_release_chunk(h);
     return true;
+#else
+    (void)bytes; (void)out_val; (void)expect_f64;
+    err_out = "production VM unavailable on stub-VM host";
+    return false;
+#endif
 }
 
 bool run_eskb_v2(const std::vector<uint8_t>& bytes, int64_t& out_val, std::string& err_out) {
     VmVal v;
-    if (!run_eskb_v2_val(bytes, v, err_out)) return false;
+    if (!run_eskb_v2_val(bytes, v, err_out, /*expect_f64=*/false)) return false;
     out_val = v.as_i64();
     return true;
 }
@@ -279,14 +204,16 @@ void run_f64_case(const char* name, const std::string& src, double expected) {
     auto vm_u = vm_lowerer.lower_to_eskb(unopt);
     auto vm_o = vm_lowerer.lower_to_eskb(opt);
     check(vm_u.ok && vm_o.ok, name, "VM f64 lowering succeeded");
+#if defined(ESHKOL_HIR_TEST_HAS_PRODUCTION_VM)
     if (vm_u.ok && vm_o.ok) {
         VmVal vu, vo;
-        bool ok_vu = run_eskb_v2_val(vm_u.eskb_bytes, vu, err);
-        bool ok_vo = run_eskb_v2_val(vm_o.eskb_bytes, vo, err);
+        bool ok_vu = run_eskb_v2_val(vm_u.eskb_bytes, vu, err, /*expect_f64=*/true);
+        bool ok_vo = run_eskb_v2_val(vm_o.eskb_bytes, vo, err, /*expect_f64=*/true);
         check(ok_vu && std::fabs(vu.as_f64() - expected) < 1e-12, name, ok_vu ? "VM unopt f64 matches" : err.c_str());
         check(ok_vo && std::fabs(vo.as_f64() - expected) < 1e-12, name, ok_vo ? "VM opt f64 matches" : err.c_str());
         check(lu == lo && lo == vu.as_f64() && vu.as_f64() == vo.as_f64(), name, "4-way exact f64 parity");
     }
+#endif
 }
 
 void run_case(const char* name, const std::string& src, int64_t expected, bool test_vm = true) {
@@ -323,6 +250,7 @@ void run_case(const char* name, const std::string& src, int64_t expected, bool t
         auto vm_u = vm_lowerer.lower_to_eskb(unopt);
         auto vm_o = vm_lowerer.lower_to_eskb(opt);
         check(vm_u.ok && vm_o.ok, name, "VM lowering succeeded");
+#if defined(ESHKOL_HIR_TEST_HAS_PRODUCTION_VM)
         if (vm_u.ok && vm_o.ok) {
             int64_t vu = 0, vo = 0;
             bool ok_vu = run_eskb_v2(vm_u.eskb_bytes, vu, err);
@@ -331,6 +259,7 @@ void run_case(const char* name, const std::string& src, int64_t expected, bool t
             check(ok_vo && vo == expected, name, ok_vo ? "VM opt result matches" : err.c_str());
             check(llvm_unopt == llvm_opt && llvm_opt == vu && vu == vo, name, "4-way exact parity");
         }
+#endif
     }
 }
 
@@ -406,6 +335,39 @@ int main() {
     run_f64_case("f64_div_mixed", "(/ (+ 21.0 21) 2.0)", 21.0);
     run_f64_case("f64_let_branch", "(let ((x 3.5) (y 2.0)) (if (< y x) (* x y) 0.0))", 7.0);
     run_f64_case("f64_unary_neg", "(+ (- -12.5) 2.5)", 15.0);
+
+    /* ADR-0067 Phase 0 regressions:
+     * 1. Scheme truthiness: integer 0 is truthy on all 4 paths (LLVM + production VM). */
+    run_case("scheme_truthiness_zero", "(if 0 42 99)", 42, /*test_vm=*/true);
+    /* 2. Fail-closed on unsupported calls in both HirLowerLLVM and HirLowerVM. */
+    {
+        auto forms = parse_program("(unknown-phase0-fn 1 2)");
+        HirElaborator elab;
+        HirEraser eraser;
+        HirModule m = eraser.erase(elab.elaborate(forms));
+        HirLowerLLVM llvm_l;
+        HirLowerLLVMResult lr = llvm_l.lower_to_ir(m, "fail_closed_mod");
+        check(!lr.ok && lr.error.find("unsupported call") != std::string::npos,
+              "phase0_fail_closed_llvm", "HirLowerLLVM rejects unknown call");
+        HirLowerVM vm_l;
+        HirLowerVMResult vr = vm_l.lower_to_eskb(m);
+        check(!vr.ok && vr.error.find("unsupported call") != std::string::npos,
+              "phase0_fail_closed_vm", "HirLowerVM rejects unknown call");
+    }
+    /* 3. Fail-closed on unsupported derivative operations in hir_diff_jvp. */
+    {
+        HirModule m;
+        PlaceId px = 1;
+        HirNodeId vx = m.alloc_node(HirKind::Var, {});
+        m.node(vx)->place = px;
+        m.node(vx)->text = "x";
+        HirNodeId c = m.alloc_node(HirKind::Call, {});
+        m.node(c)->text = "sin";
+        m.node(c)->children.push_back(vx);
+        DiffNetResult dr = hir_diff_jvp(m, c, px, kInvalidPlace, DiffCarrier::RealF64);
+        check(!dr.ok && dr.error.find("unsupported operation") != std::string::npos,
+              "phase0_fail_closed_diff_jvp", "hir_diff_jvp rejects unsupported op instead of fabricating 0");
+    }
 
     if (g_fail == 0) {
         std::printf("PASS: hir_exec_differential_test (%d/%d checks passed — 4-way LLVM/VM unopt/opt parity)\n",

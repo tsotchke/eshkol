@@ -145,12 +145,16 @@ HirNodeId diff_jvp_node(const HirModule& src,
                         const std::unordered_map<PlaceId, PlaceId>& tangent_map,
                         DiffCarrier carrier,
                         std::unordered_map<HirNodeId, HirNodeId>& primal_memo,
-                        std::unordered_map<HirNodeId, HirNodeId>& deriv_memo) {
+                        std::unordered_map<HirNodeId, HirNodeId>& deriv_memo,
+                        std::string* error_out) {
     auto dit = deriv_memo.find(id);
     if (dit != deriv_memo.end()) return dit->second;
 
     const HirNode* n = src.node(id);
-    if (!n) return make_zero(dst, carrier);
+    if (!n) {
+        if (error_out && error_out->empty()) *error_out = "hir_diff_jvp: invalid HIR node";
+        return kInvalidHirNode;
+    }
 
     HirNodeId res = kInvalidHirNode;
     switch (n->kind) {
@@ -183,15 +187,18 @@ HirNodeId diff_jvp_node(const HirModule& src,
             const std::string& op = n->text;
             if ((op == "+" || op == "-") && n->children.size() == 2) {
                 /* Linearity of differentiation: D(u ± v) = Du ± Dv */
-                HirNodeId da = diff_jvp_node(src, dst, n->children[0], tangent_map, carrier, primal_memo, deriv_memo);
-                HirNodeId db = diff_jvp_node(src, dst, n->children[1], tangent_map, carrier, primal_memo, deriv_memo);
+                HirNodeId da = diff_jvp_node(src, dst, n->children[0], tangent_map, carrier, primal_memo, deriv_memo, error_out);
+                if (da == kInvalidHirNode) return kInvalidHirNode;
+                HirNodeId db = diff_jvp_node(src, dst, n->children[1], tangent_map, carrier, primal_memo, deriv_memo, error_out);
+                if (db == kInvalidHirNode) return kInvalidHirNode;
                 if (op == "+") {
                     res = smart_add(dst, da, db, carrier);
                 } else {
                     res = is_zero_node(dst, db) ? da : make_binop(dst, "-", da, db, carrier);
                 }
             } else if (op == "-" && n->children.size() == 1) {
-                HirNodeId da = diff_jvp_node(src, dst, n->children[0], tangent_map, carrier, primal_memo, deriv_memo);
+                HirNodeId da = diff_jvp_node(src, dst, n->children[0], tangent_map, carrier, primal_memo, deriv_memo, error_out);
+                if (da == kInvalidHirNode) return kInvalidHirNode;
                 res = is_zero_node(dst, da) ? da : make_neg(dst, da, carrier);
             } else if ((op == "*" || op == "join") && n->children.size() == 2) {
                 /* DiLL Leibniz Rule (Co-dereliction vs. Contraction):
@@ -199,8 +206,10 @@ HirNodeId diff_jvp_node(const HirModule& src,
                  *   ZSetDBSP:      d(A ⋈ B) = (dA ⋈ B) + (A ⋈ dB) + (dA ⋈ dB) */
                 HirNodeId a = clone_primal(src, dst, n->children[0], primal_memo);
                 HirNodeId b = clone_primal(src, dst, n->children[1], primal_memo);
-                HirNodeId da = diff_jvp_node(src, dst, n->children[0], tangent_map, carrier, primal_memo, deriv_memo);
-                HirNodeId db = diff_jvp_node(src, dst, n->children[1], tangent_map, carrier, primal_memo, deriv_memo);
+                HirNodeId da = diff_jvp_node(src, dst, n->children[0], tangent_map, carrier, primal_memo, deriv_memo, error_out);
+                if (da == kInvalidHirNode) return kInvalidHirNode;
+                HirNodeId db = diff_jvp_node(src, dst, n->children[1], tangent_map, carrier, primal_memo, deriv_memo, error_out);
+                if (db == kInvalidHirNode) return kInvalidHirNode;
                 if (carrier == DiffCarrier::ZSetDBSP) {
                     const std::string bil = (op == "join") ? "join" : "*";
                     HirNodeId t1 = make_binop(dst, bil, da, b, carrier);
@@ -213,14 +222,22 @@ HirNodeId diff_jvp_node(const HirModule& src,
                     res = smart_add(dst, t1, t2, carrier);
                 }
             } else {
-                res = make_zero(dst, carrier);
+                /* ADR-0067 Phase 0: never silently fabricate a zero derivative. */
+                if (error_out && error_out->empty()) {
+                    *error_out = "hir_diff_jvp: unsupported operation '" + op + "' (arity " +
+                                 std::to_string(n->children.size()) + ")";
+                }
+                return kInvalidHirNode;
             }
             break;
         }
 
         default:
-            res = make_zero(dst, carrier);
-            break;
+            if (error_out && error_out->empty()) {
+                *error_out = "hir_diff_jvp: unsupported HIR node kind (" +
+                             std::to_string(static_cast<int>(n->kind)) + ")";
+            }
+            return kInvalidHirNode;
     }
 
     deriv_memo[id] = res;
@@ -244,7 +261,11 @@ DiffNetResult hir_diff_jvp(const HirModule& src,
     std::unordered_map<PlaceId, PlaceId> tmap{{wrt_place, tangent_place}};
     std::unordered_map<HirNodeId, HirNodeId> primal_memo;
     std::unordered_map<HirNodeId, HirNodeId> deriv_memo;
-    res.derivative_root = diff_jvp_node(src, res.module, root, tmap, carrier, primal_memo, deriv_memo);
+    res.derivative_root = diff_jvp_node(src, res.module, root, tmap, carrier, primal_memo, deriv_memo, &res.error);
+    if (res.derivative_root == kInvalidHirNode) {
+        res.ok = false;
+        return res;
+    }
     res.module.roots().push_back(res.derivative_root);
     res.ok = true;
     return res;
@@ -352,7 +373,11 @@ DiffNetResult hir_diff_dbsp(const HirModule& src,
     std::unordered_map<HirNodeId, HirNodeId> primal_memo;
     std::unordered_map<HirNodeId, HirNodeId> deriv_memo;
     res.derivative_root = diff_jvp_node(
-        src, res.module, root, delta_places, DiffCarrier::ZSetDBSP, primal_memo, deriv_memo);
+        src, res.module, root, delta_places, DiffCarrier::ZSetDBSP, primal_memo, deriv_memo, &res.error);
+    if (res.derivative_root == kInvalidHirNode) {
+        res.ok = false;
+        return res;
+    }
     res.module.roots().push_back(res.derivative_root);
     res.ok = true;
     return res;

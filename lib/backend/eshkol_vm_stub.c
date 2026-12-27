@@ -148,6 +148,12 @@ int eshkol_vm_top_int64(EshkolVmHandle* h, int64_t* out) {
     return -1;
 }
 
+int eshkol_vm_top_double(EshkolVmHandle* h, double* out) {
+    (void)h;
+    (void)out;
+    return -1;
+}
+
 /* No bytecode VM on this platform means no BUILTINS[] table to read and no
  * native-vs-VM parity claim to keep, so the shared arity fact makes no claim
  * either. The LLVM backend's own per-lowering guards still refuse malformed

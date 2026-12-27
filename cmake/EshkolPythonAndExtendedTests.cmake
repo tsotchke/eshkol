@@ -3111,7 +3111,12 @@ if(BUILD_TESTING)
             ${CMAKE_CURRENT_BINARY_DIR}/inc
             ${LLVM_INCLUDE_DIRS}
         )
-        target_link_libraries(hir_exec_differential_test PRIVATE eshkol-static ${LLVM_LDFLAGS_LIST} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+        if(TARGET eshkol-vm-static)
+            target_compile_definitions(hir_exec_differential_test PRIVATE ESHKOL_HIR_TEST_HAS_PRODUCTION_VM=1)
+            target_link_libraries(hir_exec_differential_test PRIVATE eshkol-static eshkol-vm-static ${LLVM_LDFLAGS_LIST} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+        else()
+            target_link_libraries(hir_exec_differential_test PRIVATE eshkol-static ${LLVM_LDFLAGS_LIST} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+        endif()
         add_test(NAME hir_exec_differential_test COMMAND hir_exec_differential_test)
         set_tests_properties(hir_exec_differential_test PROPERTIES
             TIMEOUT 60

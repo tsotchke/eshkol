@@ -64,13 +64,11 @@ public:
         const UsageMode eff = (pb.mode != UsageMode::Unrestricted)
                                   ? pb.mode
                                   : (pt ? pt->mode : UsageMode::Unrestricted);
-        if (eff == UsageMode::Linear || eff == UsageMode::BorrowedMut ||
-            eff == UsageMode::BorrowedShared) {
+        if (eff == UsageMode::Linear || eff == UsageMode::BorrowedMut) {
             arg.addAttr(llvm::Attribute::NoAlias);
             arg.addAttr(llvm::Attribute::NonNull);
             arg.addAttr(llvm::Attribute::getWithAlignment(ctx_, llvm::Align(16)));
-        }
-        if (eff == UsageMode::BorrowedShared) {
+        } else if (eff == UsageMode::BorrowedShared) {
             arg.addAttr(llvm::Attribute::ReadOnly);
         }
     }
@@ -207,13 +205,9 @@ private:
 
     llvm::Value* coerce_to_bool(llvm::Value* v) {
         if (!v) return llvm::ConstantInt::getFalse(ctx_);
+        /* Scheme truthiness (R7RS §6.3): only #f (i1 false) is false;
+         * integers including 0, floats including 0.0, and pointers are truthy. */
         if (v->getType() == i1_ty_) return v;
-        if (v->getType() == i64_ty_) {
-            return builder_.CreateICmpNE(v, llvm::ConstantInt::get(i64_ty_, 0));
-        }
-        if (v->getType() == f64_ty_) {
-            return builder_.CreateFCmpONE(v, llvm::ConstantFP::get(f64_ty_, 0.0));
-        }
         return llvm::ConstantInt::getTrue(ctx_);
     }
 
@@ -408,17 +402,35 @@ private:
                 builder_.CreateCondBr(cond, then_bb, else_bb);
 
                 builder_.SetInsertPoint(then_bb);
-                llvm::Value* tv = coerce_to_i64(emit_node(n->children[1], fn));
+                llvm::Value* raw_tv = emit_node(n->children[1], fn);
+                if (!raw_tv) return nullptr;
                 llvm::BasicBlock* then_end = builder_.GetInsertBlock();
-                builder_.CreateBr(merge_bb);
 
                 builder_.SetInsertPoint(else_bb);
-                llvm::Value* ev = coerce_to_i64(emit_node(n->children[2], fn));
+                llvm::Value* raw_ev = emit_node(n->children[2], fn);
+                if (!raw_ev) return nullptr;
                 llvm::BasicBlock* else_end = builder_.GetInsertBlock();
+
+                llvm::Type* phi_ty = i64_ty_;
+                llvm::Value* tv = raw_tv;
+                llvm::Value* ev = raw_ev;
+                if (raw_tv->getType() == i1_ty_ && raw_ev->getType() == i1_ty_) {
+                    phi_ty = i1_ty_;
+                } else if (raw_tv->getType() == f64_ty_ && raw_ev->getType() == f64_ty_) {
+                    phi_ty = f64_ty_;
+                } else {
+                    builder_.SetInsertPoint(then_end);
+                    tv = coerce_to_i64(raw_tv);
+                    builder_.SetInsertPoint(else_end);
+                    ev = coerce_to_i64(raw_ev);
+                }
+                builder_.SetInsertPoint(then_end);
+                builder_.CreateBr(merge_bb);
+                builder_.SetInsertPoint(else_end);
                 builder_.CreateBr(merge_bb);
 
                 builder_.SetInsertPoint(merge_bb);
-                llvm::PHINode* phi = builder_.CreatePHI(i64_ty_, 2, "hir.ifval");
+                llvm::PHINode* phi = builder_.CreatePHI(phi_ty, 2, "hir.ifval");
                 phi->addIncoming(tv, then_end);
                 phi->addIncoming(ev, else_end);
                 return phi;
@@ -569,12 +581,16 @@ private:
                     for (llvm::Value* a : args) call_args.push_back(coerce_to_i64(a));
                     return builder_.CreateCall(ufit->second, call_args, "hir.call");
                 }
-                /* External / runtime call fallback: return last arg or 0 */
-                return args.empty() ? llvm::ConstantInt::get(i64_ty_, 0) : coerce_to_i64(args.back());
+                /* ADR-0067 Phase 0: fail closed instead of fabricating a value. */
+                error_ = "HirLowerLLVM: unsupported call '" + op + "' (arity " +
+                         std::to_string(args.size()) + ")";
+                return nullptr;
             }
 
             default:
-                return llvm::ConstantInt::get(i64_ty_, 0);
+                error_ = "HirLowerLLVM: unsupported HIR node kind (" +
+                         std::to_string(static_cast<int>(n->kind)) + ")";
+                return nullptr;
         }
     }
 };

@@ -197,6 +197,10 @@ int eshkol_vm_function_info(EshkolVmHandle* h, int index,
  * on success, -1 if the stack is empty or the top is not coercible. */
 int eshkol_vm_top_int64(EshkolVmHandle* h, int64_t* out);
 
+/* Read the top-of-stack value as double (also coerces int64/bool). Returns 0
+ * on success, -1 if the stack is empty or the top is not coercible. */
+int eshkol_vm_top_double(EshkolVmHandle* h, double* out);
+
 #define ESHKOL_VM_HOST_NATIVE_BASE 100000
 
 #define ESHKOL_VM_NATIVE_POLICY_DESKTOP 0

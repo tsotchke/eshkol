@@ -150,8 +150,8 @@ int main() {
     const std::string& ir = lr.ir_text;
     check(ir.find("define internal double @fortran_parity_kernel(") != std::string::npos,
           "ir-unboxed-double-return");
-    check(ir.find("ptr noalias nonnull readonly align 16") != std::string::npos,
-          "ir-borrowed-shared-noalias-readonly-align16");
+    check(ir.find("ptr readonly") != std::string::npos,
+          "ir-borrowed-shared-readonly-no-unproven-noalias");
     check(ir.find("ptr noalias nonnull align 16") != std::string::npos,
           "ir-linear-tensor-noalias-nonnull-align16");
     check(ir.find("fmul double") != std::string::npos && ir.find("fadd double") != std::string::npos,

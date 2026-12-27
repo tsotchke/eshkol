@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3561/9021 public symbols documented (39.5%), 5460 undocumented.
+**Coverage:** 3561/9022 public symbols documented (39.5%), 5461 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -49,7 +49,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1387/3480 symbols documented.
+1387/3481 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -98,7 +98,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/tensorcore_codegen.h`](backend/tensorcore_codegen.md) | 7 | 0 |
 | [`backend/thread_pool.h`](backend/thread_pool.md) | 61 | 48 |
 | [`backend/type_system.h`](backend/type_system.md) | 77 | 21 |
-| [`backend/vm.h`](backend/vm.md) | 74 | 2 |
+| [`backend/vm.h`](backend/vm.md) | 75 | 2 |
 | [`backend/vm_func_arity.h`](backend/vm_func_arity.md) | 8 | 2 |
 | [`backend/vm_host_ops.h`](backend/vm_host_ops.md) | 25 | 0 |
 | [`backend/vm_limits.h`](backend/vm_limits.md) | 29 | 0 |

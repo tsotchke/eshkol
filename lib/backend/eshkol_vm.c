@@ -3686,6 +3686,16 @@ int eshkol_vm_top_int64(EshkolVmHandle* h, int64_t* out) {
     return -1;
 }
 
+int eshkol_vm_top_double(EshkolVmHandle* h, double* out) {
+    if (!h || !h->vm || !out) return -1;
+    if (h->vm->sp <= 0) return -1;
+    Value v = h->vm->stack[h->vm->sp - 1];
+    if (v.type == VAL_FLOAT) { *out = v.as.f; return 0; }
+    if (v.type == VAL_INT) { *out = (double)v.as.i; return 0; }
+    if (v.type == VAL_BOOL) { *out = v.as.b ? 1.0 : 0.0; return 0; }
+    return -1;
+}
+
 #ifndef ESHKOL_VM_WASM
 #include "vm_embed_api.c"
 #endif
