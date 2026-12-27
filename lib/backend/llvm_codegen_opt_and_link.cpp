@@ -546,11 +546,16 @@ static void optimizeModule(llvm::Module& module, llvm::TargetMachine* TM, bool i
     llvm::StandardInstrumentations SI(module.getContext(), /*DebugLogging=*/false);
     SI.registerCallbacks(PIC, &MAM);
 
-    // B-6: enable SLP vectorization and function merging at -O1+ for FP-dense
-    // kernels and reduced code size (default PTO leaves both off).
+    // B-6: enable SLP vectorization at -O2+ (when not targeting a portable
+    // stdlib baseline via ESHKOL_TARGET_CPU, where verify_portable_stdlib.py
+    // enforces a 128-bit double vector ceiling) and function merging at -O1+.
     llvm::PipelineTuningOptions pto;
     if (opt_level != llvm::OptimizationLevel::O0) {
-        pto.SLPVectorization = true;
+        const char* portable_cpu = std::getenv("ESHKOL_TARGET_CPU");
+        const bool is_portable_target = portable_cpu && portable_cpu[0] != '\0';
+        if (opt_level != llvm::OptimizationLevel::O1 && !is_portable_target) {
+            pto.SLPVectorization = true;
+        }
         pto.MergeFunctions = true;
     }
     llvm::PassBuilder PB(TM, pto, std::nullopt, &PIC);

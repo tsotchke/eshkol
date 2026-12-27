@@ -2210,8 +2210,53 @@ class EshkolRepl {
                 eshkol_complex_log: () => { throw new Error('Complex log unsupported in WASM glue'); },
                 eshkol_complex_sin: () => { throw new Error('Complex sin unsupported in WASM glue'); },
                 eshkol_complex_tan: () => { throw new Error('Complex tan unsupported in WASM glue'); },
-                eshkol_sequence_slot_store: () => { throw new Error('sequence slot store unsupported in WASM glue'); },
-                eshkol_vector_slot_store: () => { throw new Error('vector slot store unsupported in WASM glue'); },
+                eshkol_sequence_slot_store: (seqPtr, index, valPtr) => {
+                    const dv = this.memory ? new DataView(this.memory.buffer) : null;
+                    if (!dv || !seqPtr || !valPtr) return 1;
+                    const type = dv.getUint8(Number(seqPtr));
+                    const baseType = type > 7 ? type : (type & 0x0F);
+                    if (baseType !== 8) return 2;
+                    const obj = Number(dv.getBigUint64(Number(seqPtr) + 8, true) & 0xFFFFFFFFn);
+                    const hdrSize = this._abiVersion === 2 ? 32 : 8;
+                    const subtypeOff = this._abiVersion === 2 ? 6 : 0;
+                    if (obj < hdrSize) return 2;
+                    const subtype = dv.getUint8(obj - hdrSize + subtypeOff);
+                    const idx = Number(index);
+                    if (subtype === 2) {
+                        const len = Number(dv.getBigUint64(obj, true));
+                        if (idx < 0 || idx >= len) return 3;
+                        const u8 = new Uint8Array(this.memory.buffer);
+                        u8.copyWithin(obj + 8 + idx * 16, Number(valPtr), Number(valPtr) + 16);
+                        return 0;
+                    }
+                    if (subtype === 3) {
+                        const dataPtr = dv.getUint32(obj + 8, true);
+                        const total = Number(dv.getBigUint64(obj + 12, true));
+                        if (idx < 0 || idx >= total || !dataPtr) return 3;
+                        const vt = dv.getUint8(Number(valPtr)) & 0x0F;
+                        const fval = vt === 2
+                            ? dv.getFloat64(Number(valPtr) + 8, true)
+                            : Number(dv.getBigInt64(Number(valPtr) + 8, true));
+                        dv.setFloat64(dataPtr + idx * 8, fval, true);
+                        return 0;
+                    }
+                    return 2;
+                },
+                eshkol_vector_slot_store: (tensorObj, index, valPtr) => {
+                    const dv = this.memory ? new DataView(this.memory.buffer) : null;
+                    if (!dv || !tensorObj || !valPtr) return 1;
+                    const obj = Number(tensorObj);
+                    const dataPtr = dv.getUint32(obj + 8, true);
+                    const total = Number(dv.getBigUint64(obj + 12, true));
+                    const idx = Number(index);
+                    if (idx < 0 || idx >= total || !dataPtr) return 3;
+                    const vt = dv.getUint8(Number(valPtr)) & 0x0F;
+                    const fval = vt === 2
+                        ? dv.getFloat64(Number(valPtr) + 8, true)
+                        : Number(dv.getBigInt64(Number(valPtr) + 8, true));
+                    dv.setFloat64(dataPtr + idx * 8, fval, true);
+                    return 0;
+                },
                 eshkol_is_i128_tagged: (v) => {
                     // Match lib/core/i128_runtime.cpp: a HEAP_PTR (8) with
                     // HEAP_SUBTYPE_I128 (25) in its eight-byte object header.
