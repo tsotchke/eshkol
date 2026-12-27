@@ -93,7 +93,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         if (owner._exactPrepared && owner._bumpPtr > owner._heapFloor)
             fail('cannot instantiate another raw module over a live arena', 'ESH_NUMERIC_ABI');
         ensure(floor);
-        owner._stackTop = stackEnd; owner._heapFloor = floor; owner._bumpPtr = floor; owner._exactPrepared = true;
+        owner._stackTop = stackEnd; owner._stackFloor = stackBegin; owner._heapFloor = floor; owner._bumpPtr = floor; owner._exactPrepared = true;
         return { staticEnd, stackBegin, stackEnd, heapFloor: floor };
     }
     const allocate = (size, alignment = 8) => {
@@ -2120,8 +2120,9 @@ class EshkolRepl {
                 },
                 eshkol_stack_guard_check: () => {
                     const sp = Number(stackPtr.value);
-                    if (sp < stackFloor) {
-                        throw new RangeError(`Eshkol WASM stack overflow (stack pointer ${sp} < guard floor ${stackFloor})`);
+                    const floor = this._stackFloor ?? stackFloor;
+                    if (sp < floor) {
+                        throw new RangeError(`Eshkol WASM stack overflow (stack pointer ${sp} < guard floor ${floor})`);
                     }
                 },
                 eshkol_shape_error: () => { throw new Error('Eshkol shape error (WASM stub)'); },
