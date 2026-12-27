@@ -37,6 +37,8 @@ file(GLOB ESHKOL_PORTABLE_TYPES_SRCS
 file(GLOB ESHKOL_PORTABLE_HIR_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/lib/hir/*.cpp")
 list(FILTER ESHKOL_PORTABLE_HIR_SRCS EXCLUDE REGEX "hir_lower_llvm\\.cpp$")
 
+file(GLOB ESHKOL_PORTABLE_MIR_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/lib/mir/*.cpp")
+
 # Pure C/C++ portable runtime (zero LLVM)
 set(ESHKOL_PORTABLE_RUNTIME_SRCS
     lib/core/abi_fingerprint.c
@@ -160,6 +162,7 @@ add_library(eshkol-portable-core STATIC
     ${ESHKOL_PORTABLE_FRONTEND_SRCS}
     ${ESHKOL_PORTABLE_TYPES_SRCS}
     ${ESHKOL_PORTABLE_HIR_SRCS}
+    ${ESHKOL_PORTABLE_MIR_SRCS}
     ${ESHKOL_PORTABLE_RUNTIME_SRCS}
 )
 target_include_directories(eshkol-portable-core PUBLIC
@@ -243,4 +246,18 @@ add_test(NAME hir_portable_nollvm_test COMMAND hir_portable_nollvm_test)
 set_tests_properties(hir_portable_nollvm_test PROPERTIES
     TIMEOUT 60
     PASS_REGULAR_EXPRESSION "PASS: hir_portable_nollvm_test"
+)
+
+# Phase 2 + Phase 4 verification test: Executable MIR + Portable ISO C11 AOT (zero LLVM)
+add_executable(mir_c11_differential_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mir/mir_c11_differential_test.cpp"
+)
+target_compile_definitions(mir_c11_differential_test PRIVATE
+    ESHKOL_SOURCE_INC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/inc"
+)
+target_link_libraries(mir_c11_differential_test PRIVATE eshkol-vm-static)
+add_test(NAME mir_c11_differential_test COMMAND mir_c11_differential_test)
+set_tests_properties(mir_c11_differential_test PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "PASS: mir_c11_differential_test"
 )

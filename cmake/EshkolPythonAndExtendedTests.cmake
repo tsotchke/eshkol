@@ -3122,6 +3122,24 @@ if(BUILD_TESTING)
             TIMEOUT 60
             PASS_REGULAR_EXPRESSION "PASS: hir_exec_differential_test"
         )
+        if(TARGET eshkol-vm-static AND NOT WIN32)
+            add_executable(mir_c11_differential_test
+                tests/mir/mir_c11_differential_test.cpp
+            )
+            target_compile_definitions(mir_c11_differential_test PRIVATE
+                ESHKOL_SOURCE_INC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/inc"
+            )
+            target_include_directories(mir_c11_differential_test PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/inc
+                ${CMAKE_CURRENT_BINARY_DIR}/inc
+            )
+            target_link_libraries(mir_c11_differential_test PRIVATE eshkol-static eshkol-vm-static ${LLVM_LDFLAGS_LIST} ${LLVM_LIBS_LIST} ${LLVM_SYSTEM_LIBS_LIST})
+            add_test(NAME mir_c11_differential_test COMMAND mir_c11_differential_test)
+            set_tests_properties(mir_c11_differential_test PROPERTIES
+                TIMEOUT 120
+                PASS_REGULAR_EXPRESSION "PASS: mir_c11_differential_test"
+            )
+        endif()
     endif()
     add_test(NAME zx_compact_extract_jit
         COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/zx_compact_extract_test.esk"

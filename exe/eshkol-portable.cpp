@@ -20,6 +20,9 @@
 #include <eshkol/hir/hir.h>
 #include <eshkol/hir/hir_opt.h>
 #include <eshkol/hir/hir_lower_vm.h>
+#include <eshkol/mir/mir.h>
+#include <eshkol/mir/hir_lower_mir.h>
+#include <eshkol/mir/mir_lower_c11.h>
 
 #include <cstdio>
 #include <cstring>
@@ -112,6 +115,68 @@ int main(int argc, char** argv) {
                 std::cout << iv << "\n";
             }
             eshkol_vm_release_chunk(h);
+            return 0;
+        }
+        if (std::strcmp(arg, "--emit-mir") == 0 && i + 1 < argc) {
+            const char* in_path = argv[++i];
+            std::ifstream ifs(in_path);
+            if (!ifs) {
+                std::cerr << "eshkol-portable: cannot open " << in_path << "\n";
+                return 1;
+            }
+            std::ostringstream oss;
+            oss << ifs.rdbuf();
+            auto forms = parse_source_text(oss.str());
+            HirElaborator elab;
+            HirModule mod = elab.elaborate(forms);
+            HirVerifier hv;
+            if (!hv.verify(mod).ok) {
+                std::cerr << "eshkol-portable: HIR verification failed\n";
+                return 1;
+            }
+            HirEraser eraser;
+            mod = eraser.erase(mod);
+            eshkol::mir::HirLowerMIR ml;
+            auto mres = ml.lower(mod);
+            if (!mres.ok) {
+                std::cerr << "eshkol-portable MIR error: " << mres.error << "\n";
+                return 1;
+            }
+            std::cout << eshkol::mir::print_mir_module(mres.module);
+            return 0;
+        }
+        if (std::strcmp(arg, "--emit-c11") == 0 && i + 1 < argc) {
+            const char* in_path = argv[++i];
+            std::ifstream ifs(in_path);
+            if (!ifs) {
+                std::cerr << "eshkol-portable: cannot open " << in_path << "\n";
+                return 1;
+            }
+            std::ostringstream oss;
+            oss << ifs.rdbuf();
+            auto forms = parse_source_text(oss.str());
+            HirElaborator elab;
+            HirModule mod = elab.elaborate(forms);
+            HirVerifier hv;
+            if (!hv.verify(mod).ok) {
+                std::cerr << "eshkol-portable: HIR verification failed\n";
+                return 1;
+            }
+            HirEraser eraser;
+            mod = eraser.erase(mod);
+            eshkol::mir::HirLowerMIR ml;
+            auto mres = ml.lower(mod);
+            if (!mres.ok) {
+                std::cerr << "eshkol-portable MIR error: " << mres.error << "\n";
+                return 1;
+            }
+            eshkol::mir::MirLowerC11 c11;
+            auto cres = c11.emit(mres.module);
+            if (!cres.ok) {
+                std::cerr << "eshkol-portable C11 error: " << cres.error << "\n";
+                return 1;
+            }
+            std::cout << cres.c_source;
             return 0;
         }
         if (std::strcmp(arg, "--hir-lower-eskb") == 0 && i + 2 < argc) {
