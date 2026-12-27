@@ -582,7 +582,15 @@ std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeG
                 // Effect rows (ADR-0045): infer every procedure's latent
                 // effects and check them against `declare-effects`. Findings
                 // go through the same enforcement point as type errors.
-                eshkol::effects::checkProgram(asts_to_use, num_asts_to_use, type_checker);
+                const size_t effect_violations =
+                    eshkol::effects::checkProgram(asts_to_use, num_asts_to_use, type_checker);
+                if (effect_violations > 0 && cfg->strict_types && !cfg->unsafe_mode) {
+                    eshkol_error("HoTT: %zu effect violation(s) detected against declare-effects",
+                                 effect_violations);
+                    eshkol_error("Refusing to generate code for a program that "
+                                 "violates declared effect rows");
+                    return std::make_pair(nullptr, nullptr);
+                }
 
                 // A linearity violation is fatal in EVERY mode but --unsafe.
                 // Checked before the --strict-types branch below because it is

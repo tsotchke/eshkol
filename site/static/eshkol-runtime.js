@@ -107,10 +107,10 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
         new Uint8Array(mem().buffer, p, end - p).fill(0);
         return p;
     };
-    // ADR-0012 Stage 6: active object-header geometry (v1=8B default; v2=32B/16B-aligned).
-    const abiGeom = () => (owner._abiVersion === 2
-        ? { hdrSize: 32, subtypeOff: 6, flagsOff: 7, sizeOff: 0, align: 16 }
-        : { hdrSize: 8,  subtypeOff: 0, flagsOff: 1, sizeOff: 4, align: 8 });
+    // ADR-0012 Stage 6: active object-header geometry (v2=32B/16B-aligned default; v1=8B only when explicitly set).
+    const abiGeom = () => (owner._abiVersion === 1
+        ? { hdrSize: 8,  subtypeOff: 0, flagsOff: 1, sizeOff: 4, align: 8 }
+        : { hdrSize: 32, subtypeOff: 6, flagsOff: 7, sizeOff: 0, align: 16 });
     const header = (size, subtype, flags = 0) => {
         size = uint(size);
         const g = abiGeom();

@@ -206,6 +206,7 @@ def check_static(tag: str, role: str) -> list[str]:
     _run_check("scripts/check_doc_front_matter.py", "--no-trace")
     _run_check("scripts/audit_oracle_false_green.py", "--no-trace")
     _run_check("scripts/gen_api_docs.py", "--check", "--no-trace")
+    _run_check("scripts/gen_cli_doc_pack.py", "--check")
     _run_check("scripts/check_test_coverage.py")
     _run_check("scripts/check_self_verdicts.py", "--self-test")
 
