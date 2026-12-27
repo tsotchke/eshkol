@@ -539,7 +539,7 @@ jobs:
                    "$pkg_dir/lib/eshkol/sdk-deps"
           cp "inc/eshkol/eshkol_ffi.h" \
              "inc/eshkol/eshkol.h" \
-             "inc/eshkol/version.h" \
+             "build/generated/eshkol/version.h" \
              "inc/eshkol/exhaustive_dispatch.h" \
              "inc/eshkol/ad_node_registry.def" \
              "inc/eshkol/memory_abi_v2.h" \
@@ -1287,7 +1287,7 @@ jobs:
           }
           Copy-Item -LiteralPath 'inc\eshkol\eshkol_ffi.h' -Destination $includeEshkolDir
           Copy-Item -LiteralPath 'inc\eshkol\eshkol.h' -Destination $includeEshkolDir
-          Copy-Item -LiteralPath 'inc\eshkol\version.h' -Destination $includeEshkolDir
+          Copy-Item -LiteralPath 'build\generated\eshkol\version.h' -Destination $includeEshkolDir
           Copy-Item -LiteralPath 'inc\eshkol\exhaustive_dispatch.h' -Destination $includeEshkolDir
           Copy-Item -LiteralPath 'inc\eshkol\ad_node_registry.def' -Destination $includeEshkolDir
           Copy-Item -LiteralPath 'inc\eshkol\memory_abi_v2.h' -Destination $includeEshkolDir
