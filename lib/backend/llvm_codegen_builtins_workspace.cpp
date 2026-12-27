@@ -1019,6 +1019,12 @@ Function* EshkolLLVMCodeGen::createInlineBuiltinWrapper(const std::string& name,
 Value* EshkolLLVMCodeGen::codegenInlineBuiltinAsValue(const std::string& name) {
         const InlineBuiltinSpec* spec = lookupInlineBuiltin(name);
         if (!spec) return nullptr;
+        if (name == "format") {
+            // `format` is variadic: `(format fmt . args)` delegates to `(_format-list fmt args)`.
+            Function* wrapper = createInlineBuiltinWrapper("_format-list", 2);
+            if (!wrapper) return nullptr;
+            return emitFunctionAsCallableValue(wrapper, 1, /*is_variadic=*/true, /*fixed_params=*/1);
+        }
         Function* wrapper = createInlineBuiltinWrapper(name, spec->arity);
         if (!wrapper) return nullptr;
         return emitFunctionAsCallableValue(wrapper, spec->arity);

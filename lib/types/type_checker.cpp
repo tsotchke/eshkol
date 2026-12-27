@@ -1313,7 +1313,8 @@ TypeCheckResult TypeChecker::synthesizeVariable(eshkol_ast_t* expr) {
                 env_.makeFunctionType({BuiltinTypes::Value}, BuiltinTypes::Value,
                                       /*is_variadic=*/true));
         }
-        if (name == "error" || name == "list" || name == "vector" || name == "string") {
+        if (name == "error" || name == "list" || name == "vector" || name == "string" ||
+            name == "format") {
             return TypeCheckResult::ok(
                 env_.makeFunctionType({BuiltinTypes::Value}, BuiltinTypes::Value,
                                       /*is_variadic=*/true));
