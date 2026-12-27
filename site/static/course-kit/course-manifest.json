@@ -40,6 +40,7 @@
       "level": "core",
       "url": "https://sicp.eshkol.ai/",
       "compare_url": "https://sicp.eshkol.ai/compare.html",
+      "bench_url": "https://sicp.eshkol.ai/bench.html",
       "starter_repo": "https://github.com/tsotchke/sicp-in-eshkol-starter",
       "exercises": 514,
       "classic_exercises": 356,
