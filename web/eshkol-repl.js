@@ -2542,6 +2542,7 @@ class EshkolRepl {
                 eshkol_taylor_seed_tagged:      (_arena, _point, _order, _out) => { throw new exact.NumericError('Exact Taylor differentiation is unsupported in the browser LLVM/WASM lane', 'ESH_NUMERIC_UNSUPPORTED'); },
                 eshkol_taylor_extract:          () => 0.0,
                 eshkol_taylor_coeffs_list:      () => 0,
+                eshkol_taylor_order_tagged:     () => 0,
                 // P5 reverse-over-Taylor helpers (autodiff_codegen.cpp):
                 //   i32  eshkol_taylor_has_tangent(tagged*)
                 //   f64  eshkol_taylor_extract_tangent(tagged*, i32)
