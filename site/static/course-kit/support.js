@@ -10,10 +10,13 @@
 
     async function fetchSupportConfig(apiBase) {
         const base = apiBase || DEFAULT_API;
-        try {
-            const r = await fetch(`${base}/api/support/config`, { mode: 'cors' });
-            if (r.ok) return await r.json();
-        } catch (_) {}
+        const isLocal = global.location && (global.location.hostname === '127.0.0.1' || global.location.hostname === 'localhost');
+        if (!isLocal) {
+            try {
+                const r = await fetch(`${base}/api/support/config`, { mode: 'cors' });
+                if (r.ok) return await r.json();
+            } catch (_) {}
+        }
         return {
             ok: true,
             tsotchke: {
