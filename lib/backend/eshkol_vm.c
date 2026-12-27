@@ -308,10 +308,18 @@ static void vm_exec_set_cdr(VM* vm);
 #include "vm_tests.c"
 
 /* S-expression parser */
+/* Forward declaration for vm_parser.c's scan_for_observing_context_scoped */
+struct Node;
+static int vm_head_is_active_macro(const struct Node* head);
+
 #include "vm_parser.c"
 
 /* Hygienic macro expander (syntax-rules) — must precede compiler */
 #include "vm_macro.c"
+static int vm_head_is_active_macro(const Node* head) {
+    return head && head->type == N_SYMBOL &&
+           vm_macro_lookup_node((const MacroNode*)head) != NULL;
+}
 
 /* Global repatch arrays for forward-reference upvalue patching (mutual recursion) */
 static int* g_repatch_func_slots = NULL;

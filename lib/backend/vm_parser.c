@@ -2124,7 +2124,8 @@ static int scan_for_observing_context_scoped(Node* node, const char* name, int s
                 if (scan_for_observing_context_scoped(node->children[i], name, all_shadow)) return 1;
             return 0;
         }
-        if (eshkol_mutation_head_observes(spelling) && !shadowed &&
+        if ((eshkol_mutation_head_observes(spelling) || vm_head_is_active_macro(head)) &&
+            !shadowed &&
             scan_for_reference_scoped(node, name, shadowed)) return 1;
     }
     for (int i = 0; i < node->n_children; i++)
