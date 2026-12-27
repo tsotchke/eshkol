@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3556/9003 public symbols documented (39.5%), 5447 undocumented.
+**Coverage:** 3561/9021 public symbols documented (39.5%), 5460 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -146,7 +146,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `core/`
 
-617/1642 symbols documented.
+622/1658 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -165,7 +165,9 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`core/curvature_runtime.h`](core/curvature_runtime.md) | 24 | 4 |
 | [`core/dbsp_zset_kg.h`](core/dbsp_zset_kg.md) | 22 | 0 |
 | [`core/diff_egglog.h`](core/diff_egglog.md) | 18 | 0 |
+| [`core/doc_query.h`](core/doc_query.md) | 5 | 5 |
 | [`core/dtoa_shortest.h`](core/dtoa_shortest.md) | 2 | 2 |
+| [`core/embedded_doc_pack.h`](core/embedded_doc_pack.md) | 11 | 0 |
 | [`core/escape_ledger.h`](core/escape_ledger.md) | 14 | 0 |
 | [`core/eval_bridge.h`](core/eval_bridge.md) | 9 | 4 |
 | [`core/event_loop.h`](core/event_loop.md) | 33 | 24 |
@@ -240,7 +242,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `frontend/`
 
-99/486 symbols documented.
+99/488 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -252,7 +254,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`frontend/feature_identifiers.h`](frontend/feature_identifiers.md) | 1 | 0 |
 | [`frontend/incrementalize.h`](frontend/incrementalize.md) | 12 | 0 |
 | [`frontend/interop_emit.h`](frontend/interop_emit.md) | 2 | 2 |
-| [`frontend/macro_expander.h`](frontend/macro_expander.md) | 48 | 21 |
+| [`frontend/macro_expander.h`](frontend/macro_expander.md) | 50 | 21 |
 | [`frontend/module_graph.h`](frontend/module_graph.md) | 15 | 0 |
 | [`frontend/module_interface.h`](frontend/module_interface.md) | 47 | 0 |
 | [`frontend/node_identity.h`](frontend/node_identity.md) | 14 | 14 |
