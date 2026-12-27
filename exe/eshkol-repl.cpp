@@ -22,6 +22,7 @@
 #include "../lib/repl/repl_utils.h"
 
 #include <eshkol/core/introspection.h>
+#include <eshkol/core/doc_query.h>
 #include <eshkol/llvm_backend.h>
 
 #include <iostream>
@@ -779,9 +780,9 @@ bool handle_command(const std::string& input, eshkol::ReplJITContext& repl_ctx) 
         return true;
     }
 
-    // :doc command - show documentation
+    // :doc command - show documentation from the embedded zero-drift doc pack
     if (cmd == ":doc" || cmd == ":d") {
-        print_doc_topics();
+        eshkol_cli_doc_describe(false);
         return true;
     }
     if (cmd.substr(0, 5) == ":doc " || cmd.substr(0, 3) == ":d ") {
@@ -792,11 +793,24 @@ bool handle_command(const std::string& input, eshkol::ReplJITContext& repl_ctx) 
             while (!name.empty() && name.back() == ' ') name.pop_back();
 
             if (!name.empty()) {
-                print_doc(name);
+                eshkol_cli_doc_lookup(name.c_str(), false);
             } else {
-                print_doc_topics();
+                eshkol_cli_doc_describe(false);
             }
         }
+        return true;
+    }
+
+    // :spec command - show curated language specification chapters
+    if (cmd == ":spec") {
+        eshkol_cli_doc_spec("list", false);
+        return true;
+    }
+    if (cmd.substr(0, 6) == ":spec ") {
+        std::string topic = cmd.substr(6);
+        while (!topic.empty() && topic.front() == ' ') topic.erase(0, 1);
+        while (!topic.empty() && topic.back() == ' ') topic.pop_back();
+        eshkol_cli_doc_spec(topic.empty() ? "list" : topic.c_str(), false);
         return true;
     }
 

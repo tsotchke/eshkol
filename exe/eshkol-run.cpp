@@ -31,6 +31,7 @@
 #include <eshkol/strict_source_identity.h>
 #include <eshkol/frontend/ownership.h>
 #include <eshkol/frontend/macro_expander.h>
+#include <eshkol/core/doc_query.h>
 #include "escape_analyzer.h"
 #include <eshkol/frontend/module_graph.h>
 #include <eshkol/frontend/module_interface.h>
@@ -304,6 +305,12 @@ static struct option long_options[] = {
     {"emit-fortran-mod", required_argument, nullptr, 281},
     {"use-interface", required_argument, nullptr, 282},
     {"no-hir", no_argument, nullptr, 283},
+    {"doc", required_argument, nullptr, 284},
+    {"doc-search", required_argument, nullptr, 285},
+    {"spec", required_argument, nullptr, 286},
+    {"describe", no_argument, nullptr, 287},
+    {"doc-pack-hash", no_argument, nullptr, 288},
+    {"json", no_argument, nullptr, 289},
     {"max-pass-depth", required_argument, nullptr, 271},
     {0, 0, 0, 0}
 };
@@ -502,6 +509,12 @@ static int eshkol_run_main(int argc, char **argv)
     std::vector<std::string> required_zero_arg_vm_entries;
     const char* depfile_path = nullptr;  // --emit-depfile PATH (ESH-0215)
     const char* stdlib_identity_symbol = nullptr;
+    const char* cli_doc_name = nullptr;
+    const char* cli_doc_search = nullptr;
+    const char* cli_spec_topic = nullptr;
+    bool cli_doc_describe = false;
+    bool cli_doc_pack_hash = false;
+    bool cli_doc_json = false;
 
     if (argc == 1) print_help(1);
 
@@ -785,9 +798,45 @@ static int eshkol_run_main(int argc, char **argv)
             }
             depfile_path = optarg;
             break;
+        case 284:
+            cli_doc_name = optarg;
+            break;
+        case 285:
+            cli_doc_search = optarg;
+            break;
+        case 286:
+            cli_spec_topic = optarg;
+            break;
+        case 287:
+            cli_doc_describe = true;
+            break;
+        case 288:
+            cli_doc_pack_hash = true;
+            break;
+        case 289:
+            cli_doc_json = true;
+            break;
         default:
             print_help(1);
         }
+    }
+
+    // Embedded zero-drift language documentation queries (offline, no LLVM init)
+    if (cli_doc_pack_hash) {
+        printf("%s\n", eshkol_cli_doc_pack_hash());
+        return 0;
+    }
+    if (cli_doc_describe) {
+        return eshkol_cli_doc_describe(cli_doc_json);
+    }
+    if (cli_doc_name) {
+        return eshkol_cli_doc_lookup(cli_doc_name, cli_doc_json);
+    }
+    if (cli_doc_search) {
+        return eshkol_cli_doc_search(cli_doc_search, nullptr, cli_doc_json);
+    }
+    if (cli_spec_topic) {
+        return eshkol_cli_doc_spec(cli_spec_topic, cli_doc_json);
     }
 
     // Default optimization level for GENERATED code.
