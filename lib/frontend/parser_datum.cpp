@@ -164,8 +164,12 @@ ParserTask<eshkol_ast_t> parse_quoted_data_with_token(SchemeTokenizer& tokenizer
         ast.operation.call_op.variables[0] = inner;
         co_return ast;
     } else {
-        // Atom. A symbol in data never carries a syntax color (ADR-0026):
+        // Atom. In R7RS quoted data, `->` and `:` are ordinary symbols (not
+        // type syntax). A symbol in data never carries a syntax color (ADR-0026):
         // quoted operands may be caller syntax an outer template colored.
+        if (token.type == TOKEN_ARROW || token.type == TOKEN_COLON) {
+            token.type = TOKEN_SYMBOL;
+        }
         decolor_symbol_token(token);
         co_return (co_await parse_atom(token));
     }
@@ -383,8 +387,12 @@ ParserTask<eshkol_ast_t> parse_quasiquoted_data_with_token(SchemeTokenizer& toke
         ast.operation.call_op.variables[0] = inner;
         co_return ast;
     } else {
-        // Atom. A symbol in data never carries a syntax color (ADR-0026):
+        // Atom. In R7RS quoted data, `->` and `:` are ordinary symbols (not
+        // type syntax). A symbol in data never carries a syntax color (ADR-0026):
         // quoted operands may be caller syntax an outer template colored.
+        if (token.type == TOKEN_ARROW || token.type == TOKEN_COLON) {
+            token.type = TOKEN_SYMBOL;
+        }
         decolor_symbol_token(token);
         co_return (co_await parse_atom(token));
     }

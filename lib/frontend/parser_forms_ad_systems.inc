@@ -1423,11 +1423,19 @@
 
             co_return ast;
         } else if (ast.operation.op == ESHKOL_MOVE_OP) {
-            // Memory management syntax: (move value)
+            // Memory management syntax: (move value).
+            // If called with 0 or 2+ arguments (e.g., a user-defined `(move a b c)`),
+            // treat it as a regular procedure call to `move` rather than hijacking
+            // the identifier as the 1-argument ownership special form.
             token = tokenizer.nextToken();
             if (token.type == TOKEN_RPAREN) {
-                PARSE_ERROR_AT(token, "move requires exactly one argument");
-                ast.type = ESHKOL_INVALID;
+                ast.operation.op = ESHKOL_CALL_OP;
+                ast.operation.call_op.func = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
+                ast.operation.call_op.func->type = ESHKOL_VAR;
+                ast.operation.call_op.func->variable.id = eshkol_ast_strdup("move");
+                ast.operation.call_op.func->variable.data = nullptr;
+                ast.operation.call_op.num_vars = 0;
+                ast.operation.call_op.variables = nullptr;
                 co_return ast;
             }
 
@@ -1437,15 +1445,43 @@
             tokenizer.pushBack(token);
             eshkol_ast_t value_expr = (co_await parse_expression(tokenizer));
 
-            ast.operation.move_op.value = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
-            *ast.operation.move_op.value = value_expr;
-
             token = tokenizer.nextToken();
             if (token.type != TOKEN_RPAREN) {
-                PARSE_ERROR_AT(token, "move requires exactly one argument");
-                ast.type = ESHKOL_INVALID;
+                std::vector<eshkol_ast_t> call_args;
+                call_args.push_back(value_expr);
+                tokenizer.pushBack(token);
+                while (true) {
+                    Token next_tok = tokenizer.nextToken();
+                    if (next_tok.type == TOKEN_RPAREN) break;
+                    if (next_tok.type == TOKEN_EOF) {
+                        PARSE_ERROR_AT(next_tok, "unexpected end of input in (move ...) call");
+                        ast.type = ESHKOL_INVALID;
+                        co_return ast;
+                    }
+                    tokenizer.pushBack(next_tok);
+                    eshkol_ast_t arg = (co_await parse_expression(tokenizer));
+                    if (arg.type == ESHKOL_INVALID) {
+                        ast.type = ESHKOL_INVALID;
+                        co_return ast;
+                    }
+                    call_args.push_back(arg);
+                }
+                ast.operation.op = ESHKOL_CALL_OP;
+                ast.operation.call_op.func = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
+                ast.operation.call_op.func->type = ESHKOL_VAR;
+                ast.operation.call_op.func->variable.id = eshkol_ast_strdup("move");
+                ast.operation.call_op.func->variable.data = nullptr;
+                ast.operation.call_op.num_vars = call_args.size();
+                ast.operation.call_op.variables =
+                    eshkol::frontend::ast_storage_new_array<eshkol_ast_t>(call_args.size());
+                for (size_t i = 0; i < call_args.size(); ++i) {
+                    ast.operation.call_op.variables[i] = call_args[i];
+                }
                 co_return ast;
             }
+
+            ast.operation.move_op.value = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
+            *ast.operation.move_op.value = value_expr;
 
             co_return ast;
         } else if (ast.operation.op == ESHKOL_BORROW_OP) {
