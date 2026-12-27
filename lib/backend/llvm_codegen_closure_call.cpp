@@ -140,7 +140,9 @@ Value* EshkolLLVMCodeGen::codegenClosureCall(Value* func_result, const std::vect
                               const ClosureSpreadArgs* spread,
                               const KnownCallableTarget* known, bool fixed_literal) {
         if (known) {
-            return builder->CreateCall(known->signature, known->address, call_args);
+            FunctionType* direct_func_type = known->signature;
+            Value* direct_func_ptr = known->address;
+            return builder->CreateCall(direct_func_type, direct_func_ptr, call_args);
         }
         func_result = ensureTaggedValue(func_result);
         Function* current_func = builder->GetInsertBlock()->getParent();

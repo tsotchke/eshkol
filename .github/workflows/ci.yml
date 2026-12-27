@@ -3570,7 +3570,7 @@ jobs:
   portable-nollvm:
     name: portable-nollvm
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
