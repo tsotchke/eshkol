@@ -10,7 +10,7 @@ if(NOT SOURCE_DIR OR NOT WORK_DIR)
 endif()
 include("${SOURCE_DIR}/cmake/EshkolCudaArchitectures.cmake")
 
-set(DEFAULT_LIST "72;75;80;86;89;90")
+set(DEFAULT_LIST "72;75;80;86;89;90;100;120;121")
 set(failures 0)
 
 macro(expect name got want)
@@ -48,20 +48,25 @@ execute_process(COMMAND chmod +x "${WORK_DIR}/nvcc_nolist")
 
 # 1. CUDA 13: the issue. compute_72 is gone, everything else stays.
 eshkol_resolve_cuda_architectures("${DEFAULT_LIST}" "${WORK_DIR}/nvcc13" "13.0.88" kept supported)
-expect("CUDA 13 drops SM72" "${kept}" "75;80;86;89;90")
+expect("CUDA 13 drops SM72 and keeps Blackwell" "${kept}" "75;80;86;89;90;100;120;121")
 expect("CUDA 13 supported set comes from nvcc"
        "${supported}" "75;80;86;87;88;89;90;100;103;110;120;121")
 
-# 2. CUDA 12: the portable default is untouched, SM72 included.
+# 2. CUDA 12.4: SM72-SM90 are kept and unsupported Blackwell entries are dropped.
 eshkol_resolve_cuda_architectures("${DEFAULT_LIST}" "${WORK_DIR}/nvcc12" "12.4" kept supported)
-expect("CUDA 12 keeps the portable default" "${kept}" "${DEFAULT_LIST}")
+expect("CUDA 12.4 keeps SM72-SM90 and drops Blackwell" "${kept}" "72;75;80;86;89;90")
+
+# 2b. CUDA 12.8: SM100/SM120 are kept while SM121 is dropped.
+write_mock_nvcc("${WORK_DIR}/nvcc128" "50;52;53;60;61;62;70;72;75;80;86;87;89;90;100;120")
+eshkol_resolve_cuda_architectures("${DEFAULT_LIST}" "${WORK_DIR}/nvcc128" "12.8" kept supported)
+expect("CUDA 12.8 keeps SM72-SM120 and drops SM121" "${kept}" "72;75;80;86;89;90;100;120")
 
 # 3. No listing: the documented version range decides.
 eshkol_resolve_cuda_architectures("${DEFAULT_LIST}" "${WORK_DIR}/nvcc_nolist" "13.0" kept supported)
-expect("CUDA 13 by version drops SM72" "${kept}" "75;80;86;89;90")
+expect("CUDA 13 by version drops SM72 and keeps Blackwell" "${kept}" "75;80;86;89;90;100;120;121")
 expect("CUDA 13 by version records its range" "${supported}" "RANGE;75;999")
 eshkol_resolve_cuda_architectures("${DEFAULT_LIST}" "${WORK_DIR}/nvcc_nolist" "12.4" kept supported)
-expect("CUDA 12 by version keeps the default" "${kept}" "${DEFAULT_LIST}")
+expect("CUDA 12.4 by version keeps SM72-SM90" "${kept}" "72;75;80;86;89;90")
 eshkol_resolve_cuda_architectures("${DEFAULT_LIST}" "" "11.4" kept supported)
 expect("CUDA 11.4 (embedded path) keeps SM72, drops 89 and 90" "${kept}" "72;75;80;86")
 

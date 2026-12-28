@@ -4,7 +4,7 @@ option(ESHKOL_GPU_ENABLED "Enable GPU acceleration for tensor operations" ON)
 option(ESHKOL_REQUIRE_GPU_BACKEND
     "Fail configuration when GPU acceleration is requested but no real backend is available"
     OFF)
-set(ESHKOL_CUDA_ARCHITECTURES "72;75;80;86;89;90" CACHE STRING
+set(ESHKOL_CUDA_ARCHITECTURES "72;75;80;86;89;90;100;120;121" CACHE STRING
     "CUDA architectures for portable Eshkol GPU binaries")
 set(ESHKOL_GPU_BACKEND "NONE" CACHE INTERNAL
     "Resolved Eshkol GPU backend (NONE, METAL, CUDA, or WEBGPU)" FORCE)
