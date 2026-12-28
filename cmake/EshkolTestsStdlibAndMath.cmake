@@ -228,6 +228,12 @@ if(ESHKOL_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "PASS: protobuf wire golden vectors")
 endif()
 
+if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/frame_trace_test.cpp")
+    add_executable(frame_trace_test tests/core/frame_trace_test.cpp lib/core/runtime_frame_trace.cpp)
+    target_include_directories(frame_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    add_test(NAME frame_trace_test COMMAND frame_trace_test)
+endif()
+
 if(ESHKOL_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/resource_limits_test.cpp")
     add_executable(resource_limits_test tests/core/resource_limits_test.cpp)
     target_compile_features(resource_limits_test PRIVATE cxx_std_17)

@@ -48,7 +48,7 @@ typedef struct {
 
 static ESHKOL_TLS eshkol_frame_t g_frame_stack[ESHKOL_FRAME_STACK_MAX];
 static ESHKOL_TLS uint32_t g_frame_stack_depth = 0;
-static ESHKOL_TLS uint32_t g_frame_stack_overflowed = 0;
+static ESHKOL_TLS uint64_t g_omitted_frame_count = 0;
 
 extern "C" {
 
@@ -60,7 +60,7 @@ extern "C" {
  * `function_name` and `source_file` are expected to be static/global string
  * literals emitted by codegen, so no copy is taken. Once the stack has grown
  * past ESHKOL_FRAME_STACK_MAX entries, further pushes are dropped and the
- * thread-local overflow flag is set instead of writing out of bounds.
+ * number of omitted frames is tracked so their matching pops preserve the stored frames.
  *
  * @param function_name  Name of the function being entered (falls back to "<anonymous>" if null).
  * @param source_file    Source file of the call site (may be null).
@@ -72,7 +72,7 @@ void eshkol_frame_push(const char* function_name,
                        uint32_t source_line,
                        uint32_t source_column) {
     if (g_frame_stack_depth >= ESHKOL_FRAME_STACK_MAX) {
-        g_frame_stack_overflowed = 1;
+        ++g_omitted_frame_count;
         return;
     }
     eshkol_frame_t* f = &g_frame_stack[g_frame_stack_depth++];
@@ -86,17 +86,13 @@ void eshkol_frame_push(const char* function_name,
  * @brief Pop the most recently pushed frame from the current thread's call stack.
  *
  * Codegen emits a call to this at every Eshkol function exit, mirroring
- * eshkol_frame_push. If the stack is already empty but the overflow marker is
- * set (meaning pushes beyond the cap were dropped), clears that marker instead
- * of underflowing the depth counter.
+ * eshkol_frame_push. Unwind omitted frames before removing a stored frame.
  */
 void eshkol_frame_pop(void) {
-    if (g_frame_stack_depth > 0) {
-        g_frame_stack_depth--;
-    } else if (g_frame_stack_overflowed) {
-        /* If we're popping back from an overflow region, only clear the
-         * marker once the depth has unwound below the cap. */
-        g_frame_stack_overflowed = 0;
+    if (g_omitted_frame_count > 0) {
+        --g_omitted_frame_count;
+    } else if (g_frame_stack_depth > 0) {
+        --g_frame_stack_depth;
     }
 }
 
@@ -119,11 +115,11 @@ uint32_t eshkol_frame_stack_depth(void) {
 void eshkol_frame_print_trace(void* fp_void) {
     FILE* fp = (FILE*)fp_void;
     if (!fp) fp = stderr;
-    if (g_frame_stack_depth == 0 && !g_frame_stack_overflowed) {
+    if (g_frame_stack_depth == 0 && !g_omitted_frame_count) {
         return;
     }
     std::fputs("Traceback (most recent call last):\n", fp);
-    if (g_frame_stack_overflowed) {
+    if (g_omitted_frame_count) {
         std::fputs("  ... <stack truncated at ", fp);
         std::fprintf(fp, "%d frames>\n", ESHKOL_FRAME_STACK_MAX);
     }
@@ -155,7 +151,7 @@ void eshkol_frame_print_trace_stderr(void) {
  */
 void eshkol_frame_stack_reset(void) {
     g_frame_stack_depth = 0;
-    g_frame_stack_overflowed = 0;
+    g_omitted_frame_count = 0;
 }
 
 }  /* extern "C" */
