@@ -1,0 +1,59 @@
+;;; Pure-Eshkol Course Backbone Bootstrapper
+;;; Hosted at https://eshkol.ai/course-kit/bootstrap_course.esk
+;;;
+;;; Dogfoods Pure Eshkol to emit a standardized course manifest & starter
+;;; HTML shell wired to the shared eshkol.ai runtime:
+;;;   - https://eshkol.ai/eshkol-vm.js + eshkol-vm.wasm
+;;;   - https://eshkol.ai/course-kit/vm-worker.js (auto-grader + anti-spoof)
+;;;   - https://eshkol.ai/course-kit/permalink.js (#code= playground bridge)
+;;;   - https://eshkol.ai/course-kit/support.js (GitHub Sponsors + Stripe + $TSOTCHKE)
+;;;
+;;; Run natively with: eshkol-run bootstrap_course.esk
+
+(define (json-kv k v last?)
+  (string-append "  \"" k "\": \"" v "\"" (if last? "\n" ",\n")))
+
+(define (emit-course-manifest slug title level url)
+  (string-append
+    "{\n"
+    (json-kv "schema" "eshkol.course.v1" #f)
+    (json-kv "id" slug #f)
+    (json-kv "title" title #f)
+    (json-kv "level" level #f)
+    (json-kv "url" url #f)
+    (json-kv "vm_js" "https://eshkol.ai/eshkol-vm.js" #f)
+    (json-kv "grader_worker" "https://eshkol.ai/course-kit/vm-worker.js" #f)
+    (json-kv "permalink_sdk" "https://eshkol.ai/course-kit/permalink.js" #f)
+    (json-kv "support_sdk" "https://eshkol.ai/course-kit/support.js" #f)
+    (json-kv "auth_api" "https://auth.sicp.eshkol.ai" #t)
+    "}\n"))
+
+(define (emit-course-shell slug title subtitle)
+  (string-append
+    "<!doctype html>\n"
+    "<html lang=\"en\">\n"
+    "<head>\n"
+    "  <meta charset=\"utf-8\">\n"
+    "  <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
+    "  <title>" title " · Eshkol Course Backbone</title>\n"
+    "</head>\n"
+    "<body>\n"
+    "  <main id=\"main\">\n"
+    "    <h1>" title "</h1>\n"
+    "    <p>" subtitle "</p>\n"
+    "    <div id=\"course-root\" data-course=\"" slug "\"></div>\n"
+    "    <div id=\"tsotchke-support-root\"></div>\n"
+    "  </main>\n"
+    "  <script src=\"https://eshkol.ai/eshkol-vm.js\" defer></script>\n"
+    "  <script src=\"https://eshkol.ai/course-kit/permalink.js\" defer></script>\n"
+    "  <script src=\"https://eshkol.ai/course-kit/support.js\" defer></script>\n"
+    "  <script>window.addEventListener('DOMContentLoaded',function(){if(window.TsotchkeSupport)window.TsotchkeSupport.mountSupportPanel('tsotchke-support-root');});</script>\n"
+    "</body>\n"
+    "</html>\n"))
+
+;; Self-test / demonstration for the next books in the Eshkol curriculum
+(display "=== Eshkol Course Backbone Bootstrapper (Pure Eshkol) ===\n")
+(display (emit-course-manifest "paip-in-eshkol" "Paradigms of Artificial Intelligence Programming in Eshkol" "advanced" "https://paip.eshkol.ai/"))
+(display (emit-course-manifest "sinscp-in-eshkol" "Structure and Interpretation of Classical Mechanics in Eshkol" "advanced" "https://sinscp.eshkol.ai/"))
+(display (emit-course-manifest "little-typer-in-eshkol" "The Little Typer in Eshkol" "intermediate" "https://typer.eshkol.ai/"))
+(display "Bootstrap self-test: 3 course manifests generated cleanly.\n")
