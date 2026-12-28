@@ -5961,6 +5961,11 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
          * assigns its first local to the callee's slot and reads a closure
          * instead of its own value (e.g. Taylor-model Horner initialization). */
         int call_locals = c->n_locals;
+        /* The name belongs to the loop body only. Initializers see
+         * the outer environment. Keep the closure slot for stack layout,
+         * but exclude it from lexical lookup (including nested closures).
+         * Re-index after compilation, since locals may be reallocated. */
+        if (loop_slot >= 0) c->locals[loop_slot].compiler_temporary = 1;
         chunk_emit(c, OP_GET_LOCAL, loop_slot);
         add_operand_local(c);
         for (int i = 0; i < bindings->n_children; i++) {
@@ -5971,6 +5976,7 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
                 chunk_emit(c, OP_NIL, 0);
             add_operand_local(c);
         }
+        if (loop_slot >= 0) c->locals[loop_slot].compiler_temporary = 0;
         int body_tail = 1 > 0 ? 0 : tail; /* don't tail-call — need POPN cleanup */
         chunk_emit(c, body_tail ? OP_TAIL_CALL : OP_CALL, bindings->n_children);
         c->n_locals = call_locals; /* CALL consumed callee and initial values. */
