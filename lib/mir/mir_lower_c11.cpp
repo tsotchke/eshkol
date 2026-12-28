@@ -94,7 +94,14 @@ std::string unbox_expr(MirType t, const std::string& expr) {
 
 std::string as_double(MirType t, const std::string& expr) {
     if (t == MirType::F64) return expr;
+    if (t == MirType::Value) return "eshkol_mir_as_f64(" + expr + ")";
     return "(double)(" + expr + ")";
+}
+
+std::string as_i64(MirType t, const std::string& expr) {
+    if (t == MirType::I64) return expr;
+    if (t == MirType::Value) return "eshkol_mir_as_i64(" + expr + ")";
+    return "(int64_t)(" + expr + ")";
 }
 
 }  // namespace
@@ -313,6 +320,22 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                         }
                         break;
                     }
+                    case MirOp::IsString: {
+                        MirType ot = op_ty(0);
+                        if (ot == MirType::Value) {
+                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << ".tag == ESHKOL_MIR_TAG_STRING);\n";
+                        } else {
+                            os << "    (void)" << op_str(0) << "; " << val_name(ins.result) << " = false;\n";
+                        }
+                        break;
+                    }
+                    case MirOp::ReadLine:
+                        os << "    " << val_name(ins.result) << " = eshkol_mir_read_line();\n";
+                        break;
+                    case MirOp::StringToNumber:
+                        os << "    " << val_name(ins.result) << " = eshkol_mir_string_to_number("
+                           << box_expr(op_ty(0), op_str(0)) << ");\n";
+                        break;
                     case MirOp::Box:
                         os << "    " << val_name(ins.result) << " = " << box_expr(op_ty(0), op_str(0)) << ";\n";
                         break;
@@ -330,46 +353,55 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                         if (ins.type == MirType::F64)
                             os << "    " << val_name(ins.result) << " = " << as_double(op_ty(0), op_str(0)) << " + " << as_double(op_ty(1), op_str(1)) << ";\n";
                         else
-                            os << "    " << val_name(ins.result) << " = " << op_str(0) << " + " << op_str(1) << ";\n";
+                            os << "    " << val_name(ins.result) << " = " << as_i64(op_ty(0), op_str(0)) << " + " << as_i64(op_ty(1), op_str(1)) << ";\n";
                         break;
                     case MirOp::Sub:
                         if (ins.type == MirType::F64)
                             os << "    " << val_name(ins.result) << " = " << as_double(op_ty(0), op_str(0)) << " - " << as_double(op_ty(1), op_str(1)) << ";\n";
                         else
-                            os << "    " << val_name(ins.result) << " = " << op_str(0) << " - " << op_str(1) << ";\n";
+                            os << "    " << val_name(ins.result) << " = " << as_i64(op_ty(0), op_str(0)) << " - " << as_i64(op_ty(1), op_str(1)) << ";\n";
                         break;
                     case MirOp::Mul:
                         if (ins.type == MirType::F64)
                             os << "    " << val_name(ins.result) << " = " << as_double(op_ty(0), op_str(0)) << " * " << as_double(op_ty(1), op_str(1)) << ";\n";
                         else
-                            os << "    " << val_name(ins.result) << " = " << op_str(0) << " * " << op_str(1) << ";\n";
+                            os << "    " << val_name(ins.result) << " = " << as_i64(op_ty(0), op_str(0)) << " * " << as_i64(op_ty(1), op_str(1)) << ";\n";
                         break;
                     case MirOp::Div:
                         os << "    " << val_name(ins.result) << " = " << as_double(op_ty(0), op_str(0)) << " / " << as_double(op_ty(1), op_str(1)) << ";\n";
                         break;
                     case MirOp::Quotient:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(1) << " == 0 ? 0 : (" << op_str(0) << " / " << op_str(1) << "));\n";
+                        os << "    " << val_name(ins.result) << " = (" << as_i64(op_ty(1), op_str(1)) << " == 0 ? 0 : (" << as_i64(op_ty(0), op_str(0)) << " / " << as_i64(op_ty(1), op_str(1)) << "));\n";
                         break;
                     case MirOp::Remainder:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(1) << " == 0 ? 0 : (" << op_str(0) << " % " << op_str(1) << "));\n";
+                        os << "    " << val_name(ins.result) << " = (" << as_i64(op_ty(1), op_str(1)) << " == 0 ? 0 : (" << as_i64(op_ty(0), op_str(0)) << " % " << as_i64(op_ty(1), op_str(1)) << "));\n";
                         break;
                     case MirOp::Mod:
-                        os << "    " << val_name(ins.result) << " = eshkol_mir_scheme_modulo(" << op_str(0) << ", " << op_str(1) << ");\n";
+                        os << "    " << val_name(ins.result) << " = eshkol_mir_scheme_modulo(" << as_i64(op_ty(0), op_str(0)) << ", " << as_i64(op_ty(1), op_str(1)) << ");\n";
                         break;
                     case MirOp::Neg:
-                        os << "    " << val_name(ins.result) << " = -" << op_str(0) << ";\n";
+                        if (ins.type == MirType::F64)
+                            os << "    " << val_name(ins.result) << " = -" << as_double(op_ty(0), op_str(0)) << ";\n";
+                        else
+                            os << "    " << val_name(ins.result) << " = -" << as_i64(op_ty(0), op_str(0)) << ";\n";
                         break;
                     case MirOp::Abs:
                         if (ins.type == MirType::F64)
-                            os << "    " << val_name(ins.result) << " = fabs(" << op_str(0) << ");\n";
+                            os << "    " << val_name(ins.result) << " = fabs(" << as_double(op_ty(0), op_str(0)) << ");\n";
                         else
-                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << " < 0 ? -" << op_str(0) << " : " << op_str(0) << ");\n";
+                            os << "    " << val_name(ins.result) << " = (" << as_i64(op_ty(0), op_str(0)) << " < 0 ? -" << as_i64(op_ty(0), op_str(0)) << " : " << as_i64(op_ty(0), op_str(0)) << ");\n";
                         break;
                     case MirOp::Min:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(0) << " < " << op_str(1) << " ? " << op_str(0) << " : " << op_str(1) << ");\n";
+                        if (ins.type == MirType::F64)
+                            os << "    " << val_name(ins.result) << " = (" << as_double(op_ty(0), op_str(0)) << " < " << as_double(op_ty(1), op_str(1)) << " ? " << as_double(op_ty(0), op_str(0)) << " : " << as_double(op_ty(1), op_str(1)) << ");\n";
+                        else
+                            os << "    " << val_name(ins.result) << " = (" << as_i64(op_ty(0), op_str(0)) << " < " << as_i64(op_ty(1), op_str(1)) << " ? " << as_i64(op_ty(0), op_str(0)) << " : " << as_i64(op_ty(1), op_str(1)) << ");\n";
                         break;
                     case MirOp::Max:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(0) << " > " << op_str(1) << " ? " << op_str(0) << " : " << op_str(1) << ");\n";
+                        if (ins.type == MirType::F64)
+                            os << "    " << val_name(ins.result) << " = (" << as_double(op_ty(0), op_str(0)) << " > " << as_double(op_ty(1), op_str(1)) << " ? " << as_double(op_ty(0), op_str(0)) << " : " << as_double(op_ty(1), op_str(1)) << ");\n";
+                        else
+                            os << "    " << val_name(ins.result) << " = (" << as_i64(op_ty(0), op_str(0)) << " > " << as_i64(op_ty(1), op_str(1)) << " ? " << as_i64(op_ty(0), op_str(0)) << " : " << as_i64(op_ty(1), op_str(1)) << ");\n";
                         break;
                     case MirOp::Sqrt:
                         os << "    " << val_name(ins.result) << " = sqrt(" << as_double(op_ty(0), op_str(0)) << ");\n";
@@ -387,19 +419,34 @@ MirC11EmitResult MirLowerC11::emit(const MirModule& mod,
                         os << "    " << val_name(ins.result) << " = log(" << as_double(op_ty(0), op_str(0)) << ");\n";
                         break;
                     case MirOp::Eq:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(0) << " == " << op_str(1) << ");\n";
+                        if (op_ty(0) == MirType::Value || op_ty(1) == MirType::Value)
+                            os << "    " << val_name(ins.result) << " = (eshkol_mir_num_cmp(" << box_expr(op_ty(0), op_str(0)) << ", " << box_expr(op_ty(1), op_str(1)) << ") == 0);\n";
+                        else
+                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << " == " << op_str(1) << ");\n";
                         break;
                     case MirOp::Lt:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(0) << " < " << op_str(1) << ");\n";
+                        if (op_ty(0) == MirType::Value || op_ty(1) == MirType::Value)
+                            os << "    " << val_name(ins.result) << " = (eshkol_mir_num_cmp(" << box_expr(op_ty(0), op_str(0)) << ", " << box_expr(op_ty(1), op_str(1)) << ") < 0);\n";
+                        else
+                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << " < " << op_str(1) << ");\n";
                         break;
                     case MirOp::Gt:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(0) << " > " << op_str(1) << ");\n";
+                        if (op_ty(0) == MirType::Value || op_ty(1) == MirType::Value)
+                            os << "    " << val_name(ins.result) << " = (eshkol_mir_num_cmp(" << box_expr(op_ty(0), op_str(0)) << ", " << box_expr(op_ty(1), op_str(1)) << ") > 0);\n";
+                        else
+                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << " > " << op_str(1) << ");\n";
                         break;
                     case MirOp::Le:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(0) << " <= " << op_str(1) << ");\n";
+                        if (op_ty(0) == MirType::Value || op_ty(1) == MirType::Value)
+                            os << "    " << val_name(ins.result) << " = (eshkol_mir_num_cmp(" << box_expr(op_ty(0), op_str(0)) << ", " << box_expr(op_ty(1), op_str(1)) << ") <= 0);\n";
+                        else
+                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << " <= " << op_str(1) << ");\n";
                         break;
                     case MirOp::Ge:
-                        os << "    " << val_name(ins.result) << " = (" << op_str(0) << " >= " << op_str(1) << ");\n";
+                        if (op_ty(0) == MirType::Value || op_ty(1) == MirType::Value)
+                            os << "    " << val_name(ins.result) << " = (eshkol_mir_num_cmp(" << box_expr(op_ty(0), op_str(0)) << ", " << box_expr(op_ty(1), op_str(1)) << ") >= 0);\n";
+                        else
+                            os << "    " << val_name(ins.result) << " = (" << op_str(0) << " >= " << op_str(1) << ");\n";
                         break;
                     case MirOp::Not:
                         os << "    " << val_name(ins.result) << " = !(" << op_str(0) << ");\n";

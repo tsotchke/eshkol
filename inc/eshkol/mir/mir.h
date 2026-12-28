@@ -78,6 +78,9 @@ enum class MirOp : uint8_t {
     VecLen,
     IsInt,
     IsReal,
+    IsString,
+    ReadLine,
+    StringToNumber,
     /* OALR / Hybrid allocation domains */
     RegionEnter,
     RegionExit,

@@ -79,8 +79,9 @@ public:
                     pending_fns.push_back(PendingFn{fid, init->id, rn->place, out_mod.functions[fid].name});
                     continue;
                 }
-                /* Detect float-valued vector literals #(0.0 10.0 ...) */
-                if (init && init->kind == HirKind::Call && init->text == "vector") {
+                /* Detect float-valued vector literals #(0.0 10.0 ...) or (make-vector n 0.0) */
+                if (init && init->kind == HirKind::Call &&
+                    (init->text == "vector" || init->text == "make-vector")) {
                     for (HirNodeId eid : init->children) {
                         const HirNode* en = hmod_.node(eid);
                         if (en && en->kind == HirKind::LiteralFloat) {
@@ -111,7 +112,10 @@ public:
                     if (fit != fn_by_name_.end()) {
                         MirFunction& callee = out_mod.functions[fit->second];
                         for (size_t k = 0; k < nd.children.size() && k < callee.params.size(); ++k) {
-                            if (infer_expr_type(nd.children[k]) == MirType::F64) {
+                            MirType aty = infer_expr_type(nd.children[k]);
+                            if (aty == MirType::Value) {
+                                callee.params[k].type = MirType::Value;
+                            } else if (aty == MirType::F64 && callee.params[k].type != MirType::Value) {
                                 callee.params[k].type = MirType::F64;
                             }
                         }
@@ -239,7 +243,8 @@ private:
                 if (fit != fn_by_name_.end() && cur_mod_) {
                     return cur_mod_->functions[fit->second].return_type;
                 }
-                if (n->text == "vector" || n->text == "make-vector") return MirType::Value;
+                if (n->text == "vector" || n->text == "make-vector" ||
+                    n->text == "read-line" || n->text == "string->number") return MirType::Value;
                 if (n->text == "vector-length") return MirType::I64;
                 if (n->text == "vector-ref") {
                     if (!n->children.empty()) {
@@ -256,7 +261,7 @@ private:
                 }
                 if (n->text == "=" || n->text == "<" || n->text == ">" ||
                     n->text == "<=" || n->text == ">=" || n->text == "not" ||
-                    n->text == "integer?" || n->text == "real?") {
+                    n->text == "integer?" || n->text == "real?" || n->text == "string?") {
                     return MirType::Bool;
                 }
                 for (HirNodeId cid : n->children) {
@@ -709,7 +714,12 @@ private:
                     full_args.push_back(emit_load_local(cap_slot));
                 }
             }
-            for (MirValueId av : args) full_args.push_back(av);
+            for (MirValueId av : args) {
+                MirType expected = (full_args.size() < callee.params.size())
+                                       ? callee.params[full_args.size()].type
+                                       : type_of(av);
+                full_args.push_back(coerce_to_type(av, expected));
+            }
             if (full_args.size() != callee.params.size()) {
                 fail("HirLowerMIR: arity mismatch calling '" + op + "'");
                 return kInvalidMirValue;
@@ -781,6 +791,7 @@ private:
             return emit_instr(MirOp::VecCreate, MirType::Value, args);
         }
         if (op == "make-vector" && (args.size() == 1 || args.size() == 2)) {
+            args[0] = coerce_to_type(args[0], MirType::I64);
             if (args.size() == 1) args.push_back(emit_const_i64(0));
             return emit_instr(MirOp::VecMake, MirType::Value, args);
         }
@@ -788,6 +799,7 @@ private:
             return emit_instr(MirOp::VecLen, MirType::I64, args);
         }
         if (op == "vector-ref" && args.size() == 2) {
+            args[1] = coerce_to_type(args[1], MirType::I64);
             bool is_f64 = false;
             if (!n->children.empty()) {
                 const HirNode* vn = hmod_.node(n->children[0]);
@@ -799,6 +811,7 @@ private:
                               is_f64 ? MirType::F64 : MirType::I64, args);
         }
         if (op == "vector-set!" && args.size() == 3) {
+            args[1] = coerce_to_type(args[1], MirType::I64);
             emit_instr(MirOp::VecSet, MirType::Void, args);
             return emit_const_i64(0);
         }
@@ -807,6 +820,15 @@ private:
         }
         if (op == "real?" && args.size() == 1) {
             return emit_instr(MirOp::IsReal, MirType::Bool, args);
+        }
+        if (op == "string?" && args.size() == 1) {
+            return emit_instr(MirOp::IsString, MirType::Bool, args);
+        }
+        if (op == "read-line" && args.empty()) {
+            return emit_instr(MirOp::ReadLine, MirType::Value, {});
+        }
+        if (op == "string->number" && args.size() == 1) {
+            return emit_instr(MirOp::StringToNumber, MirType::Value, args);
         }
         if (op == "display" && args.size() == 1) {
             emit_instr(MirOp::Display, MirType::Void, args);
@@ -1012,12 +1034,13 @@ private:
                             /* Keep integer index params (like `i` in (model i b)) in place_to_local_
                              * when non-differentiated, and also bind in dual_env. */
                             const HirNode* arg_n = hmod_.node(n->children[i]);
-                            bool is_int_idx = (cur_mod_->functions[fit->second].params[i].type == MirType::I64);
-                            if (is_int_idx && arg_n && arg_n->kind == HirKind::Var &&
+                            MirType pty = cur_mod_->functions[fit->second].params[i].type;
+                            bool is_non_diff_param = (pty == MirType::I64 || pty == MirType::Value);
+                            if (is_non_diff_param && arg_n && arg_n->kind == HirKind::Var &&
                                 !dual_env.count(arg_n->place)) {
                                 MirValueId iv = lower_expr(n->children[i], false);
                                 if (!ok_) return {kInvalidMirValue, kInvalidMirValue};
-                                MirLocalId slot = cur_fn_->add_local(ln->bindings[i].name, MirType::I64);
+                                MirLocalId slot = cur_fn_->add_local(ln->bindings[i].name, type_of(iv));
                                 place_to_local_[ln->bindings[i].place] = slot;
                                 emit_store_local(slot, iv);
                             } else {

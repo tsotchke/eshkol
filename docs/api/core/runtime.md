@@ -449,7 +449,7 @@ Push a new frame onto the current thread's Eshkol-level call stack. Codegen emit
 void eshkol_frame_pop(void);
 ```
 
-Pop the most recently pushed frame from the current thread's Eshkol-level call stack. A no-op if the stack is already empty (beyond clearing the overflow marker once depth has unwound below the cap).
+Pop the most recently pushed frame from the current thread's Eshkol-level call stack. Pops unwind omitted frames before stored frames. The truncation marker clears with the last omitted frame. Popping an empty stack is a no-op.
 
 ### `eshkol_frame_stack_depth`
 

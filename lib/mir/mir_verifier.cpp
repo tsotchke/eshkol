@@ -53,6 +53,9 @@ const char* mir_op_name(MirOp op) noexcept {
         case MirOp::VecLen:       return "vec.len";
         case MirOp::IsInt:        return "is.int";
         case MirOp::IsReal:       return "is.real";
+        case MirOp::IsString:     return "is.string";
+        case MirOp::ReadLine:     return "io.read_line";
+        case MirOp::StringToNumber: return "str.to_number";
         case MirOp::RegionEnter:  return "region.enter";
         case MirOp::RegionExit:   return "region.exit";
         case MirOp::Alloc:        return "alloc";

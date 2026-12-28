@@ -15,7 +15,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -188,6 +190,74 @@ static inline int64_t eshkol_mir_scheme_modulo(int64_t a, int64_t b) {
     int64_t r = a % b;
     if (r != 0 && ((r < 0) != (b < 0))) r += b;
     return r;
+}
+
+static inline int64_t eshkol_mir_as_i64(eshkol_mir_val_t v) {
+    if (v.tag == ESHKOL_MIR_TAG_INT64) return v.as.i64;
+    if (v.tag == ESHKOL_MIR_TAG_FLOAT64) return (int64_t)v.as.f64;
+    return 0;
+}
+
+static inline double eshkol_mir_as_f64(eshkol_mir_val_t v) {
+    if (v.tag == ESHKOL_MIR_TAG_FLOAT64) return v.as.f64;
+    if (v.tag == ESHKOL_MIR_TAG_INT64) return (double)v.as.i64;
+    return 0.0;
+}
+
+static inline int eshkol_mir_num_cmp(eshkol_mir_val_t a, eshkol_mir_val_t b) {
+    if (a.tag == ESHKOL_MIR_TAG_INT64 && b.tag == ESHKOL_MIR_TAG_INT64) {
+        return (a.as.i64 < b.as.i64) ? -1 : ((a.as.i64 > b.as.i64) ? 1 : 0);
+    }
+    double da = eshkol_mir_as_f64(a);
+    double db = eshkol_mir_as_f64(b);
+    return (da < db) ? -1 : ((da > db) ? 1 : 0);
+}
+
+static inline eshkol_mir_val_t eshkol_mir_read_line(void) {
+    size_t cap = 128u;
+    size_t len = 0u;
+    char* buf = (char*)malloc(cap);
+    if (!buf) return eshkol_mir_make_bool(false);
+    int ch = 0;
+    while ((ch = fgetc(stdin)) != EOF) {
+        if (ch == '\n') break;
+        if (len + 1u >= cap) {
+            cap *= 2u;
+            char* nb = (char*)realloc(buf, cap);
+            if (!nb) { free(buf); return eshkol_mir_make_bool(false); }
+            buf = nb;
+        }
+        buf[len++] = (char)ch;
+    }
+    if (ch == EOF && len == 0u) {
+        free(buf);
+        return eshkol_mir_make_bool(false);
+    }
+    if (len > 0u && buf[len - 1u] == '\r') --len;
+    buf[len] = '\0';
+    return eshkol_mir_make_str(buf);
+}
+
+static inline eshkol_mir_val_t eshkol_mir_string_to_number(eshkol_mir_val_t v) {
+    if (v.tag != ESHKOL_MIR_TAG_STRING || !v.as.str) return eshkol_mir_make_bool(false);
+    const char* s = v.as.str;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') ++s;
+    if (*s == '\0') return eshkol_mir_make_bool(false);
+    char* end_i = NULL;
+    long long iv = strtoll(s, &end_i, 10);
+    if (end_i && end_i != s) {
+        const char* p = end_i;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+        if (*p == '\0') return eshkol_mir_make_i64((int64_t)iv);
+    }
+    char* end_d = NULL;
+    double dv = strtod(s, &end_d);
+    if (end_d && end_d != s) {
+        const char* p = end_d;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+        if (*p == '\0' && dv == dv) return eshkol_mir_make_f64(dv);
+    }
+    return eshkol_mir_make_bool(false);
 }
 
 typedef struct eshkol_mir_results {

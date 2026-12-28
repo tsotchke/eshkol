@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Executable MIR & LLVM-Free ISO C11 AOT Backend (`ADR-0067` Phases 1–5):**
+  Added `-DESHKOL_ENABLE_LLVM=OFF` portable build (`eshkol-portable` +
+  `--compile-c11`), verified Executable MIR (`MirLowerC11` + `MirLowerESKB` +
+  `MirInteractive` + `MirConditionSystem`), O(1)-stack self and mutual
+  tail-call trampolines, exact Dual-Number Forward-Mode AD directly in MIR, and
+  `read-line` / `string?` / `string->number` / vector support compiling full
+  unmodified Fieldbook native CLI binaries in ~0.5s with zero LLVM.
+- **Embedded SQLite FTS5 & CUDA Blackwell targets (#1030, #1031):** Enabled
+  `SQLITE_ENABLE_FTS5=1` on embedded `eshkol-agent-sqlite3` (#1030) and added
+  Blackwell `SM 100/120/121` to default `ESHKOL_CUDA_ARCHITECTURES` with CMake
+  resolution tests (#1031) (contributed by Richard Hoekstra).
 - **OALR ABI v2 default (`ADR-0012` Stages 0–6, #1025):** Flipped
   `ESHKOL_MEMORY_ABI_V2=ON` as the default 32-byte / 16-byte-aligned object
   header (with `-DESHKOL_MEMORY_ABI_V2=OFF` rollback verified), reconciled
@@ -62,6 +73,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   top-level `%reverse-loop` helper to eliminate per-call closure retention during
   long-running workloads (reported and validated by Richard Hoekstra alongside
   `#997`, `#1006`, `#1007`, and bit-for-bit native `eshkol-blc` self-reproduction).
+- **Stack-overflow frame-trace unwinding, `-r -n` linker error propagation, and
+  3-engine `(symbol? '?x)` parity (#1028, #1029):** Preserved stored source
+  frames while unwinding omitted overflow frames in `runtime_frame_trace.cpp`
+  (#1028, contributed by Richard Hoekstra); propagated fatal link-stage failure
+  status (`kCacheBuildLinkFailureExit`) from the direct executable build path so
+  `eshkol-run -r -n` never masks linker errors with silent JIT fallback (#1029);
+  aligned VM and WebAssembly `symbol?` and `type-of` with native JIT/AOT so
+  quoted logic variables (`'?x`) report `logic-var?` = `#t` and `symbol?` = `#f`
+  consistently across all three engines.
 - **Cross-engine parser, codegen, AD, and runtime hardening:** Fixed quoted
   `->`/`:` symbol parsing, shadowed unary/multi-arg `move` and lexical `match`
   dispatch, variadic tail recursion, first-class `format` / `apply format`,

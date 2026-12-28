@@ -554,11 +554,44 @@ static void test_fieldbook_model_kernel_and_ad_c11() {
           "fb_model: exact JSON & AD sensitivity=2.5, got: " + out);
 }
 
+static void test_string_to_number_and_pred_c11() {
+    const std::string src =
+        "(let ((a (string->number \"42\")) (b (string->number \"3.5\")) (bad (string->number \"nope\"))) "
+        "  (if (and (string? \"ok\") (not (string? a)) (integer? a) (real? b) (not bad)) "
+        "      (display (+ 0.0 a b)) (display -1.0))) "
+        "(newline)";
+    auto forms = parse_source(src);
+    CHECK(!forms.empty(), "str2num: parse");
+    HirElaborator elab;
+    HirModule hm = elab.elaborate(forms);
+    HirVerifier hv;
+    CHECK(hv.verify(hm).ok, "str2num: HIR verify");
+    HirEraser eraser;
+    hm = eraser.erase(hm);
+    HirLowerMIR lowerer;
+    auto mres = lowerer.lower(hm, MirDialect::Scheme);
+    CHECK(mres.ok, "str2num: HIR->MIR (" + mres.error + ")");
+    if (!mres.ok) return;
+    MirLowerC11 c11;
+    MirC11EmitOptions opts;
+    opts.emit_main = true;
+    opts.print_entry_result = false;
+    auto cres = c11.emit(mres.module, opts);
+    CHECK(cres.ok, "str2num: MIR->C11 (" + cres.error + ")");
+    if (!cres.ok) return;
+    std::string out;
+    int ec = -1;
+    CHECK(run_c11_aot_ex(cres.c_source, "str2num_pred", out, ec), "str2num: C11 compile+run");
+    CHECK(ec == 0, "str2num: exit 0");
+    CHECK(out.find("45.5") != std::string::npos, "str2num: expected 45.5, got: " + out);
+}
+
 int main() {
     test_mir_verifier_invariants();
     test_interactive_runtime_phase5();
     test_fieldbook_compare_kernel_c11();
     test_fieldbook_model_kernel_and_ad_c11();
+    test_string_to_number_and_pred_c11();
 
     /* Differential tests: MIR->C11 AOT vs Production Hosted ESKB VM */
     check_differential_int("arith_basic", "(+ (* 6 7) (- 10 3))", 49);
