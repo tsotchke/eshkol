@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define ESHKOL_DOC_PACK_HASH "05bd43a4d39ed053ce4c360d323a62fabc34b6a391ed58bd58c231f47d7a35bf"
+#define ESHKOL_DOC_PACK_HASH "ced3cff2260886d89d4f31211a1a51d01377b52cee203c1edca258af2e99194d"
 #define ESHKOL_DOC_PACK_BUILTIN_COUNT 1144u
 #define ESHKOL_DOC_PACK_SPECIAL_FORM_COUNT 122u
 #define ESHKOL_DOC_PACK_PRELUDE_COUNT 877u
@@ -1692,7 +1692,7 @@ static const eshkol_doc_entry_t kEshkolEmbeddedDocs[] = {
     {"tensor-save", "builtin", "tensor_ad", 2, 2, "vm,native_llvm", "", "", "(tensor-save arg1 arg2)", "Builtin in category 'tensor_ad'.", ""},
     {"tensor-scale", "builtin", "tensor_ad", 2, 2, "vm,native_llvm", "", "", "(tensor-scale arg1 arg2)", "Builtin in category 'tensor_ad'.", ""},
     {"tensor-set", "builtin", "tensor_ad", 0, 0, "vm,native_llvm", "", "", "(tensor-set)", "Builtin in category 'tensor_ad'.", ""},
-    {"tensor-set!", "builtin", "tensor_ad", 3, 3, "vm,native_llvm", "", "", "(tensor-set! t value idx ...)", "Set element at indices", "(tensor-set! t 10 0 1)"},
+    {"tensor-set!", "builtin", "tensor_ad", 3, 3, "vm,native_llvm", "", "", "(tensor-set! t idx ... value)", "Set element at indices", "(tensor-set! t 0 1 10)"},
     {"tensor-shape", "builtin", "tensor_ad", 1, 1, "vm,native_llvm", "", "", "(tensor-shape t)", "Get dimensions of tensor", "(tensor-shape t) => (2 3)"},
     {"tensor-sin", "builtin", "tensor_ad", 1, 1, "vm,native_llvm", "", "", "(tensor-sin arg1)", "Builtin in category 'tensor_ad'.", ""},
     {"tensor-solve", "builtin", "tensor_ad", 0, 0, "vm,native_llvm", "", "", "(tensor-solve)", "Builtin in category 'tensor_ad'.", ""},

@@ -5358,6 +5358,51 @@
         "^START ",
         "^OBS "
       ]
+    },
+    {
+      "path": "examples/retnet_paged_memory_lm.esk",
+      "source_sha256": "02c8674dfe3e14731a5fdf2b11dda88e5db512d0e37ebb9e7bb6a007991f0933",
+      "title": "RetNet multi-scale linear retention + sparse top-k paged memory + nGPT byte-level LM",
+      "kind": "example",
+      "purpose": "Train and validate a self-contained byte-level language model in pure Eshkol combining multi-scale RetNet linear retention, sparse top-k persistent memory slots, and nGPT hyperspherical residuals, with machine-checked parallel-vs-O(1)-recurrent equivalence and O(1)-state autoregressive generation.",
+      "algorithm": "Multi-head linear retention with per-head decay rates gamma_h in {0.85, 0.92, 0.96, 0.985} via parallel BLAS (M_h * (Q_h K_h^T)) V_h during training and exact O(1) recurrent state S_h <- gamma_h S_h + k_t^T v_t during autoregressive inference; sparse top-k (k=2 of 8) persistent associative memory; nGPT unit-norm spherical residual mixing; full-parameter exact reverse-mode backpropagation with mini-batch AdamW and linear warmup + cosine LR decay.",
+      "domain": "Byte-level language modeling (vocab=256, dim=64, heads=4, layers=2, pages=8, top-k=2, seq=32) on a built-in multi-story corpus with a disjoint 20% held-out validation split, or an optional CLI text file path.",
+      "arithmetic": "IEEE-754 double-precision tensors with BLAS matmul, exact reverse-mode gradients, and AdamW updates.",
+      "validation": "Checks parallel-vs-O(1)-recurrent max |diff| < 1e-10 (measured 2.22e-16), strict training loss reduction, strict held-out validation loss reduction vs untrained baseline, and O(1) recurrent text generation; prints RESULT: ALL PASS and Failed: 0.",
+      "limitations": "Default configuration is sized for fast CPU execution (~7.5s, 66k parameters, 50 steps); larger scale requires increasing DIM/LAYERS/STEPS and supplying a larger external text corpus via CLI argument.",
+      "prerequisites": "Built eshkol-run and stdlib; zero Python or external ML framework dependencies.",
+      "review_status": "source-inspected",
+      "registrations": [],
+      "source_anchors": [
+        {
+          "line": 1,
+          "text": ";;; retnet_paged_memory_lm.esk — Byte-Level Language Model in Pure Eshkol"
+        },
+        {
+          "line": 274,
+          "text": "(define (block-forward-parallel b X T)"
+        },
+        {
+          "line": 360,
+          "text": "(define (block-step-recurrent! b x state-S)"
+        },
+        {
+          "line": 599,
+          "text": "(define (verify-parallel-vs-recurrent m)"
+        },
+        {
+          "line": 623,
+          "text": "(define (generate-recurrent m prompt n-gen)"
+        }
+      ],
+      "literature_review": "Combines RetNet multi-scale linear retention (Sun et al., 2023), sparse persistent key-value memory slots (Sukhbaatar et al., 2019), and nGPT hyperspherical normalization and residual interpolation (Loshchilov et al., 2024).",
+      "references": [],
+      "key_output": [
+        "^Check parallel vs O\\(1\\) recurrent",
+        "^TRAIN:",
+        "^RESULT: ALL PASS",
+        "^Failed: 0$"
+      ]
     }
   ],
   "runner_contract": {

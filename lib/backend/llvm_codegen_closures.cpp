@@ -2745,28 +2745,27 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         //      binding stores and conditional set! stores) and LoadInst now
                         //      operates directly on arena_storage instead of the abandoned
                         //      stack slot.
-                        AllocaInst* stack_alloca = dyn_cast<AllocaInst>(var_value);
-                        Instruction* seed_store = nullptr;
-                        if (stack_alloca) {
-                            for (User* u : stack_alloca->users()) {
-                                if (StoreInst* si = dyn_cast<StoreInst>(u)) {
-                                    if (si->getPointerOperand() == stack_alloca) {
-                                        seed_store = si;
-                                        break;
-                                    }
+                        AllocaInst* stack_alloca = cast<AllocaInst>(var_value);
+                        // Pick the earliest StoreInst in stack_alloca's own basic block
+                        // (LLVM users() is LIFO, so taking the first StoreInst can pick
+                        // a non-dominating store inside a conditional branch/loop).
+                        Instruction* dom_seed_store = nullptr;
+                        BasicBlock* alloca_bb = stack_alloca->getParent();
+                        for (Instruction& inst : *alloca_bb) {
+                            if (StoreInst* si = dyn_cast<StoreInst>(&inst)) {
+                                if (si->getPointerOperand() == stack_alloca) {
+                                    dom_seed_store = si;
+                                    break;
                                 }
                             }
                         }
 
                         IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
-                        if (seed_store) {
-                            Instruction* next = seed_store->getNextNode();
-                            if (next) {
-                                builder->SetInsertPoint(next);
-                            } else {
-                                builder->SetInsertPoint(seed_store->getParent(),
-                                    seed_store->getParent()->end());
-                            }
+                        Instruction* insert_after = dom_seed_store ? dom_seed_store : static_cast<Instruction*>(stack_alloca);
+                        if (Instruction* next = insert_after->getNextNode()) {
+                            builder->SetInsertPoint(next);
+                        } else {
+                            builder->SetInsertPoint(alloca_bb);
                         }
 
                         Value* arena_ptr = getArenaPtr();
@@ -2774,11 +2773,19 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         Value* arena_storage = builder->CreateCall(
                             getArenaAllocateFunc(), {arena_ptr, alloc_size});
 
-                        Value* seed_val = builder->CreateLoad(
-                            tagged_value_type, var_value, var_name + "_val");
-                        builder->CreateStore(seed_val, arena_storage);
+                        if (dom_seed_store) {
+                            Value* seed_val = builder->CreateLoad(
+                                tagged_value_type, var_value, var_name + "_val");
+                            builder->CreateStore(seed_val, arena_storage);
+                        }
 
                         builder->restoreIP(saved_ip);
+
+                        if (!dom_seed_store) {
+                            Value* seed_val = builder->CreateLoad(
+                                tagged_value_type, var_value, var_name + "_val");
+                            builder->CreateStore(seed_val, arena_storage);
+                        }
 
                         symbol_table[var_name] = arena_storage;
 
@@ -3326,9 +3333,58 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
             // procedure and vice versa.
             if (isa<AllocaInst>(outer_val) &&
                 (loop_escapes || astSetsVar(op->let_op.body, fv))) {
+                AllocaInst* outer_alloca = cast<AllocaInst>(outer_val);
+                const auto& tco_params = binding_->getTCOContext().param_allocas;
+                std::string aname = outer_alloca->getName().str();
+                const bool is_tco_param =
+                    std::find(tco_params.begin(), tco_params.end(), outer_val) != tco_params.end() ||
+                    (aname.size() >= 4 && aname.substr(aname.size() - 4) == "_tco");
+
+                if (is_tco_param) {
+                    // TCO param allocas are updated in-place by the enclosing loop's
+                    // tail calls; never rebind symbol_table[fv] away from outer_alloca!
+                    // If this inner loop escapes or mutates fv, snapshot into a fresh
+                    // per-iteration arena cell at the current insertion point.
+                    Value* arena_ptr = getArenaPtr();
+                    Value* arena_storage = builder->CreateCall(
+                        getArenaAllocateFunc(), {arena_ptr, sizeConst(16)});
+                    builder->CreateStore(
+                        builder->CreateLoad(tagged_value_type, outer_val), arena_storage);
+                    fv_shared = true;
+                    capture_outer_ptrs.push_back(arena_storage);
+                    continue;
+                }
+
+                // Non-TCO let alloca: insert arena_storage in outer_alloca's own basic
+                // block so it dominates every subsequent use of `fv` in the enclosing
+                // function even when this named-let is nested inside an if/when branch.
+                Instruction* dom_seed_store = nullptr;
+                BasicBlock* alloca_bb = outer_alloca->getParent();
+                for (Instruction& inst : *alloca_bb) {
+                    if (StoreInst* si = dyn_cast<StoreInst>(&inst)) {
+                        if (si->getPointerOperand() == outer_alloca) {
+                            dom_seed_store = si;
+                            break;
+                        }
+                    }
+                }
+                IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
+                Instruction* insert_after = dom_seed_store ? dom_seed_store
+                                                           : static_cast<Instruction*>(outer_alloca);
+                if (Instruction* next = insert_after->getNextNode()) {
+                    builder->SetInsertPoint(next);
+                } else {
+                    builder->SetInsertPoint(alloca_bb);
+                }
                 Value* arena_ptr = getArenaPtr();
                 Value* arena_storage = builder->CreateCall(
                     getArenaAllocateFunc(), {arena_ptr, sizeConst(16)});
+                if (dom_seed_store) {
+                    builder->CreateStore(
+                        builder->CreateLoad(tagged_value_type, outer_val), arena_storage);
+                }
+                builder->restoreIP(saved_ip);
+                // Always sync current value at loop entry (covers prior mutations).
                 builder->CreateStore(
                     builder->CreateLoad(tagged_value_type, outer_val), arena_storage);
                 symbol_table[fv] = arena_storage;

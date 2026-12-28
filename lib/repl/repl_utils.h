@@ -793,7 +793,7 @@ inline const std::vector<FunctionDoc>& get_function_docs() {
         {"tensor-shape", "(tensor-shape t)", "Get dimensions of tensor", "(tensor-shape t) => (2 3)"},
         {"tensor-rank", "(tensor-rank t)", "Get number of dimensions", "(tensor-rank t) => 2"},
         {"tensor-ref", "(tensor-ref t idx ...)", "Get element at indices", "(tensor-ref t 0 1) => 2"},
-        {"tensor-set!", "(tensor-set! t value idx ...)", "Set element at indices", "(tensor-set! t 10 0 1)"},
+        {"tensor-set!", "(tensor-set! t idx ... value)", "Set element at indices", "(tensor-set! t 0 1 10)"},
         {"tensor-add", "(tensor-add t1 t2)", "Element-wise addition", "(tensor-add t1 t2)"},
         {"tensor-dot", "(tensor-dot t1 t2)", "Dot product / matrix multiply", "(tensor-dot t1 t2)"},
     };
