@@ -35,6 +35,7 @@ public:
         size_t max_terms = 40000;      ///< bound on the number of terms built per hole
         size_t max_reported = 6;       ///< candidates listed in the diagnostic
         size_t max_validations = 400;  ///< candidates offered to the checker per hole
+        bool fail_on_ambiguous = false; ///< fail closed on >1 candidate (enabled under --strict-types)
     };
 
     struct Report {

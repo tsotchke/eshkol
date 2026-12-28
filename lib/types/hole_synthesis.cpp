@@ -346,7 +346,7 @@ size_t HoleSynthesizer::fill(const char* source_file, const char* source_text) {
             ++unfilled;
             continue;
         }
-        if (r.candidates.size() > 1) {
+        if (options_.fail_on_ambiguous && r.candidates.size() > 1) {
             std::string all_cands;
             for (size_t i = 0; i < r.candidates.size(); ++i) {
                 all_cands += (i > 0 ? ", " : "") + r.candidates[i];
@@ -363,11 +363,13 @@ size_t HoleSynthesizer::fill(const char* source_file, const char* source_text) {
         filled.line = node->line;
         filled.column = node->column;
         filled.source_file_id = node->source_file_id;
+        std::string others;
+        for (size_t i = 1; i < r.candidates.size(); ++i) others += (i > 1 ? ", " : "") + r.candidates[i];
         // Candidates are written with internal (renamed) binder names; the
         // diagnostic shows the names as they are spelled in the source.
         const std::string shown = eshkol_syntax_source_text(
             "synthesis hole ??" + where + " : " + r.expected_name + " filled with " +
-            r.candidates.front());
+            r.candidates.front() + (others.empty() ? "" : "; other candidates: " + others));
         eshkol_warn_at(file, line, col, source_text, "%s", shown.c_str());
         *r.node = filled;
     }

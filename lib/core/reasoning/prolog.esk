@@ -603,7 +603,7 @@
               (else t))))
     (define (rebuild p s)
       (cond ((pair? p) (cons (rebuild (car p) s) (rebuild (cdr p) s)))
-            ((and (symbol? p) (logic-var? p))
+            ((logic-var? p)
              (let ((w (walk p s))) (if (eq? w p) (pl-fresh) w)))
             (else p)))
     (let ((pat (pattern goal)))

@@ -3585,7 +3585,7 @@ jobs:
           cmake --build build-nollvm -j4
       - name: Verify Zero LLVM Linkage & Run Portable Tests
         run: |
-          if ldd build-nollvm/eshkol-portable build-nollvm/eshkol-vm-standalone | grep -i llvm; then
+          if ldd build-nollvm/eshkol-portable build-nollvm/eshkol-vm-standalone | grep -iE 'libLLVM|libclang|libmlir'; then
             echo "ERROR: portable LLVM-free binary linked libLLVM!" >&2
             exit 1
           fi

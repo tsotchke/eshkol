@@ -498,7 +498,9 @@ std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeG
                 // top-level form is checked, its holes are replaced by their
                 // best well-typed completions and the form is checked again,
                 // so code generation only ever sees the completed program.
-                eshkol::hott::HoleSynthesizer hole_synthesizer;
+                eshkol::hott::HoleSynthesizer::Options hole_opts;
+                hole_opts.fail_on_ambiguous = cfg->strict_types;
+                eshkol::hott::HoleSynthesizer hole_synthesizer(hole_opts);
                 type_checker.setHoleObserver(&hole_synthesizer);
                 size_t unfilled_holes = 0;
                 auto check_with_holes = [&](eshkol_ast_t* form) {

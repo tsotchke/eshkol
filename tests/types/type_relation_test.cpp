@@ -45,8 +45,8 @@ int main() {
                 env.makeFunctionType({BuiltinTypes::String}, BuiltinTypes::String),
                 accepts_int_returns_number),
             "concrete arrow mismatch remains rejected");
-    require(relation.isConsistent(BuiltinTypes::Invalid, BuiltinTypes::String),
-            "unresolved types remain gradual");
+    require(!relation.isConsistent(BuiltinTypes::Invalid, BuiltinTypes::String),
+            "Invalid types fail closed instead of acting gradual");
 
     const TypeId mixed = relation.join(BuiltinTypes::Int64, BuiltinTypes::String);
     require(mixed == BuiltinTypes::Value, "unrelated branch types join at Value");
