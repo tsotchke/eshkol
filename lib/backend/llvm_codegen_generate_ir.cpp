@@ -1,6 +1,7 @@
 // Copyright (C) tsotchke
 // SPDX-License-Identifier: MIT
 #include "llvm_codegen_tu_prelude.h"
+#include <eshkol/phase_time.h>
 #include <llvm/IR/Verifier.h>
 #define userGlobalStorageName ::eshkol::llvm_codegen_detail::userGlobalStorageName
 #include <eshkol/frontend/ownership.h>
@@ -483,6 +484,7 @@ std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeG
             });
 
             // ========== HoTT TYPE CHECKING PHASE ==========
+            const auto type_start = eshkol::timing::Clock::now();
             // Run type checker before code generation for gradual typing support
             // This populates type information that will be used during codegen
             {
@@ -683,6 +685,7 @@ std::pair<std::unique_ptr<Module>, std::unique_ptr<LLVMContext>> EshkolLLVMCodeG
                     }
                 }
             }
+            eshkol::timing::report("type-check", type_start);
             eshkol_debug("HoTT type checking phase complete");
 
             // SAFE ORDER: Function declarations → Function bodies → Global variables in main()
