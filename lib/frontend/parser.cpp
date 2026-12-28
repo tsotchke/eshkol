@@ -911,6 +911,45 @@ void splice_toplevel_forms(std::vector<eshkol_ast_t>& forms) {
 }
 } // namespace eshkol
 
+// Scan direct leading definitions in a body, or the binding list of
+// letrec/letrec*. Work on the current token stream and replay each token.
+static bool pending_value_match(SchemeTokenizer& tokenizer, bool definitions) {
+    if (tokenizer.lexicalMatch()) return true;
+    std::vector<Token> consumed;
+    auto next = [&]() {
+        Token t = tokenizer.nextToken();
+        consumed.push_back(t);
+        return t;
+    };
+    bool found = false;
+    for (;;) {
+        Token start = next();
+        if (start.type != TOKEN_LPAREN) break;
+        Token name = next();
+        if (definitions) {
+            if (name.type != TOKEN_SYMBOL || name.value != "define") break;
+            name = next();
+            if (name.type == TOKEN_LPAREN) name = next();
+        }
+        if (name.type != TOKEN_SYMBOL) break;
+        if (name.value == "match") { found = true; break; }
+        // Skip this binding/definition as a balanced sequence of tokens.
+        // A function signature may have consumed an additional opening "(".
+        size_t level = definitions && consumed.size() >= 2 &&
+            consumed[consumed.size()-2].type == TOKEN_LPAREN ? 2 : 1;
+        bool done = false;
+        while (level) {
+            Token t = next();
+            if (t.type == TOKEN_EOF) { done = true; break; }
+            if (t.type == TOKEN_LPAREN || t.type == TOKEN_VECTOR_START) ++level;
+            else if (t.type == TOKEN_RPAREN) --level;
+        }
+        if (done) break;
+    }
+    for (auto i = consumed.rbegin(); i != consumed.rend(); ++i) tokenizer.pushBack(*i);
+    return found;
+}
+
 static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
     eshkol_ast_t ast = {};  // Zero-initialize all fields
     // Consume the top-level-form flag before anything nested is parsed.

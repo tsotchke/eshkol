@@ -192,6 +192,9 @@ public:
             : tokenizer_(tokenizer), active_(enabled) {
             if (active_) ++tokenizer_.lexical_match_depth_;
         }
+        void activate() {
+            if (!active_) { ++tokenizer_.lexical_match_depth_; active_ = true; }
+        }
         ~MatchValueScope() { if (active_) --tokenizer_.lexical_match_depth_; }
         MatchValueScope(const MatchValueScope&) = delete;
         MatchValueScope& operator=(const MatchValueScope&) = delete;

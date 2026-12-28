@@ -875,13 +875,23 @@ static void compile_form_let(FuncChunk* c, Node* node, int tail) {
                 /* Wrap value in a 1-element vector (box) */
                 chunk_emit(c, OP_VEC_CREATE, 1);
             }
-            (void)add_local(c, vname);
-            if (box) {
-                /* Mark this local as boxed */
-                c->locals[c->n_locals - 1].boxed = 1;
+            // Keep the actual stack slot and its boxing decision, but no
+            // pending name may shadow an outer value or a syntax binding.
+            const int slot = add_local(c, vname);
+            if (slot < 0) {
+                vm_compile_error("cannot allocate parallel let binding", vname);
+                c->n_locals = saved_locals;
+                free(body_nodes);
+                --c->scope_depth;
+                return;
             }
+            c->locals[slot].boxed = box;
+            c->locals[slot].compiler_temporary = 1;
         }
     }
+    // All the value expressions have been compiled in the outer scope.
+    for (int i = saved_locals; i < c->n_locals; ++i)
+        c->locals[i].compiler_temporary = 0;
     /* A tail transfer performs the local cleanup while reusing this frame. */
     vm_compile_scope_body(c, node, 2, saved_locals, tail);
     free(body_nodes);

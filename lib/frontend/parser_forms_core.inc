@@ -266,7 +266,7 @@
                     if (arg.type == ESHKOL_VAR && arg.variable.id &&
                         std::string_view(arg.variable.id) == "match") binds_match = true;
                 }
-                SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match);
+                SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match || pending_value_match(tokenizer, true));
                 // Parse function body (can be multiple expressions)
                 std::vector<eshkol_ast_t> body_expressions;
                 bool has_modifier_tail = false;
@@ -817,7 +817,7 @@
             for (const auto& arg : params)
                 if (arg.type == ESHKOL_VAR && arg.variable.id &&
                     std::string_view(arg.variable.id) == "match") binds_match = true;
-            SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match);
+            SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match || pending_value_match(tokenizer, true));
             // Parse lambda body (can be multiple expressions with internal defines)
             std::vector<eshkol_ast_t> body_expressions;
 
@@ -936,6 +936,10 @@
             std::vector<eshkol_ast_t> bindings;
             std::vector<hott_type_expr_t*> binding_types;
 
+            const bool recursive_scope = ast.operation.op == ESHKOL_LETREC_OP ||
+                                         ast.operation.op == ESHKOL_LETREC_STAR_OP;
+            SchemeTokenizer::MatchValueScope initializers(tokenizer,
+                recursive_scope && pending_value_match(tokenizer, false));
             // Parse each binding: (variable value) or (variable : type value)
             while (true) {
                 token = tokenizer.nextToken();
@@ -1001,6 +1005,9 @@
                 binding.cons_cell.cdr = eshkol::frontend::ast_storage_new<eshkol_ast_t>();
                 *binding.cons_cell.cdr = val_ast;
 
+                if (ast.operation.op == ESHKOL_LET_STAR_OP && var_ast.variable.id &&
+                    std::string_view(var_ast.variable.id) == "match")
+                    initializers.activate(); // only subsequent RHSs and the body
                 bindings.push_back(binding);
                 binding_types.push_back(binding_type);  // May be nullptr if no annotation
             }
@@ -1013,7 +1020,7 @@
                 if (variable && variable->type == ESHKOL_VAR && variable->variable.id &&
                     std::string_view(variable->variable.id) == "match") binds_match = true;
             }
-            SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match);
+            SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match || pending_value_match(tokenizer, true));
             // Parse body expressions (can be multiple, like in define)
             std::vector<eshkol_ast_t> body_expressions;
             
