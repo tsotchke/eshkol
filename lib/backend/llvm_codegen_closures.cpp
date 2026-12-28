@@ -2763,7 +2763,41 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
 
                         IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
                         BasicBlock* alloca_bb = stack_alloca->getParent();
-                        if (Instruction* next = stack_alloca->getNextNode()) {
+                        Function* alloca_fn = alloca_bb->getParent();
+                        bool has_write_in_alloca_bb = false;
+                        for (StoreInst* si : prior_stores) {
+                            if (si->getParent() == alloca_bb) {
+                                has_write_in_alloca_bb = true;
+                                break;
+                            }
+                        }
+                        if (!has_write_in_alloca_bb) {
+                            for (CallInst* ci : prior_calls) {
+                                if (ci->getParent() == alloca_bb) {
+                                    has_write_in_alloca_bb = true;
+                                    break;
+                                }
+                            }
+                        }
+                        // If stack_alloca was hoisted to the function entry block (e.g.
+                        // BindingCodegen::let inside a TCO loop) while all writes live in
+                        // a later block, anchor arena_storage at the binding's earliest
+                        // store (inside the loop body) rather than entry_block so each
+                        // TCO iteration gets a fresh arena cell instead of overwriting
+                        // closures captured by earlier iterations.
+                        StoreInst* hoisted_init_store = nullptr;
+                        if (alloca_fn && alloca_bb == &alloca_fn->getEntryBlock() &&
+                            !has_write_in_alloca_bb && !prior_stores.empty()) {
+                            hoisted_init_store = prior_stores.back();
+                        }
+
+                        if (hoisted_init_store) {
+                            if (Instruction* next = hoisted_init_store->getNextNode()) {
+                                builder->SetInsertPoint(next);
+                            } else {
+                                builder->SetInsertPoint(hoisted_init_store->getParent());
+                            }
+                        } else if (Instruction* next = stack_alloca->getNextNode()) {
                             builder->SetInsertPoint(next);
                         } else {
                             builder->SetInsertPoint(alloca_bb);
@@ -2777,7 +2811,11 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         // Mirror every prior store and out-param call to stack_alloca into
                         // arena_storage so ALL control-flow paths — including sibling
                         // if/else branches and guard handlers — observe the exact live binding.
+                        if (hoisted_init_store) {
+                            builder->CreateStore(hoisted_init_store->getValueOperand(), arena_storage);
+                        }
                         for (StoreInst* si : prior_stores) {
+                            if (si == hoisted_init_store) continue;
                             if (Instruction* next = si->getNextNode()) {
                                 builder->SetInsertPoint(next);
                             } else {
@@ -3383,7 +3421,34 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                 }
                 IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
                 BasicBlock* alloca_bb = outer_alloca->getParent();
-                if (Instruction* next = outer_alloca->getNextNode()) {
+                Function* alloca_fn = alloca_bb->getParent();
+                bool has_write_in_alloca_bb = false;
+                for (StoreInst* si : prior_stores) {
+                    if (si->getParent() == alloca_bb) {
+                        has_write_in_alloca_bb = true;
+                        break;
+                    }
+                }
+                if (!has_write_in_alloca_bb) {
+                    for (CallInst* ci : prior_calls) {
+                        if (ci->getParent() == alloca_bb) {
+                            has_write_in_alloca_bb = true;
+                            break;
+                        }
+                    }
+                }
+                StoreInst* hoisted_init_store = nullptr;
+                if (alloca_fn && alloca_bb == &alloca_fn->getEntryBlock() &&
+                    !has_write_in_alloca_bb && !prior_stores.empty()) {
+                    hoisted_init_store = prior_stores.back();
+                }
+                if (hoisted_init_store) {
+                    if (Instruction* next = hoisted_init_store->getNextNode()) {
+                        builder->SetInsertPoint(next);
+                    } else {
+                        builder->SetInsertPoint(hoisted_init_store->getParent());
+                    }
+                } else if (Instruction* next = outer_alloca->getNextNode()) {
                     builder->SetInsertPoint(next);
                 } else {
                     builder->SetInsertPoint(alloca_bb);
@@ -3391,7 +3456,11 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                 Value* arena_ptr = getArenaPtr();
                 Value* arena_storage = builder->CreateCall(
                     getArenaAllocateFunc(), {arena_ptr, sizeConst(16)});
+                if (hoisted_init_store) {
+                    builder->CreateStore(hoisted_init_store->getValueOperand(), arena_storage);
+                }
                 for (StoreInst* si : prior_stores) {
+                    if (si == hoisted_init_store) continue;
                     if (Instruction* next = si->getNextNode()) {
                         builder->SetInsertPoint(next);
                     } else {
