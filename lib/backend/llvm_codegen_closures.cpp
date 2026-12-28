@@ -2781,11 +2781,12 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
 
                         builder->restoreIP(saved_ip);
 
-                        if (!dom_seed_store) {
-                            Value* seed_val = builder->CreateLoad(
-                                tagged_value_type, var_value, var_name + "_val");
-                            builder->CreateStore(seed_val, arena_storage);
-                        }
+                        // Always sync the current live value from stack_alloca into
+                        // arena_storage at the capture site (covers letrec/local-define
+                        // closures stored after an initial null placeholder).
+                        Value* seed_val = builder->CreateLoad(
+                            tagged_value_type, var_value, var_name + "_val");
+                        builder->CreateStore(seed_val, arena_storage);
 
                         symbol_table[var_name] = arena_storage;
 
