@@ -1386,7 +1386,7 @@ int eshkol_compile_llvm_ir_to_executable(LLVMModuleRef module_ref, const char* f
         // the JIT and compiler process were linked correctly.
         if (!append_host_runtime_link_args(link_args)) {
             std::filesystem::remove(temp_obj);
-            return -1;
+            return -2;
         }
 
         // Add GPU frameworks/libraries (for GPU-accelerated tensor operations)
@@ -1515,12 +1515,12 @@ int eshkol_compile_llvm_ir_to_executable(LLVMModuleRef module_ref, const char* f
             eshkol_error("Linking timed out after %u seconds and was aborted "
                          "(set ESHKOL_LINK_TIMEOUT_SECONDS to adjust)",
                          link_subprocess_timeout_seconds());
-            return -1;
+            return -2;
         }
         if (result != 0) {
             std::remove(temp_obj.c_str());
             eshkol_error("Linking failed with exit code %d", result);
-            return -1;
+            return -2;
         }
 
         if (eshkol::llvm_codegen_detail::emitDebugInfo()) {

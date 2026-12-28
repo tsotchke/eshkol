@@ -1061,11 +1061,19 @@
                     eshkol_dispose_llvm_module(llvm_module);
                     return 1;
                 }
-                if (eshkol_compile_llvm_ir_to_executable(llvm_module, staged_exe.c_str(),
-                                                       lib_path_ptrs, lib_paths.size(),
-                                                       linked_lib_ptrs, linked_libs.size()) != 0) {
+                const int exe_rc = eshkol_compile_llvm_ir_to_executable(
+                    llvm_module, staged_exe.c_str(),
+                    lib_path_ptrs, lib_paths.size(),
+                    linked_lib_ptrs, linked_libs.size());
+                if (exe_rc != 0) {
                     eshkol_error("Executable compilation failed");
                     eshkol_dispose_llvm_module(llvm_module);
+                    // Preserve link-stage failure sentinel when running as the
+                    // `-r` cache-build child so linker errors are fatal rather
+                    // than silently masked by an in-process JIT fallback (#1029).
+                    if (exe_rc == -2 && running_as_cache_build_child()) {
+                        return kCacheBuildLinkFailureExit;
+                    }
                     return 1;
                 }
                 if (!owned_link_temp_objects.publish()) {
