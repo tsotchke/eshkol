@@ -13,7 +13,7 @@ import shutil
 HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "sources"
 LIB = HERE.parents[1] / "lib"
-IDENT = re.compile(r"[A-Za-z=+*/<>!?_-][A-Za-z0-9=+*/<>!?_.-]*\Z")
+IDENT = re.compile(r"[A-Za-z%=+*/<>!?_-][A-Za-z0-9%=+*/<>!?_.-]*\Z")
 MODULE = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\Z")
 # The example module sources are fixed inputs. The library modules are read from
 # this checkout; the kernel decides whether they still yield the packed files.
