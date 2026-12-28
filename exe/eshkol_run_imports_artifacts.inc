@@ -135,6 +135,7 @@ static EscapeAnalyzer g_escape_analyzer;
 
 // Forward declarations
 static void process_imports(std::vector<eshkol_ast_t>& asts, const std::string& base_dir, bool debug_mode);
+static void process_requires(std::vector<eshkol_ast_t>& asts, const std::string& base_dir, bool debug_mode);
 static void load_file_asts(const std::string& filepath, std::vector<eshkol_ast_t>& asts, bool debug_mode);
 static bool g_source_parse_failed = false;
 // ESH-0361: a required module that does not resolve on ANY search path is a hard
@@ -331,8 +332,10 @@ static void process_imports(std::vector<eshkol_ast_t>& asts, const std::string& 
             std::vector<eshkol_ast_t> file_asts;
             load_file_asts(resolved_path.string(), file_asts, debug_mode);
 
-            // Recursively process imports in the loaded file
+            // Recursively process requires and imports in the loaded file
+            // (included files inside an imported file may contain require forms).
             std::string import_dir = resolved_path.parent_path().string();
+            process_requires(file_asts, import_dir, debug_mode);
             process_imports(file_asts, import_dir, debug_mode);
 
             // Add imported ASTs (definitions from the imported file)
