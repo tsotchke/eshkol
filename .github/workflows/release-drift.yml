@@ -1,0 +1,50 @@
+name: Release drift
+
+# Runs the build-free release static preflight on every push and PR to master,
+# catching release-record, changelog, doc-front-matter, surface-count, or
+# oracle-wiring drift in seconds instead of hours into a release workflow.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release-static-preflight:
+    name: release-static-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: python -m pip install --quiet pyyaml
+
+      - name: Release preflight (preparation role, static checks)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import release_target; print(release_target.project_identity()[0])')"
+          echo "release tag from CMakeLists.txt: $tag"
+          python3 scripts/release_preflight.py --tag "$tag" --role preparation
+
+      - name: Surface counts (report)
+        run: python3 scripts/check_surface_counts.py --no-trace
+
+      - name: Configure retry wrapper self-test
+        run: python3 scripts/cmake_configure_retry.py --self-test
