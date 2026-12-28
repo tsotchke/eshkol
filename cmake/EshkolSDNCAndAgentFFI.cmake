@@ -834,7 +834,8 @@ if(ESHKOL_BUILD_AGENT_FFI)
             SQLITE_THREADSAFE=1
             SQLITE_DEFAULT_MEMSTATUS=0
             SQLITE_DQS=0
-            SQLITE_OMIT_LOAD_EXTENSION=1)
+            SQLITE_OMIT_LOAD_EXTENSION=1
+            SQLITE_ENABLE_FTS5=1)
 
         # Compression is a declared language surface, not an optional hint.
         # Build the immutable upstream zlib release and fail configuration if
