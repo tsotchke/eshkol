@@ -117,32 +117,53 @@ if [ ! -f "$BUILD_DIR/CMakeCache.txt" ] || ! grep -q '^ESHKOL_XLA_ENABLED:BOOL=O
     exit 0
 fi
 
-# S0: run compiled XLA codegen + PJRT loader + shape specialization cache tests
-for t in xla_codegen_test pjrt_loader_test shape_specialization_cache_test; do
-    if ctest --test-dir "$BUILD_DIR" -R "^${t}$" --no-tests=error --output-on-failure; then
+# S0: run compiled XLA codegen + PJRT loader (7 variants) + PJRT runtime + shape specialization cache
+for spec in \
+    "pjrt_loader:^pjrt_loader_" \
+    "pjrt_runtime:^pjrt_runtime_" \
+    "shape_specialization_cache_test:^shape_specialization_cache_test$"; do
+    name="${spec%%:*}"
+    pat="${spec#*:}"
+    if ctest --test-dir "$BUILD_DIR" -R "$pat" --no-tests=error --output-on-failure; then
         PASS=$((PASS + 1))
-        emit_event "xla_s0_${t}" PASS "ctest passed"
+        emit_event "xla_s0_${name}" PASS "ctest passed"
     else
         FAIL=$((FAIL + 1))
-        emit_event "xla_s0_${t}" FAIL "ctest failed"
+        emit_event "xla_s0_${name}" FAIL "ctest failed"
     fi
 done
 
-# S1: PJRT CPU round-trip when plugin is present
-PLUGIN="${PJRT_CPU_PLUGIN:-${ESHKOL_PJRT_PLUGIN:-}}"
+if [ -x "$BUILD_DIR/xla_codegen_test" ] && "$BUILD_DIR/xla_codegen_test"; then
+    PASS=$((PASS + 1))
+    emit_event "xla_s0_xla_codegen_test" PASS "xla_codegen_test passed"
+else
+    FAIL=$((FAIL + 1))
+    emit_event "xla_s0_xla_codegen_test" FAIL "xla_codegen_test missing or failed"
+fi
+
+# S1: PJRT CPU round-trip when plugin is present (distinct from GPU/TPU qualification)
+PLUGIN="${PJRT_CPU_PLUGIN:-${ESHKOL_PJRT_PLUGIN:-${ESHKOL_PJRT_PLUGIN_PATH:-}}}"
 if [ -n "$PLUGIN" ] && [ -f "$PLUGIN" ]; then
-    for t in pjrt_roundtrip_test pjrt_cpu_execution_smoke; do
-        if PJRT_CPU_PLUGIN="$PLUGIN" ctest --test-dir "$BUILD_DIR" -R "^${t}$" --no-tests=error --output-on-failure; then
+    if ESHKOL_PJRT_PLUGIN_PATH="$PLUGIN" "$BUILD_DIR/pjrt_smoke_test"; then
+        PASS=$((PASS + 1))
+        emit_event "xla_s1_pjrt_smoke_test" PASS "PJRT smoke test passed"
+    else
+        FAIL=$((FAIL + 1))
+        emit_event "xla_s1_pjrt_smoke_test" FAIL "PJRT smoke test failed"
+    fi
+    for mode in --single-device --multi-device; do
+        label="pjrt_cpu_execution_smoke_${mode#--}"
+        if ESHKOL_PJRT_PLUGIN_PATH="$PLUGIN" "$BUILD_DIR/pjrt_cpu_execution_smoke" "$mode" "$PLUGIN"; then
             PASS=$((PASS + 1))
-            emit_event "xla_s1_${t}" PASS "PJRT CPU round-trip passed"
+            emit_event "xla_s1_${label}" PASS "PJRT CPU ${mode} execution passed"
         else
             FAIL=$((FAIL + 1))
-            emit_event "xla_s1_${t}" FAIL "PJRT CPU round-trip failed"
+            emit_event "xla_s1_${label}" FAIL "PJRT CPU ${mode} execution failed"
         fi
     done
 else
     if [ "$REQUIRE_DEVICE" = "1" ]; then
-        echo "REQUIRED_SKIPPED: S1 PJRT round-trip (PJRT_CPU_PLUGIN not set)"
+        echo "REQUIRED_SKIPPED: S1 PJRT round-trip (PJRT_CPU_PLUGIN / ESHKOL_PJRT_PLUGIN_PATH not set)"
         FAIL=$((FAIL + 1))
         emit_event xla_s1_roundtrip FAIL "REQUIRED_SKIPPED: PJRT_CPU_PLUGIN not set"
     else

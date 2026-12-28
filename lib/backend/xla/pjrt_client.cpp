@@ -195,6 +195,53 @@ std::unique_ptr<PjrtPlugin> PjrtPlugin::load(const std::string& library_path,
         return fail(library_path + " GetPjrtApi() returned null");
     }
 
+    // Validate struct_size BEFORE reading pjrt_api_version or any function
+    // pointer; a short table must be rejected after reading only struct_size.
+    auto field_end = [](size_t offset, size_t size) -> size_t {
+        return offset + size;
+    };
+    size_t min_api_size = field_end(offsetof(PJRT_Api, pjrt_api_version),
+                                    sizeof(api->pjrt_api_version));
+#define ESHKOL_REQUIRE_PJRT_OFFSET(field) \
+    do { \
+        const size_t end = field_end(offsetof(PJRT_Api, field), sizeof(api->field)); \
+        if (end > min_api_size) min_api_size = end; \
+    } while (0)
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Plugin_Initialize);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Error_Message);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Error_Destroy);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Client_Create);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Client_Destroy);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Client_PlatformName);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Client_Devices);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Client_Compile);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Client_BufferFromHostBuffer);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_DeviceDescription_Id);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_DeviceDescription_Kind);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Device_GetDescription);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Device_IsAddressable);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Executable_Destroy);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Executable_NumOutputs);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_LoadedExecutable_Destroy);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_LoadedExecutable_AddressableDevices);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_LoadedExecutable_GetExecutable);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_LoadedExecutable_Execute);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Buffer_Destroy);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Buffer_ElementType);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Buffer_Dimensions);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Buffer_ToHostBuffer);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Event_Await);
+    ESHKOL_REQUIRE_PJRT_OFFSET(PJRT_Event_Destroy);
+#undef ESHKOL_REQUIRE_PJRT_OFFSET
+
+    const size_t reported_size = api->struct_size;
+    if (reported_size < min_api_size) {
+        dlclose(handle);
+        return fail(library_path + " returned PJRT_Api table too short (" +
+                    std::to_string(reported_size) + " bytes; need at least " +
+                    std::to_string(min_api_size) + " bytes)");
+    }
+
     // A major-version mismatch means the Args struct layouts differ. Refusing
     // here is deliberate: continuing would write past the end of structs the
     // plugin allocated differently, and the resulting corruption would present
@@ -209,6 +256,40 @@ std::unique_ptr<PjrtPlugin> PjrtPlugin::load(const std::string& library_path,
                     "; struct layouts differ across a major version and "
                     "proceeding would corrupt memory");
     }
+
+#define ESHKOL_REQUIRE_PJRT_FN(field) \
+    do { \
+        if (api->field == nullptr) { \
+            dlclose(handle); \
+            return fail(library_path + " has null required function " #field); \
+        } \
+    } while (0)
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Plugin_Initialize);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Error_Message);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Error_Destroy);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Client_Create);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Client_Destroy);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Client_PlatformName);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Client_Devices);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Client_Compile);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Client_BufferFromHostBuffer);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_DeviceDescription_Id);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_DeviceDescription_Kind);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Device_GetDescription);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Device_IsAddressable);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Executable_Destroy);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Executable_NumOutputs);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_LoadedExecutable_Destroy);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_LoadedExecutable_AddressableDevices);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_LoadedExecutable_GetExecutable);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_LoadedExecutable_Execute);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Buffer_Destroy);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Buffer_ElementType);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Buffer_Dimensions);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Buffer_ToHostBuffer);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Event_Await);
+    ESHKOL_REQUIRE_PJRT_FN(PJRT_Event_Destroy);
+#undef ESHKOL_REQUIRE_PJRT_FN
 
     // ONE-TIME PLUGIN SETUP, and the ABI is explicit that it "must be called
     // before any other functions are called."
