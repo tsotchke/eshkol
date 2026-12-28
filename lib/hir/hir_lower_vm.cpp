@@ -40,6 +40,9 @@ enum VmOp : uint8_t {
     OP_NOT           = 19,
     OP_GET_LOCAL     = 20,
     OP_SET_LOCAL     = 21,
+    OP_CLOSURE       = 24,
+    OP_CALL          = 25,
+    OP_RETURN        = 27,
     OP_JUMP          = 28,
     OP_JUMP_IF_FALSE = 29,
     OP_PRINT         = 35,
@@ -118,6 +121,9 @@ public:
                 }
                 prefixed.push_back(ins);
             }
+            for (int32_t ci : fn_pc_consts_) {
+                consts_[static_cast<size_t>(ci)].iv += static_cast<int64_t>(next_slot_);
+            }
             code_ = std::move(prefixed);
         }
         return true;
@@ -133,8 +139,16 @@ private:
     std::vector<ConstEntry> consts_;
     std::vector<Instr> code_;
     std::unordered_map<PlaceId, int32_t> locals_;
+    std::unordered_map<std::string, int32_t> fn_consts_;
+    std::vector<int32_t> fn_pc_consts_;
     int32_t next_slot_{0};
+    int32_t last_lambda_const_{-1};
     std::string error_;
+
+    int32_t add_unique_int(int64_t v) {
+        consts_.push_back({ESKB_CONST_INT64, v, 0.0, {}});
+        return static_cast<int32_t>(consts_.size() - 1);
+    }
 
     int32_t add_int(int64_t v) {
         for (size_t i = 0; i < consts_.size(); ++i) {
@@ -212,12 +226,55 @@ private:
             }
 
             case HirKind::Lambda: {
-                /* ADR-0067 Phase 0: fail closed instead of emitting a placeholder string. */
-                error_ = "HirLowerVM: first-class lambda lowering not yet supported in flat ESKB";
-                return false;
+                if (n->children.empty()) {
+                    error_ = "HirLowerVM: lambda missing body";
+                    return false;
+                }
+                const int32_t fn_const_idx = add_unique_int(0);
+                fn_pc_consts_.push_back(fn_const_idx);
+                const size_t skip_idx = code_.size();
+                code_.push_back({OP_JUMP, 0});
+
+                const int32_t body_pc = static_cast<int32_t>(code_.size());
+                consts_[static_cast<size_t>(fn_const_idx)].iv = static_cast<int64_t>(body_pc);
+
+                auto saved_locals = std::move(locals_);
+                const int32_t saved_next_slot = next_slot_;
+                locals_.clear();
+                next_slot_ = 0;
+                for (const HirBinding& b : n->bindings) {
+                    locals_[b.place] = next_slot_++;
+                }
+                const int32_t n_params = next_slot_;
+                const size_t body_start = code_.size();
+                if (!emit_node(n->children[0])) return false;
+                const int32_t extra_locals = next_slot_ - n_params;
+                if (extra_locals > 0) {
+                    std::vector<Instr> fn_body(code_.begin() + static_cast<std::ptrdiff_t>(body_start),
+                                               code_.end());
+                    code_.resize(body_start);
+                    for (int32_t s = 0; s < extra_locals; ++s) {
+                        code_.push_back({OP_NIL, 0});
+                    }
+                    for (Instr ins : fn_body) {
+                        if (ins.op == OP_JUMP || ins.op == OP_JUMP_IF_FALSE) {
+                            ins.operand += extra_locals;
+                        }
+                        code_.push_back(ins);
+                    }
+                }
+                code_.push_back({OP_RETURN, 0});
+
+                locals_ = std::move(saved_locals);
+                next_slot_ = saved_next_slot;
+                code_[skip_idx].operand = static_cast<int32_t>(code_.size());
+                code_.push_back({OP_CLOSURE, fn_const_idx});
+                last_lambda_const_ = fn_const_idx;
+                return true;
             }
 
             case HirKind::Define: {
+                last_lambda_const_ = -1;
                 if (!n->children.empty()) {
                     if (!emit_node(n->children[0])) return false;
                 } else {
@@ -225,6 +282,9 @@ private:
                 }
                 int32_t slot = next_slot_++;
                 locals_[n->place] = slot;
+                if (last_lambda_const_ >= 0 && !n->text.empty()) {
+                    fn_consts_[n->text] = last_lambda_const_;
+                }
                 code_.push_back({OP_DUP, 0});
                 code_.push_back({OP_SET_LOCAL, slot});
                 return true;
@@ -310,6 +370,28 @@ private:
 
             case HirKind::Call: {
                 const std::string& op = n->text;
+                /* User-defined function call: production VM OP_CALL expects
+                 * [callee, arg0, ..., argN-1] on the operand stack. */
+                auto fn_it = fn_consts_.find(op);
+                if (fn_it != fn_consts_.end()) {
+                    code_.push_back({OP_CLOSURE, fn_it->second});
+                    for (HirNodeId cid : n->children) {
+                        if (!emit_node(cid)) return false;
+                    }
+                    code_.push_back({OP_CALL, static_cast<int32_t>(n->children.size())});
+                    return true;
+                }
+                if (n->place != kInvalidPlace) {
+                    auto loc_it = locals_.find(n->place);
+                    if (loc_it != locals_.end()) {
+                        code_.push_back({OP_GET_LOCAL, loc_it->second});
+                        for (HirNodeId cid : n->children) {
+                            if (!emit_node(cid)) return false;
+                        }
+                        code_.push_back({OP_CALL, static_cast<int32_t>(n->children.size())});
+                        return true;
+                    }
+                }
                 if (op == "-" && n->children.size() == 1) {
                     code_.push_back({OP_CONST, add_int(0)});
                     if (!emit_node(n->children[0])) return false;
