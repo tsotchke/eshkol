@@ -122,7 +122,8 @@ void syntax_replace_macro(const eshkol_macro_def_t* macro, MacroSyntax syntax);
  * Implemented by the parser (lib/frontend/parser.cpp).
  */
 eshkol_ast_t parse_syntax_datum(const SyntaxDatum& datum,
-                                const std::set<std::string>& macro_names);
+                                const std::set<std::string>& macro_names,
+                                bool lexical_match = false);
 
 /** One token of reader syntax, as a producer other than the reader spells it. */
 struct SyntaxToken {

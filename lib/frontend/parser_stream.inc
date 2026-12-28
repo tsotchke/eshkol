@@ -444,7 +444,8 @@ SyntaxDatum syntax_read_tape(const void* opaque, uint32_t start) {
 }
 
 static eshkol_ast_t parse_token_tape(std::vector<Token> tokens,
-                                     const std::set<std::string>& macro_names) {
+                                     const std::set<std::string>& macro_names,
+                                     bool lexical_match = false) {
     std::set<std::string> names = macro_names;
     auto* const previous_names = g_parser_macro_names;
     const char* const previous_source = g_parse_source;
@@ -462,6 +463,7 @@ static eshkol_ast_t parse_token_tape(std::vector<Token> tokens,
     eshkol_ast_t result;
     {
         SchemeTokenizer tokenizer(std::move(tokens));
+        SchemeTokenizer::MatchValueScope value_scope(tokenizer, lexical_match);
         result = parse_expression(tokenizer).run();
     }
     stamp_missing_nodes(&result, fallback_line, fallback_col);
@@ -471,10 +473,11 @@ static eshkol_ast_t parse_token_tape(std::vector<Token> tokens,
 }
 
 eshkol_ast_t parse_syntax_datum(const SyntaxDatum& datum,
-                                const std::set<std::string>& macro_names) {
+                                const std::set<std::string>& macro_names,
+                                bool lexical_match) {
     std::vector<Token> tokens;
     emit_syntax_tokens(datum, tokens);
-    return parse_token_tape(std::move(tokens), macro_names);
+    return parse_token_tape(std::move(tokens), macro_names, lexical_match);
 }
 
 eshkol_ast_t parse_syntax_tokens(std::vector<SyntaxToken> tokens,

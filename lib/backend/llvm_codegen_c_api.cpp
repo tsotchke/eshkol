@@ -1,6 +1,7 @@
 // Copyright (C) tsotchke
 // SPDX-License-Identifier: MIT
 #include "llvm_codegen_tu_prelude.h"
+#include <eshkol/phase_time.h>
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -1043,6 +1044,7 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
 
         auto phase_elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - phase_start);
+        eshkol::timing::report("llvm-opt", phase_start);
         trace_object_emit_phase("optimizeModule", "end", *module, filename,
                                 std::string(), object_triple_str, cpu_name,
                                 phase_elapsed.count());
@@ -1118,6 +1120,7 @@ int eshkol_compile_llvm_ir_to_object(LLVMModuleRef module_ref, const char* filen
         pass_manager.run(*module);
         phase_elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - phase_start);
+        eshkol::timing::report("native-codegen", phase_start);
         trace_object_emit_phase("pass_manager.run", "end", *module, filename,
                                 temp_filename, object_triple_str, cpu_name,
                                 phase_elapsed.count());
@@ -1507,8 +1510,10 @@ int eshkol_compile_llvm_ir_to_executable(LLVMModuleRef module_ref, const char* f
         eshkol_info("Linking executable: %s", link_cmd.c_str());
         // Shell-free, killable link with a bounded wait so a hung linker fails
         // fast instead of blocking forever.
+        const auto link_start = eshkol::timing::Clock::now();
         int result = eshkol::pkg::run_subprocess(
             link_args, nullptr, link_subprocess_timeout_seconds());
+        eshkol::timing::report("link", link_start);
 
         if (result == eshkol::pkg::SUBPROCESS_TIMEOUT) {
             std::remove(temp_obj.c_str());

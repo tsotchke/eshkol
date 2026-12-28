@@ -1319,7 +1319,8 @@ eshkol_ast_t MacroExpander::tryExpandMacroCall(const eshkol_ast_t& call) {
         eshkol_error("macro '%s': %s", macro_name.c_str(), error.c_str());
         return call;
     }
-    eshkol_ast_t parsed = eshkol::parse_syntax_datum(expansion, visibleMacroNames());
+    eshkol_ast_t parsed = eshkol::parse_syntax_datum(
+        expansion, visibleMacroNames(), value_renames_.count("match") != 0);
     if (parsed.type == ESHKOL_INVALID) {
         g_macro_had_error = true;
         eshkol_error("macro '%s' expanded to syntax that does not parse", macro_name.c_str());
@@ -1338,7 +1339,8 @@ eshkol_ast_t MacroExpander::reparseAsCall(const eshkol_ast_t& call) {
     if (!use) return call;
     std::set<std::string> names = visibleMacroNames();
     names.erase(call.operation.call_op.func->variable.id);
-    eshkol_ast_t parsed = eshkol::parse_syntax_datum(*use, names);
+    eshkol_ast_t parsed = eshkol::parse_syntax_datum(
+        *use, names, value_renames_.count("match") != 0);
     return parsed.type == ESHKOL_INVALID ? call : parsed;
 }
 

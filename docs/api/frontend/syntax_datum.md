@@ -135,14 +135,15 @@ Replace the transformer of `macro` (module-private renaming).
 
 ```c
 eshkol_ast_t parse_syntax_datum(const SyntaxDatum& datum,
- const std::set<std::string>& macro_names);
+ const std::set<std::string>& macro_names,
+ bool lexical_match = false);
 ```
 
 Parse one datum as an Eshkol expression, exactly as the parser would parse the same text. `macro_names` are the macro keywords visible where the datum is spliced; a list headed by one of them is recorded as a macro use. Implemented by the parser (lib/frontend/parser.cpp).
 
 ### `SyntaxToken`
 
-*Struct* — line 128
+*Struct* — line 129
 
 ```c
 struct SyntaxToken
@@ -152,7 +153,7 @@ One token of reader syntax, as a producer other than the reader spells it.
 
 ### `parse_syntax_tokens`
 
-*Function* — line 140
+*Function* — line 141
 
 ```c
 eshkol_ast_t parse_syntax_tokens(std::vector<SyntaxToken> tokens,
@@ -163,7 +164,7 @@ Parse one datum given as its tokens in reading order, exactly as parse_syntax_da
 
 ### `ToplevelFormParseScope`
 
-*class* — line 151
+*class* — line 152
 
 ```c
 class ToplevelFormParseScope
@@ -173,7 +174,7 @@ While alive, the next form parsed is a top-level form of a program (R7RS 5.1): a
 
 ### `splice_toplevel_forms`
 
-*Function* — line 168
+*Function* — line 169
 
 ```c
 void splice_toplevel_forms(std::vector<eshkol_ast_t>& forms);
@@ -183,7 +184,7 @@ Splice top-level sequences into the program, recursively (R7RS 5.1): every ESHKO
 
 ### `syntax_rename_identifiers`
 
-*Function* — line 175
+*Function* — line 176
 
 ```c
 void syntax_rename_identifiers(SyntaxDatum& datum,
@@ -213,11 +214,11 @@ Apply `rename` to every identifier occurrence that is code rather than data: sym
 | `MacroSyntax::literals` | Variable | 82 |
 | `MacroSyntax::rules` | Variable | 83 |
 | `syntax_record_use_tape` | Function | 98 |
-| `SyntaxToken::token_type` | Variable | 129 |
-| `SyntaxToken::text` | Variable | 130 |
-| `SyntaxToken::verbatim` | Variable | 131 |
-| `ToplevelFormParseScope::ToplevelFormParseScope` | Function | 152 |
-| `ToplevelFormParseScope::~ToplevelFormParseScope` | Function | 154 |
-| `ToplevelFormParseScope::ToplevelFormParseScope` | Function | 155 |
-| `ToplevelFormParseScope::operator=` | Function | 156 |
-| `ToplevelFormParseScope::previous_` | Variable | 157 |
+| `SyntaxToken::token_type` | Variable | 130 |
+| `SyntaxToken::text` | Variable | 131 |
+| `SyntaxToken::verbatim` | Variable | 132 |
+| `ToplevelFormParseScope::ToplevelFormParseScope` | Function | 153 |
+| `ToplevelFormParseScope::~ToplevelFormParseScope` | Function | 155 |
+| `ToplevelFormParseScope::ToplevelFormParseScope` | Function | 156 |
+| `ToplevelFormParseScope::operator=` | Function | 157 |
+| `ToplevelFormParseScope::previous_` | Variable | 158 |

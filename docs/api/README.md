@@ -6,7 +6,7 @@ Generated from the Doxygen `/** ... */` comment blocks in the public headers und
 python3 scripts/gen_api_docs.py
 ```
 
-**Coverage:** 3565/9163 public symbols documented (38.9%), 5598 undocumented.
+**Coverage:** 3565/9167 public symbols documented (38.9%), 5602 undocumented.
 
 See also [INDEX.md](INDEX.md) for an alphabetical symbol table.
 
@@ -16,7 +16,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### (root headers)
 
-503/1112 symbols documented.
+503/1115 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -37,6 +37,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`model_io.h`](model_io.md) | 8 | 5 |
 | [`module_resolver.h`](module_resolver.md) | 8 | 0 |
 | [`module_visibility.h`](module_visibility.md) | 1 | 0 |
+| [`phase_time.h`](phase_time.md) | 3 | 0 |
 | [`platform_runtime.h`](platform_runtime.md) | 56 | 42 |
 | [`runtime_exports.h`](runtime_exports.md) | 57 | 36 |
 | [`runtime_kernels.h`](runtime_kernels.md) | 41 | 0 |
@@ -49,7 +50,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 
 ### `backend/`
 
-1387/3481 symbols documented.
+1387/3482 symbols documented.
 
 | Header | Symbols | Documented |
 |---|---:|---:|
@@ -57,7 +58,7 @@ The reviewed DD-11 consumer-facing subset is tracked in [public_surface.md](publ
 | [`backend/autodiff_codegen.h`](backend/autodiff_codegen.md) | 212 | 129 |
 | [`backend/binding_codegen.h`](backend/binding_codegen.md) | 79 | 25 |
 | [`backend/blas_backend.h`](backend/blas_backend.md) | 23 | 23 |
-| [`backend/builder_specialize.h`](backend/builder_specialize.md) | 23 | 0 |
+| [`backend/builder_specialize.h`](backend/builder_specialize.md) | 24 | 0 |
 | [`backend/builtin_declarations.h`](backend/builtin_declarations.md) | 16 | 6 |
 | [`backend/call_apply_codegen.h`](backend/call_apply_codegen.md) | 67 | 24 |
 | [`backend/cblas_compat.h`](backend/cblas_compat.md) | 7 | 0 |

@@ -74,9 +74,34 @@ inline Function* literalTarget(Value* value) {
     return f;
 }
 
+// OALR ABI v2 wraps forwarded tagged arguments in an insertvalue whose payload
+// slot comes from @eshkol_region_resolve_payload(extract(v, 4), zext(extract(v, 0))).
+// For capture-free named procedures (static descriptors) this preserves the value,
+// and the leaf dispatch guard still checks the live code pointer and null env.
+inline Value* unwrapRegionResolve(Value* value) {
+    while (auto* ins = dyn_cast<InsertValueInst>(value)) {
+        if (ins->getNumIndices() != 1 || ins->getIndices()[0] != 4) break;
+        auto* base = ins->getAggregateOperand();
+        auto* call = dyn_cast<CallInst>(ins->getInsertedValueOperand());
+        if (!call || !call->getCalledFunction() ||
+            call->getCalledFunction()->getName() != "eshkol_region_resolve_payload" ||
+            call->arg_size() != 2) break;
+        auto* p_ext = dyn_cast<ExtractValueInst>(call->getArgOperand(0));
+        auto* t_zext = dyn_cast<ZExtInst>(call->getArgOperand(1));
+        auto* t_ext = t_zext ? dyn_cast<ExtractValueInst>(t_zext->getOperand(0)) : nullptr;
+        if (!p_ext || p_ext->getNumIndices() != 1 || p_ext->getIndices()[0] != 4 ||
+            p_ext->getAggregateOperand() != base ||
+            !t_ext || t_ext->getNumIndices() != 1 || t_ext->getIndices()[0] != 0 ||
+            t_ext->getAggregateOperand() != base) break;
+        value = base;
+    }
+    return value;
+}
+
 // The unoptimized native emitter spills formals into a TCO slot. Only
 // self-forwarding through that slot establishes the same callback on reentry.
 inline bool sameFormal(Value* value, Argument* formal) {
+    value = unwrapRegionResolve(value);
     if (value==formal) return true;
     auto* load = dyn_cast<LoadInst>(value);
     auto* slot = load ? dyn_cast<AllocaInst>(load->getPointerOperand()) : nullptr;

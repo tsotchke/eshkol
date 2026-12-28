@@ -180,11 +180,14 @@
             return 1;
         }
     }
+    const auto parse_start = timing::Clock::now();
     eshkol_reset_parse_errors();
     eshkol::macro_reset_errors();
     for (const auto &source_file : source_files) {
         load_file_asts(source_file, asts, debug_mode);
     }
+    const auto parsed = timing::Clock::now();
+    timing::report("parse", parse_start, parsed);
     if (g_source_parse_failed || eshkol_parse_had_error() || eshkol::macro_had_error()) {
         eshkol_error("Source parsing or macro expansion failed; refusing to compile a truncated program");
         eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_ERROR);
@@ -399,12 +402,15 @@
         }
     }
 
-    // ESH-0103 phase timing (gated on ESHKOL_PHASE_TIME)
+    timing::report("resolve-ast", parsed);
+    // Keep legacy ESH-0103 output unchanged unless the CLI selects a format.
     const bool esh0103_phase_time = (std::getenv("ESHKOL_PHASE_TIME") != nullptr);
     auto esh0103_now = []() { return std::chrono::steady_clock::now(); };
     auto esh0103_report = [&](const char* name, std::chrono::steady_clock::time_point a,
                               std::chrono::steady_clock::time_point b) {
-        if (esh0103_phase_time) {
+        if (timing::format != timing::Format::off) {
+            timing::report(name, a, b);
+        } else if (esh0103_phase_time) {
             double ms = std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(b - a).count();
             fprintf(stderr, "[PHASE] %-22s %10.2f ms\n", name, ms);
         }
@@ -1392,8 +1398,10 @@
         // A hung linker (e.g. an unresolved -L search path on a non-builder
         // host) would otherwise block forever via std::system(); the timeout
         // turns that into a reported link failure instead of an infinite hang.
+        const auto link_start = eshkol::timing::Clock::now();
         int result = eshkol::pkg::run_subprocess(
             link_args, nullptr, link_subprocess_timeout_seconds());
+        eshkol::timing::report("link", link_start);
 
         // When this process is the AOT-build child of a `-r` cache miss, report
         // a LINK-stage failure with a distinct sentinel so the parent treats it

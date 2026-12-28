@@ -400,6 +400,9 @@ bool envFlagDisabled(const char* name) {
     return lowered == "0" || lowered == "false" || lowered == "off" || lowered == "no";
 }
 
+namespace timing = eshkol::timing;
+enum class Backend { automatic, native, jit };
+
 void jitCacheTrace(const char* status, const std::string& detail) {
     if (envFlagEnabled("ESHKOL_JIT_CACHE_TRACE")) {
         std::fprintf(stderr, "[jit-cache] %s %s\n", status, detail.c_str());
@@ -902,7 +905,9 @@ static void ensureChildLibrarySearchPath() {
 #endif
 }
 
-std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
+std::optional<int> tryRunFromPersistentJitCache(const char*& bypass_reason,
+                                                unsigned timeout,
+                                                const char* argv0,
                                                 const std::string& filepath,
                                                 uint8_t no_stdlib,
                                                 uint8_t strict_types,
@@ -913,7 +918,8 @@ std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
                                                 const std::vector<char*>& lib_paths,
                                                 const std::vector<char*>& include_paths) {
     if (envFlagDisabled("ESHKOL_JIT_CACHE")) {
-        jitCacheTrace("bypass", "disabled");
+        bypass_reason = "disabled";
+        jitCacheTrace("bypass", bypass_reason);
         return std::nullopt;
     }
     // Ensure any cached/freshly-built run binary we exec can find libLLVM.
@@ -929,20 +935,23 @@ std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
     // cached standalone AOT binary does not have. Bypass the cache so `-r`
     // honours its "interpret without compiling" contract for them.
     if (sourceRequiresInProcessJit(readFileBytes(source_path))) {
-        jitCacheTrace("bypass", "needs-in-process-jit");
+        bypass_reason = "needs-in-process-jit";
+        jitCacheTrace("bypass", bypass_reason);
         return std::nullopt;
     }
 
     auto self_path = resolveSelfPath(argv0);
     if (self_path.empty() || !std::filesystem::exists(self_path, ec)) {
-        jitCacheTrace("bypass", "self-not-found");
+        bypass_reason = "self-not-found";
+        jitCacheTrace("bypass", bypass_reason);
         return std::nullopt;
     }
 
     const auto cache_dir = jitCacheRoot();
     std::filesystem::create_directories(cache_dir, ec);
     if (ec) {
-        jitCacheTrace("bypass", "mkdir-failed");
+        bypass_reason = "mkdir-failed";
+        jitCacheTrace("bypass", bypass_reason);
         return std::nullopt;
     }
 
@@ -953,9 +962,15 @@ std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
     const auto cached_binary =
         cache_dir / ("run-" + key + std::string(ESHKOL_HOST_EXECUTABLE_SUFFIX));
 
+    const auto run_native = [&]() {
+        const auto start = timing::Clock::now();
+        const int status = eshkol::pkg::run_subprocess({cached_binary.string()});
+        timing::report("native-run", start);
+        return status;
+    };
     if (std::filesystem::exists(cached_binary, ec)) {
         jitCacheTrace("hit", key);
-        return eshkol::pkg::run_subprocess({cached_binary.string()});
+        return run_native();
     }
 
     jitCacheTrace("miss", key);
@@ -993,6 +1008,9 @@ std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
 
     std::vector<std::string> compile_args;
     compile_args.push_back(self_path.string());
+    if (timing::format != timing::Format::off)
+        compile_args.emplace_back(timing::format == timing::Format::json
+                                      ? "--time-phases=json" : "--time-phases");
     if (no_stdlib) compile_args.emplace_back("-n");
     if (strict_types) compile_args.emplace_back("--strict-types");
     if (unsafe_mode) compile_args.emplace_back("--unsafe");
@@ -1039,8 +1057,9 @@ std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
 #else
     ::setenv(kCacheBuildEnvVar, "1", 1);
 #endif
-    int compile_status = eshkol::pkg::run_subprocess(
-        compile_args, nullptr, link_subprocess_timeout_seconds());
+    const auto build_start = timing::Clock::now();
+    int compile_status = eshkol::pkg::run_subprocess(compile_args, nullptr, timeout);
+    timing::report("cache-build", build_start);
 #if defined(_WIN32)
     _putenv_s(kCacheBuildEnvVar, "");
 #else
@@ -1087,7 +1106,8 @@ std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
         // the whole `-r` invocation. (A LINK-stage timeout the child detected
         // itself arrives as kCacheBuildLinkFailureExit above and is fatal.)
         std::filesystem::remove(temp_binary, ec);
-        jitCacheTrace("compile-timeout", std::to_string(link_subprocess_timeout_seconds()));
+        bypass_reason = "compile-timeout";
+        jitCacheTrace(bypass_reason, std::to_string(timeout));
         return std::nullopt;
     }
     if (compile_status != 0) {
@@ -1099,14 +1119,16 @@ std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
         // that fails to compile also fails in the JIT, so no false certification
         // results, and the caller's in-process run still exits nonzero.
         std::filesystem::remove(temp_binary, ec);
-        jitCacheTrace("compile-failed", std::to_string(compile_status));
+        bypass_reason = "compile-failed";
+        jitCacheTrace(bypass_reason, std::to_string(compile_status));
         return std::nullopt;
     }
 
     std::error_code temp_ec;
     if (!std::filesystem::is_regular_file(temp_binary, temp_ec) || temp_ec) {
         std::filesystem::remove(temp_binary, ec);
-        jitCacheTrace("store-failed", key);
+        bypass_reason = "store-failed";
+        jitCacheTrace(bypass_reason, key);
         return std::nullopt;
     }
 
@@ -1121,17 +1143,18 @@ std::optional<int> tryRunFromPersistentJitCache(const char* argv0,
             !winner_ec) {
             std::filesystem::remove(temp_binary, temp_ec);
             jitCacheTrace("hit", key);
-            return eshkol::pkg::run_subprocess({cached_binary.string()});
+            return run_native();
         }
     }
     if (ec) {
         std::filesystem::remove(temp_binary, ec);
-        jitCacheTrace("store-failed", key);
+        bypass_reason = "store-failed";
+        jitCacheTrace(bypass_reason, key);
         return std::nullopt;
     }
 
     jitCacheTrace("store", key);
-    return eshkol::pkg::run_subprocess({cached_binary.string()});
+    return run_native();
 }
 
 } // namespace

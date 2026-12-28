@@ -91,6 +91,8 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <charconv>
+#include <eshkol/phase_time.h>
 #include <thread>
 #include <optional>
 #ifdef _WIN32
@@ -188,6 +190,8 @@ static int getopt_long(int argc, char** argv, const char* shortopts,
                             ++optind;
                             return '?';
                         }
+                    } else if (longopts[i].has_arg == optional_argument) {
+                        optarg = option_value ? const_cast<char*>(option_value + 1) : nullptr;
                     } else if (option_value) {
                         if (opterr) {
                             std::fprintf(stderr, "Option '--%s' does not take an argument\n", name.c_str());
@@ -274,6 +278,9 @@ static struct option long_options[] = {
     {"no-stdlib", no_argument, nullptr, 'n'},
     {"eval", required_argument, nullptr, 'e'},
     {"run", no_argument, nullptr, 'r'},
+    {"time-phases", optional_argument, nullptr, 290},
+    {"backend", required_argument, nullptr, 291},
+    {"compile-timeout", required_argument, nullptr, 292},
     {"strict-types", no_argument, nullptr, 256},
     {"unsafe", no_argument, nullptr, 257},
     {"version", no_argument, nullptr, 258},
@@ -519,11 +526,40 @@ static int eshkol_run_main(int argc, char **argv)
     if (argc == 1) print_help(1);
 
     const char* eskb_output_path = nullptr;
+    std::optional<Backend> backend;
+    std::optional<unsigned> compile_timeout;
     while ((ch = getopt_long(argc, argv, "hdaio:cswl:L:ne:rgO:B:f:I:D:", long_options, nullptr)) != -1) {
         switch (ch) {
         case 'h':
             print_help(0);
             break;
+        case 290:
+            if (optarg && std::strcmp(optarg, "json") != 0) {
+                std::fprintf(stderr, "--time-phases accepts only =json\n");
+                return 1;
+            }
+            timing::format = optarg ? timing::Format::json : timing::Format::text;
+            break;
+        case 291:
+            if (std::strcmp(optarg, "auto") == 0) backend = Backend::automatic;
+            else if (std::strcmp(optarg, "native") == 0) backend = Backend::native;
+            else if (std::strcmp(optarg, "jit") == 0) backend = Backend::jit;
+            else {
+                std::fprintf(stderr, "--backend expects auto, native or jit\n");
+                return 1;
+            }
+            break;
+        case 292: {
+            unsigned seconds;
+            const char* end = optarg + std::strlen(optarg);
+            const auto parsed = std::from_chars(optarg, end, seconds);
+            if (parsed.ec != std::errc{} || parsed.ptr != end) {
+                std::fprintf(stderr, "--compile-timeout expects unsigned seconds\n");
+                return 1;
+            }
+            compile_timeout = seconds;
+            break;
+        }
         case 272:
             specialize_known_procs = true;
             break;
@@ -837,6 +873,11 @@ static int eshkol_run_main(int argc, char **argv)
     }
     if (cli_spec_topic) {
         return eshkol_cli_doc_spec(cli_spec_topic, cli_doc_json);
+    }
+
+    if (!run_mode && (backend || compile_timeout)) {
+        std::fprintf(stderr, "--backend and --compile-timeout require --run\n");
+        return 1;
     }
 
     // Default optimization level for GENERATED code.
@@ -1215,18 +1256,37 @@ static int eshkol_run_main(int argc, char **argv)
                 return 1;
             }
         }
-        if (argc - optind == 1 && !strict_resources && !debug_mode && !dump_ast && !dump_ir &&
+        const auto attempt = timing::Clock::now();
+        const char* bypass_reason = "source-unavailable";
+        if (backend == Backend::jit) {
+            jitCacheTrace("bypass", "explicit-jit");
+        } else if (argc - optind == 1 && !strict_resources && !debug_mode && !dump_ast && !dump_ir &&
             !language_coverage_tracing && compile_defines.empty()) {
             if (auto cached_status = tryRunFromPersistentJitCache(
+                    bypass_reason, compile_timeout.value_or(link_subprocess_timeout_seconds()),
                     argv[0], argv[optind], no_stdlib, strict_types, unsafe_mode,
                     opt_level, target_triple, linked_libs, lib_paths, include_paths)) {
                 return *cached_status;
             }
         } else {
-            jitCacheTrace("bypass", language_coverage_tracing
-                                        ? "language-coverage-tracing"
-                                        : "multi-file-or-debug");
+            bypass_reason = language_coverage_tracing ? "language-coverage-tracing"
+                                                     : "incompatible-options-or-inputs";
+            jitCacheTrace("bypass", language_coverage_tracing ? bypass_reason : "multi-file-or-debug");
         }
+        if (backend != Backend::jit) {
+            const bool refuse = backend == Backend::native;
+            const auto now = timing::Clock::now();
+            if (timing::format != timing::Format::off)
+                timing::report(refuse ? "native-unavailable" : "fallback-jit",
+                               attempt, now, bypass_reason);
+            else if (backend || compile_timeout)
+                std::fprintf(stderr, "-r: %s after %.3f ms (%s)\n",
+                             refuse ? "native unavailable" : "falling back to JIT",
+                             std::chrono::duration<double, std::milli>(now - attempt).count(),
+                             bypass_reason);
+            if (refuse) return 1;
+        }
+        const auto jit_start = timing::Clock::now();
 
         // Initialize runtime system
         if (eshkol_runtime_init() != 0) {
@@ -1250,6 +1310,8 @@ static int eshkol_run_main(int argc, char **argv)
             }
         }
 
+        const auto jit_ready = timing::Clock::now();
+        timing::report("jit-init", jit_start, jit_ready);
         // Process each input file
         for (int i = optind; i < argc; i++) {
             std::string filepath = argv[i];
@@ -1490,6 +1552,7 @@ static int eshkol_run_main(int argc, char **argv)
             file.close();
         }
 
+        timing::report("jit-compile-and-run", jit_ready);
         eshkol_runtime_shutdown(ESHKOL_SHUTDOWN_NONE);
         return 0;
     }

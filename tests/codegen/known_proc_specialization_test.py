@@ -3,6 +3,7 @@ import os
 from collections import Counter
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -141,7 +142,18 @@ def replay(work):
                 ll = work / (label + ".ll")
                 ll.write_text(ir[:found.start(1)] + region + ir[found.end(1):])
                 obj = work / (label + ".o")
-                run(["llc-21", "-filetype=obj", "-relocation-model=pic", "-o", obj, ll], work)
+                llc_bin = next(
+                    (p for p in (
+                        shutil.which("llc-21"),
+                        shutil.which("llc"),
+                        "/opt/homebrew/opt/llvm@21/bin/llc",
+                        "/usr/local/opt/llvm@21/bin/llc",
+                    ) if p and Path(p).is_file()),
+                    None,
+                )
+                if llc_bin is None:
+                    raise RuntimeError("llc / llc-21 not found on PATH or standard Homebrew LLVM paths")
+                run([llc_bin, "-filetype=obj", "-relocation-model=pic", "-o", obj, ll], work)
                 out = work / label
                 run([compiler, "-L" + str(compiler.parent), "-o", out, obj], work)
                 observed = run([out], work).stdout
