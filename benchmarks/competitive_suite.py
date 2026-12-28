@@ -18,6 +18,7 @@ Copyright (C) tsotchke
 SPDX-License-Identifier: MIT
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -30,6 +31,23 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def git_head(repo_root: Path) -> str:
+    try:
+        r = subprocess.run(["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+                           capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() if r.returncode == 0 else "unknown"
+    except Exception:
+        return "unknown"
 
 
 def percentiles(samples_ms):
@@ -240,29 +258,44 @@ def bench_ad(eshkol_run, build_dir, lib_dir, work_dir, iters=10):
 (define (f x) (+ (sin (* x x)) (exp (* -0.5 x)) (* x x x)))
 (define df (derivative f))
 (define d2f (derivative df))
+(define warm1 (df {x0}))
+(define warm2 (d2f {x0}))
+(define t0 (monotonic-time-ms))
 (define acc1 0.0)
 (define acc2 0.0)
 (let loop ((i 0))
   (if (< i {inner_n})
       (begin
-        (set! acc1 (df 1.25))
-        (set! acc2 (d2f 1.25))
+        (set! acc1 (df {x0}))
+        (set! acc2 (d2f {x0}))
         (loop (+ i 1)))
-      (begin
-        (display acc1) (display " ") (display acc2) (newline))))
+      (let ((dt (- (monotonic-time-ms) t0)))
+        (display acc1) (display " ") (display acc2) (display " ") (display dt) (newline))))
 """
     bin_path, compile_ms = compile_eshkol_aot(
         eshkol_run, build_dir, lib_dir, src, work_dir, "ad_higher_order")
-    e_times, out = run_eshkol_bin(bin_path, iters=5)
-    parts = out.splitlines()[-1].split()
-    e_d1, e_d2 = float(parts[0]), float(parts[1])
+    e_wall_times = []
+    e_inproc_times = []
+    e_d1 = e_d2 = 0.0
+    for _ in range(iters):
+        t0 = time.perf_counter()
+        r = subprocess.run([str(bin_path)], capture_output=True, text=True, timeout=120)
+        e_wall_times.append((time.perf_counter() - t0) * 1000.0)
+        if r.returncode != 0:
+            raise RuntimeError(f"Eshkol AD binary failed: {r.stderr}\n{r.stdout}")
+        parts = r.stdout.strip().splitlines()[-1].split()
+        e_d1, e_d2, dt_ms = float(parts[0]), float(parts[1]), float(parts[2])
+        e_inproc_times.append(dt_ms)
 
+    e_inproc_p50 = percentiles(e_inproc_times)["p50_ms"]
     res = {
         "benchmark": f"ad_1st_and_2nd_order_x{inner_n}",
         "eshkol_aot": {
             "cold_compile_ms": compile_ms,
-            "total_5000_evals_p50_ms": percentiles(e_times)["p50_ms"],
-            "us_per_eval_d1_d2": round((percentiles(e_times)["p50_ms"] * 1000.0) / inner_n, 4),
+            "process_wall_p50_ms": percentiles(e_wall_times)["p50_ms"],
+            "in_process_p50_ms": e_inproc_p50,
+            "in_process_raw_ms": [round(x, 4) for x in e_inproc_times],
+            "us_per_eval_d1_d2": round((e_inproc_p50 * 1000.0) / inner_n, 4),
             "d1_rel_err": abs(e_d1 - exact_d1) / abs(exact_d1),
             "d2_rel_err": abs(e_d2 - exact_d2) / abs(exact_d2),
         },
@@ -400,22 +433,37 @@ def bench_exact_rational(eshkol_run, build_dir, lib_dir, work_dir, iters=5):
 (define (harmonic n)
   (let loop ((k 1) (acc 0))
     (if (> k n) acc (loop (+ k 1) (+ acc (/ 1 k))))))
+(define warm (harmonic {terms}))
+(define t0 (monotonic-time-ms))
 (define r 0)
 (let loop ((i 0))
   (if (< i {inner_n})
       (begin (set! r (harmonic {terms})) (loop (+ i 1)))
-      (begin (display r) (newline))))
+      (let ((dt (- (monotonic-time-ms) t0)))
+        (display r) (display " ") (display dt) (newline))))
 """
     bin_path, compile_ms = compile_eshkol_aot(
         eshkol_run, build_dir, lib_dir, src, work_dir, "exact_harmonic")
-    e_times, out = run_eshkol_bin(bin_path, iters=iters)
-    eshkol_val = out.splitlines()[-1].strip()
+    e_wall_times = []
+    e_inproc_times = []
+    eshkol_val = ""
+    for _ in range(iters):
+        t0 = time.perf_counter()
+        r = subprocess.run([str(bin_path)], capture_output=True, text=True, timeout=120)
+        e_wall_times.append((time.perf_counter() - t0) * 1000.0)
+        if r.returncode != 0:
+            raise RuntimeError(f"Eshkol rational binary failed: {r.stderr}\n{r.stdout}")
+        parts = r.stdout.strip().splitlines()[-1].split()
+        eshkol_val = parts[0]
+        e_inproc_times.append(float(parts[1]))
 
     res = {
         "benchmark": f"exact_rational_harmonic_H{terms}_x{inner_n}",
         "eshkol_aot": {
             "cold_compile_ms": compile_ms,
-            **percentiles(e_times),
+            "process_wall_p50_ms": percentiles(e_wall_times)["p50_ms"],
+            **percentiles(e_inproc_times),
+            "in_process_raw_ms": [round(x, 4) for x in e_inproc_times],
             "exact_value": eshkol_val,
         },
     }
@@ -483,10 +531,177 @@ println("RESULT ", p50, " ", numerator(r), "/", denominator(r))
     return res
 
 
+def emit_receipts(report: dict, receipt_dir: Path, repo_root: Path, eshkol_run: Path) -> None:
+    """Emit benchmark_receipt.schema.json v1.0.0 receipts (ESK-005 / ESK-006)."""
+    receipt_dir.mkdir(parents=True, exist_ok=True)
+    commit = git_head(repo_root)
+    art_sha = sha256_file(eshkol_run)
+    env_block = {
+        "device": f"{platform.system()}-{platform.machine()}-CPU",
+        "count": 1,
+        "driver": None,
+        "topology": "single-host",
+        "os": f"{platform.system()} {platform.release()}",
+        "toolchain": f"python {platform.python_version()}",
+        "container_sha256": None,
+    }
+
+    def write_receipt(case_id: str, lane: str, task_ids: list, fixture: dict,
+                      cand_backend: str, cand_raw: list, cand_actual, cand_pass: bool,
+                      base_name: str, base_backend: str, base_raw: list, base_actual, base_pass: bool,
+                      reference: str, tolerances: str):
+        status = "executed_pass" if (cand_pass and base_pass) else "executed_fail"
+        rec = {
+            "schema_version": "1.0.0",
+            "case_id": case_id,
+            "status": status,
+            "lane": lane,
+            "task_ids": task_ids,
+            "fixture": fixture,
+            "environment": env_block,
+            "candidate": {
+                "name": "Eshkol",
+                "release": "v1.4.1-connection",
+                "source_commit": commit,
+                "artifact_sha256": art_sha,
+                "executed_backend": cand_backend,
+                "fallback_count": 0,
+                "settings": {},
+            },
+            "baseline": {
+                "name": base_name,
+                "release": platform.python_version(),
+                "source_commit": "installed-package",
+                "artifact_sha256": "installed-package",
+                "executed_backend": base_backend,
+                "fallback_count": 0,
+                "settings": {},
+            },
+            "quality": {
+                "reference": reference,
+                "actual_candidate": cand_actual,
+                "actual_baseline": base_actual,
+                "pass_candidate": cand_pass,
+                "pass_baseline": base_pass,
+                "tolerances": tolerances,
+            },
+            "timing": {
+                "unit": "milliseconds",
+                "candidate_raw": cand_raw,
+                "baseline_raw": base_raw,
+                "process_count": len(cand_raw) if cand_raw else 1,
+                "warmup": "1 warm-up execution excluded from timed scope",
+                "synchronization": "in-process monotonic-time-ms after completion",
+                "paired_ratio_ci95": None,
+            },
+            "memory": {
+                "candidate_peak_host_bytes": None,
+                "baseline_peak_host_bytes": None,
+                "candidate_peak_device_bytes": None,
+                "baseline_peak_device_bytes": None,
+            },
+            "failure": None if status == "executed_pass" else "quality or execution gate failed",
+            "review": {
+                "independent_reviewer": None,
+                "verdict": "pass" if status == "executed_pass" else "fail",
+                "raw_receipt_sha256": None,
+            },
+        }
+        digest = hashlib.sha256(json.dumps(rec, sort_keys=True).encode("utf-8")).hexdigest()
+        rec["review"]["raw_receipt_sha256"] = digest
+        (receipt_dir / f"{case_id}.receipt.json").write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
+
+    # 1. Matmul receipts (Eshkol vs NumPy FP64)
+    for row in report.get("matmul", []):
+        n = row["n"]
+        e = row["eshkol_aot_default"]
+        np_r = row["numpy_fp64"]
+        err = e["rel_err_vs_numpy_fp64"]
+        write_receipt(
+            case_id=row["benchmark"],
+            lane="same_backend",
+            task_ids=["ESK-005", "ESK-006"],
+            fixture={
+                "input_sha256": None, "model_sha256": None, "dtype": "float64",
+                "shapes": [[n, n], [n, n]], "seeds": [3, 11],
+                "quality_target": "rel_err_vs_numpy_fp64 < 1e-12",
+                "timed_scope": "in-process matmul loop only (reduction outside timed loop)",
+                "algorithm": "dense_fp64_matmul",
+            },
+            cand_backend="aot_llvm_blas_accelerate",
+            cand_raw=[e["in_process_per_op_ms"]],
+            cand_actual={"rel_err": err, "gflops": e["gflops"]},
+            cand_pass=(err < 1e-12),
+            base_name="NumPy", base_backend="cpu_blas",
+            base_raw=[np_r["p50_ms"]],
+            base_actual={"gflops": np_r["gflops"]},
+            base_pass=True,
+            reference="NumPy FP64 BLAS matmul",
+            tolerances="rel_err < 1e-12",
+        )
+
+    # 2. Higher-order AD receipt (Eshkol vs PyTorch FP64)
+    ad = report.get("autodiff", {})
+    if ad and isinstance(ad.get("pytorch_autograd_fp64"), dict):
+        ea = ad["eshkol_aot"]
+        pt = ad["pytorch_autograd_fp64"]
+        write_receipt(
+            case_id=ad["benchmark"],
+            lane="idiomatic_optimized",
+            task_ids=["ESK-005", "ESK-006"],
+            fixture={
+                "input_sha256": None, "model_sha256": None, "dtype": "float64",
+                "shapes": [[1]], "seeds": [0],
+                "quality_target": "d1_rel_err < 1e-12 and d2_rel_err < 1e-12",
+                "timed_scope": "in-process 1st+2nd order derivative loop (startup separated)",
+                "algorithm": "nested_derivative_d1_d2",
+            },
+            cand_backend="aot_llvm_native_ad",
+            cand_raw=ea["in_process_raw_ms"],
+            cand_actual={"us_per_eval": ea["us_per_eval_d1_d2"], "d1_rel_err": ea["d1_rel_err"], "d2_rel_err": ea["d2_rel_err"]},
+            cand_pass=(ea["d1_rel_err"] < 1e-12 and ea["d2_rel_err"] < 1e-12),
+            base_name="PyTorch", base_backend="cpu_autograd_fp64",
+            base_raw=[pt["us_per_eval_d1_d2"]],
+            base_actual={"us_per_eval": pt["us_per_eval_d1_d2"], "d1_rel_err": pt["d1_rel_err"], "d2_rel_err": pt["d2_rel_err"]},
+            base_pass=(pt["d1_rel_err"] < 1e-12 and pt["d2_rel_err"] < 1e-12),
+            reference="Closed-form analytic d1 and d2",
+            tolerances="rel_err < 1e-12",
+        )
+
+    # 3. Exact Rational receipt (Eshkol vs SymPy)
+    rat = report.get("exact_rational", {})
+    if rat and isinstance(rat.get("sympy_rational"), dict):
+        er = rat["eshkol_aot"]
+        sr = rat["sympy_rational"]
+        write_receipt(
+            case_id=rat["benchmark"],
+            lane="semantic_reference",
+            task_ids=["ESK-005", "ESK-006"],
+            fixture={
+                "input_sha256": None, "model_sha256": None, "dtype": "exact_rational",
+                "shapes": [[30]], "seeds": [0],
+                "quality_target": "bit-exact rational equality with SymPy Rational",
+                "timed_scope": "in-process H_30 x 500 loop (startup separated)",
+                "algorithm": "exact_harmonic_sum",
+            },
+            cand_backend="aot_llvm_exact_rational",
+            cand_raw=er["in_process_raw_ms"],
+            cand_actual={"exact_value": er["exact_value"], "p50_ms": er["p50_ms"]},
+            cand_pass=bool(sr["exact_match"]),
+            base_name="SymPy", base_backend="python_exact_rational",
+            base_raw=[sr["p50_ms"]],
+            base_actual={"exact_value": sr["exact_value"], "p50_ms": sr["p50_ms"]},
+            base_pass=True,
+            reference="SymPy exact Rational(1, k) sum",
+            tolerances="exact equality",
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description="Eshkol reproducible competitive benchmark suite")
     parser.add_argument("--build-dir", default="build")
     parser.add_argument("--output-json", default="")
+    parser.add_argument("--receipt-dir", default="")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[1]
@@ -514,6 +729,9 @@ def main():
                 if fw not in sys.modules
             ],
         }
+
+    if args.receipt_dir:
+        emit_receipts(report, Path(args.receipt_dir), repo_root, eshkol_run)
 
     text = json.dumps(report, indent=2)
     if args.output_json:
