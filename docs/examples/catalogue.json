@@ -5406,14 +5406,14 @@
     },
     {
       "path": "examples/deltanet_paged_memory_lm.esk",
-      "source_sha256": "2aebb4b5e9a19c4805710b9fe0829c8fc39071a9458ec371cd6c65006b250ae9",
+      "source_sha256": "e47725a219d61f775bb88a0b72819cb08062968fbe722124d6e403602fbf6d63",
       "title": "Hybrid Gated DeltaNet (WY) + log-space causal page-EMA + sliding-window KV + Riemannian GeodesicSphereAdam + CausalByteTransformer ablation",
       "kind": "example",
-      "purpose": "Train, verify, and ablate a complete self-contained pure-Eshkol hybrid byte-level language model (3x Gated DeltaNet + Log-Space Causal Page-EMA + 1x Causal Sliding-Window KV with tied spherical embeddings, SwiGLU, RMSNorm, full exact reverse-mode backprop through every parameter, and true Riemannian GeodesicSphereAdam) head-to-head against a matched 4-layer CausalByteTransformer baseline, gated by five machine-checked startup verifications (equivalences < 1e-12 and central finite-difference gradcheck < 1e-6).",
-      "algorithm": "4-layer hybrid layout: layers 0-2 run multi-head Gated DeltaNet (unit-lower-triangular WY solve + exact reverse-mode adjoint) + log-space dynamic causal page-EMA (exact reverse-mode adjoint) with sparse top-2 routing on pre-RoPE normalized queries, load-balance loss, and memory_branch_scale warmup; layer 3 runs causal sliding-window KV attention (W=16) with exact O(W) ring-buffer recurrent step; tied spherical embeddings (embed == lm_head) + clamped logit_scale; true Riemannian GeodesicSphereAdam with tangent-space projection, exact great-circle exponential map, and geodesic parallel transport of first moments; head-to-head ablation vs matched 4-layer CausalByteTransformer.",
+      "purpose": "Train, verify, and ablate a complete self-contained pure-Eshkol hybrid byte-level language model (3x Gated DeltaNet + Log-Space Causal Page-EMA + 1x Causal Sliding-Window KV with tied spherical embeddings, SwiGLU, RMSNorm, full exact reverse-mode backprop through every parameter including router load-balance loss, and true Riemannian GeodesicSphereAdam) head-to-head against a matched 4-layer CausalByteTransformer baseline, gated by five machine-checked startup verifications (equivalences < 1e-12 and central finite-difference gradcheck < 1e-6).",
+      "algorithm": "4-layer hybrid layout: layers 0-2 run multi-head Gated DeltaNet (unit-lower-triangular WY solve + exact reverse-mode adjoint) + log-space dynamic causal page-EMA (exact reverse-mode adjoint) with sparse top-2 routing on pre-RoPE normalized queries, differentiable load-balance auxiliary loss, and memory_branch_scale warmup; layer 3 runs causal sliding-window KV attention (W=16) with exact O(W) ring-buffer recurrent step; tied spherical embeddings (embed == lm_head) + clamped logit_scale; true Riemannian GeodesicSphereAdam with tangent-space projection, exact great-circle exponential map, and geodesic parallel transport of first moments; head-to-head ablation vs matched 4-layer CausalByteTransformer.",
       "domain": "Byte-level language modeling (vocab=256, dim=64, heads=4, ffn=128, layers=4, pages=8, top-k=2, chunk=16, sliding_window=16, seq=32) on a built-in multi-story corpus with a disjoint 20% held-out validation split, or an optional CLI text file path.",
       "arithmetic": "IEEE-754 double-precision tensors with BLAS matmul, log-space cumulative decay, full-parameter exact reverse-mode gradients verified by central finite differences, and Riemannian GeodesicSphereAdam / AdamW updates.",
-      "validation": "Checks Chunked DeltaNet WY vs O(1) Recurrent (< 1e-12), Log-Space Chunked Page-EMA vs O(1) Recurrent (< 1e-12), Parallel Sliding-Window KV vs O(W) Ring-Buffer Recurrent (< 1e-12), GeodesicSphereAdam unit-norm & parallel-transport tangent orthogonality (< 1e-12), Central FD gradcheck across all 8 DeltaNet+Page-EMA+Top-2 tensors (< 1e-6), and strict training + held-out validation loss reduction for both Hybrid and CausalByteTransformer models; prints Head-to-Head Ablation Summary, RESULT: ALL PASS, and Failed: 0.",
+      "validation": "Checks Chunked DeltaNet WY vs O(1) Recurrent (< 1e-12), Log-Space Chunked Page-EMA vs O(1) Recurrent (< 1e-12), Parallel Sliding-Window KV vs O(W) Ring-Buffer Recurrent (< 1e-12), GeodesicSphereAdam unit-norm & parallel-transport tangent orthogonality (< 1e-12), Central FD gradcheck across all 8 DeltaNet+Page-EMA+Top-2+Balance tensors (< 1e-6), and strict training + held-out validation loss reduction for both Hybrid and CausalByteTransformer models; prints Head-to-Head Ablation Summary, RESULT: ALL PASS, and Failed: 0.",
       "limitations": "Default configuration is sized for fast CPU execution (~90s total for both 4-layer models with full-parameter backprop, ~189k/181k parameters, 36 steps); larger scale requires increasing DIM/LAYERS/STEPS and supplying an external text corpus via CLI argument.",
       "prerequisites": "Built eshkol-run and stdlib; zero Python or external ML framework dependencies.",
       "review_status": "source-inspected",
@@ -5424,63 +5424,63 @@
           "text": ";;; deltanet_paged_memory_lm.esk — Complete Hybrid Gated DeltaNet (WY) +"
         },
         {
-          "line": 307,
+          "line": 309,
           "text": "(define (deltanet-chunked-fwd Q K V beta decay T chunk-sz)"
         },
         {
-          "line": 408,
+          "line": 410,
           "text": "(define (deltanet-recurrent-step! q k v beta decay state-S)"
         },
         {
-          "line": 451,
+          "line": 453,
           "text": "(define (causal-page-ema-chunked-fwd X routes beta mem-v T chunk-sz)"
         },
         {
-          "line": 519,
+          "line": 521,
           "text": "(define (causal-page-ema-recurrent-step! x route beta state-P)"
         },
         {
-          "line": 547,
+          "line": 549,
           "text": "(define (sliding-kv-fwd Q K V T win-sz)"
         },
         {
-          "line": 640,
+          "line": 642,
           "text": "(define (sliding-kv-recurrent-step! q k v cache)"
         },
         {
-          "line": 713,
+          "line": 715,
           "text": "(define (geodesic-sphere-adam-step! p step lr inv-batch)"
         },
         {
-          "line": 897,
+          "line": 899,
           "text": "(define (deltanet-bwd Q K V beta decay dOut T)"
         },
         {
-          "line": 1018,
+          "line": 1020,
           "text": "(define (causal-page-ema-bwd X routes beta mem-v dOut T)"
         },
         {
-          "line": 1112,
+          "line": 1135,
           "text": "(define (page-routes-top2-bwd Q-pre mem-k routes dRoutes T)"
         },
         {
-          "line": 1548,
+          "line": 1572,
           "text": "(define (verify-deltanet-chunked-vs-recurrent)"
         },
         {
-          "line": 1601,
+          "line": 1625,
           "text": "(define (verify-page-ema-chunked-vs-recurrent)"
         },
         {
-          "line": 1654,
+          "line": 1678,
           "text": "(define (verify-sliding-kv-parallel-vs-recurrent)"
         },
         {
-          "line": 1681,
+          "line": 1705,
           "text": "(define (verify-geodesic-sphere-adam)"
         },
         {
-          "line": 1701,
+          "line": 1725,
           "text": "(define (verify-adjoints-fd)"
         }
       ],

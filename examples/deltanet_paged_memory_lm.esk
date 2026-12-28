@@ -15,11 +15,12 @@
 ;;;   4. True Riemannian GeodesicSphereAdam: tangent-space gradient projection,
 ;;;      exact great-circle exponential map, and geodesic parallel transport of
 ;;;      first moments on row-wise unit spheres (embed, mem_k).
-;;;   5. FOUR machine-checked startup equivalences (< 1e-12):
+;;;   5. FIVE machine-checked startup verifications (equivalences < 1e-12, FD gradcheck < 1e-6):
 ;;;        - Check 1: Chunked DeltaNet WY == O(1) Recurrent DeltaNet
 ;;;        - Check 2: Log-Space Chunked Page-EMA == O(1) Recurrent Page-EMA
 ;;;        - Check 3: Parallel Sliding-Window KV == O(W) Ring-Buffer Recurrent KV
 ;;;        - Check 4: GeodesicSphereAdam unit-norm & parallel-transport tangent check
+;;;        - Check 5: Central FD gradcheck across all 8 DeltaNet+PageEMA+Top2+Balance tensors
 ;;;   6. Head-to-head matched ablation vs CausalByteTransformer (same corpus,
 ;;;      seed, dim, layers, tied embeddings, SwiGLU, RMSNorm, steps) reporting
 ;;;      Val Loss, Perplexity, and Bits-Per-Byte (BPB).
@@ -49,6 +50,7 @@
 (define LOCAL-K        4)
 (define PAGE-EMA       0.2)
 (define PAGE-TEMP      0.1)
+(define BAL-LOSS-W     0.01)
 (define BATCH          4)
 (define STEPS          36)
 (define WARMUP         6)
@@ -1107,6 +1109,27 @@
         (hloop (+ h 1))))
     (vector dX dRoutes dBeta dMemV)))
 
+;; Exact gradient of BAL-LOSS-W * mean_{h,p}((P/T * sum_t r_{t,h,p} - 1)^2) w.r.t. routes
+(define (add-balance-loss-grad! dRoutes routes T weight)
+  (let ((inv-T (/ 1.0 (exact->inexact T)))
+        (coeff (/ (* 2.0 weight) (exact->inexact (* T HEADS)))))
+    (let hloop ((h 0))
+      (when (< h HEADS)
+        (let ploop ((p 0))
+          (when (< p PAGES)
+            (let* ((imp (let tloop ((t 0) (acc 0.0))
+                          (if (= t T) (* acc inv-T)
+                              (tloop (+ t 1) (+ acc (tensor-ref routes (+ (* t HEADS) h) p))))))
+                   (g (* coeff (- (* imp (exact->inexact PAGES)) 1.0))))
+              (let tloop ((t 0))
+                (when (< t T)
+                  (let ((row (+ (* t HEADS) h)))
+                    (tensor-set! dRoutes row p (+ (tensor-ref dRoutes row p) g)))
+                  (tloop (+ t 1)))))
+            (ploop (+ p 1))))
+        (hloop (+ h 1))))
+    dRoutes))
+
 ;; Exact reverse-mode backward of Sparse Top-2 Page Router
 ;; Returns (cons dQ-pre dMemK)
 (define (page-routes-top2-bwd Q-pre mem-k routes dRoutes T)
@@ -1364,7 +1387,8 @@
                 (param-accum-grad! (vector-ref b 15) dP-sc)
                 (let* ((dn-g (deltanet-bwd Q K V beta decay dComb T))
                        (pg-g (causal-page-ema-bwd Xn routes beta (param-data (vector-ref b 14)) dPg T))
-                       (rt-g (page-routes-top2-bwd Q-n (param-data (vector-ref b 13)) routes (vector-ref pg-g 1) T))
+                       (dRoutes-tot (add-balance-loss-grad! (vector-ref pg-g 1) routes T BAL-LOSS-W))
+                       (rt-g (page-routes-top2-bwd Q-n (param-data (vector-ref b 13)) routes dRoutes-tot T))
                        (dBeta-tot (tensor-add (vector-ref dn-g 3) (vector-ref pg-g 2)))
                        (dDecay    (vector-ref dn-g 4))
                        (dPre-b (make-zeros-2d T HEADS))
@@ -1719,12 +1743,14 @@
             (tensor-set! decay t h (+ 0.70 (* 0.25 (rng-uniform))))
             (hloop (+ h 1))))
         (tloop (+ t 1))))
-    ;; Scalar objective L = <W_obj, deltanet(Q,K,V,beta,decay) + page_ema(X, top2(Q, mem_k), beta, mem_v)>
+    ;; Scalar objective L = <W_obj, deltanet + page_ema> + BAL-LOSS-W * balance_loss(top2(Q, mem_k))
     (let* ((eval-obj (lambda ()
                        (let* ((dn (car (deltanet-chunked-fwd Q K V beta decay T-chk CHUNK-SIZE)))
-                              (rt (car (compute-page-routes-top2 Q mem-k T-chk)))
+                              (rt-pair (compute-page-routes-top2 Q mem-k T-chk))
+                              (rt (car rt-pair))
+                              (bal (cdr rt-pair))
                               (pg (car (causal-page-ema-chunked-fwd X rt beta mem-v T-chk CHUNK-SIZE)))
-                              (acc 0.0))
+                              (acc (* BAL-LOSS-W bal)))
                          (let tloop ((t 0))
                            (when (< t T-chk)
                              (let dloop ((d 0))
@@ -1737,7 +1763,8 @@
            (rt0  (car (compute-page-routes-top2 Q mem-k T-chk)))
            (dn-g (deltanet-bwd Q K V beta decay W-obj T-chk))
            (pg-g (causal-page-ema-bwd X rt0 beta mem-v W-obj T-chk))
-           (rt-g (page-routes-top2-bwd Q mem-k rt0 (vector-ref pg-g 1) T-chk))
+           (dRt  (add-balance-loss-grad! (vector-ref pg-g 1) rt0 T-chk BAL-LOSS-W))
+           (rt-g (page-routes-top2-bwd Q mem-k rt0 dRt T-chk))
            (dQ-tot    (tensor-add (vector-ref dn-g 0) (car rt-g)))
            (dK-tot    (vector-ref dn-g 1))
            (dV-tot    (vector-ref dn-g 2))
