@@ -1405,6 +1405,12 @@ static int eshkol_run_main(int argc, char **argv)
                 g_module_load_failed = false;
             }
 
+            // Multi-form include, include-ci and top-level begin parse as
+            // sequences. Expose their dependencies before planning this unit,
+            // as process_requires does for AOT. Keep all other forms in one
+            // batch so included definitions can still refer forward.
+            flatten_top_level_sequences(file_asts);
+
             // Process require/import up front so their module contents are
             // available as externally-resolvable symbols before batch codegen.
             // Everything else gets batched into a single module.

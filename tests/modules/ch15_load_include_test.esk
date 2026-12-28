@@ -1,0 +1,5 @@
+(require stdlib)
+(load "fixtures/ch15_nested.esk")
+(if (ch15-from-parent)
+    (begin (display "PASS: load include dependency") (newline))
+    (error "wrong coefficient vector"))

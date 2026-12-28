@@ -32,6 +32,18 @@
 ;; additive inverse) over a handful of fixed exact fixtures.
 ;; ============================================================
 
+(check "poly rejects duplicate variables" (raises? (lambda () (poly '(x x) '(((1 2) . 1))))))
+(check "poly rejects surplus powers" (raises? (lambda () (poly '(x) '(((1 2) . 1))))))
+(check "poly rejects missing powers" (raises? (lambda () (poly '(x y) '(((1) . 1))))))
+(check "poly rejects fractional powers" (raises? (lambda () (poly '(x) '(((1/2) . 1))))))
+(check "poly rejects inexact powers" (raises? (lambda () (poly '(x) '(((1.0) . 1))))))
+(check "poly rejects nonsymbol variables" (raises? (lambda () (poly '(2) '(((1) . 1))))))
+(check "poly rejects a symbolic coefficient" (raises? (lambda () (poly '(x) '(((1) . a))))))
+(check "poly validates zero terms too" (raises? (lambda () (poly '(x) '(((1 2) . 0))))))
+(check "poly reorders valid terms" (equal? 75 (poly-eval (poly '(y x) '(((2 1) . 1))) '((x . 3) (y . 5)))))
+(check "poly still admits inexact coefficients" (poly? (poly '(x) '(((2) . 0.5)))))
+(check "poly admits a constant" (poly=? (poly '() '((() . 3/4))) (poly-const 3/4)))
+
 (define px (poly-var 'x))
 (define py (poly-var 'y))
 

@@ -307,11 +307,30 @@
           ((eq? (caar as) var) (cdar as))
           (else (loop (cdr as))))))
 
-(define (sym-check-nonneg-list lst who)
-  (let loop ((l lst))
-    (cond ((null? l) #t)
-          ((< (car l) 0) (error (string-append who ": exponents must be nonnegative") lst))
-          (else (loop (cdr l))))))
+;; Validate before sorting/remapping. A duplicate name can make two
+;; exponent positions collapse into one even on an otherwise valid term.
+(define (sym-check-poly-input vars specs)
+  (unless (list? vars) (error "poly: expected a list of variables" vars))
+  (let names ((vs vars))
+    (unless (null? vs)
+      (unless (symbol? (car vs)) (error "poly: expected a variable name" (car vs)))
+      (when (memq (car vs) (cdr vs)) (error "poly: duplicate variable" (car vs)))
+      (names (cdr vs))))
+  (unless (list? specs) (error "poly: expected a list of terms" specs))
+  (let ((arity (length vars)))
+    (let terms ((ts specs))
+      (unless (null? ts)
+        (let ((term (car ts)))
+          (unless (and (pair? term) (list? (car term)) (= arity (length (car term))))
+            (error "poly: one exponent per variable required" term))
+          (unless (number? (cdr term)) (error "poly: expected a numeric coefficient" (cdr term)))
+          (let exponents ((es (car term)))
+            (unless (null? es)
+              (let ((e (car es)))
+                (unless (and (integer? e) (exact? e) (>= e 0))
+                  (error "poly: expected an exact nonnegative integer exponent" e)))
+              (exponents (cdr es)))))
+        (terms (cdr ts))))))
 
 ;; ---- coefficient-field operations ----------------------------------
 ;; `F` is the field's internal form: #f for Q, the prime p for GF(p).
@@ -664,6 +683,7 @@
 ;; Shared constructor body: canonical variable order, admitted
 ;; coefficients, canonical term list.
 (define (sym-poly-in F vars term-specs)
+  (sym-check-poly-input vars term-specs)
   (let ((sorted-vars (sym-sort vars sym-symbol<?)))
     (sym-make-poly-in F sorted-vars
       (sym-canon-terms F
@@ -671,7 +691,6 @@
           (if (null? ts)
               (reverse acc)
               (let* ((spec (car ts)) (exps (car spec)) (coeff (sf-in F (cdr spec))))
-                (sym-check-nonneg-list exps "poly")
                 (let ((ev (sym-remap vars (sym-list->vec exps) sorted-vars)))
                   (loop (cdr ts) (if (zero? coeff) acc (cons (cons ev coeff) acc)))))))))))
 

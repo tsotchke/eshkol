@@ -12,6 +12,7 @@
 #include <eshkol/abi_fingerprint.h>
 #include <eshkol/frontend/ast_strings.h>
 #include <eshkol/frontend/source_paths.h>
+#include <eshkol/frontend/syntax_datum.h>
 #include <eshkol/llvm_backend.h>
 #include <eshkol/module_visibility.h>
 #include <eshkol/platform_runtime.h>
@@ -1196,6 +1197,9 @@ std::vector<eshkol_ast_t> parseAllAstsFromString(const std::string& content) {
         results.push_back(ast);
     }
 
+    // Both path imports and loadModule inspect only top-level forms for
+    // dependencies and exports. Splice before either pass, not in codegen.
+    eshkol::splice_toplevel_forms(results);
     return results;
 }
 

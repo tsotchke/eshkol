@@ -1,0 +1,4 @@
+;; A required binding and an ordinary definition in a single include.
+(require core.polynomial_exact)
+(define (ch15-degree-check)
+  (equal? (vector->list (exact-poly '(-1 0 1 0))) '(-1 0 1)))

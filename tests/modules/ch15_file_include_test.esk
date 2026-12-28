@@ -1,0 +1,7 @@
+;; Forward references stay in one batch, but dependencies load before it.
+(require stdlib)
+(define (ch15-forward) (ch15-from-parent))
+(include "fixtures/ch15_nested.esk")
+(if (ch15-forward)
+    (begin (display "PASS: file include dependency") (newline))
+    (error "wrong coefficient vector"))

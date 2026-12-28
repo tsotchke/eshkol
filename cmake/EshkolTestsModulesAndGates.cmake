@@ -1183,3 +1183,17 @@ endif()
 # Scoped sdnc-holes consumer.
 include("${CMAKE_CURRENT_SOURCE_DIR}/repro/sdnc-holes/CTest.cmake")
 
+# Nested includes must expose dependencies before the JIT batches user forms.
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    foreach(lane IN ITEMS file load import)
+        add_test(NAME jit_${lane}_include_dependency
+            COMMAND $<TARGET_FILE:eshkol-run> -r
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/modules/ch15_${lane}_include_test.esk")
+        set_tests_properties(jit_${lane}_include_dependency PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 120
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
+            PASS_REGULAR_EXPRESSION "PASS: ${lane} include dependency"
+            FAIL_REGULAR_EXPRESSION "undefined function|wrong coefficient vector|JIT dependency load failed")
+    endforeach()
+endif()
