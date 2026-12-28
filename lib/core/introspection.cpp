@@ -623,6 +623,14 @@ eshkol_tagged_value_t eshkol_string_to_symbol(eshkol_tagged_value_t str) {
     }
 
     const char* str_value = static_cast<const char*>(get_ptr(str));
+    if (str_value && str_value[0] == '?' && str_value[1] != '\0') {
+        eshkol_tagged_value_t lv;
+        lv.type = ESHKOL_VALUE_LOGIC_VAR;
+        lv.flags = 0;
+        lv.reserved = 0;
+        lv.data.int_val = static_cast<int64_t>(eshkol_make_logic_var(str_value));
+        return lv;
+    }
     return wrap_interned(str_value, /*null_on_fail=*/true);
 }
 

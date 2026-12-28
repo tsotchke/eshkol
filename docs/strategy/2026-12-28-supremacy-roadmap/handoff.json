@@ -1,0 +1,2438 @@
+{
+  "schema_version": "1.0.0",
+  "date": "2026-12-28",
+  "report": "Eshkol technical supremacy roadmap",
+  "scope": "public evidence, owner-authorized read-only desktop review distilled to capability status, no raw private code or hashes. All tasks proposed.",
+  "status": "reviewed_engineering_proposal",
+  "tasks": [
+    {
+      "id": "ESK-001",
+      "priority": "P0",
+      "release_alignment": "1.4.1",
+      "lane": "Assurance",
+      "dependencies": [],
+      "title": "Freeze source and release identity",
+      "acceptance": "Single immutable tag/candidate, candidate 1904/1906 discrepancy resolved by actual registered/executed CTest inventory, compiler/driver/build/archive hashes bound; historical dates remain separate. No required skip or cancelled job accepted.",
+      "negative_control": "No hidden fallback; freeze reference before modifications",
+      "source_ids": [
+        "public-release",
+        "candidate",
+        "ladder"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-002",
+      "priority": "P0",
+      "release_alignment": "1.4.1",
+      "lane": "Assurance",
+      "dependencies": [
+        "ESK-001"
+      ],
+      "title": "Build authoritative capability/receipt manifest",
+      "acceptance": "Every advertised operation x mode x shape x dtype x backend x physical target row has status, source artifact and independent oracle or explicit missing; same manifest drives docs and status, count unique tests not output strings.",
+      "negative_control": "Schema mutation: wrong head/device, duplicate ID, unexpected skip and mock output rejected",
+      "source_ids": [
+        "candidate",
+        "roadmap",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-003",
+      "priority": "P0",
+      "release_alignment": "1.4.1",
+      "lane": "SDK",
+      "dependencies": [
+        "ESK-001"
+      ],
+      "title": "Cold embedding SDK and ABI rollback",
+      "acceptance": "Clean unpacked CMake/pkg-config C/Fortran consumer on x86/ARM Linux/macOS/Windows advertised cells; default ABI v2 and rollback, misdeclared layouts refused, old artifact policy precise.",
+      "negative_control": "Cross-ABI ESKB and incompatible checkpoint must fail without corrupting previous artifact",
+      "source_ids": [
+        "candidate",
+        "ladder",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-004",
+      "priority": "P0",
+      "release_alignment": "1.4.1",
+      "lane": "Assurance",
+      "dependencies": [
+        "ESK-001"
+      ],
+      "title": "Rerun exact candidate CI and independent proof scope",
+      "acceptance": "Reproduce wasm execute-diff, bounded stack test, proof replay; register and run each required target, separate failed/cancelled stage from publishing success.",
+      "negative_control": "Fail on 0 selected tests; no blanket all-green or fully proven statement from standalone corpus",
+      "source_ids": [
+        "public-release",
+        "proof",
+        "ctest"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-005",
+      "priority": "P0",
+      "release_alignment": "1.4.2",
+      "lane": "Benchmark",
+      "dependencies": [
+        "ESK-001",
+        "ESK-002"
+      ],
+      "title": "Repair competitive suite",
+      "acceptance": "Same literal arrays and timed computation (matmul vs matmul+reduction), independent output checks; backend and precision actual, identical loop counts/varied input; CPU threads/sync, raw distributions, JAX+compiled torch lanes.",
+      "negative_control": "Same-sum wrong permutation control; unconsumed output and changed dtype rejected",
+      "source_ids": [
+        "bench",
+        "fortran",
+        "jaxbench",
+        "torchrelease"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-006",
+      "priority": "P0",
+      "release_alignment": "1.4.2",
+      "lane": "Benchmark",
+      "dependencies": [
+        "ESK-005"
+      ],
+      "title": "Versioned runner and comparator manifest",
+      "acceptance": "Emit complete per-case receipt schema; 5 cold processes and 30 synchronized warm repeats or declared uncertainty; paired random ordering, all failures shown. Separate startup/compile/transfer/steady and RSS/VRAM.",
+      "negative_control": "Mismatched source/model/dtype/device and status cannot enter winner aggregation",
+      "source_ids": [
+        "jaxbench",
+        "mlperf",
+        "torchrelease"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-007",
+      "priority": "P0",
+      "release_alignment": "1.4.2",
+      "lane": "Language",
+      "dependencies": [
+        "ESK-002"
+      ],
+      "title": "Semantics/refusal corpus",
+      "acceptance": "R7RS/closure/eval-order/branch/zero-length/macro/import/tail/continuation/exception/multiple-value golden cases on JIT/AOT/VM/WASM, no unapproved divergence or unsupported result disguised as success.",
+      "negative_control": "Adversarial scope/alias/refactor and unknown operation errors",
+      "source_ids": [
+        "adr67",
+        "eshkol-ad"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-008",
+      "priority": "P0",
+      "release_alignment": "1.4.2",
+      "lane": "AD",
+      "dependencies": [
+        "ESK-007"
+      ],
+      "title": "Returned derivative closures and perturbation confusion",
+      "acceptance": "Appendix S01 h(h(cube))(3)=18, D_x[x D_y(xy)]=2x; reuse/reentrant/interleave/alpha+eta and nested tensor/mode variants match exact oracle.",
+      "negative_control": "Cross-call contamination or reused label cannot pass; incorrect 0 negative control",
+      "source_ids": [
+        "nested",
+        "semantics-prior",
+        "jaxjet"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-009",
+      "priority": "P0",
+      "release_alignment": "1.4.3",
+      "lane": "AD",
+      "dependencies": [
+        "ESK-008"
+      ],
+      "title": "Exact Taylor and factorial conventions",
+      "acceptance": "Orders0..128 rational geometric series exact, x^3 coefficients vs derivatives, 2^100 cancellation; cost/bit growth curves; separately transcendental high-precision lane.",
+      "negative_control": "Reject silent f64 demotion and mis-scaled coefficient factorial",
+      "source_ids": [
+        "eshkol-ad",
+        "jaxjet"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-010",
+      "priority": "P0",
+      "release_alignment": "1.4.2",
+      "lane": "AD",
+      "dependencies": [
+        "ESK-008"
+      ],
+      "title": "Mixed-mode tensor/complex AD coverage",
+      "acceptance": "Analytic Hessian and HVP Appendix S03, adjoint dot identity; broadcast, axes/zero dims/strides, sparse structural zeros, complex explicit Wirtinger convention and custom rules.",
+      "negative_control": "Tie/degeneracy and invalid complex analytic assumptions diagnosed; compare strongest JAX/Torch mode",
+      "source_ids": [
+        "jaxad",
+        "torchfunc",
+        "nested"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-011",
+      "priority": "P0",
+      "release_alignment": "1.4.2",
+      "lane": "Memory",
+      "dependencies": [
+        "ESK-007"
+      ],
+      "title": "Ownership/effects/donation and exception safety",
+      "acceptance": "Alias range identity, resource lifetimes, escape, continuations/reentry, managed opt-in only, deterministic domain no collector participation; native resource cycles and async delete exactly once.",
+      "negative_control": "Ignored mutation or duplicate effect on remat, use-after-donation, invalid region copy fail",
+      "source_ids": [
+        "adr67",
+        "jaxrefs",
+        "jaxcallback"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-012",
+      "priority": "P0",
+      "release_alignment": "1.4.3",
+      "lane": "Numerics",
+      "dependencies": [
+        "ESK-009",
+        "ESK-010"
+      ],
+      "title": "Verified numerics and domain errors",
+      "acceptance": "Exact rational/tower policy, interval reciprocal zero/asymptote/NaN signed zeros, outward rounded Taylor geometric remainder, independent witness checker and negative cases; no sampled bound masquerade.",
+      "negative_control": "Approximate interval containing sample but excluding endpoint rejected",
+      "source_ids": [
+        "semantics-prior",
+        "roadmap"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-013",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Device",
+      "dependencies": [
+        "ESK-001",
+        "ESK-002"
+      ],
+      "title": "Fix S0/S1 current gate identity and SKIP semantics",
+      "acceptance": "Stable actual test names incl all loader variants, --no-tests=error and expected executed count, actual device/plugin + output; explicit REQUIRED_SKIPPED fails; inventory-only never qualification.",
+      "negative_control": "Empty test pattern/missing plugin/CPU fallback wrong module/corrupt receipt refused",
+      "source_ids": [
+        "gate",
+        "ctest",
+        "pjrt"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-014",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Device",
+      "dependencies": [
+        "ESK-013",
+        "ESK-003"
+      ],
+      "title": "Build and pin XLA/PJRT/StableHLO artifact",
+      "acceptance": "S0 reproducible build with pinned LLVM/StableHLO version and pinned portable serialization; actual installed/driver/plugin versions; forward/back import reference and incompatible custom-call refusal.",
+      "negative_control": "Wrong dylib ABI, version incompatibility, malformed HLO and unverified custom calls refused",
+      "source_ids": [
+        "gate",
+        "stablehlo",
+        "pjrt"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-015",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Device",
+      "dependencies": [
+        "ESK-014"
+      ],
+      "title": "CPU PJRT and actual hardware roundtrip",
+      "acceptance": "Compile known arithmetic then actual execution output oracle on CPU plugin separate from actual target GPU/TPU; receipt event timestamps, copies & buffers; real device no fallback.",
+      "negative_control": "Missing target physical device is blocked not pass; stale output mismatch refuses",
+      "source_ids": [
+        "pjrt",
+        "gate"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-016",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Device",
+      "dependencies": [
+        "ESK-014",
+        "ESK-007"
+      ],
+      "title": "Device op classification and coverage",
+      "acceptance": "Every builtin explicit host/device/region/refusal; actual eligible ops lowered, shape/dtype/axes/golden arrays; no hidden host compute; signed floor divide, empty reductions, NaNs and tie conventions.",
+      "negative_control": "Mislabel host computation device triggers receipt failure; independent interpreter oracle",
+      "source_ids": [
+        "stablehlo",
+        "gate",
+        "roadmap"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-017",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Device",
+      "dependencies": [
+        "ESK-015",
+        "ESK-010",
+        "ESK-016"
+      ],
+      "title": "Device gradients and higher-order parity",
+      "acceptance": "Golden small tensors, 1st/2nd/3rd mode supported grid, JVP/VJP adjoint and mixed exact analytic refs, differentiate through activated regions; report unsupported high-order cells.",
+      "negative_control": "Compare native CPU and physical device; zero silent derivative fallback",
+      "source_ids": [
+        "jaxad",
+        "torchfunc",
+        "gate"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-018",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Device",
+      "dependencies": [
+        "ESK-017",
+        "ESK-012"
+      ],
+      "title": "Mixed-curvature geometric ops on device",
+      "acceptance": "Euclidean/spherical/hyperbolic distance and gradients, singular boundaries declared, gauge/invariants preserved, valid normalized outputs and condition bounds vs independent reference.",
+      "negative_control": "Zero vector/singular metric/truncated precision must not return false finite certificate",
+      "source_ids": [
+        "roadmap",
+        "semantics-prior"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-019",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Device",
+      "dependencies": [
+        "ESK-016",
+        "ESK-011"
+      ],
+      "title": "Region formation and effects contract",
+      "acceptance": "Interprocedural and recursion/if/while, shape-specific partitions with explicit host edges, preserve all observable host effects once; require-device lane checks device execution and transfer count.",
+      "negative_control": "Stateful operation hoisting/remat duplication, stale guard invalidation fail",
+      "source_ids": [
+        "adr67",
+        "jaxcontrol",
+        "jaxcallback"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-020",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Device",
+      "dependencies": [
+        "ESK-019",
+        "ESK-014"
+      ],
+      "title": "Dynamic shape/cache correctness & latency",
+      "acceptance": "Batch1,7,31,128,511,1024, dynamic/empty/padded mask; correct outputs, bounded LRU, cache key dtype/shape/layout/target flags/effects; compile count and cache bytes pinned.",
+      "negative_control": "Vary scalar captured value and device version; stale reuse rejected",
+      "source_ids": [
+        "jaxshape",
+        "stablehlo"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-021",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Kernels",
+      "dependencies": [
+        "ESK-015",
+        "ESK-016",
+        "ESK-006"
+      ],
+      "title": "Same-backend frontend parity attribution",
+      "acceptance": "Identical serialized StableHLO or diff + same plugin/device/pass flags, from Eshkol/JAX/available torch-XLA; measure frontend/compile/device overhead independently.",
+      "negative_control": "Do not attribute same HLO kernel time to language win; synchronize results",
+      "source_ids": [
+        "jaxbench",
+        "pjrt",
+        "stablehlo"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-022",
+      "priority": "P1",
+      "release_alignment": "1.4.5",
+      "lane": "Kernels",
+      "dependencies": [
+        "ESK-021",
+        "ESK-011"
+      ],
+      "title": "Immutable DAXPY and legal buffer reuse",
+      "acceptance": "Matched 1M elements 50 iterations output full checksum+array, same bytes vs idiomatic and same-library optimized lane; alias proof and memory pressure, separate result allocation and fused AXPY.",
+      "negative_control": "Aliased/overlapping/escaped view must preserve correct observable behavior",
+      "source_ids": [
+        "fortran",
+        "adr67",
+        "mlir"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-023",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Kernels",
+      "dependencies": [
+        "ESK-021"
+      ],
+      "title": "Dense GEMM/GEMV/batch/transposes",
+      "acceptance": "M,N,K 64/256/1024/4096 and odd shapes, equal dtype/layout, vendor BLAS and tuned Pallas/Inductor/Triton; p95 and useful FLOP/s, no >5% designated optimized-regression target; matched CI.",
+      "negative_control": "Wrong transpose or float/TF32 precision disqualifies",
+      "source_ids": [
+        "jaxpallas",
+        "torchrelease",
+        "triton"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-024",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Kernels",
+      "dependencies": [
+        "ESK-023",
+        "ESK-011"
+      ],
+      "title": "Fusion and reductions",
+      "acceptance": "RMSNorm, bias+GELU, softmax stable extreme logits/all-mask contract, scan/conv/FFT/sparse gather, launch/bytes/occupancy and accuracy; deterministic and fast modes separate.",
+      "negative_control": "NaN/all-invalid masked policy mismatch or incorrect mutation invalidates result",
+      "source_ids": [
+        "jaxpallas",
+        "mlir",
+        "torchrelease"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-025",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Numerics",
+      "dependencies": [
+        "ESK-017",
+        "ESK-024"
+      ],
+      "title": "BF16/FP16 mixed-precision bound and quality",
+      "acceptance": "Explicit weight/accumulator/master/optimizer dtypes, layer and step parity, overflow/nonfinite/loss scale, compare same numerical distribution incl BF16 and FP16 hardware support; no silent FP32 execution.",
+      "negative_control": "Low precision drift beyond case bound or loss target fails; FP8 separate optional after",
+      "source_ids": [
+        "roadmap",
+        "torchrelease"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-026",
+      "priority": "P0",
+      "release_alignment": "1.4.4",
+      "lane": "Checkpoint",
+      "dependencies": [
+        "ESK-003",
+        "ESK-011"
+      ],
+      "title": "Native checkpoint format and validation",
+      "acceptance": "Stable tensor and optimizer names, dtype/shape/alias/hash metadata, RNG/step/cursor, atomic commit, source and model revision; bit-exact input weights incl signed zero/NaN payload.",
+      "negative_control": "Corrupted/truncated/missing shard/duplicate/offset/unsupported schema refused",
+      "source_ids": [
+        "ladder",
+        "dcp",
+        "safetensors"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-027",
+      "priority": "P0",
+      "release_alignment": "1.4.4",
+      "lane": "Interop",
+      "dependencies": [
+        "ESK-003",
+        "ESK-011"
+      ],
+      "title": "DLPack/Arrow/Fortran SDK lifetime/strides",
+      "acceptance": "Same supported physical storage, exactly-once deleter, stream synchronization, negative/strided/read-only ownership, copy=False fails if incompat, parent destroyed before child; no gradient implicit transport.",
+      "negative_control": "Double consumption, freed memory, mismatch or cross-device no-copy refusal",
+      "source_ids": [
+        "dlpack",
+        "arrow",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-028",
+      "priority": "P1",
+      "release_alignment": "1.4.4",
+      "lane": "Interop",
+      "dependencies": [
+        "ESK-026",
+        "ESK-027"
+      ],
+      "title": "Safe model ingestion and external export contract",
+      "acceptance": "Safetensors and supported checkpoint/config/tokenizer; exact payload and alias map, explicit unsupported dtype/ops; exported named input signature dynamic dims/opset plus clean external consumer parity; export timetable W5 owner decision.",
+      "negative_control": "Unsupported custom op cannot silently replace; artifact/revision mismatch rejected",
+      "source_ids": [
+        "safetensors",
+        "onnx",
+        "savedmodel"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-029",
+      "priority": "P0",
+      "release_alignment": "1.4.4",
+      "lane": "Data",
+      "dependencies": [
+        "ESK-026"
+      ],
+      "title": "Streaming deterministic sampler and restart",
+      "acceptance": "10003 IDs, 1/2/4 workers/ranks,3 epochs, restart3181 exact membership+order declared; partial batch, corrupt row, backpressure, prefetch and packed lengths; check dataset hashes and throughput.",
+      "negative_control": "Duplicated item with same count caught, cursor/seed mixed checkpoint invalid",
+      "source_ids": [
+        "data",
+        "ray"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-030",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Training",
+      "dependencies": [
+        "ESK-017",
+        "ESK-025",
+        "ESK-026",
+        "ESK-029"
+      ],
+      "title": "Full train step reference and optimizer state",
+      "acceptance": "Identical parameters, seeds/data, gradient clip/accumulation/AdamW master and moments; known tiny model 1,10,20 steps matched loss/grads/updates, actual device kernel, no parameter group reorder.",
+      "negative_control": "Omitting moments or swapping tied storage fails replay",
+      "source_ids": [
+        "roadmap",
+        "torchfunc",
+        "dcp"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-031",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Training",
+      "dependencies": [
+        "ESK-030",
+        "ESK-024"
+      ],
+      "title": "Activation memory and optimizer variants",
+      "acceptance": "Checkpoint/remat vs retained tape same math, optimizer SGD/momentum/AdamW etc distinct, measured allocated/reserved/RSS, step time, no duplicate effects; choose per-workload memory target.",
+      "negative_control": "Verify replay exact/stochastic RNG restore, not only final loss",
+      "source_ids": [
+        "jaxad",
+        "torchfunc",
+        "dcp"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-032",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Distributed",
+      "dependencies": [
+        "ESK-030",
+        "ESK-015"
+      ],
+      "title": "Typed placements/collectives physical 2-device",
+      "acceptance": "Logical mesh replicate/shard/partial, allreduce/reduce-scatter/allgather, partition result and gradient to single-rank oracle; actual physical placement/bytes and error propagation.",
+      "negative_control": "Nondivisible shape/empty rank/collective mismatch must not silently hang",
+      "source_ids": [
+        "jaxshard",
+        "fsdp",
+        "shardy"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-033",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Distributed",
+      "dependencies": [
+        "ESK-032",
+        "ESK-031"
+      ],
+      "title": "DP/TP/PP/EP/sequence planner",
+      "acceptance": "12-layer d768 heads12 ff3072 vocab32k, seq512/2048 and 8 expert/top2 fixture; fixed global batch, 2/4/8 same accelerators; target ≥75% strong efficiency if fits, then 85% roadmap; no >10% regression vs tuned selected baseline.",
+      "negative_control": "Separate weak scaling; empty and skewed experts, rank timeout and unused params",
+      "source_ids": [
+        "fsdp",
+        "zero",
+        "jaxshard"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-034",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Distributed",
+      "dependencies": [
+        "ESK-032",
+        "ESK-026",
+        "ESK-029"
+      ],
+      "title": "Sharded atomic restart and model/checkpoint pair",
+      "acceptance": "2→4→1 rank reassemble correct logical name, atomic model+state, kill mid-write and update, exact next20 same topology and well-defined tolerance otherwise.",
+      "negative_control": "Corrupt shard, crash before commit, restart duplicate step or stale model refused",
+      "source_ids": [
+        "dcp",
+        "ladder"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-035",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Training",
+      "dependencies": [
+        "ESK-030",
+        "ESK-033",
+        "ESK-034",
+        "ESK-018",
+        "ESK-019",
+        "ESK-020"
+      ],
+      "title": "Real geometric model end-to-end train and infer",
+      "acceptance": "Current canonical model requirement run on actual target; same model/data/quality, traces, step and inference, robust save/resume; no mock/CPU substitution; publish scoped receipt after approval.",
+      "negative_control": "If unavailable target device/production model evidence, required gate remains blocked",
+      "source_ids": [
+        "roadmap",
+        "gate",
+        "mlperf"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-036",
+      "priority": "P1",
+      "release_alignment": "1.4.5",
+      "lane": "Training",
+      "dependencies": [
+        "ESK-035",
+        "ESK-006"
+      ],
+      "title": "Model-level matched time to quality",
+      "acceptance": "12M→100M→~0.5B open or educational model tiers conditional, 3 seeds, identical batch/dtype/optimizer, held out quality, matched JAX MaxText/torch optimized; report all cells, target ≥10% time-to-quality or ≥20% memory on selected target.",
+      "negative_control": "If baseline quality differs no performance win; separate model compression",
+      "source_ids": [
+        "maxtext",
+        "mlperf",
+        "torchrelease"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-037",
+      "priority": "P0",
+      "release_alignment": "1.4.2",
+      "lane": "MIR",
+      "dependencies": [
+        "ESK-007",
+        "ESK-003"
+      ],
+      "title": "ADR0067 P0 production HIR→ESKB and truthfulness",
+      "acceptance": "Actual production VM executes emitted bytecode, no mini-interpreter proxy; eliminate silent value fallback; verified semantics/aliases and source-located refusal, preserve previous compiler behavior.",
+      "negative_control": "Truthiness, broad noalias, unsupported lowering negative controls",
+      "source_ids": [
+        "adr67",
+        "adr66"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-038",
+      "priority": "P1",
+      "release_alignment": "1.4.x",
+      "lane": "MIR",
+      "dependencies": [
+        "ESK-037",
+        "ESK-003"
+      ],
+      "title": "ADR0067 P1 truly LLVM-free hosted core",
+      "acceptance": "Cold Linux/macOS/Windows and browser required subset no LLVM dev packages; driver/SDK sizes, no undeclared dependency; existing optional optimized native lane unchanged.",
+      "negative_control": "No stubs passing, no mandatory LLVM transitively; explicit uncovered Windows cells",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-039",
+      "priority": "P1",
+      "release_alignment": "1.4.x",
+      "lane": "MIR",
+      "dependencies": [
+        "ESK-038",
+        "ESK-011"
+      ],
+      "title": "ADR0067 P2 executable MIR+universal call ABI",
+      "acceptance": "Verifier CFG/invoke/tailcall/result counts, lifetime/effect constraints, W6 typed kernel boundary and serialization; check old ABI consumers and invalid IR falsifiers.",
+      "negative_control": "Wide call layout, multi-value and reentry malformed IR refused",
+      "source_ids": [
+        "adr67",
+        "adr66"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-040",
+      "priority": "P1",
+      "release_alignment": "1.4.x+",
+      "lane": "MIR",
+      "dependencies": [
+        "ESK-039",
+        "ESK-007"
+      ],
+      "title": "ADR0067 P3 one frontend",
+      "acceptance": "Shared source binding/expansion/type records through hosted VM, browser eval and native; independent oracle outputs/refusals across 12 behavioral dimensions.",
+      "negative_control": "Cross-engine parser divergence and macro hygiene countercases",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-041",
+      "priority": "P1",
+      "release_alignment": "1.4.x+",
+      "lane": "MIR",
+      "dependencies": [
+        "ESK-040",
+        "ESK-003"
+      ],
+      "title": "ADR0067 P4 C11 AOT portable backend",
+      "acceptance": "Native binaries from MIR GCC/Clang/MSVC where supported, tailcalls/FFI/runtime errors parity, no LLVM-required; measure within 20% of LLVM scalar workloads initially.",
+      "negative_control": "Unspecified evaluation order or unsafe alias optimization rejected",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-042",
+      "priority": "P1",
+      "release_alignment": "1.5.x+",
+      "lane": "MIR",
+      "dependencies": [
+        "ESK-041",
+        "ESK-026"
+      ],
+      "title": "ADR0067 P5 interactive/debug/conditions compiler service",
+      "acceptance": "Logical activation frames, safe points, versioned hot redefinition, dynamic binds/restarts, reconstruct live locals/cleanup; session quiescent snapshot then suspended VM, no raw handle serialization.",
+      "negative_control": "Hot redefine closure and CLOS method, restart/unwind cleanup, stale snapshot refusal",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-043",
+      "priority": "P1",
+      "release_alignment": "1.5.x+",
+      "lane": "MIR",
+      "dependencies": [
+        "ESK-042",
+        "ESK-006"
+      ],
+      "title": "ADR0067 P6 baseline JIT and LLVM optional plugin",
+      "acceptance": "Opcode spec drives interpreter/verifier/disasm, warmed quickened/C&P measured speed, exact deopt/stack maps, optional out-of-proc LLVM path, reproducible compiler plugin ABI.",
+      "negative_control": "No leaked LLVM C++ objects across ABI, deopt policy; optimized tensor regression ≤5% goal",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-044",
+      "priority": "P1",
+      "release_alignment": "1.5.x+",
+      "lane": "Memory",
+      "dependencies": [
+        "ESK-043",
+        "ESK-011"
+      ],
+      "title": "ADR0067 P7 managed opt-in not default",
+      "acceptance": "Persistent cyclic/HAMT multi-hour memory and `no-gc` code no collector participation, shared/region→managed root rules, tensor buffer lifetimes, deterministic latency and bound.",
+      "negative_control": "Dangling short-lived ref, failed collector root, no-gc hidden collection fail",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-045",
+      "priority": "P2",
+      "release_alignment": "1.5.x+",
+      "lane": "Dialects",
+      "dependencies": [
+        "ESK-044",
+        "ESK-040"
+      ],
+      "title": "ADR0067 P8 Common Lisp lane",
+      "acceptance": "Measured PAIP upstream .lisp corpus (separate educational port), packages/readtables/Lisp-2, CLOS multiple dispatch/call-next/restarts, cross-dialect nil/#f distinct, explicit compatibility scope.",
+      "negative_control": "Diamond precedence, method replacement, inconsistent class hierarchy, NIL truth and multiple values",
+      "source_ids": [
+        "adr67",
+        "paip"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-046",
+      "priority": "P2",
+      "release_alignment": "1.5.x+",
+      "lane": "Dialects",
+      "dependencies": [
+        "ESK-045"
+      ],
+      "title": "ADR0067 P9 Clojure",
+      "acceptance": "HAMT persistent map/vector/protocol/transducer, Var scopes, host boundary declared; repeat real package corpus with version/semantics/unsupported grid.",
+      "negative_control": "False/nil distinct from Scheme; captured vars, protocol changes and alias tests",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-047",
+      "priority": "P2",
+      "release_alignment": "1.5.x+",
+      "lane": "Dialects",
+      "dependencies": [
+        "ESK-046"
+      ],
+      "title": "ADR0067 P10 Racket syntax",
+      "acceptance": "Phase-aware module/syntax-case and syntax-parse scope, hygienic macro and extension #lang, upstream reference subset.",
+      "negative_control": "Phase binding capture/unknown form explicitly refused rather than emulated incorrectly",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-048",
+      "priority": "P2",
+      "release_alignment": "1.6+",
+      "lane": "MIR",
+      "dependencies": [
+        "ESK-047",
+        "ESK-043",
+        "ESK-006"
+      ],
+      "title": "ADR0067 P11 custom optimized backend only where justified",
+      "acceptance": "Selective ISA emitters and self-host deterministic stage comparison, tune against optimized LLVM/vendor; no regression in parity, restore optional backend if slower.",
+      "negative_control": "No unconditional LLVM removal if slower; report toolchain+bootstrap proof limits",
+      "source_ids": [
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-049",
+      "priority": "P0",
+      "release_alignment": "1.5.0",
+      "lane": "Distributed",
+      "dependencies": [
+        "ESK-035",
+        "ESK-034"
+      ],
+      "title": "Native mesh exact vs fast W6",
+      "acceptance": "Native exact accumulator with defined overflow/nonfinite/rounding contract, same output across 2/4/8 ranks and ordered proofs, fast collectives separately benchmark; no fake heterogeneous NCCL equivalence.",
+      "negative_control": "Reorder/cancel/missing rank/overflow must refuse or documented fallback",
+      "source_ids": [
+        "roadmap",
+        "ladder",
+        "jaxshard"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-050",
+      "priority": "P0",
+      "release_alignment": "1.5.0",
+      "lane": "Assurance",
+      "dependencies": [
+        "ESK-002"
+      ],
+      "title": "Define and bind v1.5 release oracle (not final sign-off)",
+      "acceptance": "Replace placeholder and bind all v1.5 features to independent mandatory producer/criteria, source and comparable receipt schema; specify native mesh, DBSP GA, assurance and public workflow gates. Actual publication gate separate ESK-081.",
+      "negative_control": "No inherited SICP smoke or placeholder treated as v1.5 acceptance",
+      "source_ids": [
+        "ladder",
+        "roadmap"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-051",
+      "priority": "P0",
+      "release_alignment": "1.5.0",
+      "lane": "Reasoning",
+      "dependencies": [
+        "ESK-050",
+        "ESK-010"
+      ],
+      "title": "DBSP batch-equivalent GA and differentiable logic seam",
+      "acceptance": "Insertion/retraction/update, stale query invalidation, world/revision proof receipts, exact fixed-point oracle and gradients only on coherent declared continuous score; compare batch cost and structured alternative.",
+      "negative_control": "Prove same answer/lineage under edits; score cannot substitute proof",
+      "source_ids": [
+        "roadmap",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-052",
+      "priority": "P1",
+      "release_alignment": "1.5.1",
+      "lane": "Resident",
+      "dependencies": [
+        "ESK-051",
+        "ESK-026"
+      ],
+      "title": "Resident A/B session bounded steady state",
+      "acceptance": "Quiescent checkpoint, warm 10k updates, allocation counters/RSS p95/p99 and exact batch equivalence; no duplicate committed deltas; bounded session rebuild and restart.",
+      "negative_control": "Crash between record/commit, stale revision and leaked region catch",
+      "source_ids": [
+        "roadmap",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-053",
+      "priority": "P1",
+      "release_alignment": "1.6/1.6.1",
+      "lane": "AD",
+      "dependencies": [
+        "ESK-039",
+        "ESK-051",
+        "ESK-031"
+      ],
+      "title": "Staged AD ABI and static scratch",
+      "acceptance": "Primitive table/cotangent/layout/error status, active parameter and multi-mode transforms above codegen; exact golden, dense tensor tape O(operator count) scoped, plan allocations/checkpoints.",
+      "negative_control": "Nondiff active effect/alias incompatible operation refuses, trace invalidation tests",
+      "source_ids": [
+        "roadmap",
+        "adr66"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-054",
+      "priority": "P2",
+      "release_alignment": "1.6+",
+      "lane": "Distributed",
+      "dependencies": [
+        "ESK-049",
+        "ESK-053"
+      ],
+      "title": "Multi-host distributed staged graphs",
+      "acceptance": "2 nodes+actual device topology, sharding/collectives and checkpoint/restore, network bytes/idle, same quality; native and vendor lane separate.",
+      "negative_control": "Timeout/retry/reshard with atomically committed step semantics",
+      "source_ids": [
+        "roadmap",
+        "shardy",
+        "fsdp"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-055",
+      "priority": "P2",
+      "release_alignment": "1.7+",
+      "lane": "Reasoning",
+      "dependencies": [
+        "ESK-052",
+        "ESK-053"
+      ],
+      "title": "Recursive IVM/staged optimizer/synthesis",
+      "acceptance": "Finite recursive updates vs independent batch, proofs/negative guards, learned rank separate, exact constraints and candidate provenance; explicit termination bounds.",
+      "negative_control": "Cycles/deletion/stale proof and false witness checks",
+      "source_ids": [
+        "roadmap",
+        "adr66"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-056",
+      "priority": "P2",
+      "release_alignment": "1.8+",
+      "lane": "Resident",
+      "dependencies": [
+        "ESK-055",
+        "ESK-044"
+      ],
+      "title": "core.memory Z-set and recurrent AD",
+      "acceptance": "Resident time chain, repeated update/resume and resource/trace invariants, actual bound and stress; race/cancel/alias semantics with native I/O and platform backend.",
+      "negative_control": "No claim fully deterministic across unmanaged effects",
+      "source_ids": [
+        "roadmap",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-057",
+      "priority": "P2",
+      "release_alignment": "1.8.1",
+      "lane": "Compiler",
+      "dependencies": [
+        "ESK-056",
+        "ESK-053",
+        "ESK-043"
+      ],
+      "title": "Closed-world WPO and fault tolerance",
+      "acceptance": "Sealed graph compile and live version invalidation separate; profile and PGO/WPO effect, optimize ownership reuse, compare same task restart with old optimizer+data.",
+      "negative_control": "Stale specialization or replay divergence fail",
+      "source_ids": [
+        "roadmap",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-058",
+      "priority": "P2",
+      "release_alignment": "1.9–2.0",
+      "lane": "Math foundations",
+      "dependencies": [
+        "ESK-055",
+        "ESK-053",
+        "ESK-057"
+      ],
+      "title": "IncrementalizePass, proof/effect type and unified differentiate",
+      "acceptance": "Numeric vs incremental semantics declared, first-order and high-order proofs for restricted core, engine simulation obligations, native mesh/geometry and quantum linear resource checks; v2 10k steps/admission/≥80% BLAS and ≥85% 8-device roadmap goals.",
+      "negative_control": "No proof of all runtime from finite theorem corpus; explicit unchecked behavior",
+      "source_ids": [
+        "adr66",
+        "roadmap",
+        "proof"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-059",
+      "priority": "P1",
+      "release_alignment": "1.4.3+",
+      "lane": "Science",
+      "dependencies": [
+        "ESK-012",
+        "ESK-010"
+      ],
+      "title": "Stable numerical library reference grid",
+      "acceptance": "LU pivot, QR/SVD repeated eigenvalues, Cholesky indefinite, sparse COO/CSR duplicate indices, FFT inverse and complex convention; condition/residual, high precision reference and time/error.",
+      "negative_control": "Ill-conditioned result with small residual not automatically accurate",
+      "source_ids": [
+        "sciml",
+        "semantics-prior"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-060",
+      "priority": "P1",
+      "release_alignment": "1.4.3+",
+      "lane": "Science",
+      "dependencies": [
+        "ESK-059",
+        "ESK-010"
+      ],
+      "title": "Adaptive/stiff ODE and implicit solve sensitivities",
+      "acceptance": "Robertson mass/positivity, exponential event log(2)/a analytic gradient, Lotka-Volterra sensitivity, implicit root/linear solve; work–precision and failed-step semantics vs same method.",
+      "negative_control": "Singular root/event grazing and nonconvergence explicit; discrete/continuous derivative not conflated",
+      "source_ids": [
+        "sciml",
+        "scimlsens"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-061",
+      "priority": "P1",
+      "release_alignment": "1.5+",
+      "lane": "Science",
+      "dependencies": [
+        "ESK-060",
+        "ESK-012",
+        "ESK-027"
+      ],
+      "title": "F1 certified scientific inverse problem",
+      "acceptance": "Known parameter synthetic and controlled noise, solve at fixed tolerance, residual/condition and enclosure receipt, matched Julia/Reactant and JAX/PyTorch solver alternatives; author effort and time-to-target.",
+      "negative_control": "False interval witness and bad parameter inference independently rejected",
+      "source_ids": [
+        "sciml",
+        "reactant",
+        "semantics-prior"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-062",
+      "priority": "P1",
+      "release_alignment": "1.5+",
+      "lane": "Quantum",
+      "dependencies": [
+        "ESK-010",
+        "ESK-059",
+        "ESK-027"
+      ],
+      "title": "F3 quantum geometric hybrid fixture",
+      "acceptance": "Qubit analytic QGT/gauge/rank, Bell/GHZ simulator tests, 4–12q VQE same ansatz/shot budget; QGTL/Moonlab existing public integrations; actual physical QPU separate approval.",
+      "negative_control": "Gauge phase not observable output; shot noise confidence, rank deficiency, nonunitary circuit refusal",
+      "source_ids": [
+        "aer",
+        "qasm",
+        "roadmap"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-063",
+      "priority": "P1",
+      "release_alignment": "1.4.2+",
+      "lane": "Research demo",
+      "dependencies": [
+        "ESK-006",
+        "ESK-010"
+      ],
+      "title": "F4 actual posted-source parity vs PyTorch and JAX",
+      "acceptance": "Obtain exact user and reference implementations; same inputs, logits/loss/grad/AdamW/state and tensor normalization; source bytes/AST/imports; synthetic oracle check, then real Eshkol native runtime.",
+      "negative_control": "Causal mask, state-reset, scaling and optimizer drift negative cases",
+      "source_ids": [
+        "retnet",
+        "ngpt",
+        "jaxad",
+        "torchfunc"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-064",
+      "priority": "P1",
+      "release_alignment": "1.4.5+",
+      "lane": "Research demo",
+      "dependencies": [
+        "ESK-063",
+        "ESK-035",
+        "ESK-036"
+      ],
+      "title": "F4 architecture scale and quality case",
+      "acceptance": "Widths64/160, layers2/6,seq128..32k, then admitted model tiers same corpora/splits and bits/byte quality, 3 seeds; CPU+device traces; wrapper-vs-direct cost. No giant-model claim from toy.",
+      "negative_control": "Different slot behavior, optimizer updates or context policy invalidates paired timing",
+      "source_ids": [
+        "retnet",
+        "ngpt",
+        "mlperf"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-065",
+      "priority": "P1",
+      "release_alignment": "1.5.0+",
+      "lane": "Reasoning",
+      "dependencies": [
+        "ESK-051",
+        "ESK-012",
+        "ESK-010"
+      ],
+      "title": "F2 proof-carrying differentiable program construction",
+      "acceptance": "Finite exact rule/inference/constraint, discrete checked proof vs continuous scoring, compare Prolog/SMT+AD and Julia/Lean; identity-safe updates, proof output and independent checker.",
+      "negative_control": "Stochastic score vs probability vs entailment never conflated; invalid witness rejected",
+      "source_ids": [
+        "roadmap",
+        "semantics-prior",
+        "paip"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-066",
+      "priority": "P1",
+      "release_alignment": "1.5.1+",
+      "lane": "Resident",
+      "dependencies": [
+        "ESK-052",
+        "ESK-042",
+        "ESK-065"
+      ],
+      "title": "F5 durable updated agent workflow",
+      "acceptance": "Single fact changes, incremental vs batch exact, quiescent checkpoint/replay, no duplicate effect, bounded latency RSS and memory; public educational workflow rather than private stack claim.",
+      "negative_control": "Stale world answer or missed update fails; no global success based on local run",
+      "source_ids": [
+        "roadmap",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-067",
+      "priority": "P1",
+      "release_alignment": "1.4.4+",
+      "lane": "Education/SDK",
+      "dependencies": [
+        "ESK-003",
+        "ESK-027",
+        "ESK-061"
+      ],
+      "title": "F6 portable scientific artifact",
+      "acceptance": "Same result native AOT/VM/WASM+C11 if available, external C/Python SDK user and browser user without framework setup, source+inputs receipts, reproducible cold start.",
+      "negative_control": "Fresh account/env 20min target unassisted; explicitly surface unsupported runtime",
+      "source_ids": [
+        "adr67",
+        "ladder"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-068",
+      "priority": "P0",
+      "release_alignment": "1.4.4+",
+      "lane": "Tooling",
+      "dependencies": [
+        "ESK-003",
+        "ESK-006"
+      ],
+      "title": "Package lockfile, source reproducibility and dev workflow",
+      "acceptance": "Clean install on advertised OS/arch, lock + ABI/header/runtime, package resolver/offline and docs source; CLI test/fmt/doc/check/lint/lsp, formatter idempotence and debugger source spans.",
+      "negative_control": "Tampered lock, dependency ABI mismatch, diagnostics drift and stale help refused",
+      "source_ids": [
+        "adr67",
+        "renv"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-069",
+      "priority": "P1",
+      "release_alignment": "1.5+",
+      "lane": "Serving",
+      "dependencies": [
+        "ESK-028",
+        "ESK-030"
+      ],
+      "title": "Selenite-style stateless native inference adapter",
+      "acceptance": "Open-weight model/tokenizer/version, queue/backpressure, streaming contract, cancellation, model/revision isolation, health/readiness and measured error; existing optimized backend first.",
+      "negative_control": "Wrong cache revision/cancelled request leak or duplicate response invalidates",
+      "source_ids": [
+        "vllm",
+        "sglang",
+        "ray"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-070",
+      "priority": "P1",
+      "release_alignment": "1.5+",
+      "lane": "Serving",
+      "dependencies": [
+        "ESK-069",
+        "ESK-024",
+        "ESK-006"
+      ],
+      "title": "Serving matched goodput and performance",
+      "acceptance": "Same model/precision+scheduler flags, batches1/8/32/64/128, fixed prompt lengths/prefix, p50/95/99 TTFT TPOT and SLO quality, costs+idle/errors/retries; target ≥20% goodput or cost improvement on selected lane.",
+      "negative_control": "Quality drift, uncounted failed requests or different speculative setting invalidates",
+      "source_ids": [
+        "vllm",
+        "sglang",
+        "mlperf"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-071",
+      "priority": "P2",
+      "release_alignment": "1.5+",
+      "lane": "Serving",
+      "dependencies": [
+        "ESK-070",
+        "ESK-034"
+      ],
+      "title": "Native scheduler/kernel specialization and restart",
+      "acceptance": "KV and prefix identity adapter/model/revision, pinned draft+target speculative distribution, cache/cancel and E2EL; compare production tuned optimized lane and explicit treatment gains.",
+      "negative_control": "Cross-tenant/adapter cache mismatch, duplicated queued work; no claim security certification",
+      "source_ids": [
+        "vllm",
+        "sglang",
+        "ray"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-072",
+      "priority": "P1",
+      "release_alignment": "1.5+",
+      "lane": "Interop",
+      "dependencies": [
+        "ESK-027",
+        "ESK-029"
+      ],
+      "title": "Data science end-to-end Arrow/NumPy/R/RAPIDS",
+      "acceptance": "CSV/Parquet null and joins/group order→Arrow tensor→train, same data; include I/O+copy time, device flags, reproducible R/py boundary and explicit fallback.",
+      "negative_control": "Missing null/strided/malformed column/host fallback status checked",
+      "source_ids": [
+        "arrow",
+        "rapids",
+        "renv"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-073",
+      "priority": "P1",
+      "release_alignment": "1.4.4+",
+      "lane": "Benchmarks",
+      "dependencies": [
+        "ESK-006",
+        "ESK-008",
+        "ESK-010"
+      ],
+      "title": "GradBench adapter and public independent cases",
+      "acceptance": "Exact locked competitor adapter and supported family, compile/run/gradient ratios, all unsupported explicit, no public submission without approval; external reproducer.",
+      "negative_control": "Equal problem and derivative definition; no double-counted work",
+      "source_ids": [
+        "gradbench",
+        "semantics-prior"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-074",
+      "priority": "P1",
+      "release_alignment": "1.5+",
+      "lane": "Deployment",
+      "dependencies": [
+        "ESK-067",
+        "ESK-069"
+      ],
+      "title": "End-to-end deploy and orchestration boundary",
+      "acceptance": "Stable service signature/artifact, cold readiness, retry/cancel, storage and hardware/resource manifests; adapter to Ray/Slurm before replacing; receipt for task-level peer simulation.",
+      "negative_control": "Kill worker & retry no duplicate committed work, full-store recovery, separate synchronized training",
+      "source_ids": [
+        "ray",
+        "savedmodel",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-075",
+      "priority": "P0",
+      "release_alignment": "All",
+      "lane": "Assurance",
+      "dependencies": [
+        "ESK-002",
+        "ESK-006"
+      ],
+      "title": "Independent adversarial review and comparative publication gate",
+      "acceptance": "Cross-cutting policy: independent reviewer validates claim-specific prerequisite task closure and complete paired panel, revisits failure/unsupported, corrects blockers and reruns. Exact PDF/MD and schema/README/checksum archive, no private internals. No publication on this task alone; ESK-076..081 enforce publication fences separately.",
+      "negative_control": "Without independent adequate check withhold performance claim; approval required before public posting",
+      "source_ids": [
+        "public-release",
+        "mlperf",
+        "roadmap"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-076",
+      "priority": "P0",
+      "release_alignment": "1.4.1",
+      "lane": "Release fence",
+      "dependencies": [
+        "ESK-001",
+        "ESK-002",
+        "ESK-003",
+        "ESK-004"
+      ],
+      "title": "Authorize v1.4.1 publication only on qualified artifact",
+      "acceptance": "Frozen release exact required source-bound tests and archive consumers pass incl ABI/rollback; docs counts synced and release approval recorded; no public publication from this task.",
+      "negative_control": "Missing or changed artifact blocks fence",
+      "source_ids": [
+        "candidate",
+        "ladder",
+        "public-release"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-077",
+      "priority": "P0",
+      "release_alignment": "1.4.2",
+      "lane": "Release fence",
+      "dependencies": [
+        "ESK-076",
+        "ESK-007",
+        "ESK-008",
+        "ESK-010",
+        "ESK-011"
+      ],
+      "title": "Authorize correctness release only after v1.4.1",
+      "acceptance": "Required parser/dynamic/control/macro/tensor parity and explicit refusals on frozen core, no critical compiler semantic divergence; candidate evidence repeated on artifact.",
+      "negative_control": "Unqualified mode cannot be reported supported",
+      "source_ids": [
+        "ladder",
+        "roadmap"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-078",
+      "priority": "P0",
+      "release_alignment": "1.4.3",
+      "lane": "Release fence",
+      "dependencies": [
+        "ESK-077",
+        "ESK-009",
+        "ESK-012"
+      ],
+      "title": "Authorize exact numerics release only after v1.4.2",
+      "acceptance": "Exact/interval/tower and independent enclosure/refusal and lifetime qualification on frozen artifact; not proof based on sampled interval checks.",
+      "negative_control": "Incorrect remainder or narrowing fails",
+      "source_ids": [
+        "ladder",
+        "roadmap"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-079",
+      "priority": "P0",
+      "release_alignment": "1.4.4",
+      "lane": "Release fence",
+      "dependencies": [
+        "ESK-078",
+        "ESK-026",
+        "ESK-027",
+        "ESK-029",
+        "ESK-068"
+      ],
+      "title": "Authorize portable/recovery release only after v1.4.3",
+      "acceptance": "All required portable package/reinstall/upgrade/recovery/cold SDK, engine parity and ownership baselines bound to frozen artifacts. Engineering may overlap.",
+      "negative_control": "No unverified platform advertised",
+      "source_ids": [
+        "ladder",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-080",
+      "priority": "P0",
+      "release_alignment": "1.4.5",
+      "lane": "Release fence",
+      "dependencies": [
+        "ESK-079",
+        "ESK-035",
+        "ESK-013",
+        "ESK-017",
+        "ESK-018",
+        "ESK-019",
+        "ESK-025",
+        "ESK-034"
+      ],
+      "title": "Authorize accelerate only after v1.4.4",
+      "acceptance": "Actual required physical hardware, production end-to-end train/infer, gradients, region, shape, BF16, sharding, checkpoint gates all pass exact frozen release; owner publication approval distinct.",
+      "negative_control": "Inventory PASS or CPU/plugin skip cannot close accelerator release",
+      "source_ids": [
+        "ladder",
+        "gate",
+        "roadmap"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    },
+    {
+      "id": "ESK-081",
+      "priority": "P0",
+      "release_alignment": "1.5.0",
+      "lane": "Release fence",
+      "dependencies": [
+        "ESK-080",
+        "ESK-049",
+        "ESK-050",
+        "ESK-051",
+        "ESK-075"
+      ],
+      "title": "Authorize intelligence only after accelerate",
+      "acceptance": "Native mesh and core.dbsp GA, dedicated actual bound oracle, native product PGO and Noesis-facing required feature gates, exact source/CI/publication receipts, independently reviewed. Actual owner approval only.",
+      "negative_control": "No placeholder or historical test replaces dedicated real evidence",
+      "source_ids": [
+        "ladder",
+        "roadmap",
+        "adr67"
+      ],
+      "status": "proposed_verify_existing_first",
+      "owner": null,
+      "effort_hours": null,
+      "measured_result": null,
+      "approval": "Any real device workload, external action, publication or live edits require applicable authorization; this report performs none."
+    }
+  ],
+  "sources": [
+    {
+      "id": "public-release",
+      "title": "Eshkol release v1.4.0",
+      "version": "2026-12-16",
+      "scope": "Public immutable release and SDK assets",
+      "url": "https://github.com/tsotchke/eshkol/releases/tag/v1.4.0-connection",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "candidate",
+      "title": "Eshkol release record",
+      "version": "967f923 public HEAD",
+      "scope": "Prepared candidate; source and notes discrepancy",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/tests/coverage/release_record.json",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "ladder",
+      "title": "Eshkol release ladder",
+      "version": "967f923 public HEAD",
+      "scope": "Release precedence and dated inventory",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/docs/RELEASE_LADDER.md",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "roadmap",
+      "title": "Eshkol roadmap",
+      "version": "967f923 public HEAD",
+      "scope": "Canonical W1–W6 and release decisions",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/ROADMAP.md",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "adr66",
+      "title": "Eshkol Core HIR ADR0066",
+      "version": "967f923 public HEAD",
+      "scope": "Accepted architecture plan, not whole compiler certification",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/docs/design/adr/0066-eshkol-core-sequent-dill-hir.md",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "adr67",
+      "title": "Executable MIR ADR0067",
+      "version": "967f923 public HEAD; Dec27",
+      "scope": "Accepted prospective phases 0–11",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/docs/design/adr/0067-executable-mir-llvm-independence-and-lisp-unification.md",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "proof",
+      "title": "Eshkol Verificatum",
+      "version": "c0a9b99 tag",
+      "scope": "Restricted replay profile",
+      "url": "https://github.com/tsotchke/eshkol/blob/c0a9b99338d44a995c0a310c2e44880a582fbd64/verification/README.md",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "eshkol-ad",
+      "title": "Tagged AD architecture",
+      "version": "c0a9b99 tag",
+      "scope": "Native AD/tensor/VM scope",
+      "url": "https://github.com/tsotchke/eshkol/blob/c0a9b99338d44a995c0a310c2e44880a582fbd64/docs/reference/ad/architecture.md",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "nested",
+      "title": "Eshkol named depth tests",
+      "version": "967f923 public HEAD",
+      "scope": "Source fixtures, not rerun here",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/tests/ad/nested_depth_matrix_test.esk",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "bench",
+      "title": "Existing competitive suite",
+      "version": "967f923 public HEAD",
+      "scope": "Static source inspection and improvement opportunities",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/benchmarks/competitive_suite.py",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "fortran",
+      "title": "Fortran results and harness",
+      "version": "967f923 public HEAD",
+      "scope": "Published results, not independently executed",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/benchmarks/fortran_vs_eshkol/run_bench.sh",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "gate",
+      "title": "XLA stage script",
+      "version": "967f923 public HEAD",
+      "scope": "Static source S0–S1 and SKIP semantics",
+      "url": "https://github.com/tsotchke/eshkol/blob/967f923051a28e10305dba38d93c863820f30332/scripts/run_xla_gate.sh",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "ctest",
+      "title": "CTest no-tests setting",
+      "version": "rolling manual",
+      "scope": "Mandatory execution guard",
+      "url": "https://cmake.org/cmake/help/latest/manual/ctest.1.html#cmdoption-ctest-no-tests",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxrelease",
+      "title": "JAX changelog",
+      "version": "0.12.2 Dec21",
+      "scope": "Current pin; match jaxlib and plugins",
+      "url": "https://docs.jax.dev/en/latest/changelog.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxbench",
+      "title": "JAX benchmarking",
+      "version": "rolling docs",
+      "scope": "Device sync and compile/transfer separation",
+      "url": "https://docs.jax.dev/en/latest/benchmarking.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxad",
+      "title": "JAX custom transforms",
+      "version": "rolling docs",
+      "scope": "Mode limitations and composability",
+      "url": "https://docs.jax.dev/en/latest/301/custom-jvp-vjp.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxjet",
+      "title": "JAX Taylor Jet",
+      "version": "rolling docs",
+      "scope": "Taylor derivative prior art",
+      "url": "https://docs.jax.dev/en/latest/jax.experimental.jet.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxrefs",
+      "title": "JAX Ref mutation",
+      "version": "rolling docs",
+      "scope": "Mutation under defined restrictions",
+      "url": "https://docs.jax.dev/en/latest/array_refs.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxcallback",
+      "title": "JAX callbacks",
+      "version": "rolling docs",
+      "scope": "Effect/admissibility semantics",
+      "url": "https://docs.jax.dev/en/latest/external-callbacks.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxcontrol",
+      "title": "JAX control flow",
+      "version": "rolling docs",
+      "scope": "scan/while scope and AD modes",
+      "url": "https://docs.jax.dev/en/latest/201/control-flow.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxshape",
+      "title": "JAX shape polymorphism",
+      "version": "rolling docs",
+      "scope": "Symbolic export distinct from concrete compilation",
+      "url": "https://docs.jax.dev/en/latest/export/shape_poly.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxpallas",
+      "title": "Pallas",
+      "version": "rolling docs",
+      "scope": "Hardware-specific kernel models",
+      "url": "https://docs.jax.dev/en/latest/pallas/index.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "jaxshard",
+      "title": "JAX parallelization",
+      "version": "rolling docs",
+      "scope": "Sharding and collectives",
+      "url": "https://docs.jax.dev/en/latest/parallel.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "stablehlo",
+      "title": "StableHLO spec",
+      "version": "rolling spec",
+      "scope": "Portable artifact scope",
+      "url": "https://openxla.org/stablehlo/spec",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "pjrt",
+      "title": "PJRT public interface",
+      "version": "rolling docs",
+      "scope": "Device plugin integration",
+      "url": "https://openxla.org/xla/pjrt/pjrt_integration",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "shardy",
+      "title": "Shardy compiler",
+      "version": "rolling docs",
+      "scope": "Sharding propagation",
+      "url": "https://openxla.org/shardy/dialect_agnostic_sharding",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "triton",
+      "title": "Triton",
+      "version": "3.9.0 Oct27",
+      "scope": "Published package version",
+      "url": "https://pypi.org/project/triton/",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "mlir",
+      "title": "MLIR bufferization",
+      "version": "rolling docs",
+      "scope": "Alias and buffer analysis, restrictions",
+      "url": "https://mlir.llvm.org/docs/Bufferization/",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "torchrelease",
+      "title": "PyTorch release",
+      "version": "2.16.0 Dec17",
+      "scope": "Feature announcements and competitor pin",
+      "url": "https://pytorch.org/blog/pytorch-2-16-release-blog/",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "torchfunc",
+      "title": "PyTorch function transform limitations",
+      "version": "2.16 docs",
+      "scope": "Mutation, side effects and transform scope",
+      "url": "https://docs.pytorch.org/docs/2.16/func.ux_limitations.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "fsdp",
+      "title": "FSDP2",
+      "version": "2.16 docs",
+      "scope": "Sharding API and semantics",
+      "url": "https://docs.pytorch.org/docs/2.16/distributed/fsdp.fully_shard.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "zero",
+      "title": "DeepSpeed ZeRO",
+      "version": "0.20.4 GA; rolling docs",
+      "scope": "Optimizer, gradients, parameters/offload",
+      "url": "https://deepspeed.readthedocs.io/en/stable/zero3.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "dcp",
+      "title": "Torch distributed checkpoint",
+      "version": "2.16 docs",
+      "scope": "Reshard and async save/load",
+      "url": "https://docs.pytorch.org/docs/2.16/distributed/checkpoint.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "data",
+      "title": "Torch DataLoader",
+      "version": "2.16 docs",
+      "scope": "Data and workers",
+      "url": "https://docs.pytorch.org/docs/2.16/utils/data.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "dlpack",
+      "title": "DLPack spec",
+      "version": "rolling standard",
+      "scope": "Ownership and interop",
+      "url": "https://github.com/dmlc/dlpack/blob/main/docs/source/python_spec.rst",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "arrow",
+      "title": "Arrow C data interface",
+      "version": "rolling spec",
+      "scope": "In-process data interchange",
+      "url": "https://arrow.apache.org/docs/format/CDataInterface.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "safetensors",
+      "title": "SafeTensors",
+      "version": "rolling docs",
+      "scope": "Tensor-only interchange",
+      "url": "https://huggingface.co/docs/safetensors/index",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "onnx",
+      "title": "PyTorch ONNX",
+      "version": "2.16 docs",
+      "scope": "Export and opset scope",
+      "url": "https://docs.pytorch.org/docs/2.16/onnx.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "savedmodel",
+      "title": "TensorFlow SavedModel",
+      "version": "rolling docs",
+      "scope": "Portable signatures",
+      "url": "https://www.tensorflow.org/guide/saved_model",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "maxtext",
+      "title": "MaxText",
+      "version": "public repo rolling",
+      "scope": "Actual training ecosystem, not Eshkol benchmark",
+      "url": "https://github.com/AI-Hypercomputer/maxtext",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "mlperf",
+      "title": "MLPerf Training v6.1",
+      "version": "2026-11-16",
+      "scope": "Time-to-quality external benchmark methodology",
+      "url": "https://mlcommons.org/2026/11/mlperf-training-v6-1-results/",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "vllm",
+      "title": "vLLM serving",
+      "version": "0.36.0 Dec25",
+      "scope": "Serving reference release",
+      "url": "https://github.com/vllm-project/vllm/releases/tag/v0.36.0",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "sglang",
+      "title": "SGLang serving",
+      "version": "1.0.1 Dec22",
+      "scope": "Serving reference release",
+      "url": "https://github.com/sgl-project/sglang/releases/tag/v1.0.1",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "sciml",
+      "title": "SciML benchmarks",
+      "version": "rolling docs",
+      "scope": "Work/precision scientific benchmark",
+      "url": "https://docs.sciml.ai/SciMLBenchmarksOutput/stable/",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "scimlsens",
+      "title": "SciML sensitivity",
+      "version": "rolling docs",
+      "scope": "AD through solvers and nonlinear sensitivity",
+      "url": "https://docs.sciml.ai/SciMLSensitivity/stable/",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "reactant",
+      "title": "Reactant",
+      "version": "rolling docs",
+      "scope": "Julia MLIR/XLA and Enzyme AD alternative",
+      "url": "https://enzymead.github.io/Reactant.jl/stable/index",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "semantics-prior",
+      "title": "Perturbation confusion",
+      "version": "JFP 2019",
+      "scope": "First-class AD prior art and negative controls",
+      "url": "https://www.cambridge.org/core/journals/journal-of-functional-programming/article/perturbation-confusion-in-forward-automatic-differentiation-of-higherorder-functions/A808189A3875A2EDAC6E0D62CF2AD262",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "retnet",
+      "title": "RetNet prior paper",
+      "version": "arXiv 2307.08621v4",
+      "scope": "Recurrent and parallel retention prior art",
+      "url": "https://arxiv.org/abs/2307.08621",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "ngpt",
+      "title": "nGPT paper",
+      "version": "arXiv 2410.01131",
+      "scope": "Spherical representation prior art",
+      "url": "https://arxiv.org/abs/2410.01131",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "qasm",
+      "title": "OpenQASM3",
+      "version": "3.0",
+      "scope": "Circuit interface scope",
+      "url": "https://openqasm.com/versions/3.0/intro.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "aer",
+      "title": "Qiskit Aer",
+      "version": "rolling docs",
+      "scope": "Simulator scope",
+      "url": "https://qiskit.github.io/qiskit-aer/stubs/qiskit_aer.AerSimulator.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "ray",
+      "title": "Ray Serve fault tolerance",
+      "version": "rolling docs",
+      "scope": "Managed distributed serving",
+      "url": "https://docs.ray.io/en/latest/serve/production-guide/fault-tolerance.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "rapids",
+      "title": "RAPIDS cuDF pandas",
+      "version": "legacy route docs",
+      "scope": "Fallback and interoperable dataset workflow",
+      "url": "https://docs.rapids.ai/api/cudf/legacy/developer_guide/cudf_pandas/",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "renv",
+      "title": "R renv",
+      "version": "rolling docs",
+      "scope": "Lock/restore environment",
+      "url": "https://docs.posit.co/ide/user/ide/guide/environments/r/renv.html",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "gradbench",
+      "title": "GradBench",
+      "version": "rolling repo",
+      "scope": "Independent AD benchmark protocol",
+      "url": "https://github.com/gradbench/gradbench",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    },
+    {
+      "id": "paip",
+      "title": "Norvig PAIP repo",
+      "version": "public repo",
+      "scope": "Pedagogical compatibility corpus, license details separate",
+      "url": "https://github.com/norvig/paip-lisp",
+      "as_of": "2026-12-28",
+      "evidence_scope": "primary public documentation, release or source; not fresh runtime performance"
+    }
+  ],
+  "review": {
+    "verdict": "PASS integrated scoped strategy and task ledger; no measured supremacy claim",
+    "independent": true,
+    "scope": [
+      "release publication and candidate counts",
+      "XLA S0/S1 no-test and skip risks",
+      "ADR0067 scope and public primary competitor versions",
+      "matched backend and quality comparison",
+      "local evidence minimization",
+      "rechecked 81 tasks, 56 source keys, acyclic graph, 45 P0/26 P1/10 P2",
+      "independently replayed synthetic arithmetic byte-for-byte and checked math oracles"
+    ],
+    "corrections": [
+      "distinct published versus prepared status, archive receipt and separate CI",
+      "candidate count inconsistency not averaged",
+      "required skip and missing test fail; no physical device claim",
+      "prospective architecture separated from current capabilities",
+      "strong alternatives, JAX Jet, PyTorch compile and Julia Reactant included",
+      "added 6 release fences, separated oracle definition and final acceptance",
+      "propagated P0 dependencies and claim-specific gate closure",
+      "accurate analytic reverse directional contraction check and observed counter",
+      "minimized local source details; public source revision only"
+    ],
+    "limitations": [
+      "no fresh actual Eshkol hardware or competitor performance runs",
+      "no full proof of compiler semantics or universal superiority",
+      "scope not every possible input or all software in ecosystem",
+      "some rolling source docs require binary pins at execution"
+    ],
+    "proof_verification": "mathematical example/oracle inspection, not machine proof of compiler",
+    "computational_verification": "synthetic reference retention and cache order only; no model execution"
+  },
+  "executed_checks": {
+    "retention": {
+      "scope": "synthetic retention core, generic slot softmax and sphere normalization; no user model or engine benchmark",
+      "dense_recurrent_checks": 36,
+      "chunk_state_checks": 180,
+      "causality_checks": 27,
+      "gradient_direction_checks": 9,
+      "gradient_max_abs_difference_finite_difference": 9.7457260039846e-09,
+      "max_abs_dense_recurrent": 4.263256414560601e-14,
+      "memory_softmax_checks": 36,
+      "unit_norm_checks": 36,
+      "exact_fraction_output_and_gamma_derivative": [
+        [
+          "3",
+          "0"
+        ],
+        [
+          "-3/5",
+          "-3/2"
+        ],
+        [
+          "-14/5",
+          "24/5"
+        ]
+      ],
+      "negative_controls": 3
+    },
+    "cache": {
+      "grouped": {
+        "misses": 3,
+        "cost": 24
+      },
+      "cyclic": {
+        "misses": 12,
+        "cost": 60
+      },
+      "generic": 29
+    }
+  },
+  "negative_results": [
+    "No verified JAX/PyTorch runtime performance superiority yet",
+    "No complete physical TPU/device acceptance evidence from current S0–S1 script",
+    "No fresh target Eshkol runtime tests in this direct report",
+    "Local source inspected read-only; no project edits or private-source archive",
+    "No guaranteed timeline or universal metrics claim"
+  ],
+  "next_steps": [
+    "ESK-001..006 + ESK-013 and ESK-063 first",
+    "Obtain exact original model source and comparator implementations before asserting parity",
+    "Qualify target hardware through explicit owner approval"
+  ]
+}

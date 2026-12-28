@@ -483,14 +483,17 @@ Value* EshkolLLVMCodeGen::codegenStringToSymbol(const eshkol_operations_t* op) {
         Value* ptr_int = unpackInt64FromTaggedValue(arg);
         Value* ptr = builder->CreateIntToPtr(ptr_int, builder->getPtrTy());
 
-        // Call the runtime intern helper.
+        // Route through eshkol_string_to_symbol_cstr_out so ?-prefixed names
+        // (e.g. (string->symbol "?arg1")) construct the identical ESHKOL_VALUE_LOGIC_VAR
+        // as quoted '?arg1, matching VM/WASM semantics (PAIP ch12-parameter parity).
+        AllocaInst* out_slot = builder->CreateAlloca(tagged_value_type, nullptr, "str2sym_out");
         llvm::FunctionType* fn_ty = llvm::FunctionType::get(
-            builder->getPtrTy(), {builder->getPtrTy()}, false);
+            builder->getVoidTy(), {builder->getPtrTy(), builder->getPtrTy()}, false);
         llvm::FunctionCallee fn = module->getOrInsertFunction(
-            "eshkol_intern_symbol_lookup", fn_ty);
-        Value* sym_ptr = builder->CreateCall(fn, {ptr}, "interned_sym");
+            "eshkol_string_to_symbol_cstr_out", fn_ty);
+        builder->CreateCall(fn, {ptr, out_slot});
 
-        return tagged_->packHeapPtr(sym_ptr);
+        return builder->CreateLoad(tagged_value_type, out_slot, "str2sym_res");
     }
 
 Value* EshkolLLVMCodeGen::codegenGensym(const eshkol_operations_t* op) {

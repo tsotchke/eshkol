@@ -1,0 +1,26 @@
+{
+  "scope": "synthetic retention core, generic slot softmax and sphere normalization; no user model or engine benchmark",
+  "dense_recurrent_checks": 36,
+  "chunk_state_checks": 180,
+  "causality_checks": 27,
+  "gradient_direction_checks": 9,
+  "gradient_max_abs_difference_finite_difference": 9.7457260039846e-09,
+  "max_abs_dense_recurrent": 4.263256414560601e-14,
+  "memory_softmax_checks": 36,
+  "unit_norm_checks": 36,
+  "exact_fraction_output_and_gamma_derivative": [
+    [
+      "3",
+      "0"
+    ],
+    [
+      "-3/5",
+      "-3/2"
+    ],
+    [
+      "-14/5",
+      "24/5"
+    ]
+  ],
+  "negative_controls": 3
+}

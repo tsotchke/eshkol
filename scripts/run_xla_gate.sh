@@ -95,22 +95,31 @@ emit_event xla_s0_inventory PASS "all 10 core XLA/PJRT source and test modules p
 
 if [ "$INVENTORY_ONLY" -eq 1 ]; then
     echo "Results: $PASS passed, $FAIL failed, $SKIP skipped (inventory-only)"
-    echo "RESULT: PASS"
+    echo "RESULT: INVENTORY_ONLY (not device qualification)"
     exit 0
 fi
 
+REQUIRE_DEVICE="${ESHKOL_XLA_REQUIRE_DEVICE:-0}"
+
 # Check whether BUILD_DIR is configured with ESHKOL_XLA_ENABLED=ON
 if [ ! -f "$BUILD_DIR/CMakeCache.txt" ] || ! grep -q '^ESHKOL_XLA_ENABLED:BOOL=ON' "$BUILD_DIR/CMakeCache.txt"; then
+    if [ "$REQUIRE_DEVICE" = "1" ]; then
+        echo "REQUIRED_SKIPPED: $BUILD_DIR is not configured with -DESHKOL_XLA_ENABLED=ON"
+        emit_event xla_s0_build FAIL "REQUIRED_SKIPPED: BUILD_DIR not configured with ESHKOL_XLA_ENABLED=ON"
+        echo "RESULT: FAIL (REQUIRED_SKIPPED)"
+        exit 1
+    fi
     echo "SKIP: $BUILD_DIR is not configured with -DESHKOL_XLA_ENABLED=ON (S0-S1 device tests require an XLA-enabled build dir)"
     SKIP=$((SKIP + 1))
     emit_event xla_s0_build SKIP "BUILD_DIR not configured with ESHKOL_XLA_ENABLED=ON"
     echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"
+    echo "RESULT: SKIPPED (not qualified)"
     exit 0
 fi
 
 # S0: run compiled XLA codegen + PJRT loader + shape specialization cache tests
 for t in xla_codegen_test pjrt_loader_test shape_specialization_cache_test; do
-    if ctest --test-dir "$BUILD_DIR" -R "^${t}$" --output-on-failure; then
+    if ctest --test-dir "$BUILD_DIR" -R "^${t}$" --no-tests=error --output-on-failure; then
         PASS=$((PASS + 1))
         emit_event "xla_s0_${t}" PASS "ctest passed"
     else
@@ -123,7 +132,7 @@ done
 PLUGIN="${PJRT_CPU_PLUGIN:-${ESHKOL_PJRT_PLUGIN:-}}"
 if [ -n "$PLUGIN" ] && [ -f "$PLUGIN" ]; then
     for t in pjrt_roundtrip_test pjrt_cpu_execution_smoke; do
-        if PJRT_CPU_PLUGIN="$PLUGIN" ctest --test-dir "$BUILD_DIR" -R "^${t}$" --output-on-failure; then
+        if PJRT_CPU_PLUGIN="$PLUGIN" ctest --test-dir "$BUILD_DIR" -R "^${t}$" --no-tests=error --output-on-failure; then
             PASS=$((PASS + 1))
             emit_event "xla_s1_${t}" PASS "PJRT CPU round-trip passed"
         else
@@ -132,14 +141,24 @@ if [ -n "$PLUGIN" ] && [ -f "$PLUGIN" ]; then
         fi
     done
 else
-    echo "SKIP: S1 PJRT round-trip (set PJRT_CPU_PLUGIN=/path/to/pjrt_c_api_cpu_plugin.so)"
-    SKIP=$((SKIP + 1))
-    emit_event xla_s1_roundtrip SKIP "PJRT_CPU_PLUGIN not set"
+    if [ "$REQUIRE_DEVICE" = "1" ]; then
+        echo "REQUIRED_SKIPPED: S1 PJRT round-trip (PJRT_CPU_PLUGIN not set)"
+        FAIL=$((FAIL + 1))
+        emit_event xla_s1_roundtrip FAIL "REQUIRED_SKIPPED: PJRT_CPU_PLUGIN not set"
+    else
+        echo "SKIP: S1 PJRT round-trip (set PJRT_CPU_PLUGIN=/path/to/pjrt_c_api_cpu_plugin.so)"
+        SKIP=$((SKIP + 1))
+        emit_event xla_s1_roundtrip SKIP "PJRT_CPU_PLUGIN not set"
+    fi
 fi
 
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"
-if [ "$FAIL" -eq 0 ]; then
+if [ "$FAIL" -eq 0 ] && [ "$SKIP" -eq 0 ]; then
     echo "RESULT: PASS"
+    exit 0
+fi
+if [ "$FAIL" -eq 0 ]; then
+    echo "RESULT: PARTIAL_SKIP (not full qualification)"
     exit 0
 fi
 echo "RESULT: FAIL"

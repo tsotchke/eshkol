@@ -105,14 +105,14 @@ def bench_matmul(eshkol_run, build_dir, lib_dir, work_dir, sizes=(256, 512), ite
 (define B (make-mat {n} 11))
 (define warm (matmul A B))
 (define t0 (current-time-ms))
-(define last-sum 0.0)
-(let loop ((k 0))
+(define last-mat (matmul A B))
+(let loop ((k 1))
   (if (< k {inner_iters})
       (begin
-        (set! last-sum (tensor-sum (matmul A B)))
+        (set! last-mat (matmul A B))
         (loop (+ k 1)))
       (let ((dt (- (current-time-ms) t0)))
-        (display last-sum) (display " ") (display dt) (newline))))
+        (display (tensor-sum last-mat)) (display " ") (display dt) (newline))))
 """
         bin_path, compile_ms = compile_eshkol_aot(
             eshkol_run, build_dir, lib_dir, src, work_dir, f"matmul_{n}")
@@ -186,8 +186,8 @@ def bench_matmul(eshkol_run, build_dir, lib_dir, work_dir, sizes=(256, 512), ite
             jl_mm = f"""
 using LinearAlgebra
 n = {n}
-A = Float64[((i-1)*n + (j-1)) % 17 / 17.0 for i in 1:n, j in 1:n]
-B = Float64[((i-1)*n + (j-1) + 7) % 17 / 17.0 for i in 1:n, j in 1:n]
+A = Float64[((i-1)*n + (j-1)) % 97 / 97.0 for i in 1:n, j in 1:n]
+B = Float64[((i-1)*n + (j-1) + 7) % 97 / 97.0 for i in 1:n, j in 1:n]
 C = A * B  # warm-up
 times = Float64[]
 for _ in 1:{iters}

@@ -694,6 +694,7 @@ void ReplJITContext::registerRuntimeSymbols() {
     ADD_SYMBOL(eshkol_lambda_registry_lookup);
     ADD_SYMBOL(eshkol_init_stack_size);
     ADD_SYMBOL(eshkol_intern_symbol_lookup);
+    ADD_SYMBOL(eshkol_string_to_symbol_cstr_out);
     ADD_SYMBOL(eshkol_runtime_current_output_fp);
     ADD_SYMBOL(eshkol_runtime_current_input_fp);
     ADD_SYMBOL(eshkol_runtime_current_error_fp);

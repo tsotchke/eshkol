@@ -2678,6 +2678,7 @@ int   eshkol_runtime_close_port(void* fp);
  * @return Address of the resolved symbol, or NULL if not found.
  */
 void* eshkol_intern_symbol_lookup(const char* name);
+void eshkol_string_to_symbol_cstr_out(const char* str_value, eshkol_tagged_value_t* out);
 /**
  * @brief Resolve a forward-declared function reference at first call.
  *

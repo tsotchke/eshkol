@@ -152,3 +152,22 @@ extern "C" void* eshkol_intern_symbol_lookup(const char* name) {
     }
     return sym_str;
 }
+
+extern "C" uint64_t eshkol_make_logic_var(const char* name);
+
+extern "C" void eshkol_string_to_symbol_cstr_out(const char* str_value, eshkol_tagged_value_t* out) {
+    if (!out) return;
+    std::memset(out, 0, sizeof(*out));
+    if (str_value && str_value[0] == '?' && str_value[1] != '\0') {
+        out->type = ESHKOL_VALUE_LOGIC_VAR;
+        out->data.int_val = static_cast<int64_t>(eshkol_make_logic_var(str_value));
+        return;
+    }
+    void* sym = eshkol_intern_symbol_lookup(str_value);
+    if (!sym) {
+        out->type = ESHKOL_VALUE_NULL;
+        return;
+    }
+    out->type = ESHKOL_VALUE_HEAP_PTR;
+    out->data.ptr_val = reinterpret_cast<uint64_t>(sym);
+}
