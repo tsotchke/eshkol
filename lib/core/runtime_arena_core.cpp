@@ -739,6 +739,7 @@ void arena_unlock(arena_t* arena) {
     }
 }
 
+extern "C" void eshkol_string_invalidate_cache(void);
 void arena_destroy(arena_t* arena) {
     if (!arena) return;
 
@@ -813,6 +814,7 @@ void arena_destroy(arena_t* arena) {
     } else {
         free(arena);
     }
+    eshkol_string_invalidate_cache();
 }
 
 // Defined with the scope helpers below; allocation calls it while holding the
@@ -1076,6 +1078,10 @@ static int arena_pop_scope_internal(arena_t* arena) {
     }
 
     // Restore arena state to scope start
+    const bool reclaimed_bytes =
+        (arena->current_block != scope->block) ||
+        (arena->current_block && arena->current_block->used > scope->used);
+
     // Free any blocks allocated after this scope
     arena_block_t* block = arena->current_block;
     while (block && block != scope->block) {
@@ -1093,6 +1099,9 @@ static int arena_pop_scope_internal(arena_t* arena) {
 
     arena->current_scope = scope->parent;
     release_arena_scope(arena, scope);
+    if (reclaimed_bytes) {
+        eshkol_string_invalidate_cache();
+    }
 
     arena_unlock(arena);
 
@@ -1814,6 +1823,7 @@ void arena_reset(arena_t* arena) {
     }
     arena->current_scope = nullptr;
     arena->inline_scope_used = 0;
+    eshkol_string_invalidate_cache();
 
     eshkol_debug("Reset arena");
 }

@@ -231,17 +231,26 @@ void* eshkol_runtime_copy_string(void* arena, const char* source) {
 
 /* Public byte-count for an Eshkol string. Reads the header size field, which
  * includes the trailing NUL, and falls back to strlen for raw C strings. */
-int64_t eshkol_string_byte_length(const char* s) {
-    if (!s) return 0;
-
+static inline bool eshkol_string_inspect(const char* s, int64_t* out_byte_len) {
+    if (!s) {
+        *out_byte_len = 0;
+        return false;
+    }
     const eshkol_object_header_active_t* hdr =
         (const eshkol_object_header_active_t*)((const uint8_t*)s - ESHKOL_OBJECT_HEADER_SIZE);
     uint32_t raw_size = ESHKOL_GET_OBJ_SIZE(s);
     if (hdr->subtype == HEAP_SUBTYPE_STRING && raw_size > 0) {
-        return (int64_t)raw_size - 1;
+        *out_byte_len = (int64_t)raw_size - 1;
+        return true;
     }
+    *out_byte_len = (int64_t)std::strlen(s);
+    return false;
+}
 
-    return (int64_t)std::strlen(s);
+int64_t eshkol_string_byte_length(const char* s) {
+    int64_t byte_len = 0;
+    (void)eshkol_string_inspect(s, &byte_len);
+    return byte_len;
 }
 
 /**
@@ -254,12 +263,130 @@ int64_t eshkol_string_byte_length(const char* s) {
  * @param s  Eshkol/C string (may be null, which yields 0).
  * @return   Number of codepoints.
  */
-int64_t eshkol_utf8_strlen(const char* s) {
-    if (!s) return 0;
-    const int64_t byte_len = eshkol_string_byte_length(s);
+/* Mutation/reclamation epoch for invalidating the thread-local UTF-8 cursor &
+ * ASCII cache.
+ *
+ * Synchronization & lifetime contract:
+ *   - Each thread owns its own `g_str_cache` table (`thread_local` on hosted
+ *     builds; static on freestanding single-threaded builds), so cache entries
+ *     are never shared across threads.
+ *   - Only header-tagged arena strings (`HEAP_SUBTYPE_STRING`) are cached; raw
+ *     non-arena C strings are never cached to prevent stale-address aliasing.
+ *   - Every mutation (`string-set!`, `string-fill!`, `string-copy!`) and every
+ *     arena reclamation path (`arena_pop_scope_internal`, `arena_reset`,
+ *     `arena_destroy`) bumps `g_eshkol_string_cache_epoch` with release
+ *     semantics *after* mutating or reclaiming memory, and cache lookups load
+ *     the epoch with acquire semantics. This orders cache invalidation across
+ *     same-thread program order and synchronized cross-thread handoffs (mutex,
+ *     channel, thread join, or arena lock). Unsynchronized concurrent mutation
+ *     and reading of the same string remains a caller data race and is not
+ *     made race-free by an epoch counter alone. */
+static volatile uint64_t g_eshkol_string_cache_epoch = 1;
+
+void eshkol_string_invalidate_cache(void) {
+    __atomic_fetch_add(&g_eshkol_string_cache_epoch, 1ULL, __ATOMIC_RELEASE);
+}
+
+#if defined(__STDC_HOSTED__) && (__STDC_HOSTED__ == 1)
+#define ESHKOL_STR_CACHE_TLS thread_local
+#else
+#define ESHKOL_STR_CACHE_TLS
+#endif
+
+static constexpr int ESHKOL_STR_CACHE_SETS = 8;
+static constexpr int ESHKOL_STR_CACHE_WAYS = 4;
+
+struct eshkol_str_cache_entry_t {
+    const char* ptr;
+    int64_t byte_len;
+    int64_t char_len;
+    int64_t last_cp_idx;
+    int64_t last_byte_off;
+    uint64_t epoch;
+    uint64_t last_use;
+    uint8_t is_ascii;
+};
+
+static ESHKOL_STR_CACHE_TLS eshkol_str_cache_entry_t
+    g_str_cache[ESHKOL_STR_CACHE_SETS][ESHKOL_STR_CACHE_WAYS] = {};
+static ESHKOL_STR_CACHE_TLS uint64_t g_str_cache_clock = 0;
+
+static inline int eshkol_str_cache_set_index(const char* s) {
+    const uintptr_t p = reinterpret_cast<uintptr_t>(s);
+    return static_cast<int>(((p >> 4) ^ (p >> 10)) & (ESHKOL_STR_CACHE_SETS - 1));
+}
+
+static inline eshkol_str_cache_entry_t* eshkol_str_cache_find(
+    const char* s, int64_t byte_len, uint64_t epoch) {
+    auto* set = g_str_cache[eshkol_str_cache_set_index(s)];
+    for (int w = 0; w < ESHKOL_STR_CACHE_WAYS; ++w) {
+        if (set[w].ptr == s && set[w].byte_len == byte_len && set[w].epoch == epoch) {
+            set[w].last_use = ++g_str_cache_clock;
+            return &set[w];
+        }
+    }
+    return nullptr;
+}
+
+static inline eshkol_str_cache_entry_t* eshkol_str_cache_alloc(
+    const char* s, int64_t byte_len, uint64_t epoch) {
+    auto* set = g_str_cache[eshkol_str_cache_set_index(s)];
+    int victim = 0;
+    uint64_t oldest = UINT64_MAX;
+    for (int w = 0; w < ESHKOL_STR_CACHE_WAYS; ++w) {
+        if (set[w].epoch != epoch) {
+            victim = w;
+            break;
+        }
+        if (set[w].last_use < oldest) {
+            oldest = set[w].last_use;
+            victim = w;
+        }
+    }
+    eshkol_str_cache_entry_t* e = &set[victim];
+    e->ptr = s;
+    e->byte_len = byte_len;
+    e->char_len = -1;
+    e->last_cp_idx = 0;
+    e->last_byte_off = 0;
+    e->epoch = epoch;
+    e->last_use = ++g_str_cache_clock;
+    e->is_ascii = 0;
+    return e;
+}
+
+static inline int64_t eshkol_utf8_scan_and_classify(
+    const char* s, int64_t byte_len, uint8_t* out_is_ascii) {
+    uint8_t non_ascii = 0;
     int64_t count = 0;
     for (int64_t i = 0; i < byte_len; i++) {
-        if ((s[i] & 0xC0) != 0x80) count++;
+        const uint8_t b = static_cast<uint8_t>(s[i]);
+        non_ascii |= b;
+        if ((b & 0xC0u) != 0x80u) count++;
+    }
+    *out_is_ascii = (non_ascii < 0x80u) ? 1 : 0;
+    return count;
+}
+
+int64_t eshkol_utf8_strlen(const char* s) {
+    int64_t byte_len = 0;
+    const bool is_tagged = eshkol_string_inspect(s, &byte_len);
+    if (byte_len <= 0) return 0;
+    const uint64_t epoch = is_tagged
+        ? __atomic_load_n(&g_eshkol_string_cache_epoch, __ATOMIC_ACQUIRE)
+        : 0;
+    if (is_tagged && byte_len >= 16) {
+        if (auto* e = eshkol_str_cache_find(s, byte_len, epoch)) {
+            if (e->char_len >= 0) return e->char_len;
+        }
+    }
+    uint8_t is_ascii = 0;
+    const int64_t count = eshkol_utf8_scan_and_classify(s, byte_len, &is_ascii);
+    if (is_tagged && byte_len >= 16) {
+        auto* e = eshkol_str_cache_find(s, byte_len, epoch);
+        if (!e) e = eshkol_str_cache_alloc(s, byte_len, epoch);
+        e->char_len = count;
+        e->is_ascii = is_ascii;
     }
     return count;
 }
@@ -325,6 +452,7 @@ int32_t eshkol_utf8_copy_bang(char* to, int64_t at, const char* from,
         return 0;
     }
     std::memmove(to + dst_lo, from + src_lo, (size_t)src_bytes);
+    eshkol_string_invalidate_cache();
     return 1;
 }
 
@@ -427,16 +555,79 @@ void* eshkol_runtime_string_to_list(void* arena, const char* s) {
  */
 int64_t eshkol_utf8_ref(const char* s, int64_t k) {
     if (!s || k < 0) return -1;
-    const int64_t byte_len = eshkol_string_byte_length(s);
+    int64_t byte_len = 0;
+    const bool is_tagged = eshkol_string_inspect(s, &byte_len);
+    if (k >= byte_len) return -1;
+
+    if (k == 0) {
+        const unsigned char b0 = static_cast<unsigned char>(s[0]);
+        if (b0 < 0x80u) return static_cast<int64_t>(b0);
+        int64_t i0 = 0;
+        return static_cast<int64_t>(eshkol_utf8_decode_span(s, byte_len, &i0));
+    }
+
     int64_t cp_idx = 0;
     int64_t i = 0;
+    eshkol_str_cache_entry_t* cache = nullptr;
+    if (is_tagged && byte_len >= 16) {
+        const uint64_t epoch = __atomic_load_n(&g_eshkol_string_cache_epoch, __ATOMIC_ACQUIRE);
+        cache = eshkol_str_cache_find(s, byte_len, epoch);
+        if (cache) {
+            if (cache->is_ascii) {
+                return static_cast<int64_t>(static_cast<unsigned char>(s[k]));
+            }
+            if (cache->char_len >= 0 && k >= cache->char_len) {
+                return -1;
+            }
+            if (k >= cache->last_cp_idx && cache->last_byte_off <= byte_len) {
+                cp_idx = cache->last_cp_idx;
+                i = cache->last_byte_off;
+            } else if (k < cache->last_cp_idx &&
+                       (cache->last_cp_idx - k) < k &&
+                       cache->last_byte_off <= byte_len) {
+                cp_idx = cache->last_cp_idx;
+                i = cache->last_byte_off;
+                while (cp_idx > k && i > 0) {
+                    --i;
+                    while (i > 0 && (static_cast<uint8_t>(s[i]) & 0xC0u) == 0x80u) {
+                        --i;
+                    }
+                    --cp_idx;
+                }
+            }
+            if (cache->char_len < 0 &&
+                ((k > cp_idx + 64) || (k < cp_idx && (cp_idx - k) > 64))) {
+                uint8_t is_ascii = 0;
+                cache->char_len = eshkol_utf8_scan_and_classify(s, byte_len, &is_ascii);
+                cache->is_ascii = is_ascii;
+                if (is_ascii) {
+                    return static_cast<int64_t>(static_cast<unsigned char>(s[k]));
+                }
+                if (k >= cache->char_len) {
+                    return -1;
+                }
+            }
+        } else {
+            cache = eshkol_str_cache_alloc(s, byte_len, epoch);
+        }
+    }
+
     while (i < byte_len && cp_idx < k) {
-        // Advance one complete codepoint using the bounded span decoder so
-        // truncated UTF-8 lead bytes never read past byte_len.
-        (void)eshkol_utf8_decode_span(s, byte_len, &i);
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b < 0x80u) {
+            i += 1;
+        } else {
+            (void)eshkol_utf8_decode_span(s, byte_len, &i);
+        }
         cp_idx++;
     }
     if (i >= byte_len) return -1;
+    if (cache) {
+        cache->last_cp_idx = k;
+        cache->last_byte_off = i;
+    }
+    const unsigned char cur = static_cast<unsigned char>(s[i]);
+    if (cur < 0x80u) return static_cast<int64_t>(cur);
     return static_cast<int64_t>(eshkol_utf8_decode_span(s, byte_len, &i));
 }
 
@@ -459,7 +650,22 @@ int64_t eshkol_utf8_ref(const char* s, int64_t k) {
 char* eshkol_utf8_substring(const char* s, int64_t start, int64_t end, void* arena) {
     if (!s || !arena || start < 0 || end < start) return nullptr;
 
-    const int64_t byte_len_total = eshkol_string_byte_length(s);
+    int64_t byte_len_total = 0;
+    const bool is_tagged = eshkol_string_inspect(s, &byte_len_total);
+    if (is_tagged && byte_len_total >= 16) {
+        const uint64_t epoch = __atomic_load_n(&g_eshkol_string_cache_epoch, __ATOMIC_ACQUIRE);
+        if (auto* e = eshkol_str_cache_find(s, byte_len_total, epoch); e && e->is_ascii) {
+            const int64_t s_off = start < byte_len_total ? start : byte_len_total;
+            const int64_t e_off = end < byte_len_total ? end : byte_len_total;
+            const int64_t blen = e_off - s_off;
+            char* buf = eshkol_string_buffer(arena, (uint64_t)blen);
+            if (buf) {
+                std::memcpy(buf, s + s_off, (std::size_t)blen);
+                buf[blen] = '\0';
+            }
+            return buf;
+        }
+    }
     auto advance_one_codepoint = [&](int64_t& i) {
         if (i >= byte_len_total) return;
         const unsigned char b = (unsigned char)s[i];

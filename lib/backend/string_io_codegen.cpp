@@ -389,20 +389,18 @@ llvm::Value* StringIOCodegen::stringRef(const eshkol_operations_t* op) {
     llvm::Value* ptr_int = tagged_.unpackInt64(str_arg);
     llvm::Value* str_ptr = ctx_.builder().CreateIntToPtr(ptr_int, ctx_.ptrType());
 
-    // Bounds check: compute UTF-8 codepoint count and validate index
-    llvm::Function* utf8_strlen_func = ctx_.module().getFunction("eshkol_utf8_strlen");
-    if (!utf8_strlen_func) {
-        llvm::FunctionType* strlen_type = llvm::FunctionType::get(
-            ctx_.int64Type(), {ctx_.ptrType()}, false);
-        utf8_strlen_func = llvm::Function::Create(
-            strlen_type, llvm::Function::ExternalLinkage, "eshkol_utf8_strlen", &ctx_.module());
+    // Single-pass UTF-8 lookup + bounds validation: eshkol_utf8_ref returns
+    // the decoded codepoint (>= 0) on success or -1 when idx < 0 or out of bounds.
+    llvm::Function* utf8_ref_func = ctx_.module().getFunction("eshkol_utf8_ref");
+    if (!utf8_ref_func) {
+        llvm::FunctionType* ref_type = llvm::FunctionType::get(
+            ctx_.int64Type(), {ctx_.ptrType(), ctx_.int64Type()}, false);
+        utf8_ref_func = llvm::Function::Create(
+            ref_type, llvm::Function::ExternalLinkage, "eshkol_utf8_ref", &ctx_.module());
     }
-    llvm::Value* str_len = ctx_.builder().CreateCall(utf8_strlen_func, {str_ptr});
-
-    llvm::Value* idx_negative = ctx_.builder().CreateICmpSLT(idx,
-        llvm::ConstantInt::get(ctx_.int64Type(), 0));
-    llvm::Value* idx_too_large = ctx_.builder().CreateICmpSGE(idx, str_len);
-    llvm::Value* out_of_bounds = ctx_.builder().CreateOr(idx_negative, idx_too_large);
+    llvm::Value* codepoint = ctx_.builder().CreateCall(utf8_ref_func, {str_ptr, idx});
+    llvm::Value* out_of_bounds = ctx_.builder().CreateICmpSLT(
+        codepoint, llvm::ConstantInt::get(ctx_.int64Type(), 0));
 
     llvm::Function* current_func = ctx_.builder().GetInsertBlock()->getParent();
     llvm::BasicBlock* bounds_ok = llvm::BasicBlock::Create(ctx_.context(), "sref_ok", current_func);
@@ -435,20 +433,8 @@ llvm::Value* StringIOCodegen::stringRef(const eshkol_operations_t* op) {
         ctx_.builder().CreateUnreachable();
     }
 
-    // Bounds OK: access codepoint via UTF-8 helper
+    // Bounds OK: pack validated Unicode codepoint as CHAR
     ctx_.builder().SetInsertPoint(bounds_ok);
-
-    // Get codepoint at index using UTF-8 aware function
-    llvm::Function* utf8_ref_func = ctx_.module().getFunction("eshkol_utf8_ref");
-    if (!utf8_ref_func) {
-        llvm::FunctionType* ref_type = llvm::FunctionType::get(
-            ctx_.int64Type(), {ctx_.ptrType(), ctx_.int64Type()}, false);
-        utf8_ref_func = llvm::Function::Create(
-            ref_type, llvm::Function::ExternalLinkage, "eshkol_utf8_ref", &ctx_.module());
-    }
-    llvm::Value* codepoint = ctx_.builder().CreateCall(utf8_ref_func, {str_ptr, idx});
-
-    // HoTT TYPE SYSTEM: string-ref returns CHAR type (full Unicode codepoint)
     return tagged_.packChar(codepoint);
 }
 
@@ -1299,6 +1285,13 @@ llvm::Value* StringIOCodegen::stringSet(const eshkol_operations_t* op) {
     // Store character at index
     llvm::Value* char_ptr = ctx_.builder().CreateGEP(ctx_.int8Type(), str_ptr, idx);
     ctx_.builder().CreateStore(char_val, char_ptr);
+    llvm::Function* inv_func = ctx_.module().getFunction("eshkol_string_invalidate_cache");
+    if (!inv_func) {
+        llvm::FunctionType* inv_ty = llvm::FunctionType::get(ctx_.builder().getVoidTy(), {}, false);
+        inv_func = llvm::Function::Create(inv_ty, llvm::Function::ExternalLinkage,
+            "eshkol_string_invalidate_cache", &ctx_.module());
+    }
+    ctx_.builder().CreateCall(inv_func, {});
 
     // Return the string (unspecified in Scheme)
     return str_arg;
@@ -1345,6 +1338,13 @@ llvm::Value* StringIOCodegen::stringFill(const eshkol_operations_t* op) {
     llvm::Function* memset_func = ctx_.funcs().getMemset();
     llvm::Value* fill_i32 = ctx_.builder().CreateZExt(fill_char, ctx_.int32Type());
     ctx_.builder().CreateCall(memset_func, {str_ptr, fill_i32, len});
+    llvm::Function* inv_fill = ctx_.module().getFunction("eshkol_string_invalidate_cache");
+    if (!inv_fill) {
+        llvm::FunctionType* inv_ty = llvm::FunctionType::get(ctx_.builder().getVoidTy(), {}, false);
+        inv_fill = llvm::Function::Create(inv_ty, llvm::Function::ExternalLinkage,
+            "eshkol_string_invalidate_cache", &ctx_.module());
+    }
+    ctx_.builder().CreateCall(inv_fill, {});
 
     // Return the string (unspecified in Scheme)
     return str_arg;

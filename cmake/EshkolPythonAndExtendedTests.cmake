@@ -3403,6 +3403,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
         "list_to_string_unicode_jit:tests/string/list_to_string_unicode_test.esk"
         "string_boundary_jit:tests/string/string_boundary_test.esk"
         "string_ops_jit:tests/string/string_ops_test.esk"
+        "string_ref_utf8_cursor_jit:tests/string/string_ref_utf8_cursor_test.esk"
         "tensor_norm_jit:tests/v1_3_edge_cases/tensor_norm_test.esk"
         "with_region_reclaims_jit:tests/v1_3_edge_cases/with_region_reclaims_test.esk"
     )
