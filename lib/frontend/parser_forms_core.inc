@@ -258,6 +258,15 @@
                                 func_signature.eshkol_func.id);
                 }
 
+                const auto& signature = func_signature.eshkol_func;
+                bool binds_match = (signature.rest_param && std::string_view(signature.rest_param) == "match") ||
+                                   (signature.id && std::string_view(signature.id) == "match");
+                for (size_t i = 0; i < signature.num_variables; ++i) {
+                    const auto& arg = signature.variables[i];
+                    if (arg.type == ESHKOL_VAR && arg.variable.id &&
+                        std::string_view(arg.variable.id) == "match") binds_match = true;
+                }
+                SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match);
                 // Parse function body (can be multiple expressions)
                 std::vector<eshkol_ast_t> body_expressions;
                 bool has_modifier_tail = false;
@@ -803,6 +812,12 @@
                 eshkol_debug("Parsed return type annotation for lambda");
             }
 
+            const char* tail_name = ast.operation.lambda_op.rest_param;
+            bool binds_match = tail_name && std::string_view(tail_name) == "match";
+            for (const auto& arg : params)
+                if (arg.type == ESHKOL_VAR && arg.variable.id &&
+                    std::string_view(arg.variable.id) == "match") binds_match = true;
+            SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match);
             // Parse lambda body (can be multiple expressions with internal defines)
             std::vector<eshkol_ast_t> body_expressions;
 
@@ -990,6 +1005,15 @@
                 binding_types.push_back(binding_type);  // May be nullptr if no annotation
             }
             
+            // Enter only after initializers. A named let cannot see its
+            // own name in those expressions.
+            bool binds_match = named_let_name == "match";
+            for (const auto& binding : bindings) {
+                const auto* variable = binding.cons_cell.car;
+                if (variable && variable->type == ESHKOL_VAR && variable->variable.id &&
+                    std::string_view(variable->variable.id) == "match") binds_match = true;
+            }
+            SchemeTokenizer::MatchValueScope value_scope(tokenizer, binds_match);
             // Parse body expressions (can be multiple, like in define)
             std::vector<eshkol_ast_t> body_expressions;
             

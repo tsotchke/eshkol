@@ -1332,7 +1332,9 @@ static ParserTask<eshkol_ast_t> parse_list(SchemeTokenizer& tokenizer) {
     // First element should determine the operation
     if (token.type == TOKEN_SYMBOL) {
         std::string first_symbol = token.value;  // Store the function name
-        ast.operation.op = get_operator_type(token.value);
+        ast.operation.op = (colored_head.empty() && token.value == "match" &&
+                            tokenizer.lexicalMatch())
+            ? ESHKOL_CALL_OP : get_operator_type(token.value);
         trace_parser_dispatch(token.line, token.column,
                               static_cast<uint32_t>(ast.operation.op),
                               first_symbol.c_str());

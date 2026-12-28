@@ -118,6 +118,7 @@ private:
     std::vector<Token> pushback_buffer;
     bool fold_case_symbols_;
     std::vector<std::set<std::string>> macro_names_;
+    unsigned lexical_match_depth_ = 0;
     std::set<std::string> declared_libraries_;
     std::shared_ptr<std::vector<Token>> tape_;
 
@@ -163,6 +164,7 @@ public:
           pushback_buffer(other.pushback_buffer),
           fold_case_symbols_(other.fold_case_symbols_),
           macro_names_(other.macro_names_),
+          lexical_match_depth_(other.lexical_match_depth_),
           declared_libraries_(other.declared_libraries_),
           tape_(std::make_shared<std::vector<Token>>(*other.tape_)) {}
     SchemeTokenizer& operator=(const SchemeTokenizer&) = delete;
@@ -179,6 +181,21 @@ public:
         if (macro_names_.size() == 1 && ::eshkol::parser_detail::parser_macro_names())
             ::eshkol::parser_detail::parser_macro_names()->insert(name);
     }
+    // Decide before pattern parsing. Both actual arguments can be lists.
+    // A scope belongs to this tokenizer, including suspended parser tasks.
+    bool lexicalMatch() const { return lexical_match_depth_ != 0; }
+    class MatchValueScope {
+        SchemeTokenizer& tokenizer_;
+        bool active_;
+    public:
+        MatchValueScope(SchemeTokenizer& tokenizer, bool enabled)
+            : tokenizer_(tokenizer), active_(enabled) {
+            if (active_) ++tokenizer_.lexical_match_depth_;
+        }
+        ~MatchValueScope() { if (active_) --tokenizer_.lexical_match_depth_; }
+        MatchValueScope(const MatchValueScope&) = delete;
+        MatchValueScope& operator=(const MatchValueScope&) = delete;
+    };
     class MacroScope {
         SchemeTokenizer& tokenizer_;
         bool enabled_;
