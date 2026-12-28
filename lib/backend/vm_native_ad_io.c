@@ -2042,7 +2042,9 @@ static eshkol_type_name_id_t vm_value_type_name_id(VM* vm, Value v) {
         case VAL_HYPER_DUAL:   return ESHKOL_TYPE_NAME_DUAL_NUMBER;
         case VAL_BOOL:         return ESHKOL_TYPE_NAME_BOOLEAN;
         case VAL_CHAR:         return ESHKOL_TYPE_NAME_CHAR;
-        case VAL_SYMBOL:       return ESHKOL_TYPE_NAME_SYMBOL;
+        case VAL_SYMBOL:       return vm_value_is_logic_var(vm, v)
+                                          ? ESHKOL_TYPE_NAME_LOGIC_VAR
+                                          : ESHKOL_TYPE_NAME_SYMBOL;
         case VAL_STRING:       return ESHKOL_TYPE_NAME_STRING;
         case VAL_VECTOR:       return ESHKOL_TYPE_NAME_VECTOR;
         case VAL_TENSOR:       return ESHKOL_TYPE_NAME_TENSOR;

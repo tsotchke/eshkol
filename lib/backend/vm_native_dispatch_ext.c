@@ -2519,7 +2519,10 @@ static void vm_dispatch_native_ext(VM* vm, int fid) {
     /* ══════════════════════════════════════════════════════════════════════
      * Additional predicates (160-166)
      * ══════════════════════════════════════════════════════════════════════ */
-    case 160: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_SYMBOL)); break; } /* symbol? */
+    /* Match native JIT/AOT classification: ?x logic variables are distinct
+     * from plain symbols (logic-var? is #t, symbol? is #f; symbol->string
+     * still accepts both). */
+    case 160: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_SYMBOL && !vm_value_is_logic_var(vm, a))); break; } /* symbol? */
     case 161: { Value a = vm_pop(vm); vm_push(vm, BOOL_VAL(a.type == VAL_CHAR)); break; } /* char? */
     /* exact? must answer for every EXACT tag, not just the two it listed: a
      * bignum and an i128 are exact integers, so (exact? (expt 10 30)) was #f
