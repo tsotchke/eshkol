@@ -3387,6 +3387,102 @@ if(BUILD_TESTING)
         FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|error:|Unhandled exception|LLVM module verification failed|fatal signal")
 endif()
 
+if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
+    set(_unregistered_esk_tests
+        "backprop_basic_jit:tests/autodiff/reverse/backprop_basic_test.esk"
+        "closure_edge_jit:tests/closures/closure_edge_test.esk"
+        "curried_chain_depth_jit:tests/closures/curried_chain_depth_test.esk"
+        "shared_mutable_capture_jit:tests/closures/shared_mutable_capture_test.esk"
+        "tco_loop_capture_jit:tests/closures/tco_loop_capture_test.esk"
+        "hash_compound_key_jit:tests/collections/hash_compound_key_test.esk"
+        "tensor_rank_length_jit:tests/collections/tensor_rank_length_test.esk"
+        "load_relative_subdir_jit:tests/load/load_relative_subdir_test.esk"
+        "nested_ellipsis_jit:tests/metaprog/nested_ellipsis_test.esk"
+        "firstclass_predicate_jit:tests/predicates/firstclass_predicate_test.esk"
+        "empty_string_ops_jit:tests/string/empty_string_ops_test.esk"
+        "list_to_string_unicode_jit:tests/string/list_to_string_unicode_test.esk"
+        "string_boundary_jit:tests/string/string_boundary_test.esk"
+        "string_ops_jit:tests/string/string_ops_test.esk"
+        "tensor_norm_jit:tests/v1_3_edge_cases/tensor_norm_test.esk"
+        "with_region_reclaims_jit:tests/v1_3_edge_cases/with_region_reclaims_test.esk"
+    )
+    foreach(_entry IN LISTS _unregistered_esk_tests)
+        string(REPLACE ":" ";" _parts "${_entry}")
+        list(GET _parts 0 _tname)
+        list(GET _parts 1 _trel)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_trel}")
+            add_test(NAME ${_tname}
+                COMMAND $<TARGET_FILE:eshkol-run> -r "${CMAKE_CURRENT_SOURCE_DIR}/${_trel}"
+                        -L"${CMAKE_CURRENT_BINARY_DIR}")
+            set_tests_properties(${_tname} PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                TIMEOUT 180
+                ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib;ESHKOL_JIT_CACHE=0"
+                FAIL_REGULAR_EXPRESSION "FAIL:|RESULT: FAIL|Unhandled exception|LLVM module verification failed|fatal signal")
+        endif()
+    endforeach()
+
+    if(Python3_EXECUTABLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/known_proc_specialization_test.py")
+        add_test(NAME known_proc_specialization_test
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/known_proc_specialization_test.py"
+                "$<TARGET_FILE:eshkol-run>")
+        set_tests_properties(known_proc_specialization_test PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 180
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
+
+    if(Python3_EXECUTABLE AND TARGET eshkol-vm-standalone-test AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_depfile_and_object_link.py")
+        add_test(NAME depfile_and_object_link_test
+            COMMAND "${Python3_EXECUTABLE}" -m unittest
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_depfile_and_object_link.py")
+        set_tests_properties(depfile_and_object_link_test PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 180
+            ENVIRONMENT "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR};ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
+
+    if(Python3_EXECUTABLE AND TARGET eshkol-vm-standalone-test AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_dtoa_engine_parity.py")
+        add_test(NAME dtoa_engine_parity_test
+            COMMAND "${Python3_EXECUTABLE}" -m unittest
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_dtoa_engine_parity.py")
+        set_tests_properties(dtoa_engine_parity_test PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 180
+            ENVIRONMENT "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR};ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
+
+    if(Python3_EXECUTABLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/xla/test_floor_builtin_plan.py")
+        add_test(NAME xla_floor_builtin_plan_test
+            COMMAND "${Python3_EXECUTABLE}" -m unittest
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/xla/test_floor_builtin_plan.py")
+        set_tests_properties(xla_floor_builtin_plan_test PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 120)
+    endif()
+
+    if(NOT WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/heap_limit_fail_closed_test.sh")
+        add_test(NAME heap_limit_fail_closed_test
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory/heap_limit_fail_closed_test.sh")
+        set_tests_properties(heap_limit_fail_closed_test PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 180
+            ENVIRONMENT "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR};ESHKOL_RUN=$<TARGET_FILE:eshkol-run>;ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
+
+    if(NOT WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/source_span_type_error_test.sh")
+        add_test(NAME source_span_type_error_test
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/v1_3_edge_cases/source_span_type_error_test.sh")
+        set_tests_properties(source_span_type_error_test PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 180
+            ENVIRONMENT "BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR};ESHKOL_RUN=$<TARGET_FILE:eshkol-run>;ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
+endif()
+
 if(ESHKOL_BUILD_TESTS)
     add_test(NAME ctest_exit_contract
         COMMAND "${Python3_EXECUTABLE}"
