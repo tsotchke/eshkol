@@ -2746,13 +2746,18 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         //      operates directly on arena_storage instead of the abandoned
                         //      stack slot.
                         AllocaInst* stack_alloca = cast<AllocaInst>(var_value);
-                        // Collect all existing stores to stack_alloca BEFORE mutating IR.
+                        // Collect all existing writes to stack_alloca BEFORE mutating IR:
+                        // both direct StoreInsts and out-param CallInsts (e.g. guard's
+                        // eshkol_get_raised_value(e_alloca)).
                         SmallVector<StoreInst*, 8> prior_stores;
+                        SmallVector<CallInst*, 4> prior_calls;
                         for (User* u : stack_alloca->users()) {
                             if (StoreInst* si = dyn_cast<StoreInst>(u)) {
                                 if (si->getPointerOperand() == stack_alloca) {
                                     prior_stores.push_back(si);
                                 }
+                            } else if (CallInst* ci = dyn_cast<CallInst>(u)) {
+                                prior_calls.push_back(ci);
                             }
                         }
 
@@ -2769,11 +2774,9 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                         Value* arena_storage = builder->CreateCall(
                             getArenaAllocateFunc(), {arena_ptr, alloc_size});
 
-                        // Mirror every prior store to stack_alloca (initial null placeholder,
-                        // real letrec/define closure store, and any conditional set! stores)
-                        // into arena_storage so ALL control-flow paths — including sibling
-                        // if/else branches that never execute saved_ip — observe the exact
-                        // live binding. arena_storage dominates every user of stack_alloca.
+                        // Mirror every prior store and out-param call to stack_alloca into
+                        // arena_storage so ALL control-flow paths — including sibling
+                        // if/else branches and guard handlers — observe the exact live binding.
                         for (StoreInst* si : prior_stores) {
                             if (Instruction* next = si->getNextNode()) {
                                 builder->SetInsertPoint(next);
@@ -2781,6 +2784,16 @@ Value* EshkolLLVMCodeGen::codegenLambda(const eshkol_operations_t* op) {
                                 builder->SetInsertPoint(si->getParent());
                             }
                             builder->CreateStore(si->getValueOperand(), arena_storage);
+                        }
+                        for (CallInst* ci : prior_calls) {
+                            if (Instruction* next = ci->getNextNode()) {
+                                builder->SetInsertPoint(next);
+                            } else {
+                                builder->SetInsertPoint(ci->getParent());
+                            }
+                            Value* call_val = builder->CreateLoad(
+                                tagged_value_type, stack_alloca, var_name + "_call_val");
+                            builder->CreateStore(call_val, arena_storage);
                         }
 
                         builder->restoreIP(saved_ip);
@@ -3358,11 +3371,14 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                 // and mirror every existing store to outer_alloca into arena_storage so
                 // ALL control-flow paths observe the exact live binding.
                 SmallVector<StoreInst*, 8> prior_stores;
+                SmallVector<CallInst*, 4> prior_calls;
                 for (User* u : outer_alloca->users()) {
                     if (StoreInst* si = dyn_cast<StoreInst>(u)) {
                         if (si->getPointerOperand() == outer_alloca) {
                             prior_stores.push_back(si);
                         }
+                    } else if (CallInst* ci = dyn_cast<CallInst>(u)) {
+                        prior_calls.push_back(ci);
                     }
                 }
                 IRBuilderBase::InsertPoint saved_ip = builder->saveIP();
@@ -3382,6 +3398,16 @@ Value* EshkolLLVMCodeGen::codegenNamedLet(const eshkol_operations_t* op) {
                         builder->SetInsertPoint(si->getParent());
                     }
                     builder->CreateStore(si->getValueOperand(), arena_storage);
+                }
+                for (CallInst* ci : prior_calls) {
+                    if (Instruction* next = ci->getNextNode()) {
+                        builder->SetInsertPoint(next);
+                    } else {
+                        builder->SetInsertPoint(ci->getParent());
+                    }
+                    Value* call_val = builder->CreateLoad(
+                        tagged_value_type, outer_alloca, fv + "_call_val");
+                    builder->CreateStore(call_val, arena_storage);
                 }
                 builder->restoreIP(saved_ip);
                 symbol_table[fv] = arena_storage;
