@@ -8,6 +8,7 @@
  */
 
 #include "parser_ast_transforms.h"
+#include "parser_internal.h"
 #include "ast_storage.h"
 #include <eshkol/core/ast_routing.h>
 #include <eshkol/frontend/ast_strings.h>
@@ -830,6 +831,7 @@ eshkol_ast_t transformInternalDefinesToLetrec(const std::vector<eshkol_ast_t>& b
             if (!def.operation.define_op.is_function && !defer_initializer[i] &&
                 def.operation.define_op.value) {
                 if (const char* bad = find_eager_ref(find_eager_ref, *def.operation.define_op.value, uninit)) {
+                    ::eshkol::parser_detail::parse_had_error() = true;
                     eshkol_error("variable '%s' referenced before initialization", bad);
                     result.type = ESHKOL_INVALID;
                     return result;

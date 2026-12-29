@@ -921,31 +921,40 @@ static bool pending_value_match(SchemeTokenizer& tokenizer, bool definitions) {
         consumed.push_back(t);
         return t;
     };
-    bool found = false;
-    for (;;) {
-        Token start = next();
-        if (start.type != TOKEN_LPAREN) break;
-        Token name = next();
-        if (definitions) {
-            if (name.type != TOKEN_SYMBOL || name.value != "define") break;
-            name = next();
-            if (name.type == TOKEN_LPAREN) name = next();
-        }
-        if (name.type != TOKEN_SYMBOL) break;
-        if (name.value == "match") { found = true; break; }
-        // Skip this binding/definition as a balanced sequence of tokens.
-        // A function signature may have consumed an additional opening "(".
-        size_t level = definitions && consumed.size() >= 2 &&
-            consumed[consumed.size()-2].type == TOKEN_LPAREN ? 2 : 1;
-        bool done = false;
+    auto skip_balanced = [&](size_t level) -> bool {
         while (level) {
             Token t = next();
-            if (t.type == TOKEN_EOF) { done = true; break; }
+            if (t.type == TOKEN_EOF) return false;
             if (t.type == TOKEN_LPAREN || t.type == TOKEN_VECTOR_START) ++level;
             else if (t.type == TOKEN_RPAREN) --level;
         }
-        if (done) break;
-    }
+        return true;
+    };
+    bool found = false;
+    auto scan_seq = [&](const auto& self, bool in_begin) -> bool {
+        for (;;) {
+            Token start = next();
+            if (in_begin && start.type == TOKEN_RPAREN) return true;
+            if (start.type != TOKEN_LPAREN) return false;
+            Token name = next();
+            if (definitions) {
+                if (name.type == TOKEN_SYMBOL && name.value == "begin") {
+                    if (!self(self, true)) return false;
+                    if (found) return true;
+                    continue;
+                }
+                if (name.type != TOKEN_SYMBOL || name.value != "define") return false;
+                name = next();
+                if (name.type == TOKEN_LPAREN) name = next();
+            }
+            if (name.type != TOKEN_SYMBOL) return false;
+            if (name.value == "match") { found = true; return true; }
+            size_t level = definitions && consumed.size() >= 2 &&
+                consumed[consumed.size()-2].type == TOKEN_LPAREN ? 2 : 1;
+            if (!skip_balanced(level)) return false;
+        }
+    };
+    scan_seq(scan_seq, false);
     for (auto i = consumed.rbegin(); i != consumed.rend(); ++i) tokenizer.pushBack(*i);
     return found;
 }
