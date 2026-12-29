@@ -3433,6 +3433,17 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run)
             ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
     endif()
 
+    if(Python3_EXECUTABLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/known_proc_forwarding_test.py")
+        add_test(NAME known_proc_forwarding_test
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/codegen/known_proc_forwarding_test.py"
+                "$<TARGET_FILE:eshkol-run>")
+        set_tests_properties(known_proc_forwarding_test PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 180
+            ENVIRONMENT "ESHKOL_PATH=${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
+
     if(Python3_EXECUTABLE AND TARGET eshkol-vm-standalone-test AND
        EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/toolchain/test_depfile_and_object_link.py")
         add_test(NAME depfile_and_object_link_test
