@@ -4,7 +4,7 @@
   "shared_runtime": {
     "vm_js": "https://eshkol.ai/eshkol-vm.js",
     "vm_wasm": "https://eshkol.ai/eshkol-vm.wasm",
-    "vm_wasm_sha256": "9462a56fd6928a0ecb0a79a2236e0d16d22272a98b632e03755132be6a741598",
+    "vm_wasm_sha256": "545ddc2af128216c77b0f81033306ffb807ef98c5746f528b83faa6abf74c06f",
     "vm_modules": "https://eshkol.ai/eshkol-vm-modules.js",
     "site_runtime": "https://eshkol.ai/eshkol-runtime.js",
     "grader_worker": "https://eshkol.ai/course-kit/vm-worker.js",

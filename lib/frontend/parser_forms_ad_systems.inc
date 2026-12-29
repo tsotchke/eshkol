@@ -1624,16 +1624,30 @@
                 co_return ast;
             }
 
-            // Check if there are any internal defines
-            bool has_defines = false;
-            for (const auto& expr : begin_expressions) {
-                if (expr.type == ESHKOL_OP && expr.operation.op == ESHKOL_DEFINE_OP) {
-                    has_defines = true;
-                    break;
+            // Check if there are any internal defines (including inside nested begin).
+            // Per R7RS §5.3.2, a `begin` consisting solely of definitions (or nested
+            // definition-only `begin`s) splices into the enclosing body rather than
+            // creating an isolated `letrec*` scope.
+            auto is_pure_def_form = [](const auto& self, const eshkol_ast_t& e) -> bool {
+                if (e.type == ESHKOL_OP && e.operation.op == ESHKOL_DEFINE_OP) return true;
+                if (e.type == ESHKOL_OP && e.operation.op == ESHKOL_SEQUENCE_OP &&
+                    e.operation.sequence_op.num_expressions > 0) {
+                    for (uint64_t j = 0; j < e.operation.sequence_op.num_expressions; ++j) {
+                        if (!self(self, e.operation.sequence_op.expressions[j])) return false;
+                    }
+                    return true;
                 }
+                return false;
+            };
+            bool has_defines = false;
+            bool all_pure_defs = !begin_expressions.empty();
+            for (const auto& expr : begin_expressions) {
+                bool pure = is_pure_def_form(is_pure_def_form, expr);
+                if (pure) has_defines = true;
+                else all_pure_defs = false;
             }
 
-            if (has_defines && !toplevel_form) {
+            if (has_defines && !toplevel_form && !all_pure_defs) {
                 // Transform internal defines to letrec - this handles nested function defines correctly
                 eshkol_debug("Transforming begin with internal defines to letrec");
                 co_return transformInternalDefinesToLetrec(begin_expressions);

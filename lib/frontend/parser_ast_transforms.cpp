@@ -728,9 +728,37 @@ eshkol_ast_t transformInternalDefinesToLetrec(const std::vector<eshkol_ast_t>& b
     std::vector<eshkol_ast_t> body_exprs;  // Non-define expressions + deferred
                                            // initializers, in source order
 
+    // R7RS §5.3.2: splice any `(begin ...)` containing internal definitions
+    // (including nested `begin`s) into the enclosing body before collecting
+    // definitions.
+    auto seq_contains_define = [](const auto& self, const eshkol_ast_t& e) -> bool {
+        if (e.type == ESHKOL_OP && e.operation.op == ESHKOL_DEFINE_OP) return true;
+        if (e.type == ESHKOL_OP && e.operation.op == ESHKOL_SEQUENCE_OP) {
+            for (uint64_t j = 0; j < e.operation.sequence_op.num_expressions; ++j) {
+                if (self(self, e.operation.sequence_op.expressions[j])) return true;
+            }
+        }
+        return false;
+    };
+    auto flatten_body = [&](const auto& self, const eshkol_ast_t& e, std::vector<eshkol_ast_t>& out) -> void {
+        if (e.type == ESHKOL_OP && e.operation.op == ESHKOL_SEQUENCE_OP &&
+            seq_contains_define(seq_contains_define, e)) {
+            for (uint64_t j = 0; j < e.operation.sequence_op.num_expressions; ++j) {
+                self(self, e.operation.sequence_op.expressions[j], out);
+            }
+            return;
+        }
+        out.push_back(e);
+    };
+    std::vector<eshkol_ast_t> flat_expressions;
+    flat_expressions.reserve(body_expressions.size());
+    for (const auto& expr : body_expressions) {
+        flatten_body(flatten_body, expr, flat_expressions);
+    }
+
     bool seen_body_expression = false;
-    for (size_t i = 0; i < body_expressions.size(); i++) {
-        const eshkol_ast_t& expr = body_expressions[i];
+    for (size_t i = 0; i < flat_expressions.size(); i++) {
+        const eshkol_ast_t& expr = flat_expressions[i];
         if (expr.type != ESHKOL_OP || expr.operation.op != ESHKOL_DEFINE_OP) {
             seen_body_expression = true;
             body_exprs.push_back(expr);
@@ -752,6 +780,62 @@ eshkol_ast_t transformInternalDefinesToLetrec(const std::vector<eshkol_ast_t>& b
                 filename_id,
                 expr.line,
                 expr.column));
+        }
+    }
+
+    // R7RS §5.3.2: reject direct eager references to an internal definition
+    // before its initializer has been evaluated (references inside a lambda
+    // are delayed and allowed).
+    if (!defines.empty()) {
+        std::unordered_set<std::string> uninit;
+        for (const auto& def : defines) {
+            if (def.operation.define_op.name) uninit.insert(def.operation.define_op.name);
+        }
+        auto find_eager_ref = [](const auto& self, const eshkol_ast_t& e,
+                                 const std::unordered_set<std::string>& targets) -> const char* {
+            if (targets.empty()) return nullptr;
+            if (e.type == ESHKOL_VAR && e.variable.id) {
+                if (targets.count(e.variable.id)) return e.variable.id;
+                return nullptr;
+            }
+            if (e.type != ESHKOL_OP) return nullptr;
+            switch (e.operation.op) {
+                case ESHKOL_LAMBDA_OP:
+                case ESHKOL_QUOTE_OP:
+                    return nullptr;
+                case ESHKOL_CALL_OP:
+                    if (e.operation.call_op.func) {
+                        if (const char* r = self(self, *e.operation.call_op.func, targets)) return r;
+                    }
+                    for (uint64_t j = 0; j < e.operation.call_op.num_vars; ++j) {
+                        if (const char* r = self(self, e.operation.call_op.variables[j], targets)) return r;
+                    }
+                    return nullptr;
+                case ESHKOL_SEQUENCE_OP:
+                    for (uint64_t j = 0; j < e.operation.sequence_op.num_expressions; ++j) {
+                        if (const char* r = self(self, e.operation.sequence_op.expressions[j], targets)) return r;
+                    }
+                    return nullptr;
+                case ESHKOL_SET_OP:
+                    if (e.operation.set_op.value) {
+                        if (const char* r = self(self, *e.operation.set_op.value, targets)) return r;
+                    }
+                    return nullptr;
+                default:
+                    return nullptr;
+            }
+        };
+        for (size_t i = 0; i < defines.size(); ++i) {
+            const auto& def = defines[i];
+            if (!def.operation.define_op.is_function && !defer_initializer[i] &&
+                def.operation.define_op.value) {
+                if (const char* bad = find_eager_ref(find_eager_ref, *def.operation.define_op.value, uninit)) {
+                    eshkol_error("variable '%s' referenced before initialization", bad);
+                    result.type = ESHKOL_INVALID;
+                    return result;
+                }
+            }
+            if (def.operation.define_op.name) uninit.erase(def.operation.define_op.name);
         }
     }
 

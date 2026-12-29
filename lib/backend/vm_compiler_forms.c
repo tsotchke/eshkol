@@ -1349,6 +1349,12 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             c->n_locals = operand_base;
             chunk_emit(c, OP_VEC_SET, 0);
             chunk_emit(c, OP_POP, 0); /* discard VEC_SET's unspecified value */
+            for (int li = c->n_locals - 1; li >= 0; li--) {
+                if (c->locals[li].slot == redef_slot && c->locals[li].predeclared_definition == 2) {
+                    c->locals[li].predeclared_definition = 1;
+                    break;
+                }
+            }
             /* Internal definitions keep their predeclared slot as a local.
              * Only a top-level redefinition also provides a top-level result. */
             if (c->enclosing == NULL && c->scope_depth == 0)
@@ -1433,6 +1439,12 @@ static void compile_form_define(FuncChunk* c, Node* node, int tail) {
             vm_mark_local_slot_boxed(c, func_slot);
         } else if (predeclared_local >= 0) {
             func_slot = predeclared_local;
+            for (int li = c->n_locals - 1; li >= 0; li--) {
+                if (c->locals[li].slot == func_slot && c->locals[li].predeclared_definition == 2) {
+                    c->locals[li].predeclared_definition = 1;
+                    break;
+                }
+            }
         } else {
             func_slot = redef_slot >= 0 ? redef_slot :
                         (forward_slot >= 0 ? forward_slot : add_local(c, fname));

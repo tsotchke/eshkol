@@ -14,6 +14,7 @@
 #include <eshkol/frontend/syntax_datum.h>
 #include <eshkol/frontend/syntax_rules.h>
 #include "ast_storage.h"
+#include "parser_ast_transforms.h"
 #include <eshkol/logger.h>
 #include <cstring>
 #include <algorithm>
@@ -687,6 +688,31 @@ ContinuationTask<eshkol_ast_t> MacroExpander::expandNodeTask(eshkol_ast_t ast) {
                         new_exprs[i] = co_await expandNodeTask(op->sequence_op.expressions[i]);
                     }
                     op->sequence_op.expressions = new_exprs;
+                    if (op->op == ESHKOL_SEQUENCE_OP) {
+                        auto is_pure_def = [](const auto& self, const eshkol_ast_t& e) -> bool {
+                            if (e.type == ESHKOL_OP && e.operation.op == ESHKOL_DEFINE_OP) return true;
+                            if (e.type == ESHKOL_OP && e.operation.op == ESHKOL_SEQUENCE_OP &&
+                                e.operation.sequence_op.num_expressions > 0) {
+                                for (uint64_t j = 0; j < e.operation.sequence_op.num_expressions; ++j) {
+                                    if (!self(self, e.operation.sequence_op.expressions[j])) return false;
+                                }
+                                return true;
+                            }
+                            return false;
+                        };
+                        bool has_def = false;
+                        bool all_pure_def = true;
+                        for (uint64_t i = 0; i < op->sequence_op.num_expressions; ++i) {
+                            if (is_pure_def(is_pure_def, new_exprs[i])) has_def = true;
+                            else all_pure_def = false;
+                        }
+                        if (has_def && !all_pure_def) {
+                            std::vector<eshkol_ast_t> body_vec(
+                                new_exprs, new_exprs + op->sequence_op.num_expressions);
+                            co_return eshkol::parser_detail::transformInternalDefinesToLetrec(
+                                body_vec, 0);
+                        }
+                    }
                 }
                 break;
 

@@ -577,35 +577,62 @@ static int vm_predeclared_definition_slot(FuncChunk* c, const char* name) {
     return -1;
 }
 
-/* Internal definitions are mutually visible throughout an R7RS body.  Reserve
+/* Internal definitions are mutually visible throughout an R7RS body,
+ * including definitions spliced via `(begin ...)` (R7RS 5.3.2). Reserve
  * their locations before compiling any initializer so an earlier procedure
- * can capture a later sibling rather than being diagnosed as a global. */
+ * can capture a later sibling rather than being diagnosed as a global.
+ * Mark each slot `predeclared_definition = 2` (uninitialized) until its own
+ * definition finishes compiling so direct eager reads before initialization
+ * are rejected at compile time while nested closures can still capture the cell. */
+static void vm_predeclare_form_definitions(FuncChunk* c, Node** form_ptr) {
+    if (!c || !form_ptr || !*form_ptr) return;
+    Node* form = *form_ptr;
+    if (form->type == N_LIST && form->n_children > 0 &&
+        form->children[0]->type == N_SYMBOL) {
+        Node* head = form->children[0];
+        VmMacro* macro = vm_macro_lookup_node((const MacroNode*)head);
+        if (macro && vm_macro_shadowed(c, head, macro)) macro = NULL;
+        if (macro) {
+            MacroNode* expanded = vm_macro_expand(macro, (const MacroNode*)form);
+            if (expanded) {
+                *form_ptr = (Node*)expanded;
+                vm_predeclare_form_definitions(c, form_ptr);
+            }
+            return;
+        }
+        if (eshkol_syntax_base_is(head->symbol, "begin")) {
+            for (int i = 1; i < form->n_children; ++i)
+                vm_predeclare_form_definitions(c, &form->children[i]);
+            return;
+        }
+    }
+    if (!vm_is_definition_form(form) || form->n_children < 2 ||
+        !eshkol_syntax_base_is(form->children[0]->symbol, "define")) return;
+    Node* name = form->children[1];
+    const char* binding = name->type == N_SYMBOL ? name->symbol :
+        (name->type == N_LIST && name->n_children > 0 &&
+         name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
+    /* Only a location THIS prepass already reserved counts as reserved:
+     * a binding of the same name in an enclosing scope, in the preamble
+     * or in the prelude is a different location, and an internal
+     * definition establishes its own (R7RS 5.3.2). */
+    if (!binding || vm_predeclared_definition_slot(c, binding) >= 0) return;
+    /* Internal definitions are locations, and function definitions must
+     * capture the same cell for self/mutual recursion. */
+    chunk_emit(c, OP_NIL, 0);
+    chunk_emit(c, OP_VEC_CREATE, 1);
+    int slot = add_local(c, binding);
+    if (slot >= 0) {
+        c->locals[slot].boxed = 1;
+        c->locals[slot].predeclared_definition = 2;
+    }
+}
+
 static void vm_predeclare_scope_definitions(FuncChunk* c, Node* node,
                                             int body_start) {
     if (!c || !node) return;
-    for (int i = body_start; i < node->n_children; ++i) {
-        Node* form = node->children[i];
-        if (!vm_is_definition_form(form) || form->n_children < 2 ||
-            !eshkol_syntax_base_is(form->children[0]->symbol, "define")) continue;
-        Node* name = form->children[1];
-        const char* binding = name->type == N_SYMBOL ? name->symbol :
-            (name->type == N_LIST && name->n_children > 0 &&
-             name->children[0]->type == N_SYMBOL ? name->children[0]->symbol : NULL);
-        /* Only a location THIS prepass already reserved counts as reserved:
-         * a binding of the same name in an enclosing scope, in the preamble
-         * or in the prelude is a different location, and an internal
-         * definition establishes its own (R7RS 5.3.2). */
-        if (!binding || vm_predeclared_definition_slot(c, binding) >= 0) continue;
-        /* Internal definitions are locations, and function definitions must
-         * capture the same cell for self/mutual recursion. */
-        chunk_emit(c, OP_NIL, 0);
-        chunk_emit(c, OP_VEC_CREATE, 1);
-        int slot = add_local(c, binding);
-        if (slot >= 0) {
-            c->locals[slot].boxed = 1;
-            c->locals[slot].predeclared_definition = 1;
-        }
-    }
+    for (int i = body_start; i < node->n_children; ++i)
+        vm_predeclare_form_definitions(c, &node->children[i]);
 }
 
 /* The chunk chain from @p c (index 0) out to the root chunk, materialised
@@ -4426,6 +4453,16 @@ static void compile_expr_impl(FuncChunk* c, Node* node, int tail) {
             return;
         }
         if (slot >= 0) {
+            for (int li = c->n_locals - 1; li >= 0; li--) {
+                if (c->locals[li].slot == slot) {
+                    if (c->locals[li].predeclared_definition == 2) {
+                        vm_compile_error("variable referenced before initialization", node->symbol);
+                        chunk_emit(c, OP_NIL, 0);
+                        return;
+                    }
+                    break;
+                }
+            }
             chunk_emit(c, OP_GET_LOCAL, slot);
             vm_emit_binding_read(c, vm_local_binding_id(c, slot));
             /* If boxed, unbox: the local holds a vector, read element 0 */
