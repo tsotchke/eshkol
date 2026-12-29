@@ -800,31 +800,32 @@ eshkol_ast_t transformInternalDefinesToLetrec(const std::vector<eshkol_ast_t>& b
                 return nullptr;
             }
             if (e.type != ESHKOL_OP) return nullptr;
-            switch (e.operation.op) {
-                case ESHKOL_LAMBDA_OP:
-                case ESHKOL_QUOTE_OP:
-                    return nullptr;
-                case ESHKOL_CALL_OP:
-                    if (e.operation.call_op.func) {
-                        if (const char* r = self(self, *e.operation.call_op.func, targets)) return r;
-                    }
-                    for (uint64_t j = 0; j < e.operation.call_op.num_vars; ++j) {
-                        if (const char* r = self(self, e.operation.call_op.variables[j], targets)) return r;
-                    }
-                    return nullptr;
-                case ESHKOL_SEQUENCE_OP:
-                    for (uint64_t j = 0; j < e.operation.sequence_op.num_expressions; ++j) {
-                        if (const char* r = self(self, e.operation.sequence_op.expressions[j], targets)) return r;
-                    }
-                    return nullptr;
-                case ESHKOL_SET_OP:
-                    if (e.operation.set_op.value) {
-                        if (const char* r = self(self, *e.operation.set_op.value, targets)) return r;
-                    }
-                    return nullptr;
-                default:
-                    return nullptr;
+            const eshkol_op_t op = e.operation.op;
+            if (op == ESHKOL_LAMBDA_OP || op == ESHKOL_QUOTE_OP) {
+                return nullptr;
             }
+            if (op == ESHKOL_CALL_OP) {
+                if (e.operation.call_op.func) {
+                    if (const char* r = self(self, *e.operation.call_op.func, targets)) return r;
+                }
+                for (uint64_t j = 0; j < e.operation.call_op.num_vars; ++j) {
+                    if (const char* r = self(self, e.operation.call_op.variables[j], targets)) return r;
+                }
+                return nullptr;
+            }
+            if (op == ESHKOL_SEQUENCE_OP) {
+                for (uint64_t j = 0; j < e.operation.sequence_op.num_expressions; ++j) {
+                    if (const char* r = self(self, e.operation.sequence_op.expressions[j], targets)) return r;
+                }
+                return nullptr;
+            }
+            if (op == ESHKOL_SET_OP) {
+                if (e.operation.set_op.value) {
+                    if (const char* r = self(self, *e.operation.set_op.value, targets)) return r;
+                }
+                return nullptr;
+            }
+            return nullptr;
         };
         for (size_t i = 0; i < defines.size(); ++i) {
             const auto& def = defines[i];

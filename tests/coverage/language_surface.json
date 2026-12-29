@@ -13804,11 +13804,11 @@
             {
               "name": "string-contains",
               "line": 11,
-              "definition_line": 133,
+              "definition_line": 135,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 133,
+                "line": 135,
                 "chain": [
                   "core.strings"
                 ]
@@ -13817,11 +13817,11 @@
             {
               "name": "string-contains?",
               "line": 11,
-              "definition_line": 139,
+              "definition_line": 141,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 139,
+                "line": 141,
                 "chain": [
                   "core.strings"
                 ]
@@ -13830,11 +13830,11 @@
             {
               "name": "string-copy",
               "line": 8,
-              "definition_line": 71,
+              "definition_line": 73,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 71,
+                "line": 73,
                 "chain": [
                   "core.strings"
                 ]
@@ -13843,11 +13843,11 @@
             {
               "name": "string-count",
               "line": 11,
-              "definition_line": 143,
+              "definition_line": 145,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 143,
+                "line": 145,
                 "chain": [
                   "core.strings"
                 ]
@@ -13856,11 +13856,11 @@
             {
               "name": "string-downcase",
               "line": 13,
-              "definition_line": 166,
+              "definition_line": 168,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 166,
+                "line": 168,
                 "chain": [
                   "core.strings"
                 ]
@@ -13869,11 +13869,11 @@
             {
               "name": "string-ends-with",
               "line": 10,
-              "definition_line": 104,
+              "definition_line": 106,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 104,
+                "line": 106,
                 "chain": [
                   "core.strings"
                 ]
@@ -13882,11 +13882,11 @@
             {
               "name": "string-ends-with?",
               "line": 9,
-              "definition_line": 93,
+              "definition_line": 95,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 93,
+                "line": 95,
                 "chain": [
                   "core.strings"
                 ]
@@ -13895,11 +13895,11 @@
             {
               "name": "string-find",
               "line": 12,
-              "definition_line": 188,
+              "definition_line": 190,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 188,
+                "line": 190,
                 "chain": [
                   "core.strings"
                 ]
@@ -13908,11 +13908,11 @@
             {
               "name": "string-index",
               "line": 11,
-              "definition_line": 108,
+              "definition_line": 110,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 108,
+                "line": 110,
                 "chain": [
                   "core.strings"
                 ]
@@ -13934,11 +13934,11 @@
             {
               "name": "string-last-index",
               "line": 11,
-              "definition_line": 120,
+              "definition_line": 122,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 120,
+                "line": 122,
                 "chain": [
                   "core.strings"
                 ]
@@ -13947,11 +13947,11 @@
             {
               "name": "string-repeat",
               "line": 8,
-              "definition_line": 81,
+              "definition_line": 83,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 81,
+                "line": 83,
                 "chain": [
                   "core.strings"
                 ]
@@ -13960,11 +13960,11 @@
             {
               "name": "string-replace",
               "line": 8,
-              "definition_line": 63,
+              "definition_line": 65,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 63,
+                "line": 65,
                 "chain": [
                   "core.strings"
                 ]
@@ -13973,11 +13973,11 @@
             {
               "name": "string-reverse",
               "line": 8,
-              "definition_line": 67,
+              "definition_line": 69,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 67,
+                "line": 69,
                 "chain": [
                   "core.strings"
                 ]
@@ -13986,11 +13986,11 @@
             {
               "name": "string-split-ordered",
               "line": 14,
-              "definition_line": 178,
+              "definition_line": 180,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 178,
+                "line": 180,
                 "chain": [
                   "core.strings"
                 ]
@@ -13999,11 +13999,11 @@
             {
               "name": "string-starts-with",
               "line": 10,
-              "definition_line": 101,
+              "definition_line": 103,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 101,
+                "line": 103,
                 "chain": [
                   "core.strings"
                 ]
@@ -14012,11 +14012,11 @@
             {
               "name": "string-starts-with?",
               "line": 9,
-              "definition_line": 87,
+              "definition_line": 89,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 87,
+                "line": 89,
                 "chain": [
                   "core.strings"
                 ]
@@ -14051,11 +14051,11 @@
             {
               "name": "string-trim-right",
               "line": 7,
-              "definition_line": 46,
+              "definition_line": 47,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 46,
+                "line": 47,
                 "chain": [
                   "core.strings"
                 ]
@@ -14064,11 +14064,11 @@
             {
               "name": "string-upcase",
               "line": 13,
-              "definition_line": 157,
+              "definition_line": 159,
               "definition_origin": {
                 "module": "core.strings",
                 "path": "lib/core/strings.esk",
-                "line": 157,
+                "line": 159,
                 "chain": [
                   "core.strings"
                 ]
@@ -14078,39 +14078,39 @@
           "top_level_definitions": [
             {
               "name": "string-contains",
-              "line": 133
+              "line": 135
             },
             {
               "name": "string-contains?",
-              "line": 139
+              "line": 141
             },
             {
               "name": "string-copy",
-              "line": 71
+              "line": 73
             },
             {
               "name": "string-count",
-              "line": 143
+              "line": 145
             },
             {
               "name": "string-downcase",
-              "line": 166
+              "line": 168
             },
             {
               "name": "string-ends-with",
-              "line": 104
+              "line": 106
             },
             {
               "name": "string-ends-with?",
-              "line": 93
+              "line": 95
             },
             {
               "name": "string-find",
-              "line": 188
+              "line": 190
             },
             {
               "name": "string-index",
-              "line": 108
+              "line": 110
             },
             {
               "name": "string-join",
@@ -14118,7 +14118,7 @@
             },
             {
               "name": "string-last-index",
-              "line": 120
+              "line": 122
             },
             {
               "name": "string-needle",
@@ -14126,27 +14126,27 @@
             },
             {
               "name": "string-repeat",
-              "line": 81
+              "line": 83
             },
             {
               "name": "string-replace",
-              "line": 63
+              "line": 65
             },
             {
               "name": "string-reverse",
-              "line": 67
+              "line": 69
             },
             {
               "name": "string-split-ordered",
-              "line": 178
+              "line": 180
             },
             {
               "name": "string-starts-with",
-              "line": 101
+              "line": 103
             },
             {
               "name": "string-starts-with?",
-              "line": 87
+              "line": 89
             },
             {
               "name": "string-trim",
@@ -14158,11 +14158,11 @@
             },
             {
               "name": "string-trim-right",
-              "line": 46
+              "line": 47
             },
             {
               "name": "string-upcase",
-              "line": 157
+              "line": 159
             }
           ]
         },
@@ -71265,11 +71265,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 133,
+          "definition_line": 135,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 133,
+            "line": 135,
             "chain": [
               "core.strings"
             ]
@@ -71282,7 +71282,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-contains",
-            "line": 133,
+            "line": 135,
             "chain": [
               "core.strings"
             ]
@@ -71294,11 +71294,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 133,
+          "definition_line": 135,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 133,
+            "line": 135,
             "chain": [
               "core.strings"
             ]
@@ -71311,7 +71311,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-contains",
-            "line": 133,
+            "line": 135,
             "chain": [
               "core.strings"
             ]
@@ -71335,11 +71335,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 139,
+          "definition_line": 141,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 139,
+            "line": 141,
             "chain": [
               "core.strings"
             ]
@@ -71352,7 +71352,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-contains?",
-            "line": 139,
+            "line": 141,
             "chain": [
               "core.strings"
             ]
@@ -71364,11 +71364,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 139,
+          "definition_line": 141,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 139,
+            "line": 141,
             "chain": [
               "core.strings"
             ]
@@ -71381,7 +71381,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-contains?",
-            "line": 139,
+            "line": 141,
             "chain": [
               "core.strings"
             ]
@@ -71405,11 +71405,11 @@
           "path": "lib/core/strings.esk",
           "line": 8,
           "defined_at_top_level": true,
-          "definition_line": 71,
+          "definition_line": 73,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 71,
+            "line": 73,
             "chain": [
               "core.strings"
             ]
@@ -71422,7 +71422,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-copy",
-            "line": 71,
+            "line": 73,
             "chain": [
               "core.strings"
             ]
@@ -71434,11 +71434,11 @@
           "path": "lib/core/strings.esk",
           "line": 8,
           "defined_at_top_level": true,
-          "definition_line": 71,
+          "definition_line": 73,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 71,
+            "line": 73,
             "chain": [
               "core.strings"
             ]
@@ -71451,7 +71451,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-copy",
-            "line": 71,
+            "line": 73,
             "chain": [
               "core.strings"
             ]
@@ -71475,11 +71475,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 143,
+          "definition_line": 145,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 143,
+            "line": 145,
             "chain": [
               "core.strings"
             ]
@@ -71492,7 +71492,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-count",
-            "line": 143,
+            "line": 145,
             "chain": [
               "core.strings"
             ]
@@ -71504,11 +71504,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 143,
+          "definition_line": 145,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 143,
+            "line": 145,
             "chain": [
               "core.strings"
             ]
@@ -71521,7 +71521,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-count",
-            "line": 143,
+            "line": 145,
             "chain": [
               "core.strings"
             ]
@@ -71545,11 +71545,11 @@
           "path": "lib/core/strings.esk",
           "line": 13,
           "defined_at_top_level": true,
-          "definition_line": 166,
+          "definition_line": 168,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 166,
+            "line": 168,
             "chain": [
               "core.strings"
             ]
@@ -71562,7 +71562,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-downcase",
-            "line": 166,
+            "line": 168,
             "chain": [
               "core.strings"
             ]
@@ -71574,11 +71574,11 @@
           "path": "lib/core/strings.esk",
           "line": 13,
           "defined_at_top_level": true,
-          "definition_line": 166,
+          "definition_line": 168,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 166,
+            "line": 168,
             "chain": [
               "core.strings"
             ]
@@ -71591,7 +71591,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-downcase",
-            "line": 166,
+            "line": 168,
             "chain": [
               "core.strings"
             ]
@@ -71615,11 +71615,11 @@
           "path": "lib/core/strings.esk",
           "line": 10,
           "defined_at_top_level": true,
-          "definition_line": 104,
+          "definition_line": 106,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 104,
+            "line": 106,
             "chain": [
               "core.strings"
             ]
@@ -71632,7 +71632,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-ends-with",
-            "line": 104,
+            "line": 106,
             "chain": [
               "core.strings"
             ]
@@ -71644,11 +71644,11 @@
           "path": "lib/core/strings.esk",
           "line": 10,
           "defined_at_top_level": true,
-          "definition_line": 104,
+          "definition_line": 106,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 104,
+            "line": 106,
             "chain": [
               "core.strings"
             ]
@@ -71661,7 +71661,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-ends-with",
-            "line": 104,
+            "line": 106,
             "chain": [
               "core.strings"
             ]
@@ -71685,11 +71685,11 @@
           "path": "lib/core/strings.esk",
           "line": 9,
           "defined_at_top_level": true,
-          "definition_line": 93,
+          "definition_line": 95,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 93,
+            "line": 95,
             "chain": [
               "core.strings"
             ]
@@ -71702,7 +71702,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-ends-with?",
-            "line": 93,
+            "line": 95,
             "chain": [
               "core.strings"
             ]
@@ -71714,11 +71714,11 @@
           "path": "lib/core/strings.esk",
           "line": 9,
           "defined_at_top_level": true,
-          "definition_line": 93,
+          "definition_line": 95,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 93,
+            "line": 95,
             "chain": [
               "core.strings"
             ]
@@ -71731,7 +71731,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-ends-with?",
-            "line": 93,
+            "line": 95,
             "chain": [
               "core.strings"
             ]
@@ -71755,11 +71755,11 @@
           "path": "lib/core/strings.esk",
           "line": 12,
           "defined_at_top_level": true,
-          "definition_line": 188,
+          "definition_line": 190,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 188,
+            "line": 190,
             "chain": [
               "core.strings"
             ]
@@ -71772,7 +71772,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-find",
-            "line": 188,
+            "line": 190,
             "chain": [
               "core.strings"
             ]
@@ -71784,11 +71784,11 @@
           "path": "lib/core/strings.esk",
           "line": 12,
           "defined_at_top_level": true,
-          "definition_line": 188,
+          "definition_line": 190,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 188,
+            "line": 190,
             "chain": [
               "core.strings"
             ]
@@ -71801,7 +71801,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-find",
-            "line": 188,
+            "line": 190,
             "chain": [
               "core.strings"
             ]
@@ -71835,11 +71835,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 108,
+          "definition_line": 110,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 108,
+            "line": 110,
             "chain": [
               "core.strings"
             ]
@@ -71852,7 +71852,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-index",
-            "line": 108,
+            "line": 110,
             "chain": [
               "core.strings"
             ]
@@ -71864,11 +71864,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 108,
+          "definition_line": 110,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 108,
+            "line": 110,
             "chain": [
               "core.strings"
             ]
@@ -71881,7 +71881,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-index",
-            "line": 108,
+            "line": 110,
             "chain": [
               "core.strings"
             ]
@@ -71975,11 +71975,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 120,
+          "definition_line": 122,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 120,
+            "line": 122,
             "chain": [
               "core.strings"
             ]
@@ -71992,7 +71992,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-last-index",
-            "line": 120,
+            "line": 122,
             "chain": [
               "core.strings"
             ]
@@ -72004,11 +72004,11 @@
           "path": "lib/core/strings.esk",
           "line": 11,
           "defined_at_top_level": true,
-          "definition_line": 120,
+          "definition_line": 122,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 120,
+            "line": 122,
             "chain": [
               "core.strings"
             ]
@@ -72021,7 +72021,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-last-index",
-            "line": 120,
+            "line": 122,
             "chain": [
               "core.strings"
             ]
@@ -72055,11 +72055,11 @@
           "path": "lib/core/strings.esk",
           "line": 8,
           "defined_at_top_level": true,
-          "definition_line": 81,
+          "definition_line": 83,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 81,
+            "line": 83,
             "chain": [
               "core.strings"
             ]
@@ -72072,7 +72072,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-repeat",
-            "line": 81,
+            "line": 83,
             "chain": [
               "core.strings"
             ]
@@ -72084,11 +72084,11 @@
           "path": "lib/core/strings.esk",
           "line": 8,
           "defined_at_top_level": true,
-          "definition_line": 81,
+          "definition_line": 83,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 81,
+            "line": 83,
             "chain": [
               "core.strings"
             ]
@@ -72101,7 +72101,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-repeat",
-            "line": 81,
+            "line": 83,
             "chain": [
               "core.strings"
             ]
@@ -72125,11 +72125,11 @@
           "path": "lib/core/strings.esk",
           "line": 8,
           "defined_at_top_level": true,
-          "definition_line": 63,
+          "definition_line": 65,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 63,
+            "line": 65,
             "chain": [
               "core.strings"
             ]
@@ -72142,7 +72142,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-replace",
-            "line": 63,
+            "line": 65,
             "chain": [
               "core.strings"
             ]
@@ -72154,11 +72154,11 @@
           "path": "lib/core/strings.esk",
           "line": 8,
           "defined_at_top_level": true,
-          "definition_line": 63,
+          "definition_line": 65,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 63,
+            "line": 65,
             "chain": [
               "core.strings"
             ]
@@ -72171,7 +72171,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-replace",
-            "line": 63,
+            "line": 65,
             "chain": [
               "core.strings"
             ]
@@ -72195,11 +72195,11 @@
           "path": "lib/core/strings.esk",
           "line": 8,
           "defined_at_top_level": true,
-          "definition_line": 67,
+          "definition_line": 69,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 67,
+            "line": 69,
             "chain": [
               "core.strings"
             ]
@@ -72212,7 +72212,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-reverse",
-            "line": 67,
+            "line": 69,
             "chain": [
               "core.strings"
             ]
@@ -72224,11 +72224,11 @@
           "path": "lib/core/strings.esk",
           "line": 8,
           "defined_at_top_level": true,
-          "definition_line": 67,
+          "definition_line": 69,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 67,
+            "line": 69,
             "chain": [
               "core.strings"
             ]
@@ -72241,7 +72241,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-reverse",
-            "line": 67,
+            "line": 69,
             "chain": [
               "core.strings"
             ]
@@ -72265,11 +72265,11 @@
           "path": "lib/core/strings.esk",
           "line": 14,
           "defined_at_top_level": true,
-          "definition_line": 178,
+          "definition_line": 180,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 178,
+            "line": 180,
             "chain": [
               "core.strings"
             ]
@@ -72282,7 +72282,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-split-ordered",
-            "line": 178,
+            "line": 180,
             "chain": [
               "core.strings"
             ]
@@ -72294,11 +72294,11 @@
           "path": "lib/core/strings.esk",
           "line": 14,
           "defined_at_top_level": true,
-          "definition_line": 178,
+          "definition_line": 180,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 178,
+            "line": 180,
             "chain": [
               "core.strings"
             ]
@@ -72311,7 +72311,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-split-ordered",
-            "line": 178,
+            "line": 180,
             "chain": [
               "core.strings"
             ]
@@ -72335,11 +72335,11 @@
           "path": "lib/core/strings.esk",
           "line": 10,
           "defined_at_top_level": true,
-          "definition_line": 101,
+          "definition_line": 103,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 101,
+            "line": 103,
             "chain": [
               "core.strings"
             ]
@@ -72352,7 +72352,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-starts-with",
-            "line": 101,
+            "line": 103,
             "chain": [
               "core.strings"
             ]
@@ -72364,11 +72364,11 @@
           "path": "lib/core/strings.esk",
           "line": 10,
           "defined_at_top_level": true,
-          "definition_line": 101,
+          "definition_line": 103,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 101,
+            "line": 103,
             "chain": [
               "core.strings"
             ]
@@ -72381,7 +72381,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-starts-with",
-            "line": 101,
+            "line": 103,
             "chain": [
               "core.strings"
             ]
@@ -72405,11 +72405,11 @@
           "path": "lib/core/strings.esk",
           "line": 9,
           "defined_at_top_level": true,
-          "definition_line": 87,
+          "definition_line": 89,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 87,
+            "line": 89,
             "chain": [
               "core.strings"
             ]
@@ -72422,7 +72422,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-starts-with?",
-            "line": 87,
+            "line": 89,
             "chain": [
               "core.strings"
             ]
@@ -72434,11 +72434,11 @@
           "path": "lib/core/strings.esk",
           "line": 9,
           "defined_at_top_level": true,
-          "definition_line": 87,
+          "definition_line": 89,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 87,
+            "line": 89,
             "chain": [
               "core.strings"
             ]
@@ -72451,7 +72451,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-starts-with?",
-            "line": 87,
+            "line": 89,
             "chain": [
               "core.strings"
             ]
@@ -72615,11 +72615,11 @@
           "path": "lib/core/strings.esk",
           "line": 7,
           "defined_at_top_level": true,
-          "definition_line": 46,
+          "definition_line": 47,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 46,
+            "line": 47,
             "chain": [
               "core.strings"
             ]
@@ -72632,7 +72632,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-trim-right",
-            "line": 46,
+            "line": 47,
             "chain": [
               "core.strings"
             ]
@@ -72644,11 +72644,11 @@
           "path": "lib/core/strings.esk",
           "line": 7,
           "defined_at_top_level": true,
-          "definition_line": 46,
+          "definition_line": 47,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 46,
+            "line": 47,
             "chain": [
               "core.strings"
             ]
@@ -72661,7 +72661,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-trim-right",
-            "line": 46,
+            "line": 47,
             "chain": [
               "core.strings"
             ]
@@ -72685,11 +72685,11 @@
           "path": "lib/core/strings.esk",
           "line": 13,
           "defined_at_top_level": true,
-          "definition_line": 157,
+          "definition_line": 159,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 157,
+            "line": 159,
             "chain": [
               "core.strings"
             ]
@@ -72702,7 +72702,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-upcase",
-            "line": 157,
+            "line": 159,
             "chain": [
               "core.strings"
             ]
@@ -72714,11 +72714,11 @@
           "path": "lib/core/strings.esk",
           "line": 13,
           "defined_at_top_level": true,
-          "definition_line": 157,
+          "definition_line": 159,
           "definition_origin": {
             "module": "core.strings",
             "path": "lib/core/strings.esk",
-            "line": 157,
+            "line": 159,
             "chain": [
               "core.strings"
             ]
@@ -72731,7 +72731,7 @@
             "module": "core.strings",
             "path": "lib/core/strings.esk",
             "name": "string-upcase",
-            "line": 157,
+            "line": 159,
             "chain": [
               "core.strings"
             ]
