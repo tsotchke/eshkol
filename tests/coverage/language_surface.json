@@ -11339,11 +11339,11 @@
             {
               "name": "flonums",
               "line": 59,
-              "definition_line": 437,
+              "definition_line": 378,
               "definition_origin": {
                 "module": "core.ring",
                 "path": "lib/core/ring.esk",
-                "line": 437,
+                "line": 378,
                 "chain": [
                   "core.ring"
                 ]
@@ -11365,11 +11365,11 @@
             {
               "name": "integers",
               "line": 59,
-              "definition_line": 435,
+              "definition_line": 324,
               "definition_origin": {
                 "module": "core.ring",
                 "path": "lib/core/ring.esk",
-                "line": 435,
+                "line": 324,
                 "chain": [
                   "core.ring"
                 ]
@@ -11573,11 +11573,11 @@
             {
               "name": "numeric-tower",
               "line": 59,
-              "definition_line": 438,
+              "definition_line": 410,
               "definition_origin": {
                 "module": "core.ring",
                 "path": "lib/core/ring.esk",
-                "line": 438,
+                "line": 410,
                 "chain": [
                   "core.ring"
                 ]
@@ -11859,11 +11859,11 @@
             {
               "name": "rationals",
               "line": 59,
-              "definition_line": 436,
+              "definition_line": 353,
               "definition_origin": {
                 "module": "core.ring",
                 "path": "lib/core/ring.esk",
-                "line": 436,
+                "line": 353,
                 "chain": [
                   "core.ring"
                 ]
@@ -12552,7 +12552,7 @@
             },
             {
               "name": "flonums",
-              "line": 437
+              "line": 378
             },
             {
               "name": "group-ring-character",
@@ -12560,7 +12560,7 @@
             },
             {
               "name": "integers",
-              "line": 435
+              "line": 324
             },
             {
               "name": "jet-coefficient",
@@ -12624,7 +12624,7 @@
             },
             {
               "name": "numeric-tower",
-              "line": 438
+              "line": 410
             },
             {
               "name": "r*",
@@ -12712,23 +12712,23 @@
             },
             {
               "name": "rationals",
-              "line": 436
-            },
-            {
-              "name": "rc-Q",
               "line": 353
             },
             {
+              "name": "rc-Q",
+              "line": 436
+            },
+            {
               "name": "rc-R",
-              "line": 378
+              "line": 437
             },
             {
               "name": "rc-T",
-              "line": 410
+              "line": 438
             },
             {
               "name": "rc-Z",
-              "line": 324
+              "line": 435
             },
             {
               "name": "rc-admit",
@@ -45834,23 +45834,23 @@
           "path": "lib/core/ring.esk",
           "line": 59,
           "defined_at_top_level": true,
-          "definition_line": 437,
+          "definition_line": 378,
           "definition_origin": {
             "module": "core.ring",
             "path": "lib/core/ring.esk",
-            "line": 437,
+            "line": 378,
             "chain": [
               "core.ring"
             ]
           },
           "visibility": "closure_export_presence",
           "public_name": "flonums",
-          "binding_category": "unknown",
-          "binding_identity": "core.ring:lib/core/ring.esk#rc-R",
+          "binding_category": "value",
+          "binding_identity": "core.ring:lib/core/ring.esk#flonums",
           "resolved_binding_origin": {
             "module": "core.ring",
             "path": "lib/core/ring.esk",
-            "name": "rc-R",
+            "name": "flonums",
             "line": 378,
             "chain": [
               "core.ring"
@@ -45858,8 +45858,8 @@
           }
         }
       ],
-      "binding_category": "unknown",
-      "binding_identity": "core.ring:lib/core/ring.esk#rc-R"
+      "binding_category": "value",
+      "binding_identity": "core.ring:lib/core/ring.esk#flonums"
     },
     {
       "name": "floor-quotient",
@@ -49501,23 +49501,23 @@
           "path": "lib/core/ring.esk",
           "line": 59,
           "defined_at_top_level": true,
-          "definition_line": 435,
+          "definition_line": 324,
           "definition_origin": {
             "module": "core.ring",
             "path": "lib/core/ring.esk",
-            "line": 435,
+            "line": 324,
             "chain": [
               "core.ring"
             ]
           },
           "visibility": "closure_export_presence",
           "public_name": "integers",
-          "binding_category": "unknown",
-          "binding_identity": "core.ring:lib/core/ring.esk#rc-Z",
+          "binding_category": "value",
+          "binding_identity": "core.ring:lib/core/ring.esk#integers",
           "resolved_binding_origin": {
             "module": "core.ring",
             "path": "lib/core/ring.esk",
-            "name": "rc-Z",
+            "name": "integers",
             "line": 324,
             "chain": [
               "core.ring"
@@ -49525,8 +49525,8 @@
           }
         }
       ],
-      "binding_category": "unknown",
-      "binding_identity": "core.ring:lib/core/ring.esk#rc-Z"
+      "binding_category": "value",
+      "binding_identity": "core.ring:lib/core/ring.esk#integers"
     },
     {
       "name": "interval-abs",
@@ -60429,23 +60429,23 @@
           "path": "lib/core/ring.esk",
           "line": 59,
           "defined_at_top_level": true,
-          "definition_line": 438,
+          "definition_line": 410,
           "definition_origin": {
             "module": "core.ring",
             "path": "lib/core/ring.esk",
-            "line": 438,
+            "line": 410,
             "chain": [
               "core.ring"
             ]
           },
           "visibility": "closure_export_presence",
           "public_name": "numeric-tower",
-          "binding_category": "unknown",
-          "binding_identity": "core.ring:lib/core/ring.esk#rc-T",
+          "binding_category": "value",
+          "binding_identity": "core.ring:lib/core/ring.esk#numeric-tower",
           "resolved_binding_origin": {
             "module": "core.ring",
             "path": "lib/core/ring.esk",
-            "name": "rc-T",
+            "name": "numeric-tower",
             "line": 410,
             "chain": [
               "core.ring"
@@ -60453,8 +60453,8 @@
           }
         }
       ],
-      "binding_category": "unknown",
-      "binding_identity": "core.ring:lib/core/ring.esk#rc-T"
+      "binding_category": "value",
+      "binding_identity": "core.ring:lib/core/ring.esk#numeric-tower"
     },
     {
       "name": "partial",
@@ -63547,23 +63547,23 @@
           "path": "lib/core/ring.esk",
           "line": 59,
           "defined_at_top_level": true,
-          "definition_line": 436,
+          "definition_line": 353,
           "definition_origin": {
             "module": "core.ring",
             "path": "lib/core/ring.esk",
-            "line": 436,
+            "line": 353,
             "chain": [
               "core.ring"
             ]
           },
           "visibility": "closure_export_presence",
           "public_name": "rationals",
-          "binding_category": "unknown",
-          "binding_identity": "core.ring:lib/core/ring.esk#rc-Q",
+          "binding_category": "value",
+          "binding_identity": "core.ring:lib/core/ring.esk#rationals",
           "resolved_binding_origin": {
             "module": "core.ring",
             "path": "lib/core/ring.esk",
-            "name": "rc-Q",
+            "name": "rationals",
             "line": 353,
             "chain": [
               "core.ring"
@@ -63571,8 +63571,8 @@
           }
         }
       ],
-      "binding_category": "unknown",
-      "binding_identity": "core.ring:lib/core/ring.esk#rc-Q"
+      "binding_category": "value",
+      "binding_identity": "core.ring:lib/core/ring.esk#rationals"
     },
     {
       "name": "read",
@@ -64840,7 +64840,7 @@
           },
           "visibility": "closure_export_presence",
           "public_name": "ring-law-equations",
-          "binding_category": "unknown",
+          "binding_category": "value",
           "binding_identity": "core.ring:lib/core/ring.esk#ring-law-equations",
           "resolved_binding_origin": {
             "module": "core.ring",
@@ -64853,7 +64853,7 @@
           }
         }
       ],
-      "binding_category": "unknown",
+      "binding_category": "value",
       "binding_identity": "core.ring:lib/core/ring.esk#ring-law-equations"
     },
     {

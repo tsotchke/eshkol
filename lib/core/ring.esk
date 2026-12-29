@@ -321,7 +321,7 @@
 (define (rc-exact-rational? x) (and (number? x) (exact? x) (rational? x)))
 (define (rc-flonum? x) (and (number? x) (real? x) (inexact? x)))
 
-(define rc-Z
+(define integers
   (rc-intern 1 '()
     (lambda ()
       (rc-descriptor 1 'integers '() "Z"
@@ -350,7 +350,7 @@
                                              (quotient a b)
                                              (error "exact quotient in Z: the divisor does not divide" a b)))))))))))
 
-(define rc-Q
+(define rationals
   (rc-intern 2 '()
     (lambda ()
       (rc-descriptor 2 'rationals '() "Q"
@@ -375,7 +375,7 @@
 ;; operation rounded to nearest, ties to even, applied once. Negation is
 ;; the sign flip and division is one IEEE division, never a multiplication
 ;; by a rounded reciprocal.
-(define rc-R
+(define flonums
   (rc-intern 3 '()
     (lambda ()
       (rc-descriptor 3 'flonums '() "R (binary64)"
@@ -407,7 +407,7 @@
 ;; written against core.ring is differentiated by `derivative` and `taylor`.
 ;; It mixes exact and IEEE elements, so it is not lawful.
 (define (rc-exact-zero? a) (and (number? a) (exact? a) (= a 0)))
-(define rc-T
+(define numeric-tower
   (rc-intern 9 '()
     (lambda ()
       (rc-descriptor 9 'numeric-tower '() "tower"
@@ -432,10 +432,10 @@
                                     (cons 'sqrt (lambda (x) (sqrt x)))))
               (cons 'self-locating? #t))))))
 
-(define integers rc-Z)
-(define rationals rc-Q)
-(define flonums rc-R)
-(define numeric-tower rc-T)
+(define rc-Z integers)
+(define rc-Q rationals)
+(define rc-R flonums)
+(define rc-T numeric-tower)
 
 ;; ===========================================================================
 ;; Located elements and coercion (ADR-0034 section 5)

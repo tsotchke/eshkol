@@ -78,5 +78,6 @@
       "url": "https://github.com/tsotchke/eshkol-fieldbook",
       "description": "Offline-first scientific measurement diffing and NIST calibration experiment design built in Pure Eshkol (browser WASM + native macOS/Linux/Windows binaries)."
     }
-  ]
+  ],
+  "vm_wasm_sha256": "5007f4738e8365d6c677192fe9e66503adc1cbcfff70d98e22e918e7c6e7dec1"
 }

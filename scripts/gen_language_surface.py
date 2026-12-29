@@ -528,6 +528,9 @@ def _binding_expression_category(rhs):
     if (items and _scheme_symbol(items[0]) == "quote" and len(items) == 2
             and _quoted_constant(items[1])):
         return "value"
+    if items and _scheme_symbol(items[0]) in {
+            "list", "vector", "cons", "make-vector", "rc-intern"}:
+        return "value"
     if isinstance(rhs, tuple) and rhs[0] == "string":
         return "value"
     symbol = _scheme_symbol(rhs)
