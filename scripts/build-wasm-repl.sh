@@ -86,7 +86,7 @@ build_variant() {
             -sASYNCIFY=1
             -sASYNCIFY_STACK_SIZE=65536
             -sASYNCIFY_IMPORTS='["env.eshkol_guest_wait_ms"]'
-            -sASYNCIFY_ONLY='["repl_eval","repl_session_eval","vm_run","vm_dispatch_native","compile_and_run","run_program","run_program_at"]'
+            -sASYNCIFY_ONLY='["repl_eval","repl_session_eval","vm_run","vm_dispatch_native","vm_dispatch_native_slow","compile_and_run","run_program","run_program_at"]'
         )
     else
         ASYNCIFY_FLAGS=(-sASYNCIFY=0)

@@ -1,10 +1,10 @@
 {
   "schema": "eshkol.course-backbone.v1",
-  "updated": "2026-12-27",
+  "updated": "2026-12-29",
   "shared_runtime": {
     "vm_js": "https://eshkol.ai/eshkol-vm.js",
     "vm_wasm": "https://eshkol.ai/eshkol-vm.wasm",
-    "vm_wasm_sha256": "2ec93bc1e737462bf0268c0f9430565b53827666416fee70965ee5df42050c5d",
+    "vm_wasm_sha256": "9462a56fd6928a0ecb0a79a2236e0d16d22272a98b632e03755132be6a741598",
     "vm_modules": "https://eshkol.ai/eshkol-vm-modules.js",
     "site_runtime": "https://eshkol.ai/eshkol-runtime.js",
     "grader_worker": "https://eshkol.ai/course-kit/vm-worker.js",

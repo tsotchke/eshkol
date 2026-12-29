@@ -314,15 +314,21 @@ std::string compile_to_wasm(const std::string& code, const std::string& session_
     // Parse the code using a stringstream
     std::istringstream code_stream(code);
 
-    // Fresh parse session — reset cumulative line counter so the first
-    // form starts at line 1 in `code`.
+    // Fresh parse session — reset cumulative line counter and parse error
+    // flag so the first form starts at line 1 and any mid-file parse/include
+    // error fails closed instead of silently truncating the module.
     eshkol_reset_parse_line_counter();
+    eshkol_reset_parse_errors();
 
     std::vector<eshkol_ast_t> asts;
     eshkol_ast_t ast;
 
     while ((ast = eshkol_parse_next_ast_from_stream(code_stream)).type != ESHKOL_INVALID) {
         asts.push_back(ast);
+    }
+
+    if (eshkol_parse_had_error()) {
+        return json_error("Failed to parse code (syntax or include error)");
     }
 
     if (asts.empty()) {

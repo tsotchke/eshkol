@@ -6,7 +6,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
 static void vm_dispatch_native_ext(VM* vm, int fid);
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+static void vm_dispatch_native_slow(VM* vm, int fid);
 
 static void vm_dispatch_native(VM* vm, int fid) {
     if (vm->heap.regions.depth > 0 &&
@@ -22,6 +30,32 @@ static void vm_dispatch_native(VM* vm, int fid) {
     }
     if (vm_embed_native_gate(vm, fid)) return;
     vm_timers_poll_due(vm);
+    /* Fast path for `force` (fid 132): recursive promise/stream forcing
+     * re-enters vm_run -> vm_dispatch_native -> vm_force_promise_value -> vm_run.
+     * Keeping this wrapper's stack frame tiny avoids blowing WASM's 8 MB stack
+     * on deep lazy streams (e.g., SICP §4.4 query evaluator). */
+    if (fid == 132) {
+        Value promise = vm_pop(vm);
+#ifndef ESHKOL_VM_WASM
+        if (promise.type == VAL_FUTURE && promise.as.ptr >= 0 &&
+            promise.as.ptr < vm->heap.next_free &&
+            vm->heap.objects[promise.as.ptr]->type == HEAP_FUTURE) {
+            VmFuture* handle = (VmFuture*)vm->heap.objects[promise.as.ptr]->opaque.ptr;
+            Value result;
+            if (vm_future_force_on_caller(vm, handle, &result)) vm_push(vm, result);
+            return;
+        }
+#endif
+        vm_push(vm, vm_force_promise_value(vm, promise));
+        return;
+    }
+    vm_dispatch_native_slow(vm, fid);
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+static void vm_dispatch_native_slow(VM* vm, int fid) {
     if (vm->native_policy == ESHKOL_VM_NATIVE_POLICY_HOST_ONLY &&
         ESHKOL_VM_IS_PACKED_LITERAL_FID(fid)) {
         fprintf(stderr, "VM native policy rejected packed literal fid %d\n", fid);
@@ -4364,12 +4398,17 @@ tensor_inverse_done:
         VmString* url = vm_value_as_string(vm, url_val);
         VmString* text = vm_value_as_string(vm, text_val);
         if (url && url->data && text && text->data) {
-            char buf[8192];
-            int n = snprintf(buf, sizeof(buf), "\033]8;;%s\033\\%s\033]8;;\033\\",
-                             url->data, text->data);
-            if (n >= 0 && n < (int)sizeof(buf)) {
-                vm_push(vm, vm_string_value(vm, buf, n));
-                break;
+            size_t cap = strlen(url->data) + strlen(text->data) + 32;
+            char* buf = (char*)malloc(cap);
+            if (buf) {
+                int n = snprintf(buf, cap, "\033]8;;%s\033\\%s\033]8;;\033\\",
+                                 url->data, text->data);
+                if (n >= 0 && (size_t)n < cap) {
+                    vm_push(vm, vm_string_value(vm, buf, n));
+                    free(buf);
+                    break;
+                }
+                free(buf);
             }
         }
         vm_push(vm, BOOL_VAL(0));

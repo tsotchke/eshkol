@@ -2847,7 +2847,19 @@ class EshkolRuntime {
                 length: () => 0,                  // Scheme length stub; codegen normally inlines
 
                 // Compiler-rt builtins LLVM emits for 128-bit arithmetic.
-                __multi3: (alo, ahi, blo, bhi) => 0n,  // 128×128→128 mul; bignums route through eshkol_bignum_*
+                // wasm32 ABI passes an indirect sret pointer as arg 0 (5 args total):
+                //   void __multi3(i128* sret outPtr, i64 alo, i64 ahi, i64 blo, i64 bhi)
+                // Two's-complement 128x128->128 multiply mod 2^128 is bit-identical for
+                // signed and unsigned operands.
+                __multi3: (outPtr, alo, ahi, blo, bhi) => {
+                    const u64 = (v) => BigInt.asUintN(64, BigInt(v));
+                    const a = u64(alo) | (u64(ahi) << 64n);
+                    const b = u64(blo) | (u64(bhi) << 64n);
+                    const prod = BigInt.asUintN(128, a * b);
+                    const dv = new DataView(rt.memory.buffer);
+                    dv.setBigUint64(outPtr, BigInt.asUintN(64, prod), true);
+                    dv.setBigUint64(outPtr + 8, BigInt.asUintN(64, prod >> 64n), true);
+                },
 
                 // Exact numeric imports are generated below.
 

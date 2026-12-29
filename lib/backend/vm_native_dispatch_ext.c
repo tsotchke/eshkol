@@ -5,6 +5,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
 static void vm_dispatch_native_ext(VM* vm, int fid) {
     switch (fid) {
     case 2019: { /* inflate(data) → bytevector or #f */
