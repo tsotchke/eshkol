@@ -1,0 +1,76 @@
+;; Regression & correctness test for linear core.json parse and stringify
+(require core.json)
+
+(define passed 0)
+(define failed 0)
+
+(define (check name expected actual)
+  (if (equal? expected actual)
+      (begin (set! passed (+ passed 1))
+             (display "PASS: ") (display name) (newline))
+      (begin (set! failed (+ failed 1))
+             (display "FAIL: ") (display name)
+             (display " expected=") (display expected)
+             (display " actual=") (display actual) (newline))))
+
+;; 1. Basic scalars, escapes, UTF-8, numbers
+(check "empty string" "" (json-parse "\"\""))
+(check "plain string" "hello world" (json-parse "\"hello world\""))
+(check "all escapes" "a\"b\\c/d\ne\tf\rg"
+       (json-parse "\"a\\\"b\\\\c\\/d\\ne\\tf\\rg\""))
+(check "utf8 string" "café 水 🌹" (json-parse "\"café 水 🌹\""))
+(check "positive int" 42 (json-parse "42"))
+(check "negative int" -17 (json-parse "-17"))
+(check "float" 3.25 (json-parse "3.25"))
+(check "exp lower" 1500.0 (json-parse "1.5e3"))
+(check "exp upper" 1500.0 (json-parse "1.5E3"))
+(check "exp neg" 0.25 (json-parse "2.5e-1"))
+(check "empty array vec" "[]" (json-stringify #()))
+(check "null" "null" (json-stringify '()))
+(check "bools" "[true,false]" (json-stringify '(#t #f)))
+
+;; 2. Stringify escaping & round-trip
+(let* ((orig "line1\n\"quoted\"\\slash\ttab\rcr café 水")
+       (enc (json-stringify orig))
+       (dec (json-parse enc)))
+  (check "escape roundtrip" orig dec))
+
+;; 3. Nested object + array + alist round-trip
+(let* ((enc (json-stringify (list (cons "a" 1) (cons "b" (list "x" "y\nz" #t #f)))))
+       (ht (json-parse enc)))
+  (check "nested obj a" 1 (json-get ht "a"))
+  (check "nested obj b[1]" "y\nz" (json-array-ref (json-get ht "b") 1)))
+
+;; 4. Large unescaped & escaped strings (16 KiB)
+(let* ((big (make-string 16384 #\a))
+       (enc (json-stringify big))
+       (dec (json-parse enc)))
+  (check "16KiB unescaped roundtrip len" 16384 (string-length dec))
+  (check "16KiB unescaped roundtrip eq" #t (string=? big dec)))
+
+(let* ((unit "ab\"cd\\ef\ngh\tij\rkl")
+       (big-esc (call-with-port (open-output-string)
+                  (lambda (p)
+                    (let loop ((k 0))
+                      (if (= k 512)
+                          (get-output-string p)
+                          (begin (display unit p) (loop (+ k 1))))))))
+       (enc (json-stringify big-esc))
+       (dec (json-parse enc)))
+  (check "escaped 8KiB roundtrip eq" #t (string=? big-esc dec)))
+
+;; 5. Large array of 500 elements
+(let* ((arr (let loop ((i 0) (acc '()))
+              (if (= i 500) (reverse acc) (loop (+ i 1) (cons i acc)))))
+       (enc (json-stringify arr))
+       (dec (json-parse enc)))
+  (check "500-elem array len" 500 (length dec))
+  (check "500-elem array last" 499 (json-array-ref dec 499)))
+
+;; 6. json-try-parse errors still caught cleanly
+(check "try-parse ok" #t (json-result-ok? (json-try-parse "{\"k\":1}")))
+(check "try-parse empty err" #f (json-result-ok? (json-try-parse "")))
+(check "try-parse trailing err" #f (json-result-ok? (json-try-parse "1 2")))
+
+(display "Passed: ") (display passed) (display ", Failed: ") (display failed) (newline)
+(if (> failed 0) (exit 1) (exit 0))

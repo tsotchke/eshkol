@@ -61,69 +61,81 @@
 
 ;; Parse a JSON string literal (positioned after opening quote)
 ;; Returns: (cons parsed-string new-position)
+;; Uses a single substring slice on the unescaped fast path (0 output ports),
+;; and streams slices into one scoped output-string port only when escapes occur.
+(define (json-parse-str-escaped str pos len first-esc)
+  (call-with-port (open-output-string)
+    (lambda (out)
+      (if (> first-esc pos)
+          (display (substring str pos first-esc) out))
+      (let loop ((p first-esc) (chunk-start first-esc))
+        (if (>= p len)
+            (begin
+              (if (> p chunk-start)
+                  (display (substring str chunk-start p) out))
+              (cons (get-output-string out) p))
+            (let ((c (char->integer (string-ref str p))))
+              (cond
+                ((= c 34)
+                 (if (> p chunk-start)
+                     (display (substring str chunk-start p) out))
+                 (cons (get-output-string out) (+ p 1)))
+                ((= c 92)
+                 (if (> p chunk-start)
+                     (display (substring str chunk-start p) out))
+                 (if (>= (+ p 1) len)
+                     (cons (get-output-string out) p)
+                     (let ((next (char->integer (string-ref str (+ p 1)))))
+                       (cond
+                         ((= next 110) (display "\n" out))
+                         ((= next 116) (display "\t" out))
+                         ((= next 114) (display "\r" out))
+                         ((= next 92)  (display "\\" out))
+                         ((= next 34)  (display "\"" out))
+                         ((= next 47)  (display "/" out))
+                         (else         (write-char (integer->char next) out)))
+                       (loop (+ p 2) (+ p 2)))))
+                (else
+                 (loop (+ p 1) chunk-start)))))))))
+
 (define (json-parse-str str pos len)
-  (define (loop p result)
+  (let loop ((p pos))
     (if (>= p len)
-        (cons result p)
+        (cons (substring str pos p) p)
         (let ((c (char->integer (string-ref str p))))
           (cond
             ((= c 34)
-             ;; End of string
-             (cons result (+ p 1)))
+             (cons (substring str pos p) (+ p 1)))
             ((= c 92)
-             ;; Escape sequence
-             (if (>= (+ p 1) len)
-                 (cons result p)
-                 (let ((next (char->integer (string-ref str (+ p 1)))))
-                   (cond
-                     ((= next 110) ;; \n
-                      (loop (+ p 2) (string-append result "\n")))
-                     ((= next 116) ;; \t
-                      (loop (+ p 2) (string-append result "\t")))
-                     ((= next 114) ;; \r
-                      (loop (+ p 2) (string-append result "\r")))
-                     ((= next 92)
-                      (loop (+ p 2) (string-append result "\\")))
-                     ((= next 34)
-                      (loop (+ p 2) (string-append result "\"")))
-                     ((= next 47)
-                      (loop (+ p 2) (string-append result "/")))
-                     (else
-                      (loop (+ p 2) (string-append result (make-string 1 (integer->char next)))))))))
+             (json-parse-str-escaped str pos len p))
             (else
-             ;; Regular character
-             (loop (+ p 1) (string-append result (make-string 1 (string-ref str p)))))))))
-  (loop pos ""))
+             (loop (+ p 1))))))))
 
 ;; ============================================================================
 ;; JSON Number Parser
 ;; ============================================================================
 
-;; Parse a JSON number
+;; Parse a JSON number in a single O(k) slice (no per-character string-append).
 ;; Returns: (cons parsed-number new-position)
 (define (json-parse-num str pos len)
-  ;; Check for negative sign
   (define neg (and (< pos len) (= (char->integer (string-ref str pos)) 45)))
   (define start-pos (if neg (+ pos 1) pos))
 
-  (define (loop p result has-dot has-exp)
+  (let loop ((p start-pos) (has-dot #f) (has-exp #f))
     (if (>= p len)
-        (cons (string->number (if neg (string-append "-" result) result)) p)
+        (cons (string->number (substring str pos p)) p)
         (let ((c (char->integer (string-ref str p))))
           (cond
             ((json-digit? c)
-             (loop (+ p 1) (string-append result (make-string 1 (string-ref str p))) has-dot has-exp))
+             (loop (+ p 1) has-dot has-exp))
             ((and (= c 46) (not has-dot) (not has-exp))
-             (loop (+ p 1) (string-append result ".") #t has-exp))
+             (loop (+ p 1) #t has-exp))
             ((and (or (= c 101) (= c 69)) (not has-exp))
-             (loop (+ p 1) (string-append result "e") has-dot #t))
+             (loop (+ p 1) #t #t))
             ((and (or (= c 43) (= c 45)) has-exp)
-             ;; Sign after exponent
-             (loop (+ p 1) (string-append result (make-string 1 (string-ref str p))) has-dot has-exp))
+             (loop (+ p 1) has-dot has-exp))
             (else
-             (cons (string->number (if neg (string-append "-" result) result)) p))))))
-
-  (loop start-pos "" #f #f))
+             (cons (string->number (substring str pos p)) p)))))))
 
 ;; ============================================================================
 ;; JSON Value Parser (main recursive parser)
@@ -414,57 +426,64 @@
 ;; JSON Stringify
 ;; ============================================================================
 
-;; Forward declare
-(define json-stringify-val #f)
+;; Forward declare streaming writer (uses one output-string port per stringify)
+(define json-write-val #f)
 
-;; Escape a string for JSON output
+;; Write an escaped JSON string literal directly into port in linear time
+;; by flushing contiguous unescaped runs via substring.
+(define (json-write-escaped-str str out)
+  (display "\"" out)
+  (let ((len (string-length str)))
+    (let loop ((p 0) (run-start 0))
+      (if (>= p len)
+          (if (> p run-start)
+              (display (substring str run-start p) out))
+          (let ((c (char->integer (string-ref str p))))
+            (cond
+              ((or (= c 34) (= c 92) (= c 10) (= c 9) (= c 13))
+               (if (> p run-start)
+                   (display (substring str run-start p) out))
+               (cond
+                 ((= c 34) (display "\\\"" out))
+                 ((= c 92) (display "\\\\" out))
+                 ((= c 10) (display "\\n" out))
+                 ((= c 9)  (display "\\t" out))
+                 ((= c 13) (display "\\r" out)))
+               (loop (+ p 1) (+ p 1)))
+              (else
+               (loop (+ p 1) run-start)))))))
+  (display "\"" out))
+
+;; Escape a string for JSON output (retained helper)
 (define (json-escape-str str)
-  (define (loop p len result)
-    (if (>= p len)
-        (string-append "\"" result "\"")
-        (let ((c (char->integer (string-ref str p))))
-          (cond
-            ((= c 34)
-             (loop (+ p 1) len (string-append result "\\\"")))
-            ((= c 92)
-             (loop (+ p 1) len (string-append result "\\\\")))
-            ((= c 10)
-             (loop (+ p 1) len (string-append result "\\n")))
-            ((= c 9)
-             (loop (+ p 1) len (string-append result "\\t")))
-            ((= c 13)
-             (loop (+ p 1) len (string-append result "\\r")))
-            (else
-             (loop (+ p 1) len (string-append result (make-string 1 (string-ref str p)))))))))
-  (loop 0 (string-length str) ""))
+  (call-with-port (open-output-string)
+    (lambda (out)
+      (json-write-escaped-str str out)
+      (get-output-string out))))
 
-;; Stringify array
-(define (json-stringify-arr lst)
-  (define (loop items first result)
+;; Stream array directly into port
+(define (json-write-arr lst out)
+  (display "[" out)
+  (let loop ((items lst) (first #t))
     (if (null? items)
-        (string-append "[" result "]")
-        (loop (cdr items)
-              #f
-              (string-append result
-                            (if first "" ",")
-                            (json-stringify-val (car items))))))
-  (loop lst #t ""))
+        (display "]" out)
+        (begin
+          (if (not first) (display "," out))
+          (json-write-val (car items) out)
+          (loop (cdr items) #f)))))
 
-;; Stringify object
-(define (json-stringify-obj ht)
-  (define keys (hash-keys ht))
-
-  (define (loop ks first result)
+;; Stream object directly into port
+(define (json-write-obj ht out)
+  (display "{" out)
+  (let loop ((ks (hash-keys ht)) (first #t))
     (if (null? ks)
-        (string-append "{" result "}")
-        (loop (cdr ks)
-              #f
-              (string-append result
-                            (if first "" ",")
-                            (json-escape-str (car ks))
-                            ":"
-                            (json-stringify-val (hash-ref ht (car ks)))))))
-  (loop keys #t ""))
+        (display "}" out)
+        (begin
+          (if (not first) (display "," out))
+          (json-write-escaped-str (car ks) out)
+          (display ":" out)
+          (json-write-val (hash-ref ht (car ks)) out)
+          (loop (cdr ks) #f)))))
 
 ;; Detect "looks like an alist" — every cell is a cons whose car is
 ;; string- or symbol-typed.  We need this because Scheme's `pair?` is
@@ -483,84 +502,45 @@
     ((null? (cdr x)) #t)        ; one entry, valid
     (else (proper-alist? (cdr x)))))
 
-;; Stringify alist (proper-alist? must have already returned #t)
-(define (json-stringify-alist alist)
+;; Stream alist directly into port (proper-alist? must have already returned #t)
+(define (json-write-alist alist out)
   (define (key->string k)
     (if (symbol? k) (symbol->string k) k))
-  (define (loop entries first result)
+  (display "{" out)
+  (let loop ((entries alist) (first #t))
     (if (null? entries)
-        (string-append "{" result "}")
+        (display "}" out)
         (let ((entry (car entries)))
-          (loop (cdr entries)
-                #f
-                (string-append result
-                              (if first "" ",")
-                              (json-escape-str (key->string (car entry)))
-                              ":"
-                              (json-stringify-val (cdr entry)))))))
-  (loop alist #t ""))
+          (if (not first) (display "," out))
+          (json-write-escaped-str (key->string (car entry)) out)
+          (display ":" out)
+          (json-write-val (cdr entry) out)
+          (loop (cdr entries) #f)))))
 
-;; Implementation
-(define (json-stringify-val-impl val)
+;; Streaming implementation
+(define (json-write-val-impl val out)
   (cond
-    ;; Null/empty list
-    ((null? val) "null")
-
-    ;; Boolean
-    ((boolean? val)
-     (if val "true" "false"))
-
-    ;; String
-    ((string? val)
-     (json-escape-str val))
-
-    ;; Integer
-    ((integer? val)
-     (number->string val))
-
-    ;; Real number
-    ((real? val)
-     (number->string val))
-
-    ;; Symbol -> JSON string (matches the agent's session codec
-    ;; convention; without this rule symbols would fall through to
-    ;; the catch-all "null").
-    ((symbol? val)
-     (json-escape-str (symbol->string val)))
-
-    ;; Hash table -> object
-    ((hash-table? val)
-     (json-stringify-obj val))
-
-    ;; Alist (list of (key . value) cons cells with string/symbol keys)
-    ;; → JSON object.  Must be checked BEFORE the generic pair branch.
-    ((proper-alist? val)
-     (json-stringify-alist val))
-
-    ;; List -> array (but not null which is also a list)
-    ((pair? val)
-     (json-stringify-arr val))
-
-    ;; Vector -> array, including the EMPTY vector.  This is the only way
-    ;; a caller can force an empty JSON array: '() is unavoidably
-    ;; ambiguous with JSON null (see the "Null/empty list" branch above
-    ;; and the module-level JSON mapping comment), but #() is a distinct
-    ;; Eshkol type that is never produced by json-parse's null handling,
-    ;; so routing it straight to json-stringify-arr (which checks
-    ;; null? on the underlying list, not on `val` itself) always emits
-    ;; "[]" rather than falling through to the ambiguous top-level check.
-    ((vector? val)
-     (json-stringify-arr (vector->list val)))
-
-    ;; Unknown
-    (else "null")))
+    ((null? val) (display "null" out))
+    ((boolean? val) (display (if val "true" "false") out))
+    ((string? val) (json-write-escaped-str val out))
+    ((integer? val) (display (number->string val) out))
+    ((real? val) (display (number->string val) out))
+    ((symbol? val) (json-write-escaped-str (symbol->string val) out))
+    ((hash-table? val) (json-write-obj val out))
+    ((proper-alist? val) (json-write-alist val out))
+    ((pair? val) (json-write-arr val out))
+    ((vector? val) (json-write-arr (vector->list val) out))
+    (else (display "null" out))))
 
 ;; Set forward reference
-(set! json-stringify-val json-stringify-val-impl)
+(set! json-write-val json-write-val-impl)
 
-;; Convert an Eshkol value to a JSON string
+;; Convert an Eshkol value to a JSON string using a single scoped string port
 (define (json-stringify val)
-  (json-stringify-val val))
+  (call-with-port (open-output-string)
+    (lambda (out)
+      (json-write-val val out)
+      (get-output-string out))))
 
 ;; ============================================================================
 ;; Hash Table / Association List Conversion
@@ -639,25 +619,28 @@
 ;; Example: (json-read-file "/tmp/data.json") -> #<hash>
 (define (json-read-file filename)
   (let ((port (open-input-file filename)))
-    (json-read-port-loop port "" #t)))
+    (json-read-port port #t)))
 
-(define (json-read-file-loop port acc)
-  (json-read-port-loop port acc #t))
-
-(define (json-read-port-loop port acc close?)
-  (let ((line (read-line port)))
-    (if (eof-object? line)
-        (begin
-          (if close? (close-port port) #t)
-          (json-parse acc))
-        (json-read-port-loop port (string-append acc line) close?))))
+(define (json-read-port port close?)
+  (let ((text
+          (call-with-port (open-output-string)
+            (lambda (out)
+              (let loop ()
+                (let ((line (read-line port)))
+                  (if (eof-object? line)
+                      (get-output-string out)
+                      (begin
+                        (display line out)
+                        (loop)))))))))
+    (if close? (close-port port) #t)
+    (json-parse text)))
 
 ;; General JSON reader from a path string or input port.  Port inputs are
 ;; left open for the caller; path inputs are opened and closed here.
 (define (json-read source)
   (cond
     ((input-port? source)
-     (json-read-port-loop source "" #f))
+     (json-read-port source #f))
     ((string? source)
      (json-read-file source))
     (else #f)))
