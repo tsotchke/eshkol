@@ -1478,6 +1478,30 @@ if(ESHKOL_BUILD_TESTS AND NOT WIN32)
                 PASS_REGULAR_EXPRESSION "PASS: closures keep their captured variables past every scope exit"
                 FAIL_REGULAR_EXPRESSION "FAIL:|FRAME OVERFLOW|fatal signal")
     endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/cond_expand_extern.esk")
+        add_test(
+            NAME cond_expand_extern_vm_source_smoke
+            COMMAND $<TARGET_FILE:eshkol-vm-standalone-test>
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/cond_expand_extern.esk"
+        )
+        set_tests_properties(cond_expand_extern_vm_source_smoke
+            PROPERTIES
+                TIMEOUT 120
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: top-level cond-expand extern forms compile on the bytecode VM"
+                FAIL_REGULAR_EXPRESSION "FAIL:|ERROR:|FRAME OVERFLOW|fatal signal")
+        add_test(
+            NAME cond_expand_extern_vm_eskb_smoke
+            COMMAND sh -c
+                "'$<TARGET_FILE:eshkol-run>' --profile hosted-vm --emit-eskb '${CMAKE_CURRENT_BINARY_DIR}/cond_expand_extern.eskb' '${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/cond_expand_extern.esk' && '$<TARGET_FILE:eshkol-vm-standalone-test>' '${CMAKE_CURRENT_BINARY_DIR}/cond_expand_extern.eskb'"
+        )
+        set_tests_properties(cond_expand_extern_vm_eskb_smoke
+            PROPERTIES
+                TIMEOUT 120
+                ENVIRONMENT "ESHKOL_VM_NO_DISASM=1"
+                PASS_REGULAR_EXPRESSION "PASS: top-level cond-expand extern forms compile on the bytecode VM"
+                FAIL_REGULAR_EXPRESSION "FAIL:|ERROR:|FRAME OVERFLOW|fatal signal")
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm_parity/corpus/named_let_vm_capture.esk")
         add_test(
             NAME named_let_vm_capture_vm_source_smoke
