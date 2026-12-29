@@ -3,7 +3,7 @@
 **Status:** PREPARED FOR PUBLICATION.
 **Release date:** Wednesday, December 23, 2026.
 
-The release configuration passes CTest 1,931/1,931 and VM parity differential 520/520 with zero waivers.
+The release configuration passes CTest 1,936/1,936 and VM parity differential 520/520 with zero waivers.
 
 ### Highlights in `v1.4.1-connection`
 
