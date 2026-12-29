@@ -312,7 +312,7 @@ static bool allSelfCallsInTailPosition(const eshkol_ast_t* expr,
     {
         enum class AstRoute {
             Call, If, Sequence, Let, Cond, And,
-            When, Case, Lambda, Guard, Set, Quote, OtherOperations
+            When, Case, Lambda, Guard, Set, Quote, WithRegion, OtherOperations
         };
         switch (eshkol::routeAstOperation(op->op,
             eshkol::AstRouteGroup<AstRoute::Call, ESHKOL_CALL_OP>{},
@@ -333,13 +333,14 @@ static bool allSelfCallsInTailPosition(const eshkol_ast_t* expr,
             eshkol::AstRouteGroup<AstRoute::Guard, ESHKOL_GUARD_OP>{},
             eshkol::AstRouteGroup<AstRoute::Set, ESHKOL_SET_OP>{},
             eshkol::AstRouteGroup<AstRoute::Quote, ESHKOL_QUOTE_OP>{},
+            eshkol::AstRouteGroup<AstRoute::WithRegion, ESHKOL_WITH_REGION_OP>{},
             eshkol::AstRouteGroup<AstRoute::OtherOperations,
                 ESHKOL_INVALID_OP, ESHKOL_COMPOSE_OP, ESHKOL_ADD_OP, ESHKOL_SUB_OP,
                 ESHKOL_MUL_OP, ESHKOL_DIV_OP, ESHKOL_DEFINE_OP, ESHKOL_EXTERN_OP,
                 ESHKOL_EXTERN_VAR_OP, ESHKOL_MATCH_OP, ESHKOL_DO_OP,
                 ESHKOL_QUASIQUOTE_OP, ESHKOL_UNQUOTE_OP, ESHKOL_UNQUOTE_SPLICING_OP,
                 ESHKOL_DEFINE_TYPE_OP, ESHKOL_HOTT_OP, ESHKOL_IMPORT_OP, ESHKOL_REQUIRE_OP, ESHKOL_PROVIDE_OP,
-                ESHKOL_WITH_REGION_OP, ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP,
+                ESHKOL_OWNED_OP, ESHKOL_MOVE_OP, ESHKOL_BORROW_OP,
                 ESHKOL_SHARED_OP, ESHKOL_WEAK_REF_OP, ESHKOL_TENSOR_OP, ESHKOL_DIFF_OP,
                 ESHKOL_DERIVATIVE_OP, ESHKOL_GRADIENT_OP, ESHKOL_JACOBIAN_OP, ESHKOL_HESSIAN_OP,
                 ESHKOL_DIVERGENCE_OP, ESHKOL_CURL_OP, ESHKOL_LAPLACIAN_OP, ESHKOL_DIRECTIONAL_DERIV_OP,
@@ -671,6 +672,18 @@ static bool allSelfCallsInTailPosition(const eshkol_ast_t* expr,
 
         case AstRoute::Quote:
             // Quoted data is not executed, including a list spelling a call.
+            return true;
+
+        case AstRoute::WithRegion:
+            // (with-region body...) must pop and leave the region after its body
+            // finishes, so body expressions are never in tail position. Inspect
+            // them with in_tail_pos=false so a self-call outside with-region can
+            // still use TCO while a self-call inside with-region declines TCO.
+            for (uint64_t i = 0; i < op->with_region_op.num_body_exprs; i++) {
+                if (!allSelfCallsInTailPosition(&op->with_region_op.body[i], func_name, false)) {
+                    return false;
+                }
+            }
             return true;
 
         case AstRoute::OtherOperations:

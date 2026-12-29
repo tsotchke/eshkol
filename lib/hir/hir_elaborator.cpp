@@ -479,60 +479,81 @@ HirNodeId HirElaborator::elaborate_expr(HirModule& mod,
                 break;
             }
             if (op.op == ESHKOL_COND_OP) {
-                /* Desugar (cond (t1 e1...) (t2 e2...) (else en...)) right-to-left into nested If. */
+                /* Desugar (cond (t1 e1...) (t2 e2...) (else en...)) left-to-right so
+                 * each clause's FlowEnv is isolated from sibling branches, then fold
+                 * right-to-left into nested If nodes and join branch FlowEnvs. */
+                auto emit_clause_body = [&](const eshkol_ast_t* clause, FlowEnv& b_env) -> HirNodeId {
+                    const uint64_t nb = clause->operation.call_op.num_vars;
+                    if (nb == 0) {
+                        HirNodeId u = mod.alloc_node(HirKind::Unit, clause->node_id);
+                        mod.node(u)->type = mod.types().unit_type();
+                        mod.node(u)->region = current_region;
+                        return u;
+                    }
+                    if (nb == 1) {
+                        return elaborate_expr(mod, &clause->operation.call_op.variables[0], b_env, current_region, scope_depth);
+                    }
+                    HirNodeId seq = mod.alloc_node(HirKind::Seq, clause->node_id);
+                    HirTypeId last_ty = mod.types().unit_type();
+                    uint32_t eff = EFFECT_PURE;
+                    std::vector<HirNodeId> chs;
+                    for (uint64_t k = 0; k < nb; ++k) {
+                        HirNodeId c = elaborate_expr(mod, &clause->operation.call_op.variables[k], b_env, current_region, scope_depth);
+                        if (const HirNode* cn = mod.node(c)) { last_ty = cn->type; eff |= cn->effects; }
+                        chs.push_back(c);
+                    }
+                    HirNode* sn = mod.node(seq);
+                    sn->type = last_ty;
+                    sn->effects = eff;
+                    sn->region = current_region;
+                    sn->children = std::move(chs);
+                    return seq;
+                };
+                struct CondArm {
+                    uint32_t src_id;
+                    HirNodeId cond;
+                    HirNodeId body;
+                    FlowEnv env_after;
+                };
+                std::vector<CondArm> arms;
+                FlowEnv cur_env = env;
                 HirNodeId acc = mod.alloc_node(HirKind::Unit, src);
                 mod.node(acc)->type = mod.types().unit_type();
                 mod.node(acc)->region = current_region;
-                for (int64_t i = static_cast<int64_t>(op.call_op.num_vars) - 1; i >= 0; --i) {
+                FlowEnv acc_env = cur_env;
+                bool has_else = false;
+                for (uint64_t i = 0; i < op.call_op.num_vars; ++i) {
                     const eshkol_ast_t* clause = &op.call_op.variables[i];
                     if (clause->type != ESHKOL_OP || clause->operation.op != ESHKOL_CALL_OP) continue;
                     const eshkol_ast_t* test = clause->operation.call_op.func;
-                    auto emit_clause_body = [&](FlowEnv& b_env) -> HirNodeId {
-                        const uint64_t nb = clause->operation.call_op.num_vars;
-                        if (nb == 0) {
-                            HirNodeId u = mod.alloc_node(HirKind::Unit, clause->node_id);
-                            mod.node(u)->type = mod.types().unit_type();
-                            mod.node(u)->region = current_region;
-                            return u;
-                        }
-                        if (nb == 1) {
-                            return elaborate_expr(mod, &clause->operation.call_op.variables[0], b_env, current_region, scope_depth);
-                        }
-                        HirNodeId seq = mod.alloc_node(HirKind::Seq, clause->node_id);
-                        HirTypeId last_ty = mod.types().unit_type();
-                        uint32_t eff = EFFECT_PURE;
-                        std::vector<HirNodeId> chs;
-                        for (uint64_t k = 0; k < nb; ++k) {
-                            HirNodeId c = elaborate_expr(mod, &clause->operation.call_op.variables[k], b_env, current_region, scope_depth);
-                            if (const HirNode* cn = mod.node(c)) { last_ty = cn->type; eff |= cn->effects; }
-                            chs.push_back(c);
-                        }
-                        HirNode* sn = mod.node(seq);
-                        sn->type = last_ty;
-                        sn->effects = eff;
-                        sn->region = current_region;
-                        sn->children = std::move(chs);
-                        return seq;
-                    };
                     if (test && test->type == ESHKOL_VAR && test->variable.id &&
                         std::strcmp(test->variable.id, "else") == 0) {
-                        acc = emit_clause_body(env);
-                    } else {
-                        HirNodeId cond = elaborate_expr(mod, test, env, current_region, scope_depth);
-                        FlowEnv env_then = env;
-                        HirNodeId t_br = emit_clause_body(env_then);
-                        HirNodeId if_id = mod.alloc_node(HirKind::If, clause->node_id);
-                        HirNode* n = mod.node(if_id);
-                        const HirNode* cn = mod.node(cond);
-                        const HirNode* tn = mod.node(t_br);
-                        const HirNode* en = mod.node(acc);
-                        n->type = (tn && en && tn->type == en->type) ? tn->type : mod.types().dyn_type();
-                        n->effects = (cn ? cn->effects : 0u) | (tn ? tn->effects : 0u) | (en ? en->effects : 0u);
-                        n->region = current_region;
-                        n->children = {cond, t_br, acc};
-                        acc = if_id;
+                        acc_env = cur_env;
+                        acc = emit_clause_body(clause, acc_env);
+                        has_else = true;
+                        break;
                     }
+                    HirNodeId cond = elaborate_expr(mod, test, cur_env, current_region, scope_depth);
+                    FlowEnv env_then = cur_env;
+                    HirNodeId t_br = emit_clause_body(clause, env_then);
+                    arms.push_back({clause->node_id, cond, t_br, std::move(env_then)});
                 }
+                if (!has_else) acc_env = cur_env;
+                for (int64_t i = static_cast<int64_t>(arms.size()) - 1; i >= 0; --i) {
+                    const auto& arm = arms[static_cast<size_t>(i)];
+                    acc_env = FlowEnv::join(arm.env_after, acc_env, arm.src_id, mod.diagnostics());
+                    HirNodeId if_id = mod.alloc_node(HirKind::If, arm.src_id);
+                    HirNode* n = mod.node(if_id);
+                    const HirNode* cn = mod.node(arm.cond);
+                    const HirNode* tn = mod.node(arm.body);
+                    const HirNode* en = mod.node(acc);
+                    n->type = (tn && en && tn->type == en->type) ? tn->type : mod.types().dyn_type();
+                    n->effects = (cn ? cn->effects : 0u) | (tn ? tn->effects : 0u) | (en ? en->effects : 0u);
+                    n->region = current_region;
+                    n->children = {arm.cond, arm.body, acc};
+                    acc = if_id;
+                }
+                env = std::move(acc_env);
                 result = acc;
                 break;
             }
@@ -787,6 +808,8 @@ HirNodeId HirElaborator::elaborate_expr(HirModule& mod,
                 }
 
                 HirNodeId test_id = elaborate_expr(mod, test_ast, env, current_region, fn_depth);
+                FlowEnv env_then = env;
+                FlowEnv env_else = env;
                 /* Then branch: result expressions */
                 HirNodeId then_id = kInvalidHirNode;
                 if (res_list && res_list->type == ESHKOL_OP &&
@@ -795,7 +818,7 @@ HirNodeId HirElaborator::elaborate_expr(HirModule& mod,
                     const uint64_t nr = res_list->operation.call_op.num_vars;
                     if (nr == 1) {
                         then_id = elaborate_expr(mod, &res_list->operation.call_op.variables[0],
-                                                 env, current_region, fn_depth);
+                                                 env_then, current_region, fn_depth);
                     } else {
                         then_id = mod.alloc_node(HirKind::Seq, src);
                         HirTypeId lty = mod.types().unit_type();
@@ -803,7 +826,7 @@ HirNodeId HirElaborator::elaborate_expr(HirModule& mod,
                         std::vector<HirNodeId> rchs;
                         for (uint64_t k = 0; k < nr; ++k) {
                             HirNodeId c = elaborate_expr(mod, &res_list->operation.call_op.variables[k],
-                                                         env, current_region, fn_depth);
+                                                         env_then, current_region, fn_depth);
                             if (const HirNode* cn = mod.node(c)) { lty = cn->type; reff |= cn->effects; }
                             rchs.push_back(c);
                         }
@@ -823,16 +846,17 @@ HirNodeId HirElaborator::elaborate_expr(HirModule& mod,
                 uint32_t eeff = EFFECT_PURE;
                 for (uint64_t k = 0; k < op.call_op.num_vars; ++k) {
                     HirNodeId b = elaborate_expr(mod, &op.call_op.variables[k],
-                                                 env, current_region, fn_depth);
+                                                 env_else, current_region, fn_depth);
                     if (const HirNode* bn = mod.node(b)) eeff |= bn->effects;
                     else_chs.push_back(b);
                 }
                 std::vector<HirNodeId> rec_args;
                 for (const eshkol_ast_t* sa : step_asts) {
-                    HirNodeId sv = elaborate_expr(mod, sa, env, current_region, fn_depth);
+                    HirNodeId sv = elaborate_expr(mod, sa, env_else, current_region, fn_depth);
                     if (const HirNode* sn = mod.node(sv)) eeff |= sn->effects;
                     rec_args.push_back(sv);
                 }
+                env = std::move(env_then);
                 HirNodeId rec_call = mod.alloc_node(HirKind::Call, src);
                 mod.node(rec_call)->text = lname;
                 mod.node(rec_call)->type = mod.node(then_id) ? mod.node(then_id)->type : mod.types().dyn_type();

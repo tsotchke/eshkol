@@ -258,8 +258,8 @@ async function run(file, className) {
     const lambdaFill = makeTaggedSlot(characterValue);
     const lambdaString = makeString(1, lengthOne, lambdaFill);
     const lambdaBytes = new TextEncoder().encode('λλ');
-    assert.equal(new DataView(memory.buffer).getUint8(lambdaString - 8), 1, `${file}: make-string allocates STRING subtype`);
-    assert.equal(new DataView(memory.buffer).getUint32(lambdaString - 4, true), lambdaBytes.length + 1,
+    assert.equal(new DataView(memory.buffer).getUint8(lambdaString - 26), 1, `${file}: make-string allocates STRING subtype`);
+    assert.equal(new DataView(memory.buffer).getUint32(lambdaString - 32, true), lambdaBytes.length + 1,
         `${file}: string header stores UTF-8 bytes plus terminator`);
     assert.deepEqual([...new Uint8Array(memory.buffer, lambdaString, lambdaBytes.length + 1)], [...lambdaBytes, 0]);
     assert.equal(stringByteLength(lambdaString), 4n, `${file}: byte length counts UTF-8 bytes`);
@@ -371,8 +371,8 @@ async function run(file, className) {
     const assertClosure = (p, packedInfo, subtype, namePtr, variadic) => {
         const v = new DataView(memory.buffer);
         assert.ok(p > 0 && (p & 7) === 0 && p + 40 <= memory.buffer.byteLength);
-        assert.equal(v.getUint8(p - 8), subtype);
-        assert.equal(v.getUint32(p - 4, true), 40);
+        assert.equal(v.getUint8(p - 26), subtype);
+        assert.equal(v.getUint32(p - 32, true), 40);
         assert.equal(v.getBigUint64(p, true), 0x1234n);
         assert.equal(v.getBigUint64(p + 16, true), 0x5678n);
         assert.equal(v.getUint32(p + 24, true), Number(namePtr & 0xffffffffn));
@@ -392,8 +392,8 @@ async function run(file, className) {
     const dv = () => new DataView(memory.buffer), out = 4096;
     const readBig = p => {
         const v = dv(), count = v.getUint32(p+4,true);
-        assert.equal(v.getUint8(p-8),11); assert.ok(count > 0);
-        assert.equal(v.getUint32(p-4,true),8+8*count);
+        assert.equal(v.getUint8(p-26),11); assert.ok(count > 0);
+        assert.equal(v.getUint32(p-32,true),8+8*count);
         let n=0n; for(let i=count-1;i>=0;i--) n=(n<<64n)|v.getBigUint64(p+8+i*8,true);
         return v.getInt32(p,true) ? -n : n;
     };
@@ -403,9 +403,9 @@ async function run(file, className) {
         if(type===1) {assert.equal(v.getUint8(p+1),0x10);return {n:v.getBigInt64(p+8,true),d:1n};}
         assert.equal(type,8);const q=Number(v.getBigUint64(p+8,true));
         assert.ok(q>=layout.heapFloor);assert.equal(q%8,0);
-        const subtype=v.getUint8(q-8);
+        const subtype=v.getUint8(q-26);
         if(subtype===11) {assert.equal(v.getUint8(p+1),0x10);return {n:readBig(q),d:1n};}
-        assert.equal(subtype,19);assert.equal(v.getUint32(q-4,true),32);
+        assert.equal(subtype,19);assert.equal(v.getUint32(q-32,true),32);
         assert.equal(v.getUint8(p+1),0);assert.equal(v.getInt32(q+20,true),0);
         if(v.getInt32(q+16,true)) {
             assert.equal(v.getBigInt64(q,true),0n);assert.equal(v.getBigInt64(q+8,true),1n);
@@ -416,8 +416,8 @@ async function run(file, className) {
     };
     let conversions=0;
     const formatBuffer=env.arena_allocate_string_with_header(1,48);
-    assert.equal(dv().getUint8(formatBuffer-8),1);
-    assert.equal(dv().getUint32(formatBuffer-4,true),49);
+    assert.equal(dv().getUint8(formatBuffer-26),1);
+    assert.equal(dv().getUint32(formatBuffer-32,true),49);
     // Closure ABI controls: zero captures, metadata/name/variadic boundaries,
     // and a capture allocation that crosses the linear-memory growth boundary.
     const typeInfo = 0x9abcdef0000201n;
@@ -600,7 +600,7 @@ async function run(file, className) {
     const tc3=allocateCons(dbl(-3),taggedBytes(0)),tc2=allocateCons(dbl(2.5),taggedBytes(8,tc3)),tc1=allocateCons(dbl(1.5),taggedBytes(8,tc2));
     const listHead=headPointer(tc1),tensor=env.eshkol_tensor_from_collection(1,listHead),tensorSlot=headPointer(tensor);
     const svec=env.eshkol_tensor_to_svec(1,tensorSlot);
-    assert.equal(dv().getBigInt64(svec,true),3n);assert.equal(dv().getUint8(svec-8),2,`${file}: tensor->svec is a vector`);
+    assert.equal(dv().getBigInt64(svec,true),3n);assert.equal(dv().getUint8(svec-26),2,`${file}: tensor->svec is a vector`);
     [1.5,2.5,-3].forEach((d,i)=>{assert.equal(dv().getUint8(svec+8+16*i),2);assert.equal(dv().getFloat64(svec+16+16*i,true),d);});
     assert.equal(env.eshkol_tensor_to_svec(1,listHead),0,`${file}: a non-tensor leaves the caller's refusal in charge`);
     const [opName]=putBytes('policy-op');

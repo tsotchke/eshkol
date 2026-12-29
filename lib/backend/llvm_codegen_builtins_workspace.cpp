@@ -332,13 +332,27 @@ Function* EshkolLLVMCodeGen::createBuiltinPredicateFunction(const std::string& p
         } else if (pred_name == "pair?") {
             Value* type_tag = getTaggedValueType(arg);
             Value* base_type = getBaseType(type_tag);
-            // Check for CONS_PTR with non-null pointer
-            Value* is_cons_type = builder->CreateICmpEQ(base_type,
+            // Match CollectionCodegen::isPair for a first-class predicate.
+            // A symbol/string/vector is also a non-null heap object. Only inspect
+            // the subtype after validating both the tag and the pointer.
+            Value* heap = builder->CreateICmpEQ(base_type,
                 ConstantInt::get(int8_type, ESHKOL_VALUE_HEAP_PTR));
-            Value* data_val = unpackInt64FromTaggedValue(arg);
-            Value* is_not_null = builder->CreateICmpNE(data_val,
+            Value* address = unpackInt64FromTaggedValue(arg);
+            Value* present = builder->CreateICmpNE(address,
                 ConstantInt::get(int64_type, 0));
-            Value* is_pair = builder->CreateAnd(is_cons_type, is_not_null);
+            BasicBlock* from = builder->GetInsertBlock();
+            BasicBlock* inspect = BasicBlock::Create(*context, "pair.inspect", builtin_func);
+            BasicBlock* merge = BasicBlock::Create(*context, "pair.merge", builtin_func);
+            builder->CreateCondBr(builder->CreateAnd(heap, present), inspect, merge);
+            builder->SetInsertPoint(inspect);
+            Value* cons = builder->CreateICmpEQ(getObjectSubtype(address),
+                ConstantInt::get(int8_type, HEAP_SUBTYPE_CONS));
+            builder->CreateBr(merge);
+            BasicBlock* checked = builder->GetInsertBlock();
+            builder->SetInsertPoint(merge);
+            auto* is_pair = builder->CreatePHI(int1_type, 2, "is_pair");
+            is_pair->addIncoming(ConstantInt::getFalse(*context), from);
+            is_pair->addIncoming(cons, checked);
             result = packBoolToTaggedValue(is_pair);
         } else if (pred_name == "nan?") {
             // NaN check: x != x is true only for NaN (unordered comparison)

@@ -47,7 +47,7 @@
     },
     {
       "path": "examples/algebraic_batch.esk",
-      "source_sha256": "14f94894d4e9627bacfb721b4d7299c670e42bf1bcf757e4fcdbc0ed4ac2fc62",
+      "source_sha256": "8030af52b71b26c5d90b57eedd9f37ddd6a18e734bb08ff0d8b01f867d8667b6",
       "title": "Packed exact algebraic multiplication",
       "kind": "example",
       "purpose": "Multiply exact values in Q(cuberoot(2)) using a preflighted packed plan.",
@@ -459,7 +459,7 @@
       "title": "Exact simple eigenvalue branch and projector",
       "kind": "example",
       "purpose": "Certify one supplied simple eigenvalue branch of an exact symmetric matrix and its unconstrained matrix pullback.",
-      "algorithm": "Compute the characteristic polynomial by Faddeev–LeVerrier, derive the adjugate projector, and verify exact eigenvalue, idempotence, trace, and eigen-equation residuals.",
+      "algorithm": "Compute the characteristic polynomial by Faddeev\u2013LeVerrier, derive the adjugate projector, and verify exact eigenvalue, idempotence, trace, and eigen-equation residuals.",
       "domain": "A two-dimensional diagonal symmetric matrix over Q(sqrt(2)); the selected branch is sqrt(2), separated from 3.",
       "arithmetic": "Exact algebraic field arithmetic and exact residual checks; no floating eigensolver or finite differences.",
       "validation": "Four independent exact assertions check characteristic coefficients, selected value, rank-one coordinate projector, and seeded matrix pullback; prints RESULT: PASS.",
@@ -498,7 +498,7 @@
       "kind": "example",
       "purpose": "Reuse exact factors through bounded nonsymmetric and symmetric low-rank matrix updates.",
       "algorithm": "Apply a checked Woodbury correction and transpose correction, verify full-domain residuals, and fall back atomically to a full factorization when a signed SPD batch has an inadmissible intermediate.",
-      "domain": "Square 2x2 systems over Q(sqrt(2)); the focused suite also covers certified algebraic fields and nested AD owners, with dimensions 1–32 and rank at most eight.",
+      "domain": "Square 2x2 systems over Q(sqrt(2)); the focused suite also covers certified algebraic fields and nested AD owners, with dimensions 1\u201332 and rank at most eight.",
       "arithmetic": "Exact rational coefficients and exact algebraic operations; the example uses no floating conversion, approximation or finite differences.",
       "validation": "Six assertions compare nonsymmetric, transpose, symmetric and signed-batch solutions with independently derived exact rational formulas, check the correction route and factor reuse, and print RESULT: PASS or exit nonzero.",
       "limitations": "This example covers small dense systems and selected signed updates. Bounded factorization counters describe route behavior; they establish no wall-clock speedup or coefficient-growth bound.",
@@ -543,7 +543,7 @@
       "title": "Scalar automatic differentiation",
       "kind": "example",
       "purpose": "Introduce derivative and gradient calls on simple scalar polynomials.",
-      "algorithm": "Differentiate x³ and x³+2x; create a reusable derivative closure.",
+      "algorithm": "Differentiate x\u00b3 and x\u00b3+2x; create a reusable derivative closure.",
       "domain": "x=2,3,5; expected displayed derivatives 12,29,75.",
       "arithmetic": "Floating-point scalar inputs.",
       "validation": "Prints results and expected comments; it contains no pass/fail assertion.",
@@ -554,7 +554,7 @@
       "source_anchors": [
         {
           "line": 1,
-          "text": ";; Automatic Differentiation — Forward and reverse mode"
+          "text": ";; Automatic Differentiation \u2014 Forward and reverse mode"
         },
         {
           "line": 5,
@@ -592,7 +592,7 @@
       "kind": "example",
       "purpose": "Demonstrate a fixed knowledge base alongside a small factor graph.",
       "algorithm": "Assert/query symptom links, run belief propagation and compare reported free energies under three observation regimes.",
-      "domain": "Three binary variables and the source’s fixed symptom/disease factors and observations.",
+      "domain": "Three binary variables and the source\u2019s fixed symptom/disease factors and observations.",
       "arithmetic": "Discrete symbolic facts and floating-point factor probabilities.",
       "validation": "Prints query and inference/free-energy outputs without a numerical assertion.",
       "limitations": "The source labels this a toy triage model; its fixed factors are not calibrated clinical evidence or a validated diagnosis system.",
@@ -645,7 +645,7 @@
       "source_anchors": [
         {
           "line": 1,
-          "text": ";; Consciousness Engine — Logic, inference, and global workspace"
+          "text": ";; Consciousness Engine \u2014 Logic, inference, and global workspace"
         },
         {
           "line": 5,
@@ -720,7 +720,7 @@
       "kind": "example",
       "purpose": "Differentiate a recursive numerical trajectory to fit landing distance.",
       "algorithm": "Euler-step linear-drag dynamics and apply gradient descent to squared horizontal landing error.",
-      "domain": "g=9.81,k=0.08,v₀=14,target=12; dt=0.01,max 800 steps; θ₀=0.5,lr=0.00005,200 updates.",
+      "domain": "g=9.81,k=0.08,v\u2080=14,target=12; dt=0.01,max 800 steps; \u03b8\u2080=0.5,lr=0.00005,200 updates.",
       "arithmetic": "Floating-point integration and AD.",
       "validation": "Prints initial/final angle, landing distance and error; no convergence threshold assertion.",
       "limitations": "Discrete landing termination and a fixed time step limit the model; no global optimizer, continuum accuracy bound or measured speed claim.",
@@ -746,7 +746,7 @@
         },
         {
           "line": 94,
-          "text": "(display \"and no manual reverse-mode framework — `gradient` just works\") (newline)"
+          "text": "(display \"and no manual reverse-mode framework \u2014 `gradient` just works\") (newline)"
         },
         {
           "line": 95,
@@ -768,7 +768,7 @@
       "title": "Native linear feature-distillation demonstration",
       "kind": "example",
       "purpose": "Exercise scalar AD and the native linear backward/SGD bridge on the same small corpus.",
-      "algorithm": "Fit a 2×2 linear next-feature map using scalar-per-weight derivatives, then train a native eagle-linear layer row by row.",
+      "algorithm": "Fit a 2\u00d72 linear next-feature map using scalar-per-weight derivatives, then train a native eagle-linear layer row by row.",
       "domain": "Fixed two-dimensional synthetic corpus; zero initial weights,lr=0.05,150 epochs per path.",
       "arithmetic": "Floating-point losses, gradients and SGD.",
       "validation": "Prints loss, learned weights and a native dW sample; no final accuracy assertion.",
@@ -779,7 +779,7 @@
       "source_anchors": [
         {
           "line": 1,
-          "text": ";;; eagle_train.esk — native EAGLE feature-distillation training in Eshkol (no python, no torch)."
+          "text": ";;; eagle_train.esk \u2014 native EAGLE feature-distillation training in Eshkol (no python, no torch)."
         },
         {
           "line": 14,
@@ -860,14 +860,14 @@
     {
       "path": "examples/h2_vibrational.esk",
       "source_sha256": "5d43fbd0b72dd49dc125794b697ec79b3d5bd958a9084630653ab498d29191b3",
-      "title": "H₂ harmonic frequency from Taylor AD",
+      "title": "H\u2082 harmonic frequency from Taylor AD",
       "kind": "example",
-      "purpose": "Compute molecular curvature through the source’s Gaussian-integral energy model.",
-      "algorithm": "Implement Boys/erf approximations, STO-3G integrals and a 2×2 full-CI eigenvalue; find an equilibrium and take derivative-n order two.",
+      "purpose": "Compute molecular curvature through the source\u2019s Gaussian-integral energy model.",
+      "algorithm": "Implement Boys/erf approximations, STO-3G integrals and a 2\u00d72 full-CI eigenvalue; find an equilibrium and take derivative-n order two.",
       "domain": "Fixed STO-3G hydrogen exponents/coefficients and reduced mass 1836.15267343/2; source-defined equilibrium iteration.",
       "arithmetic": "Floating-point molecular model and analytic AD through its implemented approximations.",
-      "validation": "Prints equilibrium, energy, curvature and cm⁻¹ conversion; no experimental-agreement assertion.",
-      "limitations": "“Exact derivative” refers to differentiating this code without finite differences, not exact-real arithmetic or basis-complete/experimental molecular accuracy.",
+      "validation": "Prints equilibrium, energy, curvature and cm\u207b\u00b9 conversion; no experimental-agreement assertion.",
+      "limitations": "\u201cExact derivative\u201d refers to differentiating this code without finite differences, not exact-real arithmetic or basis-complete/experimental molecular accuracy.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
       "registrations": [],
@@ -908,11 +908,11 @@
     {
       "path": "examples/h2_vibrational_full.esk",
       "source_sha256": "8786ed83b7e1f5015dc1cb8d312fc3f6c7ee244bf48b05842f3862eb41cd8564",
-      "title": "H₂ geometry AD and quantum response",
+      "title": "H\u2082 geometry AD and quantum response",
       "kind": "example",
       "purpose": "Combine Pauli-coefficient geometry derivatives with quantum-state response.",
-      "algorithm": "Differentiate g_i(R), evaluate H/H′/H″ through Moonlab, estimate the parameter Hessian by finite differences of gradients and solve a 4×4 response system.",
-      "domain": "Two-qubit H₂ Pauli basis II,IZ,ZI,ZZ,XX; source-selected equilibrium/ansatz; Hessian ε=1e-4.",
+      "algorithm": "Differentiate g_i(R), evaluate H/H\u2032/H\u2033 through Moonlab, estimate the parameter Hessian by finite differences of gradients and solve a 4\u00d74 response system.",
+      "domain": "Two-qubit H\u2082 Pauli basis II,IZ,ZI,ZZ,XX; source-selected equilibrium/ansatz; Hessian \u03b5=1e-4.",
       "arithmetic": "Floating-point Taylor AD, backend quantum quantities and a finite-difference parameter Hessian.",
       "validation": "Prints frozen term, response, force constant and frequency; no assertion verifies agreement or response magnitude.",
       "limitations": "The parameter Hessian is not wholly AD-derived; model/backend and finite-difference approximation remain explicit.",
@@ -958,11 +958,11 @@
     {
       "path": "examples/h2_vibrational_quantum.esk",
       "source_sha256": "1afb2473ed1a79d281d24c71e0a3f429f6411cf86bdcf9cd8dd971b49f9474e5",
-      "title": "H₂ frequency from quantum-backend geometry differences",
+      "title": "H\u2082 frequency from quantum-backend geometry differences",
       "kind": "example",
       "purpose": "Compute curvature of the backend energy surface by three-point differencing.",
       "algorithm": "Evaluate exact-ground-energy backend calls at three bond lengths and convert the central second difference to a frequency.",
-      "domain": "R₀=0.740 Å,step=0.02 Å; energies at 0.72,0.74,0.76 Å; fixed mass/bohr conversion.",
+      "domain": "R\u2080=0.740 \u00c5,step=0.02 \u00c5; energies at 0.72,0.74,0.76 \u00c5; fixed mass/bohr conversion.",
       "arithmetic": "Floating-point backend energies and finite differences.",
       "validation": "Prints energies, curvature and frequency; a displayed agreement claim is not an executable comparison with h2_vibrational.esk.",
       "limitations": "Accuracy depends on energy-surface smoothness and step size; no independent exact derivative or experimental validation is asserted.",
@@ -1020,7 +1020,7 @@
       "source_anchors": [
         {
           "line": 1,
-          "text": ";; Hello World — Basic Eshkol example"
+          "text": ";; Hello World \u2014 Basic Eshkol example"
         },
         {
           "line": 2,
@@ -1043,7 +1043,7 @@
       "algorithm": "Build rational restriction matrices, matching-family kernels, plus construction, pointwise limits and Cech/derived-limit complexes.",
       "domain": "Pseudocircle and pseudo-2-sphere; constant Q, a nonseparated presheaf and a monodromy -1 local system.",
       "arithmetic": "Exact rational linear algebra and kernel/rank computations over Q.",
-      "validation": "Functor laws, separated/sheaf conditions, point-route dimensions and kernel/cokernel dimensions are checked; the sphere cover deliberately misses H² when it is not Leray.",
+      "validation": "Functor laws, separated/sheaf conditions, point-route dimensions and kernel/cokernel dimensions are checked; the sphere cover deliberately misses H\u00b2 when it is not Leray.",
       "limitations": "Rational coefficients omit torsion. Dimensionwise checks of exactness/comparison must not be described as a machine proof of the general sheafification theorem.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -1083,7 +1083,7 @@
           "text": "(check \"pseudo-2-sphere: the derived limit gives (1, 0, 1, 0), while the only cover by maximal opens has the pseudocircle as its intersection (not acyclic), so both Cech routes give (1, 0, 0, 0) and miss H^2: the Leray condition fails, as in the finite-spaces and descent examples\""
         }
       ],
-      "literature_review": "On a finite T₀ space (Alexandrov topology), sheaves are the same as presheaves on the poset of points (McCord); sheafification a = (−)⁺⁺ is exact and left adjoint to the inclusion (Mac Lane–Moerdijk III.5); and sheaf cohomology equals the derived functors of the limit over the points, which Čech cohomology of a cover computes when the cover is Leray (Bredon III.4). The program computes all three statements over Q on the pseudocircle (the 4-point model of S¹) and the pseudo-2-sphere (the 6-point model of S²), including the case where the Leray hypothesis fails.",
+      "literature_review": "On a finite T\u2080 space (Alexandrov topology), sheaves are the same as presheaves on the poset of points (McCord); sheafification a = (\u2212)\u207a\u207a is exact and left adjoint to the inclusion (Mac Lane\u2013Moerdijk III.5); and sheaf cohomology equals the derived functors of the limit over the points, which \u010cech cohomology of a cover computes when the cover is Leray (Bredon III.4). The program computes all three statements over Q on the pseudocircle (the 4-point model of S\u00b9) and the pseudo-2-sphere (the 6-point model of S\u00b2), including the case where the Leray hypothesis fails.",
       "references": [
         {
           "citation": "M. C. McCord, \"Singular homology groups and homotopy groups of finite topological spaces\", Duke Math. J. 33 (1966).",
@@ -1117,14 +1117,14 @@
     {
       "path": "examples/mathematics_alphatensor_3x3_gf2.esk",
       "source_sha256": "7f439ceb1a3ea82e8a500f5421320f53963909e2198cc3f358dd81fbd51ffdd5",
-      "title": "Rank-23 matrix multiplication over F₂",
+      "title": "Rank-23 matrix multiplication over F\u2082",
       "kind": "mathematics",
       "purpose": "Verify a supplied public AlphaTensor factorization.",
       "algorithm": "Contract U/V/W integer bit masks by parity of bitwise intersections.",
-      "domain": "3×3 matrices over F₂; all 9×9 pairs of matrix units; fixed rank 23 witness.",
+      "domain": "3\u00d73 matrices over F\u2082; all 9\u00d79 pairs of matrix units; fixed rank 23 witness.",
       "arithmetic": "Exact integers and reduction modulo 2.",
-      "validation": "Basis-pair expansion agrees with matrix-unit multiplication; bilinearity extends this complete tensor identity to every pair of 3×3 F₂ matrices. How the verdict is read: the program prints one `PASS:`/`FAIL:` line per check, `Passed:`/`Failed:` counts and a final `RESULT: ALL PASS` or `RESULT: FAILURES DETECTED`; the verdict is the program's `RESULT:` line, and the measurements below read it. The process also exits 0 on `RESULT: ALL PASS` and 1 on `RESULT: FAILURES DETECTED`, so a failing check is a nonzero exit as well as a printed line.",
-      "limitations": "Certifies the supplied bilinear witness over F₂; does not search for it or prove rank optimality.",
+      "validation": "Basis-pair expansion agrees with matrix-unit multiplication; bilinearity extends this complete tensor identity to every pair of 3\u00d73 F\u2082 matrices. How the verdict is read: the program prints one `PASS:`/`FAIL:` line per check, `Passed:`/`Failed:` counts and a final `RESULT: ALL PASS` or `RESULT: FAILURES DETECTED`; the verdict is the program's `RESULT:` line, and the measurements below read it. The process also exits 0 on `RESULT: ALL PASS` and 1 on `RESULT: FAILURES DETECTED`, so a failing check is a nonzero exit as well as a printed line.",
+      "limitations": "Certifies the supplied bilinear witness over F\u2082; does not search for it or prove rank optimality.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
       "registrations": [
@@ -1163,10 +1163,10 @@
           "text": "       (check-all 0))"
         }
       ],
-      "literature_review": "Fawzi et al. (Nature, 2022) used reinforcement learning (AlphaTensor) to search for low-rank decompositions of matrix-multiplication tensors and published the decompositions they found. For 3×3 matrices the rank 23 they report over F₂ equals Laderman's 1976 bound; the program checks the public rank-23 factor matrices from the AlphaTensor repository, not a new bound.",
+      "literature_review": "Fawzi et al. (Nature, 2022) used reinforcement learning (AlphaTensor) to search for low-rank decompositions of matrix-multiplication tensors and published the decompositions they found. For 3\u00d73 matrices the rank 23 they report over F\u2082 equals Laderman's 1976 bound; the program checks the public rank-23 factor matrices from the AlphaTensor repository, not a new bound.",
       "references": [
         {
-          "citation": "A. Fawzi, M. Balog, A. Huang et al., \"Discovering faster matrix multiplication algorithms with reinforcement learning\", Nature 610, 47–53 (2022).",
+          "citation": "A. Fawzi, M. Balog, A. Huang et al., \"Discovering faster matrix multiplication algorithms with reinforcement learning\", Nature 610, 47\u201353 (2022).",
           "link": "https://doi.org/10.1038/s41586-022-05172-4",
           "verification": "checked"
         },
@@ -1184,13 +1184,13 @@
     {
       "path": "examples/mathematics_alphatensor_gf2.esk",
       "source_sha256": "97b4bebee4eba04141d1618cfac8fdada8ca1de719d26f7b36dc10ce150a5940",
-      "title": "Rank-47 matrix multiplication over F₂",
+      "title": "Rank-47 matrix multiplication over F\u2082",
       "kind": "mathematics",
-      "purpose": "Verify the supplied 4×4 AlphaTensor factorization.",
+      "purpose": "Verify the supplied 4\u00d74 AlphaTensor factorization.",
       "algorithm": "Contract the fixed rank-47 U/V/W bit-mask factors and compare with ordinary matrix multiplication.",
-      "domain": "4×4 matrices over F₂; all 16×16 matrix-unit pairs plus a nontrivial sample.",
+      "domain": "4\u00d74 matrices over F\u2082; all 16\u00d716 matrix-unit pairs plus a nontrivial sample.",
       "arithmetic": "Exact integer bitsets with parity reduction.",
-      "validation": "The complete basis expansion certifies the bilinear multiplication tensor for all inputs over F₂. How the verdict is read: the program prints one `PASS:`/`FAIL:` line per check, `Passed:`/`Failed:` counts and a final `RESULT: ALL PASS` or `RESULT: FAILURES DETECTED`; the verdict is the program's `RESULT:` line, and the measurements below read it. The process also exits 0 on `RESULT: ALL PASS` and 1 on `RESULT: FAILURES DETECTED`, so a failing check is a nonzero exit as well as a printed line.",
+      "validation": "The complete basis expansion certifies the bilinear multiplication tensor for all inputs over F\u2082. How the verdict is read: the program prints one `PASS:`/`FAIL:` line per check, `Passed:`/`Failed:` counts and a final `RESULT: ALL PASS` or `RESULT: FAILURES DETECTED`; the verdict is the program's `RESULT:` line, and the measurements below read it. The process also exits 0 on `RESULT: ALL PASS` and 1 on `RESULT: FAILURES DETECTED`, so a failing check is a nonzero exit as well as a printed line.",
       "limitations": "No factorization search, field-independent rank claim, or rank-optimality proof is implemented.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -1230,10 +1230,10 @@
           "text": "(check \"nontrivial sample multiplication is exact over F2\""
         }
       ],
-      "literature_review": "Fawzi et al. (Nature, 2022) report a rank-47 decomposition of the 4×4 matrix-multiplication tensor over F₂, below the rank 49 obtained by applying Strassen's 2×2 algorithm recursively — the first improvement on that bound for 4×4 matrices over a finite field. The program checks the published rank-47 factor matrices.",
+      "literature_review": "Fawzi et al. (Nature, 2022) report a rank-47 decomposition of the 4\u00d74 matrix-multiplication tensor over F\u2082, below the rank 49 obtained by applying Strassen's 2\u00d72 algorithm recursively \u2014 the first improvement on that bound for 4\u00d74 matrices over a finite field. The program checks the published rank-47 factor matrices.",
       "references": [
         {
-          "citation": "A. Fawzi, M. Balog, A. Huang et al., \"Discovering faster matrix multiplication algorithms with reinforcement learning\", Nature 610, 47–53 (2022).",
+          "citation": "A. Fawzi, M. Balog, A. Huang et al., \"Discovering faster matrix multiplication algorithms with reinforcement learning\", Nature 610, 47\u201353 (2022).",
           "link": "https://doi.org/10.1038/s41586-022-05172-4",
           "verification": "checked"
         },
@@ -1256,8 +1256,8 @@
       "kind": "mathematics",
       "purpose": "Measure which rational Hodge characters the supplied lines and two Aoki curve families cover.",
       "algorithm": "Expand sparse four-variable factorizations and Jacobian determinants in the exact extension tower; reduce in the Jacobian ring and close supports under permutations/Galois actions.",
-      "domain": "Degree-6 surface X₆²; lines, p=2,d=3 curve C and p=3,d=2 curve Y; 85 primitive Hodge characters.",
-      "arithmetic": "Exact Q(ζ₁₂)[c]/(c³−2) coefficients and integer exponents.",
+      "domain": "Degree-6 surface X\u2086\u00b2; lines, p=2,d=3 curve C and p=3,d=2 curve Y; 85 primitive Hodge characters.",
+      "arithmetic": "Exact Q(\u03b6\u2081\u2082)[c]/(c\u00b3\u22122) coefficients and integer exponents.",
       "validation": "Tower relations, polynomial decompositions, line supports, Galois closure and Hodge membership are asserted; a receipt records the uncovered support count.",
       "limitations": "A PASS receipt reports the computed gap for its parameters; it does not imply the gap is zero. Period and support conclusions use the cited geometric results.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
@@ -1298,7 +1298,7 @@
           "text": "(check \"receipt: the number of Hodge characters left uncovered by lines, C and Y on the Fermat sextic surface is recorded (0 means the three families generate NS over Q)\""
         }
       ],
-      "literature_review": "On the Fermat sextic surface X₆² ⊂ P³ the Picard number is 86 (85 primitive Hodge characters plus the hyperplane class). Shioda (1979) shows the 108 lines span only the 62-dimensional part carried by the 61 'standard' characters; Aoki (1987) constructs further curves (for p = 2 and p = 3) to reach the remaining characters, and Villaflor Loyola's period formula (Manuscripta Math.) identifies the primitive class of a complete-intersection curve with the class of a Jacobian determinant in the Griffiths Jacobian ring. The program computes, by that formula, the character support of each family and reports how many of the 85 nontrivial Hodge characters the lines and Aoki's two curve families cover together.",
+      "literature_review": "On the Fermat sextic surface X\u2086\u00b2 \u2282 P\u00b3 the Picard number is 86 (85 primitive Hodge characters plus the hyperplane class). Shioda (1979) shows the 108 lines span only the 62-dimensional part carried by the 61 'standard' characters; Aoki (1987) constructs further curves (for p = 2 and p = 3) to reach the remaining characters, and Villaflor Loyola's period formula (Manuscripta Math.) identifies the primitive class of a complete-intersection curve with the class of a Jacobian determinant in the Griffiths Jacobian ring. The program computes, by that formula, the character support of each family and reports how many of the 85 nontrivial Hodge characters the lines and Aoki's two curve families cover together.",
       "references": [
         {
           "citation": "R. Villaflor Loyola, \"Periods of complete intersection algebraic cycles\", Manuscripta Math. (published online 2021; the program header gives 2022), arXiv:1812.03964.",
@@ -1314,7 +1314,7 @@
           "verification": "source-comment"
         },
         {
-          "citation": "N. Aoki, T. Shioda, \"Generators of the Néron-Severi group of a Fermat surface\" (1983).",
+          "citation": "N. Aoki, T. Shioda, \"Generators of the N\u00e9ron-Severi group of a Fermat surface\" (1983).",
           "verification": "source-comment"
         },
         {
@@ -1337,7 +1337,7 @@
       "kind": "mathematics",
       "purpose": "Sweep the supports of available p-standard cycles against Fermat-surface Hodge characters.",
       "algorithm": "Construct degree-dependent cyclotomic/radical towers, verify polynomial decompositions and union line/C/Y/Q supports across divisor levels; organize residual character orbits and bounded multiset witnesses.",
-      "domain": "MATH_FERMAT_DEGREE defaults 8 (header domain m≥4); eligible C levels are even, Y levels divisible by 3 and Q levels divisible by 4; MATH_WITNESS_K defaults 4.",
+      "domain": "MATH_FERMAT_DEGREE defaults 8 (header domain m\u22654); eligible C levels are even, Y levels divisible by 3 and Q levels divisible by 4; MATH_WITNESS_K defaults 4.",
       "arithmetic": "Exact sparse polynomial and extension-field arithmetic.",
       "validation": "JSON receipt reports C/Y/Q support and cover counts, divisor levels, missing characters/orbits, bounded inductive witnesses and no-witness counts; PASS checks support/Hodge/Galois consistency, not zero missing count.",
       "limitations": "The Q-family decomposition is checked as an exact polynomial identity; the earlier modular screen was a discovery method. The bounded witness search reports no witness only within its configured bound, which does not imply that no algebraic cycle exists.",
@@ -1403,7 +1403,7 @@
           "text": "(define inductive-count (sum (map (lambda (r) (if (caddr r) (cadr r) 0)) orbit-reports)))"
         }
       ],
-      "literature_review": "Aoki proves that for prime-power degree m the p-standard cycles (lines and his curve families) generate the Néron–Severi group of the Fermat surface X_m² over Q; for composite m his Theorem 1-3 also needs 'semi-standard' elements for which explicit subvarieties are known only in a few cases. The program measures the residual exactly for one chosen degree: the number of Hodge characters left uncovered by the supports of the lines and of the available curve families, each support computed from the Jacobian determinant of Villaflor Loyola's period formula.",
+      "literature_review": "Aoki proves that for prime-power degree m the p-standard cycles (lines and his curve families) generate the N\u00e9ron\u2013Severi group of the Fermat surface X_m\u00b2 over Q; for composite m his Theorem 1-3 also needs 'semi-standard' elements for which explicit subvarieties are known only in a few cases. The program measures the residual exactly for one chosen degree: the number of Hodge characters left uncovered by the supports of the lines and of the available curve families, each support computed from the Jacobian determinant of Villaflor Loyola's period formula.",
       "references": [
         {
           "citation": "R. Villaflor Loyola, \"Periods of complete intersection algebraic cycles\", Manuscripta Math. (published online 2021; the program header gives 2022), arXiv:1812.03964.",
@@ -1484,11 +1484,11 @@
       "source_sha256": "8f88b7dec7f8bc1362bd3c5b9d082a9c21b3c3ce5a5e99f90436a607ded6e172",
       "title": "Finite-group classifying spaces and state sums",
       "kind": "mathematics",
-      "purpose": "Connect explicit bar-complex homology, Q/Z cocycles and Dijkgraaf–Witten state sums.",
+      "purpose": "Connect explicit bar-complex homology, Q/Z cocycles and Dijkgraaf\u2013Witten state sums.",
       "algorithm": "Build nerve boundary matrices and integer Smith forms; test cocycles/coboundaries, enumerate flat colorings of branched Delta-complexes and pair cocycles with fundamental cycles.",
-      "domain": "Z/2, Z/3, (Z/2)² and S₃ homology cases; state sums on the supplied S³, RP³ and T³ complexes with the implemented groups/twists.",
+      "domain": "Z/2, Z/3, (Z/2)\u00b2 and S\u2083 homology cases; state sums on the supplied S\u00b3, RP\u00b3 and T\u00b3 complexes with the implemented groups/twists.",
       "arithmetic": "Exact bignum integer linear algebra, rational cocycles modulo 1 and exact sign phases.",
-      "validation": "Homology and twist counts, untwisted connection counts, lens/commuting-triple formulas, RP³ fundamental-class pairing and a wrong-orientation negative control are checked.",
+      "validation": "Homology and twist counts, untwisted connection counts, lens/commuting-triple formulas, RP\u00b3 fundamental-class pairing and a wrong-orientation negative control are checked.",
       "limitations": "Finite supplied complexes and group/twist sets delimit the computation; no universal classification of arbitrary manifolds or gauge groups is executed.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -1528,7 +1528,7 @@
           "text": "(check \"negative control -- the trivial coloring's chain is a boundary (its class is zero)\""
         }
       ],
-      "literature_review": "Dijkgraaf and Witten (1990) define a topological gauge theory for a finite group G twisted by a class ω ∈ H³(BG; U(1)) ≅ H³(BG; Q/Z), and give its partition function on a closed oriented 3-manifold as a state sum over flat G-connections weighted by ω evaluated on the tetrahedra; untwisted, Z(M) = |Hom(π₁M, G)|/|G|. The program computes the chain from the nerve of G (the bar construction, a model of BG) through integral homology and the twists to the state sums on S³, RP³ and T³, and checks each value against the closed formulas.",
+      "literature_review": "Dijkgraaf and Witten (1990) define a topological gauge theory for a finite group G twisted by a class \u03c9 \u2208 H\u00b3(BG; U(1)) \u2245 H\u00b3(BG; Q/Z), and give its partition function on a closed oriented 3-manifold as a state sum over flat G-connections weighted by \u03c9 evaluated on the tetrahedra; untwisted, Z(M) = |Hom(\u03c0\u2081M, G)|/|G|. The program computes the chain from the nerve of G (the bar construction, a model of BG) through integral homology and the twists to the state sums on S\u00b3, RP\u00b3 and T\u00b3, and checks each value against the closed formulas.",
       "references": [
         {
           "citation": "R. Dijkgraaf, E. Witten, \"Topological gauge theories and group cohomology\", Comm. Math. Phys. 129 (1990).",
@@ -1557,10 +1557,10 @@
       "source_sha256": "e6682f735bf5c10e428c6cab54203cdccba7a8217f8acecd63962945c4bf0f53",
       "title": "Cup products and Bockstein on finite-group nerves",
       "kind": "mathematics",
-      "purpose": "Compute ring information beyond cohomology dimensions and identify selected Dijkgraaf–Witten twists.",
-      "algorithm": "Normalized cochains of BG, coboundaries, Alexander–Whitney cup products and the Bockstein from core.homological; class tests over F_2/F_3 and the Q/Z coboundary test for cubic classes.",
-      "domain": "Z/2, Z/4, Z/3, (Z/2)² and (Z/2)³; selected products through degrees 3/4; all 127 nonzero combinations of seven surviving cubic twists.",
-      "arithmetic": "Exact arithmetic over F₂, F₃ and integers.",
+      "purpose": "Compute ring information beyond cohomology dimensions and identify selected Dijkgraaf\u2013Witten twists.",
+      "algorithm": "Normalized cochains of BG, coboundaries, Alexander\u2013Whitney cup products and the Bockstein from core.homological; class tests over F_2/F_3 and the Q/Z coboundary test for cubic classes.",
+      "domain": "Z/2, Z/4, Z/3, (Z/2)\u00b2 and (Z/2)\u00b3; selected products through degrees 3/4; all 127 nonzero combinations of seven surviving cubic twists.",
+      "arithmetic": "Exact arithmetic over F\u2082, F\u2083 and integers.",
       "validation": "Relations, independence, graded commutativity, Cartan/Bockstein comparisons and Q/Z twist nontriviality are asserted.",
       "limitations": "The finite degree computations support these stated relations; they are not an unlimited symbolic presentation proof for every degree or group.",
       "prerequisites": "Built eshkol-run and stdlib; core.simplicial and core.homological on the module path (ESHKOL_PATH=lib); native JIT or AOT.",
@@ -1597,7 +1597,7 @@
           "text": "(check \"negative control -- the zero cochain and the coboundary of a 2-cochain are Q/Z coboundaries\""
         }
       ],
-      "literature_review": "The classical ring structures H*(BZ/2; F₂) = F₂[x] and H*(BZ/p; F_p) = Λ[y] ⊗ F_p[x₂] for odd p, with x₂ = β(y) (Hatcher, Example 3.41 and §3.E), the Bockstein identity Sq¹ = β, and de Wild Propitius's identification (1995) of the type I, II, III Dijkgraaf–Witten cocycles on (Z/2)³ with cubic monomials, whose 7 independent classes give H³((Z/2)³; Q/Z) ≅ (Z/2)⁷.",
+      "literature_review": "The classical ring structures H*(BZ/2; F\u2082) = F\u2082[x] and H*(BZ/p; F_p) = \u039b[y] \u2297 F_p[x\u2082] for odd p, with x\u2082 = \u03b2(y) (Hatcher, Example 3.41 and \u00a73.E), the Bockstein identity Sq\u00b9 = \u03b2, and de Wild Propitius's identification (1995) of the type I, II, III Dijkgraaf\u2013Witten cocycles on (Z/2)\u00b3 with cubic monomials, whose 7 independent classes give H\u00b3((Z/2)\u00b3; Q/Z) \u2245 (Z/2)\u2077.",
       "references": [
         {
           "citation": "A. Hatcher, Algebraic Topology, Cambridge University Press (2002).",
@@ -1627,7 +1627,7 @@
       "kind": "mathematics",
       "purpose": "Separate the dihedral and quaternion groups using cup products.",
       "algorithm": "Cocycle bases from kernels of the normalized bar coboundary, cup products, Bocksteins and class tests over F_2 from core.homological.",
-      "domain": "D₄ (order eight, also called D₈) and Q₈, F₂ coefficients, degrees 0–3 and selected Bockstein operations.",
+      "domain": "D\u2084 (order eight, also called D\u2088) and Q\u2088, F\u2082 coefficients, degrees 0\u20133 and selected Bockstein operations.",
       "arithmetic": "Exact modular linear algebra and integer lifts.",
       "validation": "Dimensions (1,2,3,4)/(1,2,2,1), distinct quadratic/cubic relations, generators and cross-group negative controls are asserted.",
       "limitations": "Degree-limited computations do not independently establish every relation in the full infinite cohomology rings.",
@@ -1669,7 +1669,7 @@
           "text": "(check \"negative control -- a 2-cochain with a single nonzero entry on D_4 is not a cocycle\""
         }
       ],
-      "literature_review": "Adem and Milgram compute H*(D₈; F₂) = F₂[x, y, w]/(xy) with |x| = |y| = 1, |w| = 2, and H*(Q₈; F₂) = F₂[x, y, e]/(x² + xy + y², x²y + xy²) with |e| = 4. The two groups have the same abelianization and the same H¹, so the ring structure is what separates them; the program recovers the dimensions (1, 2, 3, 4) and (1, 2, 2, 1) through degree 3 and the two defining relations by cup products on the normalized bar complex.",
+      "literature_review": "Adem and Milgram compute H*(D\u2088; F\u2082) = F\u2082[x, y, w]/(xy) with |x| = |y| = 1, |w| = 2, and H*(Q\u2088; F\u2082) = F\u2082[x, y, e]/(x\u00b2 + xy + y\u00b2, x\u00b2y + xy\u00b2) with |e| = 4. The two groups have the same abelianization and the same H\u00b9, so the ring structure is what separates them; the program recovers the dimensions (1, 2, 3, 4) and (1, 2, 2, 1) through degree 3 and the two defining relations by cup products on the normalized bar complex.",
       "references": [
         {
           "citation": "A. Adem, R. J. Milgram, Cohomology of Finite Groups, 2nd ed., Springer (2004), Chapter IV.2.",
@@ -1695,9 +1695,9 @@
       "kind": "mathematics",
       "purpose": "Distinguish simply connected four-manifold models with equal mod-2 homology.",
       "algorithm": "Quotient the simplicial product of tetrahedron-boundary spheres by factor swap; glue connected sums by face tables; compute modular cohomology, cup forms and mapping-space state sums.",
-      "domain": "10-vertex/48-pentachoron CP² Delta-complex; S²×S² and the supplied CP² connected sums; target π₂=π₃=Z/2 with k equal to cup square.",
-      "arithmetic": "Exact finite incidence data, F₂ ranks and rational state-sum weights.",
-      "validation": "Cell counts, pseudomanifold/Euler/Betti checks, odd/even forms and state-sum versus fibration comparisons separate S²×S² from CP²#CP².",
+      "domain": "10-vertex/48-pentachoron CP\u00b2 Delta-complex; S\u00b2\u00d7S\u00b2 and the supplied CP\u00b2 connected sums; target \u03c0\u2082=\u03c0\u2083=Z/2 with k equal to cup square.",
+      "arithmetic": "Exact finite incidence data, F\u2082 ranks and rational state-sum weights.",
+      "validation": "Cell counts, pseudomanifold/Euler/Betti checks, odd/even forms and state-sum versus fibration comparisons separate S\u00b2\u00d7S\u00b2 from CP\u00b2#CP\u00b2.",
       "limitations": "The quotient is a Delta-complex, not a simplicial complex or minimal triangulation. The topology identifications follow the cited source.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -1737,7 +1737,7 @@
           "text": "(check \"the number of classes with x u x = 0 is 2^(b_2 - 1) for an odd form (a hyperplane, the kernel of the Wu class) and 2^b_2 for the even one\""
         }
       ],
-      "literature_review": "By Milnor (1958) and Whitehead (1949) the homotopy type of a simply connected closed 4-manifold is determined by its intersection form. S²×S² (even form) and CP²#CP² (odd form) have the same homology and the same 2-type K(Z², 2); the difference is Wu's class, the parity of the form. The program builds CP² combinatorially as the symmetric square Sym²(S²) of a tetrahedron boundary, forms connected sums, and shows that the mapping-space cardinality into the 3-type with π₂ = π₃ = Z/2 and k-invariant ι∪ι separates the two (1 against 1/2).",
+      "literature_review": "By Milnor (1958) and Whitehead (1949) the homotopy type of a simply connected closed 4-manifold is determined by its intersection form. S\u00b2\u00d7S\u00b2 (even form) and CP\u00b2#CP\u00b2 (odd form) have the same homology and the same 2-type K(Z\u00b2, 2); the difference is Wu's class, the parity of the form. The program builds CP\u00b2 combinatorially as the symmetric square Sym\u00b2(S\u00b2) of a tetrahedron boundary, forms connected sums, and shows that the mapping-space cardinality into the 3-type with \u03c0\u2082 = \u03c0\u2083 = Z/2 and k-invariant \u03b9\u222a\u03b9 separates the two (1 against 1/2).",
       "references": [
         {
           "citation": "J. Milnor, \"On simply connected 4-manifolds\" (1958).",
@@ -1748,7 +1748,7 @@
           "verification": "source-comment"
         },
         {
-          "citation": "W. Kühnel, T. F. Banchoff, \"The 9-vertex complex projective plane\", Math. Intelligencer 5 (1983).",
+          "citation": "W. K\u00fchnel, T. F. Banchoff, \"The 9-vertex complex projective plane\", Math. Intelligencer 5 (1983).",
           "verification": "source-comment"
         },
         {
@@ -1770,8 +1770,8 @@
       "title": "Maintained named-axis tensor contractions",
       "kind": "mathematics",
       "purpose": "Maintain a named-axis matrix product through simultaneous signed input changes and retain the prior version.",
-      "algorithm": "Compile a fixed contraction of two 2×2 inputs, then compare the maintained result with an independently calculated dense product for every output cell.",
-      "domain": "Two fixed 2×2 matrices with distinct named axes and dyadic floating-point values.",
+      "algorithm": "Compile a fixed contraction of two 2\u00d72 inputs, then compare the maintained result with an independently calculated dense product for every output cell.",
+      "domain": "Two fixed 2\u00d72 matrices with distinct named axes and dyadic floating-point values.",
       "arithmetic": "Native floating-point tensor cells. Integer-valued and dyadic cases are compared with strict equality because all displayed inputs, updates and results are exactly representable in binary64.",
       "validation": "Thirteen assertions compare every output cell with direct dense formulas before and after simultaneous signed edits and verify historical-version stability.",
       "limitations": "Small illustrative matrices only; no release measurement, general performance claim, or bound on total update allocation.",
@@ -1861,8 +1861,8 @@
       "purpose": "Show why a non-Leray cover needs derived sections rather than plain Cech sections.",
       "algorithm": "Sheaf and plain Cech cohomology from core.sheaf; the Cech/sheaf descent double complex and the cone of a map of sheaves as double complexes with signed total differential from core.homological; integral cohomology and a mod-2 cross-check.",
       "domain": "16-point torus model, a two-open non-Leray cover, constant and (-1,+1) local systems; multiplication-by-0/1/2/3 sheaf complexes.",
-      "arithmetic": "Exact integer matrices, Smith-form torsion and F₂/F₃ comparisons.",
-      "validation": "D²=0, torus/descent results, twisted torsion and cone answers are asserted; dropping the total-complex sign is a negative control.",
+      "arithmetic": "Exact integer matrices, Smith-form torsion and F\u2082/F\u2083 comparisons.",
+      "validation": "D\u00b2=0, torus/descent results, twisted torsion and cone answers are asserted; dropping the total-complex sign is a negative control.",
       "limitations": "The listed derived-section and torus-model checks apply to the finite models computed.",
       "prerequisites": "Built eshkol-run and stdlib; core.sheaf, core.ring and core.homological on the module path (ESHKOL_PATH=lib); native JIT or AOT.",
       "review_status": "source-inspected",
@@ -1918,14 +1918,14 @@
           "text": "       (equal? descent (list (list 0 1 '()) (list 1 2 '()) (list 2 1 '()) (list 3 0 '()))))"
         }
       ],
-      "literature_review": "Cohomological descent (Deligne, Théorie de Hodge III, §5.3): for any cover, the total complex of the Čech–sheaf double complex computes sheaf cohomology, whereas plain Čech cohomology does so only for a Leray cover. Hypercohomology of a complex of sheaves is invariant under quasi-isomorphism (Weibel §5.7). The program exhibits a non-Leray cover of the 16-point torus model on which plain Čech cohomology is wrong and descent is right, and computes hypercohomology of three two-term complexes.",
+      "literature_review": "Cohomological descent (Deligne, Th\u00e9orie de Hodge III, \u00a75.3): for any cover, the total complex of the \u010cech\u2013sheaf double complex computes sheaf cohomology, whereas plain \u010cech cohomology does so only for a Leray cover. Hypercohomology of a complex of sheaves is invariant under quasi-isomorphism (Weibel \u00a75.7). The program exhibits a non-Leray cover of the 16-point torus model on which plain \u010cech cohomology is wrong and descent is right, and computes hypercohomology of three two-term complexes.",
       "references": [
         {
-          "citation": "P. Deligne, \"Théorie de Hodge III\", Publ. Math. IHÉS 44 (1974), §5.3.",
+          "citation": "P. Deligne, \"Th\u00e9orie de Hodge III\", Publ. Math. IH\u00c9S 44 (1974), \u00a75.3.",
           "verification": "source-comment"
         },
         {
-          "citation": "SGA 4, Exposé V.7 (hypercovers).",
+          "citation": "SGA 4, Expos\u00e9 V.7 (hypercovers).",
           "verification": "source-comment"
         },
         {
@@ -1956,7 +1956,7 @@
       "kind": "mathematics",
       "purpose": "Compare Hodge dimensions with the span detected by the linear-cycle intersection matrix.",
       "algorithm": "Count Jacobian-ring monomials and Galois-closed characters; enumerate coordinate matchings/cycles; build exact intersection numbers and eliminate modulo a prime.",
-      "domain": "MATH_FERMAT_DEGREE m≥3 (default 4), MATH_FERMAT_DIM even 2 or 4 (default 2), MATH_FERMAT_PRIME prime (default 10007).",
+      "domain": "MATH_FERMAT_DEGREE m\u22653 (default 4), MATH_FERMAT_DIM even 2 or 4 (default 2), MATH_FERMAT_PRIME prime (default 10007).",
       "arithmetic": "Exact integer counts/intersections and finite-field matrix rank.",
       "validation": "Receipt compares Griffiths/Shioda counts, nonnegative gap and the modular rank against the Hodge dimension.",
       "limitations": "Rank modulo p lower-bounds rational rank. A zero gap together with the stated geometric upper bound certifies spanning for that parameter case; a positive gap only bounds the missing dimension and is not an exact rational-rank result. The conclusion depends on valid parameters and the cited geometric formulas.",
@@ -1998,7 +1998,7 @@
           "text": "(if (string=? verdict \"PASS\") (begin (display \"RESULT: ALL PASS\") (newline) (exit 0)) (begin (display \"RESULT: FAILURES DETECTED\") (newline) (exit 1)))"
         }
       ],
-      "literature_review": "For the Fermat variety X_m^n of even dimension n, the primitive Hodge numbers follow from Griffiths' Jacobian ring and, independently, from Shioda's character decomposition (1979); the rational Hodge classes are the Galois-closed characters of type (n/2, n/2) plus the power of the hyperplane class. Shioda's Theorem I shows the Hodge classes are algebraic when every Hodge character contains a pair aᵢ + aⱼ ≡ 0 (mod m). The program writes, for one (m, n), the Hodge dimension and the rank modulo a prime of the intersection matrix of the linear cycles xᵢ = ζxⱼ.",
+      "literature_review": "For the Fermat variety X_m^n of even dimension n, the primitive Hodge numbers follow from Griffiths' Jacobian ring and, independently, from Shioda's character decomposition (1979); the rational Hodge classes are the Galois-closed characters of type (n/2, n/2) plus the power of the hyperplane class. Shioda's Theorem I shows the Hodge classes are algebraic when every Hodge character contains a pair a\u1d62 + a\u2c7c \u2261 0 (mod m). The program writes, for one (m, n), the Hodge dimension and the rank modulo a prime of the intersection matrix of the linear cycles x\u1d62 = \u03b6x\u2c7c.",
       "references": [
         {
           "citation": "P. A. Griffiths, \"On the periods of certain rational integrals\", Ann. of Math. 90 (1969).",
@@ -2009,11 +2009,11 @@
           "verification": "source-comment"
         },
         {
-          "citation": "N. Aoki, T. Shioda, \"Generators of the Néron-Severi group of a Fermat surface\" (1983).",
+          "citation": "N. Aoki, T. Shioda, \"Generators of the N\u00e9ron-Severi group of a Fermat surface\" (1983).",
           "verification": "source-comment"
         },
         {
-          "citation": "W. Fulton, Intersection Theory, §6.3 (excess intersection).",
+          "citation": "W. Fulton, Intersection Theory, \u00a76.3 (excess intersection).",
           "verification": "source-comment"
         }
       ],
@@ -2066,7 +2066,7 @@
           "text": "(check \"lim^0 agrees with the limit of the constant functor computed categorically: one compatible family on each connected poset\""
         }
       ],
-      "literature_review": "The pointwise formulas for Kan extensions, Lan_F G(d) = colim over (c, Fc → d) of Gc and Ran_F G(d) = lim over (c, d → Fc) of Gc (Mac Lane X.3; Riehl §6.2), the unit/counit triangle identities of the adjunction Lan ⊣ F*, the Grothendieck construction of a presheaf of sets as a discrete fibration, and lim^n over a poset as the right derived functors of lim (Weibel §2.6). The program builds small categories from presentations and checks each statement on them.",
+      "literature_review": "The pointwise formulas for Kan extensions, Lan_F G(d) = colim over (c, Fc \u2192 d) of Gc and Ran_F G(d) = lim over (c, d \u2192 Fc) of Gc (Mac Lane X.3; Riehl \u00a76.2), the unit/counit triangle identities of the adjunction Lan \u22a3 F*, the Grothendieck construction of a presheaf of sets as a discrete fibration, and lim^n over a poset as the right derived functors of lim (Weibel \u00a72.6). The program builds small categories from presentations and checks each statement on them.",
       "references": [
         {
           "citation": "S. Mac Lane, Categories for the Working Mathematician, 2nd ed., Springer (1998).",
@@ -2077,7 +2077,7 @@
           "verification": "source-comment"
         },
         {
-          "citation": "A. Grothendieck, SGA 1, Exposé VI.",
+          "citation": "A. Grothendieck, SGA 1, Expos\u00e9 VI.",
           "verification": "source-comment"
         },
         {
@@ -2104,14 +2104,14 @@
     {
       "path": "examples/mathematics_finite_model_three_torus_gauge_theory.esk",
       "source_sha256": "1f0b3667858417a74aceb4aace7d4ab55c4f67a23eb6d4ebfb96f130ef0cfeb1",
-      "title": "Dijkgraaf–Witten on a finite three-torus",
+      "title": "Dijkgraaf\u2013Witten on a finite three-torus",
       "kind": "mathematics",
       "purpose": "Compare finite-space gauge-coloring sums with commuting-triple formulas.",
       "algorithm": "Enumerate the order complex, oriented fundamental cycle and spanning-tree gauge-fixed flat connections; evaluate cocycle weights.",
       "domain": "64-point product of three pseudocircles; 448 edges, 768 triangles, 384 tetrahedra; cyclic Z/2 and Z/3 cases.",
       "arithmetic": "Exact integer incidence/Smith-form calculations and rational cocycle phases.",
       "validation": "Integral torus cohomology, fundamental-cycle closure, flat-connection counts, sums 4/9, gauge invariance and non-cocycle negative controls are checked.",
-      "limitations": "These are finite group/complex calculations; they do not implement continuous Yang–Mills dynamics or all possible gauge groups.",
+      "limitations": "These are finite group/complex calculations; they do not implement continuous Yang\u2013Mills dynamics or all possible gauge groups.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
       "registrations": [
@@ -2150,7 +2150,7 @@
           "text": "(check \"negative control -- the delta-function weight changes under some single-vertex gauge change of some connection: a non-cocycle defines no invariant of the space\""
         }
       ],
-      "literature_review": "The untwisted Dijkgraaf–Witten invariant of T³ is |Hom(Z³, G)|/|G|, which for a cyclic group is |G|², and for a cyclic group every twist leaves it unchanged. McCord's theorem makes the product of three pseudocircles (a 64-point finite space) a model of T³ whose order complex triangulates it. The program evaluates the state sum on that 384-tetrahedron triangulation and checks it against the commuting-triple formula.",
+      "literature_review": "The untwisted Dijkgraaf\u2013Witten invariant of T\u00b3 is |Hom(Z\u00b3, G)|/|G|, which for a cyclic group is |G|\u00b2, and for a cyclic group every twist leaves it unchanged. McCord's theorem makes the product of three pseudocircles (a 64-point finite space) a model of T\u00b3 whose order complex triangulates it. The program evaluates the state sum on that 384-tetrahedron triangulation and checks it against the commuting-triple formula.",
       "references": [
         {
           "citation": "R. Dijkgraaf, E. Witten, \"Topological gauge theories and group cohomology\", Comm. Math. Phys. 129 (1990).",
@@ -2182,7 +2182,7 @@
       "algorithm": "Build integer restriction matrices as core.sheaf module presheaves on the site of opens, enumerate every cover, decide the sheaf condition on the generated sieves and compute the plus construction at the smallest covering sieve.",
       "domain": "Supplied pseudocircle open-set lattice; constant, separated and nonseparated free-abelian presheaves.",
       "arithmetic": "Exact integer linear algebra with torsion-aware kernels.",
-      "validation": "Functoriality, every-cover sheaf/separated conditions, unit-map ranks, idempotence and restoration of circle H¹ are checked.",
+      "validation": "Functoriality, every-cover sheaf/separated conditions, unit-map ranks, idempotence and restoration of circle H\u00b9 are checked.",
       "limitations": "The exhaustive quantifiers apply to this finite site. They are not a proof for arbitrary infinite sites.",
       "prerequisites": "Built eshkol-run and stdlib; core.sheaf on the module path (ESHKOL_PATH=lib); native JIT or AOT.",
       "review_status": "source-inspected",
@@ -2222,14 +2222,14 @@
           "text": "(check \"for the constant sheaf and for F^+ the cover computes (Z, Z): the sheafification restores H^1 of the circle\""
         }
       ],
-      "literature_review": "Sheafification by the plus construction (Mac Lane–Moerdijk III.5): F⁺ is separated, F⁺⁺ is a sheaf, and one application suffices when F is already separated. The program verifies the sheaf and separatedness conditions on every cover of every open of the pseudocircle's open-set lattice, with free-abelian-group presheaves and integer restriction matrices, and shows that the constant presheaf Z (separated but not a sheaf) loses H¹ of the circle, which sheafification restores.",
+      "literature_review": "Sheafification by the plus construction (Mac Lane\u2013Moerdijk III.5): F\u207a is separated, F\u207a\u207a is a sheaf, and one application suffices when F is already separated. The program verifies the sheaf and separatedness conditions on every cover of every open of the pseudocircle's open-set lattice, with free-abelian-group presheaves and integer restriction matrices, and shows that the constant presheaf Z (separated but not a sheaf) loses H\u00b9 of the circle, which sheafification restores.",
       "references": [
         {
           "citation": "S. Mac Lane, I. Moerdijk, Sheaves in Geometry and Logic, Springer (1992).",
           "verification": "source-comment"
         },
         {
-          "citation": "A. Grothendieck et al., SGA 4, Exposé II.3.",
+          "citation": "A. Grothendieck et al., SGA 4, Expos\u00e9 II.3.",
           "verification": "source-comment"
         },
         {
@@ -2253,7 +2253,7 @@
       "algorithm": "Form the cosimplicial-replacement cochain matrices of core.sheaf poset modules and compute Smith forms; Cech complexes of covers come from the same library's sections over down-sets.",
       "domain": "4-point pseudocircle, 6-point pseudo-2-sphere, a cone and 16-point torus; constant and sign-monodromy integer local systems.",
       "arithmetic": "Exact integer matrices/Smith normal forms.",
-      "validation": "Functor laws, differential squares, constant/twisted groups and Leray Cech agreement are asserted; a partial cover gives the wrong H¹ as a negative control.",
+      "validation": "Functor laws, differential squares, constant/twisted groups and Leray Cech agreement are asserted; a partial cover gives the wrong H\u00b9 as a negative control.",
       "limitations": "The comparisons apply to the listed finite models and coefficient systems; non-Leray covers require the separate descent construction.",
       "prerequisites": "Built eshkol-run and stdlib; core.sheaf on the module path (ESHKOL_PATH=lib); native JIT or AOT.",
       "review_status": "source-inspected",
@@ -2293,7 +2293,7 @@
           "text": "(check \"negative control -- two of the four opens cover only 12 of the 16 points, and the Cech H^1 of that partial cover has rank 1 (an annulus), not 2\""
         }
       ],
-      "literature_review": "McCord (1966): a finite T₀ space is weakly equivalent to the order complex of its poset, so the pseudocircle (4 points) and the pseudo-2-sphere (6 points) have the cohomology of S¹ and S². Sheaf cohomology on a finite space is the derived limit over the poset (Bousfield–Kan XI.6–7), and Čech cohomology computes it on a Leray cover (Bredon III.4). The program computes these with integer coefficients, so torsion from local systems (monodromy −1) is visible.",
+      "literature_review": "McCord (1966): a finite T\u2080 space is weakly equivalent to the order complex of its poset, so the pseudocircle (4 points) and the pseudo-2-sphere (6 points) have the cohomology of S\u00b9 and S\u00b2. Sheaf cohomology on a finite space is the derived limit over the poset (Bousfield\u2013Kan XI.6\u20137), and \u010cech cohomology computes it on a Leray cover (Bredon III.4). The program computes these with integer coefficients, so torsion from local systems (monodromy \u22121) is visible.",
       "references": [
         {
           "citation": "M. C. McCord, \"Singular homology groups and homotopy groups of finite topological spaces\", Duke Math. J. 33 (1966).",
@@ -2328,9 +2328,9 @@
       "kind": "mathematics",
       "purpose": "Detect a second Postnikov k-invariant through mapping-space counts.",
       "algorithm": "S^4, RP^4 and S^2 x S^2 as simplicial sets of core.simplicial (boundary, cross-polytope quotient, Eilenberg-Zilber product); mod-2 cochain complexes, cup squares and class tests of core.homological; twisted-cochain state sum and fibration formula counts.",
-      "domain": "Supplied S⁴, RP⁴ and S²×S² Delta-complexes; π₂=π₃=Z/2, trivial π₁; k=0 versus cup square.",
+      "domain": "Supplied S\u2074, RP\u2074 and S\u00b2\u00d7S\u00b2 Delta-complexes; \u03c0\u2082=\u03c0\u2083=Z/2, trivial \u03c0\u2081; k=0 versus cup square.",
       "arithmetic": "Exact modular linear algebra and rational cardinalities.",
-      "validation": "Face closure, δ²=0, Betti numbers, cup-square obstructions and equality of two cardinality routes are checked.",
+      "validation": "Face closure, \u03b4\u00b2=0, Betti numbers, cup-square obstructions and equality of two cardinality routes are checked.",
       "limitations": "The computation is bounded by the target 3-type and supplied finite complexes; the manifold/model identifications use the cited results.",
       "prerequisites": "Built eshkol-run and stdlib; core.simplicial and core.homological on the module path (ESHKOL_PATH=lib); native JIT or AOT.",
       "review_status": "source-inspected",
@@ -2374,7 +2374,7 @@
           "text": "(check \"the second k-invariant is seen by RP^4 and only there: its value halves (x^2 fails to lift, since x^4 is not zero), S^4 and S^2 x S^2 keep their k = 0 values\""
         }
       ],
-      "literature_review": "Serre (1953): H*(K(Z/2, n); Z/2) is polynomial on admissible Steenrod squares; in particular Sq²ι₂ = ι₂ ∪ ι₂ spans H⁴(K(Z/2, 2); Z/2), so the 3-type with π₂ = π₃ = Z/2 and k-invariant ι∪ι exists. A map X → P lifts a class x ∈ H²(X; Z/2) exactly when x∪x = 0 (Hatcher §4.3), so on a 4-manifold the second k-invariant sees the intersection form mod 2. The program computes the mapping-space cardinality by a cochain state sum and by the Postnikov fibration formula on S⁴, RP⁴ and S²×S².",
+      "literature_review": "Serre (1953): H*(K(Z/2, n); Z/2) is polynomial on admissible Steenrod squares; in particular Sq\u00b2\u03b9\u2082 = \u03b9\u2082 \u222a \u03b9\u2082 spans H\u2074(K(Z/2, 2); Z/2), so the 3-type with \u03c0\u2082 = \u03c0\u2083 = Z/2 and k-invariant \u03b9\u222a\u03b9 exists. A map X \u2192 P lifts a class x \u2208 H\u00b2(X; Z/2) exactly when x\u222ax = 0 (Hatcher \u00a74.3), so on a 4-manifold the second k-invariant sees the intersection form mod 2. The program computes the mapping-space cardinality by a cochain state sum and by the Postnikov fibration formula on S\u2074, RP\u2074 and S\u00b2\u00d7S\u00b2.",
       "references": [
         {
           "citation": "M. M. Postnikov (1951).",
@@ -2397,7 +2397,7 @@
           "verification": "source-comment"
         },
         {
-          "citation": "S. Eilenberg, S. Mac Lane, \"On the groups H(Π, n)\" (1953–54).",
+          "citation": "S. Eilenberg, S. Mac Lane, \"On the groups H(\u03a0, n)\" (1953\u201354).",
           "verification": "source-comment"
         }
       ],
@@ -2457,7 +2457,7 @@
       ],
       "references": [
         {
-          "citation": "A. Grothendieck, J. Dieudonné, \"Éléments de géométrie algébrique I\", Publ. Math. IHÉS 4 (1960).",
+          "citation": "A. Grothendieck, J. Dieudonn\u00e9, \"\u00c9l\u00e9ments de g\u00e9om\u00e9trie alg\u00e9brique I\", Publ. Math. IH\u00c9S 4 (1960).",
           "verification": "source-comment"
         },
         {
@@ -2490,7 +2490,7 @@
       "title": "Explicit 512-cap in AG(8,3)",
       "kind": "mathematics",
       "purpose": "Verify a supplied public cap-set construction.",
-      "algorithm": "Enumerate 3⁸ vectors, select the construction classes and test the third point on every affine line determined by an unordered cap-point pair.",
+      "algorithm": "Enumerate 3\u2078 vectors, select the construction classes and test the third point on every affine line determined by an unordered cap-point pair.",
       "domain": "AG(8,3); fixed construction with 512 points and 130816 unordered pairs.",
       "arithmetic": "Exact integer coordinates modulo 3.",
       "validation": "Ambient and cap cardinalities and exhaustive absence of a third cap point establish the finite no-three-collinear property. How the verdict is read: the program prints one `PASS:`/`FAIL:` line per check, `Passed:`/`Failed:` counts and a final `RESULT: ALL PASS` or `RESULT: FAILURES DETECTED`; the verdict is the program's `RESULT:` line, and the measurements below read it. The process also exits 0 on `RESULT: ALL PASS` and 1 on `RESULT: FAILURES DETECTED`, so a failing check is a nonzero exit as well as a printed line.",
@@ -2533,10 +2533,10 @@
           "text": "(check \"512-point witness is a cap in AG(8,3)\""
         }
       ],
-      "literature_review": "Romera-Paredes et al. (Nature, 2024) used FunSearch — an LLM-guided evolutionary search over programs — to find a cap set of size 512 in F₃⁸ (AG(8,3)), larger than the previously best known 496. A cap set has no three collinear points (no x, y, z distinct with x + y + z ≡ 0). The program rebuilds the published 512-point witness from its explicit construction and checks the cap property exhaustively.",
+      "literature_review": "Romera-Paredes et al. (Nature, 2024) used FunSearch \u2014 an LLM-guided evolutionary search over programs \u2014 to find a cap set of size 512 in F\u2083\u2078 (AG(8,3)), larger than the previously best known 496. A cap set has no three collinear points (no x, y, z distinct with x + y + z \u2261 0). The program rebuilds the published 512-point witness from its explicit construction and checks the cap property exhaustively.",
       "references": [
         {
-          "citation": "B. Romera-Paredes, M. Barekatain, A. Novikov et al., \"Mathematical discoveries from program search with large language models\", Nature 625, 468–475 (2024).",
+          "citation": "B. Romera-Paredes, M. Barekatain, A. Novikov et al., \"Mathematical discoveries from program search with large language models\", Nature 625, 468\u2013475 (2024).",
           "link": "https://doi.org/10.1038/s41586-023-06924-6",
           "verification": "checked"
         },
@@ -2559,7 +2559,7 @@
       "kind": "mathematics",
       "purpose": "Compare torsion homology and twisted-double invariants across small groups.",
       "algorithm": "Groups and BG from core.simplicial, normalized and Moore bar complexes with Smith-form homology from core.homological, cocycle coboundaries, and state sums as folds over the simplicial maps from Delta-complexes to BG; commuting-triple and centralizer-class counts.",
-      "domain": "All five order-eight groups (Z/8, Z/4×Z/2, (Z/2)³, D₄, Q₈), plus S₃ and normalization controls Z/2/Z/3; degrees through H₃.",
+      "domain": "All five order-eight groups (Z/8, Z/4\u00d7Z/2, (Z/2)\u00b3, D\u2084, Q\u2088), plus S\u2083 and normalization controls Z/2/Z/3; degrees through H\u2083.",
       "arithmetic": "Exact bignum integer/rational arithmetic.",
       "validation": "Homology/twist counts, the type-III torus value 22 versus untwisted 64, manifold state sums and orientation/edge negative controls are asserted.",
       "limitations": "The equal count 22 does not by itself prove equivalence of entire braided categories; expensive dense Smith forms have explicit source-versioned CTest budgets.",
@@ -2601,7 +2601,7 @@
           "text": "(check \"negative control -- swapping two edges of one tetrahedron of S^3 breaks Z(S^3) = 1/8 for D_4 and for the type III theory\""
         }
       ],
-      "literature_review": "The integral homology of the five groups of order eight through degree 3 (Brown, Cohomology of Groups: Künneth, Schur multipliers, and the periodicity of Q₈), the resulting counts |H³(G; Q/Z)| = |H₃(G; Z)| of Dijkgraaf–Witten twists, and de Wild Propitius's observation that the type-III twist of (Z/2)³ produces a non-abelian twisted quantum double D^ω((Z/2)³) with 22 simple objects, the number for the untwisted doubles of D₄ and Q₈ (Dijkgraaf–Pasquier–Roche).",
+      "literature_review": "The integral homology of the five groups of order eight through degree 3 (Brown, Cohomology of Groups: K\u00fcnneth, Schur multipliers, and the periodicity of Q\u2088), the resulting counts |H\u00b3(G; Q/Z)| = |H\u2083(G; Z)| of Dijkgraaf\u2013Witten twists, and de Wild Propitius's observation that the type-III twist of (Z/2)\u00b3 produces a non-abelian twisted quantum double D^\u03c9((Z/2)\u00b3) with 22 simple objects, the number for the untwisted doubles of D\u2084 and Q\u2088 (Dijkgraaf\u2013Pasquier\u2013Roche).",
       "references": [
         {
           "citation": "K. S. Brown, Cohomology of Groups, Graduate Texts in Mathematics 87, Springer (1982).",
@@ -2633,8 +2633,8 @@
       "algorithm": "Parse a group specification, build the group with core.simplicial and compute the integral homology of BG with core.homological (Smith normal form of core.integer_linalg).",
       "domain": "MATH_GROUP defaults cyclic:2; cyclic:N, product:N,M[,K], dihedral:N (order 2N), quaternion, symmetric:3, alternating:4; MATH_DEGREE defaults 3.",
       "arithmetic": "Exact integer matrices and JSON integer/torsion fields.",
-      "validation": "Self-check verdict and H₀…H_degree data are emitted; |H₃| is reported when that degree is computed. How the verdict is read: the single output line is a JSON receipt whose `verdict` field is `PASS` or `FAIL`, and the exit status is 0 or 1 accordingly (2 for an unknown group spec); there is no `RESULT:` line, which is why the measured status is `RAN-OK` with the JSON quoted verbatim.",
-      "limitations": "Cost grows as (|G|−1)^k for the degree-k boundary; the header gives degree 3 as practical to order 9 and degree 2 to order 16 with the dense elimination. The measured run below is for the default parameters (cyclic:2, degree 3); a receipt for any other group is a separate run.",
+      "validation": "Self-check verdict and H\u2080\u2026H_degree data are emitted; |H\u2083| is reported when that degree is computed. How the verdict is read: the single output line is a JSON receipt whose `verdict` field is `PASS` or `FAIL`, and the exit status is 0 or 1 accordingly (2 for an unknown group spec); there is no `RESULT:` line, which is why the measured status is `RAN-OK` with the JSON quoted verbatim.",
+      "limitations": "Cost grows as (|G|\u22121)^k for the degree-k boundary; the header gives degree 3 as practical to order 9 and degree 2 to order 16 with the dense elimination. The measured run below is for the default parameters (cyclic:2, degree 3); a receipt for any other group is a separate run.",
       "prerequisites": "Built eshkol-run and stdlib; core.simplicial and core.homological on the module path (ESHKOL_PATH=lib); native JIT or AOT.",
       "review_status": "source-inspected",
       "registrations": [],
@@ -2656,7 +2656,7 @@
           "text": "(exit (if ok 0 1))"
         }
       ],
-      "literature_review": "Integral homology of the classifying space BG of a finite group, H_n(BG; Z) = H_n(G; Z), computed from the normalized bar resolution (Brown, Cohomology of Groups, I.5); |H₃(G; Z)| = |H³(G; Q/Z)| counts the Dijkgraaf–Witten twists of G. The program has no source-comment bibliography of its own; it is the parametric companion of the order-eight program, whose results it is compared against.",
+      "literature_review": "Integral homology of the classifying space BG of a finite group, H_n(BG; Z) = H_n(G; Z), computed from the normalized bar resolution (Brown, Cohomology of Groups, I.5); |H\u2083(G; Z)| = |H\u00b3(G; Q/Z)| counts the Dijkgraaf\u2013Witten twists of G. The program has no source-comment bibliography of its own; it is the parametric companion of the order-eight program, whose results it is compared against.",
       "references": [
         {
           "citation": "K. S. Brown, Cohomology of Groups, Graduate Texts in Mathematics 87, Springer (1982).",
@@ -2678,7 +2678,7 @@
       "kind": "mathematics",
       "purpose": "Compare the rational Hodge space with the span of explicit planes.",
       "algorithm": "Count Jacobian-ring and character Hodge data; enumerate 960 planes, exact excess-intersection numbers and their Gram rank modulo 10007.",
-      "domain": "X₄⁴ in P⁵; quartic/quintic/sextic surface comparison cases with 48/75/108 lines.",
+      "domain": "X\u2084\u2074 in P\u2075; quartic/quintic/sextic surface comparison cases with 48/75/108 lines.",
       "arithmetic": "Exact integer/rational combinatorics and modular rank.",
       "validation": "The checked rank 142 reaches the stated Hodge upper bound; surface cases distinguish line spans 20,37,62 from their corresponding Hodge dimensions.",
       "limitations": "For the fourfold the lower/upper-rank sandwich is a spanning certificate under the cited geometric formulas. It is not a proof of the Hodge conjecture for every variety; the sextic line gap is real.",
@@ -2720,7 +2720,7 @@
           "text": "(check \"Griffiths and Shioda agree on the quartic, quintic and sextic surfaces: h^{2,0}, h^{1,1}_prim, h^{0,2} = (1, 19, 1), (4, 44, 4), (10, 85, 10)\""
         }
       ],
-      "literature_review": "For the Fermat quartic fourfold X₄⁴ ⊂ P⁵, Shioda's Theorem I (Math. Ann. 245, 1979) implies that every rational Hodge class is algebraic, because every Hodge character contains a pair aᵢ + aⱼ ≡ 0 (mod 4). The program makes this explicit: it computes the Hodge numbers twice (Griffiths' Jacobian ring and Shioda's characters), enumerates the 960 planes on X, computes their 960×960 intersection matrix from excess-intersection numbers, and shows its rank is 142 = dim of the space of rational Hodge classes, so the planes span every Hodge class. It repeats the line computation on the Fermat quartic, quintic and sextic surfaces.",
+      "literature_review": "For the Fermat quartic fourfold X\u2084\u2074 \u2282 P\u2075, Shioda's Theorem I (Math. Ann. 245, 1979) implies that every rational Hodge class is algebraic, because every Hodge character contains a pair a\u1d62 + a\u2c7c \u2261 0 (mod 4). The program makes this explicit: it computes the Hodge numbers twice (Griffiths' Jacobian ring and Shioda's characters), enumerates the 960 planes on X, computes their 960\u00d7960 intersection matrix from excess-intersection numbers, and shows its rank is 142 = dim of the space of rational Hodge classes, so the planes span every Hodge class. It repeats the line computation on the Fermat quartic, quintic and sextic surfaces.",
       "references": [
         {
           "citation": "P. A. Griffiths, \"On the periods of certain rational integrals\", Ann. of Math. 90 (1969).",
@@ -2731,15 +2731,15 @@
           "verification": "source-comment"
         },
         {
-          "citation": "N. Aoki, T. Shioda, \"Generators of the Néron-Severi group of a Fermat surface\" (1983).",
+          "citation": "N. Aoki, T. Shioda, \"Generators of the N\u00e9ron-Severi group of a Fermat surface\" (1983).",
           "verification": "source-comment"
         },
         {
-          "citation": "W. Fulton, Intersection Theory, §6.3 (excess intersection).",
+          "citation": "W. Fulton, Intersection Theory, \u00a76.3 (excess intersection).",
           "verification": "source-comment"
         },
         {
-          "citation": "A. Weil (1949); N. Katz, P. Deligne, SGA 4½ (Fermat varieties and Jacobi sums).",
+          "citation": "A. Weil (1949); N. Katz, P. Deligne, SGA 4\u00bd (Fermat varieties and Jacobi sums).",
           "verification": "source-comment"
         }
       ],
@@ -2827,9 +2827,9 @@
       "title": "Local oscillatory IPM velocity expansion",
       "kind": "mathematics",
       "purpose": "Derive and cross-check coefficients of a local Fourier-multiplier expansion.",
-      "algorithm": "Differentiate the rational symbol σ(ξ)=ξ₁/|ξ|² and independently solve the local closure recursion; assemble oscillatory truncated velocities and residuals.",
-      "domain": "Polynomial envelopes f-main/f-even/f-mixed at (x,y)=(1/2,−1/3), base wavevector (b,a)=(4/5,3/5), Kmax=4; source also checks non-unit wavevectors and symmetry variants.",
-      "arithmetic": "Exact rational coefficient algebra; the 2π normalization is handled separately as stated in the source.",
+      "algorithm": "Differentiate the rational symbol \u03c3(\u03be)=\u03be\u2081/|\u03be|\u00b2 and independently solve the local closure recursion; assemble oscillatory truncated velocities and residuals.",
+      "domain": "Polynomial envelopes f-main/f-even/f-mixed at (x,y)=(1/2,\u22121/3), base wavevector (b,a)=(4/5,3/5), Kmax=4; source also checks non-unit wavevectors and symmetry variants.",
+      "arithmetic": "Exact rational coefficient algebra; the 2\u03c0 normalization is handled separately as stated in the source.",
       "validation": "Coefficient parity, two-route agreement, closure/divergence through the requested finite order and perturbed-symbol/coefficient/envelope negative controls are asserted.",
       "limitations": "Checks a finite formal asymptotic expansion, not the full analytic error estimate, existence of singular solutions or an infinite-order convergence theorem. Normalization follows the cited source.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
@@ -2870,10 +2870,10 @@
           "text": "(check \"negative control -- with an odd part added to f, u^3 is no longer odd\""
         }
       ],
-      "literature_review": "Córdoba and Martínez-Zoroa (arXiv:2410.22920, v3 2025) prove finite-time singularity formation for smooth solutions of the 2D incompressible porous media equation with a smooth source. Section 2 expands the velocity operator V(w) = ∫ h₁/|h|² w(x+h) dh on an oscillatory density f(x) sin(N(bx₁ + ax₂) + Θ) in powers of 1/N, with constants c^s_{i,j}, c^c_{i,j} whose existence, parity (Remark 4) and two leading values (Lemma 2.6) the paper proves. The program obtains every constant in closed form from the Fourier symbol of V and checks the expansion order by order.",
+      "literature_review": "C\u00f3rdoba and Mart\u00ednez-Zoroa (arXiv:2410.22920, v3 2025) prove finite-time singularity formation for smooth solutions of the 2D incompressible porous media equation with a smooth source. Section 2 expands the velocity operator V(w) = \u222b h\u2081/|h|\u00b2 w(x+h) dh on an oscillatory density f(x) sin(N(bx\u2081 + ax\u2082) + \u0398) in powers of 1/N, with constants c^s_{i,j}, c^c_{i,j} whose existence, parity (Remark 4) and two leading values (Lemma 2.6) the paper proves. The program obtains every constant in closed form from the Fourier symbol of V and checks the expansion order by order.",
       "references": [
         {
-          "citation": "D. Córdoba, L. Martínez-Zoroa, \"Finite time singularities of smooth solutions for the 2D incompressible porous media (IPM) equation with a smooth source\", arXiv:2410.22920 (v1 Oct 2024, v3 Feb 2025).",
+          "citation": "D. C\u00f3rdoba, L. Mart\u00ednez-Zoroa, \"Finite time singularities of smooth solutions for the 2D incompressible porous media (IPM) equation with a smooth source\", arXiv:2410.22920 (v1 Oct 2024, v3 Feb 2025).",
           "link": "https://arxiv.org/abs/2410.22920",
           "verification": "checked"
         }
@@ -2893,10 +2893,10 @@
       "kind": "mathematics",
       "purpose": "Verify the explicit map, finite fibers and determinant identities supplied by the cited paper.",
       "algorithm": "Compute P,Q,R and cubic/discriminant fiber data; use reverse AD through a closure factory and independent explicit partials on an exact degree grid.",
-      "domain": "Three rational preimages of (-1/4,0,0); a 9×8×3 determinant grid with coordinate degree bounds (8,7,2); two Theorem-5.1 parameter cases.",
+      "domain": "Three rational preimages of (-1/4,0,0); a 9\u00d78\u00d73 determinant grid with coordinate degree bounds (8,7,2); two Theorem-5.1 parameter cases.",
       "arithmetic": "Exact rational polynomial/fiber checks; AD carrier checks use tolerance 1e-9, including rational-input vectors.",
       "validation": "The over-degree grid certifies the polynomial determinant identity globally, while the AD comparisons remain numerical. The supplied rational preimages are checked explicitly. How the verdict is read: the program prints one `PASS:`/`FAIL:` line per check, `Passed:`/`Failed:` counts and a final `RESULT: ALL PASS` or `RESULT: FAILURES DETECTED`; the verdict is the program's `RESULT:` line, and the measurements below read it. The process also exits 0 on `RESULT: ALL PASS` and 1 on `RESULT: FAILURES DETECTED`, so a failing check is a nonzero exit as well as a printed line.",
-      "limitations": "The exact degree-grid determinant certificate and tolerance-based AD comparisons have different scopes. Interpreting the construction as a real or complex Jacobian conjecture counterexample depends on the paper’s domain and hypotheses.",
+      "limitations": "The exact degree-grid determinant certificate and tolerance-based AD comparisons have different scopes. Interpreting the construction as a real or complex Jacobian conjecture counterexample depends on the paper\u2019s domain and hypotheses.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
       "registrations": [
@@ -2935,7 +2935,7 @@
           "text": "(check \"Theorem 5.1 family determinant lambda=-1,a=2,c=1\""
         }
       ],
-      "literature_review": "The research note \"A counterexample to the Jacobian conjecture\" (dated July 20, 2026) verifies that the polynomial map F = (P, Q, R): C³ → C³ with P = (1+xy)³z + y²(1+xy)(4+3xy), Q = y + 3x(1+xy)²z + 3xy²(4+3xy), R = 2x − 3x²y − x³z has det Jac F ≡ −2 (a Keller map) and that F(0, 0, −1/4) = F(1, −3/2, 13/2) = F(−1, 3/2, 13/2) = (−1/4, 0, 0) (Theorem 3.1), so F is not injective and hence not a polynomial automorphism; by stabilization this gives counterexamples in every dimension n ≥ 3. The note credits the explicit formula to an announcement by L. Alpöge. Theorem 5.1 gives a family F_{λ,a,c,H} with the same mechanism. The program checks the map, the three-point fiber, the binary-cubic fiber description, the discriminant fiber counts, the determinant identity and two members of the Theorem 5.1 family.",
+      "literature_review": "The research note \"A counterexample to the Jacobian conjecture\" (dated July 20, 2026) verifies that the polynomial map F = (P, Q, R): C\u00b3 \u2192 C\u00b3 with P = (1+xy)\u00b3z + y\u00b2(1+xy)(4+3xy), Q = y + 3x(1+xy)\u00b2z + 3xy\u00b2(4+3xy), R = 2x \u2212 3x\u00b2y \u2212 x\u00b3z has det Jac F \u2261 \u22122 (a Keller map) and that F(0, 0, \u22121/4) = F(1, \u22123/2, 13/2) = F(\u22121, 3/2, 13/2) = (\u22121/4, 0, 0) (Theorem 3.1), so F is not injective and hence not a polynomial automorphism; by stabilization this gives counterexamples in every dimension n \u2265 3. The note credits the explicit formula to an announcement by L. Alp\u00f6ge. Theorem 5.1 gives a family F_{\u03bb,a,c,H} with the same mechanism. The program checks the map, the three-point fiber, the binary-cubic fiber description, the discriminant fiber counts, the determinant identity and two members of the Theorem 5.1 family.",
       "references": [
         {
           "citation": "\"A counterexample to the Jacobian conjecture\", research note dated July 20, 2026 (the extracted PDF text carries no author line).",
@@ -2961,12 +2961,12 @@
     },
     {
       "path": "examples/mathematics_kan_complexes_horns.esk",
-      "source_sha256": "4648c17f6f62506e57063aa399163d50e42db4f1d8a394ea0df163089d97755d",
+      "source_sha256": "94a0bca16d527d87a0824ee022c1d683f33a4c79da2e6f97c54f9016bbbf1860",
       "title": "Horn fillers and low homotopy groups",
       "kind": "mathematics",
       "purpose": "Compare 2-group nerves with a poset nerve using explicit horns.",
       "algorithm": "Build crossed-module nerves and the pseudocircle nerve with core.simplicial, enumerate every compatible horn and count its fillers, compute Kan's homotopy relation and the pi_1 product from fillers.",
-      "domain": "Four supplied finite crossed-module nerves and the pseudocircle category; horns in dimensions 2/3 and π₁/π₂.",
+      "domain": "Four supplied finite crossed-module nerves and the pseudocircle category; horns in dimensions 2/3 and \u03c0\u2081/\u03c0\u2082.",
       "arithmetic": "Exact finite enumeration and modular group labels.",
       "validation": "Compatible horn counts, inner versus outer horn distinction, equivalence relations, kernel/cokernel homotopy sizes and Latin-square products are asserted.",
       "limitations": "Poset and low-homotopy checks are finite; broader Kan interpretations use the cited nerve theory. Horns are enumerated in dimensions 2 and 3 only.",
@@ -3016,7 +3016,7 @@
           "text": "(check \"2-horns have exactly |M| fillers (the third edge ranges over a coset of the image of d, the 2-cell over its kernel): 2, 1, 2, 4\""
         }
       ],
-      "literature_review": "A simplicial set is a Kan complex when every horn has a filler (Kan 1958); it is a quasi-category when every inner horn does, and a quasi-category is Kan exactly when it is a groupoid (Joyal 2002). The nerve of a 2-groupoid has unique fillers for horns of dimension ≥ 3 (Duskin 2002), and Kan's combinatorial homotopy groups of the nerve of a crossed module M → N are π₁ = coker and π₂ = ker. The program counts horns and fillers on four 2-group nerves and on the nerve of the pseudocircle poset.",
+      "literature_review": "A simplicial set is a Kan complex when every horn has a filler (Kan 1958); it is a quasi-category when every inner horn does, and a quasi-category is Kan exactly when it is a groupoid (Joyal 2002). The nerve of a 2-groupoid has unique fillers for horns of dimension \u2265 3 (Duskin 2002), and Kan's combinatorial homotopy groups of the nerve of a crossed module M \u2192 N are \u03c0\u2081 = coker and \u03c0\u2082 = ker. The program counts horns and fillers on four 2-group nerves and on the nerve of the pseudocircle poset.",
       "references": [
         {
           "citation": "D. M. Kan, \"A combinatorial definition of homotopy groups\", Ann. of Math. 67 (1958).",
@@ -3055,7 +3055,7 @@
       "algorithm": "Use shared exact cyclotomic coefficients; build twisted boundary matrices, greedily choose pivot blocks, multiply alternating determinants and compare torsions under units, inversion and Galois conjugation.",
       "domain": "Seven lens cases (5,1),(5,2),(5,3),(7,1),(7,2),(7,4),(7,6).",
       "arithmetic": "Exact rational power-basis arithmetic through core.cyclotomic; every scalar result is checked for exactness.",
-      "validation": "Acyclicity, norms p² or p⁻², agreement with the implemented lens formula and distinctions among the cases are asserted.",
+      "validation": "Acyclicity, norms p\u00b2 or p\u207b\u00b2, agreement with the implemented lens formula and distinctions among the cases are asserted.",
       "limitations": "The computed invariant plus cited classification criteria support the stated lens-space comparisons; do not infer arbitrary manifold classification or numerical root approximations.",
       "prerequisites": "Built eshkol-run and stdlib including core.cyclotomic; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -3095,14 +3095,14 @@
           "text": "(check \"tau is invariant under the choice of root of unity up to Galois: each tau matches its own conjugate under zeta -> zeta^2\""
         }
       ],
-      "literature_review": "Reidemeister (1935) and Franz (1935) classified lens spaces up to homeomorphism by torsion: L(p, q) ≅ L(p, q′) iff q′ ≡ ±q^{±1} (mod p), and τ(L(p, q)) = (ζ − 1)(ζ^r − 1) up to ±ζ^k with rq ≡ 1 (mod p) (Milnor, Whitehead torsion §12; Turaev, Thm. 2.2 and §10). L(7, 1) and L(7, 2) are homotopy equivalent but not homeomorphic — the classical example that torsion sees and homotopy invariants cannot. The program computes τ in Q(ζ_p) for seven lens complexes.",
+      "literature_review": "Reidemeister (1935) and Franz (1935) classified lens spaces up to homeomorphism by torsion: L(p, q) \u2245 L(p, q\u2032) iff q\u2032 \u2261 \u00b1q^{\u00b11} (mod p), and \u03c4(L(p, q)) = (\u03b6 \u2212 1)(\u03b6^r \u2212 1) up to \u00b1\u03b6^k with rq \u2261 1 (mod p) (Milnor, Whitehead torsion \u00a712; Turaev, Thm. 2.2 and \u00a710). L(7, 1) and L(7, 2) are homotopy equivalent but not homeomorphic \u2014 the classical example that torsion sees and homotopy invariants cannot. The program computes \u03c4 in Q(\u03b6_p) for seven lens complexes.",
       "references": [
         {
-          "citation": "K. Reidemeister, \"Homotopieringe und Linsenräume\", Abh. Math. Sem. Hamburg 11 (1935).",
+          "citation": "K. Reidemeister, \"Homotopieringe und Linsenr\u00e4ume\", Abh. Math. Sem. Hamburg 11 (1935).",
           "verification": "source-comment"
         },
         {
-          "citation": "W. Franz, \"Über die Torsion einer Überdeckung\", J. reine angew. Math. 185 (1935).",
+          "citation": "W. Franz, \"\u00dcber die Torsion einer \u00dcberdeckung\", J. reine angew. Math. 185 (1935).",
           "verification": "source-comment"
         },
         {
@@ -3110,7 +3110,7 @@
           "verification": "source-comment"
         },
         {
-          "citation": "V. Turaev, Introduction to Combinatorial Torsions, Birkhäuser (2001).",
+          "citation": "V. Turaev, Introduction to Combinatorial Torsions, Birkh\u00e4user (2001).",
           "verification": "source-comment"
         }
       ],
@@ -3127,7 +3127,7 @@
       "kind": "mathematics",
       "purpose": "Compute lens-complex cohomology and observe k-invariant obstructions.",
       "algorithm": "Glue coned hemispheres by rotation, compute integral/cup/Bockstein data, then compare reduced/full gauge sums with the Postnikov fibration formula.",
-      "domain": "Source-defined lens spaces including L(3,1),L(3,2),L(9,1), S³ and T³; Z/3 and Z/9 crossed modules and sign-action Z/4 cases.",
+      "domain": "Source-defined lens spaces including L(3,1),L(3,2),L(9,1), S\u00b3 and T\u00b3; Z/3 and Z/9 crossed modules and sign-action Z/4 cases.",
       "arithmetic": "Exact integer Smith forms, modular cochains and rational state sums.",
       "validation": "Homology, linking square classes, order-three k data, obstruction counts and agreement of independent counting routes are asserted.",
       "limitations": "Only the supplied spaces/modules are enumerated; homotopy/homeomorphism criteria remain cited topology, not a general classifier.",
@@ -3169,7 +3169,7 @@
           "text": "(check \"Z/4 -> Z/4 with the sign action: L(2,1) sees k (2 against 1), L(4,1) does not (2 and 2, since x^3 = 0 in H^3(L(4,1); Z/2)); both agree with the fibration formula\""
         }
       ],
-      "literature_review": "Whitehead (1941): L(p, q) and L(p, q′) are homotopy equivalent iff qq′ is a square mod p, detected by the square class of the linking pairing ⟨x ∪ βx, [L]⟩. Yetter's invariant for a 2-group is the homotopy cardinality of the mapping space into its classifying space (Faria Martins–Porter 2007), so a nonzero k-invariant can obstruct lifts. The program computes the lens complexes' cohomology and Whitehead's square class, and Yetter's invariants for an order-three k-invariant, by a reduced state sum and by the Postnikov fibration formula.",
+      "literature_review": "Whitehead (1941): L(p, q) and L(p, q\u2032) are homotopy equivalent iff qq\u2032 is a square mod p, detected by the square class of the linking pairing \u27e8x \u222a \u03b2x, [L]\u27e9. Yetter's invariant for a 2-group is the homotopy cardinality of the mapping space into its classifying space (Faria Martins\u2013Porter 2007), so a nonzero k-invariant can obstruct lifts. The program computes the lens complexes' cohomology and Whitehead's square class, and Yetter's invariants for an order-three k-invariant, by a reduced state sum and by the Postnikov fibration formula.",
       "references": [
         {
           "citation": "J. H. C. Whitehead, \"On incidence matrices, nuclei and homotopy types\", Ann. of Math. 42 (1941).",
@@ -3207,7 +3207,7 @@
       "purpose": "Derive the leading scaling/profile balance rather than insert the final coefficients.",
       "algorithm": "Solve an exact exponent linear system with free h; interpolate the leading operator, solve finite profile recurrences and compare leading physical residuals.",
       "domain": "Five exponent unknowns; admissible h inequalities; source-selected polynomial/profile truncations and z=0 residual samples.",
-      "arithmetic": "Exact rational linear systems and coefficients; physical residual comparisons use the source’s stated numerical checks.",
+      "arithmetic": "Exact rational linear systems and coefficients; physical residual comparisons use the source\u2019s stated numerical checks.",
       "validation": "Solved exponents, Kummer recurrence, leading vanishing and perturbed-profile negative controls are asserted.",
       "limitations": "Checks the stated finite model of one step of the reference construction; it does not reproduce the construction's analytic estimates, and nothing here is a machine proof of Theorem 1.1.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
@@ -3248,11 +3248,11 @@
           "text": "(check \"the perturbed physical residual therefore diverges like tau^{-(1+A)}\""
         }
       ],
-      "literature_review": "Sections 2.1, 3.1 and 4.1 of the reference construction state the scale laws and the leading profile equations (4.9), (4.11), (4.13), with A = 1/2 + h, D = 1/2 − h and 0 < h < 1/100. The program derives these rather than quoting them: the exponents from the balance requirements as an exact linear system with the admissible range of h, and the leading profile series from the leading balance operator, whose recurrences turn out to be Kummer's for ₁F₁.",
+      "literature_review": "Sections 2.1, 3.1 and 4.1 of the reference construction state the scale laws and the leading profile equations (4.9), (4.11), (4.13), with A = 1/2 + h, D = 1/2 \u2212 h and 0 < h < 1/100. The program derives these rather than quoting them: the exponents from the balance requirements as an exact linear system with the admissible range of h, and the leading profile series from the leading balance operator, whose recurrences turn out to be Kummer's for \u2081F\u2081.",
       "paper_sections": "2.1, 3.1, 4.1 ((4.9), (4.12), (4.13))",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3276,7 +3276,7 @@
       "kind": "mathematics",
       "purpose": "Build a regular exterior model and compare moment matching.",
       "algorithm": "Solve curvature-corrected radial heat coefficients by triangular recursion, invert a distinct-power moment matrix and inspect near-terminal-time behavior.",
-      "domain": "Small finite polynomial case, power weights α=0,2 and a separately approximated transcendental contribution; t approaches 1 at fixed r.",
+      "domain": "Small finite polynomial case, power weights \u03b1=0,2 and a separately approximated transcendental contribution; t approaches 1 at fixed r.",
       "arithmetic": "Exact rational recursion/moment solve; transcendental moments and limiting samples are numerical.",
       "validation": "Heat residual, invertibility, moment reconstruction, bounded derivatives and colliding-weight/blow-up negative controls are asserted.",
       "limitations": "Checks the stated finite model of one step of the reference construction; it does not reproduce the construction's analytic estimates, and nothing here is a machine proof of Theorem 1.1. The source explicitly refuses to call the transcendental moment exact.",
@@ -3318,11 +3318,11 @@
           "text": "(check \"negative control -- a candidate exterior carrying an inner-profile divergent factor is NOT bounded near t = 1\""
         }
       ],
-      "literature_review": "Section 2.3 and Appendix A of the reference construction: beyond the annulus the flow is purely azimuthal and solves the curvature-corrected radial heat equation exactly (the 'heat exterior'), with smooth limits at the singular time at every fixed positive radius; Lemma A.1 states that distinct power weights give an invertible moment matrix. The program solves the heat equation exactly by an odd polynomial in r (using L[rⁿ] = (n² − 1)r^{n−2}) and inverts a small exact moment matrix.",
+      "literature_review": "Section 2.3 and Appendix A of the reference construction: beyond the annulus the flow is purely azimuthal and solves the curvature-corrected radial heat equation exactly (the 'heat exterior'), with smooth limits at the singular time at every fixed positive radius; Lemma A.1 states that distinct power weights give an invertible moment matrix. The program solves the heat equation exactly by an odd polynomial in r (using L[r\u207f] = (n\u00b2 \u2212 1)r^{n\u22122}) and inverts a small exact moment matrix.",
       "paper_sections": "2.3, Appendix A, Lemma A.1",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3400,11 +3400,11 @@
           "text": "(check \"negative control -- dropping the viscous term from the force breaks the identity\""
         }
       ],
-      "literature_review": "Section 10 of the reference construction (Proposition 10.1, Lemmas 10.2–10.4, (10.20)–(10.23), Corollary 10.6): the local solution is multiplied by smooth cutoffs to give a compactly supported force, the energy identity holds with the force defined as the residual, and compact support transports the construction to the torus T³ = R³/Z³. The program checks four ingredients: a cutoff that cancels a temporal pole, exact compact support, periodization within one cell, and the discrete energy identity.",
+      "literature_review": "Section 10 of the reference construction (Proposition 10.1, Lemmas 10.2\u201310.4, (10.20)\u2013(10.23), Corollary 10.6): the local solution is multiplied by smooth cutoffs to give a compactly supported force, the energy identity holds with the force defined as the residual, and compact support transports the construction to the torus T\u00b3 = R\u00b3/Z\u00b3. The program checks four ingredients: a cutoff that cancels a temporal pole, exact compact support, periodization within one cell, and the discrete energy identity.",
       "paper_sections": "10, Proposition 10.1, Lemmas 10.2-10.4, Corollary 10.6",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3423,7 +3423,7 @@
       "kind": "mathematics",
       "purpose": "Realize selected mean corrections with solved amplitudes.",
       "algorithm": "Build supported divergence-free bump fields, compute a five-moment generalized Vandermonde matrix and solve amplitudes with exact_linalg.",
-      "domain": "Five moments at λ=1; source-selected disjoint correction boxes and sample points.",
+      "domain": "Five moments at \u03bb=1; source-selected disjoint correction boxes and sample points.",
       "arithmetic": "Exact rational moment system; AD divergence/residual checks as implemented.",
       "validation": "Moment realization, support separation, divergence and wrong-support/oversized-cutoff negative controls are asserted.",
       "limitations": "Checks the stated finite model of one step of the reference construction; it does not reproduce the construction's analytic estimates, and nothing here is a machine proof of Theorem 1.1.",
@@ -3465,11 +3465,11 @@
           "text": "(check \"the correctly sized bump really is zero at that point\""
         }
       ],
-      "literature_review": "Section 8 of the reference construction (Proposition 8.1 through Lemma 8.8): compactly supported, divergence-free mean corrections are built as curls of compactly supported potentials, and five radial moment conditions (three azimuthal, two axial) are solved with geometric bump copies, which leads to a generalized Vandermonde system. The program verifies div(curl A) = 0 by AD on a piecewise-polynomial compactly supported potential and solves the five-moment system exactly at λ = 1.",
+      "literature_review": "Section 8 of the reference construction (Proposition 8.1 through Lemma 8.8): compactly supported, divergence-free mean corrections are built as curls of compactly supported potentials, and five radial moment conditions (three azimuthal, two axial) are solved with geometric bump copies, which leads to a generalized Vandermonde system. The program verifies div(curl A) = 0 by AD on a piecewise-polynomial compactly supported potential and solves the five-moment system exactly at \u03bb = 1.",
       "paper_sections": "8, Lemma 8.2 and Lemma 8.7",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3530,11 +3530,11 @@
           "text": "(check \"negative control -- family 1 alone cannot realize a general 2-component target (exact-solve raises, not square)\""
         }
       ],
-      "literature_review": "Sections 6–7 and 2.2 of the reference construction: two families of pulses with different ratios of angular-momentum flux to axial-momentum flux are combined so that their averaged quadratic velocity products supply both components of the required leading stress, on an auxiliary torus. The program realizes the mechanism exactly on a four-point auxiliary torus, where cos and sin at kπ/2 are integers, and solves for positive in-cone family weights.",
+      "literature_review": "Sections 6\u20137 and 2.2 of the reference construction: two families of pulses with different ratios of angular-momentum flux to axial-momentum flux are combined so that their averaged quadratic velocity products supply both components of the required leading stress, on an auxiliary torus. The program realizes the mechanism exactly on a four-point auxiliary torus, where cos and sin at k\u03c0/2 are integers, and solves for positive in-cone family weights.",
       "paper_sections": "6, 7, 2.2",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3550,7 +3550,7 @@
     {
       "path": "examples/mathematics_navier_stokes_pulse_growth.esk",
       "source_sha256": "3bcbc358e7d3299f0e0ea4e6aec9094ebf21d0961eacfc7abf2aa7a419461813",
-      "title": "Craik–Criminale crossover on simple shear",
+      "title": "Craik\u2013Criminale crossover on simple shear",
       "kind": "mathematics",
       "purpose": "Compare an amplification/damping crossover with an integrated amplitude curve.",
       "algorithm": "Derive the affine-background wavevector law and log-amplitude rate, bisect the crossover and integrate the amplitude by RK4.",
@@ -3596,16 +3596,16 @@
           "text": "(check \"negative control -- with S = 0 there is no crossover: rate never exceeds 0 on the sampled range\""
         }
       ],
-      "literature_review": "The reference construction's Introduction (citing Craik–Criminale [9], exact finite-amplitude waves on affine background flows) and Section 2.2's description of the pulses: the background shear supplies growth, shortening the radial wavelength raises viscous damping, amplification dominates first and damping later. The program makes the Craik–Criminale wavevector law exact for simple shear and bisects the amplification/damping crossover of a representative growth-rate model to an exact rational bracket.",
+      "literature_review": "The reference construction's Introduction (citing Craik\u2013Criminale [9], exact finite-amplitude waves on affine background flows) and Section 2.2's description of the pulses: the background shear supplies growth, shortening the radial wavelength raises viscous damping, amplification dominates first and damping later. The program makes the Craik\u2013Criminale wavevector law exact for simple shear and bisects the amplification/damping crossover of a representative growth-rate model to an exact rational bracket.",
       "paper_sections": "Introduction ([9]), 2.2",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         },
         {
-          "citation": "A. D. D. Craik, W. O. Criminale, \"Evolution of wavelike disturbances in shear flows: a class of exact solutions of the Navier-Stokes equations\", Proc. R. Soc. Lond. A 406 (1986), 13–26 (reference [9] of the construction).",
+          "citation": "A. D. D. Craik, W. O. Criminale, \"Evolution of wavelike disturbances in shear flows: a class of exact solutions of the Navier-Stokes equations\", Proc. R. Soc. Lond. A 406 (1986), 13\u201326 (reference [9] of the construction).",
           "link": "https://doi.org/10.1098/rspa.1986.0061",
           "verification": "checked"
         }
@@ -3668,16 +3668,16 @@
           "text": "(check \"the amplitude peak follows the wavelength minimum, as the Orr mechanism requires\""
         }
       ],
-      "literature_review": "Sections 2.2, 3.2, 3.3 and 7 of the reference construction: oscillatory ring pulses have zero angular mean but nonzero averaged momentum fluxes ⟨w_r w_θ⟩, ⟨w_r w_z⟩, and two pulse families with different flux ratios represent the required leading stress T = c₁v₁ + c₂v₂ with c₁, c₂ > 0; each pulse grows by shear amplification and then decays once viscosity wins (the Craik–Criminale / Orr mechanism). The program computes the averages, the 2×2 covariance solve, and one pulse mode's growth and decay.",
+      "literature_review": "Sections 2.2, 3.2, 3.3 and 7 of the reference construction: oscillatory ring pulses have zero angular mean but nonzero averaged momentum fluxes \u27e8w_r w_\u03b8\u27e9, \u27e8w_r w_z\u27e9, and two pulse families with different flux ratios represent the required leading stress T = c\u2081v\u2081 + c\u2082v\u2082 with c\u2081, c\u2082 > 0; each pulse grows by shear amplification and then decays once viscosity wins (the Craik\u2013Criminale / Orr mechanism). The program computes the averages, the 2\u00d72 covariance solve, and one pulse mode's growth and decay.",
       "paper_sections": "2.2, 3.2 (Figure 4), 3.3 and 7",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         },
         {
-          "citation": "A. D. D. Craik, W. O. Criminale, \"Evolution of wavelike disturbances in shear flows: a class of exact solutions of the Navier-Stokes equations\", Proc. R. Soc. Lond. A 406 (1986), 13–26 (reference [9] of the construction).",
+          "citation": "A. D. D. Craik, W. O. Criminale, \"Evolution of wavelike disturbances in shear flows: a class of exact solutions of the Navier-Stokes equations\", Proc. R. Soc. Lond. A 406 (1986), 13\u201326 (reference [9] of the construction).",
           "link": "https://doi.org/10.1098/rspa.1986.0061",
           "verification": "checked"
         }
@@ -3697,8 +3697,8 @@
       "title": "Three-rung residual improvement model",
       "kind": "mathematics",
       "purpose": "Make finite residual improvement and skipped-rung failures explicit.",
-      "algorithm": "Compute the rational exponent ladder and cancel three Taylor coefficients of the scalar residual with linear term 2w and quadratic w².",
-      "domain": "Three solved rungs; source-selected rational parameters; orders 1–3 vanish while order 4 may remain.",
+      "algorithm": "Compute the rational exponent ladder and cancel three Taylor coefficients of the scalar residual with linear term 2w and quadratic w\u00b2.",
+      "domain": "Three solved rungs; source-selected rational parameters; orders 1\u20133 vanish while order 4 may remain.",
       "arithmetic": "Exact rational/Taylor coefficient algebra.",
       "validation": "Each cancellation and raised vanishing order are asserted; omission of each rung leaves its coefficient nonzero.",
       "limitations": "Checks the stated finite model of one step of the reference construction; it does not reproduce the construction's analytic estimates, and nothing here is a machine proof of Theorem 1.1. This scalar correction model is not the full nonlinear PDE iteration.",
@@ -3740,11 +3740,11 @@
           "text": "(check \"negative control -- the skipped order-3 coefficient equals the pre-rung-3 value exactly\""
         }
       ],
-      "literature_review": "Section 9 of the reference construction, (9.8) and (9.18): the residual exponents climb the ladder σ₀ = 1/5, σ_{j+1} = σ_j + 1/10, with B_j = 1/2 + σ_j and C*_j = 1 + σ_j, each correction cycle (Proposition 9.6) raising the order to which the residual vanishes. The program checks the ladder in exact arithmetic and runs three rungs of a scalar model of the correction cycle, cancelling one Taylor coefficient per rung.",
+      "literature_review": "Section 9 of the reference construction, (9.8) and (9.18): the residual exponents climb the ladder \u03c3\u2080 = 1/5, \u03c3_{j+1} = \u03c3_j + 1/10, with B_j = 1/2 + \u03c3_j and C*_j = 1 + \u03c3_j, each correction cycle (Proposition 9.6) raising the order to which the residual vanishes. The program checks the ladder in exact arithmetic and runs three rungs of a scalar model of the correction cycle, cancelling one Taylor coefficient per rung.",
       "paper_sections": "9, (9.8), (9.18), Propositions 9.3 and 9.6",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3806,11 +3806,11 @@
           "text": "(check \"delta = 0 recovers the unperturbed (all lower orders vanish) case\""
         }
       ],
-      "literature_review": "Section 5 of the reference construction, (5.1)–(5.6): with λ_n = 2nh every field coefficient is a formal series in q^{2h}; at each order the coefficients solve a linear system whose operator is the same at every order and whose source comes from lower orders (Proposition 5.3's induction). The program mechanizes that algebraic skeleton on a scalar model: substituting the order-N truncation, orders 0..N−1 of the residual vanish exactly and order N is the background residual beyond leading order.",
+      "literature_review": "Section 5 of the reference construction, (5.1)\u2013(5.6): with \u03bb_n = 2nh every field coefficient is a formal series in q^{2h}; at each order the coefficients solve a linear system whose operator is the same at every order and whose source comes from lower orders (Proposition 5.3's induction). The program mechanizes that algebraic skeleton on a scalar model: substituting the order-N truncation, orders 0..N\u22121 of the residual vanish exactly and order N is the background residual beyond leading order.",
       "paper_sections": "5, 5.1, equations (5.1)-(5.6)",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3827,8 +3827,8 @@
       "title": "Similarity coordinates and fitted scale laws",
       "kind": "mathematics",
       "purpose": "Differentiate the implicit similarity-coordinate construction and inspect scaling.",
-      "algorithm": "Build the self-similar axisymmetric ansatz, differentiate q’s implicit solve, fit scale exponents and evaluate core energy/physical residual scaling.",
-      "domain": "τ=1−t, h=0.005=1/200, A=1/2+h, D=1/2−h; source-defined coordinate samples over six decades in τ.",
+      "algorithm": "Build the self-similar axisymmetric ansatz, differentiate q\u2019s implicit solve, fit scale exponents and evaluate core energy/physical residual scaling.",
+      "domain": "\u03c4=1\u2212t, h=0.005=1/200, A=1/2+h, D=1/2\u2212h; source-defined coordinate samples over six decades in \u03c4.",
       "arithmetic": "AD and floating-point fitted/physical quantities; source-specific tolerance comparisons.",
       "validation": "Incompressibility/pressure/coordinate relations and fitted energy/residual exponents are checked on the selected samples.",
       "limitations": "Checks the stated finite model of one step of the reference construction; it does not reproduce the construction's analytic estimates, and nothing here is a machine proof of Theorem 1.1. Fitted or sampled exponent behavior is distinguished from an exact general asymptotic proof.",
@@ -3870,11 +3870,11 @@
           "text": "(check \"full angular residual, axial viscosity included, is within 2h of -(1+A)\""
         }
       ],
-      "literature_review": "Sections 2.1, 3.1 and 4.1 of the reference construction: with τ = 1 − t, A = 1/2 + h, D = 1/2 − h and similarity coordinates τ = q(1 − η²), z = q^D η, X = r²/(2q), the concentrating core has l_r ~ τ^{1/2}, l_z ~ τ^{1/2−h}, sup|u_θ|, sup|u_z| ~ τ^{−1/2−h}, sup|u_r| ~ τ^{−1/2}, and core kinetic energy ~ τ^{1/2−3h}; the background's momentum residual alone diverges like τ^{−(1+A)}, which is why the construction adds oscillatory pulses. The program builds an ansatz of that form and measures the exponents.",
+      "literature_review": "Sections 2.1, 3.1 and 4.1 of the reference construction: with \u03c4 = 1 \u2212 t, A = 1/2 + h, D = 1/2 \u2212 h and similarity coordinates \u03c4 = q(1 \u2212 \u03b7\u00b2), z = q^D \u03b7, X = r\u00b2/(2q), the concentrating core has l_r ~ \u03c4^{1/2}, l_z ~ \u03c4^{1/2\u2212h}, sup|u_\u03b8|, sup|u_z| ~ \u03c4^{\u22121/2\u2212h}, sup|u_r| ~ \u03c4^{\u22121/2}, and core kinetic energy ~ \u03c4^{1/2\u22123h}; the background's momentum residual alone diverges like \u03c4^{\u2212(1+A)}, which is why the construction adds oscillatory pulses. The program builds an ansatz of that form and measures the exponents.",
       "paper_sections": "2.1, 3.1, 4.1 (Lemma 4.1, (3.2), (4.3), (4.7))",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3937,11 +3937,11 @@
           "text": "(check \"negative control -- a transverse-heavy stress leaves the cone\""
         }
       ],
-      "literature_review": "Section 4.3 of the reference construction, Lemma 4.5 and (4.20)–(4.23), with Appendix C: the annular stress must lie in the positive span of the two covariance directions; with t_s = −b_s/a, v_s = a(1 + t_s²), P_c, J_c as in (4.20), the admissible cone is P_c > 2, v_s > 2 and v_s < U(P_c, J_c), and Lemma 4.5 replaces the square root in U by the polynomial test P_c > v_s, (v_s − 2)J_c² < 2(P_c − v_s)², with a uniform threshold P_K on compact parameter sets. The program decides the cone by exact rational sign tests and places a constructed stress inside it.",
+      "literature_review": "Section 4.3 of the reference construction, Lemma 4.5 and (4.20)\u2013(4.23), with Appendix C: the annular stress must lie in the positive span of the two covariance directions; with t_s = \u2212b_s/a, v_s = a(1 + t_s\u00b2), P_c, J_c as in (4.20), the admissible cone is P_c > 2, v_s > 2 and v_s < U(P_c, J_c), and Lemma 4.5 replaces the square root in U by the polynomial test P_c > v_s, (v_s \u2212 2)J_c\u00b2 < 2(P_c \u2212 v_s)\u00b2, with a uniform threshold P_K on compact parameter sets. The program decides the cone by exact rational sign tests and places a constructed stress inside it.",
       "paper_sections": "4.3, Lemma 4.5, Appendix C",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -3961,10 +3961,10 @@
       "title": "Viscosity rescaling of an AD residual",
       "kind": "mathematics",
       "purpose": "Verify the residual, energy and dissipation rescaling on explicit fields.",
-      "algorithm": "Assemble time/advection/Laplacian/pressure derivatives by AD for u=(1+t)(y²z,z²x,x²y), p=xyz+tx²; rescale fields and grids.",
-      "domain": "ν=1/4,1,9/16,25/9,4 with rational square roots; ν=2 as an irrational numerical case.",
-      "arithmetic": "Source asserts rational exact equalities for the rational cases; the ν=2 residual check uses 1e-9 tolerance.",
-      "validation": "Divergence, residual identity and discrete ν^(5/2) energy/dissipation scaling are checked; omitted velocity/pressure factors fail.",
+      "algorithm": "Assemble time/advection/Laplacian/pressure derivatives by AD for u=(1+t)(y\u00b2z,z\u00b2x,x\u00b2y), p=xyz+tx\u00b2; rescale fields and grids.",
+      "domain": "\u03bd=1/4,1,9/16,25/9,4 with rational square roots; \u03bd=2 as an irrational numerical case.",
+      "arithmetic": "Source asserts rational exact equalities for the rational cases; the \u03bd=2 residual check uses 1e-9 tolerance.",
+      "validation": "Divergence, residual identity and discrete \u03bd^(5/2) energy/dissipation scaling are checked; omitted velocity/pressure factors fail.",
       "limitations": "Checks the stated finite model of one step of the reference construction; it does not reproduce the construction's analytic estimates, and nothing here is a machine proof of Theorem 1.1. Discrete quadrature/scaled-grid identities are not a new continuum integration theorem.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -4004,11 +4004,11 @@
           "text": "(check \"the rescaling leaves the time variable untouched\""
         }
       ],
-      "literature_review": "Section 10.4 of the reference construction, (10.22)–(10.23): if (u, p, f) solves the forced equations with viscosity 1, then u_ν(x, t) = √ν u(x/√ν, t), p_ν(x, t) = ν p(x/√ν, t), f_ν(x, t) = √ν f(x/√ν, t) solve them with viscosity ν, with ‖u_ν(t)‖₂² = ν^{5/2}‖u(t)‖₂² and ν‖∇u_ν‖₂² = ν^{5/2}‖∇u‖₂²; this transports the ν = 1 construction to every ν > 0. The program checks the rescaling identity for the full momentum residual, and the energy and dissipation scalings on a scaled grid, on an explicit divergence-free polynomial field, exactly at rational ν with rational square roots.",
+      "literature_review": "Section 10.4 of the reference construction, (10.22)\u2013(10.23): if (u, p, f) solves the forced equations with viscosity 1, then u_\u03bd(x, t) = \u221a\u03bd u(x/\u221a\u03bd, t), p_\u03bd(x, t) = \u03bd p(x/\u221a\u03bd, t), f_\u03bd(x, t) = \u221a\u03bd f(x/\u221a\u03bd, t) solve them with viscosity \u03bd, with \u2016u_\u03bd(t)\u2016\u2082\u00b2 = \u03bd^{5/2}\u2016u(t)\u2016\u2082\u00b2 and \u03bd\u2016\u2207u_\u03bd\u2016\u2082\u00b2 = \u03bd^{5/2}\u2016\u2207u\u2016\u2082\u00b2; this transports the \u03bd = 1 construction to every \u03bd > 0. The program checks the rescaling identity for the full momentum residual, and the energy and dissipation scalings on a scaled grid, on an explicit divergence-free polynomial field, exactly at rational \u03bd with rational square roots.",
       "paper_sections": "3 (outline), 10.4 equations (10.22)-(10.23)",
       "references": [
         {
-          "citation": "OpenAI, \"Finite time blowup for Navier–Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity ν > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t ↑ 1.",
+          "citation": "OpenAI, \"Finite time blowup for Navier\u2013Stokes\" (2026; the PDF carries no date line, the year is the one the program headers give). Theorem 1.1 constructs, for every viscosity \u03bd > 0, a smooth force compactly supported in space and time and a smooth solution of the forced incompressible equations, starting from rest, whose kinetic energy stays bounded while its velocity becomes unbounded as t \u2191 1.",
           "link": "https://cdn.openai.com/pdf/32d9f210-8b73-45e0-91bc-82a30aef8a9a/navier-stokes.pdf",
           "verification": "checked"
         }
@@ -4023,11 +4023,11 @@
     },
     {
       "path": "examples/mathematics_presheaf_topos_internal_logic.esk",
-      "source_sha256": "770f6106aa41871135d58957317c385335a5d1ce18922c976e4cded3dd7edb9a",
+      "source_sha256": "88ef7ff983d22fd7a2d30fd08e7ff1ad86ac60e9ac2f9eccd4be106a551e83ca",
       "title": "Internal logic of finite presheaf categories",
       "kind": "mathematics",
       "purpose": "Construct classifiers, exponentials and local operators as finite data.",
-      "algorithm": "Build the categories and presheaves with core.sheaf; take Omega, products, exponentials, natural transformations, the Heyting operations and the Lawvere–Tierney topology of each site from core.topos; enumerate subpresheaves, Grothendieck topologies and all endomorphisms of Omega locally so each universal property is a count.",
+      "algorithm": "Build the categories and presheaves with core.sheaf; take Omega, products, exponentials, natural transformations, the Heyting operations and the Lawvere\u2013Tierney topology of each site from core.topos; enumerate subpresheaves, Grothendieck topologies and all endomorphisms of Omega locally so each universal property is a count.",
       "domain": "Walking arrow, pseudocircle, commutative square and BZ/2; explicitly supplied finite presheaves.",
       "arithmetic": "Exact finite set enumeration and truth-table comparisons.",
       "validation": "Classifier bijections/pullbacks, exponential adjunction counts, Heyting laws/non-Boolean examples and 4/16/2 topology counts are checked.",
@@ -4062,15 +4062,15 @@
           "text": "(check \"Omega(1) on the walking arrow has three elements and is not Boolean (the sieve {f} has no complement); Omega on BZ/2 is Boolean; Omega(c) on the pseudocircle (five sieves) is not\""
         },
         {
-          "line": 173,
+          "line": 176,
           "text": "(check \"every Grothendieck topology gives a Lawvere-Tierney topology, distinct topologies give distinct j, with 4 topologies on the walking arrow, 16 on the pseudocircle and 2 on BZ/2 (the trivial and the dense one)\""
         },
         {
-          "line": 179,
+          "line": 182,
           "text": "(check \"Theorem V.1.2 by exhaustion on the walking arrow: the Lawvere-Tierney topologies (4, out of 108 endomorphisms of Omega) are exactly the ones induced by the 4 Grothendieck topologies\""
         }
       ],
-      "literature_review": "In a presheaf topos Set^{C^op} the subobject classifier Ω assigns to c the set of sieves on c, exponentials are Y^X(c) = Hom(y(c) × X, Y), Ω is an internal Heyting algebra, and Lawvere–Tierney topologies correspond bijectively to Grothendieck topologies on C (Mac Lane–Moerdijk I.4, I.6, III.5, Theorem V.1.2). The program constructs each on small categories and checks the universal properties by counting both sides.",
+      "literature_review": "In a presheaf topos Set^{C^op} the subobject classifier \u03a9 assigns to c the set of sieves on c, exponentials are Y^X(c) = Hom(y(c) \u00d7 X, Y), \u03a9 is an internal Heyting algebra, and Lawvere\u2013Tierney topologies correspond bijectively to Grothendieck topologies on C (Mac Lane\u2013Moerdijk I.4, I.6, III.5, Theorem V.1.2). The program constructs each on small categories and checks the universal properties by counting both sides.",
       "references": [
         {
           "citation": "S. Mac Lane, I. Moerdijk, Sheaves in Geometry and Logic, Springer (1992).",
@@ -4137,7 +4137,7 @@
           "text": "(check \"a -| i: Hom(F, G) = Hom(aF, G) for the sheaf G = A^{pi_0}, for the constant presheaf and for the non-separated one\""
         }
       ],
-      "literature_review": "Sheafification a = (−)⁺⁺ is left adjoint to the inclusion of sheaves (Mac Lane–Moerdijk Theorem III.5.1), and the sheaf condition for a covering sieve says that F(U) is the limit of F over the sieve — equivalently, the right Kan extension of F restricted to the sieve (Johnstone C2.2; Lurie 6.2.2). The program verifies the Grothendieck axioms for the canonical topology on two finite sites, counts matching families, computes the plus construction twice, and checks the reflector's universal property and the Kan-extension form of descent by counting.",
+      "literature_review": "Sheafification a = (\u2212)\u207a\u207a is left adjoint to the inclusion of sheaves (Mac Lane\u2013Moerdijk Theorem III.5.1), and the sheaf condition for a covering sieve says that F(U) is the limit of F over the sieve \u2014 equivalently, the right Kan extension of F restricted to the sieve (Johnstone C2.2; Lurie 6.2.2). The program verifies the Grothendieck axioms for the canonical topology on two finite sites, counts matching families, computes the plus construction twice, and checks the reflector's universal property and the Kan-extension form of descent by counting.",
       "references": [
         {
           "citation": "S. Mac Lane, I. Moerdijk, Sheaves in Geometry and Logic, Springer (1992).",
@@ -4173,9 +4173,9 @@
       "kind": "mathematics",
       "purpose": "Compare torsor groupoids and descent on torus/Klein-bottle models.",
       "algorithm": "Backtrack group labels on Hasse edges with path relations, gauge-fix a spanning tree, quotient by conjugation and compute centralizers/Cech descent data.",
-      "domain": "Source-supplied finite spaces and six finite groups, including S₃, D₄ and Q₈; Klein bottle as a twisted finite product.",
+      "domain": "Source-supplied finite spaces and six finite groups, including S\u2083, D\u2084 and Q\u2088; Klein bottle as a twisted finite product.",
       "arithmetic": "Exact group-table enumeration and rational groupoid cardinalities.",
-      "validation": "Cover conditions, bundle/class/automorphism counts and descent agreement are asserted; D₄ and Q₈ differ in Klein-bottle class counts despite equal cardinality.",
+      "validation": "Cover conditions, bundle/class/automorphism counts and descent agreement are asserted; D\u2084 and Q\u2088 differ in Klein-bottle class counts despite equal cardinality.",
       "limitations": "Finite torsor groupoids are calculated rather than a general stack theory solver; the underlying finite model identifications use the cited topology.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -4215,10 +4215,10 @@
           "text": "(check \"every groupoid cardinality in the program is an exact rational equal to |objects|/|G|\""
         }
       ],
-      "literature_review": "G-torsors on a space are classified by nonabelian H¹, i.e. Hom(π₁, G)/G with automorphisms the centralizers (Giraud), and the torsor stack satisfies descent along covers whose intersections are contractible (Hollander; Lurie 6.5.3–6.5.4). The program computes the groupoid of G-torsors on finite-space models of the circle, the torus and the Klein bottle directly as Fun(X, BG), checks Čech descent on covers by maximal opens, and shows that the Klein bottle separates D₄ from Q₈ (20 against 16 torsor classes) where the torus does not.",
+      "literature_review": "G-torsors on a space are classified by nonabelian H\u00b9, i.e. Hom(\u03c0\u2081, G)/G with automorphisms the centralizers (Giraud), and the torsor stack satisfies descent along covers whose intersections are contractible (Hollander; Lurie 6.5.3\u20136.5.4). The program computes the groupoid of G-torsors on finite-space models of the circle, the torus and the Klein bottle directly as Fun(X, BG), checks \u010cech descent on covers by maximal opens, and shows that the Klein bottle separates D\u2084 from Q\u2088 (20 against 16 torsor classes) where the torus does not.",
       "references": [
         {
-          "citation": "J. Giraud, Cohomologie non abélienne, Grundlehren 179, Springer (1971).",
+          "citation": "J. Giraud, Cohomologie non ab\u00e9lienne, Grundlehren 179, Springer (1971).",
           "verification": "source-comment"
         },
         {
@@ -4256,11 +4256,11 @@
     {
       "path": "examples/mathematics_turaev_viro_cyclotomic.esk",
       "source_sha256": "2cf86521c497eaadc4582fc47967d642a118458cbe42e7b90cbedb812447b279",
-      "title": "Exact cyclotomic Turaev–Viro state sums",
+      "title": "Exact cyclotomic Turaev\u2013Viro state sums",
       "kind": "mathematics",
       "purpose": "Evaluate recoupling state sums and compare selected triangulations and theories.",
       "algorithm": "Use core.cyclotomic for coefficient reduction and Euclid inversion; build quantum integers, theta/tetrahedral nets and admissible edge-coloring sums.",
-      "domain": "A=ζ₄r; r=3,4,5 on supplied S³/RP³/T³ and lens complexes, with specified level restrictions per comparison.",
+      "domain": "A=\u03b6\u2084r; r=3,4,5 on supplied S\u00b3/RP\u00b3/T\u00b3 and lens complexes, with specified level restrictions per comparison.",
       "arithmetic": "Exact rational power-basis arithmetic through core.cyclotomic; every scalar result is checked for exactness.",
       "validation": "Quantum relations, alternative triangulation agreement, selected homeomorphic lens values, double-semion comparison and torus counts 4/9/16 are asserted.",
       "limitations": "Finite comparisons cover only the listed triangulations; Pachner-move invariance and normalization follow the cited theory.",
@@ -4302,7 +4302,7 @@
           "text": "(check \"TV_5 separates L(5,1) from L(5,2) (1/2 against 0) although TV_3 and TV_4 do not; TV_5(RP^3) = 0\""
         }
       ],
-      "literature_review": "Turaev and Viro (1992) define 3-manifold invariants as state sums of quantum 6j-symbols; with Kauffman–Lins recoupling data at A = ζ_{4r} the state sum is TV_r(M) = η^V Σ ∏Δ ∏θ⁻¹ ∏Tet. TV_r is the squared norm of the Reshetikhin–Turaev invariant (Roberts 1995), TV_r(T³) counts simple objects of the Drinfeld centre ((r−1)² for SU(2)_{r−2}), and at level one (r = 3) the theory is the double semion, the Z/2 Dijkgraaf–Witten theory with the nontrivial cocycle. The program evaluates the state sums exactly in cyclotomic fields.",
+      "literature_review": "Turaev and Viro (1992) define 3-manifold invariants as state sums of quantum 6j-symbols; with Kauffman\u2013Lins recoupling data at A = \u03b6_{4r} the state sum is TV_r(M) = \u03b7^V \u03a3 \u220f\u0394 \u220f\u03b8\u207b\u00b9 \u220fTet. TV_r is the squared norm of the Reshetikhin\u2013Turaev invariant (Roberts 1995), TV_r(T\u00b3) counts simple objects of the Drinfeld centre ((r\u22121)\u00b2 for SU(2)_{r\u22122}), and at level one (r = 3) the theory is the double semion, the Z/2 Dijkgraaf\u2013Witten theory with the nontrivial cocycle. The program evaluates the state sums exactly in cyclotomic fields.",
       "references": [
         {
           "citation": "V. G. Turaev, O. Y. Viro, \"State sum invariants of 3-manifolds and quantum 6j-symbols\", Topology 31 (1992).",
@@ -4337,7 +4337,7 @@
       "algorithm": "Construct intersection-component Cech nerves through their 3-skeleton, compute crossed-module mapping counts and compare order-complex and fibration routes.",
       "domain": "Pseudocircle, torus, Klein-bottle and pseudo-2-sphere covers; supplied finite 2-groups and Z/2,Z/3 targets.",
       "arithmetic": "Exact finite incidence, modular Smith-form counts and rational normalizations.",
-      "validation": "Leray-cover agreements and the non-Leray sphere discrepancy are asserted; T³ uses the enumerated 3-skeleton needed for these 2-type targets.",
+      "validation": "Leray-cover agreements and the non-Leray sphere discrepancy are asserted; T\u00b3 uses the enumerated 3-skeleton needed for these 2-type targets.",
       "limitations": "The intersection-component nerve used here is not the full topological Cech simplicial object in every context; its contractible-component hypotheses and finite target scope are explicit.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -4377,7 +4377,7 @@
           "text": "(check \"descent failure is invisible to the 1-type BZ/2 (1/2 on both sides, pi_1 S^2 = 0) and visible to K(Z/2,2) (nerve 2, space 4) and to the split 2-type (1 against 2)\""
         }
       ],
-      "literature_review": "Descent for ∞-sheaves along Čech nerves and hypercovers (Lurie 6.5.3–6.5.4; Dugger–Hollander–Isaksen 2004) and the nerve theorem (Björner; McCord): when every component of every intersection of a cover is contractible, the Čech nerve is weakly equivalent to the space, so mapping spaces into a 2-group's classifying space have equal homotopy cardinality on both. The program computes these cardinalities (Faria Martins–Porter) on finite-space covers and exhibits a cover of the pseudo-2-sphere where descent fails for 2-types but not for 1-types.",
+      "literature_review": "Descent for \u221e-sheaves along \u010cech nerves and hypercovers (Lurie 6.5.3\u20136.5.4; Dugger\u2013Hollander\u2013Isaksen 2004) and the nerve theorem (Bj\u00f6rner; McCord): when every component of every intersection of a cover is contractible, the \u010cech nerve is weakly equivalent to the space, so mapping spaces into a 2-group's classifying space have equal homotopy cardinality on both. The program computes these cardinalities (Faria Martins\u2013Porter) on finite-space covers and exhibits a cover of the pseudo-2-sphere where descent fails for 2-types but not for 1-types.",
       "references": [
         {
           "citation": "J. Lurie, Higher Topos Theory, Annals of Mathematics Studies 170, Princeton University Press (2009).",
@@ -4396,7 +4396,7 @@
           "verification": "source-comment"
         },
         {
-          "citation": "A. Björner, \"Nerves, fibers and homotopy groups\", J. Combin. Theory Ser. A 102 (2003).",
+          "citation": "A. Bj\u00f6rner, \"Nerves, fibers and homotopy groups\", J. Combin. Theory Ser. A 102 (2003).",
           "verification": "source-comment"
         },
         {
@@ -4420,9 +4420,9 @@
       "source_sha256": "9505c71277d108885e9f1bf58b44b2fce60904851a07d4708bf16c61a13c2c11",
       "title": "Crossed-module nerves and Postnikov data",
       "kind": "mathematics",
-      "purpose": "Distinguish 2-types with identical π₁ and π₂ using k-sensitive cohomology.",
+      "purpose": "Distinguish 2-types with identical \u03c0\u2081 and \u03c0\u2082 using k-sensitive cohomology.",
       "algorithm": "Check crossed-module laws, build crossed-module nerves with core.simplicial and compute normalized mod-2 and integral (co)homology with core.homological; the k-invariant by the Baez-Lauda recipe.",
-      "domain": "Finite abelian crossed modules including Z/2→1,1→Z/2,Z/2→Z/2 and Z/4→Z/4 with trivial/sign action; source-defined low degrees.",
+      "domain": "Finite abelian crossed modules including Z/2\u21921,1\u2192Z/2,Z/2\u2192Z/2 and Z/4\u2192Z/4 with trivial/sign action; source-defined low degrees.",
       "arithmetic": "Exact integer and finite-field linear algebra.",
       "validation": "Kernel/cokernel homotopy sizes, cohomology dimensions, nontrivial-twist distinction and dropped-tetrahedron-equation negative controls are asserted.",
       "limitations": "Finite-degree computations distinguish these presentations; equivalence of entire 2-types invokes the cited crossed-module/Postnikov theory.",
@@ -4464,7 +4464,7 @@
           "text": "(check \"negative control -- degree 1 cannot separate the 2-types: dim H^1 = 1 for all of them\""
         }
       ],
-      "literature_review": "Strict 2-groups are crossed modules (Whitehead 1949); the classifying space of a crossed module d: M → N is a 2-type with π₁ = coker d and π₂ = ker d (Brown–Higgins–Sivera §2.5), classified by π₁, π₂ and a k-invariant in H³(π₁; π₂) (Baez–Lauda §8), with Z/4 → Z/4 (sign action) realizing the nontrivial class for π₁ = π₂ = Z/2. The program enumerates the nerves (Duskin's description) and shows that cohomology in degree 2 separates 2-types with equal homotopy groups.",
+      "literature_review": "Strict 2-groups are crossed modules (Whitehead 1949); the classifying space of a crossed module d: M \u2192 N is a 2-type with \u03c0\u2081 = coker d and \u03c0\u2082 = ker d (Brown\u2013Higgins\u2013Sivera \u00a72.5), classified by \u03c0\u2081, \u03c0\u2082 and a k-invariant in H\u00b3(\u03c0\u2081; \u03c0\u2082) (Baez\u2013Lauda \u00a78), with Z/4 \u2192 Z/4 (sign action) realizing the nontrivial class for \u03c0\u2081 = \u03c0\u2082 = Z/2. The program enumerates the nerves (Duskin's description) and shows that cohomology in degree 2 separates 2-types with equal homotopy groups.",
       "references": [
         {
           "citation": "J. H. C. Whitehead, \"Combinatorial homotopy II\", Bull. Amer. Math. Soc. 55 (1949).",
@@ -4483,7 +4483,7 @@
           "verification": "source-comment"
         },
         {
-          "citation": "J. P. May, Simplicial Objects in Algebraic Topology (1967), §23.",
+          "citation": "J. P. May, Simplicial Objects in Algebraic Topology (1967), \u00a723.",
           "verification": "source-comment"
         }
       ],
@@ -4502,7 +4502,7 @@
       "purpose": "Recompute 2-group invariants on a larger finite-space triangulation.",
       "algorithm": "Use spanning-tree holonomies, 1-gauge reduction, cached twisted Smith forms and independent fibration counts.",
       "domain": "64 vertices/448 edges/768 triangles/384 tetrahedra; nine supplied crossed modules; 8 or 27 holonomies.",
-      "arithmetic": "Exact integer/modular Smith forms and rational normalizations, including denominator factors 2³⁸⁴ or 3³⁸⁴.",
+      "arithmetic": "Exact integer/modular Smith forms and rational normalizations, including denominator factors 2\u00b3\u2078\u2074 or 3\u00b3\u2078\u2074.",
       "validation": "The nine stated invariants and two routes agree exactly; source checks twelve reused Smith forms and twisted-coefficient orders.",
       "limitations": "Avoids impossible brute-force edge enumeration using a source-derived gauge reduction; the reduction is checked against full enumeration in the sibling lens-space program, not here. The measured outcome below records the run time at the release SHA; the program's own wall-time and peak-memory report goes to the compiler measurement stream, not to this catalogue.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
@@ -4543,7 +4543,7 @@
           "text": "(check \"twelve Smith normal forms serve the whole program: three untwisted coboundaries, delta^2 for the seven nontrivial characters, and delta^0, delta^1 for one of them (the first version needed 129)\""
         }
       ],
-      "literature_review": "Yetter's 2-group invariants are topological, so on any triangulation of T³ they must equal the values computed on the one-vertex six-tetrahedron triangulation in the sibling program. The program recomputes nine of them on the 384-tetrahedron order complex of the 64-point finite model of T³ (McCord), where brute-force enumeration (|N|^385 labellings) is out of reach and the 1-gauge reduction is used, and checks them against the Postnikov fibration formula.",
+      "literature_review": "Yetter's 2-group invariants are topological, so on any triangulation of T\u00b3 they must equal the values computed on the one-vertex six-tetrahedron triangulation in the sibling program. The program recomputes nine of them on the 384-tetrahedron order complex of the 64-point finite model of T\u00b3 (McCord), where brute-force enumeration (|N|^385 labellings) is out of reach and the 1-gauge reduction is used, and checks them against the Postnikov fibration formula.",
       "references": [
         {
           "citation": "D. N. Yetter, \"TQFT's from homotopy 2-types\", J. Knot Theory Ramifications 2 (1993).",
@@ -4581,9 +4581,9 @@
       "kind": "mathematics",
       "purpose": "Compare explicit crossed-module state sums with mapping-space formulas.",
       "algorithm": "Gauge-fix edge labels, solve affine triangle equations by Smith forms and evaluate local-coefficient obstruction/fibration counts.",
-      "domain": "Supplied S³,RP³,T³ Delta-complexes and six crossed modules, including sign-action Z/4→Z/4 and Z/3→Z/2.",
+      "domain": "Supplied S\u00b3,RP\u00b3,T\u00b3 Delta-complexes and six crossed modules, including sign-action Z/4\u2192Z/4 and Z/3\u2192Z/2.",
       "arithmetic": "Exact group labels, integer Smith forms and rational cardinalities.",
-      "validation": "Presentation-equivalence cases, RP³ k-obstruction, twisted coefficient orders and independent counting-route equality are asserted.",
+      "validation": "Presentation-equivalence cases, RP\u00b3 k-obstruction, twisted coefficient orders and independent counting-route equality are asserted.",
       "limitations": "Counts apply to these finite complexes/modules; general topological invariance and mapping-space interpretations use cited theorems.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
@@ -4623,7 +4623,7 @@
           "text": "(check \"Z/3 -> Z/2 with the sign action: (3/2, 2, 5); RP^3 is 3/2 + 1/2 from the untwisted and the twisted sector, T^3 is 3/2 + 7/2\""
         }
       ],
-      "literature_review": "Yetter (1993) defines a 3-manifold invariant from a finite 2-group as a normalized count of simplicial maps into the nerve of the 2-group; Faria Martins and Porter (2007) identify it with the homotopy cardinality of the mapping space Map(X, BG), computable through the Postnikov fibration K(π₂, 2) → BG → Bπ₁ with the k-invariant as an obstruction and local coefficients twisted by π₁. The program computes both routes for six crossed modules on S³, RP³ and T³.",
+      "literature_review": "Yetter (1993) defines a 3-manifold invariant from a finite 2-group as a normalized count of simplicial maps into the nerve of the 2-group; Faria Martins and Porter (2007) identify it with the homotopy cardinality of the mapping space Map(X, BG), computable through the Postnikov fibration K(\u03c0\u2082, 2) \u2192 BG \u2192 B\u03c0\u2081 with the k-invariant as an obstruction and local coefficients twisted by \u03c0\u2081. The program computes both routes for six crossed modules on S\u00b3, RP\u00b3 and T\u00b3.",
       "references": [
         {
           "citation": "D. N. Yetter, \"TQFT's from homotopy 2-types\", J. Knot Theory Ramifications 2 (1993).",
@@ -4663,7 +4663,7 @@
       "title": "Finite-symbol Bohrification sketch",
       "kind": "example",
       "purpose": "Represent a small intended context/spectrum diagram within the language surface.",
-      "algorithm": "Use symbols/lists and total maps for two contexts, spectrum points, projections, a K₀ basis and a stipulated zero pairing.",
+      "algorithm": "Use symbols/lists and total maps for two contexts, spectrum points, projections, a K\u2080 basis and a stipulated zero pairing.",
       "domain": "Scalar/full context; visible/dark spectrum sectors.",
       "arithmetic": "Exact symbolic equality and finite integer pairing values.",
       "validation": "Checks context relations, spectrum restrictions, sector round-trips, basis generators and zero pairing, with a failure exit.",
@@ -4706,11 +4706,11 @@
     {
       "path": "examples/monte_carlo_pi.esk",
       "source_sha256": "60f0c491c44e57773f9ed875dd6d467637ef46caeafeeda0a9e308d1e85f0305",
-      "title": "Parallel Monte Carlo π estimate",
+      "title": "Parallel Monte Carlo \u03c0 estimate",
       "kind": "example",
       "purpose": "Demonstrate isolated PRNG streams and parallel aggregation.",
       "algorithm": "Assign a private seeded stream per shard, sample the unit square and count quarter-circle hits with parallel-map.",
-      "domain": "Eight shard IDs, 100 samples/batch × 2000 batches/shard = 1600000 samples; base seed 123456789 and step 2654435761.",
+      "domain": "Eight shard IDs, 100 samples/batch \u00d7 2000 batches/shard = 1600000 samples; base seed 123456789 and step 2654435761.",
       "arithmetic": "Floating-point random samples and integer hit counts.",
       "validation": "Prints estimate, absolute error, elapsed time and throughput from the actual run; no statistical tolerance assertion.",
       "limitations": "Sampling error and host timing vary; this catalogue records no observed throughput or cross-platform performance result.",
@@ -4747,7 +4747,7 @@
       "references": [],
       "key_output": [
         "^Total samples",
-        "^π estimate",
+        "^\u03c0 estimate",
         "^Absolute error"
       ]
     },
@@ -4805,7 +4805,7 @@
       "title": "Small XOR neural network",
       "kind": "example",
       "purpose": "Train a fixed two-layer network using compiler AD.",
-      "algorithm": "Evaluate a 2→4 tanh→1 sigmoid network and full-batch MSE, updating one 17-element parameter vector.",
+      "algorithm": "Evaluate a 2\u21924 tanh\u21921 sigmoid network and full-batch MSE, updating one 17-element parameter vector.",
       "domain": "Four XOR rows; seeded PRNG 42,lr=0.5,1500 epochs.",
       "arithmetic": "Floating-point activations, gradients and loss.",
       "validation": "Prints loss and per-row predictions; no classification-accuracy assertion.",
@@ -4852,8 +4852,8 @@
       "title": "Newton iteration with AD",
       "kind": "example",
       "purpose": "Find several numerical roots using the same derivative-based iteration.",
-      "algorithm": "Update x−f(x)/f′(x) with residual tolerance and an iteration cap.",
-      "domain": "x³−27,x²−2,x−cos x,x⁵−3x+1; source-defined starting points/tolerances/caps.",
+      "algorithm": "Update x\u2212f(x)/f\u2032(x) with residual tolerance and an iteration cap.",
+      "domain": "x\u00b3\u221227,x\u00b2\u22122,x\u2212cos x,x\u2075\u22123x+1; source-defined starting points/tolerances/caps.",
       "arithmetic": "Floating-point scalar AD and iteration.",
       "validation": "Prints roots and iteration counts; no independent root/error assertion.",
       "limitations": "Convergence depends on the initial point and derivative; reaching an iteration cap is not a mathematical convergence certificate.",
@@ -4879,7 +4879,7 @@
         },
         {
           "line": 67,
-          "text": "(display \"Every call above used the same ten-line `newton` loop —\")"
+          "text": "(display \"Every call above used the same ten-line `newton` loop \u2014\")"
         },
         {
           "line": 69,
@@ -4889,7 +4889,7 @@
       "literature_review": "The linked source is the reference for the implemented demonstration.",
       "references": [],
       "key_output": [
-        "root ≈"
+        "root \u2248"
       ]
     },
     {
@@ -4909,7 +4909,7 @@
       "source_anchors": [
         {
           "line": 1,
-          "text": ";; Parallel Computation — Work-stealing thread pool"
+          "text": ";; Parallel Computation \u2014 Work-stealing thread pool"
         },
         {
           "line": 4,
@@ -4936,9 +4936,9 @@
       "title": "Quantum natural-gradient comparison",
       "kind": "example",
       "purpose": "Compare regularized natural-gradient and ordinary-gradient updates from identical parameters.",
-      "algorithm": "Obtain vqe-gradient and quantum geometric tensor from Moonlab; solve (g+εI)d=gradient in Scheme.",
-      "domain": "Four ansatz parameters initialized (0.1,0.2,0.3,0.4),lr=0.3,reg=0.001,40 steps; source H₂ Hamiltonian.",
-      "arithmetic": "Floating-point backend gradients/metric and a 4×4 linear solve.",
+      "algorithm": "Obtain vqe-gradient and quantum geometric tensor from Moonlab; solve (g+\u03b5I)d=gradient in Scheme.",
+      "domain": "Four ansatz parameters initialized (0.1,0.2,0.3,0.4),lr=0.3,reg=0.001,40 steps; source H\u2082 Hamiltonian.",
+      "arithmetic": "Floating-point backend gradients/metric and a 4\u00d74 linear solve.",
       "validation": "Prints energy progress and ground-energy reference; no iteration-speedup assertion is implemented.",
       "limitations": "A printed/introductory expectation of fewer iterations is not a measured result in this catalogue; regularization and the selected ansatz matter.",
       "prerequisites": "Built eshkol-run/stdlib, agent.quantum and the existing Moonlab quantum backend; the general examples suite requires ESHKOL_QUANTUM_ENABLED=ON for this file.",
@@ -5056,11 +5056,11 @@
       "title": "Online mean and variance",
       "kind": "example",
       "purpose": "Accumulate bounded-state statistics over a synthetic stream.",
-      "algorithm": "Update a five-element Welford state holding count,mean,M₂,min,max.",
+      "algorithm": "Update a five-element Welford state holding count,mean,M\u2082,min,max.",
       "domain": "200000 samples; PRNG seed 1234567; base 5+0.5 sin(i/10000), trend 0.0001(i/10000), uniform PRNG noise minus 0.5.",
-      "arithmetic": "Floating-point Welford updates and variance M₂/n.",
+      "arithmetic": "Floating-point Welford updates and variance M\u2082/n.",
       "validation": "Prints count,mean,population variance,stddev,extrema and actual-run timing; no statistical assertion.",
-      "limitations": "Despite the header mentioning percentiles, the body has no percentile estimator. M₂/n is population variance, not the unbiased M₂/(n−1) estimate.",
+      "limitations": "Despite the header mentioning percentiles, the body has no percentile estimator. M\u2082/n is population variance, not the unbiased M\u2082/(n\u22121) estimate.",
       "prerequisites": "Built eshkol-run and stdlib; native JIT or AOT.",
       "review_status": "source-inspected",
       "registrations": [],
@@ -5106,7 +5106,7 @@
       "title": "Symbolic, forward and reverse differentiation",
       "kind": "example",
       "purpose": "Display differentiation routes alongside an analytic derivative.",
-      "algorithm": "Use diff/D forms and runtime derivative/gradient for sin(x²)+3x, with vector wrapping for reverse mode.",
+      "algorithm": "Use diff/D forms and runtime derivative/gradient for sin(x\u00b2)+3x, with vector wrapping for reverse mode.",
       "domain": "Selected points 0,0.5,1,1.5,2 and x=2 symbolic examples.",
       "arithmetic": "Symbolic transforms plus floating-point runtime evaluation.",
       "validation": "Prints a comparison table and an agreement statement; no precision threshold assertion.",
@@ -5154,7 +5154,7 @@
       "title": "Tensor multiplication and reductions",
       "kind": "example",
       "purpose": "Show basic tensor creation and linear algebra calls.",
-      "algorithm": "Reshape supplied arrays, multiply 2×3 by 3×2, reduce sum/mean/max and add A to itself.",
+      "algorithm": "Reshape supplied arrays, multiply 2\u00d73 by 3\u00d72, reduce sum/mean/max and add A to itself.",
       "domain": "Fixed six-element A/B inputs.",
       "arithmetic": "Floating-point tensor operations and backend dispatch.",
       "validation": "Prints operation results without assertions.",
@@ -5165,7 +5165,7 @@
       "source_anchors": [
         {
           "line": 1,
-          "text": ";; Tensor Operations — Linear algebra and GPU dispatch"
+          "text": ";; Tensor Operations \u2014 Linear algebra and GPU dispatch"
         },
         {
           "line": 5,
@@ -5201,11 +5201,11 @@
     {
       "path": "examples/vqe_h2.esk",
       "source_sha256": "16ee4266c13ea345e3a5210f65a511285f6c7c63be02d50c2d74b0c4f216975a",
-      "title": "H₂ variational quantum optimization",
+      "title": "H\u2082 variational quantum optimization",
       "kind": "example",
       "purpose": "Exercise reverse-mode optimization through a backend quantum energy function.",
       "algorithm": "Use gradient around vqe-energy and descend four ansatz parameters against a backend ground-energy reference.",
-      "domain": "H₂ bond=0.7414 Å,lr=0.2,200 steps; source-selected initial parameters.",
+      "domain": "H\u2082 bond=0.7414 \u00c5,lr=0.2,200 steps; source-selected initial parameters.",
       "arithmetic": "Floating-point backend energy/adjoint gradients and updates.",
       "validation": "Prints optimization energy and the ground-energy reference; no final-error assertion.",
       "limitations": "The calculation depends on the supplied ansatz/backend and is not an experimental molecular result or convergence guarantee.",
@@ -5251,8 +5251,8 @@
       "title": "Bounded strain-energy WGSL generator",
       "kind": "example",
       "purpose": "Generate value and two derivative evaluators from one Taylor model.",
-      "algorithm": "Take order-10 Taylor coefficients of W(e)=(a/b)(exp(be)−1−be), derive coefficient arrays and emit bounded Horner WGSL.",
-      "domain": "a=2 Pa,b=3,e₀=0,|t|≤0.2; source emits a maximum of 4096 samples and generation/status fields.",
+      "algorithm": "Take order-10 Taylor coefficients of W(e)=(a/b)(exp(be)\u22121\u2212be), derive coefficient arrays and emit bounded Horner WGSL.",
+      "domain": "a=2 Pa,b=3,e\u2080=0,|t|\u22640.2; source emits a maximum of 4096 samples and generation/status fields.",
       "arithmetic": "Floating-point Taylor/AD observations; emitted WGSL uses f32.",
       "validation": "Source compares value/first/second derivatives on 41 points with thresholds 1e-9/1e-8/1e-6 and prints AD_MODEL_PASS/FAIL; build_artifact.py additionally compares native/VM output.",
       "limitations": "Nested generator is outside examples/*.esk discovery. Sampled AD errors, analytic remainder/conversion bounds and recorded-adapter GPU evidence are distinct; no new browser/GPU execution is claimed.",
@@ -5376,22 +5376,22 @@
       "source_anchors": [
         {
           "line": 1,
-          "text": ";;; retnet_paged_memory_lm.esk — Byte-Level Language Model in Pure Eshkol"
+          "text": ";;; retnet_paged_memory_lm.esk \u2014 Byte-Level Language Model in Pure Eshkol"
         },
         {
-          "line": 274,
+          "line": 297,
           "text": "(define (block-forward-parallel b X T)"
         },
         {
-          "line": 360,
+          "line": 392,
           "text": "(define (block-step-recurrent! b x state-S)"
         },
         {
-          "line": 599,
+          "line": 692,
           "text": "(define (verify-parallel-vs-recurrent m)"
         },
         {
-          "line": 623,
+          "line": 714,
           "text": "(define (generate-recurrent m prompt n-gen)"
         }
       ],
@@ -5421,7 +5421,7 @@
       "source_anchors": [
         {
           "line": 1,
-          "text": ";;; deltanet_paged_memory_lm.esk — Complete Hybrid Gated DeltaNet (WY) +"
+          "text": ";;; deltanet_paged_memory_lm.esk \u2014 Complete Hybrid Gated DeltaNet (WY) +"
         },
         {
           "line": 309,
@@ -5487,11 +5487,11 @@
       "literature_review": "Combines Gated DeltaNet chunked WY linear recurrence (Yang et al., 2024), log-space dynamic causal paged associative memory, causal sliding-window KV attention, SwiGLU (Shazeer, 2020), RMSNorm (Zhang & Sennrich, 2019), and Riemannian geodesic sphere optimization with parallel transport (Loshchilov et al., 2024).",
       "references": [],
       "key_output": [
-        "^Check 1 — Chunked DeltaNet WY vs O\\(1\\) Recurrent",
-        "^Check 2 — Log-Space Chunked Page-EMA vs O\\(1\\) Recurrent",
-        "^Check 3 — Parallel Sliding-KV vs O\\(W\\) Ring-Buffer",
-        "^Check 4 — GeodesicSphereAdam norm & parallel-transport",
-        "^Check 5 — Central FD gradcheck",
+        "^Check 1 \u2014 Chunked DeltaNet WY vs O\\(1\\) Recurrent",
+        "^Check 2 \u2014 Log-Space Chunked Page-EMA vs O\\(1\\) Recurrent",
+        "^Check 3 \u2014 Parallel Sliding-KV vs O\\(W\\) Ring-Buffer",
+        "^Check 4 \u2014 GeodesicSphereAdam norm & parallel-transport",
+        "^Check 5 \u2014 Central FD gradcheck",
         "^=== Head-to-Head Ablation Summary",
         "^RESULT: ALL PASS",
         "^Failed: 0$"
@@ -5500,7 +5500,7 @@
   ],
   "runner_contract": {
     "path": "scripts/run_examples_tests.sh",
-    "source_sha256": "3beccf4c117b78b6f98ac1d353f653f4f6d6fb1216c28281ad8db70e5ae6a68a",
+    "source_sha256": "58445a4ccb2197438d0d4144e2a58b09aa7cea923b55fcbc0241e2f80884e788",
     "discovery": "examples/*.esk",
     "mode": "aot",
     "quantum_condition": "ESHKOL_QUANTUM_ENABLED=ON",

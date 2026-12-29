@@ -911,7 +911,7 @@ void OwnershipAnalyzer::analyzeOperation(const eshkol_ast_t* node, const WorkIte
                         State::UNOWNED, op->define_op.rest_param, false, next_binding_id_++};
                 work.push_back(WorkItem::continuation(WorkItem::Kind::EXIT_SCOPE, op, 0, false));
                 work.push_back(WorkItem::astNode(op->define_op.value, false));
-            } else {
+            } else if (!op->define_op.is_external) {
                 work.push_back(astChild(op->define_op.value));
             }
             break;

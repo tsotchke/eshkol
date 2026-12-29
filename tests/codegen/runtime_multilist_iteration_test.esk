@@ -96,9 +96,9 @@
 ;; compared inside an and/or chain through the numeric comparison builtin.
 (define (tui-scanner-separator? text index)
   (and (< index (string-length text))
-       (or (= (string-ref text index) #\space)
-           (= (string-ref text index) #\tab)
-           (= (string-ref text index) #\newline))))
+       (or (char=? (string-ref text index) #\space)
+           (char=? (string-ref text index) #\tab)
+           (char=? (string-ref text index) #\newline))))
 (check "TUI scanner accepts space in boolean chain"
        (tui-scanner-separator? "a b" 1)
        #t)

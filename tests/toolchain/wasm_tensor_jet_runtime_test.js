@@ -59,7 +59,7 @@ function tensor(rt, shape, slots, dtype = 64, dirtyPadding = false) {
 function readTensor(rt, p) {
     const v = view(rt), rank = Number(v.getBigUint64(p + 8, true));
     const dims = v.getUint32(p, true), data = v.getUint32(p + 16, true), total = Number(v.getBigUint64(p + 24, true));
-    assert.equal(v.getUint8(p - 8), 3); assert.equal(v.getUint32(p - 4, true), 40);
+    assert.equal(v.getUint8(p - 26), 3); assert.equal(v.getUint32(p - 32, true), 40);
     assert.equal(v.getBigUint64(p + 32, true), 64n);
     return {shape: Array.from({length: rank}, (_, i) => Number(v.getBigUint64(dims + i * 8, true))),
         slots: Array.from({length: total}, (_, i) => {
@@ -113,13 +113,13 @@ async function run(file, name) {
         `${file}: browser host refuses a perturbed operand in reverse mode`);
     const rt = load(file, name), {exports: call, env} = await instance(rt, abi);
     const multiple=env.arena_allocate_multi_value(1,3);
-    assert.equal(view(rt).getUint8(multiple-8),4);
+    assert.equal(view(rt).getUint8(multiple-26),4);
     assert.equal(view(rt).getBigUint64(multiple,true),3n);
-    assert.equal(view(rt).getUint32(multiple-4,true),56);
+    assert.equal(view(rt).getUint32(multiple-32,true),56);
     const listOut=rt._bump(16), emptyList=rt._bump(16);
     env.eshkol_list_to_vector_sret(listOut,emptyList);
     let listView=view(rt), emptyVector=Number(listView.getBigUint64(listOut+8,true));
-    assert.equal(listView.getUint8(listOut),8); assert.equal(listView.getUint8(emptyVector-8),2);
+    assert.equal(listView.getUint8(listOut),8); assert.equal(listView.getUint8(emptyVector-26),2);
     assert.equal(listView.getBigInt64(emptyVector,true),0n);
     const cons=rt._numeric().header(32,0), list=rt._bump(16);
     rt._numeric().write(cons,{n:9007199254740993n,d:1n});
@@ -136,7 +136,7 @@ async function run(file, name) {
     // The raw LLVM browser lane uses TypeSystem's 144-byte AD node layout;
     // its size_t-shaped IR fields remain i64 even with wasm32 pointers.
     const pack=env.arena_allocate_ad_node_with_header(1), variable=env.arena_allocate_ad_node_with_header(1);
-    assert.equal(view(rt).getUint32(pack-4,true),144);
+    assert.equal(view(rt).getUint32(pack-32,true),144);
     const packedValue=rt._bump(8), packedShape=rt._bump(8), savedNode=rt._bump(4);
     let nodeView=view(rt); nodeView.setInt32(pack,83,true); // TENSOR_PACK
     nodeView.setFloat64(packedValue,7,true); nodeView.setBigInt64(packedShape,1n,true);
