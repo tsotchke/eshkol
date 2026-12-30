@@ -1491,7 +1491,7 @@ function createEshkolExactRuntime(memoryRef, owner, stackBytes) {
 // END GENERATED EXACT RUNTIME
 
 class EshkolRuntime {
-    constructor() {
+    constructor(opts = {}) {
         // Handle system
         // Capability policy: inactive until a program installs one, which is
         // why a program that installs none is unaffected.
@@ -1499,6 +1499,7 @@ class EshkolRuntime {
         this._capabilityAllowed = new Set();
         this._capabilityCeiling = null;
         this._capabilityInstallOpen = false;
+        this._rewindUiArena = Boolean(opts && opts.rewindUiArena);
         this.handles = new Map();
         this.nextHandle = 1;
         this.documentHandle = this.createHandle(document);       // 1
@@ -1556,19 +1557,33 @@ class EshkolRuntime {
     }
 
     // Re-entrant mailbox dispatch into Eshkol's compiled scheme_main(0).
+    // Reclaims transient frame-scoped arena allocations on top-level rAF ticks
+    // (kind === 2) and, when `opts.rewindUiArena` is enabled, on top-level DOM
+    // UI events (kind === 1) so continuous animation/slider interactions never
+    // exhaust the bump-allocated WASM linear memory.
     dispatchToWasm(kind, id, handle, time) {
         if (!this.instance?.exports?.scheme_main) return;
         const prev = this._ev;
+        const shouldRewind = (!prev || prev.kind === 0) &&
+            (kind === 2 || (kind === 1 && this._rewindUiArena));
+        const arenaMark = shouldRewind ? this._bumpPtr : null;
         this._ev = { kind, id, handle: handle || 0, time: time || 0 };
+        const restore = () => {
+            this._ev = prev || { kind: 0, id: 0, handle: 0, time: 0 };
+            if (arenaMark !== null && this._bumpPtr > arenaMark) {
+                this._bumpPtr = arenaMark;
+            }
+        };
         try {
             const r = this.instance.exports.scheme_main(0);
             if (r && typeof r.then === 'function') {
-                r.catch((e) => console.error('WASM dispatch error:', e));
+                r.catch((e) => console.error('WASM dispatch error:', e)).finally(restore);
+                return;
             }
+            restore();
         } catch (e) {
             console.error('WASM dispatch error:', e);
-        } finally {
-            this._ev = prev || { kind: 0, id: 0, handle: 0, time: 0 };
+            restore();
         }
     }
 

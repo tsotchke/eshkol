@@ -89,6 +89,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nest-safe `borrow`, all 16 missing 3rd-order autodiff derivatives, strict
   `declare-effects` enforcement, and commit-aware OALR scope retention across
   SICP-in-Eshkol and PAIP-in-Eshkol (Chapters 1–7, three-engine parity).
+- **WebAssembly runtime transient arena rewind & course-backbone manifest sync (#1042):**
+  Reclaim transient frame-scoped arena allocations in `EshkolRuntime.dispatchToWasm`
+  on top-level `requestAnimationFrame` ticks and (when `opts.rewindUiArena` is enabled)
+  DOM UI events so continuous animations and interactive controls do not exhaust
+  WASM linear memory; synced `site/static/course-kit/course-manifest.json` to the
+  `v1.4.1-connection` `eshkol-vm.wasm` SHA-256 and current course metrics.
+- **CI change classifier `ENAMETOOLONG` handling (#1043):** Guarded filesystem
+  path probes in `scripts/ci_change_class.py` against `OSError`/`ValueError` when
+  CMake `add_test` invocations contain inline commands exceeding 255 bytes so
+  non-build pull requests classify accurately instead of falling back to the full
+  matrix.
 
 ### Acknowledgements
 
