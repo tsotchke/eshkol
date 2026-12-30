@@ -301,6 +301,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND
             "${CMAKE_CURRENT_BINARY_DIR}/reader-nesting-gate")
     set_tests_properties(reader_nesting_depth_gate PROPERTIES
         TIMEOUT 900
+        RUN_SERIAL TRUE
         PASS_REGULAR_EXPRESSION "PASS: nesting depth is bounded by memory"
         FAIL_REGULAR_EXPRESSION "FAIL:")
 endif()
@@ -477,6 +478,7 @@ if(ESHKOL_BUILD_TESTS AND TARGET eshkol-run AND NOT WIN32)
     add_engine_answer_test(engine_parameters_at_limit
         tests/vm_parity/engine_answers/parameters_at_limit.esk
         "${_at_limit}" "${_at_limit}" "${_at_limit}")
+    set_tests_properties(engine_parameters_at_limit PROPERTIES RUN_SERIAL TRUE)
     # One wording for every engine: a declaration wider than
     # ESHKOL_MAX_PARAMETERS is refused where it is written, naming the bound
     # and the count.

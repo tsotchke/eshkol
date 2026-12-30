@@ -1418,8 +1418,8 @@ jobs:
     # already provisioned (see the toolchain preflight step further down).
     runs-on: [self-hosted, Linux, X64, eshkol]
     env:
-      CTEST_PARALLEL_LEVEL: '10'
-      ESHKOL_ALL_TESTS_JOBS: '8'
+      CTEST_PARALLEL_LEVEL: '6'
+      ESHKOL_ALL_TESTS_JOBS: '6'
       ESHKOL_VM_PARITY_JOBS: '8'
       ESHKOL_BUILD_JOBS: '10'
       ESHKOL_PRODUCER_JOBS: '5'
