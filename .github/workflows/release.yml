@@ -410,6 +410,7 @@ jobs:
           export ESHKOL_EDGE_FAILURE_LINES="${ESHKOL_EDGE_FAILURE_LINES:-80}"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 2)"
+            if [[ "${RUNNER_ARCH:-}" == "X64" ]] && (( ncpu > 2 )); then ncpu=2; fi
           else
             ncpu="$(nproc 2>/dev/null || echo 2)"
           fi
