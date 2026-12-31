@@ -694,6 +694,17 @@ def self_test() -> bool:
 
 # ───────────────────────────── entry point ─────────────────────────────
 
+def _default_doc_jobs() -> int:
+    cpus = os.cpu_count() or 2
+    try:
+        producer_jobs = max(1, int(os.environ.get("ESHKOL_PRODUCER_JOBS", "1") or "1"))
+    except ValueError:
+        producer_jobs = 1
+    if producer_jobs > 1:
+        return max(1, min(6, max(1, cpus - 2) // producer_jobs))
+    return min(6, cpus)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--eshkol-run", help="path to the built eshkol-run")
@@ -701,7 +712,7 @@ def main(argv=None) -> int:
                     help="gated scope to run (repeatable; default: every gated scope)")
     ap.add_argument("--engines", default=",".join(DEFAULT_ENGINES), help="comma list of jit, aot, vm")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="per-example limit in seconds")
-    ap.add_argument("--jobs", type=int, default=min(6, os.cpu_count() or 2))
+    ap.add_argument("--jobs", type=int, default=_default_doc_jobs())
     ap.add_argument("--serial-file", action="append", default=[], metavar="PATH",
                     help="run examples from this repo-relative page one at a time after the pool")
     ap.add_argument("--repo-root", default=REPO_ROOT)

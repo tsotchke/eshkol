@@ -1423,8 +1423,10 @@ jobs:
       ESHKOL_ALL_TESTS_JOBS: '6'
       ESHKOL_VM_PARITY_JOBS: '8'
       ESHKOL_BUILD_JOBS: '10'
-      ESHKOL_PRODUCER_JOBS: '5'
+      ESHKOL_PRODUCER_JOBS: '3'
+      DOC_TIMEOUT: '600'
       ESHKOL_PARITY_JOBS: '6'
+      RELEASE_SCRATCH_BASE: ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}
       # Name intentionally distinct from ICC_BIN: the resolved binary path is
       # published to $GITHUB_ENV as ICC_BIN by the resolve step below, and a
       # job-level env of the same name would shadow that write in later steps.
@@ -1782,7 +1784,7 @@ jobs:
         timeout-minutes: 360
         shell: bash
         env:
-          ESHKOL_DURABLE_WORK_ROOT: ${{ github.workspace }}/.scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/memory-diagnostics
+          ESHKOL_DURABLE_WORK_ROOT: ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/memory-diagnostics
           BUILD_DIR: build
         run: |
           set -uo pipefail
@@ -1818,7 +1820,7 @@ jobs:
         shell: bash
         env:
           TRACE_DIR: ${{ github.workspace }}/scripts/icc_traces
-          ESHKOL_DURABLE_WORK_ROOT: ${{ github.workspace }}/.scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/measurement-preparation
+          ESHKOL_DURABLE_WORK_ROOT: ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/measurement-preparation
           BUILD_DIR: build
           QUANTUM_BUILD_DIR: build-quantum
         run: mkdir -p "$ESHKOL_DURABLE_WORK_ROOT" && TMPDIR="$RUNNER_TEMP" xvfb-run -a scripts/run_v1_3_readiness.sh --phase measurements
@@ -1833,7 +1835,7 @@ jobs:
         shell: bash
         env:
           TRACE_DIR: ${{ github.workspace }}/scripts/icc_traces
-          ESHKOL_DURABLE_WORK_ROOT: ${{ github.workspace }}/.scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/coverage
+          ESHKOL_DURABLE_WORK_ROOT: ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/coverage
           QUANTUM_BUILD_DIR: build-quantum
         run: mkdir -p "$ESHKOL_DURABLE_WORK_ROOT" && TMPDIR="$RUNNER_TEMP" xvfb-run -a scripts/run_v1_3_readiness.sh --phase coverage
 
@@ -1843,7 +1845,7 @@ jobs:
         shell: bash
         env:
           TRACE_DIR: ${{ github.workspace }}/scripts/icc_traces
-          ESHKOL_DURABLE_WORK_ROOT: ${{ github.workspace }}/.scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/baseline-measurements
+          ESHKOL_DURABLE_WORK_ROOT: ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/baseline-measurements
           QUANTUM_BUILD_DIR: build-quantum
           VM_PARITY_TIMEOUT: '240'
         run: mkdir -p "$ESHKOL_DURABLE_WORK_ROOT" && TMPDIR="$RUNNER_TEMP" xvfb-run -a scripts/run_v1_3_readiness.sh --phase baseline-measurements
@@ -1854,7 +1856,7 @@ jobs:
         shell: bash
         env:
           TRACE_DIR: ${{ github.workspace }}/scripts/icc_traces
-          ESHKOL_DURABLE_WORK_ROOT: ${{ github.workspace }}/.scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/smoke
+          ESHKOL_DURABLE_WORK_ROOT: ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/smoke
           QUANTUM_BUILD_DIR: build-quantum
         run: mkdir -p "$ESHKOL_DURABLE_WORK_ROOT" && TMPDIR="$RUNNER_TEMP" xvfb-run -a scripts/run_v1_3_readiness.sh --phase smoke
 
@@ -1864,7 +1866,7 @@ jobs:
         shell: bash
         env:
           TRACE_DIR: ${{ github.workspace }}/scripts/icc_traces
-          ESHKOL_DURABLE_WORK_ROOT: ${{ github.workspace }}/.scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/final-evidence
+          ESHKOL_DURABLE_WORK_ROOT: ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/final-evidence
           QUANTUM_BUILD_DIR: build-quantum
           GH_TOKEN: ${{ github.token }}
         run: mkdir -p "$ESHKOL_DURABLE_WORK_ROOT" && TMPDIR="$RUNNER_TEMP" xvfb-run -a scripts/run_v1_3_readiness.sh --phase final-evidence
@@ -1886,7 +1888,7 @@ jobs:
         shell: bash
         env:
           TRACE_DIR: ${{ github.workspace }}/scripts/icc_traces
-          ESHKOL_DURABLE_WORK_ROOT: ${{ github.workspace }}/.scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/readiness
+          ESHKOL_DURABLE_WORK_ROOT: ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/readiness
           QUANTUM_BUILD_DIR: build-quantum
         run: |
           set -uxo pipefail
@@ -1985,7 +1987,7 @@ jobs:
             scripts/icc_traces/
             .icc/runtime-traces/
             .icc/runtime-traces-oracle-view/
-            .scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/smoke/icc-smoke/probe-logs/
+            ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/smoke/icc-smoke/probe-logs/
           if-no-files-found: ignore
 
       - name: Upload readiness evidence
@@ -1993,14 +1995,20 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-readiness-evidence
-          # The declared .icc/.scratch evidence roots are hidden directories.
-          # Preserve those owned traces and raw logs before runner cleanup.
+          # Upload only compact logs, traces, manifests, and reports from the
+          # durable scratch root (never multi-GB temporary JIT/AOT caches or
+          # copied toolchains that can exceed upload SAS lifetimes).
           include-hidden-files: true
           path: |
             scripts/icc_traces/
             .icc/runtime-traces/
             .icc/runtime-traces-oracle-view/
-            .scratch/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/
+            ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/**/*.log
+            ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/**/*.json
+            ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/**/*.jsonl
+            ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/**/*.md
+            ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/**/*.tsv
+            ${{ vars.RELEASE_SCRATCH_ROOT || format('{0}/.scratch', github.workspace) }}/release-evidence-${{ github.run_id }}-${{ github.run_attempt }}/**/*.txt
           if-no-files-found: ignore
 
       - name: Upload bound release-readiness receipt
@@ -2033,6 +2041,7 @@ jobs:
           set -u
           rm -rf build build-quantum build-fuzz build-asan-ubsan \
             ".scratch/release-evidence-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            "${RELEASE_SCRATCH_BASE}/release-evidence-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             .scratch/icc-stdlib-rebuild || true
 
   publish-release:

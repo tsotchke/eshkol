@@ -148,17 +148,13 @@ cell fault_bad_require_r    0 "nonexistent.module.xyz"  20 -- "$ESHKOL_RUN" -r "
 cell fault_bad_require_aot  0 "nonexistent.module.xyz"  30 -- "$ESHKOL_RUN" "$BADREQ" -o "$WORK/br.bin"
 
 # ---- HANG cell: an infinite loop under -r must be bounded, not exit 0 ----
-# eshkol-run does not honor SIGALRM under -r, so bound it with an uncatchable
-# SIGKILL from a background killer. A killed process (nonzero) proves the hang
-# did NOT silently exit 0; a fast exit 0 would be masking (XKNOWN).
+# Use run_guarded (guarded_exec.pl -> setsid + process-group SIGTERM/SIGKILL)
+# so both eshkol-run and any spawned jit/run-* child are terminated atomically
+# with zero PPID=1 orphan processes left behind.
 hang_cell() {
   local id="fault_hang_bounded_r" ec
-  "$ESHKOL_RUN" -r "$HANG" >/dev/null 2>&1 &
-  local pid=$!
-  ( sleep 3; kill -9 "$pid" 2>/dev/null ) &
-  local killer=$!
-  wait "$pid" 2>/dev/null; ec=$?
-  kill "$killer" 2>/dev/null; wait "$killer" 2>/dev/null
+  run_guarded 3 "$ESHKOL_RUN" -r "$HANG" >/dev/null 2>&1
+  ec=$?
   if [ "$ec" -ne 0 ]; then
     PASS=$((PASS+1)); emit "$id" PASS "hang bounded (killed, ec=$ec)"
     echo "PASSED tests/escape_matrix/fault::$id"
