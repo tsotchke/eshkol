@@ -193,10 +193,30 @@ static int vm_string_length(const VmString* s) {
     return s->char_len;
 }
 
+/** @brief Find the byte offset of the @p idx'th (0-indexed) codepoint in @p s.
+ *
+ * Since every branch of vm_utf8_decode() advances by at least 1 byte and
+ * s->char_len is maintained by vm_utf8_char_count() / exact codepoint-count
+ * updates across all constructors and mutators, s->byte_len == s->char_len
+ * holds if and only if every codepoint occupies exactly 1 byte (offset == idx).
+ * Callers decoding a byte at that offset must still check (b < 0x80) so lone
+ * invalid high bytes decode to VM_UNICODE_REPLACEMENT rather than raw 0x80..0xFF.
+ */
+static inline int vm_string_byte_offset(const VmString* s, int idx) {
+    if (!s || idx < 0 || idx > s->char_len) return -1;
+    if (s->byte_len == s->char_len) return idx;
+    return vm_utf8_byte_offset(s->data, s->byte_len, idx);
+}
+
 /** @brief Native call 553: `(string-ref s idx)` — codepoint at character
- *         index @p idx (O(n) UTF-8 scan to find the byte offset). */
+ *         index @p idx. O(1) when every codepoint is 1 byte (s->byte_len ==
+ *         s->char_len, e.g. ASCII); O(idx) UTF-8 scan otherwise. */
 static int vm_string_ref(const VmString* s, int idx) {
     if (!s || idx < 0 || idx >= s->char_len) return -1;
+    if (s->byte_len == s->char_len) {
+        unsigned char b = (unsigned char)s->data[idx];
+        return b < 0x80 ? (int)b : VM_UNICODE_REPLACEMENT;
+    }
     int pos = vm_utf8_byte_offset(s->data, s->byte_len, idx);
     if (pos < 0 || pos >= s->byte_len) return -1;
     return vm_utf8_decode(s->data, s->byte_len, &pos);
@@ -204,15 +224,18 @@ static int vm_string_ref(const VmString* s, int idx) {
 
 /** @brief Native call 554: `(string-set! s idx cp)` R7RS-style — since
  *         strings are immutable here, builds and returns a NEW string with
- *         the codepoint at @p idx replaced by @p cp. */
+ *         the codepoint at @p idx replaced by @p cp (O(1) offset lookup when
+ *         s->byte_len == s->char_len; O(n) copy). */
 static VmString* vm_string_set(VmRegionStack* rs, const VmString* s, int idx, int cp) {
     if (!s || idx < 0 || idx >= s->char_len) return NULL;
 
     /* Find byte range of the character at idx */
-    int start_byte = vm_utf8_byte_offset(s->data, s->byte_len, idx);
+    int start_byte = vm_string_byte_offset(s, idx);
     if (start_byte < 0) return NULL;
-    int end_byte = start_byte;
-    vm_utf8_decode(s->data, s->byte_len, &end_byte);
+    int end_byte = (s->byte_len == s->char_len) ? (start_byte + 1) : start_byte;
+    if (s->byte_len != s->char_len) {
+        vm_utf8_decode(s->data, s->byte_len, &end_byte);
+    }
 
     /* Encode the new codepoint */
     char enc[4];
@@ -238,15 +261,16 @@ static VmString* vm_string_set(VmRegionStack* rs, const VmString* s, int idx, in
 }
 
 /** @brief Native call 555: `(substring s start end)` — new string from
- *         character indices [start, end), clamped to bounds. */
+ *         character indices [start, end), clamped to bounds (O(1) offset
+ *         computation when s->byte_len == s->char_len; O(end - start) copy). */
 static VmString* vm_string_substring(VmRegionStack* rs, const VmString* s, int start, int end) {
     if (!s) return NULL;
     if (start < 0) start = 0;
     if (end > s->char_len) end = s->char_len;
     if (start >= end) return vm_string_new(rs, "", 0);
 
-    int start_byte = vm_utf8_byte_offset(s->data, s->byte_len, start);
-    int end_byte = vm_utf8_byte_offset(s->data, s->byte_len, end);
+    int start_byte = vm_string_byte_offset(s, start);
+    int end_byte = vm_string_byte_offset(s, end);
     if (start_byte < 0) start_byte = 0;
     if (end_byte < 0) end_byte = s->byte_len;
 
@@ -801,6 +825,15 @@ static void test_string_basic(void) {
     assert(vm_string_ref(s2, 1) == 0xE9); /* é */
     assert(vm_string_ref(s2, 2) == 'l');
 
+    /* Invalid single-byte high byte: byte_len == char_len == 3, but 0xFF must
+     * decode to VM_UNICODE_REPLACEMENT (U+FFFD), never raw 0xFF. */
+    const char invalid_hi[3] = { 'a', (char)0xFF, 'z' };
+    VmString* bad = vm_string_new(&rs, invalid_hi, 3);
+    assert(bad && bad->byte_len == 3 && bad->char_len == 3);
+    assert(vm_string_ref(bad, 0) == 'a');
+    assert(vm_string_ref(bad, 1) == VM_UNICODE_REPLACEMENT);
+    assert(vm_string_ref(bad, 2) == 'z');
+
     vm_region_stack_destroy(&rs);
     printf("  string_basic: PASS\n");
 }
@@ -823,6 +856,21 @@ static void test_string_set(void) {
     assert(s3 && vm_string_length(s3) == 3);
     assert(vm_string_ref(s3, 1) == 0xE9);
     assert(s3->byte_len == 4); /* a + 2-byte é + c */
+    assert(s3->byte_len != s3->char_len);
+
+    /* Replace multibyte back to ASCII restores 1-byte-per-char invariant */
+    VmString* s4 = vm_string_set(&rs, s3, 1, 'b');
+    assert(s4 && s4->byte_len == 3 && s4->char_len == 3);
+    assert(vm_string_ref(s4, 0) == 'a');
+    assert(vm_string_ref(s4, 1) == 'b');
+    assert(vm_string_ref(s4, 2) == 'c');
+
+    /* Replace ASCII with 4-byte emoji */
+    VmString* s5 = vm_string_set(&rs, s, 1, 0x1F600);
+    assert(s5 && s5->byte_len == 6 && s5->char_len == 3);
+    assert(vm_string_ref(s5, 0) == 'a');
+    assert(vm_string_ref(s5, 1) == 0x1F600);
+    assert(vm_string_ref(s5, 2) == 'c');
 
     vm_region_stack_destroy(&rs);
     printf("  string_set: PASS\n");

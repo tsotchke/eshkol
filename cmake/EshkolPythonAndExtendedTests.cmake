@@ -2510,6 +2510,16 @@ if(ESHKOL_BUILD_TESTS)
     add_test(NAME vm_string_case_capacity COMMAND vm_string_case_capacity_test)
     set_tests_properties(vm_string_case_capacity PROPERTIES
         TIMEOUT 30 LABELS "vm;utf8;memory;regression")
+
+    add_executable(vm_string_ascii_fast_path_test
+        tests/vm/vm_string_ascii_fast_path_test.c
+        lib/core/unicode.cpp)
+    target_include_directories(vm_string_ascii_fast_path_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+    add_test(NAME vm_string_ascii_fast_path COMMAND vm_string_ascii_fast_path_test)
+    set_tests_properties(vm_string_ascii_fast_path PROPERTIES
+        TIMEOUT 30 LABELS "vm;utf8;string;regression"
+        PASS_REGULAR_EXPRESSION "PASS: VM string ASCII fast-path")
 endif()
 
 if(ESHKOL_BUILD_TESTS)
