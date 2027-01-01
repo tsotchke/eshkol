@@ -394,11 +394,19 @@ static int vm_head_user_rebound(FuncChunk* c, const Node* identifier);
  * vm_end_toplevel_sequence() once it has used it. Popping after a definition
  * used to discard the slot the definition had just bound: after
  * (begin (define tt 5) 1), tt read the value 1. */
+static int vm_compile_typed_extern_binding(FuncChunk* c, Node* form);
+
 static void vm_compile_toplevel_sequence(FuncChunk* c, Node* node, int start) {
     for (int i = start; i < node->n_children; i++) {
         int is_last = (i == node->n_children - 1);
         int locals_before = c->n_locals;
-        compile_expr(c, node->children[i], 0);
+        Node* item = node->children[i];
+        if (item->type == N_LIST && item->n_children > 0 &&
+            is_sym(item->children[0], "extern")) {
+            (void)vm_compile_typed_extern_binding(c, item);
+        } else {
+            compile_expr(c, item, 0);
+        }
         /* A form that bound top-level slots -- a definition, or a nested
          * top-level begin / with-region / macro expansion holding one (whose
          * own value vm_end_toplevel_sequence already dropped) -- leaves no

@@ -1,0 +1,25 @@
+;; Regression test: top-level `extern` forms inside `cond-expand` (and nested
+;; top-level `begin`) must compile through vm_compile_typed_extern_binding()
+;; on the bytecode VM rather than lowering as a call to undefined `extern`.
+
+(cond-expand
+  (eshkol
+    (extern ptr ce-mutex-create :real eshkol_mutex_create)
+    (extern i32 ce-mutex-lock ptr :real eshkol_mutex_lock)
+    (begin
+      (extern i32 ce-mutex-unlock ptr :real eshkol_mutex_unlock))
+    (define *m* (ce-mutex-create))
+    (define *rc-lock* (ce-mutex-lock *m*))
+    (define *rc-unlock* (ce-mutex-unlock *m*)))
+  (else
+    (define *m* 1)
+    (define *rc-lock* 0)
+    (define *rc-unlock* 0)))
+
+(if (and *m* (= *rc-lock* 0) (= *rc-unlock* 0))
+    (begin
+      (display "PASS: top-level cond-expand extern forms compile on the bytecode VM")
+      (newline))
+    (begin
+      (display "FAIL: unexpected cond-expand extern result")
+      (newline)))
