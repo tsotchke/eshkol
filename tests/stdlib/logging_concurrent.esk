@@ -1,0 +1,25 @@
+;; Each worker writes to the same sink, selected before the workers start.
+(require stdlib)
+(require core.logging)
+
+(define mode (get-environment-variable "LOG_TEST_SINK"))
+(define buffer (if (equal? mode "string") (open-output-string) #f))
+(cond (buffer (log-set-output! buffer))
+      ((equal? mode "file") (log-set-output! "records.jsonl")))
+
+(define (write-records owner left)
+  (if (> left 0)
+      (begin
+        (log-info "record" (list (list "owner" owner) (list "seq" left)))
+        (write-records owner (- left 1)))))
+
+(parallel-execute (lambda () (write-records 1 50))
+                  (lambda () (write-records 2 50))
+                  (lambda () (write-records 3 50))
+                  (lambda () (write-records 4 50)))
+(log-set-output! #f)
+(if buffer
+    (begin
+      (display "captured string port\n")
+      (display (get-output-string buffer))
+      (close-port buffer)))
